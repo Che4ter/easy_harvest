@@ -93,6 +93,11 @@ accepts at merge.
 `StoreError` is a user-facing enum (see Rules): the `Display` of `Read`, `Write`
 and `Serialize` is the cause's text, as the banners show it today.
 
+The path stays out of `Display`, so no banner changes. The log event for a
+`StoreError` carries it as a structured field (`path = %path.display()`, or
+`from` and `to` for `Copy`), emitted by `report` (or the log call at the
+site), so the log names the file without a user-visible change.
+
 There is no `Parse` variant: no load function returns a parse error. Corrupt
 JSON is backed up to `<file>.json.corrupt` and the load falls back to defaults
 (see "How the app reports").
@@ -133,8 +138,8 @@ Rules:
   today). Such an error is logged with `%e` only, never with its source chain, so
   the cause is not written twice.
 * `report(&e) -> String` (new, in `app`) is the one function that turns an error
-  into a user text: it logs the error with `%e` at `error` level and returns its
-  `Display` string.
+  into a user text: it logs the error with `%e` at `error` level (plus the path
+  field for a `StoreError`) and returns its `Display` string.
 * A `Message` payload is `Clone`. An enum that wraps `std::io::Error` or
   `reqwest::Error` is not, so it crosses as its `Display` string. A `Clone` enum
   crosses only where the receiver matches on the variant (today:
@@ -200,11 +205,14 @@ Rules:
 
 #### Where the log is written
 
-* `dirs::state_dir()/easy_harvest/logs` (Linux:
-  `~/.local/state/easy_harvest/logs`); when `state_dir()` is `None`, the
-  fallback is `dirs::data_local_dir()/easy_harvest/logs` (Windows:
-  `%LOCALAPPDATA%\easy_harvest\logs`; macOS). `easy_harvest` is the directory
-  name `state/bootstrap.rs` already uses.
+* The directory is resolved per OS, under the directory name `easy_harvest`
+  that `state/bootstrap.rs` already uses:
+  * Linux: `dirs::state_dir()/easy_harvest/logs` (`~/.local/state/easy_harvest/logs`).
+  * Windows: `dirs::data_local_dir()/easy_harvest/logs`
+    (`%LOCALAPPDATA%\easy_harvest\logs`).
+  * macOS: `dirs::cache_dir()/easy_harvest/logs`
+    (`~/Library/Caches/easy_harvest/logs`); there `state_dir()` is `None` and
+    `data_local_dir()` is the parent of the default data directory, so neither fits.
 * The log is never written into the synced folder. At start-up the logging
   module checks that the resolved log directory is not `settings.data_dir` or
   `BootstrapConfig::data_dir` and not under either (the user-chosen data
