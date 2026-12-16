@@ -7,9 +7,19 @@
 //! above the file's current size, so the budget only ever goes down.
 //!
 //! The counter is deliberately simple: it blanks comments, string literals and char literals,
-//! then follows braces. It does not parse Rust, so a `#[cfg(test)]` item must end in a `;` or
-//! a balanced `{ ... }` block, and a `#[cfg(test)]` inside a function body skips to the end of
-//! the item it annotates like any other. Lines are counted as `wc -l` does, blanks included.
+//! then follows braces. It does not parse Rust. Limits:
+//!
+//! - The attribute is recognised only as a whole line `#[cfg(test)]` (surrounding whitespace
+//!   ignored). `#[cfg(test)] mod tests {` on one line and `#[cfg(all(test, ..))]` are counted
+//!   as non-test code, which over-counts and so fails loudly.
+//! - The annotated item must end in a `;` or a balanced `{ ... }` block. A `#[cfg(test)]` on
+//!   anything else (struct field, enum variant, match arm, fn argument) skips the following
+//!   code up to the next `;` or balanced block. That UNDER-counts and the ratchet then passes
+//!   when it should not; no such case exists in the tree, so do not add one.
+//! - A `#[cfg(test)]` inside a function body skips to the end of the item it annotates like
+//!   any other.
+//!
+//! Lines are counted as `wc -l` does, blanks included.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -201,6 +211,10 @@ fn parse_budget(text: &str) -> BTreeMap<String, usize> {
             .parse()
             .unwrap_or_else(|_| panic!("bad budget count in line: {line:?}"));
         assert!(
+            max > LIMIT,
+            "budget line for {path:?} is {max}, at most {LIMIT}: remove the line"
+        );
+        assert!(
             !budget.contains_key(path),
             "duplicate budget line for {path:?}: keep one line per file"
         );
@@ -266,6 +280,42 @@ fn braces_in_strings_and_comments_do_not_end_the_test_module() {
 }
 
 #[test]
+fn raw_strings_with_quotes_and_braces_are_blanked() {
+    let src = "#[cfg(test)]\nmod tests {\n    const R: &str = r#\"a\"b}\"#;\n    fn t() {}\n}\nfn after() {}\n";
+    assert_eq!(count_non_test_lines(src), 1);
+}
+
+#[test]
+fn escaped_quote_does_not_end_a_string() {
+    let src = "#[cfg(test)]\nmod tests {\n    const S: &str = \"\\\"}\";\n}\nfn after() {}\n";
+    assert_eq!(count_non_test_lines(src), 1);
+}
+
+#[test]
+fn lifetimes_do_not_open_char_literals() {
+    let src = "#[cfg(test)]\nmod tests {\n    fn f<'a>(x: &'a str) -> &'a str {\n        x\n    }\n}\nfn after() {}\n";
+    assert_eq!(count_non_test_lines(src), 1);
+}
+
+#[test]
+fn char_literals_with_braces_and_quotes_are_blanked() {
+    let src = "#[cfg(test)]\nmod tests {\n    const A: char = 'a';\n    const B: char = '}';\n    const C: char = '\\'';\n    const D: char = '{';\n}\nfn after() {}\n";
+    assert_eq!(count_non_test_lines(src), 1);
+}
+
+#[test]
+fn block_comments_nest() {
+    let src = "#[cfg(test)]\nmod tests {\n    /* /* } */ } */\n    fn t() {}\n}\nfn after() {}\n";
+    assert_eq!(count_non_test_lines(src), 1);
+}
+
+#[test]
+fn crlf_line_endings_count_like_lf() {
+    let src = "fn a() {}\r\n#[cfg(test)]\r\nmod tests {\r\n    // }\r\n    fn t() {}\r\n}\r\nfn b() {}\r\n";
+    assert_eq!(count_non_test_lines(src), 2);
+}
+
+#[test]
 fn counts_code_after_the_test_module() {
     let src = "#[cfg(test)]\nmod tests {\n}\nfn a() {}\nfn b() {}\n";
     assert_eq!(count_non_test_lines(src), 2);
@@ -326,6 +376,24 @@ fn budget_parse_rejects_duplicates() {
 #[should_panic(expected = "not sorted")]
 fn budget_parse_rejects_unsorted() {
     let _ = parse_budget("src/b.rs 900\nsrc/a.rs 1000\n");
+}
+
+#[test]
+#[should_panic(expected = "bad budget line")]
+fn budget_parse_rejects_line_without_count() {
+    let _ = parse_budget("src/a.rs\n");
+}
+
+#[test]
+#[should_panic(expected = "bad budget count")]
+fn budget_parse_rejects_non_numeric_count() {
+    let _ = parse_budget("src/a.rs many\n");
+}
+
+#[test]
+#[should_panic(expected = "remove the line")]
+fn budget_parse_rejects_line_at_or_under_the_limit() {
+    let _ = parse_budget("src/a.rs 800\n");
 }
 
 #[test]
