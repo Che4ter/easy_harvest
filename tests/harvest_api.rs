@@ -334,7 +334,16 @@ async fn test_stats_holiday_year() {
     );
 
     // Year-to-date balance with zero carryover
-    let ytd = stats::year_to_date_balance(&entries, year, None, 8.0, &[], 0.0, 0.0, today);
+    let ytd = stats::year_to_date_balance(stats::YearBalanceInput {
+        entries: &entries,
+        year,
+        effective_start: None,
+        expected_hours_per_day: 8.0,
+        public_holidays: &[],
+        carryover_hours: 0.0,
+        manual_adjustments_hours: 0.0,
+        as_of: today,
+    });
     println!("\nYear-to-date balance:");
     println!("  Total hours:    {:.2}h", ytd.period.total_hours);
     println!("  Expected hours: {:.2}h", ytd.period.expected_hours);
@@ -721,7 +730,16 @@ async fn test_month_summaries_match_ytd_total() {
 
     // YTD uses the same entries filtered to today, which is the same set
     // month_summaries uses (entries past today are simply not fetched yet).
-    let ytd = stats::year_to_date_balance(&entries, year, None, 8.0, &[], 0.0, 0.0, today);
+    let ytd = stats::year_to_date_balance(stats::YearBalanceInput {
+        entries: &entries,
+        year,
+        effective_start: None,
+        expected_hours_per_day: 8.0,
+        public_holidays: &[],
+        carryover_hours: 0.0,
+        manual_adjustments_hours: 0.0,
+        as_of: today,
+    });
 
     println!("Month-by-month total: {month_total:.2}h");
     println!("YTD period total:     {:.2}h", ytd.period.total_hours);
