@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The local quality gate; CI runs the same steps (.github/workflows/ci.yml). Stops at the first failure.
 # Needs: rustfmt, clippy, jq (hook test), the x86_64-pc-windows-gnu target (+ mingw linker), cargo-deny
-#   (cargo install --locked cargo-deny@0.22.3), uvx (optional; the zizmor step is skipped without it).
+#   (cargo install --locked cargo-deny@0.22.3), cargo-shear (cargo install cargo-shear --version 1.14.1
+#   --locked), uvx (optional; the zizmor step is skipped without it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,6 +25,10 @@ cargo test --locked
 
 step "clippy-feedback hook test"
 scripts/test-clippy-feedback.sh
+
+# Pinned like the CI job `linux`; 1.14.1 was published to crates.io on 2026-11-13.
+step "cargo shear (unused dependencies)"
+cargo shear --locked --deny-warnings
 
 step "cargo deny check"
 cargo deny check

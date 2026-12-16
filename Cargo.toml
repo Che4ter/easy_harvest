@@ -130,7 +130,8 @@ too_many_lines = "allow" # structure
 
 [lints.cargo]
 # Inert on cargo 1.100.1: stable cargo does not implement this lint. Kept so it takes
-# effect when cargo ships it; theme `ci-hardening` adds cargo-machete or cargo-shear (ADR-0002).
+# effect when cargo ships it. Until then `cargo shear` (gate and CI job `linux`) checks unused
+# dependencies (ADR-0002, Amendment 3).
 unused_dependencies = "warn"
 
 [package.metadata.bundle]

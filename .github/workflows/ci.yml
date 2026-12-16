@@ -58,6 +58,13 @@ jobs:
       - name: clippy-feedback hook test
         run: scripts/test-clippy-feedback.sh
 
+      # cargo-shear 1.14.1 was published to crates.io on 2026-11-13 (same version as the gate).
+      - name: Install cargo-shear
+        run: cargo install cargo-shear --version 1.14.1 --locked
+
+      - name: cargo shear (unused dependencies)
+        run: cargo shear --locked --deny-warnings
+
   windows:
     name: Windows (clippy, test)
     runs-on: windows-latest

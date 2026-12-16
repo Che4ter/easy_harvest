@@ -11,7 +11,7 @@ paths:
 
 - **RSDEP-01** Lint levels are set once in `[lints.rust]`, `[lints.clippy]` and `[lints.cargo]`, groups at `priority = -1`; a lint enters only in the commit that makes it clean. *(review: does the change add a lint that warns today?)*
 - **RSDEP-02** The warning gate is `-D warnings` on the command line of CI and the local gate script, for the Linux and the Windows target. *(review: does every clippy run in CI cover both targets with -D warnings?)*
-- **RSDEP-03** Never allow cargo's `unused_dependencies`. *(planned check: cargo-machete or cargo-shear in CI (theme ci-hardening))*
+- **RSDEP-03** Never allow cargo's `unused_dependencies`. *(check: `cargo shear --locked --deny-warnings`, CI job `linux` and `scripts/quality-gate.sh`)*
 - **RSDEP-04** Every `disallowed-methods` entry in `clippy.toml` has a `reason`, and a `replacement` where one exists. *(review: does the new entry tell the reader what to do instead?)*
 - **RSDEP-05** The commit that adds a direct dependency says its purpose, its maintainer and why std or an existing dependency does not do. *(review: is the new dependency justified in the commit message?)*
 - **RSDEP-06** Every advisory `ignore` in `deny.toml` has an id and a reason, and `cargo deny check` runs in CI. *(check: `cargo deny check`, CI job `deny` and `scripts/quality-gate.sh`)*

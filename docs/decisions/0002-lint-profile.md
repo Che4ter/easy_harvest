@@ -319,4 +319,13 @@ did it. The first row reverses a drop.
 | `numerics` | `clippy::cast_precision_loss` | 6 | 0 | c1020d9 |
 | `numerics` | `clippy::cast_sign_loss` | 9 | 0 | c1020d9 |
 | `numerics` | `clippy::float_cmp` | 3 | 0 | c1020d9 |
-| `api-shape` | `clippy::needless_pass_by_value` | 2 | +1 | this commit |
+| `api-shape` | `clippy::needless_pass_by_value` | 2 | +1 | ed97e42 |
+| `ci-hardening` | unused dependencies: `cargo shear` (RSDEP-03) | 0 | 0 | commit `ci: unused-dependency check` |
+
+`ci-hardening`, unused dependencies: cargo-machete 0.10.1 (published 2026-11-16) and
+cargo-shear 1.14.1 (published 2026-11-13) both report nothing on the current tree, so neither
+raises a false alarm on the target-specific dependencies (`gtk`, `winreg`, `windows-sys`,
+`tray-icon`) or the build dependency `winresource`. They differ when a dependency is really
+unused: with an unused crate added to the plain, the Linux-only and the build dependencies,
+cargo-machete reported only the plain one, cargo-shear all three. cargo-shear is the check
+(gate step and CI job `linux`, `--locked --deny-warnings`).
