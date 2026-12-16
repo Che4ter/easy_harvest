@@ -139,18 +139,6 @@ impl std::ops::Sub for Duration {
 }
 
 impl Date {
-    /// Temporary bridge for callers still on chrono (removed with Task 21).
-    #[must_use]
-    pub(crate) fn from_chrono(date: NaiveDate) -> Self {
-        Self(date)
-    }
-
-    /// Temporary bridge for callers still on chrono (removed with Task 21).
-    #[must_use]
-    pub(crate) fn to_chrono(self) -> NaiveDate {
-        self.0
-    }
-
     /// `None` for an impossible date.
     #[must_use]
     pub fn new(year: i32, month: u32, day: u32) -> Option<Self> {
@@ -296,12 +284,6 @@ impl Date {
 }
 
 impl Time {
-    /// Temporary bridge for callers still on chrono (removed with Task 21).
-    #[must_use]
-    pub(crate) fn from_chrono(time: NaiveTime) -> Self {
-        Self(time)
-    }
-
     /// The span from `self` to `other`, whole seconds; negative when `other`
     /// is earlier.
     #[must_use]
@@ -313,6 +295,16 @@ impl Time {
     #[must_use]
     pub fn new(hour: u32, minute: u32, second: u32) -> Option<Self> {
         NaiveTime::from_hms_opt(hour, minute, second).map(Self)
+    }
+
+    /// `minutes` earlier on the same day; `None` when that crosses midnight.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn minus_minutes(self, minutes: i64) -> Option<Self> {
+        let (time, wrapped) = self
+            .0
+            .overflowing_sub_signed(ChronoDuration::try_minutes(minutes)?);
+        (wrapped == 0).then_some(Self(time))
     }
 
     /// `HH:MM`.
@@ -336,12 +328,6 @@ impl Time {
 }
 
 impl Timestamp {
-    /// Temporary bridge for the clock reads that stay until Task 22.
-    #[must_use]
-    pub(crate) fn from_chrono(instant: DateTime<Utc>) -> Self {
-        Self(instant)
-    }
-
     /// Seconds since 1970-01-01T00:00:00Z; `None` outside the supported range.
     #[must_use]
     pub fn from_unix_seconds(seconds: i64) -> Option<Self> {
@@ -379,6 +365,14 @@ impl Timestamp {
 #[must_use]
 pub(crate) fn bridge_local_now() -> LocalDateTime {
     LocalDateTime(Local::now().naive_local())
+}
+
+/// The current instant.
+///
+/// Temporary until clock injection (Task 22/23), like `bridge_local_now`.
+#[must_use]
+pub(crate) fn bridge_utc_now() -> Timestamp {
+    Timestamp(Utc::now())
 }
 
 impl LocalDateTime {
@@ -567,12 +561,41 @@ mod tests {
         assert_eq!(date.days_until(d(2026, 2, 28)), -2);
         assert_eq!(Date::new(2026, 2, 29), None);
         assert!(Weekday::Monday < Weekday::Sunday);
-        assert_eq!(Weekday::Monday.name(), "Monday");
-        assert_eq!(Weekday::Wednesday.name(), "Wednesday");
-        assert_eq!(Weekday::Sunday.name(), "Sunday");
-        assert_eq!(Weekday::Monday.days_from_monday(), 0);
-        assert_eq!(Weekday::Friday.days_from_monday(), 4);
-        assert_eq!(Weekday::Sunday.days_from_monday(), 6);
+        let week = [
+            (Weekday::Monday, "Monday", 0),
+            (Weekday::Tuesday, "Tuesday", 1),
+            (Weekday::Wednesday, "Wednesday", 2),
+            (Weekday::Thursday, "Thursday", 3),
+            (Weekday::Friday, "Friday", 4),
+            (Weekday::Saturday, "Saturday", 5),
+            (Weekday::Sunday, "Sunday", 6),
+        ];
+        for (day, name, index) in week {
+            assert_eq!(day.name(), name);
+            assert_eq!(day.days_from_monday(), index);
+        }
+    }
+
+    #[test]
+    fn minus_minutes_stays_within_the_day() {
+        let noon = Time::new(12, 0, 30).unwrap();
+        assert_eq!(noon.minus_minutes(77), Time::new(10, 43, 30));
+        assert_eq!(Time::new(0, 30, 0).unwrap().minus_minutes(31), None);
+        assert_eq!(
+            Time::new(0, 30, 0).unwrap().minus_minutes(30),
+            Time::new(0, 0, 0)
+        );
+    }
+
+    #[test]
+    fn all_twelve_month_abbreviations() {
+        let expected = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        for (index, name) in expected.into_iter().enumerate() {
+            let month = u32::try_from(index).unwrap() + 1;
+            assert_eq!(d(2026, month, 1).month_abbrev(), name);
+        }
     }
 
     #[test]

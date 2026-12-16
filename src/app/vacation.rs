@@ -1,5 +1,6 @@
 use super::tasks::build_vacation_entries;
-use super::{EasyHarvest, Message, NaiveDate, Task, TimeEntry};
+use super::{EasyHarvest, Message, Task, TimeEntry};
+use crate::time::Date;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
 
@@ -228,11 +229,8 @@ impl EasyHarvest {
                 let Some(form) = &mut self.vacation.form else {
                     return Task::none();
                 };
-                let parse = |s: &str| {
-                    NaiveDate::parse_from_str(s.trim(), "%d.%m.%Y")
-                        .or_else(|_| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d"))
-                        .ok()
-                };
+                let parse =
+                    |s: &str| Date::parse_swiss(s.trim()).or_else(|| Date::parse_iso(s.trim()));
                 let from = parse(&form.from_input.clone());
                 let to_str = if form.to_input.trim().is_empty() {
                     form.from_input.clone()

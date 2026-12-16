@@ -57,10 +57,7 @@ impl ProjectBudgetStore {
         // Try migrating from the old flat format.
         let (legacy, backup) = super::io::load_json::<LegacyProjectBudgets>(&path).into_parts();
         if let Some(old) = legacy {
-            let current_year = crate::time::Timestamp::from_chrono(chrono::Utc::now())
-                .to_local()
-                .date()
-                .year(); // clock read stays until Task 22
+            let current_year = crate::time::bridge_utc_now().to_local().date().year(); // clock read stays until Task 22
             let budgets: Vec<ProjectBudget> = old
                 .budgets
                 .into_iter()

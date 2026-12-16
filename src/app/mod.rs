@@ -1,4 +1,3 @@
-use chrono::{Datelike, Local, NaiveDate};
 use iced::font::Family;
 use iced::widget::{Space, button, container, row, text};
 use iced::{self, Color, Element, Font, Subscription, Task, Theme, font, keyboard, window};
@@ -15,6 +14,7 @@ use crate::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use crate::state::work_day::WorkPhase;
 use crate::stats::{HolidayStats, YearBalance, year_to_date_balance};
+use crate::time::Date;
 use crate::ui::{
     billable_view, day_view, project_tracking_view, settings_view, stats_view, team_view,
     vacation_view,
@@ -330,7 +330,7 @@ pub struct EasyHarvest {
     pub harvest_user_is_admin: bool,
     pub assignments: Vec<ProjectAssignment>,
     pub favorites: Favorites,
-    pub current_date: NaiveDate,
+    pub current_date: Date,
     pub entries: Vec<TimeEntry>,
     pub entry_form: Option<EntryForm>,
     pub pending_delete: Option<i64>,
@@ -520,7 +520,7 @@ pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
 fn load_startup_stores(
     bootstrap: &BootstrapConfig,
     bootstrap_corrupt: Option<crate::state::io::CorruptFile>,
-    today: NaiveDate,
+    today: Date,
 ) -> StartupStores {
     let mut corrupt = Vec::new();
     corrupt.extend(bootstrap_corrupt);
@@ -566,7 +566,7 @@ impl EasyHarvest {
 
         let (bootstrap, bootstrap_corrupt) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
-        let today = Local::now().naive_local().date();
+        let today = crate::time::bridge_local_now().date();
         let StartupStores {
             settings,
             work_day_store,
@@ -600,9 +600,7 @@ impl EasyHarvest {
         let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
 
         #[cfg(not(target_os = "macos"))]
-        let initial_tray_phase = work_day_store
-            .get_or_default(crate::time::Date::from_chrono(today))
-            .phase();
+        let initial_tray_phase = work_day_store.get_or_default(today).phase();
 
         let mut state = Self {
             page: Page::Settings,
@@ -762,7 +760,7 @@ impl EasyHarvest {
     /// live connection return `Task::none()` immediately.
     #[cfg(test)]
     pub(super) fn test_instance(data_dir: &std::path::Path) -> Self {
-        let today = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+        let today = Date::new(2025, 1, 15).unwrap();
         let settings = Settings {
             data_dir: data_dir.to_path_buf(),
             ..Default::default()

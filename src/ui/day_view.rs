@@ -55,7 +55,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
 fn date_header(state: &EasyHarvest) -> Element<'_, Message> {
     let today = crate::time::bridge_local_now().date();
-    let d = Date::from_chrono(state.current_date);
+    let d = state.current_date;
 
     let weekday = d.weekday().name();
     let date_str = format!("{weekday}, {} {}", month_name(d.month()), d.day());
@@ -164,9 +164,7 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
 
     // Drive the bar off the work day tracker so it reflects actual time at desk.
     let now = crate::time::bridge_local_now();
-    let work_day = state
-        .work_day_store
-        .get_or_default(Date::from_chrono(state.current_date));
+    let work_day = state.work_day_store.get_or_default(state.current_date);
     let worked_h = work_day.worked_hours(now.time());
     let phase = work_day.phase();
 
@@ -258,7 +256,7 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
 fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
     let now = crate::time::bridge_local_now();
     let today = now.date();
-    let current = Date::from_chrono(state.current_date);
+    let current = state.current_date;
     let is_today = current == today;
     let work_day = state.work_day_store.get_or_default(current);
     let phase = work_day.phase();
@@ -943,7 +941,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
     // so the button label reflects what pressing it does.
     let fill_remaining = state
         .work_day_store
-        .get_or_default(Date::from_chrono(state.current_date))
+        .get_or_default(state.current_date)
         .unbooked_hours(
             booked_total - editing_hours,
             crate::time::bridge_local_now().time(),
@@ -1079,8 +1077,8 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
 
 fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
     let today = crate::time::bridge_local_now().date();
-    let m = Date::from_chrono(state.date_picker.month);
-    let current = Date::from_chrono(state.current_date);
+    let m = state.date_picker.month;
+    let current = state.current_date;
     let year = m.year();
     let month = m.month();
 
@@ -1182,7 +1180,7 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
                         })
                         .padding([4, 2])
                         .width(Length::FillPortion(1))
-                        .on_press(Message::Nav(NavMsg::DatePickerSelect(date.to_chrono())))
+                        .on_press(Message::Nav(NavMsg::DatePickerSelect(date)))
                         .into()
                     }
                 })

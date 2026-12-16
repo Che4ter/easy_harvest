@@ -9,27 +9,32 @@
 //! Run one:
 //!   `HARVEST_TOKEN=<token> HARVEST_ACCOUNT_ID=<id> cargo test test_user -- --ignored`
 
-use chrono::{Datelike, Duration, NaiveDate};
 use easy_harvest::harvest::client::{HarvestClient, HarvestError};
 use easy_harvest::harvest::models::{CreateTimeEntry, UpdateTimeEntry};
 use easy_harvest::state::token;
 use easy_harvest::stats;
-use easy_harvest::time::Date;
+use easy_harvest::time::{Date, Timestamp};
 
-/// The facade date for a chrono date (the tests move to the facade in Task 24).
-fn facade(date: NaiveDate) -> Date {
-    Date::new(date.year(), date.month(), date.day()).expect("a real calendar date")
+/// Today's date on the local wall clock.
+fn today() -> Date {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("the clock is after 1970")
+        .as_secs();
+    Timestamp::from_unix_seconds(i64::try_from(seconds).expect("seconds fit"))
+        .expect("a supported instant")
+        .to_local()
+        .date()
 }
 
 /// Returns a Monday at least 30 days in the future, safe to use as a test date.
 fn safe_test_date() -> String {
-    let today = chrono::Local::now().naive_local().date();
-    let mut date = today + Duration::days(30);
+    let mut date = today().add_days(30).expect("a supported date");
     // Advance to the next Monday
-    while date.weekday().num_days_from_monday() != 0 {
-        date += Duration::days(1);
+    while date.weekday().days_from_monday() != 0 {
+        date = date.add_days(1).expect("a supported date");
     }
-    date.format("%Y-%m-%d").to_string()
+    date.iso()
 }
 
 /// Find an active project + task from assignments, or panic with a clear message.
@@ -123,7 +128,7 @@ async fn test_project_assignments() {
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_today_entries() {
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let today = today().iso();
     let entries = client()
         .list_all_time_entries(None, &today, &today)
         .await
@@ -274,7 +279,7 @@ fn test_keyring_save_load() {
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_stats_current_month() {
-    let today = chrono::Local::now().naive_local().date();
+    let today = today();
     let (from, to) = stats::month_bounds(today.year(), today.month()).unwrap();
 
     let entries = client()
@@ -284,7 +289,7 @@ async fn test_stats_current_month() {
 
     println!("Entries for {from} – {to}: {}", entries.len());
 
-    let period = stats::period_stats(&entries, from, to, 8.0, &[], facade(today));
+    let period = stats::period_stats(&entries, from, to, 8.0, &[], today);
     println!("  Total hours:    {:.2}h", period.total_hours);
     println!("  Expected hours: {:.2}h", period.expected_hours);
     println!("  Balance:        {:+.2}h", period.balance_hours);
@@ -311,7 +316,7 @@ async fn test_stats_current_month() {
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_stats_holiday_year() {
-    let today = chrono::Local::now().naive_local().date();
+    let today = today();
     let year = today.year();
     let (from, to) = easy_harvest::time::Date::year_bounds(year).unwrap();
 
@@ -336,7 +341,7 @@ async fn test_stats_holiday_year() {
     );
 
     // Year-to-date balance with zero carryover
-    let ytd = stats::year_to_date_balance(&entries, year, None, 8.0, &[], 0.0, 0.0, facade(today));
+    let ytd = stats::year_to_date_balance(&entries, year, None, 8.0, &[], 0.0, 0.0, today);
     println!("\nYear-to-date balance:");
     println!("  Total hours:    {:.2}h", ytd.period.total_hours);
     println!("  Expected hours: {:.2}h", ytd.period.expected_hours);
@@ -389,7 +394,7 @@ async fn test_delete_nonexistent_entry_returns_api_error() {
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_date_range_boundaries() {
-    let today = chrono::Local::now().naive_local().date();
+    let today = today();
     let (from, to) = stats::month_bounds(today.year(), today.month()).unwrap();
     let from_str = from.iso();
     let to_str = to.iso();
@@ -416,11 +421,7 @@ async fn test_date_range_boundaries() {
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_single_day_range() {
-    let today = chrono::Local::now()
-        .naive_local()
-        .date()
-        .format("%Y-%m-%d")
-        .to_string();
+    let today = today().iso();
 
     let entries = client()
         .list_all_time_entries(None, &today, &today)
@@ -445,10 +446,10 @@ async fn test_single_day_range() {
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_entry_fields_are_valid() {
-    let today = chrono::Local::now().naive_local().date();
+    let today = today();
     let (from, _) = stats::month_bounds(today.year(), today.month()).unwrap();
     let from_str = from.iso();
-    let to_str = today.format("%Y-%m-%d").to_string();
+    let to_str = today.iso();
 
     let entries = client()
         .list_all_time_entries(None, &from_str, &to_str)
@@ -481,8 +482,7 @@ async fn test_entry_fields_are_valid() {
         );
         assert!(entry.user.id > 0, "user id must be positive");
         // spent_date must parse as YYYY-MM-DD
-        NaiveDate::parse_from_str(&entry.spent_date, "%Y-%m-%d")
-            .expect("spent_date must be YYYY-MM-DD");
+        Date::parse_iso(&entry.spent_date).expect("spent_date must be YYYY-MM-DD");
     }
 
     println!("Validated {} entries — all fields OK", entries.len());
@@ -664,7 +664,7 @@ async fn test_timer_restart_and_stop() {
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_pagination_total_hours_consistent() {
-    let today = chrono::Local::now().naive_local().date();
+    let today = today();
     let year = today.year();
     let (from, to) = easy_harvest::time::Date::year_bounds(year).unwrap();
     let from_str = from.iso();
@@ -690,8 +690,7 @@ async fn test_pagination_total_hours_consistent() {
 
     // All entries must fall within the requested year
     for entry in &entries {
-        let date =
-            NaiveDate::parse_from_str(&entry.spent_date, "%Y-%m-%d").expect("invalid spent_date");
+        let date = Date::parse_iso(&entry.spent_date).expect("invalid spent_date");
         assert_eq!(
             date.year(),
             year,
@@ -715,7 +714,7 @@ async fn test_pagination_total_hours_consistent() {
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_month_summaries_match_ytd_total() {
-    let today = chrono::Local::now().naive_local().date();
+    let today = today();
     let year = today.year();
     let (from, to) = easy_harvest::time::Date::year_bounds(year).unwrap();
 
@@ -724,12 +723,12 @@ async fn test_month_summaries_match_ytd_total() {
         .await
         .expect("list_all_time_entries failed");
 
-    let months = stats::month_summaries(&entries, year, None, 8.0, &[], facade(today));
+    let months = stats::month_summaries(&entries, year, None, 8.0, &[], today);
     let month_total: f64 = months.iter().map(|m| m.total_hours).sum();
 
     // YTD uses the same entries filtered to today, which is the same set
     // month_summaries uses (entries past today are simply not fetched yet).
-    let ytd = stats::year_to_date_balance(&entries, year, None, 8.0, &[], 0.0, 0.0, facade(today));
+    let ytd = stats::year_to_date_balance(&entries, year, None, 8.0, &[], 0.0, 0.0, today);
 
     println!("Month-by-month total: {month_total:.2}h");
     println!("YTD period total:     {:.2}h", ytd.period.total_hours);

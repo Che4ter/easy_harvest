@@ -1,9 +1,10 @@
 use super::{
-    Datelike, EasyHarvest, HolidayStats, Local, Message, NaiveDate, OvertimeAdjustmentForm,
-    OvertimeAdjustmentStore, Page, Task, YearBalance,
+    EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
+    Task, YearBalance,
 };
 use crate::state::settings::YearCarryover;
 use crate::state::team::TeamMember;
+use crate::time::Date;
 use std::collections::{BTreeMap, HashMap};
 
 // ── Sub-state ────────────────────────────────────────────────────────────────
@@ -89,7 +90,7 @@ pub enum TeamMsg {
     MemberSave(i64),
     /// Auto-detect result for a newly added member's `first_work_day`,
     /// dispatched automatically right after `AddMember` — no manual button.
-    FirstWorkDayDetected(i64, Result<Option<NaiveDate>, String>),
+    FirstWorkDayDetected(i64, Result<Option<Date>, String>),
     WorkPercentageInputChanged(i64, String),
     WorkPercentageSave(i64),
 
@@ -429,7 +430,6 @@ impl EasyHarvest {
             TeamMsg::FirstWorkDayDetected(id, result) => {
                 match result {
                     Ok(Some(date)) => {
-                        let date = crate::time::Date::from_chrono(date);
                         let Some(member) = self.team_settings.member_mut(id) else {
                             return Task::none();
                         };
@@ -507,7 +507,7 @@ impl EasyHarvest {
             }
 
             TeamMsg::CarryoverSyncStart(id) => {
-                let current_year = Local::now().naive_local().date().year();
+                let current_year = crate::time::bridge_local_now().date().year();
                 let Some(member) = self.team_settings.member(id) else {
                     return Task::none();
                 };
@@ -567,7 +567,7 @@ impl EasyHarvest {
                 // are now stale — refresh them. Without this, a card can show
                 // wrong overtime/vacation numbers until the next manual
                 // Refresh or Team page revisit.
-                let current_year = Local::now().naive_local().date().year();
+                let current_year = crate::time::bridge_local_now().date().year();
                 let chain_finished = self.team_settings.member(id).is_some_and(|m| {
                     m.first_work_day.is_some_and(|fwd| {
                         crate::stats::first_missing_carryover_year(
@@ -626,7 +626,7 @@ impl EasyHarvest {
             }
 
             TeamMsg::AdjSubmit(id) => {
-                let current_year = Local::now().naive_local().date().year();
+                let current_year = crate::time::bridge_local_now().date().year();
                 let Some(form) = self.team.adjustment_forms.get(&id).cloned() else {
                     return Task::none();
                 };
@@ -648,7 +648,7 @@ impl EasyHarvest {
                         .adjustments_for_mut(adj_year)
                         .push(crate::state::overtime_adjustments::OvertimeAdjustment {
                             id: adj_id,
-                            date: validated.date.format("%Y-%m-%d").to_string(),
+                            date: validated.date.iso(),
                             hours: validated.hours,
                             reason: validated.reason,
                         });
@@ -670,7 +670,7 @@ impl EasyHarvest {
             }
 
             TeamMsg::AdjDelete(id, adj_id) => {
-                let current_year = Local::now().naive_local().date().year();
+                let current_year = crate::time::bridge_local_now().date().year();
                 let removed: Vec<_> = self.team_settings.member(id).map_or_default(|m| {
                     m.overtime_adjustments
                         .adjustments_for(current_year)

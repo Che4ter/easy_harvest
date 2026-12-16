@@ -1,8 +1,6 @@
 use super::{
-    CreateTimeEntry, EasyHarvest, Local, Message, ProjectAssignment, Task, TimeEntry,
-    UpdateTimeEntry,
+    CreateTimeEntry, EasyHarvest, Message, ProjectAssignment, Task, TimeEntry, UpdateTimeEntry,
 };
-use crate::time::{Date, Time};
 
 // ── Entry form ──────────────────────────────────────────────────────────────
 
@@ -271,7 +269,7 @@ impl EasyHarvest {
                         }
                         // M4-F5: the user may have navigated to another day
                         // while the request was in flight.
-                        if entry.spent_date == self.current_date.format("%Y-%m-%d").to_string() {
+                        if entry.spent_date == self.current_date.iso() {
                             self.entries.push(entry);
                         }
                         self.entry_form = None;
@@ -402,7 +400,7 @@ impl EasyHarvest {
                         // M4-F5: discard responses for entries that belong to a
                         // different date — the user navigated away while the request
                         // was in flight, so these entries are no longer displayed.
-                        let current = self.current_date.format("%Y-%m-%d").to_string();
+                        let current = self.current_date.iso();
                         if updated.spent_date != current {
                             return Task::none();
                         }
@@ -429,7 +427,7 @@ impl EasyHarvest {
                 match result {
                     Ok(updated) => {
                         // M4-F5: discard stale responses for a different date.
-                        let current = self.current_date.format("%Y-%m-%d").to_string();
+                        let current = self.current_date.iso();
                         if updated.spent_date != current {
                             return Task::none();
                         }
@@ -462,11 +460,11 @@ impl EasyHarvest {
                 // daily-hours setting — bookings should end up matching what
                 // the timer actually recorded, whether that's under or over
                 // the configured daily target.
-                let now = chrono::Local::now().naive_local().time();
+                let now = crate::time::bridge_local_now().time();
                 let remaining = self
                     .work_day_store
-                    .get_or_default(Date::from_chrono(self.current_date))
-                    .unbooked_hours(booked - editing_hours, Time::from_chrono(now));
+                    .get_or_default(self.current_date)
+                    .unbooked_hours(booked - editing_hours, now);
                 let total_mins = crate::state::work_day::hours_to_minutes(remaining);
                 let h = total_mins / 60;
                 let m = total_mins % 60;
@@ -510,7 +508,7 @@ impl EasyHarvest {
         self.entry_form
             .as_ref()
             .is_some_and(|f| f.editing_id.is_none())
-            && self.current_date == Local::now().naive_local().date()
+            && self.current_date == crate::time::bridge_local_now().date()
     }
 
     /// Create or update the entry in the form. With `start_timer` the new
@@ -572,7 +570,7 @@ impl EasyHarvest {
         let notes = form.notes_input.trim().to_string();
         let notes_opt = if notes.is_empty() { None } else { Some(notes) };
         let editing_id = form.editing_id;
-        let date = self.current_date.format("%Y-%m-%d").to_string();
+        let date = self.current_date.iso();
         let Some(client) = self.client.clone() else {
             return Task::none();
         };

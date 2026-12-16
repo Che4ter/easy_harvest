@@ -1,18 +1,18 @@
 use super::{
-    EasyHarvest, InstallError, Local, Message, NaiveDate, Page, SettingsMsg, Task, TeamMsg,
-    UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
+    Date, EasyHarvest, InstallError, Message, Page, SettingsMsg, Task, TeamMsg, UnsubmittedMsg,
+    UpdateState, WorkDayEditState, window, window_settings,
 };
 
 // ── Date picker state ───────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct DatePickerState {
     pub open: bool,
-    pub month: NaiveDate,
+    pub month: Date,
 }
 
 impl DatePickerState {
-    pub fn new(month: NaiveDate) -> Self {
+    pub fn new(month: Date) -> Self {
         Self { open: false, month }
     }
 }
@@ -28,7 +28,7 @@ pub enum NavMsg {
     DatePickerToggle,
     DatePickerMonthPrev,
     DatePickerMonthNext,
-    DatePickerSelect(NaiveDate),
+    DatePickerSelect(Date),
 }
 
 // ── Update ────────────────────────────────────────────────────────────────────
@@ -413,7 +413,7 @@ impl EasyHarvest {
             }
 
             NavMsg::DatePrev => {
-                self.current_date -= chrono::Duration::days(1);
+                self.current_date = self.current_date.add_days(-1).unwrap_or(self.current_date);
                 self.maybe_reload_work_day_store();
                 self.recompute_expected_hours();
                 self.entries.clear();
@@ -425,7 +425,7 @@ impl EasyHarvest {
             }
 
             NavMsg::DateNext => {
-                self.current_date += chrono::Duration::days(1);
+                self.current_date = self.current_date.add_days(1).unwrap_or(self.current_date);
                 self.maybe_reload_work_day_store();
                 self.recompute_expected_hours();
                 self.entries.clear();
@@ -437,7 +437,7 @@ impl EasyHarvest {
             }
 
             NavMsg::DateToday => {
-                self.current_date = Local::now().naive_local().date();
+                self.current_date = crate::time::bridge_local_now().date();
                 self.maybe_reload_work_day_store();
                 self.recompute_expected_hours();
                 self.entries.clear();
@@ -456,10 +456,7 @@ impl EasyHarvest {
 
             NavMsg::DatePickerMonthPrev => {
                 // Out of range: the view stays on the current month.
-                if let Some(prev) = crate::time::Date::from_chrono(self.date_picker.month)
-                    .shift_month(-1)
-                    .map(crate::time::Date::to_chrono)
-                {
+                if let Some(prev) = self.date_picker.month.shift_month(-1) {
                     self.date_picker.month = prev;
                 }
                 Task::none()
@@ -467,10 +464,7 @@ impl EasyHarvest {
 
             NavMsg::DatePickerMonthNext => {
                 // Out of range: the view stays on the current month.
-                if let Some(next) = crate::time::Date::from_chrono(self.date_picker.month)
-                    .shift_month(1)
-                    .map(crate::time::Date::to_chrono)
-                {
+                if let Some(next) = self.date_picker.month.shift_month(1) {
                     self.date_picker.month = next;
                 }
                 Task::none()

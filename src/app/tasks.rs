@@ -1,7 +1,7 @@
 use super::{
-    BillableMsg, BillableSummary, CurrentUserInfo, Datelike, EasyHarvest, EntryMsg, Local, Message,
-    NaiveDate, ProjectCache, SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg, VacationSummary,
-    WorkDayStore, swiss_public_holidays, year_to_date_balance,
+    BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, Message, ProjectCache,
+    SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg, VacationSummary, WorkDayStore,
+    swiss_public_holidays, year_to_date_balance,
 };
 use crate::state::project_budgets::BudgetScope;
 use crate::time::Date;
@@ -157,7 +157,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let date = self.current_date.format("%Y-%m-%d").to_string();
+        let date = self.current_date.iso();
         let r#gen = self.entries_gen;
         let user_id = self.effective_user_id();
         Task::perform(
@@ -218,7 +218,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = Local::now().naive_local().date();
+        let today = crate::time::bridge_local_now().date();
         let year = self.overtime_year;
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
@@ -263,9 +263,7 @@ impl EasyHarvest {
 
                 // Use first_work_day as effective start when it falls in the target year so
                 // expected hours are not inflated by months the user wasn't employed yet.
-                let effective_start = first_work_day
-                    .filter(|d| d.year() == year)
-                    .map(Date::to_chrono);
+                let effective_start = first_work_day.filter(|d| d.year() == year);
                 let (balance, holidays) = year_balance_and_holidays(
                     &all_entries,
                     year,
@@ -302,7 +300,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = Local::now().naive_local().date();
+        let today = crate::time::bridge_local_now().date();
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
         let balance_end = balance_end_for_year(year, today);
@@ -322,9 +320,7 @@ impl EasyHarvest {
                     .await
                     .map_err(|e| super::report(&e))?;
 
-                let effective_start = first_work_day
-                    .filter(|d| d.year() == year)
-                    .map(Date::to_chrono);
+                let effective_start = first_work_day.filter(|d| d.year() == year);
                 let (balance, holidays) = year_balance_and_holidays(
                     &all_entries,
                     year,
@@ -355,7 +351,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = Local::now().naive_local().date();
+        let today = crate::time::bridge_local_now().date();
         let year = today.year();
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
@@ -377,9 +373,7 @@ impl EasyHarvest {
                     .list_all_time_entries(Some(user_id), &from, &to)
                     .await
                     .map_err(|e| super::report(&e))?;
-                let effective_start = first_work_day
-                    .filter(|d| d.year() == year)
-                    .map(Date::to_chrono);
+                let effective_start = first_work_day.filter(|d| d.year() == year);
                 Ok(year_balance_and_holidays(
                     &all_entries,
                     year,
@@ -410,7 +404,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = Local::now().naive_local().date();
+        let today = crate::time::bridge_local_now().date();
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
         let balance_end = balance_end_for_year(year, today);
@@ -430,9 +424,7 @@ impl EasyHarvest {
                     .list_all_time_entries(Some(user_id), &from, &to)
                     .await
                     .map_err(|e| super::report(&e))?;
-                let effective_start = first_work_day
-                    .filter(|d| d.year() == year)
-                    .map(Date::to_chrono);
+                let effective_start = first_work_day.filter(|d| d.year() == year);
                 Ok(year_balance_and_holidays(
                     &all_entries,
                     year,
@@ -471,11 +463,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = Local::now()
-            .naive_local()
-            .date()
-            .format("%Y-%m-%d")
-            .to_string();
+        let today = crate::time::bridge_local_now().date().iso();
         Task::perform(
             async move {
                 let entries = client
@@ -484,10 +472,10 @@ impl EasyHarvest {
                     .map_err(|e| super::report(&e))?;
                 Ok(entries
                     .iter()
-                    .filter_map(|e| NaiveDate::parse_from_str(&e.spent_date, "%Y-%m-%d").ok())
+                    .filter_map(|e| Date::parse_iso(&e.spent_date))
                     .min())
             },
-            move |result: Result<Option<NaiveDate>, String>| {
+            move |result: Result<Option<Date>, String>| {
                 Message::Team(TeamMsg::FirstWorkDayDetected(user_id, result))
             },
         )
@@ -522,16 +510,12 @@ impl EasyHarvest {
             None => (format!("{year}-01-01"), format!("{year}-12-31")),
             Some(m) => {
                 // An impossible month or year has no range to load.
-                let (Some(first), Some(last)) = (
-                    Date::month_start(year, m).map(Date::to_chrono),
-                    Date::month_end(year, m).map(Date::to_chrono),
-                ) else {
+                let (Some(first), Some(last)) =
+                    (Date::month_start(year, m), Date::month_end(year, m))
+                else {
                     return Task::none();
                 };
-                (
-                    first.format("%Y-%m-%d").to_string(),
-                    last.format("%Y-%m-%d").to_string(),
-                )
+                (first.iso(), last.iso())
             }
         };
         let r#gen = self.billable_gen;
@@ -578,7 +562,7 @@ impl EasyHarvest {
     /// Update the tray's phase so the context menu shows the correct actions.
     #[cfg(not(target_os = "macos"))]
     pub(super) fn sync_tray_phase(&self) {
-        let today = Local::now().naive_local().date();
+        let today = crate::time::bridge_local_now().date();
         // work_day_store is scoped to whatever month the Day view's
         // current_date is showing, which may not be today's month (e.g.
         // the user browsed to a different month). Load today's month
@@ -587,11 +571,11 @@ impl EasyHarvest {
         let day = if self.work_day_store.year == today.year()
             && self.work_day_store.month == today.month()
         {
-            self.work_day_store.get_or_default(Date::from_chrono(today))
+            self.work_day_store.get_or_default(today)
         } else {
             WorkDayStore::load(&self.settings.data_dir, today.year(), today.month())
                 .0
-                .get_or_default(Date::from_chrono(today))
+                .get_or_default(today)
         };
         if let Ok(mut lock) = self.tray_phase.lock() {
             *lock = day.phase();
@@ -654,7 +638,7 @@ impl EasyHarvest {
                     self.settings.carryover.get(&year).cloned(),
                 ),
             };
-        let today = chrono::Local::now().naive_local().date();
+        let today = crate::time::bridge_local_now().date();
 
         // Single pass: parse the date once per entry and bucket into used vs booked.
         let entries = &self.vacation.entries;
@@ -662,8 +646,7 @@ impl EasyHarvest {
             .iter()
             .filter(|e| task_ids.contains(&e.task.id))
             .filter_map(|e| {
-                NaiveDate::parse_from_str(&e.spent_date, "%Y-%m-%d")
-                    .ok()
+                Date::parse_iso(&e.spent_date)
                     // M1-F3: guard against divide-by-zero when expected_per_day is 0
                     // (e.g. 0% work percentage) — return 0 days rather than Infinity.
                     .map(|d| {
@@ -710,14 +693,14 @@ impl EasyHarvest {
 
     pub(super) fn recompute_expected_hours(&mut self) {
         let d = self.current_date;
-        let wd = d.weekday().num_days_from_monday();
+        let wd = d.weekday().days_from_monday();
         if wd >= 5 {
             self.cached_expected_hours = 0.0;
             return;
         }
         let epd = self.settings.expected_hours_per_day();
         for h in &crate::state::settings::swiss_public_holidays(d.year()) {
-            if h.date == Date::from_chrono(d) {
+            if h.date == d {
                 self.cached_expected_hours = epd - h.credit_hours(epd);
                 return;
             }
@@ -752,10 +735,8 @@ impl EasyHarvest {
         let r#gen = self.project_tracking_gen;
 
         let from = format!("{year}-01-01");
-        let today = Local::now().naive_local().date();
-        let to = balance_end_for_year(year, today)
-            .format("%Y-%m-%d")
-            .to_string();
+        let today = crate::time::bridge_local_now().date();
+        let to = balance_end_for_year(year, today).iso();
 
         // Collect all project IDs from this year's budgets.
         let all_project_ids: std::collections::HashSet<i64> = self
@@ -852,11 +833,8 @@ impl EasyHarvest {
         };
         let r#gen = self.managed_budgets_gen;
         let user_id = self.harvest_user_id;
-        let month_start = Local::now()
-            .date_naive()
-            .with_day(1)
-            .unwrap_or_else(|| Local::now().date_naive());
-        let month_start = month_start.format("%Y-%m-%d").to_string();
+        let today = crate::time::bridge_local_now().date();
+        let month_start = today.shift_month(0).unwrap_or(today).iso();
         let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(3));
         Task::batch(self.project_tracking.managed.iter().map(|m| {
             let client = client.clone();
@@ -1014,14 +992,14 @@ pub enum VacationEntriesError {
 }
 
 pub(super) fn build_vacation_entries(
-    from: NaiveDate,
-    to: NaiveDate,
+    from: Date,
+    to: Date,
     vacation_year: i32,
     hours: f64,
     project_id: i64,
     task_id: i64,
 ) -> Result<Vec<crate::harvest::models::CreateTimeEntry>, VacationEntriesError> {
-    use chrono::Weekday;
+    use crate::time::Weekday;
 
     if from.year() != vacation_year || to.year() != vacation_year {
         return Err(VacationEntriesError::WrongYear { vacation_year });
@@ -1034,18 +1012,21 @@ pub(super) fn build_vacation_entries(
     let mut entries = Vec::new();
     let mut d = from;
     while d <= to {
-        let is_weekend = matches!(d.weekday(), Weekday::Sat | Weekday::Sun);
-        let is_holiday = holidays.iter().any(|h| h.date == Date::from_chrono(d));
+        let is_weekend = matches!(d.weekday(), Weekday::Saturday | Weekday::Sunday);
+        let is_holiday = holidays.iter().any(|h| h.date == d);
         if !is_weekend && !is_holiday {
             entries.push(crate::harvest::models::CreateTimeEntry {
                 project_id,
                 task_id,
-                spent_date: d.format("%Y-%m-%d").to_string(),
+                spent_date: d.iso(),
                 hours: Some(hours),
                 notes: None,
             });
         }
-        d += chrono::Duration::days(1);
+        let Some(next) = d.add_days(1) else {
+            break;
+        };
+        d = next;
     }
     if entries.is_empty() {
         return Err(VacationEntriesError::NoWorkdays);
@@ -1059,11 +1040,11 @@ pub(super) fn build_vacation_entries(
 /// hasn't started yet so there is no partial "elapsed portion" to clamp to
 /// (using `today`, which isn't even in that year, would wrongly exclude
 /// every entry booked in it, e.g. pre-booked future vacation).
-pub(super) fn balance_end_for_year(year: i32, today: chrono::NaiveDate) -> chrono::NaiveDate {
+pub(super) fn balance_end_for_year(year: i32, today: Date) -> Date {
     if year == today.year() {
         today
     } else {
-        chrono::NaiveDate::from_ymd_opt(year, 12, 31).unwrap_or(today)
+        Date::new(year, 12, 31).unwrap_or(today)
     }
 }
 
@@ -1078,8 +1059,8 @@ pub(super) fn balance_end_for_year(year: i32, today: chrono::NaiveDate) -> chron
 pub(super) fn year_balance_and_holidays(
     all_entries: &[crate::harvest::models::TimeEntry],
     year: i32,
-    balance_end: chrono::NaiveDate,
-    effective_start: Option<chrono::NaiveDate>,
+    balance_end: Date,
+    effective_start: Option<Date>,
     expected_per_day: f64,
     public_holidays: &[crate::state::settings::PublicHoliday],
     carryover: f64,
@@ -1087,7 +1068,7 @@ pub(super) fn year_balance_and_holidays(
     holiday_task_ids: &[i64],
     total_holiday_days: f64,
 ) -> (crate::stats::YearBalance, crate::stats::HolidayStats) {
-    let balance_end_str = balance_end.format("%Y-%m-%d").to_string();
+    let balance_end_str = balance_end.iso();
     let ytd_entries: Vec<_> = all_entries
         .iter()
         .filter(|e| e.spent_date.as_str() <= balance_end_str.as_str())
@@ -1096,12 +1077,12 @@ pub(super) fn year_balance_and_holidays(
     let balance = year_to_date_balance(
         &ytd_entries,
         year,
-        effective_start.map(crate::time::Date::from_chrono),
+        effective_start,
         expected_per_day,
         public_holidays,
         carryover,
         adj_total,
-        crate::time::Date::from_chrono(balance_end),
+        balance_end,
     );
     let holidays = crate::stats::holiday_stats(
         all_entries,
@@ -1123,12 +1104,12 @@ pub(super) fn year_balance_and_holidays(
 pub(super) fn month_summaries_ytd(
     all_entries: &[crate::harvest::models::TimeEntry],
     year: i32,
-    effective_start: Option<chrono::NaiveDate>,
+    effective_start: Option<Date>,
     expected_per_day: f64,
     public_holidays: &[crate::state::settings::PublicHoliday],
-    balance_end: chrono::NaiveDate,
+    balance_end: Date,
 ) -> Vec<crate::stats::MonthSummary> {
-    let balance_end_str = balance_end.format("%Y-%m-%d").to_string();
+    let balance_end_str = balance_end.iso();
     let ytd_entries: Vec<_> = all_entries
         .iter()
         .filter(|e| e.spent_date.as_str() <= balance_end_str.as_str())
@@ -1137,9 +1118,9 @@ pub(super) fn month_summaries_ytd(
     crate::stats::month_summaries(
         &ytd_entries,
         year,
-        effective_start.map(crate::time::Date::from_chrono),
+        effective_start,
         expected_per_day,
         public_holidays,
-        crate::time::Date::from_chrono(balance_end),
+        balance_end,
     )
 }

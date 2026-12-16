@@ -1,4 +1,5 @@
-use super::{Datelike, EasyHarvest, HolidayStats, Local, Message, NaiveDate, Task, YearBalance};
+use super::{EasyHarvest, HolidayStats, Message, Task, YearBalance};
+use crate::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
 
@@ -12,7 +13,7 @@ pub struct OvertimeAdjustmentForm {
 
 #[derive(Debug)]
 pub struct ValidatedAdjustment {
-    pub date: NaiveDate,
+    pub date: Date,
     pub hours: f64,
     pub reason: String,
 }
@@ -21,7 +22,7 @@ pub struct ValidatedAdjustment {
 #[derive(Debug, thiserror::Error)]
 pub enum AdjustmentError {
     #[error("Enter a valid date (DD.MM.YYYY).")]
-    Date(#[source] chrono::ParseError),
+    Date,
     #[error("Date must be in year {expected_year}.")]
     Year { expected_year: i32 },
     #[error("Enter a non-zero number of hours (negative to subtract).")]
@@ -37,9 +38,9 @@ impl OvertimeAdjustmentForm {
     ///
     /// - A message if the date is not `DD.MM.YYYY` or `YYYY-MM-DD`, if it lies outside `expected_year`, if the hours are not a non-zero number, or if the reason is empty.
     pub fn validate(&self, expected_year: i32) -> Result<ValidatedAdjustment, AdjustmentError> {
-        let date = NaiveDate::parse_from_str(self.date_input.trim(), "%d.%m.%Y")
-            .or_else(|_| NaiveDate::parse_from_str(self.date_input.trim(), "%Y-%m-%d"))
-            .map_err(AdjustmentError::Date)?;
+        let date = Date::parse_swiss(self.date_input.trim())
+            .or_else(|| Date::parse_iso(self.date_input.trim()))
+            .ok_or(AdjustmentError::Date)?;
         if date.year() != expected_year {
             return Err(AdjustmentError::Year { expected_year });
         }
@@ -147,7 +148,7 @@ impl EasyHarvest {
                             .first_work_day
                             .is_none_or(|d| year >= d.year());
                         if self.impersonating.is_none()
-                            && year < Local::now().naive_local().date().year()
+                            && year < crate::time::bridge_local_now().date().year()
                             && after_employment
                         {
                             let next = year + 1;
@@ -250,7 +251,7 @@ impl EasyHarvest {
                 self.overtime_adjustments.adjustments_for_mut(year).push(
                     crate::state::overtime_adjustments::OvertimeAdjustment {
                         id,
-                        date: validated.date.format("%Y-%m-%d").to_string(),
+                        date: validated.date.iso(),
                         hours: validated.hours,
                         reason: validated.reason,
                     },

@@ -1,7 +1,7 @@
 use super::{
-    BillablePageState, BootstrapConfig, Datelike, EasyHarvest, Favorites, HarvestClient, Local,
-    Message, OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday, Task,
-    Templates, VacationPageState, swiss_public_holidays,
+    BillablePageState, BootstrapConfig, EasyHarvest, Favorites, HarvestClient, Message,
+    OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday, Task, Templates,
+    VacationPageState, swiss_public_holidays,
 };
 use crate::secret::ApiToken;
 use crate::state::token;
@@ -329,7 +329,7 @@ impl EasyHarvest {
                 self.assignments.shrink_to_fit();
                 self.entries.clear();
                 self.entries.shrink_to_fit();
-                let cur_year = chrono::Local::now().naive_local().year();
+                let cur_year = crate::time::bridge_local_now().date().year();
                 self.vacation = VacationPageState::new(cur_year);
                 self.billable = BillablePageState::new(cur_year);
                 let (project_tracking, corrupt) =
@@ -716,7 +716,7 @@ impl EasyHarvest {
             }
 
             SettingsMsg::CarryoverSyncStart => {
-                let current_year = Local::now().naive_local().date().year();
+                let current_year = crate::time::bridge_local_now().date().year();
                 let Some(fwd) = self.settings.first_work_day else {
                     return Task::none();
                 };

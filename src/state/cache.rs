@@ -10,7 +10,7 @@ const TTL_SECONDS: i64 = 24 * 60 * 60;
 
 /// The one wall-clock read of this module; it moves behind the clock in Task 22.
 fn clock_read() -> Timestamp {
-    Timestamp::from_chrono(chrono::Utc::now())
+    crate::time::bridge_utc_now()
 }
 
 fn is_fresh(fetched_at: Timestamp) -> bool {
