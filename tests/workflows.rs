@@ -8,8 +8,9 @@
 //! - a toolchain selector (`cargo +1.100.1 build`): the second word is not the subcommand;
 //! - an environment prefix (`RUSTFLAGS=… cargo build`): the first word is not `cargo`.
 //!
-//! The `cargo bundle` check works per job, not per step: a locked build in another step of the
-//! same job (for example one guarded by a different `if:`) satisfies it.
+//! The `cargo bundle` check is per command: in the job's ordered command list, the command
+//! directly before each `cargo bundle` must be a locked `cargo build`. A locked build elsewhere
+//! in the job (another step, another `if:` branch) does not satisfy it.
 
 use std::fs;
 use std::io;
@@ -134,20 +135,23 @@ fn jobs(src: &str) -> Vec<(String, String)> {
     found
 }
 
-/// Jobs that run `cargo bundle` (exempt from `--locked`) without an earlier
-/// `cargo build … --locked` in the same job: the exemption relies on that build.
+/// Jobs with a `cargo bundle` (exempt from `--locked`) that does not directly follow a
+/// `cargo build … --locked` in the job's command list: the exemption relies on that build.
 fn bundles_without_locked_build(src: &str) -> Vec<String> {
     jobs(src)
         .into_iter()
         .filter(|(_, body)| {
             let commands = commands_in_order(body);
-            let Some(bundle) = commands.iter().position(|c| c.starts_with("cargo bundle")) else {
-                return false;
-            };
-            !commands[..bundle].iter().any(|c| {
-                let words: Vec<&str> = c.split_whitespace().collect();
-                words.starts_with(&["cargo", "build"]) && words.contains(&"--locked")
-            })
+            commands
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.starts_with("cargo bundle"))
+                .any(|(bundle, _)| {
+                    bundle == 0 || {
+                        let words: Vec<&str> = commands[bundle - 1].split_whitespace().collect();
+                        !(words.starts_with(&["cargo", "build"]) && words.contains(&"--locked"))
+                    }
+                })
         })
         .map(|(name, _)| name)
         .collect()
@@ -238,7 +242,7 @@ fn bundle_is_preceded_by_a_locked_build() -> io::Result<()> {
         let bad = bundles_without_locked_build(&src);
         assert!(
             bad.is_empty(),
-            "{name}: jobs run `cargo bundle` without an earlier `cargo build --locked`: {bad:?}"
+            "{name}: jobs run `cargo bundle` without a directly preceding `cargo build --locked`: {bad:?}"
         );
     }
     Ok(())
@@ -321,6 +325,28 @@ fn bundle_needs_an_earlier_locked_build_in_its_job() {
     assert_eq!(bundles_without_locked_build(other_job), ["b"]);
     let after = "jobs:\n  mac:\n    steps:\n      - run: |\n          cargo bundle\n          cargo build --locked\n";
     assert_eq!(bundles_without_locked_build(after), ["mac"]);
+    let between = "jobs:\n  mac:\n    steps:\n      - run: |\n          cargo build --release --locked\n          echo hi\n          cargo bundle --release\n";
+    assert_eq!(bundles_without_locked_build(between), ["mac"]);
+}
+
+#[test]
+fn release_without_its_macos_build_is_flagged() -> io::Result<()> {
+    let (_, release) = workflows()?
+        .into_iter()
+        .find(|(name, _)| name == "release.yml")
+        .expect("release.yml exists");
+    assert!(bundles_without_locked_build(&release).is_empty());
+    let mutated = release.replacen(
+        "          cargo build --release --locked\n          cargo bundle",
+        "          cargo bundle",
+        1,
+    );
+    assert_ne!(mutated, release, "the macOS build step was not found");
+    assert!(
+        !bundles_without_locked_build(&mutated).is_empty(),
+        "another job's locked build must not satisfy the bundle check"
+    );
+    Ok(())
 }
 
 #[test]
