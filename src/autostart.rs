@@ -1,15 +1,42 @@
+/// Why the autostart entry could not be created or removed.
+///
+/// Each variant's text is the OS error text, which is what the user is shown.
+#[derive(Debug, thiserror::Error)]
+pub enum AutostartError {
+    /// The path of the running executable cannot be determined.
+    #[error("{0}")]
+    CurrentExe(#[source] std::io::Error),
+    /// The directory for the autostart entry cannot be created.
+    #[error("{0}")]
+    CreateDir(#[source] std::io::Error),
+    /// The autostart entry cannot be written.
+    #[error("{0}")]
+    Write(#[source] std::io::Error),
+    /// The autostart entry cannot be deleted.
+    #[error("{0}")]
+    Remove(#[source] std::io::Error),
+    /// The `Run` registry key cannot be opened, or its value cannot be set or deleted.
+    #[cfg(target_os = "windows")]
+    #[error("{0}")]
+    Registry(#[source] std::io::Error),
+}
+
 /// Returns `true` if an autostart entry for this app exists on the current platform.
 pub fn is_enabled() -> bool {
     platform::is_enabled()
 }
 
 /// Creates the platform-specific autostart entry pointing at the current executable.
-/// Returns `Err` with a description if the operation failed.
 ///
 /// # Errors
 ///
-/// - A message with the OS error text if the current executable path cannot be determined, or if the entry cannot be written: on Linux and macOS the directory cannot be created or the `.desktop` or plist file cannot be written, on Windows the `Run` registry key cannot be opened or set. Other platforms never fail.
-pub fn enable() -> Result<(), String> {
+/// - [`AutostartError::CurrentExe`] if the current executable path cannot be determined.
+/// - [`AutostartError::CreateDir`] if (Linux and macOS) the entry's directory cannot be created.
+/// - [`AutostartError::Write`] if (Linux and macOS) the `.desktop` or plist file cannot be written.
+/// - `AutostartError::Registry` if (Windows) the `Run` registry key cannot be opened or set.
+///
+/// Other platforms never fail.
+pub fn enable() -> Result<(), AutostartError> {
     platform::enable()
 }
 
@@ -22,12 +49,14 @@ pub fn install_icon() {
 }
 
 /// Removes the platform-specific autostart entry.
-/// Returns `Err` with a description if the operation failed.
 ///
 /// # Errors
 ///
-/// - A message with the OS error text if the entry exists but cannot be removed: on Linux and macOS the file cannot be deleted, on Windows the `Run` key cannot be opened or the value cannot be deleted. A missing entry is not an error.
-pub fn disable() -> Result<(), String> {
+/// - [`AutostartError::Remove`] if (Linux and macOS) the entry exists but the file cannot be deleted.
+/// - `AutostartError::Registry` if (Windows) the `Run` key cannot be opened (other than missing) or the value cannot be deleted.
+///
+/// A missing entry is not an error.
+pub fn disable() -> Result<(), AutostartError> {
     platform::disable()
 }
 
@@ -35,6 +64,7 @@ pub fn disable() -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 mod platform {
+    use super::AutostartError;
     use std::path::PathBuf;
 
     fn desktop_path() -> PathBuf {
@@ -51,11 +81,11 @@ mod platform {
         desktop_path().exists()
     }
 
-    pub fn enable() -> Result<(), String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    pub fn enable() -> Result<(), AutostartError> {
+        let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
         let path = desktop_path();
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(parent).map_err(AutostartError::CreateDir)?;
         }
         let content = format!(
             "[Desktop Entry]\n\
@@ -70,7 +100,7 @@ mod platform {
              X-GNOME-Autostart-enabled=true\n",
             exe.display()
         );
-        std::fs::write(&path, content).map_err(|e| e.to_string())
+        std::fs::write(&path, content).map_err(AutostartError::Write)
     }
 
     /// Write the embedded 128×128 PNG to the freedesktop hicolor icon theme so
@@ -104,10 +134,10 @@ mod platform {
         }
     }
 
-    pub fn disable() -> Result<(), String> {
+    pub fn disable() -> Result<(), AutostartError> {
         let path = desktop_path();
         if path.exists() {
-            std::fs::remove_file(path).map_err(|e| e.to_string())
+            std::fs::remove_file(path).map_err(AutostartError::Remove)
         } else {
             Ok(())
         }
@@ -118,6 +148,7 @@ mod platform {
 
 #[cfg(target_os = "windows")]
 mod platform {
+    use super::AutostartError;
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
 
@@ -131,16 +162,16 @@ mod platform {
             .is_ok()
     }
 
-    pub fn enable() -> Result<(), String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    pub fn enable() -> Result<(), AutostartError> {
+        let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
         let exe_str = exe.to_string_lossy().into_owned();
         RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
             .and_then(|key| key.set_value(VALUE_NAME, &exe_str))
-            .map_err(|e| e.to_string())
+            .map_err(AutostartError::Registry)
     }
 
-    pub fn disable() -> Result<(), String> {
+    pub fn disable() -> Result<(), AutostartError> {
         RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
             .and_then(|key| key.delete_value(VALUE_NAME))
@@ -152,7 +183,7 @@ mod platform {
                     Err(e)
                 }
             })
-            .map_err(|e| e.to_string())
+            .map_err(AutostartError::Registry)
     }
 }
 
@@ -160,6 +191,7 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 mod platform {
+    use super::AutostartError;
     use std::path::PathBuf;
 
     const LABEL: &str = "com.easyharvest";
@@ -175,12 +207,13 @@ mod platform {
         plist_path().exists()
     }
 
-    pub fn enable() -> Result<(), String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    pub fn enable() -> Result<(), AutostartError> {
+        let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
         let exe_str = exe.to_string_lossy();
         let path = plist_path();
-        std::fs::create_dir_all(path.parent().expect("plist path always has a parent"))
-            .map_err(|e| e.to_string())?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(AutostartError::CreateDir)?;
+        }
         let content = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
              <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
@@ -198,13 +231,13 @@ mod platform {
              </dict>\n\
              </plist>\n"
         );
-        std::fs::write(&path, content).map_err(|e| e.to_string())
+        std::fs::write(&path, content).map_err(AutostartError::Write)
     }
 
-    pub fn disable() -> Result<(), String> {
+    pub fn disable() -> Result<(), AutostartError> {
         let path = plist_path();
         if path.exists() {
-            std::fs::remove_file(path).map_err(|e| e.to_string())
+            std::fs::remove_file(path).map_err(AutostartError::Remove)
         } else {
             Ok(())
         }
@@ -215,13 +248,43 @@ mod platform {
 
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod platform {
+    use super::AutostartError;
+
     pub fn is_enabled() -> bool {
         false
     }
-    pub fn enable() -> Result<(), String> {
+    pub fn enable() -> Result<(), AutostartError> {
         Ok(())
     }
-    pub fn disable() -> Result<(), String> {
+    pub fn disable() -> Result<(), AutostartError> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn io_error() -> std::io::Error {
+        std::io::Error::other("disk on fire")
+    }
+
+    #[test]
+    fn display_is_the_os_error_text() {
+        let text = io_error().to_string();
+        assert_eq!(AutostartError::CurrentExe(io_error()).to_string(), text);
+        assert_eq!(AutostartError::CreateDir(io_error()).to_string(), text);
+        assert_eq!(AutostartError::Write(io_error()).to_string(), text);
+        assert_eq!(AutostartError::Remove(io_error()).to_string(), text);
+    }
+
+    #[test]
+    fn the_os_error_is_the_source() {
+        use std::error::Error as _;
+        let err = AutostartError::Write(io_error());
+        assert_eq!(
+            err.source().map(ToString::to_string).as_deref(),
+            Some("disk on fire")
+        );
     }
 }

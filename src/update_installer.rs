@@ -70,11 +70,34 @@ pub fn verify_checksum(bytes: &[u8], expected_hex: &str) -> bool {
 
 // ── Download ──────────────────────────────────────────────────────────────────
 
-async fn http_get(url: &str, timeout_secs: u64) -> Result<reqwest::Response, String> {
+/// Why a download failed.
+///
+/// Each variant's text is what the user is shown: the cause text, or for a
+/// non-success status the URL and status.
+#[derive(Debug, thiserror::Error)]
+pub enum UpdateError {
+    /// The HTTP client cannot be built.
+    #[error("{0}")]
+    Client(#[source] reqwest::Error),
+    /// The request fails or times out.
+    #[error("{0}")]
+    Request(#[source] reqwest::Error),
+    /// The server answers with a non-success status.
+    #[error("request to {url} failed: HTTP {status}")]
+    Status {
+        url: String,
+        status: reqwest::StatusCode,
+    },
+    /// The response body cannot be read.
+    #[error("{0}")]
+    Body(#[source] reqwest::Error),
+}
+
+async fn http_get(url: &str, timeout_secs: u64) -> Result<reqwest::Response, UpdateError> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(UpdateError::Client)?;
     let resp = client
         .get(url)
         .header(
@@ -83,9 +106,12 @@ async fn http_get(url: &str, timeout_secs: u64) -> Result<reqwest::Response, Str
         )
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(UpdateError::Request)?;
     if !resp.status().is_success() {
-        return Err(format!("request to {url} failed: HTTP {}", resp.status()));
+        return Err(UpdateError::Status {
+            url: url.to_owned(),
+            status: resp.status(),
+        });
     }
     Ok(resp)
 }
@@ -94,13 +120,16 @@ async fn http_get(url: &str, timeout_secs: u64) -> Result<reqwest::Response, Str
 ///
 /// # Errors
 ///
-/// - A message if the HTTP client cannot be built, the request fails or times out (300 seconds), the status is not a success (the message names the URL and status), or the body cannot be read.
-pub async fn download_bytes(url: &str) -> Result<Vec<u8>, String> {
+/// - [`UpdateError::Client`] if the HTTP client cannot be built.
+/// - [`UpdateError::Request`] if the request fails or times out (300 seconds).
+/// - [`UpdateError::Status`] if the status is not a success (names the URL and status).
+/// - [`UpdateError::Body`] if the body cannot be read.
+pub async fn download_bytes(url: &str) -> Result<Vec<u8>, UpdateError> {
     let resp = http_get(url, 300).await?;
     resp.bytes()
         .await
         .map(|b| b.to_vec())
-        .map_err(|e| e.to_string())
+        .map_err(UpdateError::Body)
 }
 
 // ── Install + relaunch ───────────────────────────────────────────────────────
@@ -113,6 +142,12 @@ pub async fn download_bytes(url: &str) -> Result<Vec<u8>, String> {
 pub enum InstallError {
     ReplaceFailed(String),
     RelaunchFailed(String),
+}
+
+/// Logs the cause, then flattens it into the `Clone` string the app matches on.
+fn replace_failed(e: impl std::error::Error) -> InstallError {
+    tracing::warn!(error = %e, "could not replace the running executable");
+    InstallError::ReplaceFailed(e.to_string())
 }
 
 /// Install `bytes` as the running executable and relaunch it.
@@ -129,17 +164,15 @@ pub enum InstallError {
 /// - [`InstallError::ReplaceFailed`] if the executable path cannot be determined or has no parent directory, if the temporary file cannot be written, or if `self_replace` cannot swap it in.
 /// - [`InstallError::RelaunchFailed`] if the binary was replaced but the new process cannot be started.
 pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
-    let current_exe =
-        std::env::current_exe().map_err(|e| InstallError::ReplaceFailed(e.to_string()))?;
+    let current_exe = std::env::current_exe().map_err(replace_failed)?;
     let dir = current_exe.parent().ok_or_else(|| {
         InstallError::ReplaceFailed("executable has no parent directory".to_string())
     })?;
     let tmp_path = dir.join(format!(".easy_harvest-update-{}.tmp", std::process::id()));
 
-    std::fs::write(&tmp_path, bytes).map_err(|e| InstallError::ReplaceFailed(e.to_string()))?;
+    std::fs::write(&tmp_path, bytes).map_err(replace_failed)?;
 
-    let replace_result = self_replace::self_replace(&tmp_path)
-        .map_err(|e| InstallError::ReplaceFailed(e.to_string()));
+    let replace_result = self_replace::self_replace(&tmp_path).map_err(replace_failed);
     if let Err(e) = std::fs::remove_file(&tmp_path) {
         tracing::warn!(error = %e, "could not remove the temporary update file");
     }
@@ -147,7 +180,10 @@ pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
 
     std::process::Command::new(&current_exe)
         .spawn()
-        .map_err(|e| InstallError::RelaunchFailed(e.to_string()))?;
+        .map_err(|e| {
+            tracing::warn!(error = %e, "could not relaunch after the update");
+            InstallError::RelaunchFailed(e.to_string())
+        })?;
     Ok(())
 }
 
@@ -168,6 +204,46 @@ mod tests {
             json!({"name": "easy_harvest-windows-x86_64.exe", "browser_download_url": "https://example.com/win-bin", "digest": "sha256:bbbb"}),
             json!({"name": "easy_harvest-macos-aarch64.zip", "browser_download_url": "https://example.com/mac-zip", "digest": "sha256:cccc"}),
         ]
+    }
+
+    /// A real `reqwest::Error`, produced without any network access.
+    fn reqwest_error() -> reqwest::Error {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(1))
+            .build()
+            .expect("client builds")
+            .get("http://")
+            .build()
+            .expect_err("an empty host is not a valid URL")
+    }
+
+    #[test]
+    fn update_error_display_is_the_cause_text() {
+        let text = reqwest_error().to_string();
+        assert_eq!(UpdateError::Client(reqwest_error()).to_string(), text);
+        assert_eq!(UpdateError::Request(reqwest_error()).to_string(), text);
+        assert_eq!(UpdateError::Body(reqwest_error()).to_string(), text);
+    }
+
+    #[test]
+    fn update_error_status_names_url_and_status() {
+        let err = UpdateError::Status {
+            url: "https://example.com/bin".into(),
+            status: reqwest::StatusCode::NOT_FOUND,
+        };
+        assert_eq!(
+            err.to_string(),
+            "request to https://example.com/bin failed: HTTP 404 Not Found"
+        );
+    }
+
+    #[test]
+    fn install_error_keeps_the_cause_text_in_its_string() {
+        let InstallError::ReplaceFailed(text) = replace_failed(std::io::Error::other("nope"))
+        else {
+            panic!("expected ReplaceFailed");
+        };
+        assert_eq!(text, "nope");
     }
 
     #[test]

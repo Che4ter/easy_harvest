@@ -4268,6 +4268,7 @@ fn stub_harvest(delete_status: u16) -> String {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    // Intentionally detached: the listener thread ends with the test process.
     std::thread::spawn(move || {
         let mut posts = 0;
         for stream in listener.incoming() {
