@@ -152,11 +152,11 @@ Today: `cast_possible_truncation` 22, `cast_sign_loss` 9, `cast_precision_loss` 
 
 **Interfaces:** Produces, for Tasks 9–16 and 38–41: the error type per layer by name, which errors cross `Message` (must be `Clone`) and how, how the app reports (the error banner, `error_banner` and the per-form error fields), whether a logging crate comes in, and the rule for a deliberate discard.
 
-- [ ] **Step 1:** Inventory (counts in the ADR, no weakness descriptions): `Result<_, String>` 29 signatures (`autostart` 10, `app/entries` 5, `app/settings` 4, `app/project_tracking` 2, `app/team` 2, one each in `app/mod`, `app/stats`, `app/unsubmitted_warning`, `app/vacation`, `tray`, `update_installer`); existing enums `HarvestError`, `InstallError`; `let_underscore_must_use` 180 (155 in test code); `print_stderr` 14; `map_err_ignore` 2.
+- [ ] **Step 1:** Inventory (counts in the ADR, no weakness descriptions): `Result<_, String>` 17 signatures (`autostart` 10, `update_installer` 2, `app/settings` 2, `app/project_tracking` 1, `app/stats` 1, `app/tasks` 1); existing enums `HarvestError`, `InstallError`, `TokenStoreError` (new from `main`); `let_underscore_must_use` 192 on Linux, 190 on Windows (171 in test code); `print_stderr` 14; `map_err_ignore` 2.
 - [ ] **Step 2:** Options per layer and the recommendation: `thiserror` enums in client, store and platform code (one per module, named `<Area>Error`); errors in `Message` as `Clone` enums or the `Display` string built at the `Task` boundary in the app; no `anyhow`; `#[expect(clippy::let_underscore_must_use, reason)]` only for a discard that is the intended behaviour; tests drop a returned `Task` with `drop(…)`. Logging, as options for the owner (checkpoint question 2): (a) no logging crate, all reports go to the UI and the remaining stderr lines go through one `report` function with one `#[expect]`; (b) the `log` facade with a small file logger in the data directory; (c) `tracing`. State cost, dependency count and what a user can send in a bug report for each.
 - [ ] **Step 3:** `status: proposed`; index rows. Commit `docs: ADR-0004 error handling per layer`. The owner decides the open options before Task 12 starts.
 
-Note: ADR-0004's measured counts (17 `Result<_, String>` signatures; `let_underscore_must_use` 180 on Linux, 178 on Windows, 156 of them in tests) replace the "Today" numbers of this plan.
+Note: ADR-0004's measured counts (17 `Result<_, String>` signatures; `let_underscore_must_use` 192 on Linux, 190 on Windows, 171 of them in tests, measured after merging `main`) replace the "Today" numbers of this plan.
 
 ### Task 8: Merge `main` into `rebuild/rust-quality` (owner) and make it clean
 
@@ -169,7 +169,7 @@ Note: ADR-0004's measured counts (17 `Result<_, String>` signatures; `let_unders
 
 ### Task 9: Docs — `# Errors` sections
 
-**Files:** Modify the 39 sites of `missing_errors_doc` (`src/harvest/client.rs` 15; `src/state/*` `save`/`load` functions, `src/state/io.rs`, `src/update_installer.rs`, `src/autostart.rs`, `src/app/settings.rs`), `Cargo.toml`.
+**Files:** Modify the 43 sites of `missing_errors_doc` (`src/harvest/client.rs` 15; `src/state/*` `save`/`load` functions, `src/state/io.rs`, `src/update_installer.rs`, `src/autostart.rs`, `src/app/settings.rs`), `Cargo.toml`.
 
 - [ ] **Step 1:** Each public function returning `Result` gets a `# Errors` section naming each error variant (or, for `String` errors still there, each failure) and when it occurs, read from the code, not guessed. Signatures do not change.
 - [ ] **Step 2:** Remove `missing_errors_doc = "allow"`; theme log.
@@ -202,7 +202,7 @@ Today (non-test): `expect_used` 21 (18 done in Task 10, plus `budget_split`, `au
 
 ### Task 12: Errors — discarded `Task`s in tests
 
-**Files:** Modify `src/app/tests.rs` (153 sites), `tests/expect_budget.rs` (2 `writeln!` discards).
+**Files:** Modify `src/app/tests.rs` (169 sites), `tests/expect_budget.rs` (2 `writeln!` discards).
 
 - [ ] **Step 1:** In `src/app/tests.rs` replace `let _ = app.update…(…);` with `drop(app.update…(…));` (the test asserts on state; the returned `Task` is not run), as ADR-0004 decides. In `tests/expect_budget.rs` the two `let _ = writeln!(…)` into a `String` are rewritten without a discard in a form the profile accepts outside `#[test]` functions (they sit in a helper, where `expect_used` from Task 11 applies): build the lines and `join` them.
 - [ ] **Step 2:** `cargo clippy --all-targets --locked -- -W clippy::let_underscore_must_use` shows no site in test code on either target. Gate. Commit `tests: drop returned tasks explicitly`.
@@ -211,7 +211,7 @@ Today (non-test): `expect_used` 21 (18 done in Task 10, plus `budget_split`, `au
 
 **Files:** Modify `src/tray.rs`, `src/app/settings.rs` (logout and data-directory move), `src/autostart.rs`, `src/app/tasks.rs` (project cache save, cleanup delete), `src/update_installer.rs`, `src/state/settings.rs`, `src/main.rs`, `src/app/update.rs` (opening the releases URL), `Cargo.toml`, `.claude/rules/rust-code.md` (RS-04).
 
-Today: 25 sites (after Task 8, re-count).
+Today: 21 sites on Linux, 19 on Windows (measured after Task 8; `src/tray.rs` 14/13, `src/autostart.rs` 2/0, `src/main.rs` 0/1, one each in `src/app/settings.rs`, `src/app/update.rs`, `src/update_installer.rs`, two in `src/app/tasks.rs`).
 
 - [ ] **Step 1:** Per site decide, per ADR-0004: report (error banner or the form's error field; or the chosen logger), propagate, or a reasoned `#[expect(clippy::let_underscore_must_use, reason = "…")]` when ignoring is the behaviour today and stays it (for example best-effort cleanup). Behaviour stays the same unless the owner approves a report the user did not see before; list each site and its decision in the commit message. Tests: one per site whose handling changed, named after the site (`logout_reports_failed_token_removal`, …); for the token paths the regression tests from Task 8 stay green.
 - [ ] **Step 2:** Turn on `let_underscore_must_use`; RS-04 → check; `#[expect]` added here are listed for the owner (budget line `clippy::let_underscore_must_use <n>`).
