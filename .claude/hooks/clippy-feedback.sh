@@ -6,7 +6,8 @@
 # Reads the hook payload (JSON) on stdin; prints one hookSpecificOutput JSON or nothing; always exits 0
 # (fail open): a non-.rs file, a missing jq or cargo, a failed build or a timeout never blocks the agent.
 # Env:
-#   CLIPPY_FEEDBACK_BUDGET      seconds for the clippy run (default 45). On timeout clippy is killed, the
+#   CLIPPY_FEEDBACK_BUDGET      seconds for the clippy run (default 45, clamped to 1..50 so budget plus
+#                               the 5 s kill grace stays under the 60 s hook timeout). On timeout clippy is killed, the
 #                               agent gets one line saying this edit was not checked, and the next edit
 #                               continues the partly built target dir.
 #   CLIPPY_FEEDBACK_TARGET_DIR  CARGO_TARGET_DIR of the hook's clippy run (default <target>/clippy-feedback,
@@ -21,6 +22,10 @@ command -v cargo >/dev/null 2>&1 || exit 0
 
 payload="$(cat)"
 budget="${CLIPPY_FEEDBACK_BUDGET:-45}"
+# Budget plus the 5 s kill grace must stay under the 60 s hook timeout in .claude/settings.json.
+[[ "$budget" =~ ^[0-9]+$ && "$budget" -ge 1 ]] || budget=45
+budget=$((10#$budget))
+(( budget <= 50 )) || budget=50
 max_items=12
 
 tool="$(jq -r '.tool_name // empty' <<<"$payload" 2>/dev/null)"
@@ -72,7 +77,12 @@ elif [[ "$tool" == "Write" ]]; then
 		echo 0 >"$lines"
 	fi
 else
-	# Edit without hunks: the lines where each new_string landed.
+	# Edit without hunks: the lines where each new_string landed. jq < 1.7 returns byte offsets from
+	# indices() on non-ASCII text, which would shift the lines, so the fallback needs jq >= 1.7.
+	jqv="$(jq --version 2>/dev/null)"
+	jqv="${jqv#jq-}"
+	[[ "$jqv" =~ ^([0-9]+)\.([0-9]+) ]] || exit 0
+	(( BASH_REMATCH[1] > 1 || BASH_REMATCH[2] >= 7 )) || exit 0
 	jq -r --rawfile src "$file" '
 		[.tool_input.new_string // empty, (.tool_input.edits // [] | .[].new_string)] | .[] |
 		select(length > 0) as $new | ($src | indices($new))[] as $at |
@@ -102,10 +112,11 @@ findings="$(jq -rs --arg rel "$rel" --rawfile ch "$lines" '
 	  select(.level == "warning" or .level == "error") | . as $m |
 	  ($m.spans[] | select(.is_primary and .file_name == $rel)) as $sp |
 	  select(any($c[]; . == 0 or (. >= $sp.line_start and . <= $sp.line_end))) |
-	  "\($sp.file_name):\($sp.line_start):\($sp.column_start): \($m.level)[\($m.code.code // "-")]: \($m.message)" +
-	  ([$m.children[] | select(.level == "help") | . as $h | [$h.spans[].suggested_replacement // empty] |
-	    select(length > 0) | "\($h.message): `\(.[0])`"] | if length > 0 then " (help: \(.[0]))" else "" end)
-	] | unique | .[]' "$tmp/out.json" 2>/dev/null)"
+	  [$sp.line_start, $sp.column_start,
+	   "\($sp.file_name):\($sp.line_start):\($sp.column_start): \($m.level)[\($m.code.code // "-")]: \($m.message)" +
+	   ([$m.children[] | select(.level == "help") | . as $h | [$h.spans[].suggested_replacement // empty] |
+	     select(length > 0) | "\($h.message): `\(.[0])`"] | if length > 0 then " (help: \(.[0]))" else "" end)]
+	] | unique | sort_by([.[0], .[1]]) | .[][2]' "$tmp/out.json" 2>/dev/null)"
 count=0
 [[ -n "$findings" ]] && count="$(wc -l <<<"$findings")"
 log "$secs" "$status" "$waits" "$count"
@@ -113,7 +124,11 @@ log "$secs" "$status" "$waits" "$count"
 if [[ $count -gt 0 ]]; then
 	more=""
 	[[ $count -gt $max_items ]] && more=$'\n'"... and $((count - max_items)) more."
-	emit "clippy on the lines you just changed in $rel ($count):"$'\n'"$(head -n "$max_items" <<<"$findings")$more"$'\n'"Fix each, or keep one with #[expect(<lint>, reason = \"...\")] (RS-01)."
+	errors="$(grep -c ': error\[' <<<"$findings")"
+	tail_msg=""
+	[[ $errors -lt $count ]] && tail_msg="Fix each warning, or keep one with #[expect(<lint>, reason = \"...\")] (RS-01)."
+	[[ $errors -gt 0 ]] && tail_msg="${tail_msg:+$tail_msg }$errors error(s) do not compile: fix them, an #[expect] does not help."
+	emit "clippy on the lines you just changed in $rel ($count):"$'\n'"$(head -n "$max_items" <<<"$findings")$more"$'\n'"$tail_msg"
 elif [[ $status -ne 0 ]]; then
 	emit "clippy-feedback: cargo clippy failed (exit $status) before it could lint $rel; no clippy findings for this edit. The build errors come from rust-analyzer or cargo build."
 fi
