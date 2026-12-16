@@ -1,0 +1,11 @@
+futures::executor::block_on
+reqwest::Client::new
+reqwest::ClientBuilder::danger_accept_invalid_certs
+reqwest::ClientBuilder::danger_accept_invalid_hostnames
+reqwest::ClientBuilder::tls_danger_accept_invalid_certs
+reqwest::ClientBuilder::tls_danger_accept_invalid_hostnames
+reqwest::get
+std::boxed::Box::leak
+std::string::String::leak
+std::vec::Vec::leak
+tokio::runtime::Handle::block_on

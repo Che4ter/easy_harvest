@@ -11,19 +11,19 @@ paths:
 
 - **RSDEP-01** Lint levels are set once in `[lints.rust]`, `[lints.clippy]` and `[lints.cargo]`, groups at `priority = -1`; a lint enters only in the commit that makes it clean. *(review: does the change add a lint that warns today?)*
 - **RSDEP-02** The warning gate is `-D warnings` on the command line of CI and the local gate script, for the Linux and the Windows target. *(review: does every clippy run in CI cover both targets with -D warnings?)*
-- **RSDEP-03** Never allow cargo's `unused_dependencies`. *(planned check: cargo-machete or cargo-shear in CI (theme ci-hardening))*
+- **RSDEP-03** Never allow cargo's `unused_dependencies`. *(check: `cargo shear --locked --deny-warnings`, CI job `linux` and `scripts/quality-gate.sh`)*
 - **RSDEP-04** Every `disallowed-methods` entry in `clippy.toml` has a `reason`, and a `replacement` where one exists. *(review: does the new entry tell the reader what to do instead?)*
 - **RSDEP-05** The commit that adds a direct dependency says its purpose, its maintainer and why std or an existing dependency does not do. *(review: is the new dependency justified in the commit message?)*
-- **RSDEP-06** Every advisory `ignore` in `deny.toml` has an id and a reason, and `cargo deny check` runs in CI. *(check: `cargo deny check`, CI job `deny` and `scripts/quality-gate.sh`)*
+- **RSDEP-06** Every advisory `ignore` in `deny.toml` has an id and a reason, and `cargo deny check` runs in CI. *(check: `cargo deny check`, CI job `deny` and `scripts/quality-gate.sh`; review: does each ignore name its id, a reason and the theme that removes it?)*
 - **RSDEP-07** Dependencies come only from crates.io: unknown registries and git sources are denied. *(check: `cargo deny check` sources, CI job `deny` and `scripts/quality-gate.sh`)*
-- **RSDEP-08** One TLS stack: `reqwest` with `default-features = false` and `rustls`; `openssl-sys` and `native-tls` are banned. *(planned check: `cargo deny check bans` with `openssl-sys` and `native-tls` in `deny.toml` (theme ci-hardening))*
-- **RSDEP-09** Every `cargo build`, `test`, `clippy` and `bundle` step in CI runs with `--locked`. *(planned check: a test over .github/workflows (theme ci-hardening))*
+- **RSDEP-08** One TLS stack: `reqwest` with `default-features = false` and `rustls`; `openssl-sys` and `native-tls` are banned. *(check: `cargo deny check bans` with `openssl-sys` and `native-tls` in `deny.toml`, CI job `deny` and `scripts/quality-gate.sh`)*
+- **RSDEP-09** Every `cargo build`, `test` and `clippy` step in CI runs with `--locked`. `cargo bundle` is the one exemption: cargo-bundle 0.12.0 has no `--locked` flag, so the release step runs `cargo build --release --locked` first. *(check: tests/workflows.rs)*
 - **RSDEP-10** `[profile.dev]` and `[profile.test]` do not override `debug-assertions` or `overflow-checks`. *(review: does a dev or test profile switch off a runtime check?)*
 - **RSDEP-11** Keep the default `panic = "unwind"` in every profile. *(review: does a profile set panic = "abort"?)*
 - **RSDEP-12** CI runs `cargo fmt --check`. *(check: `cargo fmt --check`, CI job `linux` and `scripts/quality-gate.sh`)*
-- **RSDEP-13** Every `actions/checkout` step sets `persist-credentials: false`. *(planned check: zizmor artipacked (theme ci-hardening))*
-- **RSDEP-14** A workflow grants `contents: read` at the top level. *(planned check: zizmor excessive-permissions (theme ci-hardening))*
-- **RSDEP-18** A job asks only for the write scopes its own steps use. *(planned check: zizmor excessive-permissions (theme ci-hardening))*
+- **RSDEP-13** Every `actions/checkout` step sets `persist-credentials: false`. *(check: zizmor artipacked, CI job zizmor and scripts/quality-gate.sh)*
+- **RSDEP-14** A workflow grants `contents: read` at the top level. *(check: tests/workflows.rs, `every_workflow_grants_read_only_contents_at_the_top`)*
+- **RSDEP-18** A job asks only for the write scopes its own steps use. *(check: zizmor excessive-permissions for the scopes it flags, CI job zizmor and scripts/quality-gate.sh; review: does each write scope have a step that uses it?)*
 - **RSDEP-15** Every workspace member sets `[lints] workspace = true`. *(planned check: cargo::missing_lints_inheritance (theme structure, after the crate split))*
 - **RSDEP-16** Every package sets `rust-version`. *(review: does each `[package]` declare rust-version?)*
 - **RSDEP-17** Every package uses the latest stable edition. *(review: is the edition older than the latest stable one?)*

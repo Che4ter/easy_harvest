@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The local quality gate; CI runs the same steps (.github/workflows/ci.yml). Stops at the first failure.
 # Needs: rustfmt, clippy, jq (hook test), the x86_64-pc-windows-gnu target (+ mingw linker), cargo-deny
-#   (cargo install --locked cargo-deny@0.22.3).
+#   (cargo install --locked cargo-deny@0.22.3), cargo-shear (cargo install cargo-shear --version 1.14.1
+#   --locked), uvx (optional; the zizmor and shellcheck steps are skipped without it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,13 +20,40 @@ cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warning
 step "disallowed paths in clippy.toml resolve"
 scripts/check-disallowed.sh
 
+step "check-disallowed extraction test"
+scripts/test-check-disallowed.sh
+
 step "cargo test --locked"
 cargo test --locked
 
 step "clippy-feedback hook test"
 scripts/test-clippy-feedback.sh
 
+# Pinned like the CI job `linux`; 1.14.1 was published to crates.io on 2026-11-13.
+step "cargo shear (unused dependencies)"
+cargo shear --locked --deny-warnings
+
 step "cargo deny check"
 cargo deny check
+
+step "cargo deny check (scripts/clippy-probe lockfile)"
+cargo deny --manifest-path scripts/clippy-probe/Cargo.toml --config deny.toml check
+
+# Pinned like the CI job `zizmor`; 1.33.1 was published to PyPI on 2026-11-22.
+step "zizmor .github/workflows"
+if command -v uvx >/dev/null 2>&1; then
+    uvx zizmor@1.33.1 .github/workflows
+else
+    echo "skipped: uvx missing"
+fi
+
+# Pinned like the CI job `linux`; shellcheck-py 0.11.0.1 (ShellCheck 0.11.0) was published to PyPI
+# on 2025-08-09 (0.12.0.1 followed on 2026-12-16, too new).
+step "shellcheck scripts and hook"
+if command -v uvx >/dev/null 2>&1; then
+    uvx --from shellcheck-py==0.11.0.1 shellcheck scripts/*.sh .claude/hooks/clippy-feedback.sh
+else
+    echo "skipped: uvx missing"
+fi
 
 printf '\nquality gate: all steps passed\n'

@@ -1,0 +1,35 @@
+# clippy configuration. Decisions and counts: docs/decisions/0002-lint-profile.md (Amendment).
+# Applies to the whole crate; clippy cannot scope a key to one module or to non-test code.
+
+# Test code may unwrap, expect, panic, index and print: the lints for that
+# (theme `panics`, theme `errors`) target non-test code only.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-print-in-tests = true
+
+# Product names that are not code; ".." keeps clippy's default list.
+doc-valid-idents = ["OneDrive", ".."]
+
+disallowed-methods = [
+    # Memory that is never freed: the app runs in the tray for days.
+    { path = "std::boxed::Box::leak", reason = "leaks memory for the life of the process", replacement = "a `static` or `std::sync::LazyLock`" },
+    { path = "std::vec::Vec::leak", reason = "leaks memory for the life of the process", replacement = "a `static` or `std::sync::LazyLock`" },
+    { path = "std::string::String::leak", reason = "leaks memory for the life of the process", replacement = "a `static` or `std::sync::LazyLock`" },
+
+    # TLS verification stays on, also "for testing".
+    { path = "reqwest::ClientBuilder::danger_accept_invalid_certs", reason = "disables TLS certificate verification" },
+    { path = "reqwest::ClientBuilder::danger_accept_invalid_hostnames", reason = "disables TLS hostname verification" },
+    { path = "reqwest::ClientBuilder::tls_danger_accept_invalid_certs", reason = "disables TLS certificate verification" },
+    { path = "reqwest::ClientBuilder::tls_danger_accept_invalid_hostnames", reason = "disables TLS hostname verification" },
+
+    # reqwest has no timeout by default; every client is built with one.
+    { path = "reqwest::get", reason = "uses a client without timeouts", replacement = "a client from `reqwest::Client::builder()` with `timeout` and `connect_timeout`" },
+    { path = "reqwest::Client::new", reason = "builds a client without timeouts", replacement = "`reqwest::Client::builder()` with `timeout` and `connect_timeout`" },
+
+    # iced owns the tokio runtime; blocking on a future from inside it panics or deadlocks.
+    # `Runtime::block_on` is not listed: `#[tokio::test]` expands to it in tests/.
+    { path = "tokio::runtime::Handle::block_on", reason = "iced owns the runtime; run futures through `iced::Task` or a `Subscription`" },
+    { path = "futures::executor::block_on", reason = "iced owns the runtime; run futures through `iced::Task` or a `Subscription`" },
+]

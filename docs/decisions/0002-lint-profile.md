@@ -304,12 +304,15 @@ checks to `ci-hardening` (defined in the theme table above).
 Enforced now, so annotated `check`: RSDEP-06 and RSDEP-07 (`cargo deny check`,
 CI job `deny` and `scripts/quality-gate.sh`), RSDEP-12 (`cargo fmt --check`,
 CI job `linux` and the gate script).
+Theme `ci-hardening` turned RSDEP-03, -08, -09, -13 and -14 into checks and RSDEP-18 into
+check plus review; see the theme log.
 
 ## Amendment 3 (2026-12-16): theme log
 
 Each rebuild theme branch appends one row per lint it switches on: sites
 fixed, `#[expect]` attributes added (+) or removed (-), and the commit that
-did it. The first row reverses a drop.
+did it. The first row reverses a drop. The Commit column names the commit that fixed the
+sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 
 | Theme | Lint | Sites fixed | #[expect] ± | Commit |
 |---|---|---|---|---|
@@ -319,4 +322,13 @@ did it. The first row reverses a drop.
 | `numerics` | `clippy::cast_precision_loss` | 6 | 0 | c1020d9 |
 | `numerics` | `clippy::cast_sign_loss` | 9 | 0 | c1020d9 |
 | `numerics` | `clippy::float_cmp` | 3 | 0 | c1020d9 |
-| `api-shape` | `clippy::needless_pass_by_value` | 2 | +1 | this commit |
+| `api-shape` | `clippy::needless_pass_by_value` | 2 | +1 | ed97e42 |
+| `ci-hardening` | unused dependencies: `cargo shear` (RSDEP-03) | 0 | 0 | 74b3e53 |
+
+`ci-hardening`, unused dependencies: cargo-machete 0.10.1 (published 2026-11-16) and
+cargo-shear 1.14.1 (published 2026-11-13) both report nothing on the current tree, so neither
+raises a false alarm on the target-specific dependencies (`gtk`, `winreg`, `windows-sys`,
+`tray-icon`) or the build dependency `winresource`. They differ when a dependency is really
+unused: with an unused crate added to the plain, the Linux-only and the build dependencies,
+cargo-machete reported only the plain one, cargo-shear all three. cargo-shear is the check
+(gate step and CI job `linux`, `--locked --deny-warnings`).

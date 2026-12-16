@@ -55,6 +55,7 @@ echo
 echo "- Commit: \`$SHA\`"
 echo "- Toolchain: \`$(rustc -V)\`, \`$(cargo clippy -V)\`"
 echo "- Lint set: $GUIDELINES_VERSION, plus \`clippy::indexing_slicing\`"
+# shellcheck disable=SC2016 # the backticks are literal Markdown code spans, not a command substitution
 TARGETS_MD=$(printf '`%s`, ' "${TARGETS[@]}")
 echo "- Targets: ${TARGETS_MD%, }"
 echo
