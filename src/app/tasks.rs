@@ -4,6 +4,7 @@ use super::{
     swiss_public_holidays, year_to_date_balance,
 };
 use crate::state::project_budgets::BudgetScope;
+use crate::stats::YearBalanceInput;
 use crate::time::Date;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
@@ -291,18 +292,18 @@ impl EasyHarvest {
                 // Use first_work_day as effective start when it falls in the target year so
                 // expected hours are not inflated by months the user wasn't employed yet.
                 let effective_start = first_work_day.filter(|d| d.year() == year);
-                let (balance, holidays) = year_balance_and_holidays(
-                    &all_entries,
+                let (balance, holidays) = year_balance_and_holidays(YearBalanceRequest {
+                    all_entries: &all_entries,
                     year,
                     balance_end,
                     effective_start,
-                    expected_per_day,
-                    &public_holidays,
+                    expected_hours_per_day: expected_per_day,
+                    public_holidays: &public_holidays,
                     carryover,
                     adj_total,
-                    &holiday_task_ids,
+                    holiday_task_ids: &holiday_task_ids,
                     total_holiday_days,
-                );
+                });
                 // M1-F4: month summaries must use ytd_entries (≤ balance_end) so
                 // future entries in the current year don't inflate past-month
                 // balances.  all_entries is used only for holiday stats, which
@@ -348,18 +349,18 @@ impl EasyHarvest {
                     .map_err(|e| super::report(&e))?;
 
                 let effective_start = first_work_day.filter(|d| d.year() == year);
-                let (balance, holidays) = year_balance_and_holidays(
-                    &all_entries,
+                let (balance, holidays) = year_balance_and_holidays(YearBalanceRequest {
+                    all_entries: &all_entries,
                     year,
                     balance_end,
                     effective_start,
-                    expected_per_day,
-                    &public_holidays,
+                    expected_hours_per_day: expected_per_day,
+                    public_holidays: &public_holidays,
                     carryover,
                     adj_total,
-                    &holiday_task_ids,
+                    holiday_task_ids: &holiday_task_ids,
                     total_holiday_days,
-                );
+                });
                 Ok((balance, holidays))
             },
             move |result| Message::Settings(SettingsMsg::CarryoverSyncLoaded(r#gen, year, result)),
@@ -401,18 +402,18 @@ impl EasyHarvest {
                     .await
                     .map_err(|e| super::report(&e))?;
                 let effective_start = first_work_day.filter(|d| d.year() == year);
-                Ok(year_balance_and_holidays(
-                    &all_entries,
+                Ok(year_balance_and_holidays(YearBalanceRequest {
+                    all_entries: &all_entries,
                     year,
                     balance_end,
                     effective_start,
-                    expected_per_day,
-                    &public_holidays,
+                    expected_hours_per_day: expected_per_day,
+                    public_holidays: &public_holidays,
                     carryover,
                     adj_total,
-                    &holiday_task_ids,
+                    holiday_task_ids: &holiday_task_ids,
                     total_holiday_days,
-                ))
+                }))
             },
             move |result| Message::Team(TeamMsg::MemberStatsLoaded(r#gen, user_id, result)),
         )
@@ -452,18 +453,18 @@ impl EasyHarvest {
                     .await
                     .map_err(|e| super::report(&e))?;
                 let effective_start = first_work_day.filter(|d| d.year() == year);
-                Ok(year_balance_and_holidays(
-                    &all_entries,
+                Ok(year_balance_and_holidays(YearBalanceRequest {
+                    all_entries: &all_entries,
                     year,
                     balance_end,
                     effective_start,
-                    expected_per_day,
-                    &public_holidays,
+                    expected_hours_per_day: expected_per_day,
+                    public_holidays: &public_holidays,
                     carryover,
                     adj_total,
-                    &holiday_task_ids,
+                    holiday_task_ids: &holiday_task_ids,
                     total_holiday_days,
-                ))
+                }))
             },
             move |result| Message::Team(TeamMsg::CarryoverSyncLoaded(user_id, r#gen, year, result)),
         )
@@ -1009,7 +1010,7 @@ pub(super) fn compute_budget_summaries(
 
 /// Why a vacation booking range was rejected. `Display` is the text the form shows.
 #[derive(Debug, thiserror::Error)]
-pub enum VacationEntriesError {
+pub(crate) enum VacationEntriesError {
     #[error("Dates must be in the year {vacation_year}.")]
     WrongYear { vacation_year: i32 },
     #[error("From date must be before or equal to To date.")]
@@ -1075,48 +1076,62 @@ pub(super) fn balance_end_for_year(year: i32, today: Date) -> Date {
     }
 }
 
+/// Inputs of [`year_balance_and_holidays`].
+#[derive(Clone, Copy)]
+pub(super) struct YearBalanceRequest<'a> {
+    pub(super) all_entries: &'a [crate::harvest::models::TimeEntry],
+    pub(super) year: i32,
+    pub(super) balance_end: Date,
+    pub(super) effective_start: Option<Date>,
+    pub(super) expected_hours_per_day: f64,
+    pub(super) public_holidays: &'a [crate::state::settings::PublicHoliday],
+    pub(super) carryover: f64,
+    pub(super) adj_total: f64,
+    pub(super) holiday_task_ids: &'a [i64],
+    pub(super) total_holiday_days: f64,
+}
+
 /// Shared YTD balance + holiday-stats computation used by both the current
 /// year's stats page (`load_stats_task`) and the background carryover-sync
 /// task (`load_carryover_sync_task`), which had drifted into two
 /// independently-maintained copies of the same calculation.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shared balance calculation; a parameter struct is rebuild theme structure"
-)]
 pub(super) fn year_balance_and_holidays(
-    all_entries: &[crate::harvest::models::TimeEntry],
-    year: i32,
-    balance_end: Date,
-    effective_start: Option<Date>,
-    expected_per_day: f64,
-    public_holidays: &[crate::state::settings::PublicHoliday],
-    carryover: f64,
-    adj_total: f64,
-    holiday_task_ids: &[i64],
-    total_holiday_days: f64,
+    request: YearBalanceRequest<'_>,
 ) -> (crate::stats::YearBalance, crate::stats::HolidayStats) {
+    let YearBalanceRequest {
+        all_entries,
+        year,
+        balance_end,
+        effective_start,
+        expected_hours_per_day,
+        public_holidays,
+        carryover,
+        adj_total,
+        holiday_task_ids,
+        total_holiday_days,
+    } = request;
     let balance_end_str = balance_end.iso();
     let ytd_entries: Vec<_> = all_entries
         .iter()
         .filter(|e| e.spent_date.as_str() <= balance_end_str.as_str())
         .cloned()
         .collect();
-    let balance = year_to_date_balance(
-        &ytd_entries,
+    let balance = year_to_date_balance(YearBalanceInput {
+        entries: &ytd_entries,
         year,
         effective_start,
-        expected_per_day,
+        expected_hours_per_day,
         public_holidays,
-        carryover,
-        adj_total,
-        balance_end,
-    );
+        carryover_hours: carryover,
+        manual_adjustments_hours: adj_total,
+        as_of: balance_end,
+    });
     let holidays = crate::stats::holiday_stats(
         all_entries,
         year,
         holiday_task_ids,
         total_holiday_days,
-        expected_per_day,
+        expected_hours_per_day,
     );
     (balance, holidays)
 }

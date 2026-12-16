@@ -7,6 +7,13 @@ use crate::secret::ApiToken;
 use crate::state::token;
 use crate::time::Date;
 
+/// Which way `SettingsMsg::TemplateMoveUp` / `TemplateMoveDown` shifts a template.
+#[derive(Clone, Copy)]
+enum TemplateMove {
+    Up,
+    Down,
+}
+
 /// Format an f64 for display in numeric fields: one decimal, trailing zeros stripped.
 fn fmt_hours(v: f64) -> String {
     let s = format!("{v:.1}");
@@ -14,6 +21,15 @@ fn fmt_hours(v: f64) -> String {
 }
 
 // ── Settings sub-state ──────────────────────────────────────────────────────
+
+/// Which "Saved" confirmations the settings page currently shows.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SavedNotices {
+    /// The profile section was saved.
+    pub profile: bool,
+    /// The data folder was saved.
+    pub data_dir: bool,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct SettingsFormState {
@@ -25,7 +41,7 @@ pub struct SettingsFormState {
     pub percentage_input: String,
     pub holidays_input: String,
     pub first_work_day_input: String,
-    pub profile_saved: bool,
+    pub saved: SavedNotices,
     pub profile_error: Option<String>,
     pub carryover_year_input: String,
     pub carryover_holiday_input: String,
@@ -37,7 +53,6 @@ pub struct SettingsFormState {
     pub cached_holidays: Vec<PublicHoliday>,
     pub holiday_task_query: String,
     pub data_dir_input: String,
-    pub data_dir_saved: bool,
     /// Text field for `Settings::harvest_web_address`.
     pub web_address_input: String,
     /// Cached deduped task list for `holiday_tasks_section`: (`task_id`, `task_name`, context).
@@ -318,373 +333,49 @@ impl EasyHarvest {
 
     pub(super) fn update_settings(&mut self, msg: SettingsMsg) -> Task<Message> {
         match msg {
-            SettingsMsg::Disconnect => {
-                // Clear token from the credential store and any legacy file.
-                let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
-                self.settings.account_id = String::new();
-                self.reset_unsubmitted();
-                self.save_settings_or_warn();
-                self.client = None;
-                self.harvest_user_id = None;
-                self.assignments.clear();
-                self.assignments.shrink_to_fit();
-                self.entries.clear();
-                self.entries.shrink_to_fit();
-                let cur_today = self.now.date();
-                let cur_year = cur_today.year();
-                self.vacation = VacationPageState::new(cur_year);
-                self.billable = BillablePageState::new(cur_year);
-                let (project_tracking, corrupt) =
-                    ProjectTrackingPageState::new(&self.settings.data_dir, cur_year, cur_today);
-                self.project_tracking = project_tracking;
-                self.template_form = TemplateFormState::default();
-                self.year_balance = None;
-                self.holiday_stats = None;
-                self.overtime_adj_form = None;
-                self.entry_form = None;
-                self.pending_delete = None;
-                self.set_templates(Templates::default());
-                self.cached_project_options = Vec::new();
-                self.team.stats.clear();
-                // A failed removal stays in the persistent token notice; the
-                // transient banner carries only the corrupt-file report.
-                self.error_banner =
-                    crate::state::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>());
-                self.token_notice = clear_result.err().map(|e| super::report(&e));
-                self.loading = false;
-                self.entries_gen = 0;
-                self.vacation_gen = 0;
-                self.billable_gen = 0;
-                self.stats_gen = 0;
-                self.project_tracking_gen = 0;
-                self.team.r#gen = 0;
-                // Determine wizard step: skip data-folder step if bootstrap exists.
-                self.wizard_step = u8::from(BootstrapConfig::config_path().exists());
-                self.page = Page::Settings;
-                Task::none()
-            }
+            SettingsMsg::Disconnect => self.on_settings_disconnect(),
 
-            SettingsMsg::WizardNext => {
-                // Save the chosen data folder and advance to credentials step.
-                let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
-                if let Err(e) = (BootstrapConfig {
-                    data_dir: new_dir.clone(),
-                })
-                .save()
-                {
-                    self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
-                }
-                if new_dir != self.settings.data_dir {
-                    self.settings.data_dir = new_dir;
-                    self.save_settings_or_warn();
-                }
-                self.wizard_step = 1;
-                Task::none()
-            }
+            SettingsMsg::WizardNext => self.on_settings_wizard_next(),
 
-            SettingsMsg::WizardBack => {
-                if self.wizard_step == 2 {
-                    // "Skip for now" — exit the profile step without saving.
-                    self.wizard_step = 1;
-                    self.page = Page::Day;
-                } else {
-                    self.wizard_step = 0;
-                    self.settings_form.data_dir_input =
-                        self.settings.data_dir.display().to_string();
-                }
-                Task::none()
-            }
+            SettingsMsg::WizardBack => self.on_settings_wizard_back(),
 
-            SettingsMsg::WizardUseDefault => {
-                self.settings_form.data_dir_input = crate::state::bootstrap::default_data_dir()
-                    .display()
-                    .to_string();
-                Task::done(Message::Settings(SettingsMsg::WizardNext))
-            }
+            SettingsMsg::WizardUseDefault => self.on_settings_wizard_use_default(),
 
-            SettingsMsg::TokenChanged(t) => {
-                self.settings_form.token_input = t;
-                Task::none()
-            }
+            SettingsMsg::TokenChanged(t) => self.on_settings_token_changed(t),
 
-            SettingsMsg::AccountIdChanged(a) => {
-                self.settings_form.account_input = a;
-                Task::none()
-            }
+            SettingsMsg::AccountIdChanged(a) => self.on_settings_account_id_changed(a),
 
-            SettingsMsg::Save => {
-                let token = self.settings_form.token_input.trimmed();
-                let account_id = self.settings_form.account_input.trim().to_string();
-                if token.is_empty() || account_id.is_empty() {
-                    self.settings_form.error = Some("Token and Account ID are required".into());
-                    return Task::none();
-                }
-                self.settings_form.connecting = true;
-                self.settings_form.error = None;
-                let client = match HarvestClient::new(&token, &account_id) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        self.settings_form.connecting = false;
-                        self.settings_form.error =
-                            Some(format!("Failed to create HTTP client: {e}"));
-                        return Task::none();
-                    }
-                };
-                Task::perform(
-                    async move {
-                        client
-                            .get_current_user()
-                            .await
-                            .map(|u| format!("{} {}", u.first_name, u.last_name))
-                            .map_err(|e| super::report(&e))
-                    },
-                    |result| Message::Settings(SettingsMsg::Connected(result)),
-                )
-            }
+            SettingsMsg::Save => self.on_settings_save(),
 
-            SettingsMsg::Connected(result) => {
-                self.settings_form.connecting = false;
-                match result {
-                    Ok(_) => {
-                        let token = self.settings_form.token_input.trimmed();
-                        let account_id = self.settings_form.account_input.trim().to_string();
-                        // On failure the client below still uses the token for
-                        // this session; the notice says so until it is fixed.
-                        self.token_notice =
-                            token::save(&*self.credentials, &token, &self.settings.data_dir)
-                                .err()
-                                .map(|e| super::report(&e));
-                        self.settings.account_id.clone_from(&account_id);
-                        self.save_settings_or_warn();
-                        let client = match HarvestClient::new(&token, &account_id) {
-                            Ok(c) => c,
-                            Err(e) => {
-                                self.settings_form.error =
-                                    Some(format!("Failed to create HTTP client: {e}"));
-                                return Task::none();
-                            }
-                        };
-                        self.client = Some(client);
-                        self.loading = true;
-                        // Load the user ID first; once resolved, CurrentUserLoaded
-                        // will dispatch load_entries_task + load_assignments_task
-                        // so every request is filtered to the current user.
-                        self.harvest_user_id = None;
-                        let task = self.load_current_user_task();
-                        // Pre-fill wizard profile form from current settings defaults.
-                        let eff = self.settings.total_weekly_hours * self.settings.work_percentage;
-                        let pct = self.settings.work_percentage * 100.0;
-                        self.settings_form.weekly_hours_input = fmt_hours(eff);
-                        self.settings_form.percentage_input = fmt_hours(pct);
-                        self.settings_form.first_work_day_input =
-                            self.settings.first_work_day.map_or_default(Date::swiss);
-                        self.settings_form.holidays_input =
-                            self.settings.total_holiday_days_per_year.to_string();
-                        self.settings_form.wizard_hours_manual = false;
-                        self.settings_form.profile_error = None;
-                        self.wizard_step = 2;
-                        task
-                    }
-                    Err(e) => {
-                        self.settings_form.error = Some(e);
-                        Task::none()
-                    }
-                }
-            }
+            SettingsMsg::Connected(result) => self.on_settings_connected(result),
 
-            SettingsMsg::WizardPensumChanged(v) => {
-                if !self.settings_form.wizard_hours_manual
-                    && let Ok(pct) = v.replace(',', ".").parse::<f64>()
-                    && pct > 0.0
-                {
-                    let full_time = self.settings.total_weekly_hours;
-                    self.settings_form.weekly_hours_input = fmt_hours(full_time * pct / 100.0);
-                }
-                self.settings_form.percentage_input = v;
-                self.settings_form.profile_error = None;
-                Task::none()
-            }
+            SettingsMsg::WizardPensumChanged(v) => self.on_settings_wizard_pensum_changed(v),
 
             SettingsMsg::WizardWeeklyHoursChanged(v) => {
-                self.settings_form.wizard_hours_manual = true;
-                self.settings_form.weekly_hours_input = v;
-                self.settings_form.profile_error = None;
-                Task::none()
+                self.on_settings_wizard_weekly_hours_changed(v)
             }
 
-            SettingsMsg::WizardProfileContinue => {
-                let Some(pensum) = self
-                    .settings_form
-                    .percentage_input
-                    .replace(',', ".")
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|&v| v > 0.0 && v <= 100.0)
-                else {
-                    self.settings_form.profile_error =
-                        Some("Pensum must be between 1 and 100.".into());
-                    return Task::none();
-                };
-                let Some(eff_hours) = self
-                    .settings_form
-                    .weekly_hours_input
-                    .replace(',', ".")
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|&v| v > 0.0 && v <= 168.0)
-                else {
-                    self.settings_form.profile_error =
-                        Some("Weekly hours must be a positive number.".into());
-                    return Task::none();
-                };
-                let raw_fwd = self.settings_form.first_work_day_input.trim().to_string();
-                let first_work_day = if raw_fwd.is_empty() {
-                    None
-                } else if let Some(d) = Date::parse_swiss(&raw_fwd) {
-                    Some(d)
-                } else {
-                    self.settings_form.profile_error =
-                        Some("Invalid first work day — use DD.MM.YYYY.".into());
-                    return Task::none();
-                };
-                let work_percentage = pensum / 100.0;
-                let total_weekly_hours = eff_hours / work_percentage;
-                if total_weekly_hours > 168.0 {
-                    self.settings_form.profile_error = Some(format!(
-                        "At {pensum}% pensum, {eff_hours}h/week implies {total_weekly_hours:.1}h full-time, which exceeds the 168h maximum."
-                    ));
-                    return Task::none();
-                }
-                let Some(holidays) = self
-                    .settings_form
-                    .holidays_input
-                    .trim()
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|&v| v <= 365)
-                else {
-                    self.settings_form.profile_error =
-                        Some("Vacation days must be a whole number (0–365).".into());
-                    return Task::none();
-                };
-                let fwd_changed = self.settings.first_work_day != first_work_day;
-                self.settings.total_weekly_hours = total_weekly_hours;
-                self.settings.work_percentage = work_percentage;
-                self.settings.first_work_day = first_work_day;
-                self.settings.total_holiday_days_per_year = holidays;
-                let web_address = crate::unsubmitted::normalize_web_address(
-                    &self.settings_form.web_address_input,
-                );
-                self.settings_form.web_address_input = web_address.clone().unwrap_or_default();
-                self.settings.harvest_web_address = web_address;
-                // Sync form inputs so the Settings page shows the correct values.
-                self.settings_form.weekly_hours_input = fmt_hours(total_weekly_hours);
-                self.settings_form.percentage_input = fmt_hours(pensum);
-                self.settings_form.first_work_day_input =
-                    self.settings.first_work_day.map_or_default(Date::swiss);
-                if let Err(e) = self.settings.save() {
-                    self.settings_form.profile_error = Some(format!("Save failed: {e}"));
-                    return Task::none();
-                }
-                self.recompute_expected_hours();
-                self.recompute_vacation_summary();
-                self.wizard_step = 1; // clear wizard flag (client is set, so step 1 never shows)
-                self.page = Page::Day;
-                if fwd_changed {
-                    self.update_settings(SettingsMsg::CarryoverReset)
-                } else {
-                    Task::none()
-                }
-            }
+            SettingsMsg::WizardProfileContinue => self.on_settings_wizard_profile_continue(),
 
-            SettingsMsg::WeeklyHoursChanged(v) => {
-                self.settings_form.weekly_hours_input = v;
-                self.settings_form.profile_saved = false;
-                Task::none()
-            }
+            SettingsMsg::WeeklyHoursChanged(v) => self.on_settings_weekly_hours_changed(v),
 
-            SettingsMsg::PercentageChanged(v) => {
-                self.settings_form.percentage_input = v;
-                self.settings_form.profile_saved = false;
-                Task::none()
-            }
+            SettingsMsg::PercentageChanged(v) => self.on_settings_percentage_changed(v),
 
-            SettingsMsg::HolidaysChanged(v) => {
-                self.settings_form.holidays_input = v;
-                self.settings_form.profile_saved = false;
-                Task::none()
-            }
+            SettingsMsg::HolidaysChanged(v) => self.on_settings_holidays_changed(v),
 
-            SettingsMsg::FirstWorkDayChanged(v) => {
-                self.settings_form.first_work_day_input = v;
-                self.settings_form.profile_saved = false;
-                Task::none()
-            }
+            SettingsMsg::FirstWorkDayChanged(v) => self.on_settings_first_work_day_changed(v),
 
-            SettingsMsg::CarryoverYearChanged(v) => {
-                self.settings_form.carryover_year_input = v;
-                // Reset the overwrite-confirm state when the year changes.
-                self.settings_form.carryover_overwrite_confirm = None;
-                self.settings_form.carryover_error = None;
-                Task::none()
-            }
+            SettingsMsg::CarryoverYearChanged(v) => self.on_settings_carryover_year_changed(v),
 
             SettingsMsg::CarryoverHolidayChanged(v) => {
-                self.settings_form.carryover_holiday_input = v;
-                Task::none()
+                self.on_settings_carryover_holiday_changed(v)
             }
 
             SettingsMsg::CarryoverOvertimeChanged(v) => {
-                self.settings_form.carryover_overtime_input = v;
-                Task::none()
+                self.on_settings_carryover_overtime_changed(v)
             }
 
-            SettingsMsg::CarryoverSave => {
-                let validated = match self.settings_form.validate_carryover() {
-                    Ok(v) => v,
-                    Err(e) => {
-                        self.settings_form.carryover_error = Some(e.to_string());
-                        return Task::none();
-                    }
-                };
-                // If an entry for this year already exists, ask for confirmation
-                // instead of silently overwriting.
-                if self.settings.carryover.contains_key(&validated.year)
-                    && self.settings_form.carryover_overwrite_confirm != Some(validated.year)
-                {
-                    self.settings_form.carryover_overwrite_confirm = Some(validated.year);
-                    self.settings_form.carryover_error = Some(format!(
-                        "A carryover entry for {} already exists. Press Add again to overwrite.",
-                        validated.year
-                    ));
-                    return Task::none();
-                }
-                self.settings_form.carryover_overwrite_confirm = None;
-                self.settings.carryover.insert(
-                    validated.year,
-                    crate::state::settings::YearCarryover {
-                        holiday_hours: validated.holiday_hours,
-                        overtime_hours: validated.overtime_hours,
-                        legacy_holiday_days: 0.0,
-                        // Mark as user-defined so CarryoverReset preserves it and
-                        // CarryoverSyncLoaded does not overwrite it.
-                        is_user_defined: true,
-                    },
-                );
-                match self.settings.save() {
-                    Ok(()) => {
-                        self.settings_form.carryover_year_input.clear();
-                        self.settings_form.carryover_holiday_input.clear();
-                        self.settings_form.carryover_overtime_input.clear();
-                        self.settings_form.carryover_error = None;
-                        self.recompute_vacation_summary();
-                    }
-                    Err(e) => {
-                        self.settings_form.carryover_error = Some(format!("Save failed: {e}"));
-                    }
-                }
-                Task::none()
-            }
+            SettingsMsg::CarryoverSave => self.on_settings_carryover_save(),
 
             SettingsMsg::CarryoverConfirmOverwrite => {
                 // Alias: re-dispatch CarryoverSave with the confirm flag already set.
@@ -693,288 +384,67 @@ impl EasyHarvest {
                 Task::done(Message::Settings(SettingsMsg::CarryoverSave))
             }
 
-            SettingsMsg::CarryoverDelete(year) => {
-                self.settings.carryover.remove(&year);
-                self.save_settings_or_warn();
-                self.recompute_vacation_summary();
-                Task::none()
-            }
+            SettingsMsg::CarryoverDelete(year) => self.on_settings_carryover_delete(year),
 
-            SettingsMsg::CarryoverReset => {
-                // Keep only user-defined entries; clear all auto-computed ones.
-                self.settings.carryover.retain(|_, v| v.is_user_defined);
-                // Re-seed the first-year zero entry so the auto-compute chain has a
-                // known starting point — but only if it doesn't already exist as
-                // a user-defined entry.
-                if let Some(fwd) = self.settings.first_work_day {
-                    self.settings.carryover.entry(fwd.year()).or_default();
-                }
-                self.save_settings_or_warn();
-                self.recompute_vacation_summary();
-                // Starting a fresh chain invalidates any chain already in flight.
-                self.carryover_sync_gen += 1;
-                // Re-run background sync for all past years.
-                self.update_settings(SettingsMsg::CarryoverSyncStart)
-            }
+            SettingsMsg::CarryoverReset => self.on_settings_carryover_reset(),
 
-            SettingsMsg::CarryoverSyncStart => {
-                let current_year = self.now.date().year();
-                let Some(fwd) = self.settings.first_work_day else {
-                    return Task::none();
-                };
-                let start = fwd.year();
-                // Years must be loaded sequentially: carryover[N] depends on the
-                // computed result of year N-1.  Fire only the first missing year;
-                // CarryoverSyncLoaded will chain to the next one when it arrives.
-                if let Some(first_missing) = crate::stats::first_missing_carryover_year(
-                    &self.settings.carryover,
-                    start,
-                    current_year,
-                ) {
-                    self.load_carryover_sync_task(first_missing, self.carryover_sync_gen)
-                } else {
-                    Task::none()
-                }
-            }
+            SettingsMsg::CarryoverSyncStart => self.on_settings_carryover_sync_start(),
 
             SettingsMsg::CarryoverSyncLoaded(r#gen, year, result) => {
-                if r#gen != self.carryover_sync_gen {
-                    // Superseded by a newer CarryoverReset — discard.
-                    return Task::none();
-                }
-                let next = year + 1;
-                match result {
-                    Ok((balance, holidays)) => {
-                        // M1-F2/M2-F4: skip overwrite when the user has manually
-                        // defined a carryover for `next` — preserve their value.
-                        let user_defined = self
-                            .settings
-                            .carryover
-                            .get(&next)
-                            .is_some_and(|c| c.is_user_defined);
-                        if !user_defined {
-                            let epd = self.settings.expected_hours_per_day();
-                            self.settings.carryover.insert(
-                                next,
-                                crate::state::settings::YearCarryover {
-                                    overtime_hours: balance.total_balance,
-                                    holiday_hours: holidays.days_remaining * epd,
-                                    ..Default::default()
-                                },
-                            );
-                            self.save_settings_or_warn();
-                            self.recompute_vacation_summary();
-                        }
-                    }
-                    Err(_e) => {
-                        // M1-F1: insert a zero-value tombstone so CarryoverSyncStart
-                        // does not loop on this year indefinitely.  Without the
-                        // tombstone the chain re-fires for the same year forever.
-                        // Only insert if no entry already exists (don't overwrite
-                        // a user-defined value with a zero tombstone).
-                        if let std::collections::btree_map::Entry::Vacant(e) =
-                            self.settings.carryover.entry(next)
-                        {
-                            e.insert(crate::state::settings::YearCarryover::default());
-                            self.save_settings_or_warn();
-                        }
-                    }
-                }
-                // Chain to the next missing year (if any).
-                self.update_settings(SettingsMsg::CarryoverSyncStart)
+                self.on_settings_carryover_sync_loaded(r#gen, year, result)
             }
 
-            SettingsMsg::SaveProfile => {
-                let profile = match self.settings_form.validate_profile() {
-                    Ok(p) => p,
-                    Err(e) => {
-                        self.settings_form.profile_error = Some(e.to_string());
-                        return Task::none();
-                    }
-                };
-                let fwd_changed = self.settings.first_work_day != profile.first_work_day;
-                let weekly_hours_changed =
-                    self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();
-                self.settings.total_weekly_hours = profile.weekly_hours;
-                self.settings.work_percentage = profile.percentage;
-                self.settings.total_holiday_days_per_year = profile.holidays;
-                self.settings.first_work_day = profile.first_work_day;
-                match self.settings.save() {
-                    Ok(()) => {
-                        self.settings_form.profile_saved = true;
-                        self.settings_form.profile_error = None;
-                        self.recompute_expected_hours();
-                        self.recompute_vacation_summary();
-                    }
-                    Err(e) => {
-                        self.settings_form.profile_error = Some(format!("Save failed: {e}"));
-                    }
-                }
-                let personal_reset = fwd_changed.then(|| {
-                    // Re-seed and re-sync so any carryover entries computed before
-                    // first_work_day was configured (or for a different start date)
-                    // don't carry incorrect values forward.
-                    self.update_settings(SettingsMsg::CarryoverReset)
-                });
-                let team_reset = weekly_hours_changed.then(|| {
-                    // Every team member's stored carryover was computed using
-                    // this weekly-hours value as their baseline — see
-                    // `reset_all_team_carryovers`.
-                    self.reset_all_team_carryovers()
-                });
-                match (personal_reset, team_reset) {
-                    (Some(a), Some(b)) => Task::batch([a, b]),
-                    (Some(a), None) => a,
-                    (None, Some(b)) => b,
-                    (None, None) => Task::none(),
-                }
-            }
+            SettingsMsg::SaveProfile => self.on_settings_save_profile(),
 
             SettingsMsg::HolidayTaskToggle(task_id) => {
-                if self.settings.holiday_task_ids.contains(&task_id) {
-                    self.settings.holiday_task_ids.retain(|&id| id != task_id);
-                } else {
-                    self.settings.holiday_task_ids.push(task_id);
-                    self.settings_form.holiday_task_query.clear();
-                }
-                self.save_settings_or_warn();
-                Task::none()
+                self.on_settings_holiday_task_toggle(task_id)
             }
 
             SettingsMsg::HolidayTaskQueryChanged(v) => {
-                self.settings_form.holiday_task_query = v;
-                Task::none()
+                self.on_settings_holiday_task_query_changed(v)
             }
 
-            SettingsMsg::HolidayViewYearPrev => {
-                // M2-F6: guard against unbounded decrement — swiss_public_holidays
-                // panics for very early years (e.g. year 0 in Easter algorithm).
-                if self.settings_form.holiday_view_year > 2000 {
-                    self.settings_form.holiday_view_year -= 1;
-                    self.settings_form.cached_holidays =
-                        swiss_public_holidays(self.settings_form.holiday_view_year);
-                }
-                Task::none()
-            }
+            SettingsMsg::HolidayViewYearPrev => self.on_settings_holiday_view_year_prev(),
 
-            SettingsMsg::HolidayViewYearNext => {
-                self.settings_form.holiday_view_year += 1;
-                self.settings_form.cached_holidays =
-                    swiss_public_holidays(self.settings_form.holiday_view_year);
-                Task::none()
-            }
+            SettingsMsg::HolidayViewYearNext => self.on_settings_holiday_view_year_next(),
 
-            SettingsMsg::TemplateAddOpen => {
-                self.template_form.open = true;
-                self.template_form.label = String::new();
-                self.template_form.project_query = String::new();
-                self.template_form.project_idx = None;
-                self.template_form.hours = String::new();
-                self.template_form.notes = String::new();
-                self.template_form.error = None;
-                Task::none()
-            }
+            SettingsMsg::TemplateAddOpen => self.on_settings_template_add_open(),
 
-            SettingsMsg::TemplateAddCancel => {
-                self.template_form.open = false;
-                Task::none()
-            }
+            SettingsMsg::TemplateAddCancel => self.on_settings_template_add_cancel(),
 
             SettingsMsg::TemplateAddLabelChanged(v) => {
-                self.template_form.label = v;
-                Task::none()
+                self.on_settings_template_add_label_changed(v)
             }
 
             SettingsMsg::TemplateAddProjectQueryChanged(v) => {
-                self.template_form.project_query = v;
-                self.template_form.project_idx = None;
-                Task::none()
+                self.on_settings_template_add_project_query_changed(v)
             }
 
             SettingsMsg::TemplateAddProjectSelected(idx) => {
-                let opts = self.cached_project_options.clone();
-                if let Some(opt) = opts.get(idx) {
-                    self.template_form.project_query = format!(
-                        "{} \u{203a} {} \u{2014} {}",
-                        opt.client_name, opt.project_name, opt.task_name
-                    );
-                    self.template_form.project_idx = Some(idx);
-                }
-                Task::none()
+                self.on_settings_template_add_project_selected(idx)
             }
 
             SettingsMsg::TemplateAddHoursChanged(v) => {
-                self.template_form.hours = v;
-                Task::none()
+                self.on_settings_template_add_hours_changed(v)
             }
 
             SettingsMsg::TemplateAddNotesChanged(v) => {
-                self.template_form.notes = v;
-                Task::none()
+                self.on_settings_template_add_notes_changed(v)
             }
 
-            SettingsMsg::TemplateAddSave => {
-                let label = self.template_form.label.trim().to_owned();
-                if label.is_empty() {
-                    self.template_form.error = Some("Please enter a name.".into());
-                    return Task::none();
-                }
-                let Some(idx) = self.template_form.project_idx else {
-                    self.template_form.error = Some("Please select a project and task.".into());
-                    return Task::none();
-                };
-                let opts = self.cached_project_options.clone();
-                let Some(opt) = opts.get(idx) else {
-                    self.template_form.error = Some("Project not found.".into());
-                    return Task::none();
-                };
-                let tpl = crate::state::templates::EntryTemplate {
-                    label,
-                    project_id: opt.project_id,
-                    task_id: opt.task_id,
-                    hours: self.template_form.hours.trim().to_owned(),
-                    notes: self.template_form.notes.trim().to_owned(),
-                };
-                self.templates.entries.push(tpl);
-                self.refresh_template_overflow();
-                if let Err(e) = self.templates.save(&self.settings.data_dir) {
-                    self.error_banner = Some(format!("Failed to save template: {e}"));
-                }
-                self.template_form.open = false;
-                Task::none()
+            SettingsMsg::TemplateAddSave => self.on_settings_template_add_save(),
+
+            SettingsMsg::TemplateDelete(idx) => self.on_settings_template_delete(idx),
+
+            SettingsMsg::TemplateMoveUp(idx) => {
+                self.on_settings_template_move(TemplateMove::Up, idx)
             }
 
-            SettingsMsg::TemplateDelete(idx) => {
-                if idx < self.templates.entries.len() {
-                    self.templates.entries.remove(idx);
-                    self.refresh_template_overflow();
-                    if let Err(e) = self.templates.save(&self.settings.data_dir) {
-                        self.error_banner = Some(format!("Failed to save templates: {e}"));
-                    }
-                }
-                Task::none()
+            SettingsMsg::TemplateMoveDown(idx) => {
+                self.on_settings_template_move(TemplateMove::Down, idx)
             }
 
-            SettingsMsg::TemplateMoveUp(idx) | SettingsMsg::TemplateMoveDown(idx) => {
-                let moved = if matches!(msg, SettingsMsg::TemplateMoveUp(_)) {
-                    self.templates.move_up(idx)
-                } else {
-                    self.templates.move_down(idx)
-                };
-                if moved {
-                    self.refresh_template_overflow();
-                    if let Err(e) = self.templates.save(&self.settings.data_dir) {
-                        self.error_banner = Some(format!("Failed to save templates: {e}"));
-                    }
-                }
-                Task::none()
-            }
-
-            SettingsMsg::DataDirChanged(v) => {
-                self.settings_form.data_dir_input = v;
-                self.settings_form.data_dir_saved = false;
-                Task::none()
-            }
+            SettingsMsg::DataDirChanged(v) => self.on_settings_data_dir_changed(v),
 
             SettingsMsg::PickDataDir => Task::perform(
                 async {
@@ -987,104 +457,793 @@ impl EasyHarvest {
                 |result| Message::Settings(SettingsMsg::DataDirPicked(result)),
             ),
 
-            SettingsMsg::DataDirPicked(maybe_path) => {
-                if let Some(path) = maybe_path {
-                    self.settings_form.data_dir_input = path.display().to_string();
-                }
-                Task::none()
-            }
+            SettingsMsg::DataDirPicked(maybe_path) => self.on_settings_data_dir_picked(maybe_path),
 
-            SettingsMsg::SaveDataDir => {
-                let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
-                if new_dir == self.settings.data_dir {
-                    self.settings_form.data_dir_saved = true;
-                    return Task::none();
-                }
-                // Write bootstrap pointer
-                if let Err(e) = (BootstrapConfig {
-                    data_dir: new_dir.clone(),
-                })
-                .save()
-                {
-                    self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
-                }
-                // The token lives in the OS credential store, which does not
-                // depend on the data folder, so there is nothing to copy.
-                // Copy all other data files so the folder change is non-destructive.
-                let old_dir = self.settings.data_dir.clone();
-                let migrate_errors = migrate_data_files(&old_dir, &new_dir);
-                if !migrate_errors.is_empty() {
-                    let lines: Vec<String> = migrate_errors
-                        .iter()
-                        .map(|e| migration_error_text(&new_dir, e))
-                        .collect();
-                    self.error_banner = Some(format!(
-                        "Data folder migration: some files could not be copied — {}",
-                        lines.join("; ")
-                    ));
-                }
-                // Move to new data dir
-                self.settings.data_dir.clone_from(&new_dir);
+            SettingsMsg::SaveDataDir => self.on_settings_save_data_dir(),
+
+            SettingsMsg::AutostartToggle => self.on_settings_autostart_toggle(),
+
+            SettingsMsg::TeamLeadModeToggle => self.on_settings_team_lead_mode_toggle(),
+
+            SettingsMsg::DismissAdminHint => self.on_settings_dismiss_admin_hint(),
+
+            SettingsMsg::WebAddressChanged(v) => self.on_settings_web_address_changed(v),
+
+            SettingsMsg::SaveWebAddress => self.on_settings_save_web_address(),
+        }
+    }
+
+    fn on_settings_token_changed(&mut self, t: ApiToken) -> Task<Message> {
+        self.settings_form.token_input = t;
+        Task::none()
+    }
+
+    fn on_settings_account_id_changed(&mut self, a: String) -> Task<Message> {
+        self.settings_form.account_input = a;
+        Task::none()
+    }
+
+    fn on_settings_carryover_holiday_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.carryover_holiday_input = v;
+        Task::none()
+    }
+
+    fn on_settings_carryover_overtime_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.carryover_overtime_input = v;
+        Task::none()
+    }
+
+    fn on_settings_holiday_task_query_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.holiday_task_query = v;
+        Task::none()
+    }
+
+    fn on_settings_template_add_cancel(&mut self) -> Task<Message> {
+        self.template_form.open = false;
+        Task::none()
+    }
+
+    fn on_settings_template_add_label_changed(&mut self, v: String) -> Task<Message> {
+        self.template_form.label = v;
+        Task::none()
+    }
+
+    fn on_settings_template_add_hours_changed(&mut self, v: String) -> Task<Message> {
+        self.template_form.hours = v;
+        Task::none()
+    }
+
+    fn on_settings_template_add_notes_changed(&mut self, v: String) -> Task<Message> {
+        self.template_form.notes = v;
+        Task::none()
+    }
+
+    fn on_settings_web_address_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.web_address_input = v;
+        Task::none()
+    }
+
+    fn on_settings_weekly_hours_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.weekly_hours_input = v;
+        self.settings_form.saved.profile = false;
+        Task::none()
+    }
+
+    fn on_settings_percentage_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.percentage_input = v;
+        self.settings_form.saved.profile = false;
+        Task::none()
+    }
+
+    fn on_settings_holidays_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.holidays_input = v;
+        self.settings_form.saved.profile = false;
+        Task::none()
+    }
+
+    fn on_settings_first_work_day_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.first_work_day_input = v;
+        self.settings_form.saved.profile = false;
+        Task::none()
+    }
+
+    fn on_settings_template_add_project_query_changed(&mut self, v: String) -> Task<Message> {
+        self.template_form.project_query = v;
+        self.template_form.project_idx = None;
+        Task::none()
+    }
+
+    fn on_settings_data_dir_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.data_dir_input = v;
+        self.settings_form.saved.data_dir = false;
+        Task::none()
+    }
+
+    /// Hides the admin hint for good and saves the settings.
+    fn on_settings_dismiss_admin_hint(&mut self) -> Task<Message> {
+        self.settings.admin_hint_dismissed = true;
+        self.save_settings_or_warn();
+        Task::none()
+    }
+
+    /// Clears the token and all per-account state, then returns to the setup wizard.
+    fn on_settings_disconnect(&mut self) -> Task<Message> {
+        // Clear token from the credential store and any legacy file.
+        let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
+        self.settings.account_id = String::new();
+        self.reset_unsubmitted();
+        self.save_settings_or_warn();
+        self.client = None;
+        self.harvest_user_id = None;
+        self.assignments.clear();
+        self.assignments.shrink_to_fit();
+        self.entries.clear();
+        self.entries.shrink_to_fit();
+        let cur_today = self.now.date();
+        let cur_year = cur_today.year();
+        self.vacation = VacationPageState::new(cur_year);
+        self.billable = BillablePageState::new(cur_year);
+        let (project_tracking, corrupt) =
+            ProjectTrackingPageState::new(&self.settings.data_dir, cur_year, cur_today);
+        self.project_tracking = project_tracking;
+        self.template_form = TemplateFormState::default();
+        self.year_balance = None;
+        self.holiday_stats = None;
+        self.overtime_adj_form = None;
+        self.entry_form = None;
+        self.pending_delete = None;
+        self.set_templates(Templates::default());
+        self.cached_project_options = Vec::new();
+        self.team.stats.clear();
+        // A failed removal stays in the persistent token notice; the
+        // transient banner carries only the corrupt-file report.
+        self.error_banner =
+            crate::state::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>());
+        self.token_notice = clear_result.err().map(|e| super::report(&e));
+        self.loading = false;
+        self.entries_gen = 0;
+        self.vacation_gen = 0;
+        self.billable_gen = 0;
+        self.stats_gen = 0;
+        self.project_tracking_gen = 0;
+        self.team.r#gen = 0;
+        // Determine wizard step: skip data-folder step if bootstrap exists.
+        self.wizard_step = u8::from(BootstrapConfig::config_path().exists());
+        self.page = Page::Settings;
+        Task::none()
+    }
+
+    /// Saves the chosen data folder as bootstrap config and advances to the credentials step.
+    fn on_settings_wizard_next(&mut self) -> Task<Message> {
+        // Save the chosen data folder and advance to credentials step.
+        let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
+        if let Err(e) = (BootstrapConfig {
+            data_dir: new_dir.clone(),
+        })
+        .save()
+        {
+            self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
+        }
+        if new_dir != self.settings.data_dir {
+            self.settings.data_dir = new_dir;
+            self.save_settings_or_warn();
+        }
+        self.wizard_step = 1;
+        Task::none()
+    }
+
+    /// Goes back one wizard step; from the profile step it skips to the day page.
+    fn on_settings_wizard_back(&mut self) -> Task<Message> {
+        if self.wizard_step == 2 {
+            // "Skip for now" — exit the profile step without saving.
+            self.wizard_step = 1;
+            self.page = Page::Day;
+        } else {
+            self.wizard_step = 0;
+            self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
+        }
+        Task::none()
+    }
+
+    /// Selects the default data folder and continues.
+    fn on_settings_wizard_use_default(&mut self) -> Task<Message> {
+        self.settings_form.data_dir_input = crate::state::bootstrap::default_data_dir()
+            .display()
+            .to_string();
+        Task::done(Message::Settings(SettingsMsg::WizardNext))
+    }
+
+    /// Verifies the token and account ID by fetching the current user.
+    fn on_settings_save(&mut self) -> Task<Message> {
+        let token = self.settings_form.token_input.trimmed();
+        let account_id = self.settings_form.account_input.trim().to_string();
+        if token.is_empty() || account_id.is_empty() {
+            self.settings_form.error = Some("Token and Account ID are required".into());
+            return Task::none();
+        }
+        self.settings_form.connecting = true;
+        self.settings_form.error = None;
+        let client = match HarvestClient::new(&token, &account_id) {
+            Ok(c) => c,
+            Err(e) => {
+                self.settings_form.connecting = false;
+                self.settings_form.error = Some(format!("Failed to create HTTP client: {e}"));
+                return Task::none();
+            }
+        };
+        Task::perform(
+            async move {
+                client
+                    .get_current_user()
+                    .await
+                    .map(|u| format!("{} {}", u.first_name, u.last_name))
+                    .map_err(|e| super::report(&e))
+            },
+            |result| Message::Settings(SettingsMsg::Connected(result)),
+        )
+    }
+
+    /// Stores the token and account ID, starts loading the user and moves on to the profile step.
+    fn on_settings_connected(&mut self, result: Result<String, String>) -> Task<Message> {
+        self.settings_form.connecting = false;
+        match result {
+            Ok(_) => {
+                let token = self.settings_form.token_input.trimmed();
+                let account_id = self.settings_form.account_input.trim().to_string();
+                // On failure the client below still uses the token for
+                // this session; the notice says so until it is fixed.
+                self.token_notice =
+                    token::save(&*self.credentials, &token, &self.settings.data_dir)
+                        .err()
+                        .map(|e| super::report(&e));
+                self.settings.account_id.clone_from(&account_id);
                 self.save_settings_or_warn();
-                self.reload_stores_from(&new_dir);
-                self.settings_form.data_dir_saved = true;
-                if self.client.is_some() {
-                    self.loading = true;
-                    self.entries_gen += 1;
-                    self.assignments_gen += 1;
-                    Task::batch([self.load_entries_task(), self.load_assignments_task()])
-                } else {
-                    Task::none()
-                }
-            }
-
-            SettingsMsg::AutostartToggle => {
-                let enabled = !self.settings.autostart;
-                let result = if enabled {
-                    crate::autostart::enable()
-                } else {
-                    crate::autostart::disable()
-                };
-                match result {
-                    Ok(()) => {
-                        self.settings.autostart = enabled;
-                        self.save_settings_or_warn();
-                    }
+                let client = match HarvestClient::new(&token, &account_id) {
+                    Ok(c) => c,
                     Err(e) => {
-                        self.error_banner = Some(format!("Autostart: {e}"));
+                        self.settings_form.error =
+                            Some(format!("Failed to create HTTP client: {e}"));
+                        return Task::none();
                     }
-                }
-                Task::none()
+                };
+                self.client = Some(client);
+                self.loading = true;
+                // Load the user ID first; once resolved, CurrentUserLoaded
+                // will dispatch load_entries_task + load_assignments_task
+                // so every request is filtered to the current user.
+                self.harvest_user_id = None;
+                let task = self.load_current_user_task();
+                // Pre-fill wizard profile form from current settings defaults.
+                let eff = self.settings.total_weekly_hours * self.settings.work_percentage;
+                let pct = self.settings.work_percentage * 100.0;
+                self.settings_form.weekly_hours_input = fmt_hours(eff);
+                self.settings_form.percentage_input = fmt_hours(pct);
+                self.settings_form.first_work_day_input =
+                    self.settings.first_work_day.map_or_default(Date::swiss);
+                self.settings_form.holidays_input =
+                    self.settings.total_holiday_days_per_year.to_string();
+                self.settings_form.wizard_hours_manual = false;
+                self.settings_form.profile_error = None;
+                self.wizard_step = 2;
+                task
             }
-
-            SettingsMsg::TeamLeadModeToggle => {
-                self.settings.team_lead_mode = !self.settings.team_lead_mode;
-                self.save_settings_or_warn();
-                self.invalidate_project_tracking_entries();
-                Task::none()
-            }
-
-            SettingsMsg::DismissAdminHint => {
-                self.settings.admin_hint_dismissed = true;
-                self.save_settings_or_warn();
-                Task::none()
-            }
-
-            SettingsMsg::WebAddressChanged(v) => {
-                self.settings_form.web_address_input = v;
-                Task::none()
-            }
-
-            SettingsMsg::SaveWebAddress => {
-                let addr = crate::unsubmitted::normalize_web_address(
-                    &self.settings_form.web_address_input,
-                );
-                self.settings_form.web_address_input = addr.clone().unwrap_or_default();
-                self.settings.harvest_web_address = addr;
-                self.save_settings_or_warn();
+            Err(e) => {
+                self.settings_form.error = Some(e);
                 Task::none()
             }
         }
+    }
+
+    /// Recomputes the weekly hours from the pensum unless they were typed by hand.
+    fn on_settings_wizard_pensum_changed(&mut self, v: String) -> Task<Message> {
+        if !self.settings_form.wizard_hours_manual
+            && let Ok(pct) = v.replace(',', ".").parse::<f64>()
+            && pct > 0.0
+        {
+            let full_time = self.settings.total_weekly_hours;
+            self.settings_form.weekly_hours_input = fmt_hours(full_time * pct / 100.0);
+        }
+        self.settings_form.percentage_input = v;
+        self.settings_form.profile_error = None;
+        Task::none()
+    }
+
+    fn on_settings_wizard_weekly_hours_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.wizard_hours_manual = true;
+        self.settings_form.weekly_hours_input = v;
+        self.settings_form.profile_error = None;
+        Task::none()
+    }
+
+    /// Validates and saves the profile, leaves the wizard and resets the carryover if the first work day changed.
+    fn on_settings_wizard_profile_continue(&mut self) -> Task<Message> {
+        let Some(pensum) = self
+            .settings_form
+            .percentage_input
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|&v| v > 0.0 && v <= 100.0)
+        else {
+            self.settings_form.profile_error = Some("Pensum must be between 1 and 100.".into());
+            return Task::none();
+        };
+        let Some(eff_hours) = self
+            .settings_form
+            .weekly_hours_input
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|&v| v > 0.0 && v <= 168.0)
+        else {
+            self.settings_form.profile_error =
+                Some("Weekly hours must be a positive number.".into());
+            return Task::none();
+        };
+        let raw_fwd = self.settings_form.first_work_day_input.trim().to_string();
+        let first_work_day = if raw_fwd.is_empty() {
+            None
+        } else if let Some(d) = Date::parse_swiss(&raw_fwd) {
+            Some(d)
+        } else {
+            self.settings_form.profile_error =
+                Some("Invalid first work day — use DD.MM.YYYY.".into());
+            return Task::none();
+        };
+        let work_percentage = pensum / 100.0;
+        let total_weekly_hours = eff_hours / work_percentage;
+        if total_weekly_hours > 168.0 {
+            self.settings_form.profile_error = Some(format!(
+                "At {pensum}% pensum, {eff_hours}h/week implies {total_weekly_hours:.1}h full-time, which exceeds the 168h maximum."
+            ));
+            return Task::none();
+        }
+        let Some(holidays) = self
+            .settings_form
+            .holidays_input
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|&v| v <= 365)
+        else {
+            self.settings_form.profile_error =
+                Some("Vacation days must be a whole number (0–365).".into());
+            return Task::none();
+        };
+        let fwd_changed = self.settings.first_work_day != first_work_day;
+        self.settings.total_weekly_hours = total_weekly_hours;
+        self.settings.work_percentage = work_percentage;
+        self.settings.first_work_day = first_work_day;
+        self.settings.total_holiday_days_per_year = holidays;
+        let web_address =
+            crate::unsubmitted::normalize_web_address(&self.settings_form.web_address_input);
+        self.settings_form.web_address_input = web_address.clone().unwrap_or_default();
+        self.settings.harvest_web_address = web_address;
+        // Sync form inputs so the Settings page shows the correct values.
+        self.settings_form.weekly_hours_input = fmt_hours(total_weekly_hours);
+        self.settings_form.percentage_input = fmt_hours(pensum);
+        self.settings_form.first_work_day_input =
+            self.settings.first_work_day.map_or_default(Date::swiss);
+        if let Err(e) = self.settings.save() {
+            self.settings_form.profile_error = Some(format!("Save failed: {e}"));
+            return Task::none();
+        }
+        self.recompute_expected_hours();
+        self.recompute_vacation_summary();
+        self.wizard_step = 1; // clear wizard flag (client is set, so step 1 never shows)
+        self.page = Page::Day;
+        if fwd_changed {
+            self.update_settings(SettingsMsg::CarryoverReset)
+        } else {
+            Task::none()
+        }
+    }
+
+    fn on_settings_carryover_year_changed(&mut self, v: String) -> Task<Message> {
+        self.settings_form.carryover_year_input = v;
+        // Reset the overwrite-confirm state when the year changes.
+        self.settings_form.carryover_overwrite_confirm = None;
+        self.settings_form.carryover_error = None;
+        Task::none()
+    }
+
+    /// Adds a user-defined carryover for the year; an existing year needs a second press to overwrite.
+    fn on_settings_carryover_save(&mut self) -> Task<Message> {
+        let validated = match self.settings_form.validate_carryover() {
+            Ok(v) => v,
+            Err(e) => {
+                self.settings_form.carryover_error = Some(e.to_string());
+                return Task::none();
+            }
+        };
+        // If an entry for this year already exists, ask for confirmation
+        // instead of silently overwriting.
+        if self.settings.carryover.contains_key(&validated.year)
+            && self.settings_form.carryover_overwrite_confirm != Some(validated.year)
+        {
+            self.settings_form.carryover_overwrite_confirm = Some(validated.year);
+            self.settings_form.carryover_error = Some(format!(
+                "A carryover entry for {} already exists. Press Add again to overwrite.",
+                validated.year
+            ));
+            return Task::none();
+        }
+        self.settings_form.carryover_overwrite_confirm = None;
+        self.settings.carryover.insert(
+            validated.year,
+            crate::state::settings::YearCarryover {
+                holiday_hours: validated.holiday_hours,
+                overtime_hours: validated.overtime_hours,
+                legacy_holiday_days: 0.0,
+                // Mark as user-defined so CarryoverReset preserves it and
+                // CarryoverSyncLoaded does not overwrite it.
+                is_user_defined: true,
+            },
+        );
+        match self.settings.save() {
+            Ok(()) => {
+                self.settings_form.carryover_year_input.clear();
+                self.settings_form.carryover_holiday_input.clear();
+                self.settings_form.carryover_overtime_input.clear();
+                self.settings_form.carryover_error = None;
+                self.recompute_vacation_summary();
+            }
+            Err(e) => {
+                self.settings_form.carryover_error = Some(format!("Save failed: {e}"));
+            }
+        }
+        Task::none()
+    }
+
+    /// Removes the year's carryover and saves the settings.
+    fn on_settings_carryover_delete(&mut self, year: i32) -> Task<Message> {
+        self.settings.carryover.remove(&year);
+        self.save_settings_or_warn();
+        self.recompute_vacation_summary();
+        Task::none()
+    }
+
+    /// Drops the auto-computed carryovers and restarts the background sync.
+    fn on_settings_carryover_reset(&mut self) -> Task<Message> {
+        // Keep only user-defined entries; clear all auto-computed ones.
+        self.settings.carryover.retain(|_, v| v.is_user_defined);
+        // Re-seed the first-year zero entry so the auto-compute chain has a
+        // known starting point — but only if it doesn't already exist as
+        // a user-defined entry.
+        if let Some(fwd) = self.settings.first_work_day {
+            self.settings.carryover.entry(fwd.year()).or_default();
+        }
+        self.save_settings_or_warn();
+        self.recompute_vacation_summary();
+        // Starting a fresh chain invalidates any chain already in flight.
+        self.carryover_sync_gen += 1;
+        // Re-run background sync for all past years.
+        self.update_settings(SettingsMsg::CarryoverSyncStart)
+    }
+
+    /// Starts loading the first year without a carryover; later years chain from each result.
+    fn on_settings_carryover_sync_start(&mut self) -> Task<Message> {
+        let current_year = self.now.date().year();
+        let Some(fwd) = self.settings.first_work_day else {
+            return Task::none();
+        };
+        let start = fwd.year();
+        // Years must be loaded sequentially: carryover[N] depends on the
+        // computed result of year N-1.  Fire only the first missing year;
+        // CarryoverSyncLoaded will chain to the next one when it arrives.
+        if let Some(first_missing) = crate::stats::first_missing_carryover_year(
+            &self.settings.carryover,
+            start,
+            current_year,
+        ) {
+            self.load_carryover_sync_task(first_missing, self.carryover_sync_gen)
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Stores the next year's carryover unless the user defined it, then continues the chain.
+    fn on_settings_carryover_sync_loaded(
+        &mut self,
+        r#gen: u64,
+        year: i32,
+        result: Result<(crate::stats::YearBalance, crate::stats::HolidayStats), String>,
+    ) -> Task<Message> {
+        if r#gen != self.carryover_sync_gen {
+            // Superseded by a newer CarryoverReset — discard.
+            return Task::none();
+        }
+        let next = year + 1;
+        match result {
+            Ok((balance, holidays)) => {
+                // M1-F2/M2-F4: skip overwrite when the user has manually
+                // defined a carryover for `next` — preserve their value.
+                let user_defined = self
+                    .settings
+                    .carryover
+                    .get(&next)
+                    .is_some_and(|c| c.is_user_defined);
+                if !user_defined {
+                    let epd = self.settings.expected_hours_per_day();
+                    self.settings.carryover.insert(
+                        next,
+                        crate::state::settings::YearCarryover {
+                            overtime_hours: balance.total_balance,
+                            holiday_hours: holidays.days_remaining * epd,
+                            ..Default::default()
+                        },
+                    );
+                    self.save_settings_or_warn();
+                    self.recompute_vacation_summary();
+                }
+            }
+            Err(_e) => {
+                // M1-F1: insert a zero-value tombstone so CarryoverSyncStart
+                // does not loop on this year indefinitely.  Without the
+                // tombstone the chain re-fires for the same year forever.
+                // Only insert if no entry already exists (don't overwrite
+                // a user-defined value with a zero tombstone).
+                if let std::collections::btree_map::Entry::Vacant(e) =
+                    self.settings.carryover.entry(next)
+                {
+                    e.insert(crate::state::settings::YearCarryover::default());
+                    self.save_settings_or_warn();
+                }
+            }
+        }
+        // Chain to the next missing year (if any).
+        self.update_settings(SettingsMsg::CarryoverSyncStart)
+    }
+
+    /// Saves the profile; resets the personal carryover if the first work day changed and the team carryovers if the weekly hours changed.
+    fn on_settings_save_profile(&mut self) -> Task<Message> {
+        let profile = match self.settings_form.validate_profile() {
+            Ok(p) => p,
+            Err(e) => {
+                self.settings_form.profile_error = Some(e.to_string());
+                return Task::none();
+            }
+        };
+        let fwd_changed = self.settings.first_work_day != profile.first_work_day;
+        let weekly_hours_changed =
+            self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();
+        self.settings.total_weekly_hours = profile.weekly_hours;
+        self.settings.work_percentage = profile.percentage;
+        self.settings.total_holiday_days_per_year = profile.holidays;
+        self.settings.first_work_day = profile.first_work_day;
+        match self.settings.save() {
+            Ok(()) => {
+                self.settings_form.saved.profile = true;
+                self.settings_form.profile_error = None;
+                self.recompute_expected_hours();
+                self.recompute_vacation_summary();
+            }
+            Err(e) => {
+                self.settings_form.profile_error = Some(format!("Save failed: {e}"));
+            }
+        }
+        let personal_reset = fwd_changed.then(|| {
+            // Re-seed and re-sync so any carryover entries computed before
+            // first_work_day was configured (or for a different start date)
+            // don't carry incorrect values forward.
+            self.update_settings(SettingsMsg::CarryoverReset)
+        });
+        let team_reset = weekly_hours_changed.then(|| {
+            // Every team member's stored carryover was computed using
+            // this weekly-hours value as their baseline — see
+            // `reset_all_team_carryovers`.
+            self.reset_all_team_carryovers()
+        });
+        match (personal_reset, team_reset) {
+            (Some(a), Some(b)) => Task::batch([a, b]),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => Task::none(),
+        }
+    }
+
+    /// Adds or removes the holiday task and saves the settings.
+    fn on_settings_holiday_task_toggle(&mut self, task_id: i64) -> Task<Message> {
+        if self.settings.holiday_task_ids.contains(&task_id) {
+            self.settings.holiday_task_ids.retain(|&id| id != task_id);
+        } else {
+            self.settings.holiday_task_ids.push(task_id);
+            self.settings_form.holiday_task_query.clear();
+        }
+        self.save_settings_or_warn();
+        Task::none()
+    }
+
+    fn on_settings_holiday_view_year_prev(&mut self) -> Task<Message> {
+        // M2-F6: guard against unbounded decrement — swiss_public_holidays
+        // panics for very early years (e.g. year 0 in Easter algorithm).
+        if self.settings_form.holiday_view_year > 2000 {
+            self.settings_form.holiday_view_year -= 1;
+            self.settings_form.cached_holidays =
+                swiss_public_holidays(self.settings_form.holiday_view_year);
+        }
+        Task::none()
+    }
+
+    fn on_settings_holiday_view_year_next(&mut self) -> Task<Message> {
+        self.settings_form.holiday_view_year += 1;
+        self.settings_form.cached_holidays =
+            swiss_public_holidays(self.settings_form.holiday_view_year);
+        Task::none()
+    }
+
+    fn on_settings_template_add_open(&mut self) -> Task<Message> {
+        self.template_form.open = true;
+        self.template_form.label = String::new();
+        self.template_form.project_query = String::new();
+        self.template_form.project_idx = None;
+        self.template_form.hours = String::new();
+        self.template_form.notes = String::new();
+        self.template_form.error = None;
+        Task::none()
+    }
+
+    fn on_settings_template_add_project_selected(&mut self, idx: usize) -> Task<Message> {
+        let opts = self.cached_project_options.clone();
+        if let Some(opt) = opts.get(idx) {
+            self.template_form.project_query = format!(
+                "{} \u{203a} {} \u{2014} {}",
+                opt.client_name, opt.project_name, opt.task_name
+            );
+            self.template_form.project_idx = Some(idx);
+        }
+        Task::none()
+    }
+
+    /// Validates and appends the template, then saves the templates file.
+    fn on_settings_template_add_save(&mut self) -> Task<Message> {
+        let label = self.template_form.label.trim().to_owned();
+        if label.is_empty() {
+            self.template_form.error = Some("Please enter a name.".into());
+            return Task::none();
+        }
+        let Some(idx) = self.template_form.project_idx else {
+            self.template_form.error = Some("Please select a project and task.".into());
+            return Task::none();
+        };
+        let opts = self.cached_project_options.clone();
+        let Some(opt) = opts.get(idx) else {
+            self.template_form.error = Some("Project not found.".into());
+            return Task::none();
+        };
+        let tpl = crate::state::templates::EntryTemplate {
+            label,
+            project_id: opt.project_id,
+            task_id: opt.task_id,
+            hours: self.template_form.hours.trim().to_owned(),
+            notes: self.template_form.notes.trim().to_owned(),
+        };
+        self.templates.entries.push(tpl);
+        self.refresh_template_overflow();
+        if let Err(e) = self.templates.save(&self.settings.data_dir) {
+            self.error_banner = Some(format!("Failed to save template: {e}"));
+        }
+        self.template_form.open = false;
+        Task::none()
+    }
+
+    /// Removes the template and saves the templates file.
+    fn on_settings_template_delete(&mut self, idx: usize) -> Task<Message> {
+        if idx < self.templates.entries.len() {
+            self.templates.entries.remove(idx);
+            self.refresh_template_overflow();
+            if let Err(e) = self.templates.save(&self.settings.data_dir) {
+                self.error_banner = Some(format!("Failed to save templates: {e}"));
+            }
+        }
+        Task::none()
+    }
+
+    /// Moves the template up or down one place and saves the templates file.
+    fn on_settings_template_move(&mut self, direction: TemplateMove, idx: usize) -> Task<Message> {
+        let moved = match direction {
+            TemplateMove::Up => self.templates.move_up(idx),
+            TemplateMove::Down => self.templates.move_down(idx),
+        };
+        if moved {
+            self.refresh_template_overflow();
+            if let Err(e) = self.templates.save(&self.settings.data_dir) {
+                self.error_banner = Some(format!("Failed to save templates: {e}"));
+            }
+        }
+        Task::none()
+    }
+
+    fn on_settings_data_dir_picked(
+        &mut self,
+        maybe_path: Option<std::path::PathBuf>,
+    ) -> Task<Message> {
+        if let Some(path) = maybe_path {
+            self.settings_form.data_dir_input = path.display().to_string();
+        }
+        Task::none()
+    }
+
+    /// Points the bootstrap config at the new folder, copies the data files, reloads the stores and refetches the entries.
+    fn on_settings_save_data_dir(&mut self) -> Task<Message> {
+        let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
+        if new_dir == self.settings.data_dir {
+            self.settings_form.saved.data_dir = true;
+            return Task::none();
+        }
+        // Write bootstrap pointer
+        if let Err(e) = (BootstrapConfig {
+            data_dir: new_dir.clone(),
+        })
+        .save()
+        {
+            self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
+        }
+        // The token lives in the OS credential store, which does not
+        // depend on the data folder, so there is nothing to copy.
+        // Copy all other data files so the folder change is non-destructive.
+        let old_dir = self.settings.data_dir.clone();
+        let migrate_errors = migrate_data_files(&old_dir, &new_dir);
+        if !migrate_errors.is_empty() {
+            let lines: Vec<String> = migrate_errors
+                .iter()
+                .map(|e| migration_error_text(&new_dir, e))
+                .collect();
+            self.error_banner = Some(format!(
+                "Data folder migration: some files could not be copied — {}",
+                lines.join("; ")
+            ));
+        }
+        // Move to new data dir
+        self.settings.data_dir.clone_from(&new_dir);
+        self.save_settings_or_warn();
+        self.reload_stores_from(&new_dir);
+        self.settings_form.saved.data_dir = true;
+        if self.client.is_some() {
+            self.loading = true;
+            self.entries_gen += 1;
+            self.assignments_gen += 1;
+            Task::batch([self.load_entries_task(), self.load_assignments_task()])
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Enables or disables autostart in the OS and saves the setting on success.
+    fn on_settings_autostart_toggle(&mut self) -> Task<Message> {
+        let enabled = !self.settings.autostart;
+        let result = if enabled {
+            crate::autostart::enable()
+        } else {
+            crate::autostart::disable()
+        };
+        match result {
+            Ok(()) => {
+                self.settings.autostart = enabled;
+                self.save_settings_or_warn();
+            }
+            Err(e) => {
+                self.error_banner = Some(format!("Autostart: {e}"));
+            }
+        }
+        Task::none()
+    }
+
+    /// Toggles team-lead mode, saves the settings and drops the cached project-tracking entries.
+    fn on_settings_team_lead_mode_toggle(&mut self) -> Task<Message> {
+        self.settings.team_lead_mode = !self.settings.team_lead_mode;
+        self.save_settings_or_warn();
+        self.invalidate_project_tracking_entries();
+        Task::none()
+    }
+
+    /// Normalises the Harvest web address and saves the settings.
+    fn on_settings_save_web_address(&mut self) -> Task<Message> {
+        let addr = crate::unsubmitted::normalize_web_address(&self.settings_form.web_address_input);
+        self.settings_form.web_address_input = addr.clone().unwrap_or_default();
+        self.settings.harvest_web_address = addr;
+        self.save_settings_or_warn();
+        Task::none()
     }
 }
 

@@ -12,9 +12,9 @@ use super::{
     stacked_progress_bar, suggestion_btn_style, toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{
-    ACCENT, BACKGROUND, BudgetSummary, DANGER, DragState, EasyHarvest, FONT_MEDIUM, FONT_REGULAR,
-    FONT_SEMIBOLD, ManagedBudget, Message, PersonSplit, ProjectTrackingMsg, SUCCESS, SplitState,
-    TEXT_MUTED, TEXT_PRIMARY, managed_card_title, visible_and_hidden_cards,
+    ACCENT, BACKGROUND, BudgetForm, BudgetSummary, DANGER, DragState, EasyHarvest, FONT_MEDIUM,
+    FONT_REGULAR, FONT_SEMIBOLD, ManagedBudget, Message, PersonSplit, ProjectTrackingMsg, SUCCESS,
+    Segment, SplitState, TEXT_MUTED, TEXT_PRIMARY, managed_card_title, visible_and_hidden_cards,
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -285,7 +285,7 @@ fn visibility_btn<'a>(key: CardKey, hidden: bool) -> button::Button<'a, Message>
 
 /// Segments with positive hours paired with their colour: named segments take
 /// `SPLIT_PALETTE` in order, "Others" (no user id) takes `OTHERS_COLOR`.
-fn colored_segments(split: &PersonSplit) -> Vec<(&crate::app::Segment, Color)> {
+fn colored_segments(split: &PersonSplit) -> Vec<(&Segment, Color)> {
     let mut named = 0usize;
     split
         .segments
@@ -311,11 +311,7 @@ fn colored_segments(split: &PersonSplit) -> Vec<(&crate::app::Segment, Color)> {
 
 /// Stacked bar fractions: hours / budget, or hours / used when over budget so
 /// the bar fills 100 %.
-fn split_fractions(
-    segments: &[(&crate::app::Segment, Color)],
-    budget: f64,
-    used: f64,
-) -> Vec<(f64, Color)> {
+fn split_fractions(segments: &[(&Segment, Color)], budget: f64, used: f64) -> Vec<(f64, Color)> {
     let denom = budget.max(used);
     if denom <= 0.0 {
         return Vec::new();
@@ -326,10 +322,7 @@ fn split_fractions(
         .collect()
 }
 
-fn split_legend<'a>(
-    segments: &[(&'a crate::app::Segment, Color)],
-    approximate: bool,
-) -> Element<'a, Message> {
+fn split_legend<'a>(segments: &[(&'a Segment, Color)], approximate: bool) -> Element<'a, Message> {
     let prefix = if approximate { "≈ " } else { "" };
     let items: Vec<Element<Message>> = segments
         .iter()
@@ -468,7 +461,7 @@ fn manual_header(id: u64, name: &str, hidden: bool) -> iced::widget::Row<'_, Mes
 /// Split segments a manual card shows as a stacked bar with legend. Empty
 /// (plain usage-coloured bar) when the effective scope is Me or at most one
 /// person has hours.
-fn manual_split_segments(summary: &BudgetSummary) -> Vec<(&crate::app::Segment, Color)> {
+fn manual_split_segments(summary: &BudgetSummary) -> Vec<(&Segment, Color)> {
     if summary.budget.scope == BudgetScope::Me {
         return Vec::new();
     }
@@ -554,17 +547,61 @@ fn empty_budget_card(
     )
 }
 
-fn budget_form<'a>(
-    state: &'a EasyHarvest,
-    form: &'a crate::app::BudgetForm,
-) -> Element<'a, Message> {
+fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, Message> {
     let title = if form.editing_id.is_some() {
         "Edit Budget"
     } else {
         "New Budget"
     };
 
-    // Project search suggestions
+    let error_el: Element<Message> = if let Some(err) = &form.error {
+        text(err.clone())
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(DANGER)
+            .into()
+    } else {
+        Space::new().into()
+    };
+
+    container(
+        column![
+            section_heading(title),
+            field_label("Name"),
+            text_input("Budget name", &form.name_input)
+                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::NameChanged(v)))
+                .style(input_style)
+                .size(13)
+                .padding([8, 10]),
+            field_label("Budget Hours"),
+            text_input("e.g. 200", &form.budget_hours_input)
+                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::BudgetHoursChanged(v)))
+                .style(input_style)
+                .size(13)
+                .padding([8, 10]),
+            scope_toggle(state, form),
+            field_label("Projects"),
+            text_input("Search projects…", &form.project_query)
+                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::ProjectQueryChanged(v)))
+                .style(input_style)
+                .size(13)
+                .padding([8, 10]),
+            project_suggestions(state, form),
+            selected_project_chips(form),
+            error_el,
+            primary_btn("Save Budget")
+                .on_press(Message::ProjectTracking(ProjectTrackingMsg::FormSubmit)),
+        ]
+        .spacing(8),
+    )
+    .style(card_style)
+    .padding(14)
+    .width(Length::Fill)
+    .into()
+}
+
+/// Budget form: dropdown of active projects matching the search query, empty while the query is.
+fn project_suggestions<'a>(state: &'a EasyHarvest, form: &BudgetForm) -> Element<'a, Message> {
     let query = form.project_query.to_lowercase();
     let selected_ids: Vec<i64> = form
         .selected_projects
@@ -586,7 +623,7 @@ fn budget_form<'a>(
         .map(|(i, a)| (i, a.project.name.as_str(), a.client.name.as_str()))
         .collect();
 
-    let suggestion_list: Element<Message> = if suggestions.is_empty() {
+    if suggestions.is_empty() {
         Space::new().into()
     } else {
         let items: Vec<Element<Message>> = suggestions
@@ -611,9 +648,11 @@ fn budget_form<'a>(
             .style(dropdown_container_style)
             .width(Length::Fill)
             .into()
-    };
+    }
+}
 
-    // Selected project chips
+/// Budget form: the selected projects as removable chips, or a hint when none are selected.
+fn selected_project_chips(form: &BudgetForm) -> Element<'_, Message> {
     let chips: Vec<Element<Message>> = form
         .selected_projects
         .iter()
@@ -638,99 +677,55 @@ fn budget_form<'a>(
         })
         .collect();
 
-    let chips_row: Element<Message> = if chips.is_empty() {
+    if chips.is_empty() {
         caption("No projects selected").into()
     } else {
         column(chips).spacing(4).into()
-    };
+    }
+}
 
-    let error_el: Element<Message> = if let Some(err) = &form.error {
-        text(err.clone())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(DANGER)
-            .into()
+/// Budget form: the Me / Me + team toggle, only for team leads who have members.
+fn scope_toggle<'a>(state: &EasyHarvest, form: &BudgetForm) -> Element<'a, Message> {
+    if state.settings.team_lead_mode && !state.team_settings.members.is_empty() {
+        let btn = |label: &'static str, scope: BudgetScope| {
+            let active = form.scope == scope;
+            button(
+                text(label)
+                    .font(FONT_MEDIUM)
+                    .size(12)
+                    .align_x(Alignment::Center),
+            )
+            .style(move |_, _: iced::widget::button::Status| {
+                if active {
+                    toggle_active_style(5.0)
+                } else {
+                    toggle_inactive_style(5.0)
+                }
+            })
+            .padding([4, 6])
+            .width(Length::FillPortion(1))
+            .on_press(Message::ProjectTracking(ProjectTrackingMsg::ScopeChanged(
+                scope,
+            )))
+        };
+        column![
+            field_label("Count hours of"),
+            row![
+                btn("Me", BudgetScope::Me),
+                btn("Me + team", BudgetScope::MeAndTeam)
+            ]
+            .spacing(4),
+        ]
+        .spacing(8)
+        .into()
     } else {
         Space::new().into()
-    };
-
-    let scope_toggle: Element<Message> =
-        if state.settings.team_lead_mode && !state.team_settings.members.is_empty() {
-            let btn = |label: &'static str, scope: BudgetScope| {
-                let active = form.scope == scope;
-                button(
-                    text(label)
-                        .font(FONT_MEDIUM)
-                        .size(12)
-                        .align_x(Alignment::Center),
-                )
-                .style(move |_, _: iced::widget::button::Status| {
-                    if active {
-                        toggle_active_style(5.0)
-                    } else {
-                        toggle_inactive_style(5.0)
-                    }
-                })
-                .padding([4, 6])
-                .width(Length::FillPortion(1))
-                .on_press(Message::ProjectTracking(
-                    ProjectTrackingMsg::ScopeChanged(scope),
-                ))
-            };
-            column![
-                field_label("Count hours of"),
-                row![
-                    btn("Me", BudgetScope::Me),
-                    btn("Me + team", BudgetScope::MeAndTeam)
-                ]
-                .spacing(4),
-            ]
-            .spacing(8)
-            .into()
-        } else {
-            Space::new().into()
-        };
-
-    container(
-        column![
-            section_heading(title),
-            field_label("Name"),
-            text_input("Budget name", &form.name_input)
-                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::NameChanged(v)))
-                .style(input_style)
-                .size(13)
-                .padding([8, 10]),
-            field_label("Budget Hours"),
-            text_input("e.g. 200", &form.budget_hours_input)
-                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::BudgetHoursChanged(v)))
-                .style(input_style)
-                .size(13)
-                .padding([8, 10]),
-            scope_toggle,
-            field_label("Projects"),
-            text_input("Search projects…", &form.project_query)
-                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::ProjectQueryChanged(v)))
-                .style(input_style)
-                .size(13)
-                .padding([8, 10]),
-            suggestion_list,
-            chips_row,
-            error_el,
-            primary_btn("Save Budget")
-                .on_press(Message::ProjectTracking(ProjectTrackingMsg::FormSubmit)),
-        ]
-        .spacing(8),
-    )
-    .style(card_style)
-    .padding(14)
-    .width(Length::Fill)
-    .into()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::Segment;
     use crate::state::project_budgets::ProjectBudget;
 
     fn summary(scope: BudgetScope, people: &[(i64, f64)]) -> BudgetSummary {

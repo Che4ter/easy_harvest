@@ -1,6 +1,6 @@
 use super::{
-    Date, EasyHarvest, InstallError, Message, Page, SettingsMsg, Task, TeamMsg, UnsubmittedMsg,
-    UpdateState, WorkDayEditState, window, window_settings,
+    CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page, SettingsMsg, Task, TeamMsg,
+    UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
 };
 
 // ── Date picker state ───────────────────────────────────────────────────────
@@ -68,41 +68,7 @@ impl EasyHarvest {
             Message::Stats(msg) => self.update_stats(msg),
 
             // ── Current user ──
-            Message::CurrentUserLoaded(result) => {
-                match result {
-                    Ok(info) => {
-                        self.harvest_user_id = Some(info.id);
-                        self.harvest_user_is_admin = info.is_admin;
-                        // Now that the user ID is known, (re-)dispatch the load
-                        // for whichever page is currently active — this covers
-                        // both the startup load (initial page is always Day)
-                        // and any page the user navigated to while this fetch
-                        // was still in flight (see the PageChanged deferral).
-                        Task::batch([
-                            self.dispatch_page_load(&self.page.clone()),
-                            // Background: compute any missing carryover entries.
-                            self.update_settings(SettingsMsg::CarryoverSyncStart),
-                            self.start_all_team_carryover_syncs(),
-                            self.update_unsubmitted(UnsubmittedMsg::Check { force: true }),
-                            self.load_company_task(),
-                            // Background: budgets, so the entry form can show
-                            // what's left on the selected project.
-                            if self.project_tracking.managed.is_empty()
-                                && !self.project_tracking.managed_loading
-                            {
-                                self.start_managed_budgets_load()
-                            } else {
-                                Task::none()
-                            },
-                        ])
-                    }
-                    Err(e) => {
-                        self.loading = false;
-                        self.error_banner = Some(format!("Could not load user profile: {e}"));
-                        Task::none()
-                    }
-                }
-            }
+            Message::CurrentUserLoaded(result) => self.on_current_user_loaded(result),
 
             // ── Small inline arms ──
             #[expect(
@@ -120,25 +86,13 @@ impl EasyHarvest {
             }
 
             Message::TrayReady => {
-                self.tray_available = true;
+                self.window.tray_available = true;
                 Task::none()
             }
 
             Message::TrayMenuRefreshed => Task::none(),
 
-            Message::TrayUnavailable => {
-                self.tray_available = false;
-                // The window may have already been closed under the assumption that
-                // the tray was working.  Re-open it so the app remains reachable.
-                if self.window_id.is_none() {
-                    let (new_id, open_task) = window::open(window_settings());
-                    self.window_id = Some(new_id);
-                    self.window_visible = true;
-                    open_task.map(|id| Message::WindowIdReceived(Some(id)))
-                } else {
-                    Task::none()
-                }
-            }
+            Message::TrayUnavailable => self.on_tray_unavailable(),
 
             #[expect(
                 clippy::match_same_arms,
@@ -146,21 +100,7 @@ impl EasyHarvest {
             )]
             Message::QuitApp => iced::exit(),
 
-            Message::TrayToggle => {
-                if let Some(id) = self.window_id {
-                    // Window exists — bring it to front.
-                    window::gain_focus(id)
-                } else {
-                    // Window was closed — reopen it.
-                    let (new_id, open_task) = window::open(window_settings());
-                    self.window_id = Some(new_id);
-                    self.window_visible = true;
-                    Task::batch([
-                        open_task.map(|id| Message::WindowIdReceived(Some(id))),
-                        self.update_unsubmitted(UnsubmittedMsg::Check { force: false }),
-                    ])
-                }
-            }
+            Message::TrayToggle => self.on_tray_toggle(),
 
             Message::WindowIdReceived(id) => {
                 self.window_id = id;
@@ -180,10 +120,10 @@ impl EasyHarvest {
             Message::WindowSizeRestore(id, size) => window::resize(id, size),
 
             Message::WindowCloseRequested(id) => {
-                if self.tray_available {
+                if self.window.tray_available {
                     // Close the window but keep the process alive (tray stays).
                     self.window_id = None;
-                    self.window_visible = false;
+                    self.window.visible = false;
                     window::close(id)
                 } else {
                     iced::exit()
@@ -206,62 +146,9 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            Message::StartUpdate => {
-                let assets = match &self.update_state {
-                    UpdateState::Available {
-                        assets: Some(a), ..
-                    } => a.clone(),
-                    UpdateState::Failed { assets, .. } => assets.clone(),
-                    _ => return Task::none(),
-                };
-                self.update_state = UpdateState::Downloading {
-                    assets: assets.clone(),
-                };
-                Task::perform(
-                    async move {
-                        crate::update_installer::download_bytes(&assets.binary_url)
-                            .await
-                            .map_err(|e| super::report(&e))
-                    },
-                    Message::UpdateDownloaded,
-                )
-            }
+            Message::StartUpdate => self.on_start_update(),
 
-            Message::UpdateDownloaded(result) => {
-                let assets = match &self.update_state {
-                    UpdateState::Downloading { assets } => assets.clone(),
-                    _ => return Task::none(),
-                };
-                match result {
-                    Ok(bytes) => {
-                        if !crate::update_installer::verify_checksum(
-                            &bytes,
-                            &assets.expected_sha256,
-                        ) {
-                            self.update_state = UpdateState::Failed {
-                                reason: "Downloaded update failed verification — try again or download manually".into(),
-                                assets,
-                            };
-                            return Task::none();
-                        }
-                        self.update_state = UpdateState::Installing { assets };
-                        Task::perform(
-                            async move {
-                                tokio::task::spawn_blocking(move || {
-                                    crate::update_installer::install_and_relaunch(&bytes)
-                                })
-                                .await
-                                .unwrap_or_else(|e| install_join_failure(&e))
-                            },
-                            Message::UpdateInstalled,
-                        )
-                    }
-                    Err(reason) => {
-                        self.update_state = UpdateState::Failed { reason, assets };
-                        Task::none()
-                    }
-                }
-            }
+            Message::UpdateDownloaded(result) => self.on_update_downloaded(result),
 
             Message::UpdateInstalled(Ok(())) => iced::exit(),
             Message::UpdateInstalled(Err(InstallError::ReplaceFailed(reason))) => {
@@ -278,6 +165,133 @@ impl EasyHarvest {
                 // The new binary is already in place; a "retry download" button
                 // would be wrong here, so this is a distinct, non-retryable state.
                 self.update_state = UpdateState::InstalledNeedsManualRestart(reason);
+                Task::none()
+            }
+        }
+    }
+
+    /// Stores the user and starts the page load plus the background carryover sync, unsubmitted check, company and budget loads.
+    fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
+        match result {
+            Ok(info) => {
+                self.harvest_user_id = Some(info.id);
+                self.harvest_user_is_admin = info.is_admin;
+                // Now that the user ID is known, (re-)dispatch the load
+                // for whichever page is currently active — this covers
+                // both the startup load (initial page is always Day)
+                // and any page the user navigated to while this fetch
+                // was still in flight (see the PageChanged deferral).
+                Task::batch([
+                    self.dispatch_page_load(&self.page.clone()),
+                    // Background: compute any missing carryover entries.
+                    self.update_settings(SettingsMsg::CarryoverSyncStart),
+                    self.start_all_team_carryover_syncs(),
+                    self.update_unsubmitted(UnsubmittedMsg::Check { force: true }),
+                    self.load_company_task(),
+                    // Background: budgets, so the entry form can show
+                    // what's left on the selected project.
+                    if self.project_tracking.managed.is_empty()
+                        && !self.project_tracking.managed_loading
+                    {
+                        self.start_managed_budgets_load()
+                    } else {
+                        Task::none()
+                    },
+                ])
+            }
+            Err(e) => {
+                self.loading = false;
+                self.error_banner = Some(format!("Could not load user profile: {e}"));
+                Task::none()
+            }
+        }
+    }
+
+    /// Marks the tray unavailable and reopens the window if it was closed.
+    fn on_tray_unavailable(&mut self) -> Task<Message> {
+        self.window.tray_available = false;
+        // The window may have already been closed under the assumption that
+        // the tray was working.  Re-open it so the app remains reachable.
+        if self.window_id.is_none() {
+            let (new_id, open_task) = window::open(window_settings());
+            self.window_id = Some(new_id);
+            self.window.visible = true;
+            open_task.map(|id| Message::WindowIdReceived(Some(id)))
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Focuses the window, or reopens it with an unsubmitted check when it was closed.
+    fn on_tray_toggle(&mut self) -> Task<Message> {
+        if let Some(id) = self.window_id {
+            // Window exists — bring it to front.
+            window::gain_focus(id)
+        } else {
+            // Window was closed — reopen it.
+            let (new_id, open_task) = window::open(window_settings());
+            self.window_id = Some(new_id);
+            self.window.visible = true;
+            Task::batch([
+                open_task.map(|id| Message::WindowIdReceived(Some(id))),
+                self.update_unsubmitted(UnsubmittedMsg::Check { force: false }),
+            ])
+        }
+    }
+
+    /// Starts downloading the update binary.
+    fn on_start_update(&mut self) -> Task<Message> {
+        let assets = match &self.update_state {
+            UpdateState::Available {
+                assets: Some(a), ..
+            } => a.clone(),
+            UpdateState::Failed { assets, .. } => assets.clone(),
+            _ => return Task::none(),
+        };
+        self.update_state = UpdateState::Downloading {
+            assets: assets.clone(),
+        };
+        Task::perform(
+            async move {
+                crate::update_installer::download_bytes(&assets.binary_url)
+                    .await
+                    .map_err(|e| super::report(&e))
+            },
+            Message::UpdateDownloaded,
+        )
+    }
+
+    /// Verifies the checksum, then installs and relaunches on the blocking pool.
+    fn on_update_downloaded(&mut self, result: Result<Vec<u8>, String>) -> Task<Message> {
+        let assets = match &self.update_state {
+            UpdateState::Downloading { assets } => assets.clone(),
+            _ => return Task::none(),
+        };
+        match result {
+            Ok(bytes) => {
+                if !crate::update_installer::verify_checksum(&bytes, &assets.expected_sha256) {
+                    self.update_state = UpdateState::Failed {
+                        reason:
+                            "Downloaded update failed verification — try again or download manually"
+                                .into(),
+                        assets,
+                    };
+                    return Task::none();
+                }
+                self.update_state = UpdateState::Installing { assets };
+                Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            crate::update_installer::install_and_relaunch(&bytes)
+                        })
+                        .await
+                        .unwrap_or_else(|e| install_join_failure(&e))
+                    },
+                    Message::UpdateInstalled,
+                )
+            }
+            Err(reason) => {
+                self.update_state = UpdateState::Failed { reason, assets };
                 Task::none()
             }
         }
@@ -359,59 +373,58 @@ impl EasyHarvest {
         }
     }
 
+    /// Switches the page, dismissing open forms, and loads its data; the load waits until the current user is known.
+    fn on_page_changed(&mut self, page: Page) -> Task<Message> {
+        if self.impersonating.is_some() && matches!(page, Page::Billable | Page::ProjectTracking) {
+            return Task::none();
+        }
+        // M4-F4: ensure the date-picker popup is always dismissed when the
+        // user navigates to a new page — it is not visible on other pages.
+        self.date_picker.open = false;
+        // M4-F6: dismiss work-day editor on page change
+        self.work_day_edit = WorkDayEditState::default();
+        // If the user navigates away while the profile wizard is open, dismiss it.
+        if page != Page::Settings && self.wizard_step == 2 {
+            self.wizard_step = 1;
+        }
+        self.entry_form = None;
+        self.error_banner = None;
+        self.project_tracking.drag = None;
+        let task = if page == Page::Settings {
+            // Refresh profile inputs from current settings
+            self.settings_form.weekly_hours_input = self.settings.total_weekly_hours.to_string();
+            self.settings_form.percentage_input =
+                format!("{:.1}", self.settings.work_percentage * 100.0);
+            self.settings_form.holidays_input =
+                self.settings.total_holiday_days_per_year.to_string();
+            self.settings_form.first_work_day_input = self
+                .settings
+                .first_work_day
+                .map_or_default(crate::time::Date::swiss);
+            self.settings_form.saved.profile = false;
+            self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
+            self.settings_form.saved.data_dir = false;
+            self.update_team(TeamMsg::DirectoryEnsureLoaded)
+        } else if self.client.is_some() && self.harvest_user_id.is_none() {
+            // The current-user fetch hasn't resolved yet. Firing this
+            // page's load now would call list_all_time_entries without
+            // a user id, which for manager-role Harvest accounts
+            // returns every managed user's entries instead of just
+            // the current user's. Defer: CurrentUserLoaded's Ok arm
+            // re-dispatches the load for whatever page is active once
+            // the id is known.
+            self.loading = true;
+            self.load_current_user_task()
+        } else {
+            self.dispatch_page_load(&page)
+        };
+        self.page = page;
+        task
+    }
+
     fn update_navigation(&mut self, msg: NavMsg) -> Task<Message> {
         match msg {
-            NavMsg::PageChanged(page) => {
-                if self.impersonating.is_some()
-                    && matches!(page, Page::Billable | Page::ProjectTracking)
-                {
-                    return Task::none();
-                }
-                // M4-F4: ensure the date-picker popup is always dismissed when the
-                // user navigates to a new page — it is not visible on other pages.
-                self.date_picker.open = false;
-                // M4-F6: dismiss work-day editor on page change
-                self.work_day_edit = WorkDayEditState::default();
-                // If the user navigates away while the profile wizard is open, dismiss it.
-                if page != Page::Settings && self.wizard_step == 2 {
-                    self.wizard_step = 1;
-                }
-                self.entry_form = None;
-                self.error_banner = None;
-                self.project_tracking.drag = None;
-                let task = if page == Page::Settings {
-                    // Refresh profile inputs from current settings
-                    self.settings_form.weekly_hours_input =
-                        self.settings.total_weekly_hours.to_string();
-                    self.settings_form.percentage_input =
-                        format!("{:.1}", self.settings.work_percentage * 100.0);
-                    self.settings_form.holidays_input =
-                        self.settings.total_holiday_days_per_year.to_string();
-                    self.settings_form.first_work_day_input = self
-                        .settings
-                        .first_work_day
-                        .map_or_default(crate::time::Date::swiss);
-                    self.settings_form.profile_saved = false;
-                    self.settings_form.data_dir_input =
-                        self.settings.data_dir.display().to_string();
-                    self.settings_form.data_dir_saved = false;
-                    self.update_team(TeamMsg::DirectoryEnsureLoaded)
-                } else if self.client.is_some() && self.harvest_user_id.is_none() {
-                    // The current-user fetch hasn't resolved yet. Firing this
-                    // page's load now would call list_all_time_entries without
-                    // a user id, which for manager-role Harvest accounts
-                    // returns every managed user's entries instead of just
-                    // the current user's. Defer: CurrentUserLoaded's Ok arm
-                    // re-dispatches the load for whatever page is active once
-                    // the id is known.
-                    self.loading = true;
-                    self.load_current_user_task()
-                } else {
-                    self.dispatch_page_load(&page)
-                };
-                self.page = page;
-                task
-            }
+            NavMsg::PageChanged(page) => self.on_page_changed(page),
 
             NavMsg::DatePrev => {
                 self.current_date = self.current_date.add_days(-1).unwrap_or(self.current_date);

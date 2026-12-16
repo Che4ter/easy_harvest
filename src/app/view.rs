@@ -68,42 +68,47 @@ impl EasyHarvest {
 
 // ── Nav bar ───────────────────────────────────────────────────────────────────
 
+/// Style of a nav-bar button: accent when active, dimmed when disabled.
+fn nav_button_style(active: bool, disabled: bool) -> button::Style {
+    if disabled {
+        button::Style {
+            background: Some(iced::Background::Color(SURFACE_RAISED)),
+            text_color: Color {
+                a: 0.35,
+                ..TEXT_MUTED
+            },
+            border: iced::Border {
+                radius: 6.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    } else if active {
+        button::Style {
+            background: Some(iced::Background::Color(ACCENT)),
+            text_color: Color::WHITE,
+            border: iced::Border {
+                radius: 6.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    } else {
+        button::Style {
+            background: Some(iced::Background::Color(SURFACE_RAISED)),
+            text_color: TEXT_MUTED,
+            border: iced::Border {
+                radius: 6.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+}
+
 fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element<'static, Message> {
     let btn = |label: &'static str, page: Page, active: bool, disabled: bool| {
-        let style = if disabled {
-            button::Style {
-                background: Some(iced::Background::Color(SURFACE_RAISED)),
-                text_color: Color {
-                    a: 0.35,
-                    ..TEXT_MUTED
-                },
-                border: iced::Border {
-                    radius: 6.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-        } else if active {
-            button::Style {
-                background: Some(iced::Background::Color(ACCENT)),
-                text_color: Color::WHITE,
-                border: iced::Border {
-                    radius: 6.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-        } else {
-            button::Style {
-                background: Some(iced::Background::Color(SURFACE_RAISED)),
-                text_color: TEXT_MUTED,
-                border: iced::Border {
-                    radius: 6.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-        };
+        let style = nav_button_style(active, disabled);
         button(text(label).font(FONT_MEDIUM).size(13))
             .style(move |_, _| style)
             .padding([6, 14])
@@ -112,29 +117,7 @@ fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element
 
     let settings_active = *current == Page::Settings;
     let settings_btn = button(text("Settings").font(FONT_MEDIUM).size(13))
-        .style(move |_, _| {
-            if settings_active {
-                button::Style {
-                    background: Some(iced::Background::Color(ACCENT)),
-                    text_color: Color::WHITE,
-                    border: iced::Border {
-                        radius: 6.0.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }
-            } else {
-                button::Style {
-                    background: Some(iced::Background::Color(SURFACE_RAISED)),
-                    text_color: TEXT_MUTED,
-                    border: iced::Border {
-                        radius: 6.0.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }
-            }
-        })
+        .style(move |_, _| nav_button_style(settings_active, false))
         .padding([6, 12])
         .on_press(Message::Nav(NavMsg::PageChanged(Page::Settings)));
 

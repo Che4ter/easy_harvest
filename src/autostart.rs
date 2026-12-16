@@ -77,11 +77,11 @@ mod platform {
             .join("autostart/easy_harvest.desktop")
     }
 
-    pub fn is_enabled() -> bool {
+    pub(super) fn is_enabled() -> bool {
         desktop_path().exists()
     }
 
-    pub fn enable() -> Result<(), AutostartError> {
+    pub(super) fn enable() -> Result<(), AutostartError> {
         let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
         let path = desktop_path();
         if let Some(parent) = path.parent() {
@@ -106,7 +106,7 @@ mod platform {
     /// Write the embedded 128×128 PNG to the freedesktop hicolor icon theme so
     /// `Icon=easy_harvest` resolves in both the autostart `.desktop` and any
     /// manually-installed launcher entry.
-    pub fn install_icon() {
+    pub(super) fn install_icon() {
         const ICON_PNG: &[u8] = include_bytes!("../assets/easy_harvest_128.png");
 
         let Some(data_home) = dirs::data_dir() else {
@@ -134,7 +134,7 @@ mod platform {
         }
     }
 
-    pub fn disable() -> Result<(), AutostartError> {
+    pub(super) fn disable() -> Result<(), AutostartError> {
         let path = desktop_path();
         if path.exists() {
             std::fs::remove_file(path).map_err(AutostartError::Remove)
@@ -155,14 +155,14 @@ mod platform {
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const VALUE_NAME: &str = "EasyHarvest";
 
-    pub fn is_enabled() -> bool {
+    pub(super) fn is_enabled() -> bool {
         RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey_with_flags(RUN_KEY, KEY_READ)
             .and_then(|key| key.get_value::<String, _>(VALUE_NAME))
             .is_ok()
     }
 
-    pub fn enable() -> Result<(), AutostartError> {
+    pub(super) fn enable() -> Result<(), AutostartError> {
         let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
         let exe_str = exe.to_string_lossy().into_owned();
         RegKey::predef(HKEY_CURRENT_USER)
@@ -171,7 +171,7 @@ mod platform {
             .map_err(AutostartError::Registry)
     }
 
-    pub fn disable() -> Result<(), AutostartError> {
+    pub(super) fn disable() -> Result<(), AutostartError> {
         RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
             .and_then(|key| key.delete_value(VALUE_NAME))
@@ -203,11 +203,11 @@ mod platform {
             .join(format!("{LABEL}.plist"))
     }
 
-    pub fn is_enabled() -> bool {
+    pub(super) fn is_enabled() -> bool {
         plist_path().exists()
     }
 
-    pub fn enable() -> Result<(), AutostartError> {
+    pub(super) fn enable() -> Result<(), AutostartError> {
         let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
         let exe_str = exe.to_string_lossy();
         let path = plist_path();
@@ -234,7 +234,7 @@ mod platform {
         std::fs::write(&path, content).map_err(AutostartError::Write)
     }
 
-    pub fn disable() -> Result<(), AutostartError> {
+    pub(super) fn disable() -> Result<(), AutostartError> {
         let path = plist_path();
         if path.exists() {
             std::fs::remove_file(path).map_err(AutostartError::Remove)
@@ -250,13 +250,13 @@ mod platform {
 mod platform {
     use super::AutostartError;
 
-    pub fn is_enabled() -> bool {
+    pub(super) fn is_enabled() -> bool {
         false
     }
-    pub fn enable() -> Result<(), AutostartError> {
+    pub(super) fn enable() -> Result<(), AutostartError> {
         Ok(())
     }
-    pub fn disable() -> Result<(), AutostartError> {
+    pub(super) fn disable() -> Result<(), AutostartError> {
         Ok(())
     }
 }

@@ -110,19 +110,7 @@ struct LegacyProjectBudget {
     project_ids: Vec<i64>,
     #[serde(default)]
     task_ids: Vec<i64>,
-    // Ignored fields from the old format
-    #[serde(default)]
-    #[expect(
-        dead_code,
-        reason = "field of the old file format, parsed but never read"
-    )]
-    start_date: Option<String>,
-    #[serde(default)]
-    #[expect(
-        dead_code,
-        reason = "field of the old file format, parsed but never read"
-    )]
-    created_at: Option<String>,
+    // The old format's `start_date` and `created_at` are ignored: serde skips unknown fields.
 }
 
 #[derive(Deserialize)]

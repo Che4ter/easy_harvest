@@ -87,217 +87,245 @@ pub enum StatsMsg {
 impl EasyHarvest {
     pub(super) fn update_stats(&mut self, msg: StatsMsg) -> Task<Message> {
         match msg {
-            StatsMsg::Refresh => {
-                self.loading = true;
-                self.year_balance = None;
-                self.holiday_stats = None;
-                self.month_summaries = None;
-                self.stats_gen += 1;
-                self.load_stats_task()
-            }
+            StatsMsg::Refresh => self.on_stats_refresh(),
 
-            StatsMsg::YearPrev => {
-                self.overtime_year -= 1;
-                self.year_balance = None;
-                self.holiday_stats = None;
-                self.month_summaries = None;
-                self.overtime_adj_form = None;
-                if self.client.is_some() {
-                    self.loading = true;
-                    self.stats_gen += 1;
-                    self.load_stats_task()
-                } else {
-                    Task::none()
-                }
-            }
+            StatsMsg::YearPrev => self.on_stats_year_prev(),
 
-            StatsMsg::YearNext => {
-                self.overtime_year += 1;
-                self.year_balance = None;
-                self.holiday_stats = None;
-                self.month_summaries = None;
-                self.overtime_adj_form = None;
-                if self.client.is_some() {
-                    self.loading = true;
-                    self.stats_gen += 1;
-                    self.load_stats_task()
-                } else {
-                    Task::none()
-                }
-            }
+            StatsMsg::YearNext => self.on_stats_year_next(),
 
-            StatsMsg::Loaded(r#gen, result) => {
-                if r#gen != self.stats_gen {
-                    return Task::none();
-                }
-                self.loading = false;
-                match result {
-                    Ok((balance, holidays, months)) => {
-                        self.year_balance = Some(balance);
-                        self.holiday_stats = Some(holidays);
-                        self.month_summaries = Some(months);
-                        // Persist derived carryover into settings.json so the next year
-                        // picks it up automatically.  Past years are immutable so this
-                        // only needs to run once; existing (manual) entries are preserved.
-                        // Skip entirely while impersonating: the loaded balance/holidays are
-                        // the impersonated member's, not the lead's, and must never be written
-                        // into the lead's own settings.json.
-                        let year = self.overtime_year;
-                        let after_employment = self
-                            .settings
-                            .first_work_day
-                            .is_none_or(|d| year >= d.year());
-                        if self.impersonating.is_none()
-                            && year < self.now.date().year()
-                            && after_employment
-                        {
-                            let next = year + 1;
-                            if !self.settings.carryover.contains_key(&next)
-                                && let (Some(bal), Some(hols)) =
-                                    (&self.year_balance, &self.holiday_stats)
-                            {
-                                let epd = self.settings.expected_hours_per_day();
-                                self.settings.carryover.insert(
-                                    next,
-                                    crate::state::settings::YearCarryover {
-                                        overtime_hours: bal.total_balance,
-                                        holiday_hours: hols.days_remaining * epd,
-                                        ..Default::default()
-                                    },
-                                );
-                                if let Err(e) = self.settings.save() {
-                                    self.error_banner =
-                                        Some(format!("Failed to save settings: {e}"));
-                                }
-                            }
-                        }
-                    }
-                    Err(e) => self.error_banner = Some(e),
-                }
-                Task::none()
-            }
+            StatsMsg::Loaded(r#gen, result) => self.on_stats_loaded(r#gen, result),
 
             // ── Adjustment form ─────────────────────────────────────────────
-            StatsMsg::ShowAdjForm => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
-                self.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
-                Task::none()
-            }
+            StatsMsg::ShowAdjForm => self.on_stats_show_adj_form(),
 
-            StatsMsg::HideAdjForm => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
-                self.overtime_adj_form = None;
-                Task::none()
-            }
+            StatsMsg::HideAdjForm => self.on_stats_hide_adj_form(),
 
-            StatsMsg::AdjDateChanged(v) => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
-                if let Some(f) = &mut self.overtime_adj_form {
-                    f.date_input = v;
-                    f.error = None;
-                }
-                Task::none()
-            }
+            StatsMsg::AdjDateChanged(v) => self.on_stats_adj_date_changed(v),
 
-            StatsMsg::AdjHoursChanged(v) => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
-                if let Some(f) = &mut self.overtime_adj_form {
-                    f.hours_input = v;
-                    f.error = None;
-                }
-                Task::none()
-            }
+            StatsMsg::AdjHoursChanged(v) => self.on_stats_adj_hours_changed(v),
 
-            StatsMsg::AdjReasonChanged(v) => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
-                if let Some(f) = &mut self.overtime_adj_form {
-                    f.reason_input = v;
-                    f.error = None;
-                }
-                Task::none()
-            }
+            StatsMsg::AdjReasonChanged(v) => self.on_stats_adj_reason_changed(v),
 
-            StatsMsg::AdjSubmit => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
-                let Some(form) = &self.overtime_adj_form else {
-                    return Task::none();
-                };
+            StatsMsg::AdjSubmit => self.on_stats_adj_submit(),
 
-                let validated = match form.validate(self.overtime_year) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        if let Some(f) = &mut self.overtime_adj_form {
-                            f.error = Some(e.to_string());
-                        }
-                        return Task::none();
-                    }
-                };
-
-                let year = self.overtime_year;
-                let id = self.overtime_adjustments.next_id;
-                self.overtime_adjustments.next_id += 1;
-                self.overtime_adjustments.adjustments_for_mut(year).push(
-                    crate::state::overtime_adjustments::OvertimeAdjustment {
-                        id,
-                        date: validated.date.iso(),
-                        hours: validated.hours,
-                        reason: validated.reason,
-                    },
-                );
-                if let Err(e) = self.overtime_adjustments.save(&self.settings.data_dir) {
-                    // Roll back the in-memory change so displayed data matches disk,
-                    // and leave the form open so the user can retry.
-                    self.overtime_adjustments
-                        .adjustments_for_mut(year)
-                        .retain(|a| a.id != id);
-                    self.overtime_adjustments.next_id -= 1;
-                    self.error_banner = Some(format!("Failed to save adjustments: {e}"));
-                    return Task::none();
-                }
-                self.overtime_adj_form = None;
-
-                Task::done(Message::Stats(StatsMsg::Refresh))
-            }
-
-            StatsMsg::AdjDelete(id) => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
-                let year = self.overtime_year;
-                // Stash the item before removing it so we can roll back on save failure.
-                let removed: Vec<_> = self
-                    .overtime_adjustments
-                    .adjustments_for(year)
-                    .iter()
-                    .filter(|a| a.id == id)
-                    .cloned()
-                    .collect();
-                self.overtime_adjustments
-                    .adjustments_for_mut(year)
-                    .retain(|a| a.id != id);
-                if let Err(e) = self.overtime_adjustments.save(&self.settings.data_dir) {
-                    // Roll back so displayed data matches disk.
-                    self.overtime_adjustments
-                        .adjustments_for_mut(year)
-                        .extend(removed);
-                    self.error_banner = Some(format!("Failed to save adjustments: {e}"));
-                    return Task::none();
-                }
-                // Refresh stats to reflect the deletion
-                Task::done(Message::Stats(StatsMsg::Refresh))
-            }
+            StatsMsg::AdjDelete(id) => self.on_stats_adj_delete(id),
         }
+    }
+
+    /// Clears the cached statistics and reloads them.
+    fn on_stats_refresh(&mut self) -> Task<Message> {
+        self.loading = true;
+        self.year_balance = None;
+        self.holiday_stats = None;
+        self.month_summaries = None;
+        self.stats_gen += 1;
+        self.load_stats_task()
+    }
+
+    /// Steps to the previous year and reloads the statistics.
+    fn on_stats_year_prev(&mut self) -> Task<Message> {
+        self.overtime_year -= 1;
+        self.year_balance = None;
+        self.holiday_stats = None;
+        self.month_summaries = None;
+        self.overtime_adj_form = None;
+        if self.client.is_some() {
+            self.loading = true;
+            self.stats_gen += 1;
+            self.load_stats_task()
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Steps to the next year and reloads the statistics.
+    fn on_stats_year_next(&mut self) -> Task<Message> {
+        self.overtime_year += 1;
+        self.year_balance = None;
+        self.holiday_stats = None;
+        self.month_summaries = None;
+        self.overtime_adj_form = None;
+        if self.client.is_some() {
+            self.loading = true;
+            self.stats_gen += 1;
+            self.load_stats_task()
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Stores the statistics and saves the next year's carryover if it is missing, never while impersonating.
+    fn on_stats_loaded(
+        &mut self,
+        r#gen: u64,
+        result: Result<(YearBalance, HolidayStats, Vec<crate::stats::MonthSummary>), String>,
+    ) -> Task<Message> {
+        if r#gen != self.stats_gen {
+            return Task::none();
+        }
+        self.loading = false;
+        match result {
+            Ok((balance, holidays, months)) => {
+                self.year_balance = Some(balance);
+                self.holiday_stats = Some(holidays);
+                self.month_summaries = Some(months);
+                // Persist derived carryover into settings.json so the next year
+                // picks it up automatically.  Past years are immutable so this
+                // only needs to run once; existing (manual) entries are preserved.
+                // Skip entirely while impersonating: the loaded balance/holidays are
+                // the impersonated member's, not the lead's, and must never be written
+                // into the lead's own settings.json.
+                let year = self.overtime_year;
+                let after_employment = self
+                    .settings
+                    .first_work_day
+                    .is_none_or(|d| year >= d.year());
+                if self.impersonating.is_none() && year < self.now.date().year() && after_employment
+                {
+                    let next = year + 1;
+                    if !self.settings.carryover.contains_key(&next)
+                        && let (Some(bal), Some(hols)) = (&self.year_balance, &self.holiday_stats)
+                    {
+                        let epd = self.settings.expected_hours_per_day();
+                        self.settings.carryover.insert(
+                            next,
+                            crate::state::settings::YearCarryover {
+                                overtime_hours: bal.total_balance,
+                                holiday_hours: hols.days_remaining * epd,
+                                ..Default::default()
+                            },
+                        );
+                        if let Err(e) = self.settings.save() {
+                            self.error_banner = Some(format!("Failed to save settings: {e}"));
+                        }
+                    }
+                }
+            }
+            Err(e) => self.error_banner = Some(e),
+        }
+        Task::none()
+    }
+
+    fn on_stats_show_adj_form(&mut self) -> Task<Message> {
+        if self.impersonating.is_some() {
+            return Task::none();
+        }
+        self.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
+        Task::none()
+    }
+
+    fn on_stats_hide_adj_form(&mut self) -> Task<Message> {
+        if self.impersonating.is_some() {
+            return Task::none();
+        }
+        self.overtime_adj_form = None;
+        Task::none()
+    }
+
+    fn on_stats_adj_date_changed(&mut self, v: String) -> Task<Message> {
+        if self.impersonating.is_some() {
+            return Task::none();
+        }
+        if let Some(f) = &mut self.overtime_adj_form {
+            f.date_input = v;
+            f.error = None;
+        }
+        Task::none()
+    }
+
+    fn on_stats_adj_hours_changed(&mut self, v: String) -> Task<Message> {
+        if self.impersonating.is_some() {
+            return Task::none();
+        }
+        if let Some(f) = &mut self.overtime_adj_form {
+            f.hours_input = v;
+            f.error = None;
+        }
+        Task::none()
+    }
+
+    fn on_stats_adj_reason_changed(&mut self, v: String) -> Task<Message> {
+        if self.impersonating.is_some() {
+            return Task::none();
+        }
+        if let Some(f) = &mut self.overtime_adj_form {
+            f.reason_input = v;
+            f.error = None;
+        }
+        Task::none()
+    }
+
+    /// Saves a new overtime adjustment, undoing it if the save fails, and refreshes the statistics.
+    fn on_stats_adj_submit(&mut self) -> Task<Message> {
+        if self.impersonating.is_some() {
+            return Task::none();
+        }
+        let Some(form) = &self.overtime_adj_form else {
+            return Task::none();
+        };
+
+        let validated = match form.validate(self.overtime_year) {
+            Ok(v) => v,
+            Err(e) => {
+                if let Some(f) = &mut self.overtime_adj_form {
+                    f.error = Some(e.to_string());
+                }
+                return Task::none();
+            }
+        };
+
+        let year = self.overtime_year;
+        let id = self.overtime_adjustments.next_id;
+        self.overtime_adjustments.next_id += 1;
+        self.overtime_adjustments.adjustments_for_mut(year).push(
+            crate::state::overtime_adjustments::OvertimeAdjustment {
+                id,
+                date: validated.date.iso(),
+                hours: validated.hours,
+                reason: validated.reason,
+            },
+        );
+        if let Err(e) = self.overtime_adjustments.save(&self.settings.data_dir) {
+            // Roll back the in-memory change so displayed data matches disk,
+            // and leave the form open so the user can retry.
+            self.overtime_adjustments
+                .adjustments_for_mut(year)
+                .retain(|a| a.id != id);
+            self.overtime_adjustments.next_id -= 1;
+            self.error_banner = Some(format!("Failed to save adjustments: {e}"));
+            return Task::none();
+        }
+        self.overtime_adj_form = None;
+
+        Task::done(Message::Stats(StatsMsg::Refresh))
+    }
+
+    /// Deletes the overtime adjustment, restoring it if the save fails, and refreshes the statistics.
+    fn on_stats_adj_delete(&mut self, id: u64) -> Task<Message> {
+        if self.impersonating.is_some() {
+            return Task::none();
+        }
+        let year = self.overtime_year;
+        // Stash the item before removing it so we can roll back on save failure.
+        let removed: Vec<_> = self
+            .overtime_adjustments
+            .adjustments_for(year)
+            .iter()
+            .filter(|a| a.id == id)
+            .cloned()
+            .collect();
+        self.overtime_adjustments
+            .adjustments_for_mut(year)
+            .retain(|a| a.id != id);
+        if let Err(e) = self.overtime_adjustments.save(&self.settings.data_dir) {
+            // Roll back so displayed data matches disk.
+            self.overtime_adjustments
+                .adjustments_for_mut(year)
+                .extend(removed);
+            self.error_banner = Some(format!("Failed to save adjustments: {e}"));
+            return Task::none();
+        }
+        // Refresh stats to reflect the deletion
+        Task::done(Message::Stats(StatsMsg::Refresh))
     }
 }

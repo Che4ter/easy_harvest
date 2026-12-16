@@ -147,24 +147,42 @@ pub fn holiday_stats(
     }
 }
 
+/// Inputs of [`year_to_date_balance`].
+#[derive(Debug, Clone, Copy)]
+pub struct YearBalanceInput<'a> {
+    /// Time entries; only those inside the period count.
+    pub entries: &'a [TimeEntry],
+    /// The calendar year.
+    pub year: i32,
+    /// Overrides the Jan 1 lower bound, see [`year_to_date_balance`].
+    pub effective_start: Option<Date>,
+    /// Expected hours per working day.
+    pub expected_hours_per_day: f64,
+    /// Public holidays that reduce the expected hours.
+    pub public_holidays: &'a [PublicHoliday],
+    /// Hours carried over from the previous year.
+    pub carryover_hours: f64,
+    /// Manual adjustments in hours.
+    pub manual_adjustments_hours: f64,
+    /// The balance runs up to and including this date.
+    pub as_of: Date,
+}
+
 /// Year-to-date balance: period stats from `effective_start` (or Jan 1) to `as_of`, plus carryover.
 ///
 /// `effective_start` overrides the Jan 1 lower bound — pass `Some(first_work_day)` when the
 /// employee did not work the full year so expected hours are prorated from their start date.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "public balance calculation; a parameter struct is rebuild theme structure"
-)]
-pub fn year_to_date_balance(
-    entries: &[TimeEntry],
-    year: i32,
-    effective_start: Option<Date>,
-    expected_hours_per_day: f64,
-    public_holidays: &[PublicHoliday],
-    carryover_hours: f64,
-    manual_adjustments_hours: f64,
-    as_of: Date,
-) -> YearBalance {
+pub fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
+    let YearBalanceInput {
+        entries,
+        year,
+        effective_start,
+        expected_hours_per_day,
+        public_holidays,
+        carryover_hours,
+        manual_adjustments_hours,
+        as_of,
+    } = input;
     // A year outside the supported range has no days: an empty balance.
     let Some((year_start, to)) = Date::year_bounds(year) else {
         return YearBalance {
@@ -633,7 +651,16 @@ mod tests {
         ];
         // as_of = Jan 10 → Jan 1 (Wed) + Jan 2 (Thu) + Jan 3 (Fri) + Jan 6-10 = 8 working days
         let as_of = Date::new(2025, 1, 10).unwrap();
-        let ytd = year_to_date_balance(&entries, 2025, None, 8.0, &[], 5.5, 0.0, as_of);
+        let ytd = year_to_date_balance(YearBalanceInput {
+            entries: &entries,
+            year: 2025,
+            effective_start: None,
+            expected_hours_per_day: 8.0,
+            public_holidays: &[],
+            carryover_hours: 5.5,
+            manual_adjustments_hours: 0.0,
+            as_of,
+        });
 
         assert_eq!(ytd.period.total_hours, 40.0);
         assert_eq!(ytd.period.expected_hours, 64.0); // 8 days × 8h
@@ -652,7 +679,16 @@ mod tests {
             entry("2025-01-10", 8.0, 1, false),
         ];
         let as_of = Date::new(2025, 1, 10).unwrap();
-        let ytd = year_to_date_balance(&entries, 2025, None, 8.0, &[], -10.0, 0.0, as_of);
+        let ytd = year_to_date_balance(YearBalanceInput {
+            entries: &entries,
+            year: 2025,
+            effective_start: None,
+            expected_hours_per_day: 8.0,
+            public_holidays: &[],
+            carryover_hours: -10.0,
+            manual_adjustments_hours: 0.0,
+            as_of,
+        });
 
         // total = −10 + (40 − 64) = −34
         assert!((ytd.total_balance - (-34.0)).abs() < 1e-9);
@@ -747,7 +783,16 @@ mod tests {
             },
         ];
         let as_of = Date::new(2025, 1, 10).unwrap();
-        let ytd = year_to_date_balance(&entries, 2025, None, 8.0, &holidays, 0.0, 0.0, as_of);
+        let ytd = year_to_date_balance(YearBalanceInput {
+            entries: &entries,
+            year: 2025,
+            effective_start: None,
+            expected_hours_per_day: 8.0,
+            public_holidays: &holidays,
+            carryover_hours: 0.0,
+            manual_adjustments_hours: 0.0,
+            as_of,
+        });
 
         // 8 working days × 8h − 16h holidays = 48h expected
         assert_eq!(ytd.period.expected_hours, 48.0);
@@ -769,7 +814,16 @@ mod tests {
         ];
         let as_of = Date::new(2025, 1, 10).unwrap();
         // 5.0h carryover + 10.0h manual adjustment
-        let ytd = year_to_date_balance(&entries, 2025, None, 8.0, &[], 5.0, 10.0, as_of);
+        let ytd = year_to_date_balance(YearBalanceInput {
+            entries: &entries,
+            year: 2025,
+            effective_start: None,
+            expected_hours_per_day: 8.0,
+            public_holidays: &[],
+            carryover_hours: 5.0,
+            manual_adjustments_hours: 10.0,
+            as_of,
+        });
         assert_eq!(ytd.manual_adjustments_hours, 10.0);
         // total = 5.0 + (40 − 64) + 10.0 = −9.0
         assert!((ytd.total_balance - (-9.0)).abs() < 1e-9);
@@ -786,7 +840,16 @@ mod tests {
         ];
         let as_of = Date::new(2025, 1, 10).unwrap();
         // −8h payout adjustment
-        let ytd = year_to_date_balance(&entries, 2025, None, 8.0, &[], 0.0, -8.0, as_of);
+        let ytd = year_to_date_balance(YearBalanceInput {
+            entries: &entries,
+            year: 2025,
+            effective_start: None,
+            expected_hours_per_day: 8.0,
+            public_holidays: &[],
+            carryover_hours: 0.0,
+            manual_adjustments_hours: -8.0,
+            as_of,
+        });
         assert_eq!(ytd.manual_adjustments_hours, -8.0);
         // total = 0.0 + (40 − 64) + (−8.0) = −32.0
         assert!((ytd.total_balance - (-32.0)).abs() < 1e-9);
@@ -1032,7 +1095,16 @@ mod tests {
             entry("2025-01-10", epd, 1, false),
         ];
         let as_of = Date::new(2025, 1, 10).unwrap();
-        let ytd = year_to_date_balance(&entries, 2025, None, epd, &[], 0.0, 0.0, as_of);
+        let ytd = year_to_date_balance(YearBalanceInput {
+            entries: &entries,
+            year: 2025,
+            effective_start: None,
+            expected_hours_per_day: epd,
+            public_holidays: &[],
+            carryover_hours: 0.0,
+            manual_adjustments_hours: 0.0,
+            as_of,
+        });
 
         assert!((ytd.period.total_hours - 5.0 * epd).abs() < 1e-9);
         assert!((ytd.period.expected_hours - 8.0 * epd).abs() < 1e-9);
@@ -1064,7 +1136,16 @@ mod tests {
         let as_of = Date::new(2025, 1, 10).unwrap();
         let carryover = 20.0_f64;
         let adj_total = -16.0 + 4.0; // payout − correction = −12h net
-        let ytd = year_to_date_balance(&entries, 2025, None, epd, &[], carryover, adj_total, as_of);
+        let ytd = year_to_date_balance(YearBalanceInput {
+            entries: &entries,
+            year: 2025,
+            effective_start: None,
+            expected_hours_per_day: epd,
+            public_holidays: &[],
+            carryover_hours: carryover,
+            manual_adjustments_hours: adj_total,
+            as_of,
+        });
 
         assert_eq!(ytd.carryover_hours, 20.0);
         assert_eq!(ytd.manual_adjustments_hours, -12.0);

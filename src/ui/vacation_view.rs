@@ -1,4 +1,4 @@
-use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
@@ -11,6 +11,7 @@ use crate::app::{
     TEXT_MUTED, TEXT_PRIMARY, VacationForm, VacationMsg,
 };
 use crate::harvest::models::TimeEntry;
+use crate::time::Date;
 
 const PLANNED_COLOR: Color = Color {
     r: 0.42,
@@ -23,6 +24,80 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.vacation.year;
 
     let impersonating = state.impersonating.is_some();
+    let year_row = year_nav_row(state, impersonating);
+
+    let (expected_per_day, task_ids): (f64, Vec<i64>) = match state.impersonated_member() {
+        Some(member) => (
+            member.expected_hours_per_day(state.settings.total_weekly_hours),
+            member.holiday_task_ids.clone(),
+        ),
+        None => (
+            state.settings.expected_hours_per_day(),
+            state.settings.holiday_task_ids.clone(),
+        ),
+    };
+
+    // Guard: no holiday tasks configured
+    if task_ids.is_empty() {
+        return year_row_notice(
+            year_row,
+            "Configure holiday tasks in Settings → Holiday Tasks to track vacation.",
+        );
+    }
+
+    if state.loading {
+        return year_row_notice(year_row, "Loading…");
+    }
+
+    let today = state.now.date();
+
+    // Filter and sort vacation entries for this year
+    let mut vac_entries: Vec<&TimeEntry> = state
+        .vacation
+        .entries
+        .iter()
+        .filter(|e| task_ids.contains(&e.task.id))
+        .collect();
+    vac_entries.sort_by(|a, b| a.spent_date.cmp(&b.spent_date));
+
+    // Read from cached summary (fall back to zeros if not yet computed)
+    let (used_days, booked_days, days_remaining, total_days, carryover_days) =
+        if let Some(s) = &state.vacation.summary {
+            (
+                s.used_days,
+                s.booked_days,
+                s.days_remaining,
+                s.total_days,
+                s.carryover_days,
+            )
+        } else {
+            (0.0, 0.0, 0.0, 0.0, 0.0)
+        };
+
+    // Add form
+    let form_el: Element<Message> = match &state.vacation.form {
+        Some(form) => vacation_form_view(form, expected_per_day, state),
+        None => Space::new().into(),
+    };
+
+    scrollable(
+        column![
+            year_row,
+            summary_row(used_days, booked_days, days_remaining, expected_per_day),
+            entitlement_caption(year, total_days, carryover_days, expected_per_day),
+            form_el,
+            entries_list(&vac_entries, expected_per_day, today, impersonating),
+        ]
+        .spacing(SECTION_GAP)
+        .padding(PAGE_PADDING),
+    )
+    .height(Length::Fill)
+    .into()
+}
+
+/// Year navigation row: previous/next year, refresh, and the add button (hidden while impersonating).
+fn year_nav_row(state: &EasyHarvest, impersonating: bool) -> Row<'_, Message> {
+    let year = state.vacation.year;
     let add_label = if state.vacation.form.is_some() {
         "✕ Cancel"
     } else {
@@ -56,82 +131,37 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             .push(Space::new().width(8).height(8))
             .push(primary_btn(add_label).on_press(add_msg));
     }
+    year_row
+}
 
-    let (expected_per_day, task_ids): (f64, Vec<i64>) = match state.impersonated_member() {
-        Some(member) => (
-            member.expected_hours_per_day(state.settings.total_weekly_hours),
-            member.holiday_task_ids.clone(),
-        ),
-        None => (
-            state.settings.expected_hours_per_day(),
-            state.settings.holiday_task_ids.clone(),
-        ),
-    };
+/// Page showing only the year row and one muted line of text.
+fn year_row_notice<'a>(year_row: Row<'a, Message>, notice: &'a str) -> Element<'a, Message> {
+    scrollable(
+        column![
+            year_row,
+            text(notice).font(FONT_REGULAR).size(13).color(TEXT_MUTED),
+        ]
+        .spacing(SECTION_GAP)
+        .padding(PAGE_PADDING),
+    )
+    .height(Length::Fill)
+    .into()
+}
 
-    // Guard: no holiday tasks configured
-    if task_ids.is_empty() {
-        return scrollable(
-            column![
-                year_row,
-                text("Configure holiday tasks in Settings → Holiday Tasks to track vacation.")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED),
-            ]
-            .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING),
-        )
-        .height(Length::Fill)
-        .into();
-    }
-
-    if state.loading {
-        return scrollable(
-            column![
-                year_row,
-                text("Loading…")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED),
-            ]
-            .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING),
-        )
-        .height(Length::Fill)
-        .into();
-    }
-
-    let today = state.now.date();
-
-    // Filter and sort vacation entries for this year
-    let mut vac_entries: Vec<&TimeEntry> = state
-        .vacation
-        .entries
-        .iter()
-        .filter(|e| task_ids.contains(&e.task.id))
-        .collect();
-    vac_entries.sort_by(|a, b| a.spent_date.cmp(&b.spent_date));
-
-    // Read from cached summary (fall back to zeros if not yet computed)
-    let (used_days, booked_days, days_remaining, total_days, carryover_days) =
-        if let Some(s) = &state.vacation.summary {
-            (
-                s.used_days,
-                s.booked_days,
-                s.days_remaining,
-                s.total_days,
-                s.carryover_days,
-            )
-        } else {
-            (0.0, 0.0, 0.0, 0.0, 0.0)
-        };
+/// Used / planned / remaining stat chips, in days with the equivalent hours.
+fn summary_row(
+    used_days: f64,
+    booked_days: f64,
+    days_remaining: f64,
+    expected_per_day: f64,
+) -> Row<'static, Message> {
     let rem_color = if days_remaining <= 5.0 {
         DANGER
     } else {
         SUCCESS
     };
 
-    let summary_row = row![
+    row![
         stat_chip(
             "Used",
             format!("{used_days:.2}"),
@@ -152,16 +182,46 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             format!("({:.2}h)", days_remaining * expected_per_day),
             rem_color
         ),
-    ];
+    ]
+}
 
-    // Add form
-    let form_el: Element<Message> = match &state.vacation.form {
-        Some(form) => vacation_form_view(form, expected_per_day, state),
-        None => Space::new().into(),
+/// Caption under the summary: total entitlement, with the carryover split out when there is one.
+fn entitlement_caption(
+    year: i32,
+    total_days: f64,
+    carryover_days: f64,
+    expected_per_day: f64,
+) -> Element<'static, Message> {
+    let caption_text = if carryover_days == 0.0 {
+        format!(
+            "{:.2} days total entitlement  ({:.2}h)",
+            total_days,
+            total_days * expected_per_day,
+        )
+    } else {
+        let base_days = total_days - carryover_days;
+        format!(
+            "{:.2}d base {}{:.2}d ({:.2}h) carried over from {} = {:.2} days  ({:.2}h)",
+            base_days,
+            if carryover_days > 0.0 { "+ " } else { "- " },
+            carryover_days.abs(),
+            carryover_days.abs() * expected_per_day,
+            year - 1,
+            total_days,
+            total_days * expected_per_day,
+        )
     };
+    caption(caption_text).into()
+}
 
-    // Entry list
-    let body: Element<Message> = if vac_entries.is_empty() {
+/// The year's vacation entries as rows, or a hint when there are none.
+fn entries_list<'a>(
+    vac_entries: &[&'a TimeEntry],
+    expected_per_day: f64,
+    today: Date,
+    impersonating: bool,
+) -> Element<'a, Message> {
+    if vac_entries.is_empty() {
         text("No vacation entries for this year.")
             .font(FONT_REGULAR)
             .size(13)
@@ -171,48 +231,12 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         let rows: Vec<Element<Message>> = vac_entries
             .iter()
             .map(|e| {
-                let is_future =
-                    crate::time::Date::parse_iso(&e.spent_date).is_some_and(|d| d > today);
+                let is_future = Date::parse_iso(&e.spent_date).is_some_and(|d| d > today);
                 vacation_row(e, expected_per_day, is_future, impersonating)
             })
             .collect();
         column(rows).spacing(LIST_ROW_SPACING).into()
-    };
-
-    scrollable(
-        column![
-            year_row,
-            summary_row,
-            {
-                let caption_text = if carryover_days == 0.0 {
-                    format!(
-                        "{:.2} days total entitlement  ({:.2}h)",
-                        total_days,
-                        total_days * expected_per_day,
-                    )
-                } else {
-                    let base_days = total_days - carryover_days;
-                    format!(
-                        "{:.2}d base {}{:.2}d ({:.2}h) carried over from {} = {:.2} days  ({:.2}h)",
-                        base_days,
-                        if carryover_days > 0.0 { "+ " } else { "- " },
-                        carryover_days.abs(),
-                        carryover_days.abs() * expected_per_day,
-                        year - 1,
-                        total_days,
-                        total_days * expected_per_day,
-                    )
-                };
-                caption(caption_text)
-            },
-            form_el,
-            body,
-        ]
-        .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING),
-    )
-    .height(Length::Fill)
-    .into()
+    }
 }
 
 // ── Add vacation form ─────────────────────────────────────────────────────────
@@ -222,6 +246,52 @@ fn vacation_form_view<'a>(
     expected_per_day: f64,
     state: &'a EasyHarvest,
 ) -> Element<'a, Message> {
+    let hint = caption("Weekends and public holidays are skipped automatically.");
+
+    let error_el: Element<Message> = if let Some(err) = &form.error {
+        text(err.clone())
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(DANGER)
+            .into()
+    } else {
+        Space::new().into()
+    };
+
+    let submit_label = if form.submitting {
+        "Adding…"
+    } else {
+        "Add vacation"
+    };
+    let submit_btn = primary_btn(submit_label);
+    let submit_btn: Element<Message> = if form.submitting {
+        submit_btn.into()
+    } else {
+        submit_btn
+            .on_press(Message::Vacation(VacationMsg::FormSubmit))
+            .into()
+    };
+
+    let form_content = column![
+        date_inputs(form),
+        day_type_row(form, expected_per_day),
+        task_picker(form, state),
+        hint,
+        error_el,
+        row![submit_btn].align_y(Alignment::Center),
+    ]
+    .spacing(10);
+
+    let card = container(form_content)
+        .style(move |_| super::card_style_bordered(ACCENT))
+        .padding([14, 14])
+        .width(Length::Fill);
+
+    card.into()
+}
+
+/// Vacation form: the full-day / half-day toggle.
+fn day_type_row(form: &VacationForm, expected_per_day: f64) -> Row<'static, Message> {
     let half_h = expected_per_day / 2.0;
     let full_h = expected_per_day;
 
@@ -250,11 +320,12 @@ fn vacation_form_view<'a>(
         .padding([5, 14])
         .on_press(Message::Vacation(VacationMsg::DayTypeHalf));
 
-    let day_type_row =
-        row![full_btn, Space::new().width(8).height(8), half_btn].align_y(Alignment::Center);
+    row![full_btn, Space::new().width(8).height(8), half_btn].align_y(Alignment::Center)
+}
 
-    // Task picker — only shown when multiple holiday tasks are configured
-    let task_picker_el: Element<Message> = if state.settings.holiday_task_ids.len() > 1 {
+/// Vacation form: one toggle per holiday task, shown only when several are configured.
+fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Element<'a, Message> {
+    if state.settings.holiday_task_ids.len() > 1 {
         let task_buttons: Vec<Element<Message>> = state
             .settings
             .holiday_task_ids
@@ -304,9 +375,12 @@ fn vacation_form_view<'a>(
         }
     } else {
         Space::new().into()
-    };
+    }
+}
 
-    let date_inputs = row![
+/// Vacation form: the From / To date inputs.
+fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
+    row![
         column![
             super::field_label("From"),
             text_input("DD.MM.YYYY", &form.from_input)
@@ -329,50 +403,7 @@ fn vacation_form_view<'a>(
         .spacing(super::FORM_FIELD_GAP)
         .width(Length::FillPortion(2)),
     ]
-    .align_y(Alignment::End);
-
-    let hint = caption("Weekends and public holidays are skipped automatically.");
-
-    let error_el: Element<Message> = if let Some(err) = &form.error {
-        text(err.clone())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(DANGER)
-            .into()
-    } else {
-        Space::new().into()
-    };
-
-    let submit_label = if form.submitting {
-        "Adding…"
-    } else {
-        "Add vacation"
-    };
-    let submit_btn = primary_btn(submit_label);
-    let submit_btn: Element<Message> = if form.submitting {
-        submit_btn.into()
-    } else {
-        submit_btn
-            .on_press(Message::Vacation(VacationMsg::FormSubmit))
-            .into()
-    };
-
-    let form_content = column![
-        date_inputs,
-        day_type_row,
-        task_picker_el,
-        hint,
-        error_el,
-        row![submit_btn].align_y(Alignment::Center),
-    ]
-    .spacing(10);
-
-    let card = container(form_content)
-        .style(move |_| super::card_style_bordered(ACCENT))
-        .padding([14, 14])
-        .width(Length::Fill);
-
-    card.into()
+    .align_y(Alignment::End)
 }
 
 // ── Entry row ─────────────────────────────────────────────────────────────────
@@ -383,7 +414,7 @@ fn vacation_row(
     is_future: bool,
     impersonating: bool,
 ) -> Element<'_, Message> {
-    let date_str = crate::time::Date::parse_iso(&entry.spent_date).map_or_else(
+    let date_str = Date::parse_iso(&entry.spent_date).map_or_else(
         || entry.spent_date.clone(),
         |d| format!("{:2} {}", d.day(), month_abbr(d.month())),
     );

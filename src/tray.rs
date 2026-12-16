@@ -6,7 +6,7 @@ use iced::advanced::subscription::{self, EventStream};
 use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::state::work_day::WorkPhase;
 
@@ -276,6 +276,64 @@ mod platform {
     }
 }
 
+/// Run the tray thread's event loop until the subscription is dropped or the platform
+/// event source quits (`platform::wait_for_event` returns `false`: message loop or GTK quit).
+fn run_event_loop(
+    tray_icon: &TrayIcon,
+    mut ids: MenuIds,
+    action_tx: &tokio::sync::mpsc::UnboundedSender<TrayAction>,
+    cmd_rx: &std::sync::mpsc::Receiver<TrayCommand>,
+) {
+    // Event loop: block on the platform event source, then handle what
+    // the dispatched event produced.  Menu and icon events are sent
+    // while this thread dispatches, so they are queued by the time
+    // `wait_for_event` returns; commands come with a wake.
+    let menu_rx = MenuEvent::receiver();
+    let icon_rx = TrayIconEvent::receiver();
+    loop {
+        while let Ok(event) = menu_rx.try_recv() {
+            if let Some(action) = map_menu_event(&event.id, &ids)
+                && action_tx.send(action).is_err()
+            {
+                return; // subscription dropped
+            }
+        }
+
+        // Left-click on the tray icon toggles the window.
+        // Do NOT match DoubleClick: on Windows a double-click fires
+        // both Click and DoubleClick, causing ToggleWindow twice
+        // (open then immediately close).
+        while let Ok(event) = icon_rx.try_recv() {
+            if matches!(
+                &event,
+                TrayIconEvent::Click {
+                    button: tray_icon::MouseButton::Left,
+                    ..
+                }
+            ) && action_tx.send(TrayAction::ToggleWindow).is_err()
+            {
+                return;
+            }
+        }
+
+        loop {
+            match cmd_rx.try_recv() {
+                Ok(TrayCommand::UpdatePhase(phase)) => {
+                    let (new_menu, new_ids) = build_menu(phase);
+                    tray_icon.set_menu(Some(Box::new(new_menu)));
+                    ids = new_ids;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return, // subscription dropped
+            }
+        }
+
+        if !platform::wait_for_event() {
+            return;
+        }
+    }
+}
+
 /// Spawn the OS thread that owns the `TrayIcon`.
 ///
 /// Returns a channel to receive tray actions from the menu, and the handle
@@ -325,7 +383,7 @@ async fn spawn_tray_thread(
                 }
             };
 
-            let (menu, mut ids) = build_menu(initial_phase);
+            let (menu, ids) = build_menu(initial_phase);
 
             let tray_icon = match TrayIconBuilder::new()
                 .with_tooltip("Easy Harvest")
@@ -350,54 +408,7 @@ async fn spawn_tray_thread(
             )]
             let _ = ready_tx.send(Ok(platform::waker()));
 
-            // Event loop: block on the platform event source, then handle what
-            // the dispatched event produced.  Menu and icon events are sent
-            // while this thread dispatches, so they are queued by the time
-            // `wait_for_event` returns; commands come with a wake.
-            let menu_rx = MenuEvent::receiver();
-            let icon_rx = TrayIconEvent::receiver();
-            loop {
-                while let Ok(event) = menu_rx.try_recv() {
-                    if let Some(action) = map_menu_event(&event.id, &ids)
-                        && action_tx.send(action).is_err()
-                    {
-                        return; // subscription dropped
-                    }
-                }
-
-                // Left-click on the tray icon toggles the window.
-                // Do NOT match DoubleClick: on Windows a double-click fires
-                // both Click and DoubleClick, causing ToggleWindow twice
-                // (open then immediately close).
-                while let Ok(event) = icon_rx.try_recv() {
-                    if matches!(
-                        &event,
-                        TrayIconEvent::Click {
-                            button: tray_icon::MouseButton::Left,
-                            ..
-                        }
-                    ) && action_tx.send(TrayAction::ToggleWindow).is_err()
-                    {
-                        return;
-                    }
-                }
-
-                loop {
-                    match cmd_rx.try_recv() {
-                        Ok(TrayCommand::UpdatePhase(phase)) => {
-                            let (new_menu, new_ids) = build_menu(phase);
-                            tray_icon.set_menu(Some(Box::new(new_menu)));
-                            ids = new_ids;
-                        }
-                        Err(TryRecvError::Empty) => break,
-                        Err(TryRecvError::Disconnected) => return, // subscription dropped
-                    }
-                }
-
-                if !platform::wait_for_event() {
-                    return;
-                }
-            }
+            run_event_loop(&tray_icon, ids, &action_tx, &cmd_rx);
         })
         .map_err(TrayError::ThreadSpawn)?;
 

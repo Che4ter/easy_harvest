@@ -7,8 +7,8 @@ use super::{
     toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{
-    ACCENT, BillableMsg, DANGER, EasyHarvest, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Message,
-    SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
+    ACCENT, BillableMsg, BillableSummary, DANGER, EasyHarvest, FONT_MEDIUM, FONT_REGULAR,
+    FONT_SEMIBOLD, Message, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
 };
 
 /// Month abbreviations for the month selector.
@@ -17,10 +17,57 @@ const MONTHS: [&str; 12] = [
 ];
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
-    let year = state.billable.year;
-    let selected_month = state.billable.month;
+    let year_row = year_selector(state);
+    let month_row = month_selector(state.billable.month);
 
-    let year_row = row![
+    if state.loading {
+        return message_page(year_row, month_row, "Loading…");
+    }
+
+    let entries = &state.billable.entries;
+
+    let Some(summary) = &state.billable.summary else {
+        return message_page(year_row, month_row, "No entries for this period.");
+    };
+
+    if entries.is_empty() {
+        return message_page(year_row, month_row, "No entries for this period.");
+    }
+
+    let billable_pct = summary.billable_pct;
+    let tint = pct_color(billable_pct);
+    let summary_row = summary_chips(summary, tint);
+
+    let rows: Vec<Element<Message>> = summary
+        .projects
+        .iter()
+        .map(|(name, client, b, t)| project_row(name, client, *b, *t))
+        .collect();
+
+    scrollable(
+        column![
+            year_row,
+            month_row,
+            summary_row,
+            progress_bar(billable_pct, tint, 6),
+            caption(format!(
+                "{:.1}% of all hours are billable",
+                billable_pct * 100.0
+            )),
+            column(rows).spacing(LIST_ROW_SPACING),
+        ]
+        .spacing(SECTION_GAP)
+        .padding(PAGE_PADDING),
+    )
+    .height(Length::Fill)
+    .into()
+}
+
+/// Builds the year selector row with the refresh button.
+fn year_selector(state: &EasyHarvest) -> Element<'_, Message> {
+    let year = state.billable.year;
+
+    row![
         nav_arrow_btn("‹").on_press(Message::Billable(BillableMsg::YearPrev)),
         Space::new().width(10).height(10),
         text(year.to_string())
@@ -36,9 +83,12 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             Some(Message::Billable(BillableMsg::Refresh))
         }),
     ]
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)
+    .into()
+}
 
-    // Month selector: "All" + Jan…Dec
+/// Builds the month tab row ("All" plus Jan to Dec).
+fn month_selector<'a>(selected_month: Option<u32>) -> Element<'a, Message> {
     let month_cells: Vec<Element<Message>> = std::iter::once({
         let active = selected_month.is_none();
         month_tab_btn("All", active, Message::Billable(BillableMsg::MonthClear))
@@ -52,74 +102,44 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         )
     }))
     .collect();
-    let month_row = row(month_cells).spacing(2);
+    row(month_cells).spacing(2).into()
+}
 
-    if state.loading {
-        return scrollable(
-            column![
-                year_row,
-                month_row,
-                text("Loading…")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED),
-            ]
-            .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING),
-        )
-        .height(Length::Fill)
-        .into();
-    }
+/// Builds the page showing only the selectors and a muted status message.
+fn message_page<'a>(
+    year_row: Element<'a, Message>,
+    month_row: Element<'a, Message>,
+    message: &'a str,
+) -> Element<'a, Message> {
+    scrollable(
+        column![
+            year_row,
+            month_row,
+            text(message).font(FONT_REGULAR).size(13).color(TEXT_MUTED),
+        ]
+        .spacing(SECTION_GAP)
+        .padding(PAGE_PADDING),
+    )
+    .height(Length::Fill)
+    .into()
+}
 
-    let entries = &state.billable.entries;
-
-    let Some(summary) = &state.billable.summary else {
-        return scrollable(
-            column![
-                year_row,
-                month_row,
-                text("No entries for this period.")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED),
-            ]
-            .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING),
-        )
-        .height(Length::Fill)
-        .into();
-    };
-
-    if entries.is_empty() {
-        return scrollable(
-            column![
-                year_row,
-                month_row,
-                text("No entries for this period.")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED),
-            ]
-            .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING),
-        )
-        .height(Length::Fill)
-        .into();
-    }
-
-    // Read from cached summary
-    let billable_hours = summary.billable_hours;
-    let non_billable_hours = summary.non_billable_hours;
-    let billable_pct = summary.billable_pct;
-    let pct_color = if billable_pct >= 0.8 {
+/// Colour of the billable percentage chip and progress bar.
+fn pct_color(billable_pct: f64) -> Color {
+    if billable_pct >= 0.8 {
         SUCCESS
     } else if billable_pct >= 0.5 {
         ACCENT
     } else {
         DANGER
-    };
+    }
+}
 
-    let summary_row = row![
+/// Builds the row of billable, non-billable and percentage chips.
+fn summary_chips<'a>(summary: &BillableSummary, tint: Color) -> Element<'a, Message> {
+    let billable_hours = summary.billable_hours;
+    let non_billable_hours = summary.non_billable_hours;
+    row![
         stat_chip(
             "Billable",
             format_hhmm(billable_hours),
@@ -134,31 +154,8 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             TEXT_MUTED
         ),
         Space::new().width(8).height(8),
-        pct_chip(billable_pct, pct_color),
-    ];
-
-    let rows: Vec<Element<Message>> = summary
-        .projects
-        .iter()
-        .map(|(name, client, b, t)| project_row(name, client, *b, *t))
-        .collect();
-
-    scrollable(
-        column![
-            year_row,
-            month_row,
-            summary_row,
-            progress_bar(billable_pct, pct_color, 6),
-            caption(format!(
-                "{:.1}% of all hours are billable",
-                billable_pct * 100.0
-            )),
-            column(rows).spacing(LIST_ROW_SPACING),
-        ]
-        .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING),
-    )
-    .height(Length::Fill)
+        pct_chip(summary.billable_pct, tint),
+    ]
     .into()
 }
 
@@ -180,7 +177,6 @@ fn project_row<'a>(
     } else {
         DANGER
     };
-    let pct_color = bar_color;
 
     container(
         column![
@@ -206,7 +202,7 @@ fn project_row<'a>(
                     text(format!("{:.0}% billable", pct * 100.0))
                         .font(FONT_REGULAR)
                         .size(12)
-                        .color(pct_color),
+                        .color(bar_color),
                 ]
                 .spacing(2)
                 .align_x(Alignment::End),
