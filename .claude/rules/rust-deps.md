@@ -21,6 +21,6 @@ paths:
 - **RSDEP-10** `[profile.dev]` and `[profile.test]` do not override `debug-assertions` or `overflow-checks`. *(review: does a dev or test profile switch off a runtime check?)*
 - **RSDEP-11** Keep the default `panic = "unwind"` in every profile. *(review: does a profile set panic = "abort"?)*
 - **RSDEP-12** CI runs `cargo fmt --check`, and the crate uses the latest edition. *(planned check: cargo fmt --check)*
-- **RSDEP-13** A release workflow checks out with `persist-credentials: false`. *(planned check: zizmor)*
-- **RSDEP-14** Only a separate upload job that runs no `cargo` command gets `contents: write`. *(planned check: zizmor)*
+- **RSDEP-13** Every `actions/checkout` step sets `persist-credentials: false`. *(planned check: zizmor artipacked)*
+- **RSDEP-14** A workflow grants `contents: read` at the top level, and a job asks only for the write scopes its own steps use. *(planned check: zizmor excessive-permissions)*
 - **RSDEP-15** Every workspace member sets `[lints] workspace = true`. *(check: cargo::missing_lints_inheritance)*

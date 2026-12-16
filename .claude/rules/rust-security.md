@@ -16,10 +16,10 @@ paths:
 - **RSSEC-02** A secret never appears in a log line, an error message or a URL; tokens travel only in request headers. *(test: the `Display` of each client error does not contain the token the client was built with)*
 - **RSSEC-03** Mark a credential header value with `HeaderValue::set_sensitive(true)` before inserting it. *(test: `format!("{:?}", header)` does not contain the token)*
 - **RSSEC-04** Write secret files with mode 0600 at creation (`OpenOptions` with `create_new(true)` and `OpenOptionsExt::mode(0o600)`), never with `File::create` or `fs::write`. *(test: on unix the created file's mode is 0o600)*
-- **RSSEC-05** A credential file never lives in a directory a cloud client may sync. *(review: can the user point this path at a synced folder?)*
-- **RSSEC-06** Removing an account or moving the data directory deletes every stored copy of its credential. *(test: after disconnect and after a data-directory change, no credential file remains in any directory the app used)*
+- **RSSEC-05** Store long-lived credentials only in the OS credential store, never in plain files. *(review: can a credential reach a plain file?)*
+- **RSSEC-06** Deleting a credential removes every copy the program wrote. *(test: after deletion, no copy of the credential can be read back)*
 - **RSSEC-07** Construct `keyring::Entry` only in the credentials module, from shared `const` service and user names. *(review: is there a `keyring::Entry::new` outside the credentials module?)*
-- **RSSEC-08** When a credential falls back from the OS keyring to a file, the user is told. *(test: a failing keyring produces a visible message)*
+- **RSSEC-08** Return every error from the credential store to the caller; never discard it with `.ok()` or `let _`. *(test: a failing credential store yields an `Err`)*
 
 ## HTTP
 
@@ -30,8 +30,8 @@ paths:
 
 ## Self-update
 
-- **RSSEC-13** Compare the SHA-256 of downloaded update bytes with the expected digest before writing any file. *(test: mismatching bytes end in the failed state and schedule no install)*
-- **RSSEC-14** Verify a detached signature over the update against a public key compiled into the app before installing. *(review: is the binary's authenticity checked, not only its digest?)*
+- **RSSEC-13** Compare the SHA-256 of downloaded update bytes with the expected digest before writing any file. *(test: bytes with a wrong digest are rejected before any file is written)*
+- **RSSEC-14** Verify a detached signature over a downloaded update against a public key embedded in the binary before installing it. *(review: is a signature verified against a key embedded in the binary?)*
 - **RSSEC-15** Install only a strictly greater stable `MAJOR.MINOR.PATCH` than the running version. *(test: equal, lower, pre-release and malformed versions are rejected)*
 - **RSSEC-16** Stop a download that exceeds the expected asset size. *(review: is the download size bounded?)*
 
@@ -40,7 +40,7 @@ paths:
 - **RSSEC-17** Persist user data and settings only through the atomic-write helper (temp file, `sync_all`, `rename`), never with `fs::write` onto the live file. *(review: does a save write the target file in place?)*
 - **RSSEC-18** A field added to a persisted struct carries `#[serde(default)]`. *(test: fixture files in the previous format still load)*
 - **RSSEC-19** No persisted struct uses `#[serde(deny_unknown_fields)]`. *(review: would an older app version reject a newer file?)*
-- **RSSEC-20** Quote the executable path in every launch command written to the OS (registry Run value, `.desktop` `Exec=`, LaunchAgent plist). *(test: the formatter handles a path with spaces and quotes)*
+- **RSSEC-20** Quote or escape every path embedded in a command line that the OS or a shell will parse. *(test: the command-line builder keeps a path with spaces and quotes as one argument)*
 - **RSSEC-21** Call OS APIs only through binding crates (`windows-sys`, `winreg`, `gtk`), never hand-written `extern` blocks, behind a safe `fn` in the platform module. *(review: is there an `extern` block or unsafe outside the platform module?)*
 - **RSSEC-22** `unsafe` appears only in a platform module, under `#[expect(unsafe_code, reason = "…")]`. *(check: unsafe_code)*
 - **RSSEC-23** Every `unsafe` block holds one unsafe operation and a `// SAFETY:` comment saying why its preconditions hold. *(check: clippy::undocumented_unsafe_blocks, clippy::multiple_unsafe_ops_per_block)*
