@@ -35,11 +35,21 @@ expect_error() {
 }
 
 expect_error one-line-plain.toml "plain-string entries"
+expect_error one-line-single-quoted.toml "plain-string entries"
+expect_error one-line-mixed.toml "plain-string entries"
 expect_paths one-line-table.toml "a::b"
 expect_paths commented-out.toml "a::b"
 expect_paths multi-line.toml "$(<"$FIX/multi-line.expected")"
 # The fixture is a frozen copy of the clippy.toml of 2026-12-16 (11 paths).
 [[ $(grep -c . "$FIX/multi-line.expected") == 11 ]] || fail "multi-line.expected: expected 11 paths"
+
+# An unknown option must not silently run the full check.
+for args in "--extract" "--extract-only" "--bogus x"; do
+    rc=0
+    # shellcheck disable=SC2086
+    "$SCRIPT" $args >/dev/null 2>&1 || rc=$?
+    (( rc == 2 )) || fail "[$args]: expected exit 2, got $rc"
+done
 
 if (( fails )); then
     echo "test-check-disallowed: $fails failure(s)" >&2

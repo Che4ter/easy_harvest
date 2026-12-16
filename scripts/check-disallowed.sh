@@ -14,7 +14,8 @@ set -euo pipefail
 # - a `path` key whose value is not a double-quoted string fails the count check below;
 # - a plain-string entry (`"a::b"`, which clippy accepts) inside a disallowed-* array fails, also
 #   when the whole array is on one line. The awk scans characters from the array's `[`: a `"` at
-#   brace depth 0 starts a plain string; strings inside `{ … }` and `#` comments are skipped.
+#   brace depth 0 starts a plain string (`'…'` literal strings count too, they have no escapes);
+#   strings inside `{ … }` and `#` comments are skipped.
 extract_paths() {
     local file=$1 toml all_paths n_keys n_found plain
     toml=$(grep -v '^[[:space:]]*#' "$file" || true)
@@ -40,15 +41,15 @@ extract_paths() {
             instr = 0; start = 0
             for (i = 1; i <= length(line); i++) {
                 c = substr(line, i, 1)
-                if (instr) { if (c == "\"") instr = 0; continue }
+                if (instr) { if (c == q) instr = 0; continue }
                 if (c == "#") break
-                if (c == "\"") { instr = 1; if (depth == 0) plain_hit = 1; continue }
+                if (c == "\"" || c == sq) { q = c; instr = 1; if (depth == 0) plain_hit = 1; continue }
                 if (c == "{") depth++
                 else if (c == "}") depth--
                 else if (c == "]" && depth == 0) { inside = 0; break }
             }
             if (plain_hit) { print file ":" FNR ": " $0; plain_hit = 0 }
-        }' file="$file" "$file")
+        }' file="$file" sq="'" "$file")
     if [[ -n $plain ]]; then
         echo "check-disallowed: plain-string entries; write each as { path = \"…\", reason = \"…\" }:" >&2
         echo "$plain" >&2
@@ -60,11 +61,17 @@ extract_paths() {
     }
 }
 
-if [[ ${1:-} == --extract-only ]]; then
-    [[ $# -eq 2 ]] || { echo "usage: check-disallowed.sh [--extract-only <clippy.toml>]" >&2; exit 2; }
-    extract_paths "$2"
-    exit
-fi
+usage() { echo "usage: check-disallowed.sh [--extract-only <clippy.toml>]" >&2; exit 2; }
+case ${1:-} in
+    --extract-only)
+        [[ $# -eq 2 ]] || usage
+        extract_paths "$2"
+        exit
+        ;;
+    "") ;;
+    *) usage ;;
+esac
+[[ $# -eq 0 ]] || usage
 
 cd "$(dirname "$0")/.."
 ROOT=$PWD
