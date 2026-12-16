@@ -185,7 +185,7 @@ impl EasyHarvest {
         };
         let data_dir = self.settings.data_dir.clone();
         let assignments_gen = self.assignments_gen;
-        let now = crate::time::system_now();
+        let now = self.now_stamp;
         Task::perform(
             async move {
                 // Try cache first (24-hour TTL), unless the user explicitly requested a sync.
@@ -219,7 +219,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = crate::time::system_now().to_local().date();
+        let today = self.now.date();
         let year = self.overtime_year;
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
@@ -301,7 +301,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = crate::time::system_now().to_local().date();
+        let today = self.now.date();
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
         let balance_end = balance_end_for_year(year, today);
@@ -352,7 +352,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = crate::time::system_now().to_local().date();
+        let today = self.now.date();
         let year = today.year();
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
@@ -405,7 +405,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = crate::time::system_now().to_local().date();
+        let today = self.now.date();
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
         let balance_end = balance_end_for_year(year, today);
@@ -464,7 +464,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = crate::time::system_now().to_local().date().iso();
+        let today = self.now.date().iso();
         Task::perform(
             async move {
                 let entries = client
@@ -563,7 +563,7 @@ impl EasyHarvest {
     /// Update the tray's phase so the context menu shows the correct actions.
     #[cfg(not(target_os = "macos"))]
     pub(super) fn sync_tray_phase(&self) {
-        let today = crate::time::system_now().to_local().date();
+        let today = self.now.date();
         // work_day_store is scoped to whatever month the Day view's
         // current_date is showing, which may not be today's month (e.g.
         // the user browsed to a different month). Load today's month
@@ -639,7 +639,7 @@ impl EasyHarvest {
                     self.settings.carryover.get(&year).cloned(),
                 ),
             };
-        let today = crate::time::system_now().to_local().date();
+        let today = self.now.date();
 
         // Single pass: parse the date once per entry and bucket into used vs booked.
         let entries = &self.vacation.entries;
@@ -736,7 +736,7 @@ impl EasyHarvest {
         let r#gen = self.project_tracking_gen;
 
         let from = format!("{year}-01-01");
-        let today = crate::time::system_now().to_local().date();
+        let today = self.now.date();
         let to = balance_end_for_year(year, today).iso();
 
         // Collect all project IDs from this year's budgets.
@@ -834,7 +834,7 @@ impl EasyHarvest {
         };
         let r#gen = self.managed_budgets_gen;
         let user_id = self.harvest_user_id;
-        let today = crate::time::system_now().to_local().date();
+        let today = self.now.date();
         let month_start = today.shift_month(0).unwrap_or(today).iso();
         let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(3));
         Task::batch(self.project_tracking.managed.iter().map(|m| {

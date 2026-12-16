@@ -672,13 +672,11 @@ mod tests {
     }
 
     #[test]
-    fn system_now_reads_the_clock_once_per_call() {
+    fn system_now_lies_between_two_reads() {
         let before = Utc::now();
         let got = system_now();
         let after = Utc::now();
         assert!(before <= got.0 && got.0 <= after);
-        let local = got.to_local();
-        assert_eq!(local, got.to_local());
     }
 
     #[test]

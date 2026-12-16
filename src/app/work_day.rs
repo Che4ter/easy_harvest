@@ -44,7 +44,7 @@ impl EasyHarvest {
     pub(super) fn update_work_day(&mut self, msg: WorkDayMsg) -> Task<Message> {
         match msg {
             WorkDayMsg::Start => {
-                let now = crate::time::system_now().to_local();
+                let now = self.now;
                 let mut day = self.work_day_store.get_or_default(now.date());
                 day.start(now.time());
                 self.work_day_store.set(day);
@@ -55,7 +55,7 @@ impl EasyHarvest {
             }
 
             WorkDayMsg::StartBreak => {
-                let now = crate::time::system_now().to_local();
+                let now = self.now;
                 let mut day = self.work_day_store.get_or_default(now.date());
                 day.start_break(now.time());
                 self.work_day_store.set(day);
@@ -66,7 +66,7 @@ impl EasyHarvest {
             }
 
             WorkDayMsg::EndBreak => {
-                let now = crate::time::system_now().to_local();
+                let now = self.now;
                 let mut day = self.work_day_store.get_or_default(now.date());
                 day.end_break(now.time());
                 self.work_day_store.set(day);
@@ -77,7 +77,7 @@ impl EasyHarvest {
             }
 
             WorkDayMsg::End => {
-                let now = crate::time::system_now().to_local();
+                let now = self.now;
                 let mut day = self.work_day_store.get_or_default(now.date());
                 day.end(now.time());
                 self.work_day_store.set(day);
@@ -88,7 +88,7 @@ impl EasyHarvest {
             }
 
             WorkDayMsg::Resume => {
-                let now = crate::time::system_now().to_local();
+                let now = self.now;
                 let mut day = self.work_day_store.get_or_default(now.date());
                 // Record the gap as a break only when the stored end time is
                 // genuinely in the past — a manually entered future end time

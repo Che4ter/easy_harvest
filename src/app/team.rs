@@ -507,7 +507,7 @@ impl EasyHarvest {
             }
 
             TeamMsg::CarryoverSyncStart(id) => {
-                let current_year = crate::time::system_now().to_local().date().year();
+                let current_year = self.now.date().year();
                 let Some(member) = self.team_settings.member(id) else {
                     return Task::none();
                 };
@@ -567,7 +567,7 @@ impl EasyHarvest {
                 // are now stale — refresh them. Without this, a card can show
                 // wrong overtime/vacation numbers until the next manual
                 // Refresh or Team page revisit.
-                let current_year = crate::time::system_now().to_local().date().year();
+                let current_year = self.now.date().year();
                 let chain_finished = self.team_settings.member(id).is_some_and(|m| {
                     m.first_work_day.is_some_and(|fwd| {
                         crate::stats::first_missing_carryover_year(
@@ -626,7 +626,7 @@ impl EasyHarvest {
             }
 
             TeamMsg::AdjSubmit(id) => {
-                let current_year = crate::time::system_now().to_local().date().year();
+                let current_year = self.now.date().year();
                 let Some(form) = self.team.adjustment_forms.get(&id).cloned() else {
                     return Task::none();
                 };
@@ -670,7 +670,7 @@ impl EasyHarvest {
             }
 
             TeamMsg::AdjDelete(id, adj_id) => {
-                let current_year = crate::time::system_now().to_local().date().year();
+                let current_year = self.now.date().year();
                 let removed: Vec<_> = self.team_settings.member(id).map_or_default(|m| {
                     m.overtime_adjustments
                         .adjustments_for(current_year)
@@ -707,7 +707,7 @@ impl EasyHarvest {
                 }
                 if let Some(cache) =
                     crate::state::cache::UserDirectoryCache::load(&self.settings.data_dir)
-                    && cache.is_valid(crate::time::system_now())
+                    && cache.is_valid(self.now_stamp)
                 {
                     self.team.directory = cache.users;
                     return Task::none();
@@ -736,7 +736,7 @@ impl EasyHarvest {
                         self.team.directory_error = None;
                         let cache = crate::state::cache::UserDirectoryCache::new(
                             users.clone(),
-                            crate::time::system_now(),
+                            self.now_stamp,
                         );
                         if let Err(e) = cache.save(&self.settings.data_dir) {
                             self.error_banner =

@@ -35,6 +35,7 @@ pub enum NavMsg {
 
 impl EasyHarvest {
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        self.refresh_now();
         match message {
             // ── Navigation / Date ──
             Message::Nav(msg) => self.update_navigation(msg),
@@ -437,7 +438,7 @@ impl EasyHarvest {
             }
 
             NavMsg::DateToday => {
-                self.current_date = crate::time::system_now().to_local().date();
+                self.current_date = self.now.date();
                 self.maybe_reload_work_day_store();
                 self.recompute_expected_hours();
                 self.entries.clear();

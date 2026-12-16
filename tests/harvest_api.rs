@@ -13,18 +13,11 @@ use easy_harvest::harvest::client::{HarvestClient, HarvestError};
 use easy_harvest::harvest::models::{CreateTimeEntry, UpdateTimeEntry};
 use easy_harvest::state::token;
 use easy_harvest::stats;
-use easy_harvest::time::{Date, Timestamp};
+use easy_harvest::time::Date;
 
-/// Today's date on the local wall clock.
+/// Today's date on the local wall clock (live tests need the real day).
 fn today() -> Date {
-    let seconds = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("the clock is after 1970")
-        .as_secs();
-    Timestamp::from_unix_seconds(i64::try_from(seconds).expect("seconds fit"))
-        .expect("a supported instant")
-        .to_local()
-        .date()
+    easy_harvest::time::system_now().to_local().date()
 }
 
 /// Returns a Monday at least 30 days in the future, safe to use as a test date.

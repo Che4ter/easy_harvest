@@ -14,7 +14,7 @@ use crate::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use crate::state::work_day::WorkPhase;
 use crate::stats::{HolidayStats, YearBalance, year_to_date_balance};
-use crate::time::Date;
+use crate::time::{Date, LocalDateTime, Timestamp};
 use crate::ui::{
     billable_view, day_view, project_tracking_view, settings_view, stats_view, team_view,
     vacation_view,
@@ -314,8 +314,47 @@ pub struct CurrentUserInfo {
 
 // ── App state ─────────────────────────────────────────────────────────────────
 
+/// Where the app reads the current instant from (ADR-0005): the system clock,
+/// or a fixed instant for tests. A plain enum, not a trait object.
+#[derive(Debug, Clone, Copy)]
+pub enum Clock {
+    System,
+    Fixed(Timestamp),
+}
+
+impl Clock {
+    /// The current instant on this clock.
+    #[must_use]
+    pub fn now(&self) -> Timestamp {
+        match self {
+            Self::System => crate::time::system_now(),
+            Self::Fixed(instant) => *instant,
+        }
+    }
+
+    /// The current instant as local wall-clock time. The system clock uses the
+    /// system time zone; a fixed clock reads at UTC+0, so tests do not depend
+    /// on the machine's zone.
+    #[must_use]
+    pub fn local_now(&self) -> LocalDateTime {
+        match self {
+            Self::System => self.now().to_local(),
+            Self::Fixed(instant) => instant
+                .to_local_at_offset(0)
+                .unwrap_or_else(|| instant.to_local()),
+        }
+    }
+}
+
 pub struct EasyHarvest {
     pub page: Page,
+    /// Source of the current time; `now` and `now_stamp` are refreshed from it
+    /// at the top of every `update`.
+    pub clock: Clock,
+    /// The local date and time as of the current message; views read this.
+    pub now: LocalDateTime,
+    /// The current instant as of the current message (cache stamps and TTLs).
+    pub now_stamp: Timestamp,
     pub settings: Settings,
     pub client: Option<HarvestClient>,
     /// Where the Harvest API token is persisted (the OS credential store).
@@ -561,13 +600,22 @@ fn join_notices(banner: Option<String>, logging_notice: Option<&str>) -> Option<
 }
 
 impl EasyHarvest {
+    /// Re-read the clock; called at the top of every `update`.
+    pub(super) fn refresh_now(&mut self) {
+        self.now_stamp = self.clock.now();
+        self.now = self.clock.local_now();
+    }
+
     pub(crate) fn new() -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
 
         let (bootstrap, bootstrap_corrupt) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
-        let today = crate::time::system_now().to_local().date();
+        let clock = Clock::System;
+        let now_stamp = clock.now();
+        let now = clock.local_now();
+        let today = now.date();
         let StartupStores {
             settings,
             work_day_store,
@@ -605,6 +653,9 @@ impl EasyHarvest {
 
         let mut state = Self {
             page: Page::Settings,
+            clock,
+            now,
+            now_stamp,
             settings,
             client: None,
             credentials,
@@ -769,8 +820,13 @@ impl EasyHarvest {
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
         let overtime_adjustments = OvertimeAdjustmentStore::load(data_dir).0;
         let team_settings = crate::state::team::TeamSettings::load(data_dir).0;
+        // 2025-01-15 12:00:00 UTC.
+        let clock = Clock::Fixed(Timestamp::from_unix_seconds(1_736_942_400).unwrap());
         let mut state = Self {
             page: Page::Day,
+            clock,
+            now: clock.local_now(),
+            now_stamp: clock.now(),
             settings,
             client: None,
             credentials: Box::new(crate::state::token::fake::MemoryStore::default()),
