@@ -3,7 +3,7 @@
 # Midnight split — design
 
 **Date:** 2026-12-16
-**Status:** draft, awaiting owner review
+**Status:** approved by the owner (2026-12-16)
 **Branch:** `feat/midnight-split` off `rebuild/rust-quality` (Ruling LL), merged
 back into `rebuild/rust-quality`; ships with the rebuild release.
 
