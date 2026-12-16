@@ -1,8 +1,6 @@
 /target
 /export
 /.vscode
-/.claude
-/docs
 .serena
 /.worktrees
 
@@ -10,3 +8,9 @@
 api.txt
 *.token
 .tokensave
+/.superpowers
+
+# Claude: track only rules and shared settings
+/.claude/*
+!/.claude/rules/
+!/.claude/settings.json

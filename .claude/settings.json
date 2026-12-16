@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "agent-buenzli": {
+      "source": {
+        "source": "git",
+        "url": "https://github.com/Che4ter/agent-buenzli.git"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "agent-buenzli@agent-buenzli": true,
+    "rust-analyzer-lsp@claude-plugins-official": true
+  }
+}
