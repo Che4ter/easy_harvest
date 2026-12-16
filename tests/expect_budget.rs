@@ -1,8 +1,8 @@
 //! Ratchet on `#[expect(...)]` exemptions.
 //!
-//! Every `#[expect(lint, reason = "...")]` in `src/` and `tests/` is counted per lint and
-//! compared with `expect-budget.txt` (`<lint path> <max count>`, sorted). A lint over its
-//! budget fails the test; so does a lint under it, so the budget only ever goes down.
+//! Every `#[expect(lint, reason = "...")]` in `src/`, `tests/` and `build.rs` is counted per
+//! lint and compared with `expect-budget.txt` (`<lint path> <max count>`, sorted). A lint over
+//! its budget fails the test; so does a lint under it, so the budget only ever goes down.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -212,6 +212,19 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The files whose `#[expect]` attributes count against the budget: every `.rs` under `src/`
+/// and `tests/`, and `build.rs` if the package has one.
+fn budget_sources(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    rust_files(&root.join("src"), &mut files);
+    rust_files(&root.join("tests"), &mut files);
+    let build_script = root.join("build.rs");
+    if build_script.is_file() {
+        files.push(build_script);
+    }
+    files
+}
+
 /// Parses `<lint path> <max count>` lines; duplicates and unsorted lines panic, so the file
 /// stays reviewable and a repeated lint cannot silently override an earlier one.
 fn parse_budget(text: &str) -> BTreeMap<String, usize> {
@@ -346,11 +359,33 @@ fn survives_lifetimes_and_char_literals() {
 }
 
 #[test]
+fn sources_include_build_script_when_present() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("src")).unwrap();
+    fs::create_dir_all(dir.path().join("tests")).unwrap();
+    fs::write(dir.path().join("src/lib.rs"), "").unwrap();
+    fs::write(dir.path().join("build.rs"), "fn main() {}").unwrap();
+    let files = budget_sources(dir.path());
+    assert!(files.contains(&dir.path().join("build.rs")), "{files:?}");
+    assert!(files.contains(&dir.path().join("src/lib.rs")), "{files:?}");
+}
+
+#[test]
+fn sources_without_build_script() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("src")).unwrap();
+    fs::create_dir_all(dir.path().join("tests")).unwrap();
+    fs::write(dir.path().join("src/lib.rs"), "").unwrap();
+    assert_eq!(
+        budget_sources(dir.path()),
+        vec![dir.path().join("src/lib.rs")]
+    );
+}
+
+#[test]
 fn expect_budget_holds() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    rust_files(&root.join("src"), &mut files);
-    rust_files(&root.join("tests"), &mut files);
+    let files = budget_sources(root);
 
     let mut totals: BTreeMap<String, usize> = BTreeMap::new();
     let mut where_found: BTreeMap<String, Vec<String>> = BTreeMap::new();
