@@ -3412,3 +3412,138 @@ fn booking_moves_managed_totals() {
     app.apply_booking_to_budgets(Some(&e), Some(&edited));
     assert_eq!(app.project_tracking.managed[0].spent_hours, 41.0);
 }
+
+// ── API token storage ─────────────────────────────────────────────────────────
+
+mod token_storage {
+    use super::*;
+    use crate::app::settings::SettingsMsg;
+    use crate::state::token::fake::MemoryStore;
+    use crate::state::token::legacy_file_path;
+
+    fn connect(app: &mut EasyHarvest) {
+        app.settings_form.token_input = "secret-token".into();
+        app.settings_form.account_input = "12345".into();
+        let _ = app.update(Message::Settings(SettingsMsg::Connected(Ok("Ada Lovelace".into()))));
+    }
+
+    #[test]
+    fn connect_with_failing_store_keeps_session_and_shows_notice() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.credentials = Box::new(MemoryStore::broken());
+
+        connect(&mut app);
+
+        assert!(app.client.is_some(), "token must stay usable for this session");
+        let banner = app.token_notice.as_deref().unwrap_or_default();
+        assert!(
+            banner.starts_with("The API token could not be stored securely ("),
+            "banner: {banner:?}"
+        );
+        assert!(banner.contains("It is only valid until the app is closed."), "banner: {banner:?}");
+        assert!(!legacy_file_path(dir.path()).exists(), "no plaintext token file");
+    }
+
+    #[test]
+    fn connect_with_working_store_shows_no_notice() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        let store = MemoryStore::default();
+        app.credentials = Box::new(store.clone());
+
+        connect(&mut app);
+
+        assert_eq!(app.error_banner, None);
+        assert_eq!(app.token_notice, None);
+        assert_eq!(store.stored().as_deref(), Some("secret-token"));
+        assert!(app.client.is_some());
+    }
+
+    #[test]
+    fn disconnect_removes_entry_and_legacy_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        let store = MemoryStore::with_token("secret-token");
+        app.credentials = Box::new(store.clone());
+        std::fs::write(legacy_file_path(dir.path()), "secret-token").unwrap();
+
+        let _ = app.update(Message::Settings(SettingsMsg::Disconnect));
+
+        assert_eq!(store.stored(), None);
+        assert!(!legacy_file_path(dir.path()).exists());
+        assert_eq!(app.error_banner, None);
+    }
+
+    #[test]
+    fn disconnect_with_failing_store_shows_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.credentials = Box::new(MemoryStore::broken());
+
+        let _ = app.update(Message::Settings(SettingsMsg::Disconnect));
+
+        let banner = app.error_banner.as_deref().unwrap_or_default();
+        assert!(banner.contains("could not be removed"), "banner: {banner:?}");
+        assert!(banner.contains("store locked"), "banner: {banner:?}");
+    }
+
+    #[test]
+    fn token_notice_survives_page_change_and_clears_on_successful_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.credentials = Box::new(MemoryStore::broken());
+        connect(&mut app);
+
+        let _ = app.update(Message::Nav(NavMsg::PageChanged(Page::Day)));
+
+        let notice = app.token_notice.as_deref().unwrap_or_default();
+        assert!(notice.contains("only valid until the app is closed"), "notice: {notice:?}");
+
+        app.credentials = Box::new(MemoryStore::default());
+        connect(&mut app);
+
+        assert_eq!(app.token_notice, None);
+    }
+
+    #[test]
+    fn disconnect_clears_token_notice() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.token_notice = Some("The API token could not be stored securely.".into());
+
+        let _ = app.update(Message::Settings(SettingsMsg::Disconnect));
+
+        assert_eq!(app.token_notice, None);
+    }
+
+    #[test]
+    fn apply_token_load_with_unreadable_store_sets_notice_and_opens_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.settings.account_id = "12345".into();
+        let loaded = crate::state::token::load(&MemoryStore::broken(), dir.path());
+
+        app.apply_token_load(loaded);
+
+        let notice = app.token_notice.as_deref().unwrap_or_default();
+        assert!(notice.contains("store locked"), "notice: {notice:?}");
+        assert!(app.client.is_none());
+        assert_eq!(app.page, Page::Settings);
+    }
+
+    #[test]
+    fn apply_token_load_with_token_builds_client_and_opens_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.page = Page::Settings;
+        app.settings.account_id = "12345".into();
+        let loaded = crate::state::token::load(&MemoryStore::with_token("secret-token"), dir.path());
+
+        app.apply_token_load(loaded);
+
+        assert!(app.client.is_some());
+        assert_eq!(app.token_notice, None);
+        assert_eq!(app.page, Page::Day);
+    }
+}

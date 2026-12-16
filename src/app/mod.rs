@@ -284,6 +284,8 @@ pub struct EasyHarvest {
     pub page: Page,
     pub settings: Settings,
     pub client: Option<HarvestClient>,
+    /// Where the Harvest API token is persisted (the OS credential store).
+    pub credentials: Box<dyn crate::state::token::CredentialStore>,
     /// Harvest user-id of the authenticated account.
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
@@ -304,6 +306,10 @@ pub struct EasyHarvest {
     pub month_summaries: Option<Vec<crate::stats::MonthSummary>>,
     pub loading: bool,
     pub error_banner: Option<String>,
+    /// Token storage problem (e.g. the token is only held for this session).
+    /// Shown above `error_banner` and kept across page changes; cleared by a
+    /// successful token save or Disconnect.
+    pub token_notice: Option<String>,
     /// `Some(harvest_user_id)` of the `TeamMember` currently being viewed
     /// read-only via the Team tab's "Impersonate" button; `None` when the
     /// team lead is viewing their own data (the normal state).
@@ -458,19 +464,13 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         eprintln!("[startup] JSON loads done          {:?}", t0.elapsed());
 
-        let token = Settings::load_token(&settings.data_dir);
+        let credentials: Box<dyn crate::state::token::CredentialStore> =
+            Box::new(crate::state::token::OsKeyring);
+        // Migrates a legacy plaintext token file; applied below by
+        // `apply_token_load` (with no token the Settings page opens).
+        let loaded_token = crate::state::token::load(&*credentials, &settings.data_dir);
         #[cfg(debug_assertions)]
         eprintln!("[startup] load_token (keyring)     {:?}", t0.elapsed());
-
-        let client = token.as_ref().and_then(|t| {
-            HarvestClient::new(t.clone(), settings.account_id.clone()).ok()
-        });
-
-        let initial_page = if client.is_some() && !settings.account_id.is_empty() {
-            Page::Day
-        } else {
-            Page::Settings
-        };
 
         let init_data_dir = settings.data_dir.display().to_string();
         let init_weekly = settings.total_weekly_hours.to_string();
@@ -485,9 +485,10 @@ impl EasyHarvest {
         let initial_tray_phase = work_day_store.get_or_default(today).phase();
 
         let mut state = Self {
-            page: initial_page.clone(),
+            page: Page::Settings,
             settings,
-            client,
+            client: None,
+            credentials,
             harvest_user_id: None,
             harvest_user_is_admin: false,
             assignments: Vec::new(),
@@ -502,6 +503,7 @@ impl EasyHarvest {
             month_summaries: None,
             loading: false,
             error_banner: None,
+            token_notice: None,
             impersonating: None,
             entries_gen: 0,
             assignments_gen: 0,
@@ -552,6 +554,9 @@ impl EasyHarvest {
             tray_update_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
         };
 
+        state.apply_token_load(loaded_token);
+        let initial_page = state.page.clone();
+
         // Open the initial window.  With `iced::daemon` windows must be opened
         // manually; the daemon does not create one automatically.
         state.recompute_expected_hours();
@@ -599,6 +604,20 @@ impl EasyHarvest {
         self.impersonating.or(self.harvest_user_id)
     }
 
+    /// Apply the token loaded at startup: build the client, pick the first
+    /// page and keep any storage problem as the token notice.
+    fn apply_token_load(&mut self, loaded: crate::state::token::TokenLoad) {
+        self.token_notice = loaded.notice();
+        self.client = loaded.token.and_then(|t| {
+            HarvestClient::new(t, self.settings.account_id.clone()).ok()
+        });
+        self.page = if self.client.is_some() && !self.settings.account_id.is_empty() {
+            Page::Day
+        } else {
+            Page::Settings
+        };
+    }
+
     /// Construct a minimal `EasyHarvest` for unit tests.
     ///
     /// All I/O-backed sub-states are loaded from `data_dir`; they return
@@ -616,6 +635,7 @@ impl EasyHarvest {
             page: Page::Day,
             settings,
             client: None,
+            credentials: Box::new(crate::state::token::fake::MemoryStore::default()),
             harvest_user_id: None,
             harvest_user_is_admin: false,
             assignments: Vec::new(),
@@ -630,6 +650,7 @@ impl EasyHarvest {
             month_summaries: None,
             loading: false,
             error_banner: None,
+            token_notice: None,
             impersonating: None,
             entries_gen: 0,
             assignments_gen: 0,
