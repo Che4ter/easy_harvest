@@ -1,6 +1,7 @@
 pub mod app;
 pub mod autostart;
 pub mod harvest;
+pub mod logging;
 pub mod state;
 pub mod stats;
 pub mod time;

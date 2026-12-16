@@ -44,8 +44,10 @@ open = "5"
 sha2 = "0.11.1"
 self-replace = "1.5.1"
 
-# Structured log events; the subscriber and file writer follow in the logging task
+# Structured log events, the file subscriber and the daily rolling file writer (ADR-0004)
 tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry", "tracing-log"] }
+tracing-appender = "0.2.5"
 
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]

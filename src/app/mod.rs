@@ -550,12 +550,22 @@ fn load_startup_stores(
     }
 }
 
+/// The start-up banner: the corrupt-file report and the logging notice, if any.
+fn join_notices(banner: Option<String>, logging_notice: Option<&str>) -> Option<String> {
+    match (banner, logging_notice) {
+        (Some(banner), Some(notice)) => Some(format!("{banner} {notice}")),
+        (Some(text), None) => Some(text),
+        (None, notice) => notice.map(str::to_owned),
+    }
+}
+
 impl EasyHarvest {
     pub(crate) fn new() -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
 
         let (bootstrap, bootstrap_corrupt) = BootstrapConfig::load();
+        let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         let today = Local::now().naive_local().date();
         let StartupStores {
             settings,
@@ -567,8 +577,10 @@ impl EasyHarvest {
             team_settings,
             banner: startup_banner,
         } = load_startup_stores(&bootstrap, bootstrap_corrupt, today);
+        let startup_banner =
+            join_notices(startup_banner, logging.check_data_dir(&settings.data_dir));
         #[cfg(debug_assertions)]
-        eprintln!("[startup] JSON loads done          {:?}", t0.elapsed());
+        tracing::debug!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
         let credentials: Box<dyn crate::state::token::CredentialStore> =
             Box::new(crate::state::token::OsKeyring);
@@ -576,7 +588,7 @@ impl EasyHarvest {
         // `apply_token_load` (with no token the Settings page opens).
         let loaded_token = crate::state::token::load(&*credentials, &settings.data_dir);
         #[cfg(debug_assertions)]
-        eprintln!("[startup] load_token (keyring)     {:?}", t0.elapsed());
+        tracing::debug!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
         let init_data_dir = settings.data_dir.display().to_string();
         let init_weekly = settings.total_weekly_hours.to_string();
@@ -687,7 +699,7 @@ impl EasyHarvest {
         };
 
         #[cfg(debug_assertions)]
-        eprintln!("[startup] EasyHarvest::new total   {:?}", t0.elapsed());
+        tracing::debug!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
 
         (state, task)
     }

@@ -4693,3 +4693,36 @@ fn report_returns_the_display_text_without_the_path() {
     };
     assert_eq!(super::report(&e), "disk full");
 }
+
+use crate::logging::capture::capture_log;
+
+#[test]
+fn report_logs_a_store_error_at_error_level_with_the_path() {
+    let e = crate::state::StoreError::Write {
+        path: std::path::PathBuf::from("/some/dir/file.json"),
+        source: std::io::Error::other("disk full"),
+    };
+    let log = capture_log(|| {
+        let _ = super::report(&e);
+    });
+    assert!(log.contains("ERROR"), "{log}");
+    assert!(log.contains("error=disk full"), "{log}");
+    assert!(log.contains("path=/some/dir/file.json"), "{log}");
+}
+
+#[test]
+fn join_notices_keeps_both_texts() {
+    assert_eq!(super::join_notices(None, None), None);
+    assert_eq!(
+        super::join_notices(None, Some("off")),
+        Some("off".to_owned())
+    );
+    assert_eq!(
+        super::join_notices(Some("a".to_owned()), None),
+        Some("a".to_owned())
+    );
+    assert_eq!(
+        super::join_notices(Some("a".to_owned()), Some("b")),
+        Some("a b".to_owned())
+    );
+}

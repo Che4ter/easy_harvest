@@ -397,7 +397,7 @@ impl subscription::Recipe for TrayRecipe {
                                 },
                             )),
                             Err(e) => {
-                                eprintln!("Tray spawn failed: {e}");
+                                tracing::warn!(error = %e, "tray spawn failed");
                                 Some((Message::TrayUnavailable, TrayState::Failed))
                             }
                         }
