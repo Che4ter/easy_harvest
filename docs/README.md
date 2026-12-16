@@ -13,16 +13,18 @@ Every current document is listed here with its Diátaxis type
 | [decisions/README.md](decisions/README.md) | record | everyone, reviewers first | decision log (MADR) |
 | [architecture/README.md](architecture/README.md) | explanation | developers, agents | lean arc42 map |
 | [architecture/overview.md](architecture/overview.md) | explanation | developers, agents | goals, constraints, context |
-| [architecture/building-blocks.md](architecture/building-blocks.md) | explanation | developers, agents | modules of `src/` |
+| [architecture/building-blocks.md](architecture/building-blocks.md) | explanation | developers, agents | codemap of `src/`, target crates, architecture invariants |
 | [architecture/runtime.md](architecture/runtime.md) | explanation | developers, agents | startup, booking, self-update |
 | [decisions/0002-lint-profile.md](decisions/0002-lint-profile.md) | record | everyone, reviewers first | ADR-0002: lint profile and rebuild themes |
 | [decisions/0003-agent-lint-feedback.md](decisions/0003-agent-lint-feedback.md) | record | everyone, reviewers first | ADR-0003: clippy findings reach the agent through a hook |
 | [decisions/0004-error-handling.md](decisions/0004-error-handling.md) | record | everyone, reviewers first | ADR-0004: error types per layer, reporting, logging |
 | [decisions/0005-time-handling.md](decisions/0005-time-handling.md) | record | everyone, reviewers first | ADR-0005: jiff behind a time facade, injected clock |
+| [decisions/0006-crate-structure.md](decisions/0006-crate-structure.md) | record | everyone, reviewers first | ADR-0006: crate structure (proposed) |
 | [quality/baseline-2026-12-16.md](quality/baseline-2026-12-16.md) | record | developers | quality baseline before the rebuild |
 | [quality/checkpoint-1.md](quality/checkpoint-1.md) | record | developers, owner | plan 1 checkpoint: numbers against the baseline, decisions, open questions |
 | [quality/checkpoint-1-measurements.md](quality/checkpoint-1-measurements.md) | record | developers | generated measurements for the checkpoint |
 | [superpowers/specs/2026-12-16-rust-quality-design.md](superpowers/specs/2026-12-16-rust-quality-design.md) | record | developers | design of the Rust quality rebuild |
+| [superpowers/specs/2026-12-17-crate-split-design.md](superpowers/specs/2026-12-17-crate-split-design.md) | record | developers | design of the crate split (ADR-0006) |
 | [superpowers/plans/2026-12-16-rust-quality-foundation.md](superpowers/plans/2026-12-16-rust-quality-foundation.md) | record | developers | plan 1 of the rebuild: foundation |
 | [superpowers/plans/2026-12-16-rust-quality-plan-2-rebuild.md](superpowers/plans/2026-12-16-rust-quality-plan-2-rebuild.md) | record | developers | plan 2 of the rebuild: rebuild themes |
 | [superpowers/specs/2026-08-18-team-lead-view-design.md](superpowers/specs/2026-08-18-team-lead-view-design.md) | record | developers | team lead view |

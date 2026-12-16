@@ -1,30 +1,57 @@
-> **Status (2026-12-16):** current — building blocks of easy_harvest 1.12.0 under `src/` (arc42 chapter 5).
+> **Status (2026-12-17):** current — building blocks of easy_harvest 1.12.0 under `src/` (arc42 chapter 5): codemap, target crates of ADR-0006 (proposed), architecture invariants with their checks.
 
 # Building blocks
 
 ```text
 main.rs  ->  app (iced daemon: state, Message, update, view, subscription)
                |-> ui          view functions per page and shared widgets
-               |-> state       JSON persistence, settings, caches
+               |-> state       persisted data and its JSON load/save, token storage
                |-> harvest     Harvest API client and models
-               |-> stats       pure statistics over entries
-               |-> unsubmitted pure detection of unsubmitted weeks
-               |-> update_installer, tray, autostart
+               |-> stats, unsubmitted, time, secret    pure code
+               |-> update_installer, tray, autostart, logging
 ```
 
-| Module | Role |
+## Codemap
+
+One Cargo package today. The last column is the crate each module moves to
+under [ADR-0006](../decisions/0006-crate-structure.md) (proposed; the move is
+described in the [crate-split spec](../superpowers/specs/2026-12-17-crate-split-design.md)).
+
+| Module | Role | Key types and functions | Target crate |
+|---|---|---|---|
+| `main.rs` | installs the icon, refreshes the Windows autostart path, calls `app::run()` | `main` | root |
+| `lib.rs` | declares the modules; `tray` is compiled everywhere except macOS | | root |
+| `app` | the iced application. `mod.rs`: state, `Message`, theme constants, `run()` (`iced::daemon`), `Clock`, `report`. `update.rs` dispatches to one file per area: `entries`, `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `budget_split`, `team`, `unsubmitted_warning`, `tasks` (startup and background tasks, update check), `subscription` (timers, window and tray events), `view`; `tests` | `EasyHarvest`, `Message`, `Page`, `Clock`, `UpdateState`, `run` | root; `budget_split` (`ManagedBudget`, `PersonSplit`, `Segment`) to core; the update check to update |
+| `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`), shared helpers in `mod.rs` | `format_hhmm`, `parse_hours`, `month_abbr` | root |
+| `state` | persisted data: `settings` (also public holidays and carryover), `work_day`, `persistence` (work days per month), `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`; `io` (atomic write, tolerant load), `error`, `bootstrap` (data-folder location), `token` (API token in the OS keyring) | `Settings`, `YearCarryover`, `PublicHoliday`, `WorkDay`, `WorkPhase`, `WorkDayStore`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings`, `StoreError`, `CorruptFile`, `BootstrapConfig`, `CredentialStore`, `TokenStoreError` | data types to core, `load`/`save`, `io`, `error`, `bootstrap`, `token` to store |
+| `harvest` | `client.rs`: async wrapper over reqwest for the Harvest v2 API; `models.rs`: serde types | `HarvestClient`, `HarvestError`, `TimeEntry`, `User`, `ProjectAssignment` | client to harvest, models to core |
+| `stats` | pure statistics over entries: periods, holidays, year to date, month and day summaries | `PeriodStats`, `HolidayStats`, `YearBalance`, `YearBalanceInput` | core |
+| `unsubmitted` | pure detection of past weeks with unsubmitted time | `UnsubmittedWeek`, `banner_text` | core |
+| `time` | the facade over jiff ([ADR-0005](../decisions/0005-time-handling.md)); `system_now` is the one clock read | `Date`, `Time`, `Timestamp`, `LocalDateTime`, `Weekday`, `Duration`, `system_now` | core; `system_now` to root |
+| `secret` | the API token newtype that redacts itself ([ADR-0004](../decisions/0004-error-handling.md)) | `ApiToken` | core |
+| `logging` | log folder, file subscriber, the switch that turns logging off | `log_dir`, `Switchable`, `Gated` | root |
+| `update_installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`self_replace`) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` | update |
+| `tray` | system tray icon and menu, an iced subscription that today emits app `Message`s | `TrayAction`, `TrayError`, `tray_subscription` | platform |
+| `autostart` | per-platform autostart entry and the freedesktop icon install | `AutostartError`, `enable`, `disable`, `is_enabled` | platform |
+
+## Invariants
+
+Each is an absence rule with its check. "Planned" names the plan 2 task that
+adds the check; until then the rule is a review question.
+
+| Invariant | Check |
 |---|---|
-| `main.rs` | installs the icon, refreshes the Windows autostart path, calls `app::run()` |
-| `lib.rs` | declares the modules; `tray` is compiled everywhere except macOS |
-| `app` | the iced application. `mod.rs` holds the `EasyHarvest` state, the `Message` enum, theme constants and `run()` (`iced::daemon`). `update.rs` dispatches messages to per-area handlers; one file per area: `entries` (booking, timer), `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `budget_split`, `team` (team view, impersonation), `unsubmitted_warning`, `tasks` (startup and background async tasks, update check), `subscription` (timers, window and tray events), `view` (top-level layout), `tests` |
-| `ui` | view functions that build iced widgets from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`) plus shared helpers in `mod.rs` (layout constants, date and hour formatting) |
-| `state` | what is persisted: `bootstrap` (data-directory location), `settings` (settings, public holidays, API token access), `work_day` and `persistence` (work-day records per month), `favorites`, `templates`, `cache` (project assignments with a 24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`, and `io` (atomic JSON write, tolerant JSON load) |
-| `harvest` | `client.rs` is `HarvestClient`, a thin async wrapper over reqwest for the Harvest v2 API with a `HarvestError` enum; `models.rs` holds the serde types (`TimeEntry`, `User`, `ProjectAssignment`, ...) |
-| `stats` | pure functions over `TimeEntry` lists: period, holiday and year-to-date statistics, month and day summaries, week, month and year bounds |
-| `unsubmitted` | pure detection of past weeks that still contain unsubmitted time |
-| `update_installer` | picks the platform asset from a release, verifies its SHA-256, downloads it, swaps the running executable (`self_replace`) and relaunches |
-| `tray` | system tray icon and menu, exposed to iced as a subscription that emits `TrayAction`s |
-| `autostart` | per-platform autostart entry and the freedesktop icon install |
+| No module reads the system clock except `time::system_now` | `clippy::disallowed_methods` (`jiff::Timestamp::now`, `jiff::ZonedDateTime::now`, `std::time::SystemTime::now`) |
+| No module names `jiff` except `time` | review; after the split cargo for every crate but core (only core lists jiff) |
+| No thread sleeps, no `block_on` on the runtime | `clippy::disallowed_methods` |
+| No reqwest client without timeouts, no TLS verification off | `clippy::disallowed_methods` |
+| No persisted-format change | `tests/persisted_format.rs` |
+| No API token in `Debug` or `Display` output | `secret` unit tests |
+| No non-test file over 800 lines beyond its budget | `tests/file_size.rs` |
+| No dependency from a pure or infrastructure module to `app` or `ui`; none between harvest, store, platform and update | planned: `tests/layering.rs` (Task 33), then cargo (Task 42) |
+| No runtime, I/O, GUI or OS crate in core's dependencies; no tempfile in its dev-dependencies | planned: `cargo tree -p easy_harvest_core` in the gate and CI (Task 38) |
+| No file, network, process, environment, thread or clock call in core | planned: core `clippy.toml` `disallowed-methods` (Task 38) |
+| No `foo/mod.rs` | planned: `clippy::mod_module_files` (Task 42) |
 
 ## Data directory
 
@@ -35,5 +62,8 @@ listed above, written through `state::io::atomic_write`.
 
 ## Tests
 
-Unit tests sit beside the code (`app/tests.rs` is the largest); `tests/harvest_api.rs`
-and `tests/routing.rs` are integration tests.
+Unit tests sit beside the code (`app/tests.rs` is the largest).
+`tests/persisted_format.rs` holds the persisted files byte for byte;
+`tests/harvest_api.rs` runs against the live API (ignored by default);
+`tests/routing.rs`, `tests/workflows.rs`, `tests/expect_budget.rs` and
+`tests/file_size.rs` check the source tree, the workflows and the budgets.
