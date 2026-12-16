@@ -264,7 +264,7 @@ such bans (a per-crate file replaces the root one; shared keys are copied).
 
 | Lint | Group | Baseline count | Decision (now / rebuild theme <name> / drop) | Reason |
 |---|---|---:|---|---|
-| `clippy::disallowed_methods`: `chrono::Local::now`, `chrono::Utc::now`, `std::time::SystemTime::now` | style (config) | 61 (count) | rebuild theme `clock` | 43 non-test calls (`src/app` 28, `src/ui` 10, `src/state` 5; the domain modules `src/state`, `stats.rs`, `unsubmitted.rs` have 5 of them) and 18 in tests; a crate-wide ban would flag all 61. The theme passes the time in, then bans the reads in the core crate's `clippy.toml` and marks shell reads with `#[expect]`. `Instant::now` (2 non-test) is decided with it |
+| `clippy::disallowed_methods`: `chrono::Local::now`, `chrono::Utc::now`, `std::time::SystemTime::now` | style (config) | 61 (count) | rebuild theme `clock` (done) | 43 non-test calls (`src/app` 28, `src/ui` 10, `src/state` 5; the domain modules `src/state`, `stats.rs`, `unsubmitted.rs` have 5 of them) and 18 in tests; a crate-wide ban would flag all 61. The theme passes the time in, then bans the reads in the core crate's `clippy.toml` and marks shell reads with `#[expect]`. `Instant::now` (2 non-test) is decided with it |
 | `clippy::disallowed_methods`: `std::thread::sleep` | style (config) | 2 (count) | rebuild theme `async` | both in the tray thread's polling loop; the theme replaces the loop with a blocking channel, then bans the call |
 | `clippy::too_many_arguments` | complexity | 2 (`#[expect]`) | rebuild theme `structure` | `year_balance_and_holidays` (`src/app/tasks.rs`) and `year_to_date_balance` (`src/stats.rs`) take a parameter struct; the lint is on, the theme removes the two `#[expect]` |
 | `dead_code` | rustc | 2 (`#[expect]`) | rebuild theme `structure` | the two unused fields of `LegacyProjectBudget` (`src/state/project_budgets.rs`) are deleted; serde ignores unknown fields there (no `deny_unknown_fields`), so old files still load |
@@ -336,6 +336,7 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `errors` | `clippy::print_stderr` | 8 Linux / 8 Windows → 0 | 0 | 5b545c2 |
 | `errors` | `clippy::print_stdout` | 0 Linux / 0 Windows → 0 | 0 | 5b545c2 |
 | `clock` | `clippy::disallowed_methods` (`chrono::Local::now`, `chrono::Utc::now`, `std::time::SystemTime::now`) | 43 non-test calls → 1 | +1 | 0739f7b |
+| `clock` | `clippy::disallowed_methods` paths after the swap to jiff (`jiff::Timestamp::now`, `jiff::ZonedDateTime::now`, `std::time::SystemTime::now`); chrono and the `RUSTSEC-2026-0543` ignore removed | 1 → 1 | 0 | 96a898e |
 
 `ci-hardening`, unused dependencies: cargo-machete 0.10.1 (published 2026-11-16) and
 cargo-shear 1.14.1 (published 2026-11-13) both report nothing on the current tree, so neither

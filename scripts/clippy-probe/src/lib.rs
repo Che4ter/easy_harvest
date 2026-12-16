@@ -35,12 +35,6 @@ fn handle_block_on(h: tokio::runtime::Handle) {
 fn futures_block_on() {
     futures::executor::block_on(async {});
 }
-fn local_now() {
-    let _ = chrono::Local::now();
-}
-fn utc_now() {
-    let _ = chrono::Utc::now();
-}
 fn jiff_timestamp_now() {
     let _ = jiff::Timestamp::now();
 }

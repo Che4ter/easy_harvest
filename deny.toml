@@ -14,9 +14,7 @@ targets = [
 # allowed only for an "unmaintained" notice whose removal is scheduled in a rebuild theme
 # (docs/decisions/0002-lint-profile.md); vulnerabilities are never ignored.
 yanked = "deny"
-ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no safe upgrade; migration off chrono is rebuild theme `clock` (docs/decisions/0002-lint-profile.md)" },
-]
+ignore = []
 
 [licenses]
 # Exactly the licenses the current tree needs: removing any line below makes `cargo deny check`
