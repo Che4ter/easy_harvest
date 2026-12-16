@@ -46,9 +46,9 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 /// read error.
 ///
 /// "File genuinely does not exist" is `Ok(None)`; a real read error such as
-/// a permission problem or a sharing-violation lock is `Err` — e.g. from OneDrive mid-sync on a
-/// file that exists and is intact. A caller that then does a
-/// read-modify-write (like [`super::persistence::WorkDayStore`]) must not
+/// a permission problem or a sharing-violation lock is `Err` — e.g. from
+/// OneDrive mid-sync on a file that exists and is intact. A caller that then
+/// does a read-modify-write (like [`super::persistence::WorkDayStore`]) must not
 /// treat `Err` the same as "missing", or a transient lock would turn into
 /// silently overwriting real data with an empty store on the next save.
 ///

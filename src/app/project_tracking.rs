@@ -67,9 +67,9 @@ pub enum SplitState {
 
 /// An in-progress card drag.
 ///
-/// `from` is the dragged card (a key, so cards
-/// loading mid-drag can't shift it); `over` is the insertion slot in the
-/// visible ordered card list (0..=len), `None` while outside the list.
+/// `from` is the dragged card (a key, so cards loading mid-drag can't shift
+/// it); `over` is the insertion slot in the visible ordered card list
+/// (0..=len), `None` while outside the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DragState {
     pub from: CardKey,

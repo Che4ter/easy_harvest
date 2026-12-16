@@ -27,9 +27,9 @@ fn week_monday(date: NaiveDate) -> NaiveDate {
 
 /// Last day that must already be submitted.
 ///
-/// That is the Sunday before the current
-/// week, or the end of last month when that is later — a month ending
-/// mid-week is submitted up to its last day, before the week is over.
+/// That is the Sunday before the current week, or the end of last month when
+/// that is later — a month ending mid-week is submitted up to its last day,
+/// before the week is over.
 pub fn submission_cutoff(today: NaiveDate) -> NaiveDate {
     let last_sunday = week_monday(today) - Duration::days(1);
     let last_month_end = today.with_day(1).expect("day 1 exists") - Duration::days(1);
