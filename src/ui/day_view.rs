@@ -172,7 +172,7 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     let target = worked_h.max(expected);
 
     let pct = if target > 0.0 {
-        (booked / target).min(1.0) as f32
+        (booked / target).min(1.0)
     } else {
         1.0
     };
@@ -189,7 +189,7 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     // Tick on the bar at the expected-hours threshold so the user can see
     // where their daily target sits relative to total worked time.
     let marker_pct = if target > 0.0 {
-        (expected / target).min(1.0) as f32
+        (expected / target).min(1.0)
     } else {
         1.0
     };
@@ -1067,7 +1067,8 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
     } else {
         NaiveDate::from_ymd_opt(year, month + 1, 1).expect("valid next month")
     };
-    let days_in_month = (next_month - first_day).num_days() as usize;
+    let days_in_month = usize::try_from((next_month - first_day).num_days())
+        .expect("a month has a positive number of days");
 
     // Month header
     let header = row![
@@ -1105,7 +1106,7 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
                     if idx < offset || idx >= offset + days_in_month {
                         container(Space::new()).width(Length::FillPortion(1)).into()
                     } else {
-                        let day = (idx - offset + 1) as u32;
+                        let day = u32::try_from(idx - offset + 1).expect("day of month fits u32");
                         let date =
                             NaiveDate::from_ymd_opt(year, month, day).expect("valid day of month");
                         let is_selected = date == state.current_date;
@@ -1279,7 +1280,7 @@ fn budget_preview_view<'a>(
         ]
         .spacing(8)
         .align_y(Alignment::Center),
-        progress_bar_with_marker(pct as f32, bar_color, after_pct as f32, 4),
+        progress_bar_with_marker(pct, bar_color, after_pct, 4),
     ]
     .spacing(4);
     if p.remaining_after < 0.0 && delta > 0.0 {

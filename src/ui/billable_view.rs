@@ -43,8 +43,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         let active = selected_month.is_none();
         month_tab_btn("All", active, Message::Billable(BillableMsg::MonthClear))
     })
-    .chain(MONTHS.iter().enumerate().map(|(i, &abbr)| {
-        let m = (i + 1) as u32;
+    .chain((1_u32..).zip(MONTHS).map(|(m, abbr)| {
         let active = selected_month == Some(m);
         month_tab_btn(
             abbr,
@@ -149,7 +148,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             year_row,
             month_row,
             summary_row,
-            progress_bar(billable_pct as f32, pct_color, 6),
+            progress_bar(billable_pct, pct_color, 6),
             caption(format!(
                 "{:.1}% of all hours are billable",
                 billable_pct * 100.0
@@ -213,7 +212,7 @@ fn project_row<'a>(
                 .align_x(Alignment::End),
             ]
             .align_y(Alignment::Center),
-            progress_bar(pct as f32, bar_color, 4),
+            progress_bar(pct, bar_color, 4),
         ]
         .spacing(6),
     )

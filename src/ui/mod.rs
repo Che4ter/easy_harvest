@@ -35,7 +35,7 @@ pub const FORM_FIELD_GAP: f32 = 4.0;
 /// Format decimal hours as `h:mm` (e.g. 6.6 → "6:36", -0.25 → "-0:15").
 pub fn fmt_hm(hours: f64) -> String {
     let sign = if hours < 0.0 { "-" } else { "" };
-    let total_mins = (hours.abs() * 60.0).round() as u32;
+    let total_mins = crate::state::work_day::hours_to_minutes(hours.abs());
     let h = total_mins / 60;
     let m = total_mins % 60;
     format!("{sign}{h}:{m:02}")
@@ -216,13 +216,22 @@ fn bar_track_style(radius: iced::border::Radius) -> container::Style {
     }
 }
 
+/// Thousandths of a bar, for `FillPortion`: `fraction * 1000` truncated and
+/// clamped to `0..=1000` (infinity gives 1000); NaN gives 0.
+fn permille(fraction: f64) -> u16 {
+    // `Duration` is the std route from a non-negative `f64` to an integer
+    // without an `as` cast; `as_secs` truncates.
+    std::time::Duration::try_from_secs_f64((fraction * 1000.0).clamp(0.0, 1000.0))
+        .map_or(0, |d| u16::try_from(d.as_secs()).unwrap_or(1000))
+}
+
 /// A proportional progress bar built from two `FillPortion` containers.
 ///
 /// `pct` — fill fraction in `[0.0, 1.0]`.
 /// `bar_color` — colour of the filled segment.
 /// `height` — track height in logical pixels.
-pub fn progress_bar(pct: f32, bar_color: Color, height: u16) -> Element<'static, Message> {
-    let fill_portions = (pct * 1000.0) as u16;
+pub fn progress_bar(pct: f64, bar_color: Color, height: u16) -> Element<'static, Message> {
+    let fill_portions = permille(pct);
     let empty_portions = 1000u16.saturating_sub(fill_portions);
     let radius = (f32::from(height) / 2.0).into();
 
@@ -315,12 +324,12 @@ pub const OTHERS_COLOR: Color = Color {
 /// `segments` — `(fraction of the whole bar, colour)`; fractions are clamped
 /// so they sum to at most 1. The remaining track uses the same empty style as
 /// [`progress_bar`].
-pub fn stacked_progress_bar(segments: &[(f32, Color)], height: u16) -> Element<'static, Message> {
+pub fn stacked_progress_bar(segments: &[(f64, Color)], height: u16) -> Element<'static, Message> {
     let r = f32::from(height) / 2.0;
     let mut used: u16 = 0;
     let mut parts: Vec<(u16, Color)> = Vec::with_capacity(segments.len());
     for &(fraction, color) in segments {
-        let portions = ((fraction.max(0.0) * 1000.0) as u16).min(1000 - used);
+        let portions = permille(fraction).min(1000 - used);
         if portions > 0 {
             parts.push((portions, color));
             used += portions;
@@ -390,9 +399,9 @@ pub fn badge(label: &str) -> Element<'_, Message> {
 ///
 /// The tick is rendered as a 2 px white overlay using a `stack`.
 pub fn progress_bar_with_marker(
-    pct: f32,
+    pct: f64,
     bar_color: Color,
-    marker_pct: f32,
+    marker_pct: f64,
     height: u16,
 ) -> Element<'static, Message> {
     let base = progress_bar(pct, bar_color, height);
@@ -407,7 +416,7 @@ pub fn progress_bar_with_marker(
     // Split the overlay row into left-space / 2px-tick / right-space using
     // FillPortion.  The 2 px tick is fixed-width, so the portions distribute
     // the remaining width — good enough for a visual indicator.
-    let left_p = (marker_pct * 1000.0) as u16;
+    let left_p = permille(marker_pct);
     let right_p = 1000u16.saturating_sub(left_p);
 
     let tick: Element<Message> = container(Space::new())
@@ -747,6 +756,21 @@ pub fn stat_chip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // --- permille ---
+
+    #[test]
+    fn permille_truncates_and_clamps() {
+        assert_eq!(permille(0.0), 0);
+        assert_eq!(permille(0.0005), 0);
+        assert_eq!(permille(0.0015), 1);
+        assert_eq!(permille(0.5), 500);
+        assert_eq!(permille(1.0), 1000);
+        assert_eq!(permille(7.5), 1000);
+        assert_eq!(permille(-0.3), 0);
+        assert_eq!(permille(f64::NAN), 0);
+        assert_eq!(permille(f64::INFINITY), 1000);
+    }
 
     // --- format_hhmm ---
 

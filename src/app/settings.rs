@@ -714,7 +714,8 @@ impl EasyHarvest {
                     }
                 };
                 let fwd_changed = self.settings.first_work_day != profile.first_work_day;
-                let weekly_hours_changed = self.settings.total_weekly_hours != profile.weekly_hours;
+                let weekly_hours_changed =
+                    self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();
                 self.settings.total_weekly_hours = profile.weekly_hours;
                 self.settings.work_percentage = profile.percentage;
                 self.settings.total_holiday_days_per_year = profile.holidays;

@@ -310,14 +310,14 @@ fn split_fractions(
     segments: &[(&crate::app::Segment, Color)],
     budget: f64,
     used: f64,
-) -> Vec<(f32, Color)> {
+) -> Vec<(f64, Color)> {
     let denom = budget.max(used);
     if denom <= 0.0 {
         return Vec::new();
     }
     segments
         .iter()
-        .map(|(s, c)| ((s.hours / denom) as f32, *c))
+        .map(|(s, c)| (s.hours / denom, *c))
         .collect()
 }
 
@@ -384,7 +384,7 @@ fn managed_card<'a>(
         .spacing(6)
         .align_y(Alignment::Center);
 
-    let plain_bar = || progress_bar(pct.min(1.0) as f32, bar_color, 6);
+    let plain_bar = || progress_bar(pct.min(1.0), bar_color, 6);
     let mut body = column![header].spacing(8);
     match split {
         // A personal budget only ever holds the user's own hours: plain bar.
@@ -481,7 +481,7 @@ fn budget_card(summary: &BudgetSummary, hidden: bool) -> Element<'_, Message> {
 
     let segments = manual_split_segments(summary);
     let bar = if segments.is_empty() {
-        progress_bar(pct.min(1.0) as f32, bar_color, 6)
+        progress_bar(pct.min(1.0), bar_color, 6)
     } else {
         stacked_progress_bar(
             &split_fractions(&segments, summary.budget.budget_hours, summary.used_hours),

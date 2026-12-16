@@ -59,6 +59,12 @@ impl PublicHoliday {
     }
 }
 
+/// A day count as `f64`. Counts here span at most one year; values outside
+/// `i32` saturate (an `i32` converts to `f64` exactly).
+fn days_as_f64(days: i64) -> f64 {
+    f64::from(i32::try_from(days).unwrap_or(if days < 0 { i32::MIN } else { i32::MAX }))
+}
+
 /// Easter Sunday for the given year (Anonymous Gregorian algorithm / Computus).
 #[expect(
     clippy::many_single_char_names,
@@ -79,9 +85,15 @@ fn easter_sunday(year: i32) -> NaiveDate {
     let m = (a + 11 * h + 22 * l) / 451;
     let month = (h + l - 7 * m + 114) / 31;
     let day = ((h + l - 7 * m + 114) % 31) + 1;
-    NaiveDate::from_ymd_opt(year, month as u32, day as u32).unwrap_or_else(|| {
-        panic!("easter algorithm produced invalid date for year {year}: month={month} day={day}")
-    })
+    u32::try_from(month)
+        .ok()
+        .zip(u32::try_from(day).ok())
+        .and_then(|(month, day)| NaiveDate::from_ymd_opt(year, month, day))
+        .unwrap_or_else(|| {
+            panic!(
+                "easter algorithm produced invalid date for year {year}: month={month} day={day}"
+            )
+        })
 }
 
 /// Generate Swiss cantonal public holidays for the given year.
@@ -281,7 +293,8 @@ pub fn effective_holiday_days(
             let days_worked = (year_end.signed_duration_since(fwd).num_days() + 1)
                 .min(days_in_year)
                 .max(0);
-            f64::from(total_holiday_days_per_year) * days_worked as f64 / days_in_year as f64
+            f64::from(total_holiday_days_per_year) * days_as_f64(days_worked)
+                / days_as_f64(days_in_year)
         } else {
             f64::from(total_holiday_days_per_year)
         }
@@ -471,6 +484,15 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn days_as_f64_is_exact_in_range_and_saturates_outside() {
+        assert!(days_as_f64(0).abs() < f64::EPSILON);
+        assert!((days_as_f64(366) - 366.0).abs() < f64::EPSILON);
+        assert!((days_as_f64(-5) + 5.0).abs() < f64::EPSILON);
+        assert!((days_as_f64(i64::MAX) - f64::from(i32::MAX)).abs() < f64::EPSILON);
+        assert!((days_as_f64(i64::MIN) - f64::from(i32::MIN)).abs() < f64::EPSILON);
+    }
 
     #[test]
     fn test_expected_hours() {
@@ -1101,7 +1123,7 @@ mod tests {
         let year_start = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
         let days_in_year = year_end.signed_duration_since(year_start).num_days() + 1;
         let days_worked = year_end.signed_duration_since(fwd).num_days() + 1;
-        let expected_base = 25.0 * days_worked as f64 / days_in_year as f64;
+        let expected_base = 25.0 * days_as_f64(days_worked) / days_as_f64(days_in_year);
 
         let mut carryover = std::collections::HashMap::new();
         // 2 days at 100% (8.2 h/day) = 16.4 h

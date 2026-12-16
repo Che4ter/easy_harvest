@@ -66,6 +66,23 @@ fn validate_profile_valid() {
 }
 
 #[test]
+fn validate_profile_same_input_parses_to_identical_bits() {
+    // `update_settings` compares weekly hours with `to_bits()`: two parses of
+    // the same input must be bit-identical, or every save would reset the team.
+    let a = profile_form("41.5", "80", "25", "")
+        .validate_profile()
+        .unwrap();
+    let b = profile_form("41.5", "80", "25", "")
+        .validate_profile()
+        .unwrap();
+    let c = profile_form("41,5", "80", "25", "")
+        .validate_profile()
+        .unwrap();
+    assert_eq!(a.weekly_hours.to_bits(), b.weekly_hours.to_bits());
+    assert_eq!(a.weekly_hours.to_bits(), c.weekly_hours.to_bits());
+}
+
+#[test]
 fn validate_profile_empty_first_day() {
     let f = profile_form("42", "100", "25", "");
     let p = f.validate_profile().unwrap();
@@ -1428,7 +1445,8 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     // Round the same way production does (seconds/3600 hours, then *60
     // rounded) rather than truncating, so this matches exactly.
     let worked_secs = now.signed_duration_since(start).num_seconds();
-    let worked_mins = (worked_secs as f64 / 60.0).round() as i64;
+    let worked_hours = f64::from(i32::try_from(worked_secs).unwrap()) / 3600.0;
+    let worked_mins = i64::from(crate::state::work_day::hours_to_minutes(worked_hours));
 
     let mut work_day = crate::state::work_day::WorkDay::new(app.current_date);
     work_day.start(start);
@@ -2294,7 +2312,8 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
         "stale auto-computed entry from the old first_work_day must be purged"
     );
     assert!(
-        member.carryover.contains_key(&2022) && member.carryover[&2022].overtime_hours == 99.0,
+        member.carryover.contains_key(&2022)
+            && (member.carryover[&2022].overtime_hours - 99.0).abs() < 1e-9,
         "user-defined entry must survive the correction"
     );
 }
@@ -2339,7 +2358,8 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
         "stale auto-computed entry from the old first_work_day must be purged"
     );
     assert!(
-        member.carryover.contains_key(&2022) && member.carryover[&2022].overtime_hours == 99.0,
+        member.carryover.contains_key(&2022)
+            && (member.carryover[&2022].overtime_hours - 99.0).abs() < 1e-9,
         "user-defined entry must survive the correction"
     );
 }
