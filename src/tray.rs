@@ -108,6 +108,47 @@ fn map_menu_event(id: &tray_icon::menu::MenuId, ids: &MenuIds) -> Option<TrayAct
     }
 }
 
+/// How long the tray thread sleeps after each poll of its channels and the
+/// platform event queue.  Bounds command/menu latency while keeping the thread
+/// idle between polls.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const TRAY_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+const TRAY_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Pump the platform event loop so the tray icon can process menu clicks and
+/// tray notification messages.  Never blocks.
+fn pump_platform_events() {
+    // Drain only what is pending: a blocking `main_iteration_do(true)` would
+    // stall the tray-command polling until the next GTK event arrives.
+    #[cfg(target_os = "linux")]
+    while gtk::events_pending() {
+        gtk::main_iteration_do(false);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+        };
+        // Drain all pending messages so the hidden window can process
+        // WM_COMMAND (menu clicks) and tray notification messages.
+        unsafe {
+            let mut msg = std::mem::zeroed::<MSG>();
+            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+}
+
+/// One tick of the tray thread's pacing: pump pending platform events, then
+/// wait before the next poll.
+fn pump_and_wait(pump: impl FnOnce()) {
+    pump();
+    std::thread::sleep(TRAY_POLL_INTERVAL);
+}
+
 /// Spawn the OS thread that owns the `TrayIcon`.
 ///
 /// Returns a channel to receive tray actions from the menu, and a channel to
@@ -201,28 +242,7 @@ fn spawn_tray_thread(
                     }
                 }
 
-                // Pump the platform event loop so the tray icon's hidden
-                // window can process WM_COMMAND (menu clicks) and tray
-                // notification messages.
-                #[cfg(target_os = "linux")]
-                gtk::main_iteration_do(false);
-                #[cfg(target_os = "windows")]
-                {
-                    use windows_sys::Win32::UI::WindowsAndMessaging::{
-                        DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
-                    };
-                    // Drain all pending messages before sleeping.
-                    unsafe {
-                        let mut msg = std::mem::zeroed::<MSG>();
-                        while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-                            TranslateMessage(&msg);
-                            DispatchMessageW(&msg);
-                        }
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                pump_and_wait(pump_platform_events);
             }
         })
         .map_err(|e| format!("Thread spawn error: {e}"))?;
@@ -330,4 +350,29 @@ pub fn tray_subscription(
     update_notify: Arc<Notify>,
 ) -> Subscription<crate::app::Message> {
     iced::advanced::subscription::from_recipe(TrayRecipe { phase, update_notify })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_tick_waits_after_pumping_instead_of_spinning() {
+        // The tray thread runs `pump_and_wait` in an endless loop; without a
+        // wait it busy-loops at 100 % of a core.
+        assert!(TRAY_POLL_INTERVAL >= std::time::Duration::from_millis(5));
+        const TICKS: u32 = 10;
+        let mut pumps = 0;
+        let start = std::time::Instant::now();
+        for _ in 0..TICKS {
+            pump_and_wait(|| pumps += 1);
+        }
+        let elapsed = start.elapsed();
+        assert_eq!(pumps, TICKS);
+        assert!(
+            elapsed >= TRAY_POLL_INTERVAL * TICKS,
+            "{TICKS} ticks took {elapsed:?}, expected at least {:?}",
+            TRAY_POLL_INTERVAL * TICKS
+        );
+    }
 }
