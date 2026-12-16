@@ -125,7 +125,7 @@ lints are on only where named below. `literal_string_with_formatting_args` is
 | `clippy::implicit_hasher` | pedantic | 2 | drop | app-internal maps; a hasher type parameter adds noise |
 | `clippy::items_after_statements` | pedantic | 2 | now | `use` and `const` moved up |
 | `clippy::map_err_ignore` | restriction | 2 | rebuild theme `errors` | the fix changes user-facing messages; part of the typed-error work |
-| `clippy::match_same_arms` | pedantic | 2 | drop | unrelated messages in the central dispatcher that happen to share a body |
+| `clippy::match_same_arms` | pedantic | 2 | now | owner, 2026-12-16: on, the existing groups under `#[expect]`; new duplicates are reviewed |
 | `clippy::multiple_crate_versions` | cargo | 2 | drop | duplicates come from iced and windows dependencies; cargo-deny reports them instead |
 | `clippy::unreadable_literal` | pedantic | 2 | now | digit separators |
 | `clippy::cast_possible_wrap` | pedantic | 1 | rebuild theme `numerics` | with the other casts |
@@ -304,3 +304,13 @@ checks to `ci-hardening` (defined in the theme table above).
 Enforced now, so annotated `check`: RSDEP-06 and RSDEP-07 (`cargo deny check`,
 CI job `deny` and `scripts/quality-gate.sh`), RSDEP-12 (`cargo fmt --check`,
 CI job `linux` and the gate script).
+
+## Amendment 3 (2026-12-16): theme log
+
+Each rebuild theme branch appends one row per lint it switches on: sites
+fixed, `#[expect]` attributes added (+) or removed (-), and the commit that
+did it. The first row reverses a drop.
+
+| Theme | Lint | Sites fixed | #[expect] ± | Commit |
+|---|---|---|---|---|
+| `match-same-arms` | `clippy::match_same_arms` | 0 | +2 | this commit |

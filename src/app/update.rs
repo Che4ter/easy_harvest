@@ -104,6 +104,10 @@ impl EasyHarvest {
             }
 
             // ── Small inline arms ──
+            #[expect(
+                clippy::match_same_arms,
+                reason = "unrelated messages that happen to share a body; merging them hides the dispatch"
+            )]
             Message::FontLoaded(_) => Task::none(),
 
             Message::TabPressed { shift } => {
@@ -135,6 +139,10 @@ impl EasyHarvest {
                 }
             }
 
+            #[expect(
+                clippy::match_same_arms,
+                reason = "unrelated messages that happen to share a body; merging them hides the dispatch"
+            )]
             Message::QuitApp => iced::exit(),
 
             Message::TrayToggle => {

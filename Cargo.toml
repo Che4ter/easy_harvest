@@ -119,7 +119,6 @@ unimplemented = "warn"
 # Dropped: noise for this application (reasons in ADR-0002).
 assert_is_empty = "allow"
 implicit_hasher = "allow"
-match_same_arms = "allow"
 multiple_crate_versions = "allow"
 must_use_candidate = "allow"
 
