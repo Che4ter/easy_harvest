@@ -4780,12 +4780,12 @@ fn hidden_window_shown_after_midnight_shows_new_day() {
     app.clock = clock_at(BEFORE_MIDNIGHT);
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
     app.window_id = None;
-    app.window_visible = false;
+    app.window.visible = false;
     let day = app.now.date();
 
     app.clock = clock_at(BEFORE_MIDNIGHT + 3600);
     drop(app.update(Message::TrayToggle));
-    assert!(app.window_visible);
+    assert!(app.window.visible);
     assert_eq!(app.now.date(), day.add_days(1).unwrap());
 }
 

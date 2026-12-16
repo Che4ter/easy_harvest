@@ -4,7 +4,7 @@ use super::{EasyHarvest, Message, ProjectTrackingMsg, Subscription, WorkDayMsg, 
 
 impl EasyHarvest {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
-        let tick = if self.window_visible {
+        let tick = if self.window.visible {
             iced::time::every(std::time::Duration::from_secs(30))
                 .map(|_| Message::WorkDay(WorkDayMsg::Tick))
         } else {

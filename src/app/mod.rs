@@ -66,7 +66,9 @@ pub use project_tracking::{
 };
 pub(crate) use project_tracking::{budget_preview, managed_card_title, visible_and_hidden_cards};
 pub use settings::SettingsMsg;
-pub use settings::{SettingsFormState, TemplateFormState, ValidatedCarryover, ValidatedProfile};
+pub use settings::{
+    SavedNotices, SettingsFormState, TemplateFormState, ValidatedCarryover, ValidatedProfile,
+};
 pub use stats::OvertimeAdjustmentForm;
 pub use stats::StatsMsg;
 pub use team::{TeamMemberForm, TeamMemberStats, TeamMsg, TeamPageState};
@@ -344,6 +346,15 @@ impl Clock {
     }
 }
 
+/// Whether the main window is shown and whether a tray icon can bring it back.
+#[derive(Debug, Clone, Copy)]
+pub struct WindowState {
+    /// The tray icon exists, so closing the window hides it instead of quitting.
+    pub tray_available: bool,
+    /// The window is on screen; the clock tick runs faster while it is.
+    pub visible: bool,
+}
+
 pub struct EasyHarvest {
     pub page: Page,
     /// Source of the current time; `now` and `now_stamp` are refreshed from it
@@ -419,8 +430,7 @@ pub struct EasyHarvest {
     pub date_picker: DatePickerState,
 
     pub window_id: Option<window::Id>,
-    pub tray_available: bool,
-    pub window_visible: bool,
+    pub window: WindowState,
     pub update_state: UpdateState,
 
     /// Past weeks with unsubmitted time, oldest first (last successful check).
@@ -706,8 +716,10 @@ impl EasyHarvest {
             unsubmitted_dismissed: false,
             // Optimistically assume the tray works on Linux/Windows; set to false
             // only if the tray subscription reports a spawn failure.
-            tray_available: cfg!(not(target_os = "macos")),
-            window_visible: true,
+            window: WindowState {
+                tray_available: cfg!(not(target_os = "macos")),
+                visible: true,
+            },
             // Skip the data-folder step if the user has already configured it.
             wizard_step: u8::from(BootstrapConfig::config_path().exists()),
             overtime_year: today.year(),
@@ -863,8 +875,10 @@ impl EasyHarvest {
             team: TeamPageState::new(),
             date_picker: DatePickerState::new(today),
             window_id: None,
-            tray_available: false,
-            window_visible: false,
+            window: WindowState {
+                tray_available: false,
+                visible: false,
+            },
             update_state: UpdateState::Idle,
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,

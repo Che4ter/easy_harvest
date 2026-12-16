@@ -120,20 +120,20 @@ impl EasyHarvest {
             }
 
             Message::TrayReady => {
-                self.tray_available = true;
+                self.window.tray_available = true;
                 Task::none()
             }
 
             Message::TrayMenuRefreshed => Task::none(),
 
             Message::TrayUnavailable => {
-                self.tray_available = false;
+                self.window.tray_available = false;
                 // The window may have already been closed under the assumption that
                 // the tray was working.  Re-open it so the app remains reachable.
                 if self.window_id.is_none() {
                     let (new_id, open_task) = window::open(window_settings());
                     self.window_id = Some(new_id);
-                    self.window_visible = true;
+                    self.window.visible = true;
                     open_task.map(|id| Message::WindowIdReceived(Some(id)))
                 } else {
                     Task::none()
@@ -154,7 +154,7 @@ impl EasyHarvest {
                     // Window was closed — reopen it.
                     let (new_id, open_task) = window::open(window_settings());
                     self.window_id = Some(new_id);
-                    self.window_visible = true;
+                    self.window.visible = true;
                     Task::batch([
                         open_task.map(|id| Message::WindowIdReceived(Some(id))),
                         self.update_unsubmitted(UnsubmittedMsg::Check { force: false }),
@@ -180,10 +180,10 @@ impl EasyHarvest {
             Message::WindowSizeRestore(id, size) => window::resize(id, size),
 
             Message::WindowCloseRequested(id) => {
-                if self.tray_available {
+                if self.window.tray_available {
                     // Close the window but keep the process alive (tray stays).
                     self.window_id = None;
-                    self.window_visible = false;
+                    self.window.visible = false;
                     window::close(id)
                 } else {
                     iced::exit()
@@ -391,10 +391,10 @@ impl EasyHarvest {
                         .settings
                         .first_work_day
                         .map_or_default(crate::time::Date::swiss);
-                    self.settings_form.profile_saved = false;
+                    self.settings_form.saved.profile = false;
                     self.settings_form.data_dir_input =
                         self.settings.data_dir.display().to_string();
-                    self.settings_form.data_dir_saved = false;
+                    self.settings_form.saved.data_dir = false;
                     self.update_team(TeamMsg::DirectoryEnsureLoaded)
                 } else if self.client.is_some() && self.harvest_user_id.is_none() {
                     // The current-user fetch hasn't resolved yet. Firing this

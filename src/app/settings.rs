@@ -15,6 +15,15 @@ fn fmt_hours(v: f64) -> String {
 
 // ── Settings sub-state ──────────────────────────────────────────────────────
 
+/// Which "Saved" confirmations the settings page currently shows.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SavedNotices {
+    /// The profile section was saved.
+    pub profile: bool,
+    /// The data folder was saved.
+    pub data_dir: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct SettingsFormState {
     pub token_input: ApiToken,
@@ -25,7 +34,7 @@ pub struct SettingsFormState {
     pub percentage_input: String,
     pub holidays_input: String,
     pub first_work_day_input: String,
-    pub profile_saved: bool,
+    pub saved: SavedNotices,
     pub profile_error: Option<String>,
     pub carryover_year_input: String,
     pub carryover_holiday_input: String,
@@ -37,7 +46,6 @@ pub struct SettingsFormState {
     pub cached_holidays: Vec<PublicHoliday>,
     pub holiday_task_query: String,
     pub data_dir_input: String,
-    pub data_dir_saved: bool,
     /// Text field for `Settings::harvest_web_address`.
     pub web_address_input: String,
     /// Cached deduped task list for `holiday_tasks_section`: (`task_id`, `task_name`, context).
@@ -599,25 +607,25 @@ impl EasyHarvest {
 
             SettingsMsg::WeeklyHoursChanged(v) => {
                 self.settings_form.weekly_hours_input = v;
-                self.settings_form.profile_saved = false;
+                self.settings_form.saved.profile = false;
                 Task::none()
             }
 
             SettingsMsg::PercentageChanged(v) => {
                 self.settings_form.percentage_input = v;
-                self.settings_form.profile_saved = false;
+                self.settings_form.saved.profile = false;
                 Task::none()
             }
 
             SettingsMsg::HolidaysChanged(v) => {
                 self.settings_form.holidays_input = v;
-                self.settings_form.profile_saved = false;
+                self.settings_form.saved.profile = false;
                 Task::none()
             }
 
             SettingsMsg::FirstWorkDayChanged(v) => {
                 self.settings_form.first_work_day_input = v;
-                self.settings_form.profile_saved = false;
+                self.settings_form.saved.profile = false;
                 Task::none()
             }
 
@@ -801,7 +809,7 @@ impl EasyHarvest {
                 self.settings.first_work_day = profile.first_work_day;
                 match self.settings.save() {
                     Ok(()) => {
-                        self.settings_form.profile_saved = true;
+                        self.settings_form.saved.profile = true;
                         self.settings_form.profile_error = None;
                         self.recompute_expected_hours();
                         self.recompute_vacation_summary();
@@ -972,7 +980,7 @@ impl EasyHarvest {
 
             SettingsMsg::DataDirChanged(v) => {
                 self.settings_form.data_dir_input = v;
-                self.settings_form.data_dir_saved = false;
+                self.settings_form.saved.data_dir = false;
                 Task::none()
             }
 
@@ -997,7 +1005,7 @@ impl EasyHarvest {
             SettingsMsg::SaveDataDir => {
                 let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
                 if new_dir == self.settings.data_dir {
-                    self.settings_form.data_dir_saved = true;
+                    self.settings_form.saved.data_dir = true;
                     return Task::none();
                 }
                 // Write bootstrap pointer
@@ -1027,7 +1035,7 @@ impl EasyHarvest {
                 self.settings.data_dir.clone_from(&new_dir);
                 self.save_settings_or_warn();
                 self.reload_stores_from(&new_dir);
-                self.settings_form.data_dir_saved = true;
+                self.settings_form.saved.data_dir = true;
                 if self.client.is_some() {
                     self.loading = true;
                     self.entries_gen += 1;

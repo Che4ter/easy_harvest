@@ -140,7 +140,6 @@ multiple_crate_versions = "allow"
 must_use_candidate = "allow"
 
 # Rebuild themes: allowed until the theme's branch makes them clean (ADR-0002).
-struct_excessive_bools = "allow" # structure
 too_many_lines = "allow" # structure
 
 [lints.cargo]

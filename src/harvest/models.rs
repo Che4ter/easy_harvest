@@ -30,6 +30,10 @@ pub struct UserRef {
 // --- Time Entries ---
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "mirrors the Harvest API time entry object"
+)]
 pub struct TimeEntry {
     pub id: i64,
     pub spent_date: String,
