@@ -18,6 +18,7 @@ Every current document is listed here with its Diátaxis type
 | [decisions/0002-lint-profile.md](decisions/0002-lint-profile.md) | record | everyone, reviewers first | ADR-0002: lint profile and rebuild themes |
 | [decisions/0003-agent-lint-feedback.md](decisions/0003-agent-lint-feedback.md) | record | everyone, reviewers first | ADR-0003: clippy findings reach the agent through a hook |
 | [decisions/0004-error-handling.md](decisions/0004-error-handling.md) | record | everyone, reviewers first | ADR-0004: error types per layer, reporting, logging |
+| [decisions/0005-time-handling.md](decisions/0005-time-handling.md) | record | everyone, reviewers first | ADR-0005: jiff behind a time facade, injected clock |
 | [quality/baseline-2026-12-16.md](quality/baseline-2026-12-16.md) | record | developers | quality baseline before the rebuild |
 | [quality/checkpoint-1.md](quality/checkpoint-1.md) | record | developers, owner | plan 1 checkpoint: numbers against the baseline, decisions, open questions |
 | [quality/checkpoint-1-measurements.md](quality/checkpoint-1-measurements.md) | record | developers | generated measurements for the checkpoint |
