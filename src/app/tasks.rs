@@ -948,7 +948,7 @@ pub(super) fn balance_end_for_year(year: i32, today: chrono::NaiveDate) -> chron
 /// year's stats page (`load_stats_task`) and the background carryover-sync
 /// task (`load_carryover_sync_task`), which had drifted into two
 /// independently-maintained copies of the same calculation.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "shared balance calculation; a parameter struct is rebuild theme structure")]
 pub(super) fn year_balance_and_holidays(
     all_entries: &[crate::harvest::models::TimeEntry],
     year: i32,

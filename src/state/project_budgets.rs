@@ -102,10 +102,10 @@ struct LegacyProjectBudget {
     task_ids: Vec<i64>,
     // Ignored fields from the old format
     #[serde(default)]
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "field of the old file format, parsed but never read")]
     start_date: Option<String>,
     #[serde(default)]
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "field of the old file format, parsed but never read")]
     created_at: Option<String>,
 }
 

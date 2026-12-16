@@ -155,7 +155,7 @@ pub fn holiday_stats(
 ///
 /// `effective_start` overrides the Jan 1 lower bound — pass `Some(first_work_day)` when the
 /// employee did not work the full year so expected hours are prorated from their start date.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "public balance calculation; a parameter struct is rebuild theme structure")]
 pub fn year_to_date_balance(
     entries: &[TimeEntry],
     year: i32,
