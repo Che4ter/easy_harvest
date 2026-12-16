@@ -58,6 +58,10 @@ impl EasyHarvest {
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "signature fixed by iced::event::listen_with"
+)]
 fn drag_event(
     event: iced::Event,
     _status: iced::event::Status,

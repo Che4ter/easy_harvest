@@ -319,3 +319,4 @@ did it. The first row reverses a drop.
 | `numerics` | `clippy::cast_precision_loss` | 6 | 0 | c1020d9 |
 | `numerics` | `clippy::cast_sign_loss` | 9 | 0 | c1020d9 |
 | `numerics` | `clippy::float_cmp` | 3 | 0 | c1020d9 |
+| `api-shape` | `clippy::needless_pass_by_value` | 2 | +1 | this commit |

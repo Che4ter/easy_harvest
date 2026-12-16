@@ -60,7 +60,7 @@ fn client() -> HarvestClient {
         std::env::var("HARVEST_TOKEN").expect("Set HARVEST_TOKEN env var to run integration tests");
     let account_id = std::env::var("HARVEST_ACCOUNT_ID")
         .expect("Set HARVEST_ACCOUNT_ID env var to run integration tests");
-    HarvestClient::new(token, account_id).expect("Failed to build HTTP client")
+    HarvestClient::new(&token, &account_id).expect("Failed to build HTTP client")
 }
 
 // ---------------------------------------------------------------------------
@@ -342,8 +342,7 @@ async fn test_stats_holiday_year() {
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_unauthorized_error() {
-    let bad_client = HarvestClient::new("invalid-token".into(), "000000".into())
-        .expect("failed to build client");
+    let bad_client = HarvestClient::new("invalid-token", "000000").expect("failed to build client");
 
     let result = bad_client.get_current_user().await;
 

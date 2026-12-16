@@ -125,7 +125,6 @@ must_use_candidate = "allow"
 # Rebuild themes: allowed until the theme's branch makes them clean (ADR-0002).
 missing_errors_doc = "allow" # docs
 missing_panics_doc = "allow" # panics
-needless_pass_by_value = "allow" # api-shape
 struct_excessive_bools = "allow" # structure
 too_many_lines = "allow" # structure
 

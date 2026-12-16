@@ -10,7 +10,7 @@ paths:
 - **RS-03** Non-test code does not call `.unwrap()` or `.expect()`; a true invariant uses `expect("why it holds")` under `#[expect(clippy::expect_used, reason = "…")]`. *(planned check: clippy::unwrap_used, clippy::expect_used (theme panics))*
 - **RS-04** Handle or report every `Result`; a deliberate discard carries `#[expect(clippy::let_underscore_must_use, reason = "…")]`. *(planned check: clippy::let_underscore_must_use (theme errors))*
 - **RS-05** Convert numbers with `From` when widening and `TryFrom` when narrowing; `as` only for an intended truncation or rounding, named in an `#[expect]` reason or a helper. *(check: clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_precision_loss, clippy::cast_sign_loss)*
-- **RS-06** A parameter the function does not consume is borrowed (`&str`, `&[T]`, `&Path`), and no `.clone()` is added only to satisfy the borrow checker. *(planned check: clippy::needless_pass_by_value (theme api-shape))*
+- **RS-06** A parameter the function does not consume is borrowed (`&str`, `&[T]`, `&Path`), and no `.clone()` is added only to satisfy the borrow checker. *(check: clippy::needless_pass_by_value)*
 - **RS-07** Import named items, not globs, outside test modules. *(check: clippy::wildcard_imports)*
 - **RS-08** Use a concrete type until a second implementation exists; for a test double prefer an enum variant, then a narrow trait, and `dyn Trait` last. *(review: is there a second implementation that justifies the trait or generic?)*
 - **RS-09** Paths are `PathBuf` or `&Path`, never `String`. *(review: does a field or parameter hold a path as a string?)*

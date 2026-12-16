@@ -40,13 +40,13 @@ impl HarvestClient {
     ///
     /// Returns `Err(HarvestError::InvalidHeader)` when `token` or `account_id`
     /// contains non-ASCII characters instead of panicking (M3-F1/F2).
-    pub fn new(token: String, account_id: String) -> Result<Self, HarvestError> {
+    pub fn new(token: &str, account_id: &str) -> Result<Self, HarvestError> {
         let mut headers = HeaderMap::new();
         headers.insert(
             AUTHORIZATION,
             HeaderValue::from_str(&format!("Bearer {token}"))?,
         );
-        headers.insert("Harvest-Account-Id", HeaderValue::from_str(&account_id)?);
+        headers.insert("Harvest-Account-Id", HeaderValue::from_str(account_id)?);
         headers.insert(
             USER_AGENT,
             HeaderValue::from_static(concat!("EasyHarvest/", env!("CARGO_PKG_VERSION"))),
@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn harvest_client_new_rejects_non_ascii_token() {
         // NUL byte (0x00) is < 32 and is rejected by HeaderValue::from_str.
-        let result = HarvestClient::new("token\x00value".to_string(), "123456".to_string());
+        let result = HarvestClient::new("token\x00value", "123456");
         assert!(
             result.is_err(),
             "token containing a control character must return Err(InvalidHeader)"
@@ -469,7 +469,7 @@ mod tests {
     #[test]
     fn harvest_client_new_rejects_non_ascii_account_id() {
         // Newline (0x0A) is < 32 and is rejected by HeaderValue::from_str.
-        let result = HarvestClient::new("valid_token".to_string(), "12345\n6789".to_string());
+        let result = HarvestClient::new("valid_token", "12345\n6789");
         assert!(
             result.is_err(),
             "account_id containing a newline must return Err(InvalidHeader)"
