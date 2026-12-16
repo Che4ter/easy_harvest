@@ -11,10 +11,10 @@ paths:
 ## Layers
 
 - **RSDESIGN-01** Domain calculations are functions on plain data that take their inputs as arguments; they never take the whole app state and do no file, network, keyring or clock access. *(review: does the calculation reach outside its arguments?)*
-- **RSDESIGN-02** Dependencies point one way: core depends on nothing of the app, infrastructure (API client, store, platform) on core, the app and UI on all. *(planned check: a test over `use crate::` paths until the crate split, then cargo)*
-- **RSDESIGN-03** The core crate's `[dependencies]` list no runtime, I/O, GUI or OS crate. *(planned check: `cargo tree -p <core crate> -e normal` in CI)*
-- **RSDESIGN-04** The core crate has its own `clippy.toml` whose `disallowed-methods` names, by function path (clippy ignores a module path), each function in `std::fs` and each constructor in `std::net`, plus `std::process::Command::new`, `std::env::var`, `std::thread::spawn` and the clock reads. *(planned check: clippy::disallowed_methods in the core crate)*
-- **RSDESIGN-05** Core-crate tests use in-memory data only; file-system tests belong to the store crate. *(planned check: `cargo tree -p <core crate> -e dev` has no tempfile)*
+- **RSDESIGN-02** Dependencies point one way: core depends on nothing of the app, infrastructure (API client, store, platform) on core, the app and UI on all. *(planned check: a test over `use crate::` paths until the crate split, then cargo (theme structure))*
+- **RSDESIGN-03** The core crate's `[dependencies]` list no runtime, I/O, GUI or OS crate. *(planned check: `cargo tree -p <core crate> -e normal` in CI (theme structure))*
+- **RSDESIGN-04** The core crate has its own `clippy.toml` whose `disallowed-methods` names, by function path (clippy ignores a module path), each function in `std::fs` and each constructor in `std::net`, plus `std::process::Command::new`, `std::env::var`, `std::thread::spawn` and the clock reads. *(planned check: clippy::disallowed_methods in the core crate (theme structure))*
+- **RSDESIGN-05** Core-crate tests use in-memory data only; file-system tests belong to the store crate. *(planned check: `cargo tree -p <core crate> -e dev` has no tempfile (theme structure))*
 - **RSDESIGN-06** Parsing and serialisation of persisted data take `&str` or `impl Read` and return values; only the store layer opens, writes and renames files. *(review: does format logic touch the file system?)*
 - **RSDESIGN-07** `#[cfg(target_os = …)]` code stays inside platform modules that expose one small API. *(review: does a cfg branch appear outside a platform module?)*
 - **RSDESIGN-08** Each external service has one concrete client type with an injectable base URL, tested against a local stub server. *(review: can the client be tested without live credentials?)*
@@ -27,6 +27,6 @@ paths:
 - **RSDESIGN-12** Public function signatures take and return plain types, not `Rc`, `Arc` or `Box`, unless shared ownership is the point. *(review: does the wrapper leak an ownership choice?)*
 - **RSDESIGN-13** A crate that reads `env!("CARGO_PKG_VERSION")` inherits `version.workspace = true` or gets the value from the app crate. *(test: the client's User-Agent contains the app version)*
 - **RSDESIGN-14** Crates live flat in `crates/<crate_name>/`, internal ones `publish = false`. *(review: does the layout nest crates?)*
-- **RSDESIGN-15** `(policy)` A non-test source file stays under 800 lines and is split by topic, never into a `utils` module. *(planned check: a line-count test over src/)*
+- **RSDESIGN-15** `(policy)` A non-test source file stays under 800 lines and is split by topic, never into a `utils` module. *(planned check: a line-count test over src/ (theme structure))*
 - **RSDESIGN-16** `(policy)` One module layout per crate: `foo.rs` plus `foo/`, not `foo/mod.rs`, from the crate split on. *(planned check: clippy::mod_module_files (theme structure))*
 - **RSDESIGN-17** `docs/architecture/` holds a codemap of crates, modules and key types by name, and the architecture invariants as absence rules, each with its check. *(review: does the change break or add an invariant without updating the codemap?)*

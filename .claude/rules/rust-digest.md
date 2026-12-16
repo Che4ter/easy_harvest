@@ -7,7 +7,7 @@ paths:
 
 1. A `planned check` naming a rebuild theme is a lint not yet switched on: write new code as if it were on. Lint decisions: `docs/decisions/0002-lint-profile.md`.
 2. Errors crossing a module are `thiserror` enums that keep their cause; an async result in a `Message` uses a small `Clone` error enum; never `Result<_, String>`. (RSERR-01, RSUI-02)
-3. A secret lives in a redacting newtype, never reaches a log, error text or URL, and a file holding one is created with mode 0600. (RSSEC-01, RSSEC-02, RSSEC-04)
+3. A secret lives in a redacting newtype and never reaches a log, error text or URL; credentials go to the OS credential store, any other secret-bearing file is created with mode 0600. (RSSEC-01, RSSEC-02, RSSEC-04, RSSEC-05)
 4. HTTP clients come from `reqwest::Client::builder()` with timeouts and `https_only(true)`; TLS verification is never switched off. (RSSEC-09, RSSEC-10, RSSEC-11)
 5. Views are pure; network, keyring and multi-file I/O run in a `Task`, and blocking calls inside a future go through `spawn_blocking`. (RSUI-01, RSUI-08, RSUI-09)
 6. Persisted data is written to a temp file in the same directory, synced and renamed over the target, and stays readable by older and newer app versions. (RSSEC-17, RSSEC-18, RSSEC-19)

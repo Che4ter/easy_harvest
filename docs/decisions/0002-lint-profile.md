@@ -60,6 +60,7 @@ Rebuild themes:
 | `structure` | long functions, bool-heavy structs, visibility (`pub` that is not reachable) |
 | `errors` | error handling and reporting: `Result<_, String>`, discarded errors, ad-hoc `eprintln!` |
 | `api-shape` | function signatures (owned vs borrowed parameters) |
+| `ci-hardening` | CI and supply-chain checks not yet wired: zizmor, cargo-machete or cargo-shear, tests over the workflows, a macOS clippy job, shellcheck, the probe's `Cargo.lock` under cargo-deny and dependabot |
 
 Profile variants (design 6.3): easy_harvest uses the **application** variant.
 The **library** variant differs in three lints, which are on there because they
@@ -166,11 +167,16 @@ lints are on only where named below. `literal_string_with_formatting_args` is
 `fn_to_numeric_cast_any`, `redundant_type_annotations`, `renamed_function_params`,
 `semicolon_outside_block`, `unnecessary_safety_comment`, `unnecessary_safety_doc`,
 `unneeded_field_pattern`, `unused_result_ok`, `dbg_macro`, `todo`, `unimplemented`,
-`mem_forget` (clippy); `unused_dependencies` (cargo). Every other lint of the
+`mem_forget` (clippy). Every other lint of the
 seven groups has 0 hits and is on through its group, among them
 `too_many_arguments` (its 2 sites carry `#[expect]`), `fn_params_excessive_bools`,
 `large_futures`, `large_enum_variant`, `await_holding_lock`, `ptr_arg`,
 `wrong_self_convention` and `new_ret_no_self`.
+
+`unused_dependencies` (cargo) is **rebuild theme `ci-hardening`**, not `now`: cargo
+1.100.1 does not implement it on stable, so an unused dependency gives no warning
+(checked with an unused `itoa`). The `[lints.cargo]` entry stays, inert and marked
+so in `Cargo.toml`; the theme adds cargo-machete or cargo-shear to CI (rule RSDEP-03).
 
 Not decided here: `clippy.toml` settings (test allowances, `disallowed-methods`,
 the clock rule) come with the next task as an amendment;
@@ -273,3 +279,28 @@ The rule files in `.claude/rules/rust-*.md` name these lints and themes in
 their `*(check: …)*` and `*(planned check: … (theme <name>))*` annotations; a
 theme branch that switches a lint on turns the matching `planned check` into
 `check`.
+
+## Amendment 2 (2026-12-16): owners of the planned checks
+
+Every `*(planned check: …)*` in `.claude/rules/rust-*.md` names a theme. The
+lint rows above own the clippy ones; this table owns the checks that are not a
+lint in `Cargo.toml`. Crate-split checks go to `structure`, CI and tooling
+checks to `ci-hardening` (defined in the theme table above).
+
+| Rule | Planned check | Theme |
+|---|---|---|
+| RSDEP-03 | cargo-machete or cargo-shear in CI | `ci-hardening` |
+| RSDEP-08 | `cargo deny check bans` with `openssl-sys` and `native-tls` | `ci-hardening` |
+| RSDEP-09 | a test over `.github/workflows` (`--locked` on every cargo step) | `ci-hardening` |
+| RSDEP-13 | zizmor `artipacked` | `ci-hardening` |
+| RSDEP-14, RSDEP-18 | zizmor `excessive-permissions` | `ci-hardening` |
+| RSDEP-15 | `cargo::missing_lints_inheritance` | `structure` (after the crate split) |
+| RSDESIGN-02 | a test over `use crate::` paths, then cargo | `structure` |
+| RSDESIGN-03 | `cargo tree -p <core crate> -e normal` | `structure` |
+| RSDESIGN-04 | `clippy::disallowed_methods` in the core crate's `clippy.toml` | `structure` |
+| RSDESIGN-05 | `cargo tree -p <core crate> -e dev` | `structure` |
+| RSDESIGN-15 | a line-count test over `src/` | `structure` |
+
+Enforced now, so annotated `check`: RSDEP-06 and RSDEP-07 (`cargo deny check`,
+CI job `deny` and `scripts/quality-gate.sh`), RSDEP-12 (`cargo fmt --check`,
+CI job `linux` and the gate script).
