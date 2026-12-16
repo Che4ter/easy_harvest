@@ -338,6 +338,7 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `clock` | `clippy::disallowed_methods` (`chrono::Local::now`, `chrono::Utc::now`, `std::time::SystemTime::now`) | 43 non-test calls → 1 | +1 | 0739f7b |
 | `clock` | `clippy::disallowed_methods` paths after the swap to jiff (`jiff::Timestamp::now`, `jiff::ZonedDateTime::now`, `std::time::SystemTime::now`); chrono and the `RUSTSEC-2026-0543` ignore removed | 1 → 1 | 0 | 96a898e |
 | `async` | `clippy::disallowed_methods` (`std::thread::sleep`) | 2 → 0 | 0 | 0cab6bb |
+| `structure` | `clippy::too_many_lines` | 26 → 0 | 0 | this commit |
 | `structure` | `unreachable_pub` | 10 Linux / 9 Windows → 0 | 0 | bb65d10 |
 | `structure` | `dead_code` (unused `LegacyProjectBudget` fields) | 2 → 0 | -2 | edf4073 |
 | `structure` | `clippy::too_many_arguments` (parameter structs) | 2 → 0 | -2 | edf4073 |

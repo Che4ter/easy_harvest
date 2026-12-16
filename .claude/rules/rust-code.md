@@ -19,5 +19,5 @@ paths:
 - **RS-12** No `Manager`, `Service` or `Factory` in type names. *(review: does the type name say what it holds or does?)*
 - **RS-13** A timeout, retry count, limit or threshold is a named `const` whose comment says why the value was chosen. *(review: is there an unexplained number in production code?)*
 - **RS-14** Logic that needs the current date or time takes it as a parameter; only `update`, `Task` futures and subscriptions read the clock. *(check: clippy::disallowed_methods on the clock reads)*
-- **RS-15** Split a long function by step instead of adding `#[expect(clippy::too_many_lines)]`. *(planned check: clippy::too_many_lines (theme structure))*
+- **RS-15** Split a long function by step instead of adding `#[expect(clippy::too_many_lines)]`. *(check: clippy::too_many_lines)*
 - **RS-16** Dates, times and durations are the date/time crate's types or `std::time` types, never `String`. *(review: does a field or parameter hold a date or time as a string?)*

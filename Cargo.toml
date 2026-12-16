@@ -139,9 +139,6 @@ implicit_hasher = "allow"
 multiple_crate_versions = "allow"
 must_use_candidate = "allow"
 
-# Rebuild themes: allowed until the theme's branch makes them clean (ADR-0002).
-too_many_lines = "allow" # structure
-
 [lints.cargo]
 # Inert on cargo 1.100.1: stable cargo does not implement this lint. Kept so it takes
 # effect when cargo ships it. Until then `cargo shear` (gate and CI job `linux`) checks unused
