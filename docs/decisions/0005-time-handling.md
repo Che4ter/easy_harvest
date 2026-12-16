@@ -90,7 +90,7 @@ zone through the Windows API, and `tzdb-bundle-platform`, which bundles a zone
 database on Windows only. Task 24 pins the feature set and keeps these two.
 The facade has its own Serialize/Deserialize impls that write today's bytes,
 so jiff's `serde` feature is not enabled. The owner's manual test on Windows (Task 45) verifies the local
-date. As built (Task 24): jiff 1.0.3 with `std`, `tz-system`, `tz-fat`,
+date. As built (Task 24): jiff 1.1.1 with `std`, `tz-system`, `tz-fat`,
 `tzdb-bundle-platform`, `tzdb-zoneinfo` and `perf-inline` (the defaults
 without `tzdb-concatenated`, which serves Android only); no `serde` feature,
 because the facade writes and reads the persisted text itself. jiff reads `TZ`
