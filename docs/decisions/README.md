@@ -1,0 +1,11 @@
+> **Status (2026-12-16):** current — the decision log index (MADR, https://adr.github.io/madr/).
+
+# Decisions
+
+One record per decision, `NNNN-<slug>.md`, in the MADR 4.0.0 form. Numbers are unique, monotonic and never reused; gaps are allowed, and a withdrawn record stays with `status: rejected`. A number is final when it lands on the main branch. A changed decision gets a new record and the old one stays with `status: superseded by ADR-NNNN`, or `accepted; partly superseded by ADR-NNNN (<what>)` when only part of it changed; a clarification that keeps the decision is an `## Amendment (<date>, <who>)` section in the record. Reviewers read this index before reporting a finding: a finding that contradicts a record is not a finding unless it gives a "revisit if" reason.
+
+| ADR | Title | Category | Status | Date |
+|---|---|---|---|---|
+| [ADR-0001](0001-adopt-docs-format-1.md) | Adopt the agent-buenzli docs format 1 | process | accepted | 2026-12-16 |
+
+**Category legend**: `architecture`, `security`, `testing`, `process`, `data`, `ops`, `quality`.

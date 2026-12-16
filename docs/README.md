@@ -1,0 +1,37 @@
+> **Status (2026-12-16):** current — the docs index, docs format 1. Playbook: agent-buenzli rust-stack/r1 (docs format 1).
+
+# Documentation
+
+Every current document is listed here with its Diátaxis type
+(https://diataxis.fr/). Read the current ones; history is for archaeology.
+
+## Current
+
+| Document | Type | Audience | Covers |
+|---|---|---|---|
+| [roadmap.md](roadmap.md) | record | everyone | the forward plan, one status line per item |
+| [decisions/README.md](decisions/README.md) | record | everyone, reviewers first | decision log (MADR) |
+| [architecture/README.md](architecture/README.md) | explanation | developers, agents | lean arc42 map |
+| [architecture/overview.md](architecture/overview.md) | explanation | developers, agents | goals, constraints, context |
+| [architecture/building-blocks.md](architecture/building-blocks.md) | explanation | developers, agents | modules of `src/` |
+| [architecture/runtime.md](architecture/runtime.md) | explanation | developers, agents | startup, booking, self-update |
+| [quality/baseline-2026-12-16.md](quality/baseline-2026-12-16.md) | record | developers | quality baseline before the rebuild |
+| [superpowers/specs/2026-12-16-rust-quality-design.md](superpowers/specs/2026-12-16-rust-quality-design.md) | record | developers | design of the Rust quality rebuild |
+| [superpowers/plans/2026-12-16-rust-quality-foundation.md](superpowers/plans/2026-12-16-rust-quality-foundation.md) | record | developers | plan 1 of the rebuild: foundation |
+| [superpowers/specs/2026-08-18-team-lead-view-design.md](superpowers/specs/2026-08-18-team-lead-view-design.md) | record | developers | team lead view |
+| [superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md](superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md) | record | developers | unsubmitted-weeks warning |
+
+## History
+
+Older specs and plans (each has a `history` status line):
+[keyring v4 spec](superpowers/specs/2026-06-27-keyring-v4-upgrade-design.md),
+[impersonation plan](superpowers/plans/2026-08-18-impersonation.md),
+[team lead roster plan](superpowers/plans/2026-08-18-team-lead-roster.md),
+[unsubmitted-weeks plan](superpowers/plans/2026-10-05-unsubmitted-weeks-warning.md).
+Nothing was moved.
+
+## Upkeep
+
+- Every document starts with `> **Status (YYYY-MM-DD):** current — <one line>` or `> **Status (YYYY-MM-DD):** history — <one line>`; the date is the day the text was last checked true. Decision records `decisions/NNNN-*.md` are exempt: their front matter carries the status.
+- Adding, moving or retiring a current document updates this index in the same change.
+- The last task of every plan updates the docs it touched.

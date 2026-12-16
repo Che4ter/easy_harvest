@@ -1,3 +1,5 @@
+> **Status (2026-12-16):** current — design of the unsubmitted-weeks warning
+
 # Unsubmitted-weeks warning — design
 
 **Date:** 2026-10-05

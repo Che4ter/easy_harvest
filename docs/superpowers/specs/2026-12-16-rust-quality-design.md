@@ -1,3 +1,5 @@
+> **Status (2026-12-16):** current — design of the Rust quality rebuild, approved by the owner
+
 # Idiomatic, secure, maintainable Rust: easy_harvest as the proving ground for a buenzli Rust stack — Design
 
 **Date:** 2026-12-16
@@ -81,7 +83,7 @@ to the managed rules.
   release from `main` reaches users' machines. Its only workflow,
   `release.yml`, runs on `v*` tags and only runs `cargo test`; there is no
   CI for pushes or pull requests.
-- `docs/reviews/INDEX.md` is an existing findings register (40 findings, P1–P3
+- The 2026-06 review register (private) is an existing findings register (40 findings, P1–P3
   severity, fixed/deferred). The new bug register follows its severity scale.
 - agent-buenzli 0.5.0 has a mature Elixir stack (rules, Credo checks, baseline
   ratchet, Credo-on-changed-lines hook, setup items), and early Go and Android
@@ -176,7 +178,7 @@ buenzli keeps its Elixir project evidence; the public repo must not list
 security weaknesses before they are fixed. One row per real bug found by a new rule,
 lint, check or research-driven review: id, date, where (file and function),
 what goes wrong (observable behaviour), severity (P1–P3 as in
-`docs/reviews/INDEX.md`), found by (rule id or lint name), fixed in (commit),
+the 2026-06 review register (private)), found by (rule id or lint name), fixed in (commit),
 regression test (name). A bug is an observable behaviour defect or a
 security weakness; style findings are not bugs and appear only as counts.
 Every fix gets a regression test that fails before the fix. At the end, the

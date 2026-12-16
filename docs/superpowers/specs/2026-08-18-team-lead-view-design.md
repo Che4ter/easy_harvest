@@ -1,3 +1,5 @@
+> **Status (2026-12-16):** current — design of the team lead view
+
 # Team Lead View Design
 
 **Date:** 2026-08-18

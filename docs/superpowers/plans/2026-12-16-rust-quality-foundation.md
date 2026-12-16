@@ -1,3 +1,5 @@
+> **Status (2026-12-16):** current — plan 1 of the Rust quality rebuild: foundation (in progress)
+
 # Rust quality, plan 1: foundation — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -68,7 +70,7 @@
 - [ ] **Step 1:** Script measures, for host and `x86_64-pc-windows-gnu`: `cargo clippy --all-targets --message-format=json -- -W clippy::pedantic -W clippy::nursery -W clippy::cargo -W <the restriction lints of Microsoft M-STATIC-VERIFICATION>` (list fetched from https://microsoft.github.io/rust-guidelines/guidelines/universal/index.html, version noted in the output header); outside `tests/`, `*/tests.rs` and `#[cfg(test)]` modules: counts of `.unwrap()`, `.expect(`, `panic!`, `unreachable!`, `todo!`, `unimplemented!` (slice indexing is measured by clippy's `indexing_slicing`, not by grep); `#[allow(` and `#[expect(` counts; `cargo test -- --list` test count; the 20 largest files and (via clippy `too_many_lines` with threshold 1) the 20 longest functions; `cargo tree -e normal --prefix none | sort -u | wc -l`; `cargo deny check` summary if installed, else "not installed".
 - [ ] **Step 2:** Dedupe clippy findings by `(code, file_name, line_start, column_start)` from the primary span (Review Focus 3). Check: running the script twice gives identical output; the `must_use_candidate` count is about half the raw 234 (it was double-counted lib+test).
 - [ ] **Step 3:** Run it on the unchanged code of `rebuild/foundation` (before Task 5), write `docs/quality/baseline-2026-12-16.md` with the commit sha and toolchain in its header and buenzli status line `> **Status (2026-12-16, <sha>):** current — baseline before the rebuild`.
-- [ ] **Step 4:** Bug register, buenzli format status line, then a table: `| ID | Date | Where | What goes wrong | Severity | Found by | Category | Fixed in | Regression test |`. Category is `found by rule/lint` or `known before` (§6.1). Severity P1–P3 as defined in the moved `reviews/INDEX.md`. Pre-fill the 14 deferred findings of the 2026-06 review as `known before`, unfixed.
+- [ ] **Step 4:** Bug register, buenzli format status line, then a table: `| ID | Date | Where | What goes wrong | Severity | Found by | Category | Fixed in | Regression test |`. Category is `found by rule/lint` or `known before` (§6.1). Severity P1–P3 as defined in the 2026-06 review register (private). Pre-fill the 14 deferred findings of the 2026-06 review as `known before`, unfixed.
 - [ ] **Step 5:** Commit both repos.
 
 ### Task 3: Documentation approach (`docs-migrate`)
