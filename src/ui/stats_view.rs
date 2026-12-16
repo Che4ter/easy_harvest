@@ -143,8 +143,56 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
         return Space::new().into();
     };
 
+    let header = breakdown_header();
+
+    // For the current year, don't show months beyond today — pre-booked
+    // entries in future months would show 0 expected hours and inflate overtime.
+    let today = state.now.date();
+    let max_month = if state.overtime_year == today.year() {
+        today.month()
+    } else {
+        12
+    };
+
+    // Seed the running total with carryover + manual adjustments so that the
+    // "Status" column stays in sync with the headline balance figure above.
+    let mut running = state
+        .year_balance
+        .as_ref()
+        .map_or(0.0, |b| b.carryover_hours + b.manual_adjustments_hours);
+    let rows: Vec<Element<Message>> = months
+        .iter()
+        .filter(|m| m.month <= max_month && (m.total_hours > 0.0 || m.expected_hours > 0.0))
+        .map(|m| {
+            running += m.balance_hours;
+
+            breakdown_row(m, running)
+        })
+        .collect();
+
+    if rows.is_empty() {
+        return Space::new().into();
+    }
+
+    container(
+        column![
+            section_heading("Monthly Breakdown"),
+            header,
+            divider(),
+            column(rows).spacing(6),
+        ]
+        .spacing(SECTION_GAP),
+    )
+    .style(card_style)
+    .padding(12)
+    .width(Length::Fill)
+    .into()
+}
+
+/// Builds the column header row of the monthly breakdown table.
+fn breakdown_header<'a>() -> Element<'a, Message> {
     // Header row
-    let header = row![
+    row![
         text("Month")
             .font(FONT_REGULAR)
             .size(12)
@@ -172,87 +220,50 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
             .width(80),
     ]
     .spacing(8)
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)
+    .into()
+}
 
-    // For the current year, don't show months beyond today — pre-booked
-    // entries in future months would show 0 expected hours and inflate overtime.
-    let today = state.now.date();
-    let max_month = if state.overtime_year == today.year() {
-        today.month()
+/// Builds one month row of the monthly breakdown table.
+fn breakdown_row<'a>(m: &crate::stats::MonthSummary, running: f64) -> Element<'a, Message> {
+    let delta_color = if m.balance_hours >= 0.0 {
+        SUCCESS
     } else {
-        12
+        DANGER
     };
+    let delta_sign = if m.balance_hours >= 0.0 { "+" } else { "" };
+    let status_color = if running >= 0.0 { SUCCESS } else { DANGER };
+    let status_sign = if running >= 0.0 { "+" } else { "" };
 
-    // Seed the running total with carryover + manual adjustments so that the
-    // "Status" column stays in sync with the headline balance figure above.
-    let mut running = state
-        .year_balance
-        .as_ref()
-        .map_or(0.0, |b| b.carryover_hours + b.manual_adjustments_hours);
-    let rows: Vec<Element<Message>> = months
-        .iter()
-        .filter(|m| m.month <= max_month && (m.total_hours > 0.0 || m.expected_hours > 0.0))
-        .map(|m| {
-            running += m.balance_hours;
-
-            let delta_color = if m.balance_hours >= 0.0 {
-                SUCCESS
-            } else {
-                DANGER
-            };
-            let delta_sign = if m.balance_hours >= 0.0 { "+" } else { "" };
-            let status_color = if running >= 0.0 { SUCCESS } else { DANGER };
-            let status_sign = if running >= 0.0 { "+" } else { "" };
-
-            row![
-                text(super::month_abbr(m.month))
-                    .font(FONT_SEMIBOLD)
-                    .size(13)
-                    .color(TEXT_PRIMARY)
-                    .width(48),
-                text(format!("{:.2}h", m.total_hours))
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_PRIMARY)
-                    .width(Length::Fill),
-                text(format!("{:.2}h", m.expected_hours))
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED)
-                    .width(Length::Fill),
-                text(format!("{delta_sign}{:.2}h", m.balance_hours))
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(delta_color)
-                    .width(72),
-                text(format!("{status_sign}{running:.2}h"))
-                    .font(FONT_SEMIBOLD)
-                    .size(13)
-                    .color(status_color)
-                    .width(80),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .into()
-        })
-        .collect();
-
-    if rows.is_empty() {
-        return Space::new().into();
-    }
-
-    container(
-        column![
-            section_heading("Monthly Breakdown"),
-            header,
-            divider(),
-            column(rows).spacing(6),
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
+    row![
+        text(super::month_abbr(m.month))
+            .font(FONT_SEMIBOLD)
+            .size(13)
+            .color(TEXT_PRIMARY)
+            .width(48),
+        text(format!("{:.2}h", m.total_hours))
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_PRIMARY)
+            .width(Length::Fill),
+        text(format!("{:.2}h", m.expected_hours))
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_MUTED)
+            .width(Length::Fill),
+        text(format!("{delta_sign}{:.2}h", m.balance_hours))
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(delta_color)
+            .width(72),
+        text(format!("{status_sign}{running:.2}h"))
+            .font(FONT_SEMIBOLD)
+            .size(13)
+            .color(status_color)
+            .width(80),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
     .into()
 }
 

@@ -7,8 +7,8 @@ use super::{
     toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{
-    ACCENT, BillableMsg, DANGER, EasyHarvest, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Message,
-    SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
+    ACCENT, BillableMsg, BillableSummary, DANGER, EasyHarvest, FONT_MEDIUM, FONT_REGULAR,
+    FONT_SEMIBOLD, Message, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
 };
 
 /// Month abbreviations for the month selector.
@@ -17,125 +17,26 @@ const MONTHS: [&str; 12] = [
 ];
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
-    let year = state.billable.year;
-    let selected_month = state.billable.month;
-
-    let year_row = row![
-        nav_arrow_btn("‹").on_press(Message::Billable(BillableMsg::YearPrev)),
-        Space::new().width(10).height(10),
-        text(year.to_string())
-            .font(FONT_SEMIBOLD)
-            .size(18)
-            .color(TEXT_PRIMARY),
-        Space::new().width(10).height(10),
-        nav_arrow_btn("›").on_press(Message::Billable(BillableMsg::YearNext)),
-        Space::new().width(Length::Fill),
-        refresh_btn("↻  Refresh").on_press_maybe(if state.loading {
-            None
-        } else {
-            Some(Message::Billable(BillableMsg::Refresh))
-        }),
-    ]
-    .align_y(Alignment::Center);
-
-    // Month selector: "All" + Jan…Dec
-    let month_cells: Vec<Element<Message>> = std::iter::once({
-        let active = selected_month.is_none();
-        month_tab_btn("All", active, Message::Billable(BillableMsg::MonthClear))
-    })
-    .chain((1_u32..).zip(MONTHS).map(|(m, abbr)| {
-        let active = selected_month == Some(m);
-        month_tab_btn(
-            abbr,
-            active,
-            Message::Billable(BillableMsg::MonthSelected(m)),
-        )
-    }))
-    .collect();
-    let month_row = row(month_cells).spacing(2);
+    let year_row = year_selector(state);
+    let month_row = month_selector(state.billable.month);
 
     if state.loading {
-        return scrollable(
-            column![
-                year_row,
-                month_row,
-                text("Loading…")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED),
-            ]
-            .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING),
-        )
-        .height(Length::Fill)
-        .into();
+        return message_page(year_row, month_row, "Loading…");
     }
 
     let entries = &state.billable.entries;
 
     let Some(summary) = &state.billable.summary else {
-        return scrollable(
-            column![
-                year_row,
-                month_row,
-                text("No entries for this period.")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED),
-            ]
-            .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING),
-        )
-        .height(Length::Fill)
-        .into();
+        return message_page(year_row, month_row, "No entries for this period.");
     };
 
     if entries.is_empty() {
-        return scrollable(
-            column![
-                year_row,
-                month_row,
-                text("No entries for this period.")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED),
-            ]
-            .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING),
-        )
-        .height(Length::Fill)
-        .into();
+        return message_page(year_row, month_row, "No entries for this period.");
     }
 
-    // Read from cached summary
-    let billable_hours = summary.billable_hours;
-    let non_billable_hours = summary.non_billable_hours;
     let billable_pct = summary.billable_pct;
-    let pct_color = if billable_pct >= 0.8 {
-        SUCCESS
-    } else if billable_pct >= 0.5 {
-        ACCENT
-    } else {
-        DANGER
-    };
-
-    let summary_row = row![
-        stat_chip(
-            "Billable",
-            format_hhmm(billable_hours),
-            format!("({billable_hours:.1}h)"),
-            ACCENT
-        ),
-        Space::new().width(8).height(8),
-        stat_chip(
-            "Non-billable",
-            format_hhmm(non_billable_hours),
-            format!("({non_billable_hours:.1}h)"),
-            TEXT_MUTED
-        ),
-        Space::new().width(8).height(8),
-        pct_chip(billable_pct, pct_color),
-    ];
+    let pct_color = pct_color(billable_pct);
+    let summary_row = summary_chips(summary, pct_color);
 
     let rows: Vec<Element<Message>> = summary
         .projects
@@ -159,6 +60,103 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .padding(PAGE_PADDING),
     )
     .height(Length::Fill)
+    .into()
+}
+
+/// Builds the year selector row with the refresh button.
+fn year_selector(state: &EasyHarvest) -> Element<'_, Message> {
+    let year = state.billable.year;
+
+    row![
+        nav_arrow_btn("‹").on_press(Message::Billable(BillableMsg::YearPrev)),
+        Space::new().width(10).height(10),
+        text(year.to_string())
+            .font(FONT_SEMIBOLD)
+            .size(18)
+            .color(TEXT_PRIMARY),
+        Space::new().width(10).height(10),
+        nav_arrow_btn("›").on_press(Message::Billable(BillableMsg::YearNext)),
+        Space::new().width(Length::Fill),
+        refresh_btn("↻  Refresh").on_press_maybe(if state.loading {
+            None
+        } else {
+            Some(Message::Billable(BillableMsg::Refresh))
+        }),
+    ]
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// Builds the month tab row ("All" plus Jan to Dec).
+fn month_selector<'a>(selected_month: Option<u32>) -> Element<'a, Message> {
+    // Month selector: "All" + Jan…Dec
+    let month_cells: Vec<Element<Message>> = std::iter::once({
+        let active = selected_month.is_none();
+        month_tab_btn("All", active, Message::Billable(BillableMsg::MonthClear))
+    })
+    .chain((1_u32..).zip(MONTHS).map(|(m, abbr)| {
+        let active = selected_month == Some(m);
+        month_tab_btn(
+            abbr,
+            active,
+            Message::Billable(BillableMsg::MonthSelected(m)),
+        )
+    }))
+    .collect();
+    row(month_cells).spacing(2).into()
+}
+
+/// Builds the page showing only the selectors and a muted status message.
+fn message_page<'a>(
+    year_row: Element<'a, Message>,
+    month_row: Element<'a, Message>,
+    message: &'a str,
+) -> Element<'a, Message> {
+    scrollable(
+        column![
+            year_row,
+            month_row,
+            text(message).font(FONT_REGULAR).size(13).color(TEXT_MUTED),
+        ]
+        .spacing(SECTION_GAP)
+        .padding(PAGE_PADDING),
+    )
+    .height(Length::Fill)
+    .into()
+}
+
+/// Colour of the billable percentage chip and progress bar.
+fn pct_color(billable_pct: f64) -> Color {
+    if billable_pct >= 0.8 {
+        SUCCESS
+    } else if billable_pct >= 0.5 {
+        ACCENT
+    } else {
+        DANGER
+    }
+}
+
+/// Builds the row of billable, non-billable and percentage chips.
+fn summary_chips<'a>(summary: &BillableSummary, pct_color: Color) -> Element<'a, Message> {
+    let billable_hours = summary.billable_hours;
+    let non_billable_hours = summary.non_billable_hours;
+    row![
+        stat_chip(
+            "Billable",
+            format_hhmm(billable_hours),
+            format!("({billable_hours:.1}h)"),
+            ACCENT
+        ),
+        Space::new().width(8).height(8),
+        stat_chip(
+            "Non-billable",
+            format_hhmm(non_billable_hours),
+            format!("({non_billable_hours:.1}h)"),
+            TEXT_MUTED
+        ),
+        Space::new().width(8).height(8),
+        pct_chip(summary.billable_pct, pct_color),
+    ]
     .into()
 }
 
