@@ -343,13 +343,11 @@ impl EasyHarvest {
                 self.set_templates(Templates::default());
                 self.cached_project_options = Vec::new();
                 self.team.stats.clear();
-                self.error_banner = clear_result.err().map(|e| super::report(&e));
-                if let Some(banner) =
-                    crate::state::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>())
-                {
-                    super::append_banner(&mut self.error_banner, banner);
-                }
-                self.token_notice = None;
+                // A failed removal stays in the persistent token notice; the
+                // transient banner carries only the corrupt-file report.
+                self.error_banner =
+                    crate::state::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>());
+                self.token_notice = clear_result.err().map(|e| super::report(&e));
                 self.loading = false;
                 self.entries_gen = 0;
                 self.vacation_gen = 0;

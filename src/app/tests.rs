@@ -4028,12 +4028,13 @@ mod token_storage {
 
         drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
 
-        let banner = app.error_banner.as_deref().unwrap_or_default();
+        let notice = app.token_notice.as_deref().unwrap_or_default();
         assert!(
-            banner.contains("could not be removed"),
-            "banner: {banner:?}"
+            notice.contains("could not be removed"),
+            "notice: {notice:?}"
         );
-        assert!(banner.contains("store locked"), "banner: {banner:?}");
+        assert!(notice.contains("store locked"), "notice: {notice:?}");
+        assert_eq!(app.error_banner, None);
     }
 
     #[test]
@@ -4488,15 +4489,17 @@ fn disconnect_reports_a_corrupt_budgets_file() {
 }
 
 #[test]
-fn disconnect_appends_the_corrupt_banner_to_the_removal_error() {
+fn disconnect_keeps_the_removal_error_out_of_the_corrupt_banner() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.credentials = Box::new(crate::state::token::fake::MemoryStore::broken());
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.error_banner.unwrap();
-    assert!(banner.contains("could not be removed"), "{banner}");
-    assert!(banner.contains(&format!("\n{CORRUPT_PREFIX}")), "{banner}");
+    assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
+    assert!(!banner.contains("could not be removed"), "{banner}");
+    let notice = app.token_notice.unwrap();
+    assert!(notice.contains("could not be removed"), "{notice}");
 }
 
 #[test]
