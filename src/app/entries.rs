@@ -463,7 +463,7 @@ impl EasyHarvest {
                     .work_day_store
                     .get_or_default(self.current_date)
                     .unbooked_hours(booked - editing_hours, now);
-                let total_mins = (remaining * 60.0).round() as u32;
+                let total_mins = crate::state::work_day::hours_to_minutes(remaining);
                 let h = total_mins / 60;
                 let m = total_mins % 60;
                 if let Some(form) = &mut self.entry_form {

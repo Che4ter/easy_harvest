@@ -106,7 +106,7 @@ pub fn period_stats(
         (f64::from(working_days_expected) * expected_hours_per_day - holiday_credit).max(0.0);
 
     let distinct_dates: HashSet<&str> = in_range.iter().map(|e| e.spent_date.as_str()).collect();
-    let days_with_entries = distinct_dates.len() as u32;
+    let days_with_entries = u32::try_from(distinct_dates.len()).unwrap_or(u32::MAX);
 
     PeriodStats {
         total_hours,
@@ -276,15 +276,22 @@ pub fn working_days_in_range(from: NaiveDate, to: NaiveDate) -> u32 {
     if from > to {
         return 0;
     }
-    let total = (to - from).num_days() as u32 + 1;
+    // `from <= to`, so the span is non-negative; chrono dates span far fewer than 2^32 days.
+    let total = u32::try_from((to - from).num_days())
+        .unwrap_or(u32::MAX)
+        .saturating_add(1);
     let from_dow = from.weekday().num_days_from_monday(); // 0=Mon … 6=Sun
     let remainder = total % 7;
-    let weekend_in_remainder = (0..remainder)
-        .filter(|&i| {
-            let dow = (from_dow + i) % 7;
-            dow == 5 || dow == 6
-        })
-        .count() as u32;
+    // `remainder < 7`, so the count fits `u32`; a saturating fallback avoids a cast.
+    let weekend_in_remainder = u32::try_from(
+        (0..remainder)
+            .filter(|&i| {
+                let dow = (from_dow + i) % 7;
+                dow == 5 || dow == 6
+            })
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
     let full_weeks = total / 7;
     total - full_weeks * 2 - weekend_in_remainder
 }

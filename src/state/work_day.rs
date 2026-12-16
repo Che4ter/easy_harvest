@@ -1,6 +1,19 @@
 use chrono::{Duration, NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 
+/// Convert decimal hours to whole minutes, rounding to the nearest minute
+/// (halves away from zero).
+///
+/// Negative and NaN inputs give 0; inputs above `u32::MAX` minutes (including
+/// infinity) saturate.
+pub(crate) fn hours_to_minutes(hours: f64) -> u32 {
+    // `Duration` is the std route from a non-negative `f64` to an integer
+    // without an `as` cast; it rejects NaN, which maps to 0 here.
+    let minutes = (hours * 60.0).round().clamp(0.0, f64::from(u32::MAX));
+    std::time::Duration::try_from_secs_f64(minutes)
+        .map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX))
+}
+
 /// Operational phase of a work day, derived from which time fields are set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum WorkPhase {
@@ -149,7 +162,10 @@ impl WorkDay {
 
     /// Worked hours as a decimal fraction.
     pub fn worked_hours(&self, now: NaiveTime) -> f64 {
-        self.worked_duration(now).num_seconds() as f64 / 3600.0
+        // A work day lasts at most 86 400 s, far inside `i32`; the saturating
+        // fallback only exists to avoid a cast.
+        let secs = i32::try_from(self.worked_duration(now).num_seconds()).unwrap_or(i32::MAX);
+        f64::from(secs) / 3600.0
     }
 
     /// Hours worked but not yet logged in Harvest (`worked − booked`).
@@ -173,6 +189,27 @@ mod tests {
 
     fn t(h: u32, m: u32) -> NaiveTime {
         NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    }
+
+    // --- hours_to_minutes ---
+
+    #[test]
+    fn hours_to_minutes_rounds_to_nearest_minute() {
+        assert_eq!(hours_to_minutes(0.0), 0);
+        assert_eq!(hours_to_minutes(1.0), 60);
+        assert_eq!(hours_to_minutes(6.6), 396);
+        // 30 s is half a minute: rounds away from zero.
+        assert_eq!(hours_to_minutes(0.5 / 60.0), 1);
+        assert_eq!(hours_to_minutes(0.49 / 60.0), 0);
+    }
+
+    #[test]
+    fn hours_to_minutes_clamps_out_of_range_input() {
+        assert_eq!(hours_to_minutes(-0.25), 0);
+        assert_eq!(hours_to_minutes(f64::NAN), 0);
+        assert_eq!(hours_to_minutes(f64::INFINITY), u32::MAX);
+        assert_eq!(hours_to_minutes(1e30), u32::MAX);
+        assert_eq!(hours_to_minutes(24.0), 1440);
     }
 
     // --- phase transitions ---

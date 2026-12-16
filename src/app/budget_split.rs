@@ -256,10 +256,9 @@ mod tests {
     }
 
     fn six_users() -> Vec<TimeEntry> {
-        [10.0, 9.0, 8.0, 7.0, 6.0, 5.0]
-            .iter()
-            .enumerate()
-            .map(|(i, h)| entry(i as i64 + 1, 1, *h))
+        (1_i64..)
+            .zip([10.0, 9.0, 8.0, 7.0, 6.0, 5.0])
+            .map(|(id, h)| entry(id, 1, h))
             .collect()
     }
 

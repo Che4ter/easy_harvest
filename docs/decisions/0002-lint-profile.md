@@ -313,4 +313,9 @@ did it. The first row reverses a drop.
 
 | Theme | Lint | Sites fixed | #[expect] ± | Commit |
 |---|---|---|---|---|
-| `match-same-arms` | `clippy::match_same_arms` | 0 | +2 | this commit |
+| `match-same-arms` | `clippy::match_same_arms` | 0 | +2 | 6064af9 |
+| `numerics` | `clippy::cast_possible_truncation` | 22 | 0 | c1020d9 |
+| `numerics` | `clippy::cast_possible_wrap` | 1 | 0 | c1020d9 |
+| `numerics` | `clippy::cast_precision_loss` | 6 | 0 | c1020d9 |
+| `numerics` | `clippy::cast_sign_loss` | 9 | 0 | c1020d9 |
+| `numerics` | `clippy::float_cmp` | 3 | 0 | c1020d9 |

@@ -66,6 +66,38 @@ fn validate_profile_valid() {
 }
 
 #[test]
+fn save_profile_resets_team_carryover_only_when_weekly_hours_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.team_lead_mode = true;
+    app.team_settings.members.push(team_member(9, "Sam"));
+    app.settings_form.percentage_input = "100".into();
+    app.settings_form.holidays_input = "25".into();
+    app.settings_form.first_work_day_input = String::new();
+    let generation = |app: &EasyHarvest| app.team.carryover_sync_gen.get(&9).copied().unwrap_or(0);
+    let save = |app: &mut EasyHarvest, hours: &str| {
+        app.settings_form.weekly_hours_input = hours.into();
+        let _ = app.update_settings(SettingsMsg::SaveProfile);
+    };
+
+    save(&mut app, "41.5");
+    let after_first = generation(&app);
+    assert!(
+        after_first > 0,
+        "a changed weekly-hours value resets the team"
+    );
+
+    save(&mut app, "41,5");
+    assert_eq!(generation(&app), after_first, "same value is no change");
+
+    save(&mut app, "42");
+    assert!(
+        generation(&app) > after_first,
+        "a different value resets again"
+    );
+}
+
+#[test]
 fn validate_profile_empty_first_day() {
     let f = profile_form("42", "100", "25", "");
     let p = f.validate_profile().unwrap();
@@ -1428,7 +1460,8 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     // Round the same way production does (seconds/3600 hours, then *60
     // rounded) rather than truncating, so this matches exactly.
     let worked_secs = now.signed_duration_since(start).num_seconds();
-    let worked_mins = (worked_secs as f64 / 60.0).round() as i64;
+    let worked_hours = f64::from(i32::try_from(worked_secs).unwrap()) / 3600.0;
+    let worked_mins = i64::from(crate::state::work_day::hours_to_minutes(worked_hours));
 
     let mut work_day = crate::state::work_day::WorkDay::new(app.current_date);
     work_day.start(start);
@@ -2294,7 +2327,8 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
         "stale auto-computed entry from the old first_work_day must be purged"
     );
     assert!(
-        member.carryover.contains_key(&2022) && member.carryover[&2022].overtime_hours == 99.0,
+        member.carryover.contains_key(&2022)
+            && (member.carryover[&2022].overtime_hours - 99.0).abs() < 1e-9,
         "user-defined entry must survive the correction"
     );
 }
@@ -2339,7 +2373,8 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
         "stale auto-computed entry from the old first_work_day must be purged"
     );
     assert!(
-        member.carryover.contains_key(&2022) && member.carryover[&2022].overtime_hours == 99.0,
+        member.carryover.contains_key(&2022)
+            && (member.carryover[&2022].overtime_hours - 99.0).abs() < 1e-9,
         "user-defined entry must survive the correction"
     );
 }
