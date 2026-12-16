@@ -17,7 +17,7 @@ paths:
 - **RSDEP-06** Every advisory `ignore` in `deny.toml` has an id and a reason, and `cargo deny check` runs in CI. *(check: `cargo deny check`, CI job `deny` and `scripts/quality-gate.sh`)*
 - **RSDEP-07** Dependencies come only from crates.io: unknown registries and git sources are denied. *(check: `cargo deny check` sources, CI job `deny` and `scripts/quality-gate.sh`)*
 - **RSDEP-08** One TLS stack: `reqwest` with `default-features = false` and `rustls`; `openssl-sys` and `native-tls` are banned. *(planned check: `cargo deny check bans` with `openssl-sys` and `native-tls` in `deny.toml` (theme ci-hardening))*
-- **RSDEP-09** Every `cargo build`, `test`, `clippy` and `bundle` step in CI runs with `--locked`. *(check: tests/workflows.rs)*
+- **RSDEP-09** Every `cargo build`, `test` and `clippy` step in CI runs with `--locked`. `cargo bundle` is the one exemption: cargo-bundle 0.12.0 has no `--locked` flag, so the release step runs `cargo build --release --locked` first. *(check: tests/workflows.rs)*
 - **RSDEP-10** `[profile.dev]` and `[profile.test]` do not override `debug-assertions` or `overflow-checks`. *(review: does a dev or test profile switch off a runtime check?)*
 - **RSDEP-11** Keep the default `panic = "unwind"` in every profile. *(review: does a profile set panic = "abort"?)*
 - **RSDEP-12** CI runs `cargo fmt --check`. *(check: `cargo fmt --check`, CI job `linux` and `scripts/quality-gate.sh`)*
