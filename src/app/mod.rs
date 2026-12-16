@@ -32,9 +32,9 @@ pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
         .downcast_ref::<crate::state::StoreError>()
         .and_then(crate::state::StoreError::path);
     if let Some(path) = path {
-        tracing::warn!(error = %e, path = %path.display(), "operation failed");
+        tracing::error!(error = %e, path = %path.display(), "operation failed");
     } else {
-        tracing::warn!(error = %e, "operation failed");
+        tracing::error!(error = %e, "operation failed");
     }
     e.to_string()
 }

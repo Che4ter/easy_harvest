@@ -250,16 +250,7 @@ impl EasyHarvest {
                                     crate::update_installer::install_and_relaunch(&bytes)
                                 })
                                 .await
-                                .unwrap_or_else(|e| {
-                                    // A JoinError means the blocking task panicked or was
-                                    // cancelled — we can't know whether the replace itself
-                                    // happened, so treat it as the retryable case (safe
-                                    // default: self_replace + our own file swap are both
-                                    // effectively idempotent to redo).
-                                    Err(crate::update_installer::InstallError::ReplaceFailed(
-                                        super::report(&e),
-                                    ))
-                                })
+                                .unwrap_or_else(|e| install_join_failure(&e))
                             },
                             Message::UpdateInstalled,
                         )
@@ -493,4 +484,18 @@ impl EasyHarvest {
             }
         }
     }
+}
+
+/// Maps a failed `spawn_blocking` join to the retryable install error.
+///
+/// A `JoinError` means the blocking task panicked or was cancelled. We cannot
+/// know whether the replace itself happened, so treat it as the retryable case
+/// (safe default: `self_replace` and our own file swap are both effectively
+/// idempotent to redo).
+pub(super) fn install_join_failure(
+    e: &tokio::task::JoinError,
+) -> Result<(), crate::update_installer::InstallError> {
+    Err(crate::update_installer::InstallError::ReplaceFailed(
+        super::report(e),
+    ))
 }

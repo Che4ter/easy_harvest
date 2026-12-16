@@ -4336,6 +4336,22 @@ fn two_vacation_entries() -> Vec<crate::harvest::models::CreateTimeEntry> {
 }
 
 #[tokio::test]
+async fn a_panicking_install_task_becomes_a_retryable_error() {
+    let joined =
+        tokio::task::spawn_blocking(|| -> Result<(), crate::update_installer::InstallError> {
+            panic!("install task blew up")
+        })
+        .await
+        .unwrap_or_else(|e| update::install_join_failure(&e));
+    match joined {
+        Err(crate::update_installer::InstallError::ReplaceFailed(text)) => {
+            assert!(text.contains("panicked"), "{text}");
+        }
+        other => panic!("expected ReplaceFailed, got {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn vacation_rollback_reports_booking_error_when_undone() {
     let client = crate::harvest::client::HarvestClient::new("t", "1")
         .unwrap()
