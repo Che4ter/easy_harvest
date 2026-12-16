@@ -18,7 +18,7 @@ pub trait CredentialStore {
     /// # Errors
     ///
     /// - A [`keyring::Error`] if the credential store cannot be read; [`keyring::Error::NoEntry`] if no token is stored.
-    fn get(&self) -> keyring::Result<String>;
+    fn get(&self) -> keyring::Result<ApiToken>;
     /// Store `token`, replacing any existing one.
     ///
     /// # Errors
@@ -39,8 +39,10 @@ pub trait CredentialStore {
 pub struct OsKeyring;
 
 impl CredentialStore for OsKeyring {
-    fn get(&self) -> keyring::Result<String> {
-        keyring::Entry::new(SERVICE, USER)?.get_password()
+    fn get(&self) -> keyring::Result<ApiToken> {
+        keyring::Entry::new(SERVICE, USER)?
+            .get_password()
+            .map(ApiToken::new)
     }
 
     fn set(&self, token: &ApiToken) -> keyring::Result<()> {
@@ -149,7 +151,7 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
     let stored = store.get();
     let legacy = take_legacy_file(data_dir, &mut problems);
     let token = match stored {
-        Ok(token) => Some(ApiToken::new(token)),
+        Ok(token) => Some(token),
         // The keyring read error is dropped when a legacy token exists: the
         // set() below either succeeds (the store works, nothing to report) or
         // fails and reports NotSaved, which covers the same broken store.
@@ -274,7 +276,7 @@ pub(crate) mod fake {
     }
 
     impl CredentialStore for MemoryStore {
-        fn get(&self) -> keyring::Result<String> {
+        fn get(&self) -> keyring::Result<ApiToken> {
             if self.broken {
                 return Err(Self::failure());
             }
@@ -282,6 +284,7 @@ pub(crate) mod fake {
                 .lock()
                 .unwrap()
                 .clone()
+                .map(ApiToken::new)
                 .ok_or(keyring::Error::NoEntry)
         }
 

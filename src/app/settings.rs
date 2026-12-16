@@ -410,7 +410,7 @@ impl EasyHarvest {
             }
 
             SettingsMsg::Save => {
-                let token = ApiToken::new(self.settings_form.token_input.expose().trim());
+                let token = self.settings_form.token_input.trimmed();
                 let account_id = self.settings_form.account_input.trim().to_string();
                 if token.is_empty() || account_id.is_empty() {
                     self.settings_form.error = Some("Token and Account ID are required".into());
@@ -443,7 +443,7 @@ impl EasyHarvest {
                 self.settings_form.connecting = false;
                 match result {
                     Ok(_) => {
-                        let token = ApiToken::new(self.settings_form.token_input.expose().trim());
+                        let token = self.settings_form.token_input.trimmed();
                         let account_id = self.settings_form.account_input.trim().to_string();
                         // On failure the client below still uses the token for
                         // this session; the notice says so until it is fixed.

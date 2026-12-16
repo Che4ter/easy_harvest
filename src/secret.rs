@@ -9,6 +9,7 @@
 pub struct ApiToken(String);
 
 impl ApiToken {
+    /// Wrap `token` text, for example from the input field or the credential store.
     pub fn new(token: impl Into<String>) -> Self {
         Self(token.into())
     }
@@ -20,6 +21,13 @@ impl ApiToken {
         &self.0
     }
 
+    /// The token with surrounding whitespace removed, still wrapped.
+    #[must_use]
+    pub fn trimmed(&self) -> Self {
+        Self(self.0.trim().to_string())
+    }
+
+    /// Whether the token text is empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -48,5 +56,13 @@ mod tests {
         assert_eq!(format!("{token:?}"), "<redacted>");
         assert_eq!(format!("{token}"), "<redacted>");
         assert_eq!(token.expose(), "tok-7f3a9c");
+    }
+
+    #[test]
+    fn trimmed_strips_whitespace_and_stays_redacted() {
+        let token = ApiToken::new("  tok-7f3a9c\n").trimmed();
+        assert_eq!(token.expose(), "tok-7f3a9c");
+        assert_eq!(format!("{token:?}"), "<redacted>");
+        assert!(ApiToken::new(" \t ").trimmed().is_empty());
     }
 }
