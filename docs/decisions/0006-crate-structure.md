@@ -107,7 +107,8 @@ Further decisions:
   the app reads `SystemTime::now()` once and names no jiff. A `SystemTime`
   outside jiff's range (beyond the years -9999 and 9999) saturates to the
   nearest end of the range: core does not panic, and the `#[expect]` counts do
-  not change. The system time-zone lookup (`Timestamp::to_local`) stays in the
+  not change. This is the rebuild's one behaviour change; the spec's
+  "Intended behaviour changes" list holds it and every later one. The system time-zone lookup (`Timestamp::to_local`) stays in the
   facade: it reads no clock, and jiff is the only module that knows zones. It
   is core's one environment read: jiff reads `TZ` and the zone database
   (ADR-0005), which core's `clippy.toml` cannot see inside a dependency. Its
@@ -130,8 +131,12 @@ Further decisions:
   app's tests becomes reachable without a blanket `pub`:
   `HarvestClient::with_base_url` becomes `pub` (RSDESIGN-08 wants it);
   `LocalDateTime::minus_minutes` becomes `pub`; the in-memory credential store
-  sits behind a store-crate feature `test-support` that only the root's
-  `[dev-dependencies]` turn on.
+  and `Settings`' `Default` (empty `data_dir`; core feature `test-support`)
+  sit behind a store-crate feature `test-support` that only the root's
+  `[dev-dependencies]` turn on. In production `Settings` is built by
+  `Settings::new(data_dir)` or `store::settings::defaults()`, which fills
+  today's default data folder, so no production `Settings` leaves `data_dir`
+  empty.
 * **Items used across a new edge.** Non-test `pub(crate)` items the root calls
   become `pub` in core, by name: `state::work_day::hours_to_minutes` and
   `budget_split::{managed_hour_budgets, personal_hour_budgets,

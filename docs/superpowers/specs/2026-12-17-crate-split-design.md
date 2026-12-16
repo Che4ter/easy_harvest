@@ -78,7 +78,7 @@ own and not only through workspace feature unification:
 | store | tempfile, tokio only if a test needs it | file-system tests of every store |
 | platform | tokio (`rt`, `macros`) | the `#[tokio::test]` tests of `tray` |
 | update | none beyond its normal dependencies | |
-| root | tempfile, `easy_harvest_store` with feature `test-support` | app tests |
+| root | tempfile, `easy_harvest_store` with feature `test-support` (which enables core's `test-support`) | app tests |
 
 ## Move list
 
@@ -86,7 +86,7 @@ Source paths at base `fb9778b`; "after 35/36" means after the data/I-O split.
 
 | From | To | Notes |
 |---|---|---|
-| `src/time.rs` | core `time` | without `system_now`; adds `Timestamp::from_system_time(SystemTime) -> Timestamp` (pure; a `SystemTime` outside jiff's range saturates to `jiff::Timestamp::MIN`/`MAX` instead of panicking, with a unit test at both ends); `LocalDateTime::minus_minutes` becomes `pub`; the unit test that calls `to_local` (system zone) moves to the root beside `Clock`, core tests use `to_local_at_offset` |
+| `src/time.rs` | core `time` | without `system_now`; adds `Timestamp::from_system_time(SystemTime) -> Timestamp` (pure; a `SystemTime` outside jiff's range saturates to `jiff::Timestamp::MIN`/`MAX` instead of panicking, with a unit test at both ends; intended behaviour change 1); `LocalDateTime::minus_minutes` becomes `pub`; the unit test that calls `to_local` (system zone) moves to the root beside `Clock`, core tests use `to_local_at_offset` |
 | `time::system_now` | root `app` (beside `Clock`) | `Timestamp::from_system_time(SystemTime::now())`, the one `#[expect(clippy::disallowed_methods)]` |
 | `src/secret.rs` | core `secret` | unchanged (ADR-0004) |
 | `src/harvest/models.rs` | core `models` | |
@@ -98,6 +98,7 @@ Source paths at base `fb9778b`; "after 35/36" means after the data/I-O split.
 | `src/store/*` (after 35/36) | store | free `load`/`save` per store, `io`, `error` (`StoreError`), `bootstrap`, `token`, `migrate`; `persistence` holds the whole `WorkDayStore` (private `days` and `load_failed`, `load` as its only constructor, `save`, `get_or_default`, `set`); the unit tests that use `tempfile` or `std::fs` (today in `settings`, `project_budgets`, `favorites`, `persistence` and the other stores) move with the I/O half |
 | `app::settings::migrate_data_files` | store `migrate` (in Task 36, as `src/store/migrate.rs`) | the data-folder copy is file I/O |
 | `state::token::fake` | store, behind feature `test-support` | root `[dev-dependencies]` enables it |
+| `impl Default for Settings` | core, behind `#[cfg(any(test, feature = "test-support"))]` | test-only; production uses `Settings::new` and `store::settings::defaults()` (see below) |
 | `tests/persisted_format.rs`, `tests/fixtures/persisted*` | store `tests/` | fixture bytes unchanged |
 | `tests/fixtures/swiss_holidays_1900_2200.txt` | core `tests/fixtures/` | read by `include_str!` in a `holidays` unit test |
 | `src/autostart.rs`, `src/tray.rs` | platform | `include_bytes!("../../../assets/…")`; `tray` without iced (Task 34, API below) |
@@ -112,12 +113,21 @@ top-level module `src/store/` with the same file names as the store crate, and
 too, so `src/state/` holds data only. Each store's `load`/`save` becomes
 `store::<name>::load(…)`/`save(&value, …)` with today's arguments and return
 types, except `WorkDayStore`, which moves whole and keeps its methods.
-`Settings::default()` stops calling `bootstrap::default_data_dir` (its
-`data_dir` is empty until a load sets it, which every load does today);
-`Settings`' default data folder is read in `store::settings` instead.
-`store::settings::save` refuses an empty `data_dir` with a new
-`StoreError::NoDataDir` and writes nothing, so a default `Settings` can never
-write `settings.json` into the working directory (unit test).
+`Settings` keeps today's default data folder. Core cannot call `dirs`, so the
+store owns the default: `store::settings::defaults()` returns the default
+`Settings` with `data_dir` set to `bootstrap::default_data_dir()`, exactly
+what `Settings::default()` returns today, and every production use of
+`Settings::default()` calls it instead. Today that is one site, the
+no-file fallback of `Settings::load` (`Settings { data_dir, ..defaults() }` in
+`store::settings::load`, as today). Core's `Settings` gets
+`Settings::new(data_dir: PathBuf)` (every other field at its default) as its
+one production constructor, so a `Settings` always names its data folder. The
+`impl Default for Settings` stays for tests only, under
+`#[cfg(any(test, feature = "test-support"))]` with an empty `data_dir`; the
+store's feature `test-support` enables core's, so the root's tests keep
+`..Default::default()` unchanged. This is simpler than removing `Default`,
+which would rewrite every test literal; a production build of any crate has no
+`Default` for `Settings`. `save` and its errors do not change.
 
 ### Tray API after Task 34
 
@@ -147,8 +157,12 @@ Each `.rs` file under `src/` belongs to the group of its module path (most
 specific row wins). Every `crate::<path>` in code — `use` lines, grouped
 `use crate::{…}` and inline paths; comment lines skipped — must name a group
 the file's group may use. `super::` and `self::` paths are resolved against
-the file's module path and checked the same way (every store file reaches
-`state::io` and `StoreError` through `super::`). A re-export counts as the
+the enclosing module, counting inline `mod` blocks, and checked the same way:
+`use super::*;` inside `mod tests` of `src/update_installer.rs` names
+`update_installer`, not the crate root, and `super::super::` climbs one module
+per `super` (every store file reaches `state::io` and `StoreError` through
+`super::`). Bare relative paths (`pub use error::StoreError;` in
+`src/state/mod.rs`) name a child module and are not checked. A re-export counts as the
 group of the item it names: `state::StoreError` is store (`state::error`). A
 file or path that matches no row fails the test.
 
@@ -175,7 +189,7 @@ move of Task 33 stays, but the test does not enforce it.
 |---|---|---|---|
 | 33 | `holidays`, settings load without autostart, `ui::theme`, `tests/layering.rs` | layering test green; autostart flag in settings unchanged (test) | revert the task's commits |
 | 34 | the tray API above; the iced `Recipe`, its state machine and the mapping move to `app::subscription`; `tray` names no iced and no `app` | mapping test per `TrayAction` variant and for ready, unavailable and menu refreshed; `next_event` tests stay in `tray`; Windows clippy; allowance removed | revert |
-| 35, 36 | data/I-O split into `src/state/` and `src/store/` (created as `src/store.rs` + `src/store/`), `WorkDayStore` whole into `store::persistence`, `Settings::normalized`, the `NoDataDir` guard, data-folder copy into `store::migrate` | persisted-format test green with fixture bytes and assertions unchanged; its diff shows only `use` lines and call sites (`X::load(` → `store::x::load(`); allowances removed | revert per commit |
+| 35, 36 | data/I-O split into `src/state/` and `src/store/` (created as `src/store.rs` + `src/store/`), `WorkDayStore` whole into `store::persistence`, `Settings::normalized`, `Settings::new` and `store::settings::defaults()` (test-only `Default`), data-folder copy into `store::migrate` | persisted-format test green with fixture bytes and assertions unchanged; its diff shows only `use` lines and call sites (`X::load(` → `store::x::load(`); allowances removed | revert per commit |
 | 37 | workspace root, `members = []` | release build makes `target/release/easy_harvest`; `--workspace` on every `cargo clippy` and `cargo test` in the gate, in `ci.yml` (the `linux`, `windows` and `macos` clippy steps, the `linux` and `windows` test steps), in `release.yml`'s test step and in `scripts/quality-baseline.sh` (both clippy runs, the function-length run, both `cargo test -- --list` runs); `tests/workflows.rs` requires `--workspace` on each `cargo test` and `cargo clippy` of the workflows, as it requires `--locked`; the clippy-feedback hook lints the package of the edited file (`--manifest-path` from `cargo locate-project` in the file's folder), with its test; `expect_budget`/`file_size` walk `crates/`; checkpoint 2 (Task 43) re-measures with the amended baseline script | revert |
 | 38 | core crate (its `state` as `state.rs` + `state/`), shims `pub use easy_harvest_core::… as …;` in `src/lib.rs`; the four items of the move list become `pub`; the texts that name `time::system_now` follow it to the app (`clippy.toml` replacement strings, the codemap invariant, ADR-0005's clock bullet) | `cargo tree -p easy_harvest_core -e normal` and `-e dev` on the host and `--target x86_64-pc-windows-gnu` (gate and CI); core `clippy.toml`: every root key copied (a per-crate file replaces the root one) plus the RSDESIGN-04 bans; `scripts/check-disallowed.sh` takes the `clippy.toml` path as an argument (default the root's), checks that every banned path of the root file is also in core's, and runs a second probe that calls core's extra `std::fs`, `std::net`, `std::process`, `std::env` and `std::thread` paths | revert; nothing depends on core yet |
 | 39 | harvest crate | root test: User-Agent is `EasyHarvest/` + the app version; stub-server test (path, auth headers, parsing) with a `std::net::TcpListener` thread as in today's `stub_harvest` | revert (independent of 40, 41) |
@@ -191,19 +205,33 @@ under 800 lines loses its row. The `#[expect]` counts do not change.
 
 ## Considered, not adopted
 
-* A type that makes an unverified update install unrepresentable: the
-  installer already verifies the checksum before replacing; not adopted now.
+* A type that makes an unverified update install unrepresentable:
+  `install_and_relaunch` does not verify, but its one caller, the app's
+  `on_update_downloaded` (`src/app/update.rs`), calls `verify_checksum` first
+  and stops on a mismatch; the update crate keeps both functions as they are;
+  not adopted now.
+
+## Intended behaviour changes
+
+The rebuild preserves behaviour; this list holds every exception. The commit
+that lands an entry names it in its message, and the ADR named in the entry
+records it.
+
+1. Task 38: `Timestamp::from_system_time` saturates a `SystemTime` outside
+   jiff's range to `jiff::Timestamp::MIN`/`MAX`, where today's
+   `system_now` → `jiff::Timestamp::now` panics. Unreachable in practice (the
+   system clock would have to read beyond the year 9999). ADR-0005 names it.
 
 ## Differences from plan 2 Tasks 33–42
 
 This spec is binding where the plan says otherwise; the plan lines below are void. There are 21 differences.
 
-1. Task 33 Step 1: the test checks every `crate::`, `super::` and `self::` path in code (the last two resolved against the file's module path), not only `use` lines; the edge it fails on today, `state::settings` → `autostart`, is an inline path. A re-export counts as the group of the item it names; a file or path that matches no row fails the test; `harvest` (`mod.rs`) is core until the module is gone.
+1. Task 33 Step 1: the test checks every `crate::`, `super::` and `self::` path in code (the last two resolved against the enclosing module, counting inline `mod` blocks; bare relative paths are not checked), not only `use` lines; the edge it fails on today, `state::settings` → `autostart`, is an inline path. A re-export counts as the group of the item it names; a file or path that matches no row fails the test; `harvest` (`mod.rs`) is core until the module is gone.
 2. Task 33 Step 1: the test does not fail on `ui` → `app`: app and ui are one group (root). The theme move stays, unenforced.
 3. Task 33: the test carries transitional allowances (`tray` → `app` until Task 34; core `state::*` → `state::{io, error, bootstrap}` and `state::StoreError`, by `crate::` or `super::` path, until Task 36); without them it cannot pass after Task 33.
 4. Task 33: the new module is `holidays` and also takes `effective_holiday_days`; the `include_str!` path of the holiday fixture follows.
 5. Task 34: no `TrayEvent` with one variant per tray `Message`. `TrayAction` stays; `tray` exports `Tray` (`start`, `next_event`, `set_phase`) and `TrayEvent { Action(TrayAction), PhaseChanged }`. The iced `Recipe`, its state machine, the ready/unavailable/menu-refreshed messages and the action mapping move to `app::subscription`, so `tray` names no iced (the platform crate has no iced and no `futures` dependency).
-6. Tasks 35, 36: load/save move to a new module `src/store/` (created as `src/store.rs` + `src/store/`) as free functions `store::<name>::load`/`save`, with `state::{io, error, bootstrap, token}`; `Settings::default()` no longer reads the default data folder, and `store::settings::save` refuses an empty `data_dir` (`StoreError::NoDataDir`); the post-load normalisation becomes the pure `Settings::normalized`; unit tests that touch files move with the I/O half.
+6. Tasks 35, 36: load/save move to a new module `src/store/` (created as `src/store.rs` + `src/store/`) as free functions `store::<name>::load`/`save`, with `state::{io, error, bootstrap, token}`; core's `Settings` gets `Settings::new(data_dir)` and a `Default` only for tests (`cfg(test)` or feature `test-support`), and `store::settings::defaults()` supplies today's default data folder; the post-load normalisation becomes the pure `Settings::normalized`; unit tests that touch files move with the I/O half.
 7. Tasks 35, 36 and 40: `WorkDayStore` is not split; it moves whole to the store (`store::persistence`), so `load` stays its only constructor and the `load_failed` guard holds. Core takes `WorkDay`, `WorkPhase` and the day logic only.
 8. Task 36: `app::settings::migrate_data_files` (data-folder copy) moves to `src/store/migrate.rs`.
 9. Tasks 35, 36 and 40 Step 1: "the persisted-format test passes unchanged" means fixture bytes and every assertion unchanged; its imports and call sites do change (`X::load(` → `store::x::load(`, then the crate paths).
@@ -211,11 +239,11 @@ This spec is binding where the plan says otherwise; the plan lines below are voi
 11. Task 37: `.claude/hooks/clippy-feedback.sh` (and its test) lints the package of the edited file (`--manifest-path` from `cargo locate-project`), not `--workspace` and not only the root.
 12. Task 37: `[workspace.package]` sets `license = "GPL-3.0-or-later"` (owner decision, 2026-12-17); the root package and every member set `license.workspace = true`.
 13. Task 38: core also takes `holidays` and the whole `app::budget_split`; `harvest::models` becomes `models`; `parse_semver` does not go to core (see 18); `work_day::hours_to_minutes` and the three `budget_split` functions the app calls become `pub`.
-14. Task 38: `time::system_now` moves to `app`; core gets `Timestamp::from_system_time`, which saturates outside jiff's range; `LocalDateTime::minus_minutes` becomes `pub`; the holiday fixture moves to `crates/easy_harvest_core/tests/fixtures/`; the one test of `to_local` moves to the root; the texts that name `time::system_now` (`clippy.toml`, codemap, ADR-0005) follow.
+14. Task 38: `time::system_now` moves to `app`; core gets `Timestamp::from_system_time`, which saturates outside jiff's range (intended behaviour change 1); `LocalDateTime::minus_minutes` becomes `pub`; the holiday fixture moves to `crates/easy_harvest_core/tests/fixtures/`; the one test of `to_local` moves to the root; the texts that name `time::system_now` (`clippy.toml`, codemap, ADR-0005) follow.
 15. Task 38 Step 1: `scripts/check-disallowed.sh` takes the `clippy.toml` path as an argument, checks that core's bans are a superset of the root's, and probes core's extra paths in a second probe.
 16. Task 38 Step 2: the `cargo tree` checks run for the host and the Windows target; core's normal dependencies are serde and jiff (no thiserror while no error type moves in).
 17. Task 39: `with_base_url` keeps today's builder signature `with_base_url(self, base_url: &str) -> Self`, made `pub`; `new` keeps `token: &ApiToken` (ADR-0004); the stub uses `std::net::TcpListener`, not `tokio::net`.
 18. Task 41: a separate crate `easy_harvest_update` is created (installer, release check, `parse_semver`); the platform crate holds `autostart` and `tray` only. The update crate reads no `env!`; the app passes version and repository URL.
-19. Task 40: `StoreError` exists already (ADR-0004); the task moves it and changes no signature (its `NoDataDir` variant comes in Task 35). The in-memory credential store goes behind feature `test-support`.
+19. Task 40: `StoreError` exists already (ADR-0004); the task moves it and changes no signature and adds no variant. The in-memory credential store goes behind feature `test-support`, which also enables core's `test-support` (the test-only `Default` for `Settings`).
 20. Tasks 35–41: `logging` stays in the root package (not in any plan list); each task renames and re-measures its `file-size-budget.txt` rows.
 21. Task 42: after the split `src/harvest/` and `src/state/` are gone from the root and the new crates already use `foo.rs` + `foo/`; the only `mod.rs` renames are `src/app` and `src/ui`.
