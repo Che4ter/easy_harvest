@@ -3,6 +3,7 @@ use super::tasks::{
 };
 use super::*;
 use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
+use crate::secret::ApiToken;
 use crate::state::project_budgets::BudgetScope;
 use crate::state::settings::YearCarryover;
 use crate::stats::PeriodStats;
@@ -3955,7 +3956,7 @@ mod token_storage {
     use crate::state::token::legacy_file_path;
 
     fn connect(app: &mut EasyHarvest) {
-        app.settings_form.token_input = "secret-token".into();
+        app.settings_form.token_input = ApiToken::new("secret-token");
         app.settings_form.account_input = "12345".into();
         drop(app.update(Message::Settings(SettingsMsg::Connected(Ok(
             "Ada Lovelace".into(),
@@ -4353,7 +4354,7 @@ async fn a_panicking_install_task_becomes_a_retryable_error() {
 
 #[tokio::test]
 async fn vacation_rollback_reports_booking_error_when_undone() {
-    let client = crate::harvest::client::HarvestClient::new("t", "1")
+    let client = crate::harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
         .unwrap()
         .with_base_url(&stub_harvest(200));
     let err = book_all_or_undo(&client, two_vacation_entries())
@@ -4365,7 +4366,7 @@ async fn vacation_rollback_reports_booking_error_when_undone() {
 
 #[tokio::test]
 async fn vacation_rollback_reports_partial_undo() {
-    let client = crate::harvest::client::HarvestClient::new("t", "1")
+    let client = crate::harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
         .unwrap()
         .with_base_url(&stub_harvest(500));
     let err = book_all_or_undo(&client, two_vacation_entries())
@@ -4496,6 +4497,28 @@ fn disconnect_appends_the_corrupt_banner_to_the_removal_error() {
     let banner = app.error_banner.unwrap();
     assert!(banner.contains("could not be removed"), "{banner}");
     assert!(banner.contains(&format!("\n{CORRUPT_PREFIX}")), "{banner}");
+}
+
+#[test]
+fn debug_output_of_the_form_and_a_token_message_hides_the_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    drop(
+        app.update(Message::Settings(SettingsMsg::TokenChanged(ApiToken::new(
+            "tok-7f3a9c-distinct",
+        )))),
+    );
+    assert_eq!(
+        app.settings_form.token_input.expose(),
+        "tok-7f3a9c-distinct"
+    );
+    let form = format!("{:?}", app.settings_form);
+    let msg = format!(
+        "{:?}",
+        SettingsMsg::TokenChanged(ApiToken::new("tok-7f3a9c-distinct"))
+    );
+    assert!(!form.contains("tok-7f3a9c"), "{form}");
+    assert!(!msg.contains("tok-7f3a9c"), "{msg}");
 }
 
 fn startup(dir: &std::path::Path) -> StartupStores {

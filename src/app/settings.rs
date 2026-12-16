@@ -3,6 +3,7 @@ use super::{
     Message, NaiveDate, OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday,
     Task, Templates, VacationPageState, swiss_public_holidays,
 };
+use crate::secret::ApiToken;
 use crate::state::token;
 
 /// Format an f64 for display in numeric fields: one decimal, trailing zeros stripped.
@@ -15,7 +16,7 @@ fn fmt_hours(v: f64) -> String {
 
 #[derive(Debug, Clone, Default)]
 pub struct SettingsFormState {
-    pub token_input: String,
+    pub token_input: ApiToken,
     pub account_input: String,
     pub connecting: bool,
     pub error: Option<String>,
@@ -190,7 +191,7 @@ pub enum SettingsMsg {
     WizardNext,
     WizardBack,
     WizardUseDefault,
-    TokenChanged(String),
+    TokenChanged(ApiToken),
     AccountIdChanged(String),
     Save,
     Connected(Result<String, String>),
@@ -411,7 +412,7 @@ impl EasyHarvest {
             }
 
             SettingsMsg::Save => {
-                let token = self.settings_form.token_input.trim().to_string();
+                let token = ApiToken::new(self.settings_form.token_input.expose().trim());
                 let account_id = self.settings_form.account_input.trim().to_string();
                 if token.is_empty() || account_id.is_empty() {
                     self.settings_form.error = Some("Token and Account ID are required".into());
@@ -444,7 +445,7 @@ impl EasyHarvest {
                 self.settings_form.connecting = false;
                 match result {
                     Ok(_) => {
-                        let token = self.settings_form.token_input.trim().to_string();
+                        let token = ApiToken::new(self.settings_form.token_input.expose().trim());
                         let account_id = self.settings_form.account_input.trim().to_string();
                         // On failure the client below still uses the token for
                         // this session; the notice says so until it is fixed.

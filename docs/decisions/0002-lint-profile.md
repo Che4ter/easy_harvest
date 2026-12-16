@@ -331,10 +331,10 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `panics` | `clippy::string_slice` | 7 | 0 | d1ad600 |
 | `panics` | `clippy::indexing_slicing` | 5 | 0 | d1ad600 |
 | `panics` | `clippy::missing_panics_doc` | 6 | 0 | d1ad600 |
-| `errors` | `clippy::let_underscore_must_use` | 21 Linux / 19 Windows → 0 | +15 | this commit |
+| `errors` | `clippy::let_underscore_must_use` | 21 Linux / 19 Windows → 0 | +15 | 8d713fd |
 | `errors` | `clippy::map_err_ignore` | 2 Linux / 2 Windows → 0 | 0 | f55b746 |
-| `errors` | `clippy::print_stderr` | 8 Linux / 8 Windows → 0 | 0 | this commit |
-| `errors` | `clippy::print_stdout` | 0 Linux / 0 Windows → 0 | 0 | this commit |
+| `errors` | `clippy::print_stderr` | 8 Linux / 8 Windows → 0 | 0 | 5b545c2 |
+| `errors` | `clippy::print_stdout` | 0 Linux / 0 Windows → 0 | 0 | 5b545c2 |
 
 `ci-hardening`, unused dependencies: cargo-machete 0.10.1 (published 2026-11-16) and
 cargo-shear 1.14.1 (published 2026-11-13) both report nothing on the current tree, so neither

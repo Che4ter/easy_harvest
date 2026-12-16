@@ -1,6 +1,8 @@
 use reqwest::Client;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT};
 
+use crate::secret::ApiToken;
+
 use super::models::{
     Company, CreateTimeEntry, ProjectAssignment, ProjectAssignmentsResponse, ProjectBudgetReport,
     ProjectBudgetReportResponse, TaskAssignmentBudget, TaskAssignmentsResponse,
@@ -19,8 +21,7 @@ pub enum HarvestError {
     Api { status: u16 },
     #[error("Rate limited — retry after {retry_after_secs}s")]
     RateLimited { retry_after_secs: u64 },
-    /// M3-F1/F2: non-ASCII characters in the token or account ID would
-    /// cause an `.expect()` panic; propagate the error instead.
+    /// The token or account ID holds a character a header value cannot carry.
     #[error("Invalid header value (non-ASCII character in token or account ID): {0}")]
     InvalidHeader(#[from] reqwest::header::InvalidHeaderValue),
 }
@@ -38,22 +39,26 @@ impl std::fmt::Debug for HarvestClient {
     }
 }
 
+/// The `Authorization` header, marked sensitive so `Debug` output omits it.
+fn authorization_header(token: &ApiToken) -> Result<HeaderValue, HarvestError> {
+    let mut value = HeaderValue::from_str(&format!("Bearer {}", token.expose()))?;
+    value.set_sensitive(true);
+    Ok(value)
+}
+
 impl HarvestClient {
     /// Create a new `HarvestClient`.
     ///
     /// Returns `Err(HarvestError::InvalidHeader)` when `token` or `account_id`
-    /// contains non-ASCII characters instead of panicking (M3-F1/F2).
+    /// holds a character a header value cannot carry.
     ///
     /// # Errors
     ///
     /// - [`HarvestError::InvalidHeader`] if `token` or `account_id` is not a valid HTTP header value.
     /// - [`HarvestError::Http`] if the HTTP client cannot be built.
-    pub fn new(token: &str, account_id: &str) -> Result<Self, HarvestError> {
+    pub fn new(token: &ApiToken, account_id: &str) -> Result<Self, HarvestError> {
         let mut headers = HeaderMap::new();
-        headers.insert(
-            AUTHORIZATION,
-            HeaderValue::from_str(&format!("Bearer {token}"))?,
-        );
+        headers.insert(AUTHORIZATION, authorization_header(token)?);
         headers.insert("Harvest-Account-Id", HeaderValue::from_str(account_id)?);
         headers.insert(
             USER_AGENT,
@@ -577,29 +582,35 @@ mod tests {
         );
     }
 
-    /// M3-F1: Invalid characters in the API token must return Err instead of panicking.
+    #[test]
+    fn authorization_header_is_sensitive() {
+        let header = authorization_header(&ApiToken::new("tok-7f3a9c")).unwrap();
+        assert!(header.is_sensitive());
+        assert!(!format!("{header:?}").contains("tok-7f3a9c"));
+    }
+
+    /// Invalid characters in the API token must return Err instead of panicking.
     ///
-    /// The http-1.4.x crate accepts arbitrary bytes ≥ 32 (including non-ASCII UTF-8 bytes),
-    /// so the test uses a control character (NUL, 0x00) that is genuinely rejected by
-    /// `HeaderValue::from_str`.  Before the M3-F1 fix the code used `.expect()` and would
-    /// have panicked; now it returns `Err(HarvestError::InvalidHeader)`.
+    /// The http crate accepts arbitrary bytes >= 32 (including non-ASCII UTF-8 bytes),
+    /// so the test uses a control character (NUL, 0x00) that `HeaderValue::from_str`
+    /// rejects.
     #[test]
     fn harvest_client_new_rejects_non_ascii_token() {
         // NUL byte (0x00) is < 32 and is rejected by HeaderValue::from_str.
-        let result = HarvestClient::new("token\x00value", "123456");
+        let result = HarvestClient::new(&ApiToken::new("token\x00value"), "123456");
         assert!(
             result.is_err(),
             "token containing a control character must return Err(InvalidHeader)"
         );
     }
 
-    /// M3-F2: Invalid characters in the account ID must return Err instead of panicking.
+    /// Invalid characters in the account ID must return Err instead of panicking.
     ///
     /// Uses a newline (0x0A) which is < 32 and is explicitly rejected by `HeaderValue`.
     #[test]
     fn harvest_client_new_rejects_non_ascii_account_id() {
         // Newline (0x0A) is < 32 and is rejected by HeaderValue::from_str.
-        let result = HarvestClient::new("valid_token", "12345\n6789");
+        let result = HarvestClient::new(&ApiToken::new("valid_token"), "12345\n6789");
         assert!(
             result.is_err(),
             "account_id containing a newline must return Err(InvalidHeader)"
