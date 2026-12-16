@@ -248,7 +248,6 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `EntryMsg::Loaded`.
     fn on_entries_loaded(
         &mut self,
         r#gen: u64,
@@ -266,7 +265,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `EntryMsg::AssignmentsLoaded`.
+    /// Discards stale responses and rebuilds the project options and task list.
     fn on_assignments_loaded(
         &mut self,
         r#gen: u64,
@@ -288,7 +287,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `EntryMsg::ProjectSelected`.
     fn on_project_selected(&mut self, idx: usize) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -306,7 +304,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `EntryMsg::Created`.
+    /// Adds the created entry to the day's list and the budget bookings, unless the user left that date.
     fn on_created(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
         // A create submitted as the lead can still be in flight when
         // impersonation starts; without this guard the response would
@@ -341,7 +339,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `EntryMsg::Updated`.
+    /// Replaces the entry in the day's list and updates the budget bookings.
     fn on_updated(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -366,7 +364,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `EntryMsg::Delete`.
+    /// Sends the delete request to Harvest.
     fn on_delete(&mut self, id: i64) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -387,7 +385,7 @@ impl EasyHarvest {
         )
     }
 
-    /// Handles `EntryMsg::Deleted`.
+    /// Removes the entry from the list and its hours from the budget bookings.
     fn on_deleted(&mut self, result: Result<i64, String>) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -403,7 +401,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `EntryMsg::TimerStart`.
+    /// Asks Harvest to restart the entry's timer.
     fn on_timer_start(&mut self, id: i64) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -422,7 +420,7 @@ impl EasyHarvest {
         )
     }
 
-    /// Handles `EntryMsg::TimerStop`.
+    /// Asks Harvest to stop the entry's timer.
     fn on_timer_stop(&mut self, id: i64) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -436,7 +434,7 @@ impl EasyHarvest {
         )
     }
 
-    /// Handles `EntryMsg::TimerStarted`.
+    /// Stores the started entry as the only running one; ignores responses for another date.
     fn on_timer_started(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -466,7 +464,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `EntryMsg::TimerStopped`.
+    /// Stores the stopped entry; ignores responses for another date.
     fn on_timer_stopped(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -487,7 +485,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `EntryMsg::FillRemaining`.
+    /// Fills the hours input with the gap between the work-day timer and the booked hours.
     fn on_fill_remaining(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -522,7 +520,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `EntryMsg::TemplateApply`.
+    /// Prefills the entry form, opening it if needed, from the template.
     fn on_template_apply(&mut self, idx: usize) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();

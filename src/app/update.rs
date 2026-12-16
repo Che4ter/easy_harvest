@@ -170,7 +170,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `Message::CurrentUserLoaded`.
+    /// Stores the user and starts the page load plus the background carryover sync, unsubmitted check, company and budget loads.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
         match result {
             Ok(info) => {
@@ -207,7 +207,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `Message::TrayUnavailable`.
+    /// Marks the tray unavailable and reopens the window if it was closed.
     fn on_tray_unavailable(&mut self) -> Task<Message> {
         self.window.tray_available = false;
         // The window may have already been closed under the assumption that
@@ -222,7 +222,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `Message::TrayToggle`.
+    /// Focuses the window, or reopens it with an unsubmitted check when it was closed.
     fn on_tray_toggle(&mut self) -> Task<Message> {
         if let Some(id) = self.window_id {
             // Window exists — bring it to front.
@@ -239,7 +239,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `Message::StartUpdate`.
+    /// Starts downloading the update binary.
     fn on_start_update(&mut self) -> Task<Message> {
         let assets = match &self.update_state {
             UpdateState::Available {
@@ -261,7 +261,7 @@ impl EasyHarvest {
         )
     }
 
-    /// Handles `Message::UpdateDownloaded`.
+    /// Verifies the checksum, then installs and relaunches on the blocking pool.
     fn on_update_downloaded(&mut self, result: Result<Vec<u8>, String>) -> Task<Message> {
         let assets = match &self.update_state {
             UpdateState::Downloading { assets } => assets.clone(),
@@ -373,7 +373,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `NavMsg::PageChanged`.
+    /// Switches the page, dismissing open forms, and loads its data; the load waits until the current user is known.
     fn on_page_changed(&mut self, page: Page) -> Task<Message> {
         if self.impersonating.is_some() && matches!(page, Page::Billable | Page::ProjectTracking) {
             return Task::none();

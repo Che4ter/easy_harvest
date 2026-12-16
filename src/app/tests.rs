@@ -852,7 +852,7 @@ fn holiday_assignment(
     project_name: &str,
     task_id: i64,
     billable: bool,
-) -> crate::harvest::models::ProjectAssignment {
+) -> ProjectAssignment {
     use crate::harvest::models::ProjectTaskAssignment;
     ProjectAssignment {
         id: assignment_id,

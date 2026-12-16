@@ -157,7 +157,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `WorkDayMsg::Resume`.
+    /// Clears the end time, records the gap as a break, saves the day and syncs the tray.
     fn on_resume(&mut self) -> Task<Message> {
         let now = self.now;
         let mut day = self.work_day_store.get_or_default(now.date());
@@ -180,7 +180,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `WorkDayMsg::EditSave`.
+    /// Validates the edited times and breaks, saves the day, leaves edit mode and syncs the tray.
     fn on_edit_save(&mut self) -> Task<Message> {
         let mut day = self.work_day_store.get_or_default(self.current_date);
         let mut errors: Vec<&str> = Vec::new();

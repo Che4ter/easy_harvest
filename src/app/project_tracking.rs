@@ -328,7 +328,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `ProjectTrackingMsg::YearPrev`.
+    /// Steps to the previous year and reloads that year's entries.
     fn on_project_tracking_year_prev(&mut self) -> Task<Message> {
         self.project_tracking.year -= 1;
         self.project_tracking.entries.clear();
@@ -346,7 +346,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `ProjectTrackingMsg::YearNext`.
+    /// Steps to the next year and reloads that year's entries.
     fn on_project_tracking_year_next(&mut self) -> Task<Message> {
         self.project_tracking.year += 1;
         self.project_tracking.entries.clear();
@@ -364,7 +364,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `ProjectTrackingMsg::Refresh`.
+    /// Clears the cached entries and reloads both the personal and the managed budgets.
     fn on_project_tracking_refresh(&mut self) -> Task<Message> {
         self.project_tracking.entries.clear();
         self.project_tracking.entries.shrink_to_fit();
@@ -383,7 +383,6 @@ impl EasyHarvest {
         Task::batch([manual, self.start_managed_budgets_load()])
     }
 
-    /// Handles `ProjectTrackingMsg::EntriesLoaded`.
     fn on_project_tracking_entries_loaded(
         &mut self,
         r#gen: u64,
@@ -403,7 +402,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::ManagedLoaded`.
+    /// Builds the managed and personal hour budgets and starts loading each one's person split.
     fn on_project_tracking_managed_loaded(
         &mut self,
         r#gen: u64,
@@ -441,7 +440,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `ProjectTrackingMsg::SplitLoaded`.
+    /// Stores a budget's person split; for a personal budget it also derives spent and remaining hours.
     fn on_project_tracking_split_loaded(
         &mut self,
         r#gen: u64,
@@ -472,7 +471,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::DragOver`.
     fn on_project_tracking_drag_over(&mut self, slot: usize) -> Task<Message> {
         if let Some(drag) = &mut self.project_tracking.drag {
             drag.over = Some(slot);
@@ -480,7 +478,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::DragLeave`.
     fn on_project_tracking_drag_leave(&mut self) -> Task<Message> {
         if let Some(drag) = &mut self.project_tracking.drag {
             drag.over = None;
@@ -488,7 +485,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::DragDrop`.
+    /// Moves the dragged card to the drop slot; a drop outside the list cancels.
     fn on_project_tracking_drag_drop(&mut self) -> Task<Message> {
         // Released outside the list (`over == None`) acts as a cancel.
         if let Some(DragState {
@@ -501,7 +498,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::EditBudget`.
+    /// Opens the budget form prefilled from the stored budget.
     fn on_project_tracking_edit_budget(&mut self, id: u64) -> Task<Message> {
         let year = self.project_tracking.year;
         if let Some(budget) = self
@@ -535,7 +532,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::DeleteBudget`.
+    /// Deletes the budget and saves the budgets file, restoring it if the save fails.
     fn on_project_tracking_delete_budget(&mut self, id: u64) -> Task<Message> {
         let year = self.project_tracking.year;
         // Stash the item before removing so we can roll back on save failure.
@@ -564,7 +561,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::NameChanged`.
     fn on_project_tracking_name_changed(&mut self, v: String) -> Task<Message> {
         if let Some(f) = &mut self.project_tracking.form {
             f.name_input = v;
@@ -573,7 +569,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::BudgetHoursChanged`.
     fn on_project_tracking_budget_hours_changed(&mut self, v: String) -> Task<Message> {
         if let Some(f) = &mut self.project_tracking.form {
             f.budget_hours_input = v;
@@ -582,7 +577,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::ProjectQueryChanged`.
     fn on_project_tracking_project_query_changed(&mut self, v: String) -> Task<Message> {
         if let Some(f) = &mut self.project_tracking.form {
             f.project_query = v;
@@ -590,7 +584,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::ProjectSelected`.
     fn on_project_tracking_project_selected(&mut self, idx: usize) -> Task<Message> {
         if let Some(f) = &mut self.project_tracking.form {
             if let Some(a) = self.assignments.iter().filter(|a| a.is_active).nth(idx) {
@@ -606,7 +599,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::ProjectRemoved`.
     fn on_project_tracking_project_removed(&mut self, pid: i64) -> Task<Message> {
         if let Some(f) = &mut self.project_tracking.form {
             f.selected_projects.retain(|(id, _, _)| *id != pid);
@@ -614,7 +606,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::ScopeChanged`.
     fn on_project_tracking_scope_changed(&mut self, scope: BudgetScope) -> Task<Message> {
         if let Some(f) = &mut self.project_tracking.form {
             f.scope = scope;
@@ -622,7 +613,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `ProjectTrackingMsg::FormSubmit`.
+    /// Validates the form and saves the budget, keeping the form open if the save fails, then reloads the entries.
     fn on_project_tracking_form_submit(&mut self) -> Task<Message> {
         let Some(form) = &self.project_tracking.form else {
             return Task::none();

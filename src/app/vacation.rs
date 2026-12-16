@@ -127,7 +127,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `VacationMsg::YearPrev`.
+    /// Steps to the previous year and reloads its vacation entries.
     fn on_vacation_year_prev(&mut self) -> Task<Message> {
         self.vacation.year -= 1;
         self.vacation.entries.clear();
@@ -143,7 +143,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `VacationMsg::YearNext`.
+    /// Steps to the next year and reloads its vacation entries.
     fn on_vacation_year_next(&mut self) -> Task<Message> {
         self.vacation.year += 1;
         self.vacation.entries.clear();
@@ -159,7 +159,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `VacationMsg::Refresh`.
+    /// Clears the vacation entries and reloads them.
     fn on_vacation_refresh(&mut self) -> Task<Message> {
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();
@@ -173,7 +173,6 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `VacationMsg::EntriesLoaded`.
     fn on_vacation_entries_loaded(
         &mut self,
         r#gen: u64,
@@ -193,7 +192,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `VacationMsg::ShowForm`.
+    /// Opens the form with the first holiday task preselected.
     fn on_vacation_show_form(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -204,7 +203,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `VacationMsg::HideForm`.
     fn on_vacation_hide_form(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -213,7 +211,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `VacationMsg::FromChanged`.
     fn on_vacation_from_changed(&mut self, v: String) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -225,7 +222,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `VacationMsg::ToChanged`.
     fn on_vacation_to_changed(&mut self, v: String) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -237,7 +233,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `VacationMsg::DayTypeFull`.
     fn on_vacation_day_type_full(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -248,7 +243,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `VacationMsg::DayTypeHalf`.
     fn on_vacation_day_type_half(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -259,7 +253,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `VacationMsg::TaskSelected`.
     fn on_vacation_task_selected(&mut self, task_id: i64) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -271,7 +264,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `VacationMsg::FormSubmit`.
+    /// Validates the dates and holiday task, then creates the vacation entries in Harvest.
     fn on_vacation_form_submit(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -331,7 +324,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `VacationMsg::EntriesCreated`.
+    /// Adds the created entries that belong to the shown year, skipping ones already listed.
     fn on_vacation_entries_created(
         &mut self,
         result: Result<Vec<TimeEntry>, String>,
@@ -379,7 +372,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `VacationMsg::DeleteEntry`.
+    /// Sends the delete request to Harvest.
     fn on_vacation_delete_entry(&mut self, id: i64) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -399,7 +392,7 @@ impl EasyHarvest {
         )
     }
 
-    /// Handles `VacationMsg::EntryDeleted`.
+    /// Removes the entry and recomputes the vacation summary.
     fn on_vacation_entry_deleted(&mut self, result: Result<i64, String>) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();

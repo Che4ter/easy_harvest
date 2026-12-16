@@ -112,7 +112,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `StatsMsg::Refresh`.
+    /// Clears the cached statistics and reloads them.
     fn on_stats_refresh(&mut self) -> Task<Message> {
         self.loading = true;
         self.year_balance = None;
@@ -122,7 +122,7 @@ impl EasyHarvest {
         self.load_stats_task()
     }
 
-    /// Handles `StatsMsg::YearPrev`.
+    /// Steps to the previous year and reloads the statistics.
     fn on_stats_year_prev(&mut self) -> Task<Message> {
         self.overtime_year -= 1;
         self.year_balance = None;
@@ -138,7 +138,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `StatsMsg::YearNext`.
+    /// Steps to the next year and reloads the statistics.
     fn on_stats_year_next(&mut self) -> Task<Message> {
         self.overtime_year += 1;
         self.year_balance = None;
@@ -154,7 +154,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Handles `StatsMsg::Loaded`.
+    /// Stores the statistics and saves the next year's carryover if it is missing, never while impersonating.
     fn on_stats_loaded(
         &mut self,
         r#gen: u64,
@@ -206,7 +206,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `StatsMsg::ShowAdjForm`.
     fn on_stats_show_adj_form(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -215,7 +214,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `StatsMsg::HideAdjForm`.
     fn on_stats_hide_adj_form(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -224,7 +222,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `StatsMsg::AdjDateChanged`.
     fn on_stats_adj_date_changed(&mut self, v: String) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -236,7 +233,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `StatsMsg::AdjHoursChanged`.
     fn on_stats_adj_hours_changed(&mut self, v: String) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -248,7 +244,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `StatsMsg::AdjReasonChanged`.
     fn on_stats_adj_reason_changed(&mut self, v: String) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -260,7 +255,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Handles `StatsMsg::AdjSubmit`.
+    /// Saves a new overtime adjustment, undoing it if the save fails, and refreshes the statistics.
     fn on_stats_adj_submit(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -305,7 +300,7 @@ impl EasyHarvest {
         Task::done(Message::Stats(StatsMsg::Refresh))
     }
 
-    /// Handles `StatsMsg::AdjDelete`.
+    /// Deletes the overtime adjustment, restoring it if the save fails, and refreshes the statistics.
     fn on_stats_adj_delete(&mut self, id: u64) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
