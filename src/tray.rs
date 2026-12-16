@@ -63,26 +63,62 @@ fn build_menu(phase: WorkPhase) -> (Menu, MenuIds) {
     };
 
     let menu = Menu::new();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+    )]
     let _ = menu.append(&toggle);
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+    )]
     let _ = menu.append(&PredefinedMenuItem::separator());
 
     match phase {
         WorkPhase::NotStarted => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+            )]
             let _ = menu.append(&start_day);
         }
         WorkPhase::Working => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+            )]
             let _ = menu.append(&start_break);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+            )]
             let _ = menu.append(&end_day);
         }
         WorkPhase::OnBreak => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+            )]
             let _ = menu.append(&end_break);
         }
         WorkPhase::Ended => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+            )]
             let _ = menu.append(&resume_day);
         }
     }
 
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+    )]
     let _ = menu.append(&PredefinedMenuItem::separator());
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+    )]
     let _ = menu.append(&quit);
 
     (menu, ids)
@@ -182,6 +218,10 @@ fn spawn_tray_thread(
             // Initialize GTK on this thread so the tray can render.
             #[cfg(target_os = "linux")]
             if gtk::init().is_err() {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the receiver may already be gone; the thread ends right after"
+                )]
                 let _ = ready_tx.send(Err("GTK init failed".into()));
                 return;
             }
@@ -190,6 +230,10 @@ fn spawn_tray_thread(
             let icon = match Icon::from_rgba(TRAY_32.to_vec(), 64, 64) {
                 Ok(i) => i,
                 Err(e) => {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the receiver may already be gone; the thread ends right after"
+                    )]
                     let _ = ready_tx.send(Err(format!("Icon error: {e}")));
                     return;
                 }
@@ -205,11 +249,19 @@ fn spawn_tray_thread(
             {
                 Ok(t) => t,
                 Err(e) => {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the receiver may already be gone; the thread ends right after"
+                    )]
                     let _ = ready_tx.send(Err(format!("TrayIcon build error: {e}")));
                     return;
                 }
             };
 
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the receiver may already be gone; the thread ends right after"
+            )]
             let _ = ready_tx.send(Ok(()));
 
             // Event loop: poll menu events, icon clicks, and incoming commands.
@@ -365,6 +417,10 @@ impl subscription::Recipe for TrayRecipe {
                             tokio::select! {
                                 () = notify.notified() => {
                                     let new_phase = phase.lock().map_or_default(|p| *p);
+                                    #[expect(
+                                        clippy::let_underscore_must_use,
+                                        reason = "the tray thread has ended when the receiver is gone"
+                                    )]
                                     let _ = cmd_tx.send(TrayCommand::UpdatePhase(new_phase));
                                     return Some((
                                         Message::TrayMenuRefreshed,

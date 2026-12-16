@@ -912,17 +912,13 @@ mod tests {
     #[test]
     fn test_month_summaries_balance_correct() {
         // January 2025: 23 working days × 8h = 184h expected
-        let entries: Vec<_> = (1..=23u32)
-            .map(|i| entry(&format!("2025-01-{:02}", i + 5), 8.0, 1, false))
-            .collect();
-        // Just book exactly one day (8h) and check balance = 8 - 184 = -176
+        // Book exactly one day (8h) and check balance = 8 - 184 = -176
         let single = vec![entry("2025-01-06", 8.0, 1, false)];
         let summaries = month_summaries(&single, 2025, None, 8.0, &[], far_future());
         let jan = &summaries[0];
         assert!((jan.total_hours - 8.0).abs() < 1e-9);
         assert!((jan.expected_hours - 184.0).abs() < 1e-9); // 23 days × 8h
         assert!((jan.balance_hours - (8.0 - 184.0)).abs() < 1e-9);
-        let _ = entries; // silence unused warning
     }
 
     #[test]

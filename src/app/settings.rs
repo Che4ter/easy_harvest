@@ -1104,6 +1104,10 @@ fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> V
                 if src_file.is_file()
                     && let Some(name) = src_file.file_name()
                 {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the cache is downloaded again on the next API call"
+                    )]
                     let _ = std::fs::copy(&src_file, dst_cache.join(name));
                 }
             }
