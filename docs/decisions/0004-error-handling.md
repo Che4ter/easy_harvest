@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-16
 decision-makers: owner
 category: quality
@@ -66,8 +66,7 @@ Logging (decided by the owner, 2026-12-16: option (c)):
 Chosen: typed enums per module, `Display` strings at the `Task` boundary, no
 `anyhow`, and option (c) for logging. The options below were decided at the
 checkpoint and revised after an independent review (owner decisions of
-2026-12-16, marked A to D below); the status stays `proposed` until the owner
-accepts at merge.
+2026-12-16, marked A to D below); accepted by the owner on 2026-12-16.
 
 ### Error types per layer
 
