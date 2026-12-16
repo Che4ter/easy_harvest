@@ -1,0 +1,56 @@
+{
+  "assignments": [
+    {
+      "id": 5001,
+      "project": {
+        "id": 1001,
+        "name": "Project A",
+        "code": "PA"
+      },
+      "client": {
+        "id": 6001,
+        "name": "Client A"
+      },
+      "is_active": true,
+      "is_project_manager": true,
+      "budget": 80.5,
+      "task_assignments": [
+        {
+          "id": 7001,
+          "task": {
+            "id": 2001,
+            "name": "Task A"
+          },
+          "is_active": true,
+          "billable": true
+        },
+        {
+          "id": 7002,
+          "task": {
+            "id": 2002,
+            "name": "Task B"
+          },
+          "is_active": false,
+          "billable": null
+        }
+      ]
+    },
+    {
+      "id": 5002,
+      "project": {
+        "id": 1002,
+        "name": "Project B",
+        "code": null
+      },
+      "client": {
+        "id": 6002,
+        "name": "Client B"
+      },
+      "is_active": false,
+      "is_project_manager": false,
+      "budget": null,
+      "task_assignments": []
+    }
+  ],
+  "fetched_at": "2026-03-02T08:15:30.123456789Z"
+}

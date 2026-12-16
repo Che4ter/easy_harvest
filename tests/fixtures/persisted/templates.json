@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "label": "Template A",
+      "project_id": 1001,
+      "task_id": 2001,
+      "hours": "1:30",
+      "notes": "Notes A"
+    },
+    {
+      "label": "Template B",
+      "project_id": 1002,
+      "task_id": 2002,
+      "hours": "",
+      "notes": ""
+    }
+  ]
+}

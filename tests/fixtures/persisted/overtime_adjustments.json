@@ -1,0 +1,19 @@
+{
+  "next_id": 3,
+  "years": {
+    "2026": [
+      {
+        "id": 1,
+        "date": "2026-01-15",
+        "hours": 2.5,
+        "reason": "Reason A"
+      },
+      {
+        "id": 2,
+        "date": "2026-02-20",
+        "hours": -1.25,
+        "reason": "Reason B"
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "next_id": 3,
+  "budgets": [
+    {
+      "id": 1,
+      "name": "Budget A",
+      "budget_hours": 120.5,
+      "project_ids": [1001, 1002],
+      "task_ids": [2001],
+      "start_date": "2025-01-01",
+      "created_at": "2025-01-01T08:00:00Z"
+    },
+    {
+      "id": 2,
+      "name": "Budget B",
+      "budget_hours": 40.0,
+      "project_ids": [1003]
+    }
+  ]
+}
