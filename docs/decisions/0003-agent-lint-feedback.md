@@ -51,7 +51,10 @@ Chosen option: **(b), the PostToolUse hook, with its own target directory
 criteria. The finding arrives with the tool result of the edit that caused
 it. The hook needs no language server, and an edit costs about 1.5 s on a
 warm build. With its own target directory the hook never waits for the
-agent's builds, and two parallel agents waited less than 1 s. The official
+agent's builds. Two parallel agents each hold a lock only against the other's
+hook run: we expect a wait under 1 s, inferred from the shared-`target/` runs
+below (added delay at most 0.85 s). We did not run two sessions against the
+own target directory. The official
 `rust-analyzer-lsp` plugin stays recommended for rustc diagnostics and code
 navigation.
 
@@ -90,6 +93,7 @@ to its own file (`stats.rs`, `unsubmitted.rs`), then ran
 |---|---|---|---|---|
 | (b), shared `target/`, with the agents' `cargo check` | 6 | 3 (4 messages) | 1.36–1.69 s | ≤ 0.35 s over 1.34 s alone |
 | (b), shared `target/`, two edits sent in one message | 6 | 3 | 1.43–2.19 s | ≤ 0.85 s |
+| (b), shared `target/`, second run (pb2) | 6 | 2 (3 messages) | 1.35–1.57 s | ≤ 0.23 s |
 | (c), shared `target/` | 2 | 0 | 0.31–1.39 s | none. Both sessions were told about both files' findings, including the file the other session edited |
 
 A scripted test checked the stall case. While a cold
@@ -105,8 +109,10 @@ easy_harvest, about 1.2 GB.
 
 ### Consequences
 
-* Good: the agent sees the clippy finding for its edit before its next step,
-  in cloud sessions too.
+* Good: the agent sees the clippy finding for its edit before its next step.
+  This needs `bash`, `jq` and `cargo` in the session. Cloud sessions were
+  not measured; we expect it to work there because no language server is
+  involved.
 * Good: the agent's own `cargo build` and `cargo test` never hold up the
   hook, and the hook never holds them up.
 * Bad: every `.rs` edit waits about 1.5 s for clippy on a warm build.
@@ -116,10 +122,24 @@ easy_harvest, about 1.2 GB.
 * Bad: `target/clippy-feedback` takes about 1.2 GB more disk.
 * Bad: two parallel agents share `target/clippy-feedback`, so a hook run can
   wait for the other agent's run. Measured: less than 1 s.
+* Bad: findings are filtered by the primary span of each message, so a
+  finding that the edit caused but clippy reports elsewhere is missed: a
+  newly unused import (reported on the `use` line), function-level lints
+  (reported on the signature), and pure deletions. `scripts/quality-gate.sh`
+  and CI check the whole tree and catch them.
 * Bad: the hook lints the host target only. `cfg(windows)` code edited on
   Linux is checked by `scripts/quality-gate.sh` and CI, not by the hook.
 * Bad: the hook needs `bash`, `jq`, `timeout` and `realpath`. On Windows
-  without Git Bash and jq it does nothing, silently.
+  without Git Bash and jq it does nothing, silently. To enable it there,
+  install jq (`winget install jqlang.jq`) and run Claude Code with Git Bash.
+  Untested on Windows.
+* Bad: the fallback for an `Edit` payload without `structuredPatch` needs jq
+  1.7 or newer (older versions return byte offsets for non-ASCII text); below
+  that the hook skips such edits.
+* The hook only acts on files under `CLAUDE_PROJECT_DIR` (or the working
+  directory) whose cargo workspace root is that directory. Any other `.rs`
+  file is ignored without running clippy, so build scripts of a foreign crate
+  never run.
 
 ### Confirmation
 
@@ -129,6 +149,8 @@ easy_harvest, about 1.2 GB.
 * An edit on a `len_zero` line reports `len_zero`, with or without the
   `structuredPatch` hunks.
 * An edit on another line of the same file reports nothing.
+* A `.rs` file in a second crate outside the project runs no clippy and
+  creates no `target/` there.
 * A non-`.rs` edit runs no clippy.
 * A crate that does not compile gives the advisory line and exit 0.
 
@@ -140,8 +162,10 @@ easy_harvest, about 1.2 GB.
   findings, where `rust-analyzer.toml` did not.
 * Bad: it needs a language server, and cloud sessions start none.
 * Bad: it conflicts with the official `rust-analyzer-lsp` plugin, because
-  two servers would run for `.rs` files. The official plugin is enabled at
-  user scope, so using (a) means turning it off there: an owner action.
+  two servers would run for `.rs` files. The official plugin is enabled in
+  the tracked project `.claude/settings.json` and possibly at user scope, so
+  using (a) means turning it off in both: a change to the project settings
+  plus an owner action for user scope.
 * Bad: when the finding arrives depends on the next model request after
   flycheck finishes (10 s here). The agent can take one or more further steps
   without it.

@@ -10,6 +10,6 @@ when it is important.
 |---|---|---|
 | Plan 1: foundation | in progress | [plan](superpowers/plans/2026-12-16-rust-quality-foundation.md): baseline, docs approach, research, lint profile, rule files, dependency checks, CI |
 | Owner checkpoint | planned | review of plan 1 before the next plans |
-| Plan 2: feedback | planned | the feedback loop from lints and checks back to the agent, as a spike and a local hook |
+| Plan 2: feedback | decided, hook in place | [ADR-0003](decisions/0003-agent-lint-feedback.md): clippy findings reach the agent through a PostToolUse hook (`.claude/hooks/clippy-feedback.sh`); remaining: owner acceptance of the ADR |
 | Plan 3: rebuild branches | planned | one branch per theme, each reviewed by the owner; architecture last, after its decisions |
 | Plan 4: move to buenzli | planned | the rules move into agent-buenzli, easy_harvest migrates to managed rules, then evaluation |
