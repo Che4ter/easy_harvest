@@ -33,6 +33,9 @@ cargo shear --locked --deny-warnings
 step "cargo deny check"
 cargo deny check
 
+step "cargo deny check (scripts/clippy-probe lockfile)"
+cargo deny --manifest-path scripts/clippy-probe/Cargo.toml --config deny.toml check
+
 # Pinned like the CI job `zizmor`; 1.33.1 was published to PyPI on 2026-11-22.
 step "zizmor .github/workflows"
 if command -v uvx >/dev/null 2>&1; then
