@@ -30,7 +30,9 @@ split per calendar day, which this design provides.
 2. **Retroactive, every missed midnight.** If the app was closed or the machine
    asleep, the split happens on the next clock read for every midnight that
    passed: the open day ends at 24:00, each full day in between becomes
-   00:00–24:00, and today starts at 00:00.
+   00:00–24:00, and today starts at 00:00. This applies to work days opened
+   since this version first ran; a day left open before the upgrade is not
+   split forward but flagged for correction (see When the split runs).
 3. **Breaks split too.** A break open at midnight ends at 24:00 with the day;
    the next day starts at 00:00 with an open break from 00:00.
 4. **End of day is exactly 24:00** in all arithmetic and display.
@@ -80,8 +82,29 @@ split per calendar day, which this design provides.
   (`WorkDayStore`, `src/state/persistence.rs`). The in-memory store holds the
   month the day view shows, which may not be today's month.
 - `crate::time::Time` wraps `jiff::civil::Time` and cannot hold 24:00.
-- All clock reads go through `EasyHarvest::refresh_now` on the injected
-  `Clock` (ADR-0005); `Clock::Fixed` makes midnight testable.
+- Clock reads use the injected `Clock` (ADR-0005) in two places:
+  `EasyHarvest::refresh_now` at the top of every `update`, and once in
+  `EasyHarvest::new` at startup (before the first message). `Clock::Fixed`
+  makes midnight testable. The unit-test instance (`test_instance`) starts at
+  2025-01-15 12:00 UTC, so a test that sets the clock to the evening before
+  moves the clock *backwards*.
+- The work-day transitions (`WorkDayMsg::Start`, `StartBreak`, `EndBreak`,
+  `End`, `Resume`) act on `now.date()` but read and write `work_day_store`,
+  which holds the month of `current_date`. The day view shows their buttons
+  only on today, but the tray sends them whatever the view shows; only
+  `sync_tray_phase` loads today's month itself when the store holds another.
+- Work-day edit state (`WorkDayEditState`) holds only strings, shown as
+  `HH:MM`; `EditSave` re-parses every field and so drops stored seconds, and
+  `BreakDelete` shifts break indices.
+- `Resume` sets `end_time = None`; `EditSave` sets it to `None` on an empty
+  end field.
+- RSUI-08: multi-file I/O runs in a `Task`, not in `update`.
+  `sync_tray_phase` already loads a month file inside `update` (precedent).
+- `list_time_entries` (`src/harvest/client.rs`) takes six positional
+  `Option` parameters.
+- The persisted-format generator (`generate_persisted_fixtures`) is
+  run-once — its output bytes are the contract; `round_trip` sweeps every
+  file under `tests/fixtures/persisted/work_days/`.
 - A corrupt/unreadable month file: `load` returns an empty store; corrupt →
   backed up and banner; unreadable → `save` refuses (`StoreError::NotLoaded`).
 - `WorkDay`/`Break` have no `deny_unknown_fields`; serde drops unknown fields
@@ -132,7 +155,25 @@ which instant it was. A full instant beside it could disagree with it.
 - When set, the corresponding `end`/`end_time` is stored as `23:59:59`.
 - Reading: the flag wins. A record with the flag but `end_time` ≠ 23:59:59 (hand
   edited) is read as ending at 24:00. A record with `23:59:59` and no flag is
-  an ordinary 23:59:59 end (written by an older version or a user).
+  an ordinary 23:59:59 end (written by an older version or a user); no
+  heuristic (such as "the next date starts at 00:00:00") turns it into 24:00.
+  A flag whose `end`/`end_time` is null (hand edited) is ignored: the record
+  or break is open.
+- **Invariant:** `ends_at_midnight` is set only while the matching end is
+  `Some`. Every path that clears or replaces an end clears the flag with it:
+  `Resume`, `EditSave` with an empty or changed end field, and any later
+  transition that sets a new end.
+- **An older version saving a month strips the new fields from the whole
+  month,** not only from the record it changed: it re-serialises the file.
+  Split days then end at 23:59:59 (1 s short each) and every time loses its
+  offset, so it is resolved in the zone (below). This is the accepted cost
+  of approach C; nothing else is lost.
+- **Split start date.** `settings.json` gains `midnight_split_since:
+  Option<Date>` (`#[serde(default, skip_serializing_if =
+  "Option::is_none")]`). It is written once, with today's date, on the first
+  start of a version that has this feature, and never moved after that. If
+  an older version saves `settings.json` and drops it, the next start writes
+  it again with that day's date (the safe direction: fewer records are split).
 - **UTC offsets.** Each stored time gains an optional offset beside it:
   `WorkDay.start_offset`, `WorkDay.end_offset`, `Break.start_offset`,
   `Break.end_offset`, as `"+01:00"` text, `#[serde(default,
@@ -141,12 +182,25 @@ which instant it was. A full instant beside it could disagree with it.
   when they save, which leaves a consistent offset-less record.
 - **Resolving a time to an instant** (date + wall time + offset): with an
   offset, exact. Without one (records from before this version, or saved by
-  an older version), the time is resolved in the current time zone; in the
-  repeated October hour that takes the earlier offset (jiff's
-  `compatible`). For a 24:00 end the date is the next day, time 00:00, and
-  `end_offset` is the offset in force at that midnight.
+  an older version), the time is resolved in the current time zone with
+  jiff's `compatible` disambiguation: in the repeated October hour that takes
+  the earlier offset; in the skipped March hour (02:00–02:59, which no clock
+  read can produce but a legacy hand edit can) it takes the later instant,
+  so 02:30 reads as 03:30 CEST. For a 24:00 end the date is the next day,
+  time 00:00, and `end_offset` is the offset in force at that midnight. In a
+  zone where a DST switch skips local midnight (not `Europe/Zurich`), "24:00"
+  and "next local midnight" mean the start of the next day (jiff's
+  `start_of_day`), and the split happens at that instant.
 - New golden fixture for a split month (a split day, a split break, offsets
-  across a DST night).
+  across a DST night) as its own month file under
+  `tests/fixtures/persisted/work_days/` (so `round_trip` covers it), written
+  by its own `#[ignore]`d run-once generator; the existing generator is not
+  re-run and existing fixture bytes do not change.
+- A test proves the older-version claim: it deserialises the new fixture
+  into a copy of today's `WorkDay`/`Break` shape (no new fields, defined in
+  the test), checks every day reads as ended (split ends as 23:59:59), and
+  re-serialises it; the result loads in this version as the same days
+  without flags and offsets.
 
 ### Model (`src/state/work_day.rs`)
 
@@ -155,6 +209,17 @@ which instant it was. A full instant beside it could disagree with it.
   are differences of instants. `now` is passed as a `Timestamp`, not a `Time`;
   the zone for offset-less times is passed as an argument. `phase` is
   unchanged in meaning.
+- **An open record dated before today counts up to its own 24:00,** not up
+  to `now`. Such a record exists only when it was not split (older than the
+  look-back or than `midnight_split_since`, an unreadable month, or a split
+  still pending during an edit); counting it to `now` would show days of
+  work. This covers every caller: the hours summary (`hours_summary` in
+  `src/ui/day_view.rs`), the entry form's "Fill" label (same file) and
+  `EntryMsg::FillRemaining` (`src/app/entries.rs`). An open record dated
+  today counts to `now`, as today.
+- A day can last 25 h (00:00–24:00 on the October night), so the bound in
+  `worked_hours`' comment ("at most 86 400 s") becomes 90 000 s; the
+  `i32` conversion still holds.
 - The facade (`crate::time`) gains what this needs — a zone value
   (system zone in the app, a named zone in tests), an offset type with serde,
   "resolve date + time (+ offset) in a zone", "offset of an instant in a
@@ -174,23 +239,51 @@ which instant it was. A full instant beside it could disagree with it.
 
 ### When the split runs
 
-- On every clock read (`refresh_now`, i.e. every message including the 30 s
-  tick) the app checks whether the local date changed since the last read; on
-  startup it always checks. Only then does it look for an open record.
+- On every clock read in `update` (`refresh_now`, i.e. every message
+  including the 30 s tick) the app checks whether the local date moved
+  **forward** since the last read. On startup it always checks, in
+  `EasyHarvest::new` right after `load_startup_stores` and before the initial
+  tray phase is computed, so the first frame and the tray already show the
+  split. Only then does it look for an open record.
+- **A backward date change** (clock set back, or a test moving the fixed
+  clock to an earlier day) only updates the last-seen date: no split, and the
+  day view does not move.
 - **Finding the open record:** the latest record with a start and no end,
   dated before today. Search today's month file and the previous month's file
   (the store not currently in memory is loaded for this). A record open
   longer than that (laptop off for over a month) is out of scope: it is
   left as is, and a banner tells the user to correct it. *(Builder's call:
   how far back to look is fixed by this rule; the banner text is free.)*
+- **Only records from this version's time are split.** An open record dated
+  before `midnight_split_since` (see Persisted format) — a day someone
+  forgot to end before upgrading — is not split, whatever its age; it gets
+  the same "correct it" banner as a record beyond the look-back. Without
+  this, the first start would turn every day since a forgotten legacy record
+  into a 24 h day.
 - **Fresh read:** before splitting, the month files involved are re-read
   from disk (not taken from the in-memory store), so a split already made and
   synced by another machine is seen and not repeated. Beyond that, two
   machines writing the same file at once stay last-writer-wins, as today.
-- **Not during an edit:** while work-day edit mode is open, the split waits;
-  it runs on the first clock read after the edit is saved or cancelled (so a
-  save that writes the edited, still-open record is split afterwards, not
-  undone).
+- **Synchronous, in `update`:** the split's reads and writes (at most two
+  month files) run inside `update`, not in a `Task`. This is a deliberate
+  exception to RSUI-08, with `sync_tray_phase` as precedent: the files are
+  small and local, and the split must be complete before the message that
+  triggered the clock read is handled — a work-day transition from the tray
+  in the same message would otherwise act on the unsplit record and race the
+  write. The plan names this exception where it implements it.
+- **Not during an edit of an affected date:** while work-day edit mode is
+  open on a date the split would write (the open record's date up to and
+  including today), the split is pending; it runs on the first clock read
+  after the edit is saved or cancelled (so a save that writes the edited,
+  still-open record is split afterwards, not undone). Edit mode on any other
+  date does not delay it.
+- **A transition while the split is pending:** any work-day transition
+  (`Start`, `StartBreak`, `EndBreak`, `End`, `Resume`, from the window or
+  the tray) first closes the open edit without saving it (as `EditCancel`;
+  a banner says the unsaved edit was discarded because the day was split at
+  midnight), then runs the split, then applies the transition to the split
+  result. So a tray "End" after midnight ends today's continued record and
+  never lands on an empty record.
 - **Writing:** each affected month file is saved; the in-memory store is
   updated if it holds that month. If a month file is unreadable
   (`load_failed`), nothing is split and the existing save error banner shows.
@@ -200,44 +293,70 @@ which instant it was. A full instant beside it could disagree with it.
   still ends at 24:00, the continuation **stops** before the first such date,
   existing records are left untouched, and nothing runs into today. A banner
   says the running work day of `<date>` was ended at midnight. The same
-  banner applies when the open record is older than the look-back (then it is
-  not split at all; the banner asks the user to correct it). Today's phase is
-  then whatever today's own record says. *(Designer's call, see "Calls made".)*
+  banner applies when the open record is older than the look-back or than
+  `midnight_split_since` (then it is not split at all; the banner asks the
+  user to correct it). Today's phase is then whatever today's own record
+  says. *(Designer's call, see "Calls made".)*
 - The tray phase is re-synced after a split (`sync_tray_phase`).
+
+### Work-day transitions act on today's month
+
+- `Start`, `StartBreak`, `EndBreak`, `End` and `Resume` read and write the
+  record for `now.date()` in **today's** month file, as `sync_tray_phase`
+  already reads it: if `work_day_store` holds another month, today's month
+  is loaded, changed and saved on its own; `work_day_store` is changed only
+  when it holds today's month. Without this, a tray action on 1 Dec while the
+  view shows 30 Nov writes the 1 Dec record into `2026-11.json`, where the
+  December view never finds it.
+- The same synchronous-in-`update` exception to RSUI-08 applies (one month
+  file).
 
 ### Day view follows midnight
 
-- When the local date changes and `current_date` equals the previous date,
-  `current_date` moves to the new date, the work-day store for the new month
-  is loaded (`maybe_reload_work_day_store`) and today's entries are fetched,
-  as when the user presses "Today".
+- When the local date moves forward and `current_date` equals the previous
+  date, `current_date` moves to the new date, the work-day store for the new
+  month is loaded (`maybe_reload_work_day_store`) and today's entries are
+  fetched, as when the user presses "Today".
 - It does **not** move if `current_date` is any other date, or if the user
   is in work-day edit mode or has the entry form open on that date — moving
   under an open edit would apply it to the wrong day. In that case the view
   stays put; the next date change does not "catch up".
 - The existing test `day_rolls_over_on_first_message_after_midnight` (asserts
   `current_date` unchanged) and `timer_running_across_midnight_keeps_its_start_day`
-  (pins the old behaviour) are replaced by tests of the new behaviour.
+  (pins the old behaviour) are replaced by tests of the new behaviour. The
+  replacements set `current_date` (and the store's month) explicitly to the
+  pre-midnight date before crossing midnight, since `test_instance` starts on
+  2025-01-15 and moving its clock to the evening before is a backward change.
 
 ### Edit mode
 
 - A day or break ending at 24:00 shows `24:00` in its end field.
+- **Each edit field carries its origin:** the edit state keeps, beside each
+  input string, the stored value it was opened with (time with seconds,
+  offset, midnight flag), attached to the field itself, not looked up by
+  break index (so `BreakDelete` and `BreakAdd` cannot shift it). A field is
+  **unchanged** when its input string equals the string initially shown; an
+  unchanged field saves its stored value as it was — seconds, offset and
+  flag included. A changed field is parsed as today (`HH:MM`, seconds 0).
 - Saving an edit records the offset for each changed time, resolved in the
-  current zone on the record's date. An unchanged time keeps its stored
-  offset. A typed time in the repeated October hour takes the earlier
-  offset; a typed time that does not exist (02:00–02:59 on the March night)
-  is rejected with an error banner naming the DST switch.
+  current zone on the record's date. A typed time in the repeated October
+  hour takes the earlier offset; a typed time that does not exist
+  (02:00–02:59 on the March night) is rejected with an error banner naming
+  the DST switch.
 - The end fields accept `24:00` (and only end fields; start fields do not) and
   set the flag. Validation treats 24:00 as later than any time of the day, so
   "end after start" and "break within the day" keep working.
-- Clearing or changing a `24:00` end clears the flag.
+- Clearing or changing a `24:00` end clears the flag (see the invariant in
+  Persisted format).
 
 ### Harvest timer running since an earlier day
 
 - When the day view shows today, the app asks Harvest for the user's running
-  entry (`GET /v2/time_entries?is_running=true&user_id=…`; a new
-  `is_running` filter on `list_time_entries`). The call is made when today's
-  entries are loaded, not on every tick.
+  entry (`GET /v2/time_entries?is_running=true&user_id=…`). This is a new
+  dedicated client method `running_entry(user_id)` returning the running
+  entry, if any — not a seventh positional `Option` on
+  `list_time_entries`. The call is made when today's entries are loaded, not
+  on every tick.
 - If the running entry's `spent_date` is before today, the day view shows a
   notice: running since `<date>`, `<project> / <task>`, with a button that
   jumps the day view to that date. The timer itself is not touched.
@@ -250,33 +369,70 @@ which instant it was. A full instant beside it could disagree with it.
 
 - Unit tests on the split function: one midnight, several midnights, open
   break at midnight, month and year boundary, existing later records, flag
-  round trip, 23:59:59 without flag.
+  round trip, 23:59:59 without flag, flag with a null end (ignored), open
+  record before `midnight_split_since` (not split), zone whose DST switch
+  skips midnight (start of day).
+- Unit tests on durations: an open record dated before today counts to its
+  own 24:00, not to `now`; a 25 h October day.
 - App tests with `Clock::Fixed` across midnight: split on tick, split on
-  startup (retroactive), view follows only when on today, view stays during
-  edit, tray phase after split.
+  startup in `new`'s path (retroactive), backward date change (no split, view
+  stays), view follows only when on today, view stays during edit, tray
+  phase after split, `Resume` and `EditSave` clear the flag.
+- App tests for the transitions: a tray `End` on 1 Dec while the view shows
+  30 Nov writes `2026-12.json` and leaves `2026-11.json` unchanged; a tray
+  transition while a split is pending behind an edit discards the edit,
+  splits, then applies the transition to today's continued record.
+- Edit tests: unchanged fields keep seconds, offset and flag; deleting a
+  break before an unchanged one keeps the unchanged one's stored values.
 - DST nights in `Europe/Zurich`: March and October, split and unsplit,
   break across the switch, edit in the repeated hour, edit in the missing
-  hour, offset-less legacy record on a DST night.
-- Golden fixture for the new fields; existing fixtures unchanged.
+  hour, offset-less legacy record on a DST night, offset-less legacy time in
+  the skipped March hour.
+- Golden fixture for the new fields as its own month file with its own
+  run-once generator; the older-shape round-trip test (Persisted format);
+  existing fixtures unchanged; `settings.json` fixture unchanged (no
+  `midnight_split_since` in it).
+- Client test for `running_entry` against the stub server (query carries
+  `is_running=true` and the user id).
 - Manual (Task 45 list): run across a real midnight on Windows and Linux.
 
 ## Calls made (designer, not owner)
 
-- Split files are re-read from disk first; the split waits while edit mode is open.
+- Split files are re-read from disk first; the split is pending while edit
+  mode is open on a date it would write.
+- A work-day transition while the split is pending discards the open edit
+  (with a banner), splits, then applies the transition.
+- Only open records dated on or after `midnight_split_since` (first start of
+  this version, persisted in `settings.json`) are split; older ones get the
+  "correct it" banner.
 - Existing later records are never overwritten; the continuation stops at the
   first one and does not reach today (banner instead).
 - Look-back limited to the previous month file; older open records get a
   banner instead of a split.
+- An unsplit open record dated before today counts to its own 24:00.
+- Work-day transitions always write today's month file, whatever month the
+  view shows.
+- Split and transition I/O run synchronously in `update`, as a named
+  exception to RSUI-08.
+- Only forward date changes trigger the split and the view follow.
+- The startup split runs in `EasyHarvest::new`.
 - The view does not follow while an edit or entry form is open.
-- The "running since" notice offers "go to that day", not a stop button.
+- The "running since" notice offers "go to that day", not a stop button;
+  it uses a dedicated `running_entry(user_id)` client method.
 - Offset per time rather than a full instant per time; `*_offset` field names.
-- Repeated October hour without an offset → earlier offset; missing March
-  hour in edit mode → rejected.
+- Repeated October hour without an offset → earlier offset; skipped March
+  hour without an offset → later instant; missing March hour in edit mode →
+  rejected; a zone without local midnight → start of day.
 - `ends_at_midnight` as the field name for both `WorkDay` and `Break`.
+- A `23:59:59` end without the flag (for example after an older version
+  saved the month) stays 23:59:59; it is not guessed back to 24:00.
+- Edit fields are "unchanged" when their text equals the text shown at open.
 
 ## Left to the builder
 
 - Type shape for "end in seconds of day" (see Model).
-- Where the last-seen date is kept for change detection.
+- Where the in-memory last-seen date is kept for change detection (it is not
+  persisted; `midnight_split_since` is).
+- How the edit state carries each field's origin (see Edit mode).
 - Notice and banner wording and placement within the day view.
 - Task split for the plan (the rebuild plan's 600-line guideline applies).
