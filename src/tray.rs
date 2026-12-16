@@ -402,8 +402,8 @@ mod tests {
     fn tray_tick_waits_after_pumping_instead_of_spinning() {
         // The tray thread runs `pump_and_wait` in an endless loop; without a
         // wait it busy-loops at 100 % of a core.
-        assert!(TRAY_POLL_INTERVAL >= std::time::Duration::from_millis(5));
         const TICKS: u32 = 10;
+        assert!(TRAY_POLL_INTERVAL >= std::time::Duration::from_millis(5));
         let mut pumps = 0;
         let start = std::time::Instant::now();
         for _ in 0..TICKS {

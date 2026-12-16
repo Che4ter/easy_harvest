@@ -1641,7 +1641,10 @@ fn template_move_btn(label: &str, msg: Option<SettingsMsg>) -> Element<'_, Messa
                 button::Status::Disabled => super::with_alpha(TEXT_MUTED, 0.35),
                 _ => TEXT_MUTED,
             },
-            border: iced::Border { radius: 4.0.into(), ..Default::default() },
+            border: iced::Border {
+                radius: 4.0.into(),
+                ..Default::default()
+            },
             ..Default::default()
         })
         .padding([2, 7])

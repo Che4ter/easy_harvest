@@ -3949,14 +3949,15 @@ fn booking_moves_managed_totals() {
 
 mod token_storage {
     use super::*;
-    use crate::app::settings::SettingsMsg;
     use crate::state::token::fake::MemoryStore;
     use crate::state::token::legacy_file_path;
 
     fn connect(app: &mut EasyHarvest) {
         app.settings_form.token_input = "secret-token".into();
         app.settings_form.account_input = "12345".into();
-        let _ = app.update(Message::Settings(SettingsMsg::Connected(Ok("Ada Lovelace".into()))));
+        let _ = app.update(Message::Settings(SettingsMsg::Connected(Ok(
+            "Ada Lovelace".into(),
+        ))));
     }
 
     #[test]
@@ -3967,14 +3968,23 @@ mod token_storage {
 
         connect(&mut app);
 
-        assert!(app.client.is_some(), "token must stay usable for this session");
+        assert!(
+            app.client.is_some(),
+            "token must stay usable for this session"
+        );
         let banner = app.token_notice.as_deref().unwrap_or_default();
         assert!(
             banner.starts_with("The API token could not be stored securely ("),
             "banner: {banner:?}"
         );
-        assert!(banner.contains("It is only valid until the app is closed."), "banner: {banner:?}");
-        assert!(!legacy_file_path(dir.path()).exists(), "no plaintext token file");
+        assert!(
+            banner.contains("It is only valid until the app is closed."),
+            "banner: {banner:?}"
+        );
+        assert!(
+            !legacy_file_path(dir.path()).exists(),
+            "no plaintext token file"
+        );
     }
 
     #[test]
@@ -4016,7 +4026,10 @@ mod token_storage {
         let _ = app.update(Message::Settings(SettingsMsg::Disconnect));
 
         let banner = app.error_banner.as_deref().unwrap_or_default();
-        assert!(banner.contains("could not be removed"), "banner: {banner:?}");
+        assert!(
+            banner.contains("could not be removed"),
+            "banner: {banner:?}"
+        );
         assert!(banner.contains("store locked"), "banner: {banner:?}");
     }
 
@@ -4030,7 +4043,10 @@ mod token_storage {
         let _ = app.update(Message::Nav(NavMsg::PageChanged(Page::Day)));
 
         let notice = app.token_notice.as_deref().unwrap_or_default();
-        assert!(notice.contains("only valid until the app is closed"), "notice: {notice:?}");
+        assert!(
+            notice.contains("only valid until the app is closed"),
+            "notice: {notice:?}"
+        );
 
         app.credentials = Box::new(MemoryStore::default());
         connect(&mut app);
@@ -4070,7 +4086,8 @@ mod token_storage {
         let mut app = EasyHarvest::test_instance(dir.path());
         app.page = Page::Settings;
         app.settings.account_id = "12345".into();
-        let loaded = crate::state::token::load(&MemoryStore::with_token("secret-token"), dir.path());
+        let loaded =
+            crate::state::token::load(&MemoryStore::with_token("secret-token"), dir.path());
 
         app.apply_token_load(loaded);
 
@@ -4084,7 +4101,7 @@ mod token_storage {
 
 fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
-    app.cached_project_options = (1..=n as i64)
+    app.cached_project_options = (1..=i64::try_from(n).unwrap())
         .map(|i| crate::state::favorites::ProjectOption {
             project_id: i,
             task_id: 1,
@@ -4097,14 +4114,16 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
             search_text_lower: String::new(),
         })
         .collect();
-    for i in 1..=n as i64 {
-        app.templates.entries.push(crate::state::templates::EntryTemplate {
-            label: format!("T{i}"),
-            project_id: i,
-            task_id: 1,
-            hours: format!("{i}:00"),
-            notes: format!("note {i}"),
-        });
+    for i in 1..=i64::try_from(n).unwrap() {
+        app.templates
+            .entries
+            .push(crate::state::templates::EntryTemplate {
+                label: format!("T{i}"),
+                project_id: i,
+                task_id: 1,
+                hours: format!("{i}:00"),
+                notes: format!("note {i}"),
+            });
     }
     app.templates.save(dir).unwrap();
     // Load as startup / a data-folder change does, so the list is built from disk.
@@ -4113,11 +4132,19 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
 }
 
 fn template_labels(app: &EasyHarvest) -> Vec<String> {
-    app.templates.entries.iter().map(|t| t.label.clone()).collect()
+    app.templates
+        .entries
+        .iter()
+        .map(|t| t.label.clone())
+        .collect()
 }
 
 fn overflow_labels(app: &EasyHarvest) -> Vec<String> {
-    app.template_overflow.options().iter().map(|c| c.label.clone()).collect()
+    app.template_overflow
+        .options()
+        .iter()
+        .map(|c| c.label.clone())
+        .collect()
 }
 
 #[test]
@@ -4127,7 +4154,14 @@ fn template_move_down_swaps_and_persists() {
     let _ = app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0)));
     assert_eq!(template_labels(&app), ["T2", "T1", "T3"]);
     let on_disk = crate::state::templates::Templates::load(dir.path());
-    assert_eq!(on_disk.entries.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), ["T2", "T1", "T3"]);
+    assert_eq!(
+        on_disk
+            .entries
+            .iter()
+            .map(|t| t.label.as_str())
+            .collect::<Vec<_>>(),
+        ["T2", "T1", "T3"]
+    );
 }
 
 #[test]
@@ -4137,7 +4171,14 @@ fn template_move_up_swaps_and_persists() {
     let _ = app.update(Message::Settings(SettingsMsg::TemplateMoveUp(2)));
     assert_eq!(template_labels(&app), ["T1", "T3", "T2"]);
     let on_disk = crate::state::templates::Templates::load(dir.path());
-    assert_eq!(on_disk.entries.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), ["T1", "T3", "T2"]);
+    assert_eq!(
+        on_disk
+            .entries
+            .iter()
+            .map(|t| t.label.as_str())
+            .collect::<Vec<_>>(),
+        ["T1", "T3", "T2"]
+    );
 }
 
 #[test]
@@ -4149,7 +4190,11 @@ fn template_move_save_failure_is_reported() {
     std::fs::write(&blocker, "x").unwrap();
     app.settings.data_dir = blocker;
     let _ = app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0)));
-    assert!(app.error_banner.as_deref().is_some_and(|e| e.contains("template")));
+    assert!(
+        app.error_banner
+            .as_deref()
+            .is_some_and(|e| e.contains("template"))
+    );
 }
 
 #[test]
@@ -4201,8 +4246,12 @@ fn overflow_list_rebuilt_after_add() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = template_test_app(dir.path(), 9);
     let _ = app.update(Message::Settings(SettingsMsg::TemplateAddOpen));
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateAddLabelChanged("New".into())));
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateAddProjectSelected(0)));
+    let _ = app.update(Message::Settings(SettingsMsg::TemplateAddLabelChanged(
+        "New".into(),
+    )));
+    let _ = app.update(Message::Settings(SettingsMsg::TemplateAddProjectSelected(
+        0,
+    )));
     let _ = app.update(Message::Settings(SettingsMsg::TemplateAddSave));
     assert_eq!(overflow_labels(&app), ["T9", "New"]);
 }

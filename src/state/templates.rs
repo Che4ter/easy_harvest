@@ -31,6 +31,13 @@ pub struct TemplateChoice {
     pub label: String,
 }
 
+/// The template index; consumes the choice (what `combo_box` hands over).
+impl From<TemplateChoice> for usize {
+    fn from(choice: TemplateChoice) -> Self {
+        choice.idx
+    }
+}
+
 impl std::fmt::Display for TemplateChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.label)
@@ -81,7 +88,10 @@ impl Templates {
         overflow
             .iter()
             .enumerate()
-            .map(|(i, t)| TemplateChoice { idx: visible.len() + i, label: t.label.clone() })
+            .map(|(i, t)| TemplateChoice {
+                idx: visible.len() + i,
+                label: t.label.clone(),
+            })
             .collect()
     }
 }
@@ -162,8 +172,11 @@ mod tests {
         let mut t = Templates::default();
         for i in 1..=n {
             t.entries.push(EntryTemplate {
-                label: format!("T{i}"), project_id: i as i64, task_id: 1,
-                hours: String::new(), notes: String::new(),
+                label: format!("T{i}"),
+                project_id: i64::try_from(i).unwrap(),
+                task_id: 1,
+                hours: String::new(),
+                notes: String::new(),
             });
         }
         t
@@ -209,7 +222,10 @@ mod tests {
     fn ten_templates_overflow_holds_nine_and_ten_in_order() {
         let t = named(10);
         let (visible, overflow) = split_chips(&t.entries);
-        assert_eq!(labels(visible), ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"]);
+        assert_eq!(
+            labels(visible),
+            ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"]
+        );
         assert_eq!(labels(overflow), ["T9", "T10"]);
         let choices = t.overflow_choices();
         assert_eq!(choices.iter().map(|c| c.idx).collect::<Vec<_>>(), [8, 9]);

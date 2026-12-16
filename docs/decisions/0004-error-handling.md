@@ -19,15 +19,15 @@ which waits for three decisions: which error type each layer uses, how an error
 crosses a `Message`, and whether a logging crate comes in. The tasks of theme `errors`
 in plan 2 implement this record.
 
-Inventory on the tree at the base of this branch (clippy 0.1.100, counts with
+Inventory on the tree after merging `main` into the integration branch (clippy 0.1.100, counts with
 `-W clippy::<lint>` on both targets):
 
 | What | Count |
 |---|---:|
 | `Result<_, String>` in a function signature (`autostart` 10, `update_installer` 2, `app/settings` 2, `app/project_tracking` 1, `app/stats` 1, `app/tasks` 1) | 17 |
 | `Result<_, String>` in other type positions (message variants, closure parameters, a channel) | 28 |
-| typed error enums | 2 (`HarvestError`, `InstallError`) |
-| `clippy::let_underscore_must_use` (Linux / Windows; 154 of the Linux sites are in `src/app/tests.rs`) | 180 / 178 |
+| typed error enums | 3 (`HarvestError`, `InstallError`, `TokenStoreError`) |
+| `clippy::let_underscore_must_use` (Linux / Windows; 169 of the Linux sites are in `src/app/tests.rs`, 2 in `tests/expect_budget.rs`) | 192 / 190 |
 | `clippy::print_stderr` (both targets) | 14 |
 | `clippy::map_err_ignore` (both targets) | 2 |
 | `clippy::print_stdout` | 0 |
@@ -71,18 +71,21 @@ checkpoint; the status stays `proposed` until the owner accepts at merge.
 | Layer | Error type | Crosses a `Message` as |
 |---|---|---|
 | `harvest` client | `HarvestError` (exists) | not at all: the app maps it at the `Task` boundary |
-| `state` stores (settings, work days, favorites, templates, caches, budgets, bootstrap) | one `state::StoreError` (`thiserror` enum, defined in `state`, which becomes the store crate later) replacing `std::io::Error` in the 13 signatures below; variants name the file operation and carry `std::io::Error` or `serde_json::Error` as `#[source]` | the `Display` string |
+| `state` stores (settings, work days, favorites, templates, caches, budgets, bootstrap) | one `state::StoreError` (`thiserror` enum, defined in `state`, which becomes the store crate later) replacing `std::io::Error` in the 12 signatures below; variants name the file operation and carry `std::io::Error` or `serde_json::Error` as `#[source]` | the `Display` string |
+| API token storage (`state/token`) | `TokenStoreError` (exists, merged from `main`; its own error, not a `StoreError` variant: the credential store is a different backend from the JSON files, and the type already separates the keyring failures from the legacy-file failures). Its hand-written `Display` and `Error` impls are replaced by a `thiserror` derive in the `errors` theme with the displayed texts unchanged; its hand-written `Debug` stays: it redacts, because `keyring::Error` can carry raw credential bytes, and only `thiserror::Error` is derived | the `Display` string (`TokenLoad::notice`, the persistent token notice) |
 | `autostart` | `AutostartError` | the `Display` string |
 | `update_installer` | `InstallError` (exists; keeps the replace/relaunch split) plus `UpdateError` (new, in `update_installer`) for `http_get` and `download_bytes` | `InstallError` stays `Clone`; `UpdateError` as the `Display` string |
 | `tray` | `TrayError` for start-up failures sent over the ready channel | `Display` string |
 | `app` form validators (`app/settings`, `app/stats`, `app/project_tracking`, `app/tasks`) | one validation enum per validating module, `Display` equal to today's exact text: `ProfileError` and `CarryoverError` (`validate_profile`, `validate_carryover`), `AdjustmentError` (`app/stats` `validate`), `BudgetError` (`app/project_tracking` `validate`), `VacationEntriesError` (`build_vacation_entries`); all new, each in the module of its validator | not at all while the form is validated synchronously; a `Message` carries the `Display` string |
 | `app` (update functions, `Task` builders) | no further enum: it maps module errors to the user-facing string | `String` built by `to_string()` at the `Task` boundary |
 
-The 13 `state` signatures that change from `std::io::Error` to `StoreError`:
+The 12 `state` signatures that change from `std::io::Error` to `StoreError`:
 `atomic_write` (`state/io.rs`), `save` in `state/overtime_adjustments`,
 `favorites`, `project_budgets`, `persistence`, `bootstrap`, `cache` (two types),
-`templates`, `project_tracking_layout` and `team`, and `save` and `save_token`
-in `state/settings`. The `load` functions return values or `Option` and stay.
+`templates`, `project_tracking_layout` and `team`, and `save` in
+`state/settings`. The token no longer lives in `state/settings` (`main` moved it
+to `state/token`, see above), so there is no `save_token` here.
+The `load` functions return values or `Option` and stay.
 
 The "`Task` boundary" is the closure passed to `Task::perform` (or `.map`) that
 turns a module result into a `Message`: the only place where a `String` error
@@ -93,6 +96,9 @@ Rules:
 
 * Every enum is `#[derive(Debug, thiserror::Error)]`; I/O and parse failures are
   `#[source]` or `#[from]`, never flattened to a string inside the module.
+  Exception: an error type that can carry credential bytes (today `TokenStoreError`,
+  through `keyring::Error`) derives only `thiserror::Error` and keeps a hand-written
+  `Debug` that redacts them, with a test that its `Debug` output contains no raw bytes.
 * A `Message` payload is `Clone`. An enum that wraps `std::io::Error` or
   `reqwest::Error` is not, so it crosses as its `Display` string. A `Clone` enum
   crosses only where the receiver matches on the variant (today:
