@@ -1,5 +1,6 @@
 use super::tasks::{
     book_all_or_undo, build_vacation_entries, compute_budget_summaries, dedup_entries_by_id,
+    load_project_cache, on_blocking_pool, save_project_cache,
 };
 use super::*;
 use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
@@ -4804,4 +4805,29 @@ fn timer_running_across_midnight_keeps_its_start_day() {
     assert!(started.start_time.is_some() && started.end_time.is_none());
     let next = app.work_day_store.get_or_default(app.now.date());
     assert!(next.start_time.is_none());
+}
+
+#[tokio::test]
+async fn blocking_work_runs_off_the_runtime_thread() {
+    // `#[tokio::test]` runs on one thread; work run inline would see its id.
+    let runtime_thread = std::thread::current().id();
+    let worker_thread = on_blocking_pool(|| std::thread::current().id())
+        .await
+        .unwrap();
+    assert_ne!(worker_thread, runtime_thread);
+}
+
+#[tokio::test]
+async fn the_project_cache_round_trips_through_the_blocking_pool() {
+    let dir = tempfile::tempdir().unwrap();
+    let fetched_at = crate::time::Timestamp::from_unix_seconds(1_750_000_000).unwrap();
+    assert!(load_project_cache(dir.path().to_path_buf()).await.is_none());
+    save_project_cache(
+        ProjectCache::new(Vec::new(), fetched_at),
+        dir.path().to_path_buf(),
+    )
+    .await;
+    let loaded = load_project_cache(dir.path().to_path_buf()).await.unwrap();
+    assert_eq!(loaded.fetched_at, fetched_at);
+    assert!(loaded.assignments.is_empty());
 }
