@@ -80,6 +80,11 @@ impl ProjectBudgetStore {
         Self::default()
     }
 
+    /// Persist the budgets to `project_budgets.json` in `data_dir`.
+    ///
+    /// # Errors
+    ///
+    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
     pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
         std::fs::create_dir_all(data_dir)?;
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;

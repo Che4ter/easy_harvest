@@ -54,6 +54,11 @@ impl SettingsFormState {
         }
     }
 
+    /// Check the profile inputs and return the validated profile.
+    ///
+    /// # Errors
+    ///
+    /// - A message if the weekly hours are not a number above 0 up to 168, the percentage is not above 0 up to 100, the holiday days are not a whole number up to 365, or the first work day is not empty and not a `DD.MM.YYYY` date.
     pub fn validate_profile(&self) -> Result<ValidatedProfile, String> {
         let weekly_hours: f64 = self
             .weekly_hours_input
@@ -93,6 +98,11 @@ impl SettingsFormState {
         })
     }
 
+    /// Check the carryover inputs and return the validated carryover.
+    ///
+    /// # Errors
+    ///
+    /// - A message if the year is not a whole number from 2000 to 2100, or the vacation or overtime hours are not finite numbers.
     pub fn validate_carryover(&self) -> Result<ValidatedCarryover, String> {
         let year: i32 = self
             .carryover_year_input

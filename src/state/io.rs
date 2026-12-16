@@ -4,6 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Write `data` to `path` atomically: write to a temp file, fsync, then rename.
 /// This prevents data loss if the process is killed mid-write.
+///
+/// # Errors
+///
+/// - Returns the [`std::io::Error`] from creating the temporary file, writing or syncing it, or renaming it onto `path`.
 pub fn atomic_write(path: &Path, data: &str) -> std::io::Result<()> {
     // Give the temp file a counter-based unique suffix so two concurrent
     // writers targeting the same `path` (e.g. an auto-save racing a manual
@@ -55,6 +59,10 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 /// Corrupt JSON is still treated as `Ok(None)` (after backing up to
 /// `<path>.corrupt`), since that is a genuine "this file is unusable, fall
 /// back to defaults" case rather than a transient read failure.
+///
+/// # Errors
+///
+/// - Returns the [`std::io::Error`] from reading `path` when the file exists but cannot be read; a missing file is `Ok(None)` and corrupt JSON is `Ok(None)` after a backup attempt.
 pub fn load_json_checked<T: serde::de::DeserializeOwned>(
     path: &Path,
 ) -> std::io::Result<Option<T>> {

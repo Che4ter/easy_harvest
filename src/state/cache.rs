@@ -48,6 +48,10 @@ impl ProjectCache {
     }
 
     /// Persist to `<data_dir>/cache/project_assignments.json`.
+    ///
+    /// # Errors
+    ///
+    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
     pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
         let dir = data_dir.join("cache");
         std::fs::create_dir_all(&dir)?;
@@ -88,6 +92,10 @@ impl UserDirectoryCache {
     }
 
     /// Persist to `<data_dir>/cache/company_users.json`.
+    ///
+    /// # Errors
+    ///
+    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
     pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
         let dir = data_dir.join("cache");
         std::fs::create_dir_all(&dir)?;
