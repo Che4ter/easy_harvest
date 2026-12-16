@@ -11,8 +11,8 @@ use crate::stats::PeriodStats;
 #[test]
 fn build_vacation_entries_skips_weekends() {
     // Mon June 2 to Sun June 8 2025: should produce 5 entries (Mon-Fri)
-    let mon = NaiveDate::from_ymd_opt(2025, 6, 2).unwrap();
-    let sun = NaiveDate::from_ymd_opt(2025, 6, 8).unwrap();
+    let mon = Date::new(2025, 6, 2).unwrap();
+    let sun = Date::new(2025, 6, 8).unwrap();
     let result = build_vacation_entries(mon, sun, 2025, 8.0, 1, 1).unwrap();
     assert_eq!(result.len(), 5);
 }
@@ -20,8 +20,8 @@ fn build_vacation_entries_skips_weekends() {
 #[test]
 fn build_vacation_entries_skips_holidays() {
     // Thu Jul 31 + Fri Aug 1 (Bundesfeiertag / Swiss National Day) = only 1 workday
-    let thu = NaiveDate::from_ymd_opt(2025, 7, 31).unwrap();
-    let fri = NaiveDate::from_ymd_opt(2025, 8, 1).unwrap();
+    let thu = Date::new(2025, 7, 31).unwrap();
+    let fri = Date::new(2025, 8, 1).unwrap();
     let result = build_vacation_entries(thu, fri, 2025, 8.0, 1, 1).unwrap();
     assert_eq!(result.len(), 1);
     assert_eq!(result[0].spent_date, "2025-07-31");
@@ -29,16 +29,16 @@ fn build_vacation_entries_skips_holidays() {
 
 #[test]
 fn build_vacation_entries_rejects_cross_year() {
-    let dec = NaiveDate::from_ymd_opt(2025, 12, 30).unwrap();
-    let jan = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+    let dec = Date::new(2025, 12, 30).unwrap();
+    let jan = Date::new(2026, 1, 2).unwrap();
     let result = build_vacation_entries(dec, jan, 2025, 8.0, 1, 1);
     result.unwrap_err();
 }
 
 #[test]
 fn build_vacation_entries_rejects_weekend_only_range() {
-    let sat = NaiveDate::from_ymd_opt(2025, 6, 7).unwrap();
-    let sun = NaiveDate::from_ymd_opt(2025, 6, 8).unwrap();
+    let sat = Date::new(2025, 6, 7).unwrap();
+    let sun = Date::new(2025, 6, 8).unwrap();
     let result = build_vacation_entries(sat, sun, 2025, 8.0, 1, 1);
     result.unwrap_err();
 }
@@ -64,7 +64,7 @@ fn validate_profile_valid() {
     assert_eq!(p.holidays, 25);
     assert_eq!(
         p.first_work_day,
-        Some(NaiveDate::from_ymd_opt(2025, 6, 1).unwrap())
+        Some(crate::time::Date::new(2025, 6, 1).unwrap())
     );
 }
 
@@ -475,7 +475,7 @@ fn adj_form_validate_valid() {
         ..Default::default()
     };
     let v = form.validate(2025).unwrap();
-    assert_eq!(v.date, NaiveDate::from_ymd_opt(2025, 6, 15).unwrap());
+    assert_eq!(v.date, Date::new(2025, 6, 15).unwrap());
     assert!((v.hours - (-8.5)).abs() < f64::EPSILON);
     assert_eq!(v.reason, "Hours payout");
 }
@@ -604,10 +604,9 @@ fn budget_form_validate_rejects_infinity() {
 #[test]
 fn effective_holiday_days_before_employment_returns_zero() {
     use crate::state::settings::Settings;
-    use chrono::NaiveDate;
     let s = Settings {
         total_holiday_days_per_year: 25,
-        first_work_day: Some(NaiveDate::from_ymd_opt(2025, 6, 1).unwrap()),
+        first_work_day: Some(crate::time::Date::new(2025, 6, 1).unwrap()),
         ..Default::default()
     };
     // 2024 is entirely before employment started — must be 0.
@@ -694,7 +693,7 @@ fn zero_holiday_stats() -> HolidayStats {
 fn carryover_reset_preserves_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
 
     // A manually entered carryover — must survive Reset.
     app.settings.carryover.insert(
@@ -739,7 +738,7 @@ fn carryover_reset_preserves_user_defined() {
 fn carryover_sync_loaded_skips_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
 
     // Suppose the user manually entered carryover for 2026.
     app.settings.carryover.insert(
@@ -782,7 +781,7 @@ fn carryover_sync_loaded_skips_user_defined() {
 fn carryover_sync_loaded_err_inserts_tombstone() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
 
     // No carryover for 2026 yet.
     assert!(!app.settings.carryover.contains_key(&2026));
@@ -813,7 +812,7 @@ fn carryover_sync_loaded_err_inserts_tombstone() {
 fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
 
     // User manually set carryover for 2026 before sync ran.
     app.settings.carryover.insert(
@@ -1037,7 +1036,7 @@ fn month_summaries_excludes_future_entries() {
     use super::tasks::month_summaries_ytd;
 
     // balance_end = 2025-01-15 (matches test_instance's current_date).
-    let balance_end = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+    let balance_end = Date::new(2025, 1, 15).unwrap();
 
     // Past entry: falls within YTD range — must appear in January totals.
     let mut past = make_entry(1, 1, 1, 5.0, false);
@@ -1446,23 +1445,12 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     // comfortably larger than the ~1h17m worked so far.
     assert!((app.settings.expected_hours_per_day() - 8.2).abs() < 1e-9);
 
-    let now = chrono::Local::now().naive_local().time();
-    // `NaiveTime` subtraction wraps at midnight instead of erroring, so
-    // blindly subtracting 77 minutes near local midnight would wrap to a
-    // "start" time-of-day that looks later than `now`, making
-    // worked_duration() see start > now and return zero. Clamp to midnight
-    // instead, and compute the expected worked duration the same way, so
-    // the assertion stays exact no matter what time of day the suite runs.
-    let midnight = chrono::NaiveTime::from_hms_opt(0, 0, 0).unwrap();
-    let target_start = now - chrono::Duration::minutes(77);
-    let start = if target_start <= now {
-        target_start
-    } else {
-        midnight
-    };
+    // The test clock reads 12:00, so 77 minutes earlier is the same day.
+    let now = app.now.time();
+    let start = now.minus_minutes(77).unwrap();
     // Round the same way production does (seconds/3600 hours, then *60
     // rounded) rather than truncating, so this matches exactly.
-    let worked_secs = now.signed_duration_since(start).num_seconds();
+    let worked_secs = start.duration_until(now).seconds();
     let worked_hours = f64::from(i32::try_from(worked_secs).unwrap()) / 3600.0;
     let worked_mins = i64::from(crate::state::work_day::hours_to_minutes(worked_hours));
 
@@ -1512,7 +1500,7 @@ fn team_member(id: i64, name: &str) -> TeamMember {
         total_holiday_days_per_year: 25,
         holiday_task_ids: vec![],
         first_work_day: None,
-        carryover: std::collections::HashMap::new(),
+        carryover: std::collections::BTreeMap::new(),
         overtime_adjustments: OvertimeAdjustmentStore::default(),
     }
 }
@@ -1628,7 +1616,7 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(7, "Alex"));
-    let detected = NaiveDate::from_ymd_opt(2026, 3, 17).unwrap();
+    let detected = Date::new(2026, 3, 17).unwrap();
 
     drop(app.update_team(TeamMsg::FirstWorkDayDetected(7, Ok(Some(detected)))));
 
@@ -2295,7 +2283,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2020, 1, 1).unwrap());
     // Stale auto-computed entries from the original (wrong) first_work_day.
     m.carryover.insert(
         2021,
@@ -2323,7 +2311,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(
         member.first_work_day,
-        Some(chrono::NaiveDate::from_ymd_opt(2018, 1, 1).unwrap())
+        Some(crate::time::Date::new(2018, 1, 1).unwrap())
     );
     assert!(
         !member.carryover.contains_key(&2021),
@@ -2341,7 +2329,7 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2020, 1, 1).unwrap());
     // Stale auto-computed entries from the original (wrong) first_work_day.
     m.carryover.insert(
         2021,
@@ -2363,13 +2351,13 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
 
     drop(app.update_team(TeamMsg::FirstWorkDayDetected(
         3,
-        Ok(Some(chrono::NaiveDate::from_ymd_opt(2018, 1, 1).unwrap())),
+        Ok(Some(Date::new(2018, 1, 1).unwrap())),
     )));
 
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(
         member.first_work_day,
-        Some(chrono::NaiveDate::from_ymd_opt(2018, 1, 1).unwrap())
+        Some(crate::time::Date::new(2018, 1, 1).unwrap())
     );
     assert!(
         !member.carryover.contains_key(&2021),
@@ -2387,7 +2375,7 @@ fn carryover_sync_loaded_preserves_user_defined_entry() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
     m.carryover.insert(
         2026,
         crate::state::settings::YearCarryover {
@@ -2442,7 +2430,7 @@ fn carryover_sync_chains_across_multiple_years() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2023, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2023, 1, 1).unwrap());
     app.team_settings.members.push(m);
 
     let current_year = 2026;
@@ -2533,7 +2521,7 @@ fn carryover_sync_loaded_with_stale_gen_is_discarded() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2023, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2023, 1, 1).unwrap());
     app.team_settings.members.push(m);
 
     // A newer chain has already started (e.g. via FirstWorkDaySave), bumping
@@ -2581,10 +2569,10 @@ fn save_profile_weekly_hours_change_resets_team_carryover() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.settings.team_lead_mode = true;
     app.settings.total_weekly_hours = 40.0;
-    app.settings.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
 
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
     m.carryover
         .insert(2025, crate::state::settings::YearCarryover::default());
     m.carryover.insert(
@@ -2639,7 +2627,7 @@ fn adj_submit_rejects_invalid_form_without_mutating_store() {
             .member(9)
             .unwrap()
             .overtime_adjustments
-            .adjustments_for(chrono::Local::now().naive_local().date().year())
+            .adjustments_for(app.now.date().year())
             .is_empty()
     );
 }
@@ -2649,7 +2637,7 @@ fn adj_delete_removes_entry_by_id() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(9, "Adj");
-    let year = chrono::Local::now().naive_local().date().year();
+    let year = app.now.date().year();
     m.overtime_adjustments.adjustments_for_mut(year).push(
         crate::state::overtime_adjustments::OvertimeAdjustment {
             id: 1,
@@ -2683,7 +2671,7 @@ fn adj_submit_rolls_back_on_save_failure() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.settings.data_dir = blocked;
     app.team_settings.members.push(team_member(9, "Adj"));
-    let year = chrono::Local::now().naive_local().date().year();
+    let year = app.now.date().year();
     app.team.adjustment_forms.insert(
         9,
         crate::app::OvertimeAdjustmentForm {
@@ -2719,7 +2707,7 @@ fn adj_delete_rolls_back_on_save_failure() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(9, "Adj");
-    let year = chrono::Local::now().naive_local().date().year();
+    let year = app.now.date().year();
     m.overtime_adjustments.adjustments_for_mut(year).push(
         crate::state::overtime_adjustments::OvertimeAdjustment {
             id: 1,
@@ -2807,7 +2795,7 @@ fn directory_ensure_loaded_reads_valid_cache_without_a_client() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.harvest_user_is_admin = true;
     let users = vec![dummy_directory_user(1, "Ada", "Lovelace")];
-    crate::state::cache::UserDirectoryCache::new(users)
+    crate::state::cache::UserDirectoryCache::new(users, app.now_stamp)
         .save(dir.path())
         .expect("cache save");
 
@@ -3021,7 +3009,7 @@ fn nav_date_next_still_works_while_impersonating() {
 
     drop(app.update(Message::Nav(NavMsg::DateNext)));
 
-    assert_eq!(app.current_date, before + chrono::Duration::days(1));
+    assert_eq!(app.current_date, before.add_days(1).unwrap());
 }
 
 #[test]
@@ -3055,8 +3043,8 @@ use crate::unsubmitted::UnsubmittedWeek;
 
 fn one_week() -> Vec<UnsubmittedWeek> {
     vec![UnsubmittedWeek {
-        monday: NaiveDate::from_ymd_opt(2026, 7, 6).unwrap(),
-        through: NaiveDate::from_ymd_opt(2026, 7, 12).unwrap(),
+        monday: crate::time::Date::new(2026, 7, 6).unwrap(),
+        through: crate::time::Date::new(2026, 7, 12).unwrap(),
         hours: 8.0,
     }]
 }
@@ -3193,7 +3181,7 @@ fn reset_unsubmitted_forgets_previous_account() {
 
 fn timer_test_app(dir: &std::path::Path) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
-    app.current_date = chrono::Local::now().naive_local().date();
+    app.current_date = app.now.date();
     app.cached_project_options = vec![crate::state::favorites::ProjectOption {
         project_id: 10,
         task_id: 1,
@@ -3231,7 +3219,7 @@ fn start_timer_needs_no_hours() {
 fn start_timer_refused_on_other_days() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = timer_test_app(dir.path());
-    app.current_date -= chrono::Duration::days(1);
+    app.current_date = app.current_date.add_days(-1).unwrap();
     drop(app.update_entries(EntryMsg::StartTimer));
     assert_eq!(
         app.entry_form.as_ref().unwrap().error.as_deref(),
@@ -3248,7 +3236,7 @@ fn created_running_entry_stops_other_timers() {
     app.entries = vec![old];
     let mut new = make_entry(2, 10, 1, 0.0, false);
     new.is_running = true;
-    new.spent_date = app.current_date.format("%Y-%m-%d").to_string();
+    new.spent_date = app.current_date.iso();
 
     drop(app.update_entries(EntryMsg::Created(Ok(new))));
 
@@ -3506,7 +3494,12 @@ fn managed_gen_survives_projects_state_rebuild() {
     // rebuilt (disconnect, data folder change); the generation must not
     // restart, or that stale result could match a later load.
     app.managed_budgets_gen = 3;
-    app.project_tracking = ProjectTrackingPageState::new(dir.path(), 2026).0;
+    app.project_tracking = ProjectTrackingPageState::new(
+        dir.path(),
+        2026,
+        crate::time::Date::new(2026, 6, 15).unwrap(),
+    )
+    .0;
     assert_eq!(app.managed_budgets_gen, 3);
 
     app.managed_budgets_gen += 1;
@@ -4393,7 +4386,7 @@ fn month_change_with_corrupt_file_sets_one_banner_naming_the_backup() {
     let mut app = EasyHarvest::test_instance(dir.path());
     assert_eq!(app.error_banner, None);
 
-    app.current_date = NaiveDate::from_ymd_opt(2025, 2, 3).unwrap();
+    app.current_date = Date::new(2025, 2, 3).unwrap();
     app.maybe_reload_work_day_store();
 
     let backup = dir.path().join("work_days").join("2025-02.json.corrupt");
@@ -4411,7 +4404,7 @@ fn month_change_with_corrupt_file_sets_one_banner_naming_the_backup() {
 fn month_change_to_missing_month_sets_no_banner() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.current_date = NaiveDate::from_ymd_opt(2025, 3, 3).unwrap();
+    app.current_date = Date::new(2025, 3, 3).unwrap();
     app.maybe_reload_work_day_store();
     assert_eq!(app.error_banner, None);
 }
@@ -4424,7 +4417,7 @@ fn month_change_appends_the_corrupt_banner_to_an_existing_one() {
     write_corrupt_month(dir.path(), "2025-02.json");
     let mut app = EasyHarvest::test_instance(dir.path());
     app.error_banner = Some("earlier".to_owned());
-    app.current_date = NaiveDate::from_ymd_opt(2025, 2, 3).unwrap();
+    app.current_date = Date::new(2025, 2, 3).unwrap();
     app.maybe_reload_work_day_store();
     let banner = app.error_banner.unwrap();
     assert!(
@@ -4528,7 +4521,7 @@ fn startup(dir: &std::path::Path) -> StartupStores {
     let bootstrap = BootstrapConfig {
         data_dir: dir.to_path_buf(),
     };
-    let today = NaiveDate::from_ymd_opt(2026, 4, 10).unwrap();
+    let today = Date::new(2026, 4, 10).unwrap();
     load_startup_stores(&bootstrap, None, today)
 }
 
@@ -4582,7 +4575,7 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
     let bootstrap = BootstrapConfig {
         data_dir: dir.path().to_path_buf(),
     };
-    let today = NaiveDate::from_ymd_opt(2026, 4, 10).unwrap();
+    let today = Date::new(2026, 4, 10).unwrap();
     let banner = load_startup_stores(&bootstrap, Some(report), today).banner;
     assert_eq!(
         banner,
@@ -4619,11 +4612,12 @@ fn profile_error_texts_are_unchanged() {
 }
 
 #[test]
-fn profile_first_work_day_error_keeps_its_cause() {
+fn profile_first_work_day_error_is_its_own_variant() {
+    // The facade parser carries no cause, so the variant is unit-like.
     let e = profile_form("41", "80", "25", "nope")
         .validate_profile()
         .unwrap_err();
-    assert!(std::error::Error::source(&e).is_some());
+    assert!(matches!(e, super::settings::ProfileError::FirstWorkDay));
 }
 
 #[test]
@@ -4691,7 +4685,7 @@ fn budget_error_texts_are_unchanged() {
 
 #[test]
 fn vacation_entries_error_texts_are_unchanged() {
-    let d = |y, m, day| NaiveDate::from_ymd_opt(y, m, day).unwrap();
+    let d = |y, m, day| Date::new(y, m, day).unwrap();
     let text = |from, to| {
         build_vacation_entries(from, to, 2025, 8.0, 1, 1)
             .unwrap_err()
@@ -4751,4 +4745,63 @@ fn join_notices_keeps_both_texts() {
         super::join_notices(Some("a".to_owned()), Some("b")),
         Some("a b".to_owned())
     );
+}
+
+/// 2025-01-14 23:59:59 UTC, one second before midnight on the test day.
+const BEFORE_MIDNIGHT: i64 = 1_736_899_199;
+
+fn clock_at(seconds: i64) -> super::Clock {
+    super::Clock::Fixed(crate::time::Timestamp::from_unix_seconds(seconds).unwrap())
+}
+
+#[test]
+fn day_rolls_over_on_first_message_after_midnight() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.clock = clock_at(BEFORE_MIDNIGHT);
+    drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+    let day = app.now.date();
+    assert_eq!(day, crate::time::Date::new(2025, 1, 14).unwrap());
+    let selected = app.current_date;
+
+    app.clock = clock_at(BEFORE_MIDNIGHT + 2);
+    drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+    assert_eq!(app.now.date(), day.add_days(1).unwrap());
+    assert_eq!(app.now_stamp, app.clock.now());
+    // The selected date is the user's; the rollover does not move it.
+    assert_eq!(app.current_date, selected);
+}
+
+#[test]
+fn hidden_window_shown_after_midnight_shows_new_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.clock = clock_at(BEFORE_MIDNIGHT);
+    drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+    app.window_id = None;
+    app.window_visible = false;
+    let day = app.now.date();
+
+    app.clock = clock_at(BEFORE_MIDNIGHT + 3600);
+    drop(app.update(Message::TrayToggle));
+    assert!(app.window_visible);
+    assert_eq!(app.now.date(), day.add_days(1).unwrap());
+}
+
+/// Today's behaviour, unchanged: the work-day record is keyed by the day it
+/// started on and stays running after midnight; a tick does not touch it.
+#[test]
+fn timer_running_across_midnight_keeps_its_start_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.clock = clock_at(BEFORE_MIDNIGHT);
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    let start_day = app.now.date();
+
+    app.clock = clock_at(BEFORE_MIDNIGHT + 2);
+    drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+    let started = app.work_day_store.get_or_default(start_day);
+    assert!(started.start_time.is_some() && started.end_time.is_none());
+    let next = app.work_day_store.get_or_default(app.now.date());
+    assert!(next.start_time.is_none());
 }

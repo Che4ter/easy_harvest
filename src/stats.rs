@@ -1,10 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 
-use chrono::{Datelike, Duration, NaiveDate};
-
 use crate::harvest::models::TimeEntry;
 use crate::state::settings::PublicHoliday;
-use crate::time::{month_end, month_start, year_bounds};
+use crate::time::Date;
 
 // ---------------------------------------------------------------------------
 // Result types
@@ -48,7 +46,7 @@ pub struct MonthSummary {
 /// Hours summary for a single day.
 #[derive(Debug, Clone)]
 pub struct DailySummary {
-    pub date: NaiveDate,
+    pub date: Date,
     pub total_hours: f64,
     pub entry_count: usize,
 }
@@ -72,23 +70,23 @@ pub struct YearBalance {
 ///
 /// `as_of` clamps the upper bound for expected hours so that querying a
 /// mid-month or future range does not penalise unworked future days.  Pass
-/// `chrono::Local::now().naive_local().date()` for live dashboards.
+/// today's local date for live dashboards.
 ///
 /// Public holidays on weekdays within [from, min(to, `as_of`)] reduce expected
 /// hours by their stored credit.
 pub fn period_stats(
     entries: &[TimeEntry],
-    from: NaiveDate,
-    to: NaiveDate,
+    from: Date,
+    to: Date,
     expected_hours_per_day: f64,
     public_holidays: &[PublicHoliday],
-    as_of: NaiveDate,
+    as_of: Date,
 ) -> PeriodStats {
     let effective_to = to.min(as_of);
 
     let in_range: Vec<&TimeEntry> = entries
         .iter()
-        .filter(|e| parse_date(&e.spent_date).is_ok_and(|d| d >= from && d <= to))
+        .filter(|e| parse_date(&e.spent_date).is_some_and(|d| d >= from && d <= to))
         .collect();
 
     let total_hours: f64 = in_range.iter().map(|e| e.hours).sum();
@@ -98,7 +96,7 @@ pub fn period_stats(
     let holiday_credit: f64 = public_holidays
         .iter()
         .filter(|h| {
-            h.date >= from && h.date <= effective_to && h.date.weekday().num_days_from_monday() < 5
+            h.date >= from && h.date <= effective_to && h.date.weekday().days_from_monday() < 5
         })
         .map(|h| h.credit_hours(expected_hours_per_day))
         .sum();
@@ -130,7 +128,7 @@ pub fn holiday_stats(
     let holiday_hours: f64 = entries
         .iter()
         .filter(|e| {
-            let in_year = parse_date(&e.spent_date).is_ok_and(|d| d.year() == year);
+            let in_year = parse_date(&e.spent_date).is_some_and(|d| d.year() == year);
             in_year && holiday_task_ids.contains(&e.task.id)
         })
         .map(|e| e.hours)
@@ -160,15 +158,15 @@ pub fn holiday_stats(
 pub fn year_to_date_balance(
     entries: &[TimeEntry],
     year: i32,
-    effective_start: Option<NaiveDate>,
+    effective_start: Option<Date>,
     expected_hours_per_day: f64,
     public_holidays: &[PublicHoliday],
     carryover_hours: f64,
     manual_adjustments_hours: f64,
-    as_of: NaiveDate,
+    as_of: Date,
 ) -> YearBalance {
     // A year outside the supported range has no days: an empty balance.
-    let Some((year_start, to)) = year_bounds(year) else {
+    let Some((year_start, to)) = Date::year_bounds(year) else {
         return YearBalance {
             carryover_hours,
             manual_adjustments_hours,
@@ -210,7 +208,7 @@ pub fn year_to_date_balance(
 /// at a time; the caller re-invokes this after each fetch completes to walk
 /// forward until every year is caught up.
 pub fn first_missing_carryover_year(
-    carryover: &std::collections::HashMap<i32, crate::state::settings::YearCarryover>,
+    carryover: &std::collections::BTreeMap<i32, crate::state::settings::YearCarryover>,
     start_year: i32,
     current_year: i32,
 ) -> Option<i32> {
@@ -228,10 +226,10 @@ pub fn first_missing_carryover_year(
 pub fn month_summaries(
     entries: &[TimeEntry],
     year: i32,
-    effective_start: Option<NaiveDate>,
+    effective_start: Option<Date>,
     expected_hours_per_day: f64,
     public_holidays: &[PublicHoliday],
-    as_of: NaiveDate,
+    as_of: Date,
 ) -> Vec<MonthSummary> {
     (1..=12)
         .map(|month| {
@@ -270,10 +268,10 @@ pub fn month_summaries(
 
 /// Group entries by date and return sorted daily summaries.
 pub fn daily_summaries(entries: &[TimeEntry]) -> Vec<DailySummary> {
-    let mut by_date: BTreeMap<NaiveDate, (f64, usize)> = BTreeMap::new();
+    let mut by_date: BTreeMap<Date, (f64, usize)> = BTreeMap::new();
 
     for e in entries {
-        if let Ok(date) = parse_date(&e.spent_date) {
+        if let Some(date) = parse_date(&e.spent_date) {
             let slot = by_date.entry(date).or_insert((0.0, 0));
             slot.0 += e.hours;
             slot.1 += 1;
@@ -295,15 +293,15 @@ pub fn daily_summaries(entries: &[TimeEntry]) -> Vec<DailySummary> {
 // ---------------------------------------------------------------------------
 
 /// Count working days (Monday–Friday) in [from, to] inclusive.
-pub fn working_days_in_range(from: NaiveDate, to: NaiveDate) -> u32 {
+pub fn working_days_in_range(from: Date, to: Date) -> u32 {
     if from > to {
         return 0;
     }
-    // `from <= to`, so the span is non-negative; chrono dates span far fewer than 2^32 days.
-    let total = u32::try_from((to - from).num_days())
+    // `from <= to`, so the span is non-negative; dates span far fewer than 2^32 days.
+    let total = u32::try_from(from.days_until(to))
         .unwrap_or(u32::MAX)
         .saturating_add(1);
-    let from_dow = from.weekday().num_days_from_monday(); // 0=Mon … 6=Sun
+    let from_dow = from.weekday().days_from_monday(); // 0=Mon … 6=Sun
     let remainder = total % 7;
     // `remainder < 7`, so the count fits `u32`; a saturating fallback avoids a cast.
     let weekend_in_remainder = u32::try_from(
@@ -320,25 +318,29 @@ pub fn working_days_in_range(from: NaiveDate, to: NaiveDate) -> u32 {
 }
 
 /// Monday of the ISO week containing `date`.
-pub fn week_start(date: NaiveDate) -> NaiveDate {
-    date - Duration::days(i64::from(date.weekday().num_days_from_monday()))
+pub fn week_start(date: Date) -> Date {
+    date.add_days(-i64::from(date.weekday().days_from_monday()))
+        .unwrap_or(date)
 }
 
 /// Monday and Sunday (inclusive) of the week containing `date`.
-pub fn week_bounds(date: NaiveDate) -> (NaiveDate, NaiveDate) {
+pub fn week_bounds(date: Date) -> (Date, Date) {
     let start = week_start(date);
-    (start, start + Duration::days(6))
+    (start, start.add_days(6).unwrap_or(start))
 }
 
 /// First and last day of a calendar month.
 ///
 /// `None` for a month outside 1..=12 or a year outside the supported range.
-pub fn month_bounds(year: i32, month: u32) -> Option<(NaiveDate, NaiveDate)> {
-    Some((month_start(year, month)?, month_end(year, month)?))
+pub fn month_bounds(year: i32, month: u32) -> Option<(Date, Date)> {
+    Some((
+        Date::month_start(year, month)?,
+        Date::month_end(year, month)?,
+    ))
 }
 
-fn parse_date(s: &str) -> Result<NaiveDate, chrono::ParseError> {
-    NaiveDate::parse_from_str(s, "%Y-%m-%d")
+fn parse_date(s: &str) -> Option<Date> {
+    Date::parse_iso(s)
 }
 
 // ---------------------------------------------------------------------------
@@ -349,7 +351,7 @@ fn parse_date(s: &str) -> Result<NaiveDate, chrono::ParseError> {
 mod tests {
     use super::*;
     use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
-    use chrono::Weekday;
+    use crate::time::Weekday;
 
     fn entry(date: &str, hours: f64, task_id: i64, locked: bool) -> TimeEntry {
         TimeEntry {
@@ -386,50 +388,50 @@ mod tests {
 
     /// A date far in the future so that `as_of` clamping has no effect on
     /// historical test data.
-    fn far_future() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2099, 12, 31).unwrap()
+    fn far_future() -> Date {
+        Date::new(2099, 12, 31).unwrap()
     }
 
     // --- working_days_in_range ---
 
     #[test]
     fn test_working_days_full_week() {
-        let mon = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap(); // Monday
-        let fri = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap(); // Friday
+        let mon = Date::new(2025, 1, 6).unwrap(); // Monday
+        let fri = Date::new(2025, 1, 10).unwrap(); // Friday
         assert_eq!(working_days_in_range(mon, fri), 5);
     }
 
     #[test]
     fn test_working_days_includes_weekend() {
-        let mon = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap(); // Monday
-        let sun = NaiveDate::from_ymd_opt(2025, 1, 12).unwrap(); // Sunday
+        let mon = Date::new(2025, 1, 6).unwrap(); // Monday
+        let sun = Date::new(2025, 1, 12).unwrap(); // Sunday
         assert_eq!(working_days_in_range(mon, sun), 5);
     }
 
     #[test]
     fn test_working_days_single_day_weekday() {
-        let wed = NaiveDate::from_ymd_opt(2025, 1, 8).unwrap();
+        let wed = Date::new(2025, 1, 8).unwrap();
         assert_eq!(working_days_in_range(wed, wed), 1);
     }
 
     #[test]
     fn test_working_days_single_day_weekend() {
-        let sat = NaiveDate::from_ymd_opt(2025, 1, 11).unwrap();
+        let sat = Date::new(2025, 1, 11).unwrap();
         assert_eq!(working_days_in_range(sat, sat), 0);
     }
 
     #[test]
     fn test_working_days_reversed_range() {
-        let a = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
-        let b = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
+        let a = Date::new(2025, 1, 10).unwrap();
+        let b = Date::new(2025, 1, 6).unwrap();
         assert_eq!(working_days_in_range(a, b), 0);
     }
 
     #[test]
     fn test_working_days_whole_month_jan_2025() {
         // Jan 2025: 31 days, 23 working days
-        let from = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
-        let to = NaiveDate::from_ymd_opt(2025, 1, 31).unwrap();
+        let from = Date::new(2025, 1, 1).unwrap();
+        let to = Date::new(2025, 1, 31).unwrap();
         assert_eq!(working_days_in_range(from, to), 23);
     }
 
@@ -442,8 +444,8 @@ mod tests {
             entry("2025-01-07", 7.5, 1, false), // Tuesday
             entry("2025-01-08", 8.0, 1, false), // Wednesday
         ];
-        let from = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
-        let to = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let from = Date::new(2025, 1, 6).unwrap();
+        let to = Date::new(2025, 1, 10).unwrap();
         let stats = period_stats(&entries, from, to, 8.0, &[], far_future());
 
         assert_eq!(stats.total_hours, 23.5);
@@ -462,7 +464,7 @@ mod tests {
             entry("2025-01-09", 10.0, 1, false),
             entry("2025-01-10", 10.0, 1, false),
         ];
-        let (from, to) = week_bounds(NaiveDate::from_ymd_opt(2025, 1, 6).unwrap());
+        let (from, to) = week_bounds(Date::new(2025, 1, 6).unwrap());
         let stats = period_stats(&entries, from, to, 8.0, &[], far_future());
 
         assert_eq!(stats.total_hours, 50.0);
@@ -477,8 +479,8 @@ mod tests {
             entry("2025-01-06", 8.0, 1, false), // Monday — in range
             entry("2025-01-13", 8.0, 1, false), // next week — outside range
         ];
-        let from = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
-        let to = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let from = Date::new(2025, 1, 6).unwrap();
+        let to = Date::new(2025, 1, 10).unwrap();
         let stats = period_stats(&entries, from, to, 8.0, &[], far_future());
 
         assert_eq!(stats.total_hours, 8.0);
@@ -493,8 +495,8 @@ mod tests {
             entry("2025-01-06", 8.0, 1, false), // Monday
             entry("2025-01-11", 4.0, 1, false), // Saturday
         ];
-        let from = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
-        let to = NaiveDate::from_ymd_opt(2025, 1, 12).unwrap();
+        let from = Date::new(2025, 1, 6).unwrap();
+        let to = Date::new(2025, 1, 12).unwrap();
         let stats = period_stats(&entries, from, to, 8.0, &[], far_future());
 
         assert_eq!(stats.total_hours, 12.0);
@@ -512,10 +514,10 @@ mod tests {
             entry("2025-01-07", 8.0, 1, false), // Tuesday
             entry("2025-01-08", 8.0, 1, false), // Wednesday
         ];
-        let from = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
-        let to = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let from = Date::new(2025, 1, 6).unwrap();
+        let to = Date::new(2025, 1, 10).unwrap();
         // as_of is Wednesday — only 3 working days expected
-        let as_of = NaiveDate::from_ymd_opt(2025, 1, 8).unwrap();
+        let as_of = Date::new(2025, 1, 8).unwrap();
         let stats = period_stats(&entries, from, to, 8.0, &[], as_of);
 
         assert_eq!(stats.working_days_expected, 3);
@@ -529,9 +531,9 @@ mod tests {
     fn test_period_stats_fully_future_range() {
         // Entire range is past as_of → 0 expected hours
         let entries = vec![entry("2025-02-03", 8.0, 1, false)];
-        let from = NaiveDate::from_ymd_opt(2025, 2, 3).unwrap();
-        let to = NaiveDate::from_ymd_opt(2025, 2, 7).unwrap();
-        let as_of = NaiveDate::from_ymd_opt(2025, 1, 31).unwrap();
+        let from = Date::new(2025, 2, 3).unwrap();
+        let to = Date::new(2025, 2, 7).unwrap();
+        let as_of = Date::new(2025, 1, 31).unwrap();
         let stats = period_stats(&entries, from, to, 8.0, &[], as_of);
 
         assert_eq!(stats.working_days_expected, 0);
@@ -550,11 +552,11 @@ mod tests {
             entry("2025-01-09", 8.0, 1, false), // Thu
             entry("2025-01-10", 8.0, 1, false), // Fri
         ];
-        let from = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
-        let to = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let from = Date::new(2025, 1, 6).unwrap();
+        let to = Date::new(2025, 1, 10).unwrap();
         // Wed Jan 8 is a public holiday (full day)
         let holidays = vec![PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2025, 1, 8).unwrap(),
+            date: crate::time::Date::new(2025, 1, 8).unwrap(),
             name: "Test".into(),
             half_day: false,
         }];
@@ -572,11 +574,11 @@ mod tests {
             entry("2025-01-06", 8.0, 1, false),
             entry("2025-01-07", 4.0, 1, false), // half day worked
         ];
-        let from = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
-        let to = NaiveDate::from_ymd_opt(2025, 1, 7).unwrap();
+        let from = Date::new(2025, 1, 6).unwrap();
+        let to = Date::new(2025, 1, 7).unwrap();
         // Tue Jan 7 is a half-day holiday (4h credit at 8h/day)
         let holidays = vec![PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2025, 1, 7).unwrap(),
+            date: crate::time::Date::new(2025, 1, 7).unwrap(),
             name: "Half Day".into(),
             half_day: true,
         }];
@@ -591,10 +593,10 @@ mod tests {
     fn test_period_stats_weekend_holiday_ignored() {
         // A public holiday on Saturday should not reduce expected hours.
         let entries = vec![entry("2025-01-06", 8.0, 1, false)];
-        let from = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
-        let to = NaiveDate::from_ymd_opt(2025, 1, 12).unwrap();
+        let from = Date::new(2025, 1, 6).unwrap();
+        let to = Date::new(2025, 1, 12).unwrap();
         let holidays = vec![PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2025, 1, 11).unwrap(), // Saturday
+            date: crate::time::Date::new(2025, 1, 11).unwrap(), // Saturday
             name: "Sat Holiday".into(),
             half_day: false,
         }];
@@ -606,10 +608,10 @@ mod tests {
     #[test]
     fn test_period_stats_holiday_outside_range_ignored() {
         let entries = vec![entry("2025-01-06", 8.0, 1, false)];
-        let from = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
-        let to = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let from = Date::new(2025, 1, 6).unwrap();
+        let to = Date::new(2025, 1, 10).unwrap();
         let holidays = vec![PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2025, 1, 13).unwrap(), // next week
+            date: crate::time::Date::new(2025, 1, 13).unwrap(), // next week
             name: "Out of Range".into(),
             half_day: false,
         }];
@@ -630,7 +632,7 @@ mod tests {
             entry("2025-01-10", 8.0, 1, false),
         ];
         // as_of = Jan 10 → Jan 1 (Wed) + Jan 2 (Thu) + Jan 3 (Fri) + Jan 6-10 = 8 working days
-        let as_of = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let as_of = Date::new(2025, 1, 10).unwrap();
         let ytd = year_to_date_balance(&entries, 2025, None, 8.0, &[], 5.5, 0.0, as_of);
 
         assert_eq!(ytd.period.total_hours, 40.0);
@@ -649,7 +651,7 @@ mod tests {
             entry("2025-01-09", 8.0, 1, false),
             entry("2025-01-10", 8.0, 1, false),
         ];
-        let as_of = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let as_of = Date::new(2025, 1, 10).unwrap();
         let ytd = year_to_date_balance(&entries, 2025, None, 8.0, &[], -10.0, 0.0, as_of);
 
         // total = −10 + (40 − 64) = −34
@@ -664,7 +666,7 @@ mod tests {
 
     #[test]
     fn first_missing_carryover_year_full_history_returns_none() {
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         carryover.insert(2024, yc());
         carryover.insert(2025, yc());
         carryover.insert(2026, yc());
@@ -673,7 +675,7 @@ mod tests {
 
     #[test]
     fn first_missing_carryover_year_empty_history_returns_start_year() {
-        let carryover = std::collections::HashMap::new();
+        let carryover = std::collections::BTreeMap::new();
         assert_eq!(
             first_missing_carryover_year(&carryover, 2023, 2026),
             Some(2023)
@@ -686,14 +688,14 @@ mod tests {
         // The gap spans three years (2024, 2025, 2026 all missing) — the
         // earliest one (2023 → yields 2024) must be picked first so the
         // chain always advances one year at a time.
-        let carryover = std::collections::HashMap::new();
+        let carryover = std::collections::BTreeMap::new();
         assert_eq!(
             first_missing_carryover_year(&carryover, 2023, 2026),
             Some(2023)
         );
 
         // Once 2024 is filled, the next gap (2025) becomes earliest.
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         carryover.insert(2024, yc());
         assert_eq!(
             first_missing_carryover_year(&carryover, 2023, 2026),
@@ -701,7 +703,7 @@ mod tests {
         );
 
         // Once 2024 and 2025 are filled, only 2026 remains.
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         carryover.insert(2024, yc());
         carryover.insert(2025, yc());
         assert_eq!(
@@ -714,7 +716,7 @@ mod tests {
     fn first_missing_carryover_year_skips_gap_in_middle_at_earliest_hole() {
         // A hole earlier in the range must win even if later years exist
         // (e.g. from a manually entered future carryover).
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         carryover.insert(2027, yc()); // manually entered far-future entry
         assert_eq!(
             first_missing_carryover_year(&carryover, 2023, 2026),
@@ -734,17 +736,17 @@ mod tests {
         // Jan 1 (Wed) + Jan 2 (Thu) are public holidays
         let holidays = vec![
             PublicHoliday {
-                date: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+                date: crate::time::Date::new(2025, 1, 1).unwrap(),
                 name: "Neujahr".into(),
                 half_day: false,
             },
             PublicHoliday {
-                date: NaiveDate::from_ymd_opt(2025, 1, 2).unwrap(),
+                date: crate::time::Date::new(2025, 1, 2).unwrap(),
                 name: "Berchtoldstag".into(),
                 half_day: false,
             },
         ];
-        let as_of = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let as_of = Date::new(2025, 1, 10).unwrap();
         let ytd = year_to_date_balance(&entries, 2025, None, 8.0, &holidays, 0.0, 0.0, as_of);
 
         // 8 working days × 8h − 16h holidays = 48h expected
@@ -765,7 +767,7 @@ mod tests {
             entry("2025-01-09", 8.0, 1, false),
             entry("2025-01-10", 8.0, 1, false),
         ];
-        let as_of = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let as_of = Date::new(2025, 1, 10).unwrap();
         // 5.0h carryover + 10.0h manual adjustment
         let ytd = year_to_date_balance(&entries, 2025, None, 8.0, &[], 5.0, 10.0, as_of);
         assert_eq!(ytd.manual_adjustments_hours, 10.0);
@@ -782,7 +784,7 @@ mod tests {
             entry("2025-01-09", 8.0, 1, false),
             entry("2025-01-10", 8.0, 1, false),
         ];
-        let as_of = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let as_of = Date::new(2025, 1, 10).unwrap();
         // −8h payout adjustment
         let ytd = year_to_date_balance(&entries, 2025, None, 8.0, &[], 0.0, -8.0, as_of);
         assert_eq!(ytd.manual_adjustments_hours, -8.0);
@@ -848,10 +850,7 @@ mod tests {
         let summaries = daily_summaries(&entries);
 
         assert_eq!(summaries.len(), 2);
-        assert_eq!(
-            summaries[0].date,
-            NaiveDate::from_ymd_opt(2025, 1, 6).unwrap()
-        );
+        assert_eq!(summaries[0].date, Date::new(2025, 1, 6).unwrap());
         assert_eq!(summaries[0].total_hours, 7.5);
         assert_eq!(summaries[0].entry_count, 2);
         assert_eq!(summaries[1].total_hours, 8.0);
@@ -861,28 +860,28 @@ mod tests {
 
     #[test]
     fn test_week_bounds() {
-        let wed = NaiveDate::from_ymd_opt(2025, 1, 8).unwrap();
+        let wed = Date::new(2025, 1, 8).unwrap();
         let (mon, sun) = week_bounds(wed);
-        assert_eq!(mon.weekday(), Weekday::Mon);
-        assert_eq!(sun.weekday(), Weekday::Sun);
-        assert_eq!((sun - mon).num_days(), 6);
+        assert_eq!(mon.weekday(), Weekday::Monday);
+        assert_eq!(sun.weekday(), Weekday::Sunday);
+        assert_eq!(mon.days_until(sun), 6);
     }
 
     #[test]
     fn test_month_bounds() {
         let (start, end) = month_bounds(2025, 2).unwrap();
-        assert_eq!(start, NaiveDate::from_ymd_opt(2025, 2, 1).unwrap());
-        assert_eq!(end, NaiveDate::from_ymd_opt(2025, 2, 28).unwrap());
+        assert_eq!(start, Date::new(2025, 2, 1).unwrap());
+        assert_eq!(end, Date::new(2025, 2, 28).unwrap());
 
         let (_, end_jan) = month_bounds(2025, 1).unwrap();
-        assert_eq!(end_jan, NaiveDate::from_ymd_opt(2025, 1, 31).unwrap());
+        assert_eq!(end_jan, Date::new(2025, 1, 31).unwrap());
     }
 
     #[test]
     fn test_month_bounds_december_wraps() {
         let (start, end) = month_bounds(2025, 12).unwrap();
-        assert_eq!(start, NaiveDate::from_ymd_opt(2025, 12, 1).unwrap());
-        assert_eq!(end, NaiveDate::from_ymd_opt(2025, 12, 31).unwrap());
+        assert_eq!(start, Date::new(2025, 12, 1).unwrap());
+        assert_eq!(end, Date::new(2025, 12, 31).unwrap());
     }
 
     // --- month_summaries ---
@@ -924,7 +923,7 @@ mod tests {
     #[test]
     fn test_month_summaries_future_months_have_zero_expected() {
         // as_of = end of January: February onwards should have 0 expected hours.
-        let as_of = NaiveDate::from_ymd_opt(2025, 1, 31).unwrap();
+        let as_of = Date::new(2025, 1, 31).unwrap();
         let summaries = month_summaries(&[], 2025, None, 8.0, &[], as_of);
 
         // January has working days up to as_of
@@ -943,7 +942,7 @@ mod tests {
     fn test_month_summaries_holiday_reduces_expected() {
         // Jan 1 2025 is a Wednesday — public holiday reduces January expected by 8h.
         let holidays = vec![PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            date: crate::time::Date::new(2025, 1, 1).unwrap(),
             name: "New Year".into(),
             half_day: false,
         }];
@@ -982,7 +981,7 @@ mod tests {
     #[test]
     fn test_month_summaries_effective_start_clamps_expected() {
         // Employee starts June 15 — Jan–May should have 0 expected hours.
-        let start = NaiveDate::from_ymd_opt(2025, 6, 15).unwrap();
+        let start = Date::new(2025, 6, 15).unwrap();
         let summaries = month_summaries(&[], 2025, Some(start), 8.0, &[], far_future());
 
         // Months before June: 0 expected hours
@@ -995,11 +994,10 @@ mod tests {
         }
         // June: only days from the 15th count, so fewer than a full month
         let full_june_days = working_days_in_range(
-            NaiveDate::from_ymd_opt(2025, 6, 1).unwrap(),
-            NaiveDate::from_ymd_opt(2025, 6, 30).unwrap(),
+            Date::new(2025, 6, 1).unwrap(),
+            Date::new(2025, 6, 30).unwrap(),
         );
-        let partial_june_days =
-            working_days_in_range(start, NaiveDate::from_ymd_opt(2025, 6, 30).unwrap());
+        let partial_june_days = working_days_in_range(start, Date::new(2025, 6, 30).unwrap());
         assert!(summaries[5].expected_hours < f64::from(full_june_days) * 8.0);
         assert!((summaries[5].expected_hours - f64::from(partial_june_days) * 8.0).abs() < 1e-9);
         // July onwards: full month expected hours
@@ -1010,7 +1008,7 @@ mod tests {
     fn test_month_summaries_effective_start_excludes_pre_start_entries() {
         // Entries before effective_start are excluded from total_hours, matching
         // the behaviour of year_to_date_balance which uses the same clamped from.
-        let start = NaiveDate::from_ymd_opt(2025, 6, 1).unwrap();
+        let start = Date::new(2025, 6, 1).unwrap();
         let entries = vec![entry("2025-03-10", 8.0, 1, false)];
         let summaries = month_summaries(&entries, 2025, Some(start), 8.0, &[], far_future());
         let mar = &summaries[2];
@@ -1033,7 +1031,7 @@ mod tests {
             entry("2025-01-09", epd, 1, false),
             entry("2025-01-10", epd, 1, false),
         ];
-        let as_of = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let as_of = Date::new(2025, 1, 10).unwrap();
         let ytd = year_to_date_balance(&entries, 2025, None, epd, &[], 0.0, 0.0, as_of);
 
         assert!((ytd.period.total_hours - 5.0 * epd).abs() < 1e-9);
@@ -1063,7 +1061,7 @@ mod tests {
         ];
         // Jan 1 (Wed) – Jan 3 (Fri) + Jan 6 – Jan 10 = 8 working days expected.
         // 5 days booked → period balance = (5 − 8) × 8.2 = −24.6h.
-        let as_of = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
+        let as_of = Date::new(2025, 1, 10).unwrap();
         let carryover = 20.0_f64;
         let adj_total = -16.0 + 4.0; // payout − correction = −12h net
         let ytd = year_to_date_balance(&entries, 2025, None, epd, &[], carryover, adj_total, as_of);

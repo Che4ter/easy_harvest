@@ -1,5 +1,6 @@
-use chrono::{Duration, NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
+
+use crate::time::{Date, Duration, Time};
 
 /// Convert decimal hours to whole minutes, rounding to the nearest minute
 /// (halves away from zero).
@@ -28,8 +29,8 @@ pub enum WorkPhase {
 /// A single break period within a work day.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Break {
-    pub start: NaiveTime,
-    pub end: Option<NaiveTime>,
+    pub start: Time,
+    pub end: Option<Time>,
 }
 
 /// A single work day's time-tracking record.
@@ -39,14 +40,14 @@ pub struct Break {
 /// [`super::persistence::WorkDayStore`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkDay {
-    pub date: NaiveDate,
-    pub start_time: Option<NaiveTime>,
+    pub date: Date,
+    pub start_time: Option<Time>,
     pub breaks: Vec<Break>,
-    pub end_time: Option<NaiveTime>,
+    pub end_time: Option<Time>,
 }
 
 impl WorkDay {
-    pub fn new(date: NaiveDate) -> Self {
+    pub fn new(date: Date) -> Self {
         Self {
             date,
             start_time: None,
@@ -76,12 +77,12 @@ impl WorkDay {
     // -----------------------------------------------------------------------
 
     /// Begin the work day.
-    pub fn start(&mut self, time: NaiveTime) {
+    pub fn start(&mut self, time: Time) {
         self.start_time = Some(time);
     }
 
     /// Begin a new break.  Multiple breaks are tracked independently.
-    pub fn start_break(&mut self, time: NaiveTime) {
+    pub fn start_break(&mut self, time: Time) {
         self.breaks.push(Break {
             start: time,
             end: None,
@@ -89,7 +90,7 @@ impl WorkDay {
     }
 
     /// End the current (last) open break.
-    pub fn end_break(&mut self, time: NaiveTime) {
+    pub fn end_break(&mut self, time: Time) {
         if let Some(last) = self.breaks.last_mut()
             && last.end.is_none()
         {
@@ -98,7 +99,7 @@ impl WorkDay {
     }
 
     /// End the work day.  Automatically closes an open break.
-    pub fn end(&mut self, time: NaiveTime) {
+    pub fn end(&mut self, time: Time) {
         if let Some(last) = self.breaks.last_mut()
             && last.end.is_none()
         {
@@ -118,13 +119,13 @@ impl WorkDay {
             .filter_map(|b| {
                 b.end.map(|e| {
                     if e > b.start {
-                        e.signed_duration_since(b.start)
+                        b.start.duration_until(e)
                     } else {
-                        Duration::zero()
+                        Duration::ZERO
                     }
                 })
             })
-            .fold(Duration::zero(), |acc, d| acc + d)
+            .fold(Duration::ZERO, |acc, d| acc + d)
     }
 
     /// Net worked duration, excluding all breaks, up to `now` (or `end_time`
@@ -133,9 +134,9 @@ impl WorkDay {
     /// While on break, time stops accumulating at the current break's start
     /// so the break does not inflate the count.  Returns zero if the day has
     /// not started yet.
-    pub fn worked_duration(&self, now: NaiveTime) -> Duration {
+    pub fn worked_duration(&self, now: Time) -> Duration {
         let Some(start) = self.start_time else {
-            return Duration::zero();
+            return Duration::ZERO;
         };
 
         // Choose the reference upper bound.
@@ -152,25 +153,25 @@ impl WorkDay {
         };
 
         let gross = if upper > start {
-            upper.signed_duration_since(start)
+            start.duration_until(upper)
         } else {
-            Duration::zero()
+            Duration::ZERO
         };
 
-        (gross - self.break_duration()).max(Duration::zero())
+        (gross - self.break_duration()).max(Duration::ZERO)
     }
 
     /// Worked hours as a decimal fraction.
-    pub fn worked_hours(&self, now: NaiveTime) -> f64 {
+    pub fn worked_hours(&self, now: Time) -> f64 {
         // A work day lasts at most 86 400 s, far inside `i32`; the saturating
         // fallback only exists to avoid a cast.
-        let secs = i32::try_from(self.worked_duration(now).num_seconds()).unwrap_or(i32::MAX);
+        let secs = i32::try_from(self.worked_duration(now).seconds()).unwrap_or(i32::MAX);
         f64::from(secs) / 3600.0
     }
 
     /// Hours worked but not yet logged in Harvest (`worked − booked`).
     /// Returns 0.0 when the day is over-logged.
-    pub fn unbooked_hours(&self, booked_hours: f64, now: NaiveTime) -> f64 {
+    pub fn unbooked_hours(&self, booked_hours: f64, now: Time) -> f64 {
         (self.worked_hours(now) - booked_hours).max(0.0)
     }
 }
@@ -183,12 +184,12 @@ impl WorkDay {
 mod tests {
     use super::*;
 
-    fn date() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 4, 10).unwrap()
+    fn date() -> Date {
+        Date::new(2026, 4, 10).unwrap()
     }
 
-    fn t(h: u32, m: u32) -> NaiveTime {
-        NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    fn t(h: u32, m: u32) -> Time {
+        Time::new(h, m, 0).unwrap()
     }
 
     // --- hours_to_minutes ---
@@ -259,7 +260,7 @@ mod tests {
     #[test]
     fn test_worked_not_started() {
         let day = WorkDay::new(date());
-        assert_eq!(day.worked_duration(t(10, 0)), Duration::zero());
+        assert_eq!(day.worked_duration(t(10, 0)), Duration::ZERO);
     }
 
     #[test]
@@ -386,7 +387,7 @@ mod tests {
         let mut day = WorkDay::new(date());
         day.start(t(9, 0));
         day.start_break(t(12, 0));
-        assert_eq!(day.break_duration(), Duration::zero());
+        assert_eq!(day.break_duration(), Duration::ZERO);
     }
 
     #[test]
@@ -395,7 +396,7 @@ mod tests {
         day.start(t(9, 0));
         day.start_break(t(12, 0));
         day.end_break(t(13, 30));
-        assert_eq!(day.break_duration(), Duration::minutes(90));
+        assert_eq!(day.break_duration(), Duration::from_minutes(90));
     }
 
     #[test]
@@ -406,6 +407,6 @@ mod tests {
         day.end_break(t(10, 15)); // 15 min
         day.start_break(t(12, 0));
         day.end_break(t(13, 0)); // 60 min
-        assert_eq!(day.break_duration(), Duration::minutes(75));
+        assert_eq!(day.break_duration(), Duration::from_minutes(75));
     }
 }

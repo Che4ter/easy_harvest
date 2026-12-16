@@ -1,0 +1,27 @@
+{
+  "account_id": "100001",
+  "total_weekly_hours": 41.0,
+  "work_percentage": 0.8,
+  "default_break_minutes": 45,
+  "total_holiday_days_per_year": 25,
+  "carryover": {
+    "2025": {
+      "holiday_hours": 4.0,
+      "overtime_hours": 7.5,
+      "is_user_defined": false
+    },
+    "2026": {
+      "holiday_hours": 16.5,
+      "overtime_hours": -3.25,
+      "is_user_defined": true
+    }
+  },
+  "holiday_task_ids": [
+    3001,
+    3002
+  ],
+  "first_work_day": "2026-02-16",
+  "team_lead_mode": true,
+  "admin_hint_dismissed": true,
+  "harvest_web_address": "https://example.harvestapp.com"
+}

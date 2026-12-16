@@ -1,10 +1,11 @@
 use super::{
-    BillablePageState, BootstrapConfig, Datelike, EasyHarvest, Favorites, HarvestClient, Local,
-    Message, NaiveDate, OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday,
-    Task, Templates, VacationPageState, swiss_public_holidays,
+    BillablePageState, BootstrapConfig, EasyHarvest, Favorites, HarvestClient, Message,
+    OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday, Task, Templates,
+    VacationPageState, swiss_public_holidays,
 };
 use crate::secret::ApiToken;
 use crate::state::token;
+use crate::time::Date;
 
 /// Format an f64 for display in numeric fields: one decimal, trailing zeros stripped.
 fn fmt_hours(v: f64) -> String {
@@ -56,7 +57,7 @@ pub enum ProfileError {
     #[error("Invalid holiday days")]
     Holidays,
     #[error("Invalid first work day \u{2014} use DD.MM.YYYY")]
-    FirstWorkDay(#[source] chrono::ParseError),
+    FirstWorkDay,
 }
 
 /// Why the carryover inputs were rejected. `Display` is the text the form shows.
@@ -110,7 +111,7 @@ impl SettingsFormState {
         let first_work_day = if raw.is_empty() {
             None
         } else {
-            Some(NaiveDate::parse_from_str(raw, "%d.%m.%Y").map_err(ProfileError::FirstWorkDay)?)
+            Some(Date::parse_swiss(raw).ok_or(ProfileError::FirstWorkDay)?)
         };
         Ok(ValidatedProfile {
             weekly_hours,
@@ -162,7 +163,7 @@ pub struct ValidatedProfile {
     pub weekly_hours: f64,
     pub percentage: f64,
     pub holidays: u32,
-    pub first_work_day: Option<NaiveDate>,
+    pub first_work_day: Option<Date>,
 }
 
 #[derive(Debug)]
@@ -297,7 +298,8 @@ impl EasyHarvest {
         self.entries.clear();
         self.vacation = VacationPageState::new(self.current_date.year());
         self.billable = BillablePageState::new(self.current_date.year());
-        let (project_tracking, c) = ProjectTrackingPageState::new(dir, self.current_date.year());
+        let (project_tracking, c) =
+            ProjectTrackingPageState::new(dir, self.current_date.year(), self.now.date());
         self.project_tracking = project_tracking;
         corrupt.extend(c);
         self.year_balance = None;
@@ -328,11 +330,12 @@ impl EasyHarvest {
                 self.assignments.shrink_to_fit();
                 self.entries.clear();
                 self.entries.shrink_to_fit();
-                let cur_year = chrono::Local::now().naive_local().year();
+                let cur_today = self.now.date();
+                let cur_year = cur_today.year();
                 self.vacation = VacationPageState::new(cur_year);
                 self.billable = BillablePageState::new(cur_year);
                 let (project_tracking, corrupt) =
-                    ProjectTrackingPageState::new(&self.settings.data_dir, cur_year);
+                    ProjectTrackingPageState::new(&self.settings.data_dir, cur_year, cur_today);
                 self.project_tracking = project_tracking;
                 self.template_form = TemplateFormState::default();
                 self.year_balance = None;
@@ -473,10 +476,8 @@ impl EasyHarvest {
                         let pct = self.settings.work_percentage * 100.0;
                         self.settings_form.weekly_hours_input = fmt_hours(eff);
                         self.settings_form.percentage_input = fmt_hours(pct);
-                        self.settings_form.first_work_day_input = self
-                            .settings
-                            .first_work_day
-                            .map_or_default(|d| d.format("%d.%m.%Y").to_string());
+                        self.settings_form.first_work_day_input =
+                            self.settings.first_work_day.map_or_default(Date::swiss);
                         self.settings_form.holidays_input =
                             self.settings.total_holiday_days_per_year.to_string();
                         self.settings_form.wizard_hours_manual = false;
@@ -539,7 +540,7 @@ impl EasyHarvest {
                 let raw_fwd = self.settings_form.first_work_day_input.trim().to_string();
                 let first_work_day = if raw_fwd.is_empty() {
                     None
-                } else if let Ok(d) = chrono::NaiveDate::parse_from_str(&raw_fwd, "%d.%m.%Y") {
+                } else if let Some(d) = Date::parse_swiss(&raw_fwd) {
                     Some(d)
                 } else {
                     self.settings_form.profile_error =
@@ -579,10 +580,8 @@ impl EasyHarvest {
                 // Sync form inputs so the Settings page shows the correct values.
                 self.settings_form.weekly_hours_input = fmt_hours(total_weekly_hours);
                 self.settings_form.percentage_input = fmt_hours(pensum);
-                self.settings_form.first_work_day_input = self
-                    .settings
-                    .first_work_day
-                    .map_or_default(|d| d.format("%d.%m.%Y").to_string());
+                self.settings_form.first_work_day_input =
+                    self.settings.first_work_day.map_or_default(Date::swiss);
                 if let Err(e) = self.settings.save() {
                     self.settings_form.profile_error = Some(format!("Save failed: {e}"));
                     return Task::none();
@@ -719,7 +718,7 @@ impl EasyHarvest {
             }
 
             SettingsMsg::CarryoverSyncStart => {
-                let current_year = Local::now().naive_local().date().year();
+                let current_year = self.now.date().year();
                 let Some(fwd) = self.settings.first_work_day else {
                     return Task::none();
                 };
@@ -773,7 +772,7 @@ impl EasyHarvest {
                         // tombstone the chain re-fires for the same year forever.
                         // Only insert if no entry already exists (don't overwrite
                         // a user-defined value with a zero tombstone).
-                        if let std::collections::hash_map::Entry::Vacant(e) =
+                        if let std::collections::btree_map::Entry::Vacant(e) =
                             self.settings.carryover.entry(next)
                         {
                             e.insert(crate::state::settings::YearCarryover::default());

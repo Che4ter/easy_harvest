@@ -1,4 +1,3 @@
-use chrono::{Datelike, Local, NaiveDate};
 use iced::font::Family;
 use iced::widget::{Space, button, container, row, text};
 use iced::{self, Color, Element, Font, Subscription, Task, Theme, font, keyboard, window};
@@ -15,6 +14,7 @@ use crate::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use crate::state::work_day::WorkPhase;
 use crate::stats::{HolidayStats, YearBalance, year_to_date_balance};
+use crate::time::{Date, LocalDateTime, Timestamp};
 use crate::ui::{
     billable_view, day_view, project_tracking_view, settings_view, stats_view, team_view,
     vacation_view,
@@ -314,8 +314,45 @@ pub struct CurrentUserInfo {
 
 // ── App state ─────────────────────────────────────────────────────────────────
 
+/// Where the app reads the current instant from (ADR-0005): the system clock,
+/// or a fixed instant for tests. A plain enum, not a trait object.
+#[derive(Debug, Clone, Copy)]
+pub enum Clock {
+    System,
+    Fixed(Timestamp),
+}
+
+impl Clock {
+    /// The current instant on this clock.
+    #[must_use]
+    pub fn now(&self) -> Timestamp {
+        match self {
+            Self::System => crate::time::system_now(),
+            Self::Fixed(instant) => *instant,
+        }
+    }
+
+    /// `instant` (read from this clock) as local wall-clock time. The system
+    /// clock uses the system time zone; a fixed clock reads at UTC+0, so tests
+    /// do not depend on the machine's zone.
+    #[must_use]
+    pub fn local_at(&self, instant: Timestamp) -> LocalDateTime {
+        match self {
+            Self::System => instant.to_local(),
+            Self::Fixed(_) => instant.to_utc(),
+        }
+    }
+}
+
 pub struct EasyHarvest {
     pub page: Page,
+    /// Source of the current time; `now` and `now_stamp` are refreshed from it
+    /// at the top of every `update`.
+    pub clock: Clock,
+    /// The local date and time as of the current message; views read this.
+    pub now: LocalDateTime,
+    /// The current instant as of the current message (cache stamps and TTLs).
+    pub now_stamp: Timestamp,
     pub settings: Settings,
     pub client: Option<HarvestClient>,
     /// Where the Harvest API token is persisted (the OS credential store).
@@ -330,7 +367,7 @@ pub struct EasyHarvest {
     pub harvest_user_is_admin: bool,
     pub assignments: Vec<ProjectAssignment>,
     pub favorites: Favorites,
-    pub current_date: NaiveDate,
+    pub current_date: Date,
     pub entries: Vec<TimeEntry>,
     pub entry_form: Option<EntryForm>,
     pub pending_delete: Option<i64>,
@@ -520,7 +557,7 @@ pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
 fn load_startup_stores(
     bootstrap: &BootstrapConfig,
     bootstrap_corrupt: Option<crate::state::io::CorruptFile>,
-    today: NaiveDate,
+    today: Date,
 ) -> StartupStores {
     let mut corrupt = Vec::new();
     corrupt.extend(bootstrap_corrupt);
@@ -532,7 +569,8 @@ fn load_startup_stores(
     corrupt.extend(c);
     let (templates, c) = Templates::load(&settings.data_dir);
     corrupt.extend(c);
-    let (project_tracking, c) = ProjectTrackingPageState::new(&settings.data_dir, today.year());
+    let (project_tracking, c) =
+        ProjectTrackingPageState::new(&settings.data_dir, today.year(), today);
     corrupt.extend(c);
     let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(&settings.data_dir);
     corrupt.extend(c);
@@ -560,13 +598,22 @@ fn join_notices(banner: Option<String>, logging_notice: Option<&str>) -> Option<
 }
 
 impl EasyHarvest {
+    /// Re-read the clock; called at the top of every `update`.
+    pub(super) fn refresh_now(&mut self) {
+        self.now_stamp = self.clock.now();
+        self.now = self.clock.local_at(self.now_stamp);
+    }
+
     pub(crate) fn new() -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
 
         let (bootstrap, bootstrap_corrupt) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
-        let today = Local::now().naive_local().date();
+        let clock = Clock::System;
+        let now_stamp = clock.now();
+        let now = clock.local_at(now_stamp);
+        let today = now.date();
         let StartupStores {
             settings,
             work_day_store,
@@ -596,7 +643,7 @@ impl EasyHarvest {
         let init_holidays = settings.total_holiday_days_per_year.to_string();
         let init_first_work_day = settings
             .first_work_day
-            .map_or_default(|d| d.format("%d.%m.%Y").to_string());
+            .map_or_default(crate::time::Date::swiss);
         let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
 
         #[cfg(not(target_os = "macos"))]
@@ -604,6 +651,9 @@ impl EasyHarvest {
 
         let mut state = Self {
             page: Page::Settings,
+            clock,
+            now,
+            now_stamp,
             settings,
             client: None,
             credentials,
@@ -760,7 +810,7 @@ impl EasyHarvest {
     /// live connection return `Task::none()` immediately.
     #[cfg(test)]
     pub(super) fn test_instance(data_dir: &std::path::Path) -> Self {
-        let today = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+        let today = Date::new(2025, 1, 15).unwrap();
         let settings = Settings {
             data_dir: data_dir.to_path_buf(),
             ..Default::default()
@@ -768,8 +818,14 @@ impl EasyHarvest {
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
         let overtime_adjustments = OvertimeAdjustmentStore::load(data_dir).0;
         let team_settings = crate::state::team::TeamSettings::load(data_dir).0;
+        // 2025-01-15 12:00:00 UTC.
+        let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
+        let clock = Clock::Fixed(now_stamp);
         let mut state = Self {
             page: Page::Day,
+            clock,
+            now: clock.local_at(now_stamp),
+            now_stamp,
             settings,
             client: None,
             credentials: Box::new(crate::state::token::fake::MemoryStore::default()),
@@ -802,7 +858,7 @@ impl EasyHarvest {
             work_day_edit: WorkDayEditState::default(),
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
-            project_tracking: ProjectTrackingPageState::new(data_dir, today.year()).0,
+            project_tracking: ProjectTrackingPageState::new(data_dir, today.year(), today).0,
             team_settings,
             team: TeamPageState::new(),
             date_picker: DatePickerState::new(today),

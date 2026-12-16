@@ -6,23 +6,23 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Datelike, Duration, NaiveDate};
-
 use crate::harvest::models::TimeEntry;
+use crate::time::Date;
 
 /// Weeks named in the banner before the rest collapse into "+N more".
 const MAX_LISTED_WEEKS: usize = 5;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnsubmittedWeek {
-    pub monday: NaiveDate,
+    pub monday: Date,
     /// Last due day: the week's Sunday, or the month end that cuts it short.
-    pub through: NaiveDate,
+    pub through: Date,
     pub hours: f64,
 }
 
-fn week_monday(date: NaiveDate) -> NaiveDate {
-    date - Duration::days(i64::from(date.weekday().num_days_from_monday()))
+fn week_monday(date: Date) -> Date {
+    date.add_days(-i64::from(date.weekday().days_from_monday()))
+        .unwrap_or(date)
 }
 
 /// Last day that must already be submitted.
@@ -30,10 +30,13 @@ fn week_monday(date: NaiveDate) -> NaiveDate {
 /// That is the Sunday before the current week, or the end of last month when
 /// that is later — a month ending mid-week is submitted up to its last day,
 /// before the week is over.
-pub fn submission_cutoff(today: NaiveDate) -> NaiveDate {
-    let last_sunday = week_monday(today) - Duration::days(1);
+pub fn submission_cutoff(today: Date) -> Date {
+    let monday = week_monday(today);
+    let last_sunday = monday.add_days(-1).unwrap_or(monday);
     // Day 1 always exists; were it missing, only the Sunday rule would apply.
-    let Some(last_month_end) = today.with_day(1).and_then(|first| first.pred_opt()) else {
+    let Some(last_month_end) =
+        Date::month_start(today.year(), today.month()).and_then(|first| first.add_days(-1))
+    else {
         return last_sunday;
     };
     last_sunday.max(last_month_end)
@@ -42,14 +45,14 @@ pub fn submission_cutoff(today: NaiveDate) -> NaiveDate {
 /// Group unsubmitted entries up to `submission_cutoff(today)` by ISO week,
 /// sum hours, oldest first. Filters on `approval_status` itself so it is
 /// correct even without the server-side filter.
-pub fn unsubmitted_weeks(entries: &[TimeEntry], today: NaiveDate) -> Vec<UnsubmittedWeek> {
+pub fn unsubmitted_weeks(entries: &[TimeEntry], today: Date) -> Vec<UnsubmittedWeek> {
     let cutoff = submission_cutoff(today);
-    let mut by_week: BTreeMap<NaiveDate, f64> = BTreeMap::new();
+    let mut by_week: BTreeMap<Date, f64> = BTreeMap::new();
     for e in entries {
         if e.approval_status.as_deref() != Some("unsubmitted") {
             continue;
         }
-        let Ok(date) = NaiveDate::parse_from_str(&e.spent_date, "%Y-%m-%d") else {
+        let Some(date) = Date::parse_iso(&e.spent_date) else {
             continue;
         };
         if date <= cutoff {
@@ -60,40 +63,40 @@ pub fn unsubmitted_weeks(entries: &[TimeEntry], today: NaiveDate) -> Vec<Unsubmi
         .into_iter()
         .map(|(monday, hours)| UnsubmittedWeek {
             monday,
-            through: (monday + Duration::days(6)).min(cutoff),
+            through: monday.add_days(6).unwrap_or(monday).min(cutoff),
             hours,
         })
         .collect()
 }
 
 /// "28", or "52/2025" when the week's ISO year differs from today's.
-fn week_number(monday: NaiveDate, today: NaiveDate) -> String {
-    let iso = monday.iso_week();
-    if iso.year() == today.iso_week().year() {
-        iso.week().to_string()
+fn week_number(monday: Date, today: Date) -> String {
+    let (iso_year, iso_week) = monday.iso_week();
+    if iso_year == today.iso_week().0 {
+        iso_week.to_string()
     } else {
-        format!("{}/{}", iso.week(), iso.year())
+        format!("{iso_week}/{iso_year}")
     }
 }
 
 /// "6–12 Jul", "29 Jun–5 Jul" across two months, or "31 Aug" for one day.
-fn date_range(from: NaiveDate, to: NaiveDate) -> String {
+fn date_range(from: Date, to: Date) -> String {
     if from == to {
-        format!("{} {}", to.day(), to.format("%b"))
+        format!("{} {}", to.day(), to.month_abbrev())
     } else if from.month() == to.month() {
-        format!("{}–{} {}", from.day(), to.day(), to.format("%b"))
+        format!("{}–{} {}", from.day(), to.day(), to.month_abbrev())
     } else {
         format!(
             "{} {}–{} {}",
             from.day(),
-            from.format("%b"),
+            from.month_abbrev(),
             to.day(),
-            to.format("%b")
+            to.month_abbrev()
         )
     }
 }
 
-pub fn banner_text(weeks: &[UnsubmittedWeek], today: NaiveDate) -> String {
+pub fn banner_text(weeks: &[UnsubmittedWeek], today: Date) -> String {
     match weeks {
         [] => String::new(),
         [w] => format!(
@@ -123,11 +126,11 @@ pub fn banner_text(weeks: &[UnsubmittedWeek], today: NaiveDate) -> String {
 }
 
 /// Harvest web timesheet for the week starting `monday`.
-pub fn week_url(base_uri: &str, monday: NaiveDate) -> String {
+pub fn week_url(base_uri: &str, monday: Date) -> String {
     format!(
         "{}/time/week/{}",
         base_uri.trim_end_matches('/'),
-        monday.format("%Y/%m/%d")
+        monday.slash()
     )
 }
 
@@ -148,8 +151,8 @@ mod tests {
     use super::*;
     use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 
-    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    fn d(y: i32, m: u32, day: u32) -> Date {
+        Date::new(y, m, day).unwrap()
     }
 
     fn entry(date: &str, hours: f64, status: Option<&str>) -> TimeEntry {
@@ -185,16 +188,16 @@ mod tests {
         }
     }
 
-    fn week(monday: NaiveDate, hours: f64) -> UnsubmittedWeek {
+    fn week(monday: Date, hours: f64) -> UnsubmittedWeek {
         UnsubmittedWeek {
             monday,
-            through: monday + Duration::days(6),
+            through: monday.add_days(6).unwrap(),
             hours,
         }
     }
 
     /// Week cut short by a month end: only days up to `through` are due.
-    fn partial(monday: NaiveDate, through: NaiveDate, hours: f64) -> UnsubmittedWeek {
+    fn partial(monday: Date, through: Date, hours: f64) -> UnsubmittedWeek {
         UnsubmittedWeek {
             monday,
             through,
@@ -313,7 +316,7 @@ mod tests {
     #[test]
     fn banner_text_caps_long_lists() {
         let weeks: Vec<_> = (0..8)
-            .map(|i| week(d(2026, 1, 5) + Duration::weeks(i), 1.0))
+            .map(|i| week(d(2026, 1, 5).add_days(7 * i).unwrap(), 1.0))
             .collect();
         assert_eq!(
             banner_text(&weeks, d(2026, 10, 7)),

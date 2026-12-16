@@ -1,0 +1,18 @@
+{
+  "order": [
+    {
+      "kind": "Harvest",
+      "id": 1001
+    },
+    {
+      "kind": "Manual",
+      "id": 2
+    }
+  ],
+  "hidden": [
+    {
+      "kind": "Harvest",
+      "id": 1002
+    }
+  ]
+}

@@ -1,9 +1,16 @@
 use std::path::Path;
 
-use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::harvest::models::{ProjectAssignment, User};
+use crate::time::Timestamp;
+
+/// Cache entries older than this many seconds are stale.
+const TTL_SECONDS: i64 = 24 * 60 * 60;
+
+fn is_fresh(fetched_at: Timestamp, now: Timestamp) -> bool {
+    now.seconds_since(fetched_at) < TTL_SECONDS
+}
 
 /// Cached list of project assignments with a 24-hour TTL.
 ///
@@ -13,10 +20,10 @@ use crate::harvest::models::{ProjectAssignment, User};
 ///
 /// ```ignore
 /// let assignments = match ProjectCache::load(&data_dir) {
-///     Some(c) if c.is_valid() => c.assignments,
+///     Some(c) if c.is_valid(now) => c.assignments,
 ///     _ => {
 ///         let fresh = client.list_all_my_project_assignments().await?;
-///         ProjectCache::new(fresh.clone()).save(&data_dir).ok();
+///         ProjectCache::new(fresh.clone(), now).save(&data_dir).ok();
 ///         fresh
 ///     }
 /// };
@@ -24,21 +31,21 @@ use crate::harvest::models::{ProjectAssignment, User};
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ProjectCache {
     pub assignments: Vec<ProjectAssignment>,
-    pub fetched_at: DateTime<Utc>,
+    pub fetched_at: Timestamp,
 }
 
 impl ProjectCache {
-    /// Create a new cache stamped with the current UTC time.
-    pub fn new(assignments: Vec<ProjectAssignment>) -> Self {
+    /// Create a new cache stamped with `now`.
+    pub fn new(assignments: Vec<ProjectAssignment>, now: Timestamp) -> Self {
         Self {
             assignments,
-            fetched_at: Utc::now(),
+            fetched_at: now,
         }
     }
 
-    /// Returns `true` if the cache is younger than 24 hours.
-    pub fn is_valid(&self) -> bool {
-        Utc::now().signed_duration_since(self.fetched_at) < Duration::hours(24)
+    /// Returns `true` if the cache is younger than 24 hours at `now`.
+    pub fn is_valid(&self, now: Timestamp) -> bool {
+        is_fresh(self.fetched_at, now)
     }
 
     /// Load from disk.  Returns `None` if the file is missing or cannot be parsed.
@@ -69,21 +76,21 @@ impl ProjectCache {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UserDirectoryCache {
     pub users: Vec<User>,
-    pub fetched_at: DateTime<Utc>,
+    pub fetched_at: Timestamp,
 }
 
 impl UserDirectoryCache {
-    /// Create a new cache stamped with the current UTC time.
-    pub fn new(users: Vec<User>) -> Self {
+    /// Create a new cache stamped with `now`.
+    pub fn new(users: Vec<User>, now: Timestamp) -> Self {
         Self {
             users,
-            fetched_at: Utc::now(),
+            fetched_at: now,
         }
     }
 
-    /// Returns `true` if the cache is younger than 24 hours.
-    pub fn is_valid(&self) -> bool {
-        Utc::now().signed_duration_since(self.fetched_at) < Duration::hours(24)
+    /// Returns `true` if the cache is younger than 24 hours at `now`.
+    pub fn is_valid(&self, now: Timestamp) -> bool {
+        is_fresh(self.fetched_at, now)
     }
 
     /// Load from disk.  Returns `None` if the file is missing or cannot be parsed.
@@ -142,30 +149,40 @@ mod tests {
         }]
     }
 
+    fn at(seconds: i64) -> Timestamp {
+        Timestamp::from_unix_seconds(seconds).unwrap()
+    }
+
     #[test]
-    fn test_new_cache_is_valid() {
-        let cache = ProjectCache::new(dummy_assignments());
-        assert!(cache.is_valid());
+    fn test_new_cache_is_stamped_with_now_and_valid() {
+        let cache = ProjectCache::new(dummy_assignments(), at(1_000_000));
+        assert_eq!(cache.fetched_at, at(1_000_000));
+        assert!(cache.is_valid(at(1_000_000)));
+    }
+
+    #[test]
+    fn test_cache_freshness_boundary_is_exactly_24_hours() {
+        let cache = ProjectCache::new(dummy_assignments(), at(1_000_000));
+        assert!(cache.is_valid(at(1_000_000 + 86_399)));
+        assert!(!cache.is_valid(at(1_000_000 + 86_400)));
     }
 
     #[test]
     fn test_stale_cache_is_invalid() {
-        let mut cache = ProjectCache::new(dummy_assignments());
-        // Push fetched_at 25 hours into the past.
-        cache.fetched_at = Utc::now() - Duration::hours(25);
-        assert!(!cache.is_valid());
+        let cache = ProjectCache::new(dummy_assignments(), at(0));
+        assert!(!cache.is_valid(at(1_000_000)));
     }
 
     #[test]
     fn test_save_and_load_roundtrip() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let cache = ProjectCache::new(dummy_assignments());
+        let cache = ProjectCache::new(dummy_assignments(), at(1_000_000));
         cache.save(dir.path()).expect("save failed");
 
         let loaded = ProjectCache::load(dir.path()).expect("load returned None");
         assert_eq!(loaded.assignments.len(), 1);
         assert_eq!(loaded.assignments[0].project.name, "Alpha");
-        assert!(loaded.is_valid());
+        assert!(loaded.is_valid(at(1_000_000)));
     }
 
     #[test]
@@ -187,28 +204,35 @@ mod tests {
     }
 
     #[test]
-    fn test_new_user_directory_cache_is_valid() {
-        let cache = UserDirectoryCache::new(dummy_users());
-        assert!(cache.is_valid());
+    fn test_new_user_directory_cache_is_stamped_with_now_and_valid() {
+        let cache = UserDirectoryCache::new(dummy_users(), at(2_000_000));
+        assert_eq!(cache.fetched_at, at(2_000_000));
+        assert!(cache.is_valid(at(2_000_000)));
+    }
+
+    #[test]
+    fn test_user_directory_cache_freshness_boundary_is_exactly_24_hours() {
+        let cache = UserDirectoryCache::new(dummy_users(), at(2_000_000));
+        assert!(cache.is_valid(at(2_000_000 + 86_399)));
+        assert!(!cache.is_valid(at(2_000_000 + 86_400)));
     }
 
     #[test]
     fn test_stale_user_directory_cache_is_invalid() {
-        let mut cache = UserDirectoryCache::new(dummy_users());
-        cache.fetched_at = Utc::now() - Duration::hours(25);
-        assert!(!cache.is_valid());
+        let cache = UserDirectoryCache::new(dummy_users(), at(0));
+        assert!(!cache.is_valid(at(2_000_000)));
     }
 
     #[test]
     fn test_user_directory_cache_save_and_load_roundtrip() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let cache = UserDirectoryCache::new(dummy_users());
+        let cache = UserDirectoryCache::new(dummy_users(), at(2_000_000));
         cache.save(dir.path()).expect("save failed");
 
         let loaded = UserDirectoryCache::load(dir.path()).expect("load returned None");
         assert_eq!(loaded.users.len(), 1);
         assert_eq!(loaded.users[0].email, "ada@example.com");
-        assert!(loaded.is_valid());
+        assert!(loaded.is_valid(at(2_000_000)));
     }
 
     #[test]

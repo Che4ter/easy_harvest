@@ -35,3 +35,12 @@ fn handle_block_on(h: tokio::runtime::Handle) {
 fn futures_block_on() {
     futures::executor::block_on(async {});
 }
+fn jiff_timestamp_now() {
+    let _ = jiff::Timestamp::now();
+}
+fn jiff_zoned_now() {
+    let _ = jiff::ZonedDateTime::now();
+}
+fn system_time_now() {
+    let _ = std::time::SystemTime::now();
+}

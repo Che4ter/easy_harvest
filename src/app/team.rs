@@ -1,10 +1,11 @@
 use super::{
-    Datelike, EasyHarvest, HolidayStats, Local, Message, NaiveDate, OvertimeAdjustmentForm,
-    OvertimeAdjustmentStore, Page, Task, YearBalance,
+    EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
+    Task, YearBalance,
 };
 use crate::state::settings::YearCarryover;
 use crate::state::team::TeamMember;
-use std::collections::HashMap;
+use crate::time::Date;
+use std::collections::{BTreeMap, HashMap};
 
 // ── Sub-state ────────────────────────────────────────────────────────────────
 
@@ -89,7 +90,7 @@ pub enum TeamMsg {
     MemberSave(i64),
     /// Auto-detect result for a newly added member's `first_work_day`,
     /// dispatched automatically right after `AddMember` — no manual button.
-    FirstWorkDayDetected(i64, Result<Option<NaiveDate>, String>),
+    FirstWorkDayDetected(i64, Result<Option<Date>, String>),
     WorkPercentageInputChanged(i64, String),
     WorkPercentageSave(i64),
 
@@ -269,7 +270,7 @@ impl EasyHarvest {
                     total_holiday_days_per_year: self.settings.total_holiday_days_per_year,
                     holiday_task_ids: self.settings.holiday_task_ids.clone(),
                     first_work_day: None,
-                    carryover: HashMap::new(),
+                    carryover: BTreeMap::new(),
                     overtime_adjustments: OvertimeAdjustmentStore::default(),
                 });
                 if let Err(e) = self.team_settings.save(&self.settings.data_dir) {
@@ -382,12 +383,12 @@ impl EasyHarvest {
                         self.team_settings
                             .member(id)
                             .and_then(|m| m.first_work_day)
-                            .map_or_default(|d| d.format("%d.%m.%Y").to_string())
+                            .map_or_default(crate::time::Date::swiss)
                     });
                 let raw = raw.trim().to_string();
                 let parsed = if raw.is_empty() {
                     None
-                } else if let Ok(d) = NaiveDate::parse_from_str(&raw, "%d.%m.%Y") {
+                } else if let Some(d) = crate::time::Date::parse_swiss(&raw) {
                     Some(d)
                 } else {
                     self.error_banner = Some("Invalid first work day — use DD.MM.YYYY.".into());
@@ -506,7 +507,7 @@ impl EasyHarvest {
             }
 
             TeamMsg::CarryoverSyncStart(id) => {
-                let current_year = Local::now().naive_local().date().year();
+                let current_year = self.now.date().year();
                 let Some(member) = self.team_settings.member(id) else {
                     return Task::none();
                 };
@@ -566,7 +567,7 @@ impl EasyHarvest {
                 // are now stale — refresh them. Without this, a card can show
                 // wrong overtime/vacation numbers until the next manual
                 // Refresh or Team page revisit.
-                let current_year = Local::now().naive_local().date().year();
+                let current_year = self.now.date().year();
                 let chain_finished = self.team_settings.member(id).is_some_and(|m| {
                     m.first_work_day.is_some_and(|fwd| {
                         crate::stats::first_missing_carryover_year(
@@ -625,7 +626,7 @@ impl EasyHarvest {
             }
 
             TeamMsg::AdjSubmit(id) => {
-                let current_year = Local::now().naive_local().date().year();
+                let current_year = self.now.date().year();
                 let Some(form) = self.team.adjustment_forms.get(&id).cloned() else {
                     return Task::none();
                 };
@@ -647,7 +648,7 @@ impl EasyHarvest {
                         .adjustments_for_mut(adj_year)
                         .push(crate::state::overtime_adjustments::OvertimeAdjustment {
                             id: adj_id,
-                            date: validated.date.format("%Y-%m-%d").to_string(),
+                            date: validated.date.iso(),
                             hours: validated.hours,
                             reason: validated.reason,
                         });
@@ -669,7 +670,7 @@ impl EasyHarvest {
             }
 
             TeamMsg::AdjDelete(id, adj_id) => {
-                let current_year = Local::now().naive_local().date().year();
+                let current_year = self.now.date().year();
                 let removed: Vec<_> = self.team_settings.member(id).map_or_default(|m| {
                     m.overtime_adjustments
                         .adjustments_for(current_year)
@@ -706,7 +707,7 @@ impl EasyHarvest {
                 }
                 if let Some(cache) =
                     crate::state::cache::UserDirectoryCache::load(&self.settings.data_dir)
-                    && cache.is_valid()
+                    && cache.is_valid(self.now_stamp)
                 {
                     self.team.directory = cache.users;
                     return Task::none();
@@ -733,7 +734,10 @@ impl EasyHarvest {
                 match result {
                     Ok(users) => {
                         self.team.directory_error = None;
-                        let cache = crate::state::cache::UserDirectoryCache::new(users.clone());
+                        let cache = crate::state::cache::UserDirectoryCache::new(
+                            users.clone(),
+                            self.now_stamp,
+                        );
                         if let Err(e) = cache.save(&self.settings.data_dir) {
                             self.error_banner =
                                 Some(format!("Failed to cache user directory: {e}"));

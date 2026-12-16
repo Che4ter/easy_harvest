@@ -1,0 +1,23 @@
+{
+  "users": [
+    {
+      "id": 4001,
+      "first_name": "First A",
+      "last_name": "Last A",
+      "email": "user.a@example.invalid",
+      "weekly_capacity": 147600,
+      "is_admin": true,
+      "is_active": true
+    },
+    {
+      "id": 4002,
+      "first_name": "First B",
+      "last_name": "Last B",
+      "email": "user.b@example.invalid",
+      "weekly_capacity": null,
+      "is_admin": false,
+      "is_active": false
+    }
+  ],
+  "fetched_at": "2026-03-02T08:15:31.500Z"
+}
