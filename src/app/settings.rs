@@ -270,7 +270,7 @@ impl EasyHarvest {
                 self.vacation = VacationPageState::new(cur_year);
                 self.billable = BillablePageState::new(cur_year);
                 self.project_tracking =
-                    ProjectTrackingPageState::new(&self.settings.data_dir, cur_year);
+                    ProjectTrackingPageState::new(&self.settings.data_dir, cur_year).0;
                 self.template_form = TemplateFormState::default();
                 self.year_balance = None;
                 self.holiday_stats = None;
@@ -949,9 +949,13 @@ impl EasyHarvest {
                 let old_dir = self.settings.data_dir.clone();
                 let migrate_errors = migrate_data_files(&old_dir, &new_dir);
                 if !migrate_errors.is_empty() {
+                    let lines: Vec<String> = migrate_errors
+                        .iter()
+                        .map(|e| migration_error_text(&new_dir, e))
+                        .collect();
                     self.error_banner = Some(format!(
                         "Data folder migration: some files could not be copied — {}",
-                        migrate_errors.join("; ")
+                        lines.join("; ")
                     ));
                 }
                 // Move to new data dir
@@ -961,9 +965,10 @@ impl EasyHarvest {
                     &new_dir,
                     self.current_date.year(),
                     self.current_date.month(),
-                );
-                self.favorites = Favorites::load(&new_dir);
-                self.set_templates(Templates::load(&new_dir));
+                )
+                .0;
+                self.favorites = Favorites::load(&new_dir).0;
+                self.set_templates(Templates::load(&new_dir).0);
                 self.recompute_project_options();
                 // Clear stale API-fetched data
                 self.assignments.clear();
@@ -971,12 +976,12 @@ impl EasyHarvest {
                 self.vacation = VacationPageState::new(self.current_date.year());
                 self.billable = BillablePageState::new(self.current_date.year());
                 self.project_tracking =
-                    ProjectTrackingPageState::new(&new_dir, self.current_date.year());
+                    ProjectTrackingPageState::new(&new_dir, self.current_date.year()).0;
                 self.year_balance = None;
                 self.holiday_stats = None;
-                self.overtime_adjustments = OvertimeAdjustmentStore::load(&new_dir);
+                self.overtime_adjustments = OvertimeAdjustmentStore::load(&new_dir).0;
                 self.overtime_adj_form = None;
-                self.team_settings = crate::state::team::TeamSettings::load(&new_dir);
+                self.team_settings = crate::state::team::TeamSettings::load(&new_dir).0;
                 self.settings_form.data_dir_saved = true;
                 if self.client.is_some() {
                     self.loading = true;
@@ -1047,12 +1052,16 @@ impl EasyHarvest {
 ///
 /// Returns a list of human-readable error strings for any file that could not
 /// be copied so the caller can surface them to the user.
-fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> Vec<String> {
-    let mut errors: Vec<String> = Vec::new();
+fn migrate_data_files(
+    old_dir: &std::path::Path,
+    new_dir: &std::path::Path,
+) -> Vec<crate::state::StoreError> {
+    use crate::state::StoreError;
+    let mut errors: Vec<StoreError> = Vec::new();
 
     // Ensure the destination exists before attempting any copies.
-    if let Err(e) = std::fs::create_dir_all(new_dir) {
-        errors.push(format!("create destination directory: {e}"));
+    if let Err(e) = crate::state::io::create_dir(new_dir) {
+        errors.push(e);
         return errors;
     }
 
@@ -1065,10 +1074,15 @@ fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> V
     ];
     for name in &files {
         let src = old_dir.join(name);
+        let dst = new_dir.join(name);
         if src.exists()
-            && let Err(e) = std::fs::copy(&src, new_dir.join(name))
+            && let Err(source) = std::fs::copy(&src, &dst)
         {
-            errors.push(format!("{name}: {e}"));
+            errors.push(StoreError::Copy {
+                from: src,
+                to: dst,
+                source,
+            });
         }
     }
 
@@ -1076,16 +1090,22 @@ fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> V
     let src_wd = old_dir.join("work_days");
     if src_wd.is_dir() {
         let dst_wd = new_dir.join("work_days");
-        if let Err(e) = std::fs::create_dir_all(&dst_wd) {
-            errors.push(format!("work_days/ (mkdir): {e}"));
+        if let Err(e) = crate::state::io::create_dir(&dst_wd) {
+            errors.push(e);
         } else if let Ok(entries) = std::fs::read_dir(&src_wd) {
             for entry in entries.flatten() {
                 let src_file = entry.path();
                 if src_file.is_file()
                     && let Some(name) = src_file.file_name()
-                    && let Err(e) = std::fs::copy(&src_file, dst_wd.join(name))
                 {
-                    errors.push(format!("work_days/{}: {e}", name.to_string_lossy()));
+                    let dst_file = dst_wd.join(name);
+                    if let Err(source) = std::fs::copy(&src_file, &dst_file) {
+                        errors.push(StoreError::Copy {
+                            from: src_file,
+                            to: dst_file,
+                            source,
+                        });
+                    }
                 }
             }
         }
@@ -1115,4 +1135,98 @@ fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> V
     }
 
     errors
+}
+
+/// Render one migration error as a banner line: the cause's text with the
+/// prefix naming the file (its path below `new_dir`, joined with `/`) or the
+/// failed directory step.
+fn migration_error_text(new_dir: &std::path::Path, e: &crate::state::StoreError) -> String {
+    use crate::state::StoreError;
+    match e {
+        StoreError::Write { path, .. } if path == new_dir => {
+            format!("create destination directory: {e}")
+        }
+        StoreError::Write { path, .. } if *path == new_dir.join("work_days") => {
+            format!("work_days/ (mkdir): {e}")
+        }
+        StoreError::Copy { to, .. } => {
+            let rel = to.strip_prefix(new_dir).unwrap_or(to);
+            let name: Vec<String> = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            format!("{}: {e}", name.join("/"))
+        }
+        _ => e.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::{migrate_data_files, migration_error_text};
+
+    fn texts(old: &std::path::Path, new: &std::path::Path) -> Vec<String> {
+        migrate_data_files(old, new)
+            .iter()
+            .map(|e| migration_error_text(new, e))
+            .collect()
+    }
+
+    #[test]
+    fn copy_failures_are_prefixed_with_the_path_below_the_new_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("old");
+        let new = tmp.path().join("new");
+        std::fs::create_dir_all(old.join("work_days")).unwrap();
+        std::fs::write(old.join("favorites.json"), "{}").unwrap();
+        std::fs::write(old.join("work_days").join("2026-01.json"), "{}").unwrap();
+        // A directory where the file belongs makes each copy fail.
+        std::fs::create_dir_all(new.join("favorites.json")).unwrap();
+        std::fs::create_dir_all(new.join("work_days").join("2026-01.json")).unwrap();
+
+        let want_fav = std::fs::copy(old.join("favorites.json"), new.join("favorites.json"))
+            .unwrap_err()
+            .to_string();
+        let want_wd = std::fs::copy(
+            old.join("work_days").join("2026-01.json"),
+            new.join("work_days").join("2026-01.json"),
+        )
+        .unwrap_err()
+        .to_string();
+        assert_eq!(
+            texts(&old, &new),
+            vec![
+                format!("favorites.json: {want_fav}"),
+                format!("work_days/2026-01.json: {want_wd}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn directory_failures_have_their_own_prefix() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("old");
+        std::fs::create_dir_all(old.join("work_days")).unwrap();
+
+        // The new folder is a file: it cannot be created.
+        let blocked = tmp.path().join("blocked");
+        std::fs::write(&blocked, "x").unwrap();
+        let want = std::fs::create_dir_all(&blocked).unwrap_err().to_string();
+        assert_eq!(
+            texts(&old, &blocked),
+            vec![format!("create destination directory: {want}")]
+        );
+
+        // `work_days` in the new folder is a file: the subfolder cannot be created.
+        let new = tmp.path().join("new");
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("work_days"), "x").unwrap();
+        let want = std::fs::create_dir_all(new.join("work_days"))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            texts(&old, &new),
+            vec![format!("work_days/ (mkdir): {want}")]
+        );
+    }
 }

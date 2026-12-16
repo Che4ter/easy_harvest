@@ -640,7 +640,7 @@ fn settings_load_invalid_hours_preserves_account_id() {
     }"#;
     std::fs::write(dir.path().join("settings.json"), json).unwrap();
 
-    let loaded = Settings::load(dir.path());
+    let loaded = Settings::load(dir.path()).0;
     // account_id must be preserved even though total_weekly_hours was invalid.
     assert_eq!(
         loaded.account_id, "preserve-me",
@@ -1564,7 +1564,7 @@ fn add_member_succeeds_and_persists() {
     // lead's own current percentage.
     assert_eq!(app.team_settings.members[0].work_percentage, 1.0);
 
-    let reloaded = crate::state::team::TeamSettings::load(dir.path());
+    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
     assert_eq!(reloaded.members.len(), 1, "AddMember must persist to disk");
 }
 
@@ -1585,7 +1585,7 @@ fn remove_member_clears_stats_and_forms() {
     assert!(app.team_settings.members.is_empty());
     assert!(!app.team.stats.contains_key(&7));
     assert!(!app.team.adjustment_forms.contains_key(&7));
-    let reloaded = crate::state::team::TeamSettings::load(dir.path());
+    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
     assert!(
         reloaded.members.is_empty(),
         "RemoveMember must persist to disk"
@@ -1602,7 +1602,7 @@ fn work_percentage_save_parses_and_persists_valid_input() {
 
     assert_eq!(app.team_settings.member(7).unwrap().work_percentage, 0.5);
     assert!(!app.team.work_percentage_inputs.contains_key(&7));
-    let reloaded = crate::state::team::TeamSettings::load(dir.path());
+    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().work_percentage, 0.5);
 }
 
@@ -1642,7 +1642,7 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
             .carryover
             .contains_key(&2026)
     );
-    let reloaded = crate::state::team::TeamSettings::load(dir.path());
+    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
 }
 
@@ -3505,7 +3505,7 @@ fn managed_gen_survives_projects_state_rebuild() {
     // rebuilt (disconnect, data folder change); the generation must not
     // restart, or that stale result could match a later load.
     app.managed_budgets_gen = 3;
-    app.project_tracking = ProjectTrackingPageState::new(dir.path(), 2026);
+    app.project_tracking = ProjectTrackingPageState::new(dir.path(), 2026).0;
     assert_eq!(app.managed_budgets_gen, 3);
 
     app.managed_budgets_gen += 1;
@@ -4129,7 +4129,7 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
     }
     app.templates.save(dir).unwrap();
     // Load as startup / a data-folder change does, so the list is built from disk.
-    app.set_templates(crate::state::templates::Templates::load(dir));
+    app.set_templates(crate::state::templates::Templates::load(dir).0);
     app
 }
 
@@ -4155,7 +4155,7 @@ fn template_move_down_swaps_and_persists() {
     let mut app = template_test_app(dir.path(), 3);
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0))));
     assert_eq!(template_labels(&app), ["T2", "T1", "T3"]);
-    let on_disk = crate::state::templates::Templates::load(dir.path());
+    let on_disk = crate::state::templates::Templates::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries
@@ -4172,7 +4172,7 @@ fn template_move_up_swaps_and_persists() {
     let mut app = template_test_app(dir.path(), 3);
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveUp(2))));
     assert_eq!(template_labels(&app), ["T1", "T3", "T2"]);
-    let on_disk = crate::state::templates::Templates::load(dir.path());
+    let on_disk = crate::state::templates::Templates::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries

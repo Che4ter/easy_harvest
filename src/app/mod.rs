@@ -480,20 +480,20 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
 
-        let settings = Settings::load(&BootstrapConfig::load().data_dir);
+        let settings = Settings::load(&BootstrapConfig::load().0.data_dir).0;
         #[cfg(debug_assertions)]
         eprintln!("[startup] Settings::load          {:?}", t0.elapsed());
 
         let today = Local::now().naive_local().date();
-        let work_day_store = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
+        let work_day_store = WorkDayStore::load(&settings.data_dir, today.year(), today.month()).0;
         #[cfg(debug_assertions)]
         eprintln!("[startup] WorkDayStore::load       {:?}", t0.elapsed());
 
-        let favorites = Favorites::load(&settings.data_dir);
-        let templates = Templates::load(&settings.data_dir);
-        let project_tracking = ProjectTrackingPageState::new(&settings.data_dir, today.year());
-        let overtime_adjustments = OvertimeAdjustmentStore::load(&settings.data_dir);
-        let team_settings = crate::state::team::TeamSettings::load(&settings.data_dir);
+        let favorites = Favorites::load(&settings.data_dir).0;
+        let templates = Templates::load(&settings.data_dir).0;
+        let project_tracking = ProjectTrackingPageState::new(&settings.data_dir, today.year()).0;
+        let overtime_adjustments = OvertimeAdjustmentStore::load(&settings.data_dir).0;
+        let team_settings = crate::state::team::TeamSettings::load(&settings.data_dir).0;
         #[cfg(debug_assertions)]
         eprintln!("[startup] JSON loads done          {:?}", t0.elapsed());
 
@@ -680,9 +680,9 @@ impl EasyHarvest {
             data_dir: data_dir.to_path_buf(),
             ..Default::default()
         };
-        let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month());
-        let overtime_adjustments = OvertimeAdjustmentStore::load(data_dir);
-        let team_settings = crate::state::team::TeamSettings::load(data_dir);
+        let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
+        let overtime_adjustments = OvertimeAdjustmentStore::load(data_dir).0;
+        let team_settings = crate::state::team::TeamSettings::load(data_dir).0;
         let mut state = Self {
             page: Page::Day,
             settings,
@@ -717,7 +717,7 @@ impl EasyHarvest {
             work_day_edit: WorkDayEditState::default(),
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
-            project_tracking: ProjectTrackingPageState::new(data_dir, today.year()),
+            project_tracking: ProjectTrackingPageState::new(data_dir, today.year()).0,
             team_settings,
             team: TeamPageState::new(),
             date_picker: DatePickerState::new(today),

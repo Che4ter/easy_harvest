@@ -43,24 +43,28 @@ impl BootstrapConfig {
 
     /// Load from disk.  Falls back to `default_data_dir()` if the file
     /// does not exist or cannot be parsed.
-    pub fn load() -> Self {
+    ///
+    /// The second value is the backup path when the file was corrupt.
+    pub fn load() -> (Self, Option<PathBuf>) {
         let path = Self::config_path();
-        super::io::load_json(&path).unwrap_or_else(|| Self {
+        let (loaded, backup) = super::io::load_json::<Self>(&path).into_parts();
+        let config = loaded.unwrap_or_else(|| Self {
             data_dir: default_data_dir(),
-        })
+        });
+        (config, backup)
     }
 
     /// Persist the bootstrap configuration.
     ///
     /// # Errors
     ///
-    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
-    pub fn save(&self) -> Result<(), std::io::Error> {
+    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self) -> Result<(), super::StoreError> {
         let path = Self::config_path();
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            super::io::create_dir(parent)?;
         }
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let json = super::io::to_json(&path, self)?;
         super::io::atomic_write(&path, &json)
     }
 }

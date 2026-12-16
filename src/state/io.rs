@@ -1,25 +1,84 @@
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use super::StoreError;
+
+/// What a load found at a path.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Loaded<T> {
+    /// No file exists (or, for [`load_json`], it could not be read).
+    Missing,
+    /// The file parsed.
+    Found(T),
+    /// The file exists but is not valid JSON for `T`; it was copied to `backup`.
+    Corrupt {
+        /// Where the corrupt file was copied; the copy may be absent if it failed.
+        backup: PathBuf,
+    },
+}
+
+impl<T> Loaded<T> {
+    /// Split into the value (if found) and the backup path (if corrupt).
+    #[must_use]
+    pub fn into_parts(self) -> (Option<T>, Option<PathBuf>) {
+        match self {
+            Self::Missing => (None, None),
+            Self::Found(v) => (Some(v), None),
+            Self::Corrupt { backup } => (None, Some(backup)),
+        }
+    }
+}
+
+/// Create `dir` and its parents.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Write`] naming `dir` when it cannot be created.
+pub(crate) fn create_dir(dir: &Path) -> Result<(), StoreError> {
+    std::fs::create_dir_all(dir).map_err(|source| StoreError::Write {
+        path: dir.to_path_buf(),
+        source,
+    })
+}
+
+/// Serialise `value` as pretty JSON for the file at `path`.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Serialize`] naming `path` when `value` cannot be serialised.
+pub(crate) fn to_json<T: serde::Serialize + ?Sized>(
+    path: &Path,
+    value: &T,
+) -> Result<String, StoreError> {
+    serde_json::to_string_pretty(value).map_err(|source| StoreError::Serialize {
+        path: path.to_path_buf(),
+        source,
+    })
+}
 
 /// Write `data` to `path` atomically: write to a temp file, fsync, then rename.
 /// This prevents data loss if the process is killed mid-write.
 ///
 /// # Errors
 ///
-/// - Returns the [`std::io::Error`] from creating the temporary file, writing or syncing it, or renaming it onto `path`.
-pub fn atomic_write(path: &Path, data: &str) -> std::io::Result<()> {
+/// - Returns [`StoreError::Write`] naming `path` for a failure creating the temporary file, writing or syncing it, or renaming it onto `path`.
+pub fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
+    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+    let write_err = |source: std::io::Error| StoreError::Write {
+        path: path.to_path_buf(),
+        source,
+    };
     // Give the temp file a counter-based unique suffix so two concurrent
     // writers targeting the same `path` (e.g. an auto-save racing a manual
     // sync, both as separate async tasks in this process) never share one
     // temp file and clobber each other's in-flight write.
-    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_extension(format!("{n}.tmp"));
-    let mut file = std::fs::File::create(&tmp)?;
-    file.write_all(data.as_bytes())?;
-    file.sync_all()?;
-    std::fs::rename(&tmp, path)?;
+    let mut file = std::fs::File::create(&tmp).map_err(write_err)?;
+    file.write_all(data.as_bytes()).map_err(write_err)?;
+    file.sync_all().map_err(write_err)?;
+    std::fs::rename(&tmp, path).map_err(write_err)?;
     Ok(())
 }
 
@@ -31,9 +90,9 @@ pub fn atomic_write(path: &Path, data: &str) -> std::io::Result<()> {
 /// to tell those two cases apart before doing a read-modify-write.
 ///
 /// On parse failure (file exists but JSON is corrupt), backs up the corrupt file
-/// to `<path>.corrupt` and logs a warning via `eprintln!`.  Returns `None` so
-/// the caller can fall back to defaults.
-pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+/// to `<path>.json.corrupt` and returns [`Loaded::Corrupt`] so the caller can
+/// fall back to defaults and report the backup.
+pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T> {
     match load_json_checked(path) {
         Ok(v) => v,
         Err(e) => {
@@ -41,7 +100,7 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
                 "Warning: failed to read {}, treating as missing: {e}",
                 path.display()
             );
-            None
+            Loaded::Missing
         }
     }
 }
@@ -49,30 +108,35 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 /// Load and parse JSON from `path`, distinguishing a missing file from a
 /// read error.
 ///
-/// "File genuinely does not exist" is `Ok(None)`; a real read error such as
+/// "File genuinely does not exist" is `Ok(Loaded::Missing)`; a real read error such as
 /// a permission problem or a sharing-violation lock is `Err` — e.g. from
 /// OneDrive mid-sync on a file that exists and is intact. A caller that then
 /// does a read-modify-write (like [`super::persistence::WorkDayStore`]) must not
 /// treat `Err` the same as "missing", or a transient lock would turn into
 /// silently overwriting real data with an empty store on the next save.
 ///
-/// Corrupt JSON is still treated as `Ok(None)` (after backing up to
-/// `<path>.corrupt`), since that is a genuine "this file is unusable, fall
+/// Corrupt JSON is `Ok(Loaded::Corrupt { .. })` (after backing up to
+/// `<path>.json.corrupt`), since that is a genuine "this file is unusable, fall
 /// back to defaults" case rather than a transient read failure.
 ///
 /// # Errors
 ///
-/// - Returns the [`std::io::Error`] from reading `path` when the file exists but cannot be read; a missing file is `Ok(None)` and corrupt JSON is `Ok(None)` after a backup attempt.
+/// - Returns [`StoreError::Read`] when the file exists but cannot be read; a missing file is `Ok(Loaded::Missing)` and corrupt JSON is `Ok(Loaded::Corrupt { .. })` after a backup attempt.
 pub fn load_json_checked<T: serde::de::DeserializeOwned>(
     path: &Path,
-) -> std::io::Result<Option<T>> {
+) -> Result<Loaded<T>, StoreError> {
     let contents = match std::fs::read_to_string(path) {
         Ok(c) => c,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Loaded::Missing),
+        Err(source) => {
+            return Err(StoreError::Read {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
     };
     match serde_json::from_str(&contents) {
-        Ok(v) => Ok(Some(v)),
+        Ok(v) => Ok(Loaded::Found(v)),
         Err(e) => {
             eprintln!(
                 "Warning: corrupt JSON in {}, backing up to .corrupt: {e}",
@@ -86,9 +150,18 @@ pub fn load_json_checked<T: serde::de::DeserializeOwned>(
                     backup.display()
                 );
             }
-            Ok(None)
+            Ok(Loaded::Corrupt { backup })
         }
     }
+}
+
+/// Load `path` like [`load_json`], falling back to `T::default()`; the second
+/// value is the backup path when the file was corrupt.
+pub fn load_or_default<T: serde::de::DeserializeOwned + Default>(
+    path: &Path,
+) -> (T, Option<PathBuf>) {
+    let (value, backup) = load_json::<T>(path).into_parts();
+    (value.unwrap_or_default(), backup)
 }
 
 /// Like [`load_json`], but returns `None` silently on parse failure without
@@ -135,8 +208,8 @@ mod tests {
     #[test]
     fn load_json_returns_none_for_missing_file() {
         let dir = tempfile::tempdir().unwrap();
-        let result: Option<Dummy> = load_json(&dir.path().join("missing.json"));
-        assert!(result.is_none());
+        let result: Loaded<Dummy> = load_json(&dir.path().join("missing.json"));
+        assert_eq!(result, Loaded::Missing);
     }
 
     #[test]
@@ -144,8 +217,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("data.json");
         std::fs::write(&path, r#"{"value":7}"#).unwrap();
-        let d: Dummy = load_json(&path).unwrap();
-        assert_eq!(d.value, 7);
+        assert_eq!(load_json(&path), Loaded::Found(Dummy { value: 7 }));
     }
 
     #[test]
@@ -154,11 +226,16 @@ mod tests {
         let path = dir.path().join("data.json");
         std::fs::write(&path, b"this is not json").unwrap();
 
-        let result: Option<Dummy> = load_json(&path);
-        assert!(result.is_none());
+        let backup = path.with_extension("json.corrupt");
+        let result: Loaded<Dummy> = load_json(&path);
+        assert_eq!(
+            result,
+            Loaded::Corrupt {
+                backup: backup.clone()
+            }
+        );
 
         // The corrupt original must have been backed up.
-        let backup = path.with_extension("json.corrupt");
         assert!(backup.exists(), "backup file should have been created");
         let backup_contents = std::fs::read_to_string(&backup).unwrap();
         assert_eq!(backup_contents, "this is not json");

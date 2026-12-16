@@ -338,12 +338,15 @@ impl Settings {
         data_dir.join("settings.json")
     }
 
-    pub fn load(data_dir: &Path) -> Self {
+    ///
+    /// The second value is the backup path when the file was corrupt.
+    pub fn load(data_dir: &Path) -> (Self, Option<PathBuf>) {
         let path = Self::settings_path(data_dir);
         // M2-F5: clamp individual invalid fields rather than discarding the entire
         // settings struct on validation failure — all other fields (account_id,
         // carryover, holiday_task_ids, etc.) are preserved.
-        let mut settings: Self = super::io::load_json(&path).unwrap_or_else(|| Self {
+        let (loaded, backup) = super::io::load_json::<Self>(&path).into_parts();
+        let mut settings: Self = loaded.unwrap_or_else(|| Self {
             data_dir: data_dir.to_path_buf(),
             ..Default::default()
         });
@@ -370,18 +373,18 @@ impl Settings {
                     ..Default::default()
                 });
         }
-        settings
+        (settings, backup)
     }
 
     /// Persist the settings to `settings.json` in the data directory.
     ///
     /// # Errors
     ///
-    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
-    pub fn save(&self) -> Result<(), std::io::Error> {
-        std::fs::create_dir_all(&self.data_dir)?;
+    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self) -> Result<(), super::StoreError> {
+        super::io::create_dir(&self.data_dir)?;
         let path = Self::settings_path(&self.data_dir);
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let json = super::io::to_json(&path, self)?;
         super::io::atomic_write(&path, &json)
     }
 }
@@ -935,7 +938,7 @@ mod tests {
         };
         settings.save().expect("save failed");
 
-        let loaded = Settings::load(dir.path());
+        let loaded = Settings::load(dir.path()).0;
         assert_eq!(loaded.account_id, "12345");
         assert_eq!(loaded.work_percentage, 0.8);
         assert_eq!(loaded.overtime_carryover_for(2026), 5.5);
@@ -955,7 +958,7 @@ mod tests {
         }"#;
         std::fs::write(dir.path().join("settings.json"), json).unwrap();
 
-        let loaded = Settings::load(dir.path());
+        let loaded = Settings::load(dir.path()).0;
         assert_eq!(loaded.account_id, "999");
         assert_eq!(loaded.total_weekly_hours, 41.0);
         assert_eq!(loaded.work_percentage, 1.0);

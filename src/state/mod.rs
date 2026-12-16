@@ -1,5 +1,6 @@
 pub mod bootstrap;
 pub mod cache;
+pub mod error;
 pub mod favorites;
 pub mod io;
 pub mod overtime_adjustments;
@@ -11,3 +12,5 @@ pub mod team;
 pub mod templates;
 pub mod token;
 pub mod work_day;
+
+pub use error::StoreError;

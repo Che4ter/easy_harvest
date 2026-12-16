@@ -555,7 +555,7 @@ impl EasyHarvest {
         let y = self.current_date.year();
         let m = self.current_date.month();
         if self.work_day_store.year != y || self.work_day_store.month != m {
-            self.work_day_store = WorkDayStore::load(&self.settings.data_dir, y, m);
+            self.work_day_store = WorkDayStore::load(&self.settings.data_dir, y, m).0;
         }
     }
 
@@ -574,6 +574,7 @@ impl EasyHarvest {
             self.work_day_store.get_or_default(today)
         } else {
             WorkDayStore::load(&self.settings.data_dir, today.year(), today.month())
+                .0
                 .get_or_default(today)
         };
         if let Ok(mut lock) = self.tray_phase.lock() {

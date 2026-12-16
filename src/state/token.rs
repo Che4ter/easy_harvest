@@ -56,52 +56,48 @@ pub fn legacy_file_path(data_dir: &Path) -> PathBuf {
 }
 
 /// A token storage problem to surface to the user.
+///
+/// Only `thiserror::Error` is derived: the wrapped `keyring::Error` can carry
+/// raw credential bytes, so `Debug` is hand-written below and redacts them,
+/// and the keyring cause is not exposed as a `source`.
+#[derive(thiserror::Error)]
 pub enum TokenStoreError {
     /// The credential store refused the token; it is only held in memory.
+    #[error(
+        "The API token could not be stored securely ({0}). \
+         It is only valid until the app is closed.{hint}",
+        hint = KEYRING_HINT
+    )]
     NotSaved(keyring::Error),
     /// Reading the credential store failed (other than "no entry").
+    #[error(
+        "The stored API token could not be read from the system \
+         credential store ({0}).{hint}",
+        hint = KEYRING_HINT
+    )]
     NotLoaded(keyring::Error),
     /// Removing the token from the credential store failed.
+    #[error(
+        "The API token could not be removed from the system \
+         credential store ({0}).{hint}",
+        hint = KEYRING_HINT
+    )]
     NotDeleted(keyring::Error),
     /// A plaintext token file from an older version could not be deleted.
-    LegacyFileNotRemoved(PathBuf, std::io::Error),
+    #[error(
+        "The old plaintext token file {path} could not be deleted ({1}). \
+         Please delete it manually.",
+        path = .0.display()
+    )]
+    LegacyFileNotRemoved(PathBuf, #[source] std::io::Error),
     /// A plaintext token file from an older version exists but could not be
     /// read, so its token was not migrated.
-    LegacyFileUnreadable(PathBuf, std::io::Error),
-}
-
-impl std::fmt::Display for TokenStoreError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotSaved(e) => write!(
-                f,
-                "The API token could not be stored securely ({e}). \
-                 It is only valid until the app is closed.{KEYRING_HINT}"
-            ),
-            Self::NotLoaded(e) => write!(
-                f,
-                "The stored API token could not be read from the system \
-                 credential store ({e}).{KEYRING_HINT}"
-            ),
-            Self::NotDeleted(e) => write!(
-                f,
-                "The API token could not be removed from the system \
-                 credential store ({e}).{KEYRING_HINT}"
-            ),
-            Self::LegacyFileNotRemoved(path, e) => write!(
-                f,
-                "The old plaintext token file {} could not be deleted ({e}). \
-                 Please delete it manually.",
-                path.display()
-            ),
-            Self::LegacyFileUnreadable(path, e) => write!(
-                f,
-                "The old plaintext token file {} could not be read ({e}). \
-                 Please enter the API token again.",
-                path.display()
-            ),
-        }
-    }
+    #[error(
+        "The old plaintext token file {path} could not be read ({1}). \
+         Please enter the API token again.",
+        path = .0.display()
+    )]
+    LegacyFileUnreadable(PathBuf, #[source] std::io::Error),
 }
 
 /// Same text as `Display`: the wrapped errors' `Debug` output can carry raw
@@ -111,8 +107,6 @@ impl std::fmt::Debug for TokenStoreError {
         std::fmt::Display::fmt(self, f)
     }
 }
-
-impl std::error::Error for TokenStoreError {}
 
 #[cfg(target_os = "linux")]
 const KEYRING_HINT: &str = " Is GNOME Keyring or KWallet running?";

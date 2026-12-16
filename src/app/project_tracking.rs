@@ -111,13 +111,16 @@ pub struct ProjectTrackingPageState {
 }
 
 impl ProjectTrackingPageState {
-    pub fn new(data_dir: &std::path::Path, year: i32) -> Self {
-        Self {
-            budgets: ProjectBudgetStore::load(data_dir),
+    /// The second value is the backup path when the budgets file was corrupt.
+    pub fn new(data_dir: &std::path::Path, year: i32) -> (Self, Option<std::path::PathBuf>) {
+        let (budgets, backup) = ProjectBudgetStore::load(data_dir);
+        let state = Self {
+            budgets,
             year,
             layout: ProjectTrackingLayout::load(data_dir),
             ..Default::default()
-        }
+        };
+        (state, backup)
     }
 }
 
