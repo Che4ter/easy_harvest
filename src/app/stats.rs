@@ -148,7 +148,7 @@ impl EasyHarvest {
                             .first_work_day
                             .is_none_or(|d| year >= d.year());
                         if self.impersonating.is_none()
-                            && year < crate::time::bridge_local_now().date().year()
+                            && year < crate::time::system_now().to_local().date().year()
                             && after_employment
                         {
                             let next = year + 1;

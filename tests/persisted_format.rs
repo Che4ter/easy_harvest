@@ -389,7 +389,12 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     store!(Favorites, "favorites.json");
     store!(Templates, "templates.json");
     store!(OvertimeAdjustmentStore, "overtime_adjustments.json");
-    store!(ProjectBudgetStore, "project_budgets.json");
+    if src.join("project_budgets.json").exists() {
+        let today = easy_harvest::time::Date::new(2026, 12, 31).unwrap();
+        let (value, backup) = ProjectBudgetStore::load(src, today);
+        note_corrupt("project_budgets.json", backup.is_some(), &mut bad);
+        value.save(out).unwrap();
+    }
     store!(TeamSettings, "team_settings.json");
     if src.join("project_tracking_layout.json").exists() {
         ProjectTrackingLayout::load(src).save(out).unwrap();
@@ -548,11 +553,14 @@ fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
     let work = tempfile::tempdir().unwrap();
     copy_tree(&legacy_fixture_dir(), work.path());
 
-    let (store, backup) = ProjectBudgetStore::load(work.path());
+    let (store, backup) = ProjectBudgetStore::load(
+        work.path(),
+        easy_harvest::time::Date::new(2026, 12, 31).unwrap(),
+    );
     assert!(backup.is_none());
     assert_eq!(store.next_id, 3);
-    // The migration files the budgets under the current year.
-    assert_eq!(store.years.len(), 1);
+    // The migration files the budgets under the year of `today`.
+    assert_eq!(store.years.keys().copied().collect::<Vec<_>>(), [2026]);
     let budgets = store.years.values().next().unwrap();
     assert_eq!(budgets.len(), 2);
     assert_eq!(budgets[0].name, "Budget A");

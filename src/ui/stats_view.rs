@@ -176,7 +176,7 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
 
     // For the current year, don't show months beyond today — pre-booked
     // entries in future months would show 0 expected hours and inflate overtime.
-    let today = crate::time::bridge_local_now().date();
+    let today = crate::time::system_now().to_local().date();
     let max_month = if state.overtime_year == today.year() {
         today.month()
     } else {

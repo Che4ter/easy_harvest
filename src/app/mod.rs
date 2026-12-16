@@ -532,7 +532,8 @@ fn load_startup_stores(
     corrupt.extend(c);
     let (templates, c) = Templates::load(&settings.data_dir);
     corrupt.extend(c);
-    let (project_tracking, c) = ProjectTrackingPageState::new(&settings.data_dir, today.year());
+    let (project_tracking, c) =
+        ProjectTrackingPageState::new(&settings.data_dir, today.year(), today);
     corrupt.extend(c);
     let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(&settings.data_dir);
     corrupt.extend(c);
@@ -566,7 +567,7 @@ impl EasyHarvest {
 
         let (bootstrap, bootstrap_corrupt) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
-        let today = crate::time::bridge_local_now().date();
+        let today = crate::time::system_now().to_local().date();
         let StartupStores {
             settings,
             work_day_store,
@@ -802,7 +803,7 @@ impl EasyHarvest {
             work_day_edit: WorkDayEditState::default(),
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
-            project_tracking: ProjectTrackingPageState::new(data_dir, today.year()).0,
+            project_tracking: ProjectTrackingPageState::new(data_dir, today.year(), today).0,
             team_settings,
             team: TeamPageState::new(),
             date_picker: DatePickerState::new(today),

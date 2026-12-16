@@ -10,7 +10,7 @@ use crate::app::{
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
-    let year = crate::time::bridge_local_now().date().year();
+    let year = crate::time::system_now().to_local().date().year();
 
     if state.team_settings.members.is_empty() {
         return scrollable(

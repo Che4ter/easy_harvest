@@ -54,7 +54,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 // ── Date header ───────────────────────────────────────────────────────────────
 
 fn date_header(state: &EasyHarvest) -> Element<'_, Message> {
-    let today = crate::time::bridge_local_now().date();
+    let today = crate::time::system_now().to_local().date();
     let d = state.current_date;
 
     let weekday = d.weekday().name();
@@ -163,7 +163,7 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     let expected = state.cached_expected_hours;
 
     // Drive the bar off the work day tracker so it reflects actual time at desk.
-    let now = crate::time::bridge_local_now();
+    let now = crate::time::system_now().to_local();
     let work_day = state.work_day_store.get_or_default(state.current_date);
     let worked_h = work_day.worked_hours(now.time());
     let phase = work_day.phase();
@@ -254,7 +254,7 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
 // ── Work-day strip ────────────────────────────────────────────────────────────
 
 fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
-    let now = crate::time::bridge_local_now();
+    let now = crate::time::system_now().to_local();
     let today = now.date();
     let current = state.current_date;
     let is_today = current == today;
@@ -944,7 +944,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
         .get_or_default(state.current_date)
         .unbooked_hours(
             booked_total - editing_hours,
-            crate::time::bridge_local_now().time(),
+            crate::time::system_now().to_local().time(),
         );
 
     let hours_label: Element<Message> = if fill_remaining > 0.01 {
@@ -1076,7 +1076,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
 // ── Date picker calendar ──────────────────────────────────────────────────────
 
 fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
-    let today = crate::time::bridge_local_now().date();
+    let today = crate::time::system_now().to_local().date();
     let m = state.date_picker.month;
     let current = state.current_date;
     let year = m.year();

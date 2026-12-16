@@ -437,7 +437,7 @@ impl EasyHarvest {
             }
 
             NavMsg::DateToday => {
-                self.current_date = crate::time::bridge_local_now().date();
+                self.current_date = crate::time::system_now().to_local().date();
                 self.maybe_reload_work_day_store();
                 self.recompute_expected_hours();
                 self.entries.clear();

@@ -61,7 +61,7 @@ impl EasyHarvest {
                     return Task::none();
                 };
                 self.unsubmitted_checked_at = Some(now);
-                let today = crate::time::bridge_local_now().date();
+                let today = crate::time::system_now().to_local().date();
                 let to = submission_cutoff(today).iso();
                 Task::perform(
                     async move {

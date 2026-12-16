@@ -242,7 +242,7 @@ fn impersonation_banner(name: &str) -> Element<'static, Message> {
 }
 
 fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
-    let today = crate::time::bridge_local_now().date();
+    let today = crate::time::system_now().to_local().date();
     let mut actions = Vec::new();
     let label = if state.settings.harvest_web_address.is_some() {
         "Open in Harvest"

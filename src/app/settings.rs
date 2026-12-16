@@ -298,7 +298,11 @@ impl EasyHarvest {
         self.entries.clear();
         self.vacation = VacationPageState::new(self.current_date.year());
         self.billable = BillablePageState::new(self.current_date.year());
-        let (project_tracking, c) = ProjectTrackingPageState::new(dir, self.current_date.year());
+        let (project_tracking, c) = ProjectTrackingPageState::new(
+            dir,
+            self.current_date.year(),
+            crate::time::system_now().to_local().date(),
+        );
         self.project_tracking = project_tracking;
         corrupt.extend(c);
         self.year_balance = None;
@@ -329,11 +333,12 @@ impl EasyHarvest {
                 self.assignments.shrink_to_fit();
                 self.entries.clear();
                 self.entries.shrink_to_fit();
-                let cur_year = crate::time::bridge_local_now().date().year();
+                let cur_today = crate::time::system_now().to_local().date();
+                let cur_year = cur_today.year();
                 self.vacation = VacationPageState::new(cur_year);
                 self.billable = BillablePageState::new(cur_year);
                 let (project_tracking, corrupt) =
-                    ProjectTrackingPageState::new(&self.settings.data_dir, cur_year);
+                    ProjectTrackingPageState::new(&self.settings.data_dir, cur_year, cur_today);
                 self.project_tracking = project_tracking;
                 self.template_form = TemplateFormState::default();
                 self.year_balance = None;
@@ -716,7 +721,7 @@ impl EasyHarvest {
             }
 
             SettingsMsg::CarryoverSyncStart => {
-                let current_year = crate::time::bridge_local_now().date().year();
+                let current_year = crate::time::system_now().to_local().date().year();
                 let Some(fwd) = self.settings.first_work_day else {
                     return Task::none();
                 };

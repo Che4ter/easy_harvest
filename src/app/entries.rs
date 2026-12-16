@@ -460,7 +460,7 @@ impl EasyHarvest {
                 // daily-hours setting — bookings should end up matching what
                 // the timer actually recorded, whether that's under or over
                 // the configured daily target.
-                let now = crate::time::bridge_local_now().time();
+                let now = crate::time::system_now().to_local().time();
                 let remaining = self
                     .work_day_store
                     .get_or_default(self.current_date)
@@ -508,7 +508,7 @@ impl EasyHarvest {
         self.entry_form
             .as_ref()
             .is_some_and(|f| f.editing_id.is_none())
-            && self.current_date == crate::time::bridge_local_now().date()
+            && self.current_date == crate::time::system_now().to_local().date()
     }
 
     /// Create or update the entry in the form. With `start_timer` the new

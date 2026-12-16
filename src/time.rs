@@ -358,20 +358,10 @@ impl Timestamp {
     }
 }
 
-/// The current local date and time.
-///
-/// Temporary until clock injection (Task 22/23): the one place the not yet
-/// injected clock reads of the domain and view modules go through.
+/// The current instant: the one clock read of the program (ADR-0005). Local
+/// values come from [`Timestamp::to_local`].
 #[must_use]
-pub(crate) fn bridge_local_now() -> LocalDateTime {
-    LocalDateTime(Local::now().naive_local())
-}
-
-/// The current instant.
-///
-/// Temporary until clock injection (Task 22/23), like `bridge_local_now`.
-#[must_use]
-pub(crate) fn bridge_utc_now() -> Timestamp {
+pub fn system_now() -> Timestamp {
     Timestamp(Utc::now())
 }
 
@@ -682,11 +672,13 @@ mod tests {
     }
 
     #[test]
-    fn bridge_local_now_reads_the_local_clock() {
-        let before = LocalDateTime(Local::now().naive_local());
-        let got = bridge_local_now();
-        let after = LocalDateTime(Local::now().naive_local());
-        assert!(before <= got && got <= after);
+    fn system_now_reads_the_clock_once_per_call() {
+        let before = Utc::now();
+        let got = system_now();
+        let after = Utc::now();
+        assert!(before <= got.0 && got.0 <= after);
+        let local = got.to_local();
+        assert_eq!(local, got.to_local());
     }
 
     #[test]

@@ -126,8 +126,9 @@ impl ProjectTrackingPageState {
     pub fn new(
         data_dir: &std::path::Path,
         year: i32,
+        today: crate::time::Date,
     ) -> (Self, Option<crate::state::io::CorruptFile>) {
-        let (budgets, backup) = ProjectBudgetStore::load(data_dir);
+        let (budgets, backup) = ProjectBudgetStore::load(data_dir, today);
         let state = Self {
             budgets,
             year,

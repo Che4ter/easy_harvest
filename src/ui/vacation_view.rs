@@ -101,7 +101,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .into();
     }
 
-    let today = crate::time::bridge_local_now().date();
+    let today = crate::time::system_now().to_local().date();
 
     // Filter and sort vacation entries for this year
     let mut vac_entries: Vec<&TimeEntry> = state

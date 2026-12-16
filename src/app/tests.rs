@@ -1445,7 +1445,7 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     // comfortably larger than the ~1h17m worked so far.
     assert!((app.settings.expected_hours_per_day() - 8.2).abs() < 1e-9);
 
-    let now = crate::time::bridge_local_now().time();
+    let now = crate::time::system_now().to_local().time();
     // Subtracting 77 minutes near local midnight would cross into the
     // previous day; clamp to midnight instead, and compute the expected
     // worked duration the same way, so the assertion stays exact no matter
@@ -2631,7 +2631,7 @@ fn adj_submit_rejects_invalid_form_without_mutating_store() {
             .member(9)
             .unwrap()
             .overtime_adjustments
-            .adjustments_for(crate::time::bridge_local_now().date().year())
+            .adjustments_for(crate::time::system_now().to_local().date().year())
             .is_empty()
     );
 }
@@ -2641,7 +2641,7 @@ fn adj_delete_removes_entry_by_id() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(9, "Adj");
-    let year = crate::time::bridge_local_now().date().year();
+    let year = crate::time::system_now().to_local().date().year();
     m.overtime_adjustments.adjustments_for_mut(year).push(
         crate::state::overtime_adjustments::OvertimeAdjustment {
             id: 1,
@@ -2675,7 +2675,7 @@ fn adj_submit_rolls_back_on_save_failure() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.settings.data_dir = blocked;
     app.team_settings.members.push(team_member(9, "Adj"));
-    let year = crate::time::bridge_local_now().date().year();
+    let year = crate::time::system_now().to_local().date().year();
     app.team.adjustment_forms.insert(
         9,
         crate::app::OvertimeAdjustmentForm {
@@ -2711,7 +2711,7 @@ fn adj_delete_rolls_back_on_save_failure() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(9, "Adj");
-    let year = crate::time::bridge_local_now().date().year();
+    let year = crate::time::system_now().to_local().date().year();
     m.overtime_adjustments.adjustments_for_mut(year).push(
         crate::state::overtime_adjustments::OvertimeAdjustment {
             id: 1,
@@ -2799,7 +2799,7 @@ fn directory_ensure_loaded_reads_valid_cache_without_a_client() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.harvest_user_is_admin = true;
     let users = vec![dummy_directory_user(1, "Ada", "Lovelace")];
-    crate::state::cache::UserDirectoryCache::new(users)
+    crate::state::cache::UserDirectoryCache::new(users, crate::time::system_now())
         .save(dir.path())
         .expect("cache save");
 
@@ -3185,7 +3185,7 @@ fn reset_unsubmitted_forgets_previous_account() {
 
 fn timer_test_app(dir: &std::path::Path) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
-    app.current_date = crate::time::bridge_local_now().date();
+    app.current_date = crate::time::system_now().to_local().date();
     app.cached_project_options = vec![crate::state::favorites::ProjectOption {
         project_id: 10,
         task_id: 1,
@@ -3498,7 +3498,12 @@ fn managed_gen_survives_projects_state_rebuild() {
     // rebuilt (disconnect, data folder change); the generation must not
     // restart, or that stale result could match a later load.
     app.managed_budgets_gen = 3;
-    app.project_tracking = ProjectTrackingPageState::new(dir.path(), 2026).0;
+    app.project_tracking = ProjectTrackingPageState::new(
+        dir.path(),
+        2026,
+        crate::time::Date::new(2026, 6, 15).unwrap(),
+    )
+    .0;
     assert_eq!(app.managed_budgets_gen, 3);
 
     app.managed_budgets_gen += 1;

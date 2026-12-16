@@ -48,7 +48,11 @@ impl ProjectBudgetStore {
     }
 
     /// The second value is the corrupt-file report when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
+    /// A legacy flat file is filed under the year of `today`.
+    pub fn load(
+        data_dir: &Path,
+        today: crate::time::Date,
+    ) -> (Self, Option<crate::state::io::CorruptFile>) {
         let path = data_dir.join("project_budgets.json");
         // Try new year-keyed format first (silent failure — old format tried next).
         if let Some(store) = super::io::try_load_json::<Self>(&path) {
@@ -57,7 +61,7 @@ impl ProjectBudgetStore {
         // Try migrating from the old flat format.
         let (legacy, backup) = super::io::load_json::<LegacyProjectBudgets>(&path).into_parts();
         if let Some(old) = legacy {
-            let current_year = crate::time::bridge_utc_now().to_local().date().year(); // clock read stays until Task 22
+            let current_year = today.year();
             let budgets: Vec<ProjectBudget> = old
                 .budgets
                 .into_iter()
@@ -130,6 +134,11 @@ struct LegacyProjectBudgets {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::Date;
+
+    fn d(y: i32, m: u32, day: u32) -> Date {
+        Date::new(y, m, day).unwrap()
+    }
 
     #[test]
     fn legacy_budget_without_scope_loads_as_me() {
@@ -186,7 +195,7 @@ mod tests {
         store.next_id = 3;
         store.save(dir.path()).unwrap();
 
-        let loaded = ProjectBudgetStore::load(dir.path()).0;
+        let loaded = ProjectBudgetStore::load(dir.path(), d(2026, 6, 15)).0;
         assert_eq!(loaded.next_id, 3);
         assert_eq!(loaded.budgets_for(2025).len(), 1);
         assert_eq!(loaded.budgets_for(2025)[0].name, "Alpha");
@@ -217,15 +226,29 @@ mod tests {
         )
         .unwrap();
 
-        let loaded = ProjectBudgetStore::load(dir.path()).0;
+        let loaded = ProjectBudgetStore::load(dir.path(), d(2026, 6, 15)).0;
         assert_eq!(loaded.next_id, 5);
-        // The current-year check returns with clock injection (Task 22).
-        let current_year = *loaded.years.keys().next().expect("one migrated year");
         assert_eq!(loaded.years.len(), 1);
-        let budgets = loaded.budgets_for(current_year);
+        let budgets = loaded.budgets_for(2026);
         assert_eq!(budgets.len(), 1);
         assert_eq!(budgets[0].name, "Old Budget");
         assert_eq!(budgets[0].id, 1);
+    }
+
+    #[test]
+    fn migration_files_budgets_under_the_year_of_today() {
+        for (today, year) in [(d(2026, 12, 31), 2026), (d(2027, 1, 1), 2027)] {
+            let dir = tempfile::tempdir().unwrap();
+            let legacy = serde_json::json!({
+                "next_id": 2,
+                "budgets": [{"id": 1, "name": "Old", "budget_hours": 1.0,
+                             "project_ids": [1], "task_ids": []}]
+            });
+            std::fs::write(dir.path().join("project_budgets.json"), legacy.to_string()).unwrap();
+            let loaded = ProjectBudgetStore::load(dir.path(), today).0;
+            assert_eq!(loaded.years.keys().copied().collect::<Vec<_>>(), [year]);
+            assert_eq!(loaded.budgets_for(year).len(), 1);
+        }
     }
 
     #[test]
@@ -233,7 +256,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("project_budgets.json");
         std::fs::write(&file, b"not json").unwrap();
-        let (store, corrupt) = ProjectBudgetStore::load(dir.path());
+        let (store, corrupt) = ProjectBudgetStore::load(dir.path(), d(2026, 6, 15));
         assert!(store.budgets_for(2026).is_empty());
         assert_eq!(
             corrupt,
