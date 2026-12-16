@@ -28,10 +28,15 @@ file="$(jq -r '.tool_input.file_path // empty' <<<"$payload" 2>/dev/null)"
 case "$tool" in Edit | MultiEdit | Write) ;; *) exit 0 ;; esac
 [[ "$file" == *.rs && -f "$file" ]] || exit 0
 
-root="$(cd "$(dirname "$file")" && cargo locate-project --workspace --message-format plain 2>/dev/null)" || exit 0
-root="$(dirname "$root")"
-rel="$(realpath --relative-to="$root" "$file" 2>/dev/null)" || exit 0
-[[ "$rel" == ../* ]] && exit 0
+# Confinement: only files of this project, only its own workspace. A .rs elsewhere (another crate, with
+# build scripts that clippy would run) is ignored silently.
+proj="$(realpath "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null)" || exit 0
+abs="$(realpath "$file" 2>/dev/null)" || exit 0
+[[ "$abs" == "$proj"/* ]] || exit 0
+root="$(cd "$(dirname "$abs")" && cargo locate-project --workspace --message-format plain 2>/dev/null)" || exit 0
+root="$(realpath "$(dirname "$root")" 2>/dev/null)" || exit 0
+[[ "$root" == "$proj" ]] || exit 0
+rel="${abs#"$root"/}"
 
 tmp="$(mktemp -d)" || exit 0
 trap 'rm -rf "$tmp"' EXIT

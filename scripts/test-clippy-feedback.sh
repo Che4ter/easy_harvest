@@ -36,6 +36,7 @@ pub fn broken() -> u32 { "not a number" }
 '
 echo "README" >"$crate/README.md"
 
+export CLAUDE_PROJECT_DIR=$crate
 export CLIPPY_FEEDBACK_TARGET_DIR=$work/target
 export CLIPPY_FEEDBACK_LOG=$work/hook.log
 failed=0
@@ -97,6 +98,21 @@ if ! has '^clippy-feedback: cargo clippy failed (exit [0-9]*) before it could li
 	fail "build-fails: want the advisory, got: $out"
 else
 	echo "ok: failing build gives an advisory and exit 0"
+fi
+
+# 5. A .rs file in a second crate outside the project: no output, no clippy run, no target/ there.
+foreign=$work/foreign
+mkdir -p "$foreign/src"
+sed -e 's/clippy-feedback-fixture/foreign-fixture/' "$crate/Cargo.toml" >"$foreign/Cargo.toml"
+printf '%s' "$LIB_OK" >"$foreign/src/lib.rs"
+: >"$CLIPPY_FEEDBACK_LOG"
+payload=$(sed -e "s#@FILE@#$foreign/src/lib.rs#g" -e "s#@DIR@#$foreign#g" "$FIX/edit-len-zero.json")
+code=0
+out=$("$HOOK" <<<"$payload") || code=$?
+if [[ $code -ne 0 || -n "$out" || $(clippy_runs) -ne 0 || -e "$foreign/target" ]]; then
+	fail "foreign-crate: want no output, no clippy run, no target/; got exit $code, '$out', $(clippy_runs) run(s), target/ $([[ -e $foreign/target ]] && echo exists || echo absent)"
+else
+	echo "ok: a .rs outside the project is ignored"
 fi
 
 [[ $failed -eq 0 ]] && echo "clippy-feedback: all tests passed"
