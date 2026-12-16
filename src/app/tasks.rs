@@ -539,6 +539,7 @@ impl EasyHarvest {
     }
 
     pub(super) fn recompute_billable_summary(&mut self) {
+        use std::collections::HashMap;
         let entries = &self.billable.entries;
         let total_hours: f64 = entries.iter().map(|e| e.hours).sum();
         let billable_hours: f64 = entries.iter().filter(|e| e.billable).map(|e| e.hours).sum();
@@ -546,7 +547,6 @@ impl EasyHarvest {
         let billable_pct = if total_hours > 0.0 { billable_hours / total_hours } else { 0.0 };
 
         // Group by project
-        use std::collections::HashMap;
         let mut map: HashMap<i64, (&str, &str, f64, f64)> = HashMap::new();
         for e in entries {
             let rec = map.entry(e.project.id).or_insert((&e.project.name, &e.client.name, 0.0, 0.0));

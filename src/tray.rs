@@ -149,7 +149,7 @@ fn spawn_tray_thread(
 
             let (menu, mut ids) = build_menu(initial_phase);
 
-            let _tray = match TrayIconBuilder::new()
+            let tray_icon = match TrayIconBuilder::new()
                 .with_tooltip("Easy Harvest")
                 .with_icon(icon)
                 .with_menu(Box::new(menu))
@@ -195,7 +195,7 @@ fn spawn_tray_thread(
                     match cmd {
                         TrayCommand::UpdatePhase(phase) => {
                             let (new_menu, new_ids) = build_menu(phase);
-                            _tray.set_menu(Some(Box::new(new_menu)));
+                            tray_icon.set_menu(Some(Box::new(new_menu)));
                             ids = new_ids;
                         }
                     }
@@ -207,17 +207,21 @@ fn spawn_tray_thread(
                 #[cfg(target_os = "linux")]
                 gtk::main_iteration_do(false);
                 #[cfg(target_os = "windows")]
+                #[expect(unsafe_code, reason = "Win32 message pump for the tray icon; windows-sys has no safe API")]
                 {
                     use windows_sys::Win32::UI::WindowsAndMessaging::{
                         DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
                     };
                     // Drain all pending messages before sleeping.
-                    unsafe {
-                        let mut msg = std::mem::zeroed::<MSG>();
-                        while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-                            TranslateMessage(&msg);
-                            DispatchMessageW(&msg);
-                        }
+                    // SAFETY: MSG is a plain C struct; all-zero bytes are a valid value.
+                    let mut msg = unsafe { std::mem::zeroed::<MSG>() };
+                    // SAFETY: `msg` is a valid, writable MSG; a null HWND asks for any
+                    // message of this thread.
+                    while unsafe { PeekMessageW(&raw mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
+                        // SAFETY: `msg` was filled by the PeekMessageW call above.
+                        unsafe { TranslateMessage(&raw const msg) };
+                        // SAFETY: `msg` was filled by the PeekMessageW call above.
+                        unsafe { DispatchMessageW(&raw const msg) };
                     }
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }

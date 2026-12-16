@@ -21,13 +21,14 @@ pub struct BudgetForm {
     pub name_input: String,
     pub budget_hours_input: String,
     pub project_query: String,
-    /// Selected (project_id, project_name, client_name) tuples.
+    /// Selected (`project_id`, `project_name`, `client_name`) tuples.
     pub selected_projects: Vec<(i64, String, String)>,
     pub editing_id: Option<u64>,
     pub scope: BudgetScope,
     pub error: Option<String>,
 }
 
+#[derive(Debug)]
 pub struct ValidatedBudget {
     pub name: String,
     pub budget_hours: f64,
@@ -64,7 +65,9 @@ pub enum SplitState {
     Failed,
 }
 
-/// An in-progress card drag. `from` is the dragged card (a key, so cards
+/// An in-progress card drag.
+///
+/// `from` is the dragged card (a key, so cards
 /// loading mid-drag can't shift it); `over` is the insertion slot in the
 /// visible ordered card list (0..=len), `None` while outside the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +138,7 @@ pub(crate) fn visible_and_hidden_cards(
 }
 
 /// Maps a move of visible card `from` to visible insertion slot `to`
-/// (0..=visible.len()) onto `(from, to)` indices of `full`, the visible and
+/// (`0..=visible.len()`) onto `(from, to)` indices of `full`, the visible and
 /// hidden cards in display order. Slot `visible.len()` maps to right after
 /// the last visible card, so hidden cards keep their relative positions.
 pub(crate) fn full_list_move(

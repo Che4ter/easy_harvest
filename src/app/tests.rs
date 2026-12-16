@@ -80,25 +80,25 @@ fn validate_profile_comma_decimal() {
 #[test]
 fn validate_profile_bad_hours() {
     let f = profile_form("0", "80", "25", "");
-    assert!(f.validate_profile().is_err());
+    f.validate_profile().unwrap_err();
     let f = profile_form("200", "80", "25", "");
-    assert!(f.validate_profile().is_err());
+    f.validate_profile().unwrap_err();
     let f = profile_form("abc", "80", "25", "");
-    assert!(f.validate_profile().is_err());
+    f.validate_profile().unwrap_err();
 }
 
 #[test]
 fn validate_profile_bad_percentage() {
     let f = profile_form("41", "0", "25", "");
-    assert!(f.validate_profile().is_err());
+    f.validate_profile().unwrap_err();
     let f = profile_form("41", "101", "25", "");
-    assert!(f.validate_profile().is_err());
+    f.validate_profile().unwrap_err();
 }
 
 #[test]
 fn validate_profile_bad_date() {
     let f = profile_form("41", "80", "25", "2025-06-01");
-    assert!(f.validate_profile().is_err());
+    f.validate_profile().unwrap_err();
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn validate_profile_max_weekly_hours() {
     f.validate_profile().unwrap();
     // One over the limit must be rejected.
     let f = profile_form("168.01", "100", "0", "");
-    assert!(f.validate_profile().is_err());
+    f.validate_profile().unwrap_err();
 }
 
 // ── validate_carryover tests ────────────────────────────────────────────────
@@ -134,17 +134,17 @@ fn validate_carryover_valid() {
 #[test]
 fn validate_carryover_bad_year() {
     let f = carryover_form("1999", "0", "0");
-    assert!(f.validate_carryover().is_err());
+    f.validate_carryover().unwrap_err();
     let f = carryover_form("abc", "0", "0");
-    assert!(f.validate_carryover().is_err());
+    f.validate_carryover().unwrap_err();
 }
 
 #[test]
 fn validate_carryover_bad_hours() {
     let f = carryover_form("2025", "abc", "0");
-    assert!(f.validate_carryover().is_err());
+    f.validate_carryover().unwrap_err();
     let f = carryover_form("2025", "5", "xyz");
-    assert!(f.validate_carryover().is_err());
+    f.validate_carryover().unwrap_err();
 }
 
 #[test]
@@ -153,8 +153,8 @@ fn validate_carryover_year_boundaries() {
     carryover_form("2000", "0", "0").validate_carryover().unwrap();
     carryover_form("2100", "0", "0").validate_carryover().unwrap();
     // One outside each boundary must be rejected.
-    assert!(carryover_form("1999", "0", "0").validate_carryover().is_err());
-    assert!(carryover_form("2101", "0", "0").validate_carryover().is_err());
+    carryover_form("1999", "0", "0").validate_carryover().unwrap_err();
+    carryover_form("2101", "0", "0").validate_carryover().unwrap_err();
 }
 
 // ── compute_budget_summaries tests ─────────────────────────────────────────
@@ -347,7 +347,7 @@ fn budget_form_validate_empty_name() {
         selected_projects: vec![(1, "P".into(), "C".into())],
         ..Default::default()
     };
-    assert!(form.validate().is_err());
+    form.validate().unwrap_err();
 }
 
 #[test]
@@ -358,7 +358,7 @@ fn budget_form_validate_bad_hours() {
         selected_projects: vec![(1, "P".into(), "C".into())],
         ..Default::default()
     };
-    assert!(form.validate().is_err());
+    form.validate().unwrap_err();
 
     let form = BudgetForm {
         name_input: "Test".into(),
@@ -366,7 +366,7 @@ fn budget_form_validate_bad_hours() {
         selected_projects: vec![(1, "P".into(), "C".into())],
         ..Default::default()
     };
-    assert!(form.validate().is_err());
+    form.validate().unwrap_err();
 
     let form = BudgetForm {
         name_input: "Test".into(),
@@ -374,7 +374,7 @@ fn budget_form_validate_bad_hours() {
         selected_projects: vec![(1, "P".into(), "C".into())],
         ..Default::default()
     };
-    assert!(form.validate().is_err());
+    form.validate().unwrap_err();
 }
 
 #[test]
@@ -385,7 +385,7 @@ fn budget_form_validate_no_projects() {
         selected_projects: vec![],
         ..Default::default()
     };
-    assert!(form.validate().is_err());
+    form.validate().unwrap_err();
 }
 
 #[test]
@@ -435,7 +435,7 @@ fn adj_form_validate_bad_date() {
         reason_input: "Test".into(),
         ..Default::default()
     };
-    assert!(form.validate(2025).is_err());
+    form.validate(2025).unwrap_err();
 }
 
 #[test]
@@ -446,7 +446,7 @@ fn adj_form_validate_wrong_year() {
         reason_input: "Test".into(),
         ..Default::default()
     };
-    assert!(form.validate(2025).is_err());
+    form.validate(2025).unwrap_err();
 }
 
 #[test]
@@ -457,7 +457,7 @@ fn adj_form_validate_zero_hours() {
         reason_input: "Test".into(),
         ..Default::default()
     };
-    assert!(form.validate(2025).is_err());
+    form.validate(2025).unwrap_err();
 }
 
 #[test]
@@ -468,7 +468,7 @@ fn adj_form_validate_empty_reason() {
         reason_input: "  ".into(),
         ..Default::default()
     };
-    assert!(form.validate(2025).is_err());
+    form.validate(2025).unwrap_err();
 }
 
 #[test]
@@ -598,7 +598,7 @@ fn zero_holiday_stats() -> HolidayStats {
     HolidayStats { days_taken: 0.0, days_remaining: 5.0, total_days: 25.0 }
 }
 
-/// M2-F1: CarryoverReset must preserve entries marked is_user_defined and
+/// M2-F1: `CarryoverReset` must preserve entries marked `is_user_defined` and
 /// remove all auto-computed ones.
 #[test]
 fn carryover_reset_preserves_user_defined() {
@@ -637,8 +637,8 @@ fn carryover_reset_preserves_user_defined() {
     );
 }
 
-/// M2-F4 / M1-F2: CarryoverSyncLoaded (Ok path) must NOT overwrite an entry
-/// that the user manually set (is_user_defined = true).
+/// M2-F4 / M1-F2: `CarryoverSyncLoaded` (Ok path) must NOT overwrite an entry
+/// that the user manually set (`is_user_defined = true`).
 #[test]
 fn carryover_sync_loaded_skips_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -670,8 +670,8 @@ fn carryover_sync_loaded_skips_user_defined() {
         "is_user_defined flag must remain true");
 }
 
-/// M1-F1: CarryoverSyncLoaded (Err path) must insert a zero tombstone for
-/// `year + 1` so that CarryoverSyncStart does not re-fire the same year
+/// M1-F1: `CarryoverSyncLoaded` (Err path) must insert a zero tombstone for
+/// `year + 1` so that `CarryoverSyncStart` does not re-fire the same year
 /// indefinitely.
 #[test]
 fn carryover_sync_loaded_err_inserts_tombstone() {
@@ -702,7 +702,7 @@ fn carryover_sync_loaded_err_inserts_tombstone() {
     );
 }
 
-/// M1-F1 edge: CarryoverSyncLoaded Err must NOT overwrite an existing
+/// M1-F1 edge: `CarryoverSyncLoaded` Err must NOT overwrite an existing
 /// user-defined entry with a zero tombstone.
 #[test]
 fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
@@ -828,8 +828,8 @@ fn vacation_submit_prefers_non_billable_project() {
 
 // ── M1-F3: recompute_vacation_summary with expected_per_day = 0.0 ─────────────
 
-/// M1-F3: When work_percentage is 0.0 the expected hours per day is 0.0.
-/// Division by expected_per_day must be guarded so used_days / booked_days are
+/// M1-F3: When `work_percentage` is 0.0 the expected hours per day is 0.0.
+/// Division by `expected_per_day` must be guarded so `used_days` / `booked_days` are
 /// 0.0, not NaN or ∞.
 #[test]
 fn vacation_summary_zero_epd_no_nan() {
@@ -862,7 +862,7 @@ fn vacation_summary_zero_epd_no_nan() {
 // ── M1-F4: month_summaries uses YTD-capped entries ───────────────────────────
 
 /// M1-F4: `month_summaries_ytd` must only reflect entries up to `balance_end`.
-/// An entry dated in the future must not inflate any month's total_hours.
+/// An entry dated in the future must not inflate any month's `total_hours`.
 ///
 /// The filtering is done inside the extracted `tasks::month_summaries_ytd`
 /// helper (which `load_stats_task` calls) rather than in the caller.  Passing
@@ -942,7 +942,7 @@ fn timer_started_clears_other_running_entries() {
 
 // ── M4-F3: AssignmentsLoaded generation guard ────────────────────────────────
 
-/// M4-F3: A stale AssignmentsLoaded response (generation < current) must be
+/// M4-F3: A stale `AssignmentsLoaded` response (generation < current) must be
 /// silently discarded without overwriting self.assignments.
 #[test]
 fn assignments_loaded_discards_stale_generation() {
@@ -976,8 +976,8 @@ fn assignments_loaded_discards_stale_generation() {
 
 // ── M5-F3: EditSave rejects break outside work-day envelope ──────────────────
 
-/// M5-F3: EditSave must reject a break whose start time falls before the work
-/// day's start_time and set error_banner instead of saving.
+/// M5-F3: `EditSave` must reject a break whose start time falls before the work
+/// day's `start_time` and set `error_banner` instead of saving.
 #[test]
 fn work_day_break_outside_envelope_rejected() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1066,9 +1066,9 @@ fn wizard_profile_continue_rejects_holidays_above_365() {
 
 // ── M6-F1: WizardBack from step 2 navigates forward into the app ──────────────
 
-/// M6-F1 regression test: dispatching WizardBack while wizard_step == 2 must
-/// navigate to Page::Day (skip forward), not back to the credentials screen.
-/// The bug was that WizardBack decremented wizard_step without setting page.
+/// M6-F1 regression test: dispatching `WizardBack` while `wizard_step == 2` must
+/// navigate to `Page::Day` (skip forward), not back to the credentials screen.
+/// The bug was that `WizardBack` decremented `wizard_step` without setting page.
 #[test]
 fn wizard_back_from_step2_navigates_to_day() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -1098,8 +1098,8 @@ fn wizard_back_from_step2_navigates_to_day() {
 
 // ── M6-F2: ProjectSelected (project_tracking) uses active-only index ─────────
 
-/// M6-F2 verified not a bug: the view enumerates AFTER filter(is_active) and
-/// the handler uses .filter(is_active).nth(idx) — both use the same
+/// M6-F2 verified not a bug: the view enumerates AFTER `filter(is_active)` and
+/// the handler uses `.filter(is_active).nth(idx)` — both use the same
 /// active-only subsequence. This test documents that with inactive assignments
 /// interspersed, clicking on an active one still selects the correct project.
 #[test]
@@ -1203,7 +1203,7 @@ fn entry_form_submitting_cleared_on_updated_error() {
 
 // ── FillRemaining targets worked time, not the expected daily-hours setting ──
 
-/// Regression test: FillRemaining must propose the gap between the work-day
+/// Regression test: `FillRemaining` must propose the gap between the work-day
 /// timer's clocked hours and what's booked, not `max(worked, expected)`.
 /// The latter meant that early in the day — before worked hours reached the
 /// expected daily target — Fill proposed the full daily target instead of
@@ -1967,9 +1967,9 @@ fn carryover_delete_removes_entry() {
     assert!(!app.team_settings.member(3).unwrap().carryover.contains_key(&2026));
 }
 
-/// Correcting a team member's first_work_day to an earlier date must purge
+/// Correcting a team member's `first_work_day` to an earlier date must purge
 /// stale auto-computed carryover entries left from the old date, otherwise
-/// first_missing_carryover_year sees them as "already done" and the chain
+/// `first_missing_carryover_year` sees them as "already done" and the chain
 /// never recomputes them — silently understating overtime forever.
 #[test]
 fn first_work_day_save_purges_stale_carryover_on_change() {

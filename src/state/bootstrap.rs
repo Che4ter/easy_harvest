@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Returns the default data directory.
 ///
-/// On Windows we try the OneDrive folder first so that files are
+/// On Windows we try the `OneDrive` folder first so that files are
 /// automatically synced without any extra setup.  On every other
 /// platform we fall back to the OS data directory.
 pub fn default_data_dir() -> PathBuf {

@@ -462,63 +462,63 @@ pub fn toggle_inactive_style(radius: f32) -> button::Style {
 
 // ── Button factories ─────────────────────────────────────────────────────────
 
-/// Regular primary — FONT_SEMIBOLD 13, white on accent, padding [8, 18].
+/// Regular primary — `FONT_SEMIBOLD` 13, white on accent, padding [8, 18].
 pub fn primary_btn(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_SEMIBOLD).size(13).color(Color::WHITE))
         .style(accent_btn_style)
         .padding([8, 18])
 }
 
-/// Large primary — FONT_SEMIBOLD 14, white on accent, padding [10, 20].
+/// Large primary — `FONT_SEMIBOLD` 14, white on accent, padding [10, 20].
 pub fn primary_btn_lg(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_SEMIBOLD).size(14).color(Color::WHITE))
         .style(accent_btn_style)
         .padding([10, 20])
 }
 
-/// Compact ghost — FONT_MEDIUM 12, custom color, transparent bg, padding [3, 8].
+/// Compact ghost — `FONT_MEDIUM` 12, custom color, transparent bg, padding [3, 8].
 pub fn compact_ghost_btn(label: &str, color: Color) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(12).color(color))
         .style(ghost_btn_style)
         .padding([3, 8])
 }
 
-/// Large ghost — FONT_MEDIUM 14, TEXT_MUTED, padding [10, 16].
+/// Large ghost — `FONT_MEDIUM` 14, `TEXT_MUTED`, padding [10, 16].
 pub fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(14).color(TEXT_MUTED))
         .style(ghost_btn_style)
         .padding([10, 16])
 }
 
-/// Navigation arrow — FONT_MEDIUM 14, TEXT_MUTED, ghost bg, padding [4, 10].
+/// Navigation arrow — `FONT_MEDIUM` 14, `TEXT_MUTED`, ghost bg, padding [4, 10].
 pub fn nav_arrow_btn(glyph: &str) -> button::Button<'_, Message> {
     button(text(glyph).font(FONT_MEDIUM).size(14).color(TEXT_MUTED))
         .style(ghost_btn_style)
         .padding([4, 10])
 }
 
-/// Refresh button — FONT_MEDIUM 13, TEXT_MUTED, ghost bg, padding [4, 10].
+/// Refresh button — `FONT_MEDIUM` 13, `TEXT_MUTED`, ghost bg, padding [4, 10].
 pub fn refresh_btn(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
         .style(ghost_btn_style)
         .padding([4, 10])
 }
 
-/// Outline button — FONT_MEDIUM 13, TEXT_MUTED, bordered, padding [9, 16].
+/// Outline button — `FONT_MEDIUM` 13, `TEXT_MUTED`, bordered, padding [9, 16].
 pub fn outline_btn(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
         .style(outline_btn_style)
         .padding([9, 16])
 }
 
-/// Compact outline button — FONT_MEDIUM 12, TEXT_MUTED, bordered, padding [8, 12].
+/// Compact outline button — `FONT_MEDIUM` 12, `TEXT_MUTED`, bordered, padding [8, 12].
 pub fn outline_btn_sm(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED))
         .style(outline_btn_style)
         .padding([8, 12])
 }
 
-/// Section heading — FONT_SEMIBOLD 14, TEXT_PRIMARY.
+/// Section heading — `FONT_SEMIBOLD` 14, `TEXT_PRIMARY`.
 pub fn section_heading(title: &str) -> Element<'_, Message> {
     text(title).font(FONT_SEMIBOLD).size(14).color(TEXT_PRIMARY).into()
 }
@@ -536,7 +536,7 @@ pub fn dropdown_container_style(_: &iced::Theme) -> container::Style {
     }
 }
 
-/// Card container style — SURFACE_RAISED bg, rounded, with subtle shadow.
+/// Card container style — `SURFACE_RAISED` bg, rounded, with subtle shadow.
 pub fn card_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
@@ -584,7 +584,7 @@ pub fn accent_chip_style(bg_alpha: f32, border_alpha: f32) -> container::Style {
     }
 }
 
-/// Flat SURFACE strip with a subtle SURFACE_RAISED border — used for day-view
+/// Flat `SURFACE` strip with a subtle `SURFACE_RAISED` border — used for day-view
 /// progress/work-day panels.
 pub fn strip_style(_: &iced::Theme) -> container::Style {
     container::Style {
@@ -598,7 +598,7 @@ pub fn strip_style(_: &iced::Theme) -> container::Style {
     }
 }
 
-/// List row container style — SURFACE_RAISED bg, 8px radius, subtle shadow.
+/// List row container style — `SURFACE_RAISED` bg, 8px radius, subtle shadow.
 pub fn list_row_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),

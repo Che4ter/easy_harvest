@@ -24,6 +24,13 @@ pub struct HarvestClient {
     http: Client,
 }
 
+/// Prints no fields: the HTTP client's default headers carry the API token.
+impl std::fmt::Debug for HarvestClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HarvestClient").finish_non_exhaustive()
+    }
+}
+
 impl HarvestClient {
     /// Create a new `HarvestClient`.
     ///
@@ -441,7 +448,7 @@ mod tests {
 
     /// M3-F2: Invalid characters in the account ID must return Err instead of panicking.
     ///
-    /// Uses a newline (0x0A) which is < 32 and is explicitly rejected by HeaderValue.
+    /// Uses a newline (0x0A) which is < 32 and is explicitly rejected by `HeaderValue`.
     #[test]
     fn harvest_client_new_rejects_non_ascii_account_id() {
         // Newline (0x0A) is < 32 and is rejected by HeaderValue::from_str.

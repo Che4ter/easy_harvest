@@ -33,7 +33,7 @@ pub struct SettingsFormState {
     pub data_dir_saved: bool,
     /// Text field for `Settings::harvest_web_address`.
     pub web_address_input: String,
-    /// Cached deduped task list for holiday_tasks_section: (task_id, task_name, context).
+    /// Cached deduped task list for `holiday_tasks_section`: (`task_id`, `task_name`, context).
     pub cached_task_list: Vec<(i64, String, String)>,
     /// True once the user has manually edited the weekly hours field in the wizard,
     /// preventing pensum changes from overwriting it.
@@ -94,6 +94,7 @@ impl SettingsFormState {
     }
 }
 
+#[derive(Debug)]
 pub struct ValidatedProfile {
     pub weekly_hours: f64,
     pub percentage: f64,
@@ -101,6 +102,7 @@ pub struct ValidatedProfile {
     pub first_work_day: Option<NaiveDate>,
 }
 
+#[derive(Debug)]
 pub struct ValidatedCarryover {
     pub year: i32,
     pub holiday_hours: f64,
@@ -175,7 +177,7 @@ pub enum SettingsMsg {
     /// chain superseded by a newer `CarryoverReset` can be discarded instead
     /// of reinserting stale data.
     CarryoverSyncLoaded(u64, i32, Result<(crate::stats::YearBalance, crate::stats::HolidayStats), String>),
-    /// Clear all auto-computed carryover entries, re-seed, and re-run CarryoverSyncStart.
+    /// Clear all auto-computed carryover entries, re-seed, and re-run `CarryoverSyncStart`.
     CarryoverReset,
 
     /// Toggle Team Lead Mode — shows/hides the Team tab and Team management

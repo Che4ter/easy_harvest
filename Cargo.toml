@@ -63,11 +63,13 @@ windows-sys = { version = "0.101", features = ["Win32_UI_WindowsAndMessaging"] }
 [lints.rust]
 # Microsoft Rust Guidelines, M-STATIC-VERIFICATION (2026-11-30). Decisions: docs/decisions/0002-lint-profile.md
 ambiguous_negative_literals = "warn"
-missing_debug_implementations = "allow" # TEMP
+missing_debug_implementations = "warn"
 redundant_imports = "warn"
 redundant_lifetimes = "warn"
 trivial_numeric_casts = "warn"
 unused_lifetimes = "warn"
+# Adopted by the rust stack research.
+unsafe_code = "warn"
 
 [lints.clippy]
 # Groups from M-STATIC-VERIFICATION; nursery stays off.
@@ -94,18 +96,19 @@ if_then_some_else_none = "warn"
 redundant_type_annotations = "warn"
 renamed_function_params = "warn"
 semicolon_outside_block = "warn"
-undocumented_unsafe_blocks = "allow" # TEMP
+undocumented_unsafe_blocks = "warn"
 unnecessary_safety_comment = "warn"
 unnecessary_safety_doc = "warn"
 unneeded_field_pattern = "warn"
 unused_result_ok = "warn"
-too_long_first_doc_paragraph = "allow" # TEMP
+too_long_first_doc_paragraph = "warn"
 # May cause issues with structured logging otherwise (M-STATIC-VERIFICATION).
 literal_string_with_formatting_args = "allow"
 
 # Further restriction and nursery lints adopted by the rust stack research.
 dbg_macro = "warn"
 mem_forget = "warn"
+multiple_unsafe_ops_per_block = "warn"
 redundant_clone = "warn"
 todo = "warn"
 unimplemented = "warn"
@@ -128,17 +131,6 @@ missing_panics_doc = "allow" # panics
 needless_pass_by_value = "allow" # api-shape
 struct_excessive_bools = "allow" # structure
 too_many_lines = "allow" # structure
-
-# TEMP (fixed by hand in the next commits)
-doc_markdown = "allow"
-ignore_without_reason = "allow"
-format_collect = "allow"
-format_push_string = "allow"
-similar_names = "allow"
-used_underscore_binding = "allow"
-items_after_statements = "allow"
-many_single_char_names = "allow"
-borrow_as_ptr = "allow"
 
 [lints.cargo]
 unused_dependencies = "warn"

@@ -24,7 +24,7 @@ pub struct YearCarryover {
     #[serde(default)]
     pub overtime_hours: f64,
     /// True when the user manually entered this entry via the Settings UI.
-    /// Auto-computed entries (from CarryoverSyncLoaded / StatsMsg::Loaded) are
+    /// Auto-computed entries (from `CarryoverSyncLoaded` / `StatsMsg::Loaded`) are
     /// false so that a Reset clears them while preserving manual overrides.
     #[serde(default)]
     pub is_user_defined: bool,
@@ -60,6 +60,7 @@ impl PublicHoliday {
 }
 
 /// Easter Sunday for the given year (Anonymous Gregorian algorithm / Computus).
+#[expect(clippy::many_single_char_names, reason = "names follow the published Anonymous Gregorian algorithm")]
 fn easter_sunday(year: i32) -> NaiveDate {
     let a = year % 19;
     let b = year / 100;
@@ -131,7 +132,7 @@ pub struct Settings {
 
     pub default_break_minutes: u32,
 
-    /// Vacation days per year (same for full- and part-time; hours/day adjusts via work_percentage).
+    /// Vacation days per year (same for full- and part-time; hours/day adjusts via `work_percentage`).
     #[serde(default = "default_holiday_days")]
     pub total_holiday_days_per_year: u32,
 
@@ -162,7 +163,7 @@ pub struct Settings {
     #[serde(default)]
     pub admin_hint_dismissed: bool,
 
-    /// Harvest web address, e.g. "https://acme.harvestapp.com" — used to
+    /// Harvest web address, e.g. `https://acme.harvestapp.com` — used to
     /// link the unsubmitted-weeks banner to the web timesheet. Entered by the
     /// user, or filled once from `GET /v2/company` for admins.
     #[serde(default)]
@@ -190,7 +191,9 @@ fn default_holiday_days() -> u32 {
 // Vacation entitlement calculation (shared between Settings and TeamMember)
 // ---------------------------------------------------------------------------
 
-/// Effective vacation-day entitlement for `year`: base days per year, prorated
+/// Effective vacation-day entitlement for `year`.
+///
+/// Base days per year, prorated
 /// by `first_work_day` when employment started mid-year, plus carryover from
 /// the previous year. Shared by `Settings::effective_holiday_days_for` and
 /// `TeamMember::effective_holiday_days_for` (src/state/team.rs) so the two
@@ -236,12 +239,12 @@ pub fn effective_holiday_days(
 }
 
 impl Settings {
-    /// Effective daily hours = (total_weekly_hours × work_percentage) / 5.
+    /// Effective daily hours = (`total_weekly_hours` × `work_percentage`) / 5.
     pub fn expected_hours_per_day(&self) -> f64 {
         (self.total_weekly_hours * self.work_percentage) / 5.0
     }
 
-    /// Effective weekly hours = total_weekly_hours × work_percentage.
+    /// Effective weekly hours = `total_weekly_hours` × `work_percentage`.
     pub fn expected_hours_per_week(&self) -> f64 {
         self.total_weekly_hours * self.work_percentage
     }

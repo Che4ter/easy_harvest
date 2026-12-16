@@ -11,6 +11,9 @@ use super::{
     LIST_ROW_SPACING, PAGE_PADDING, SECTION_GAP,
 };
 
+/// Month abbreviations for the month selector.
+const MONTHS: [&str; 12] = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.billable.year;
     let selected_month = state.billable.month;
@@ -32,7 +35,6 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     .align_y(Alignment::Center);
 
     // Month selector: "All" + Jan…Dec
-    const MONTHS: [&str; 12] = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
     let month_cells: Vec<Element<Message>> = std::iter::once({
         let active = selected_month.is_none();
         month_tab_btn("All", active, Message::Billable(BillableMsg::MonthClear))

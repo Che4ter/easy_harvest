@@ -27,7 +27,7 @@ pub struct WorkDayStore {
     pub month: u32,
     days: BTreeMap<NaiveDate, WorkDay>,
     /// Set when the last load hit a real read error (not just "file
-    /// missing") — e.g. an OneDrive sharing-violation lock on a file that
+    /// missing") — e.g. an `OneDrive` sharing-violation lock on a file that
     /// exists and is intact. `save` refuses to write while this is set, so
     /// a transient read glitch can never silently overwrite this month's
     /// real data with an empty store.

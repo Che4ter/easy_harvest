@@ -49,9 +49,12 @@ pub fn find_update_assets(assets: &[Value]) -> Option<UpdateAssets> {
 
 pub fn verify_checksum(bytes: &[u8], expected_hex: &str) -> bool {
     use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
     let digest = Sha256::digest(bytes);
-    let actual = digest.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    actual.eq_ignore_ascii_case(expected_hex.trim())
+    let actual = digest
+        .iter()
+        .try_fold(String::with_capacity(64), |mut hex, b| write!(hex, "{b:02x}").map(|()| hex));
+    actual.is_ok_and(|actual| actual.eq_ignore_ascii_case(expected_hex.trim()))
 }
 
 // ── Download ──────────────────────────────────────────────────────────────────
@@ -80,17 +83,20 @@ pub async fn download_bytes(url: &str) -> Result<Vec<u8>, String> {
 
 // ── Install + relaunch ───────────────────────────────────────────────────────
 
-/// Distinguishes failures before the binary was replaced (safe to retry the
-/// whole download) from failures after it was already replaced (retrying a
-/// download would be pointless — the new binary is already in place).
+/// Distinguishes failures before the binary was replaced from failures after.
+///
+/// Before the replace it is safe to retry the whole download; after it,
+/// retrying a download would be pointless — the new binary is already in place.
 #[derive(Debug, Clone)]
 pub enum InstallError {
     ReplaceFailed(String),
     RelaunchFailed(String),
 }
 
-/// Write `bytes` to a temp file next to the running executable, swap it into
-/// place via `self_replace`, then spawn a new process from the (now-updated)
+/// Install `bytes` as the running executable and relaunch it.
+///
+/// Writes `bytes` to a temp file next to the running executable, swaps it into
+/// place via `self_replace`, then spawns a new process from the (now-updated)
 /// executable path. `self_replace` preserves the running exe's permission
 /// bits onto the replacement itself, so no manual chmod is needed here; it
 /// also copies from (rather than consumes) the temp file, so it must be
@@ -122,6 +128,9 @@ pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// SHA-256 of `b"hello world"`, lower-case hex.
+    const HELLO_WORLD_SHA256: &str = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
 
     fn sample_assets() -> Vec<Value> {
         vec![
@@ -186,19 +195,15 @@ mod tests {
 
     #[test]
     fn verify_checksum_accepts_matching_hash() {
-        use sha2::{Digest, Sha256};
         let bytes = b"hello world";
-        let digest = Sha256::digest(bytes);
-        let expected = digest.iter().map(|b| format!("{b:02x}")).collect::<String>();
-        assert!(verify_checksum(bytes, &expected));
+        let expected = HELLO_WORLD_SHA256;
+        assert!(verify_checksum(bytes, expected));
     }
 
     #[test]
     fn verify_checksum_is_case_insensitive_and_trims_whitespace() {
-        use sha2::{Digest, Sha256};
         let bytes = b"hello world";
-        let digest = Sha256::digest(bytes);
-        let hex = digest.iter().map(|b| format!("{b:02X}")).collect::<String>();
+        let hex = HELLO_WORLD_SHA256.to_uppercase();
         let expected_upper_with_newline = format!("{hex}\n");
         assert!(verify_checksum(bytes, &expected_upper_with_newline));
     }

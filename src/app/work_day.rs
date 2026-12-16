@@ -7,7 +7,7 @@ pub struct WorkDayEditState {
     pub edit_mode: bool,
     pub start_input: String,
     pub end_input: String,
-    /// (break_start_str, break_end_str) per break in edit mode
+    /// (`break_start_str`, `break_end_str`) per break in edit mode
     pub break_inputs: Vec<(String, String)>,
 }
 

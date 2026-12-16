@@ -19,9 +19,11 @@ pub fn atomic_write(path: &Path, data: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Try to load and parse JSON from `path`, treating any read error
-/// (including a real I/O failure, not just a missing file) the same as
-/// "no data yet". Use [`load_json_checked`] instead when the caller needs
+/// Try to load and parse JSON from `path`, treating any read error the same
+/// as "no data yet".
+///
+/// Any read error includes a real I/O failure, not just a missing file.
+/// Use [`load_json_checked`] instead when the caller needs
 /// to tell those two cases apart before doing a read-modify-write.
 ///
 /// On parse failure (file exists but JSON is corrupt), backs up the corrupt file
@@ -40,9 +42,11 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     }
 }
 
-/// Load and parse JSON from `path`, distinguishing "file genuinely does not
-/// exist" (`Ok(None)`) from a real read error such as a permission problem
-/// or a sharing-violation lock (`Err`) — e.g. from OneDrive mid-sync on a
+/// Load and parse JSON from `path`, distinguishing a missing file from a
+/// read error.
+///
+/// "File genuinely does not exist" is `Ok(None)`; a real read error such as
+/// a permission problem or a sharing-violation lock is `Err` — e.g. from `OneDrive` mid-sync on a
 /// file that exists and is intact. A caller that then does a
 /// read-modify-write (like [`super::persistence::WorkDayStore`]) must not
 /// treat `Err` the same as "missing", or a transient lock would turn into

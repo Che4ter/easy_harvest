@@ -8,7 +8,7 @@ pub struct EntryForm {
     pub editing_id: Option<i64>,
     pub project_query: String,
     pub selected_project_idx: Option<usize>,
-    /// M4-F2: stable (project_id, task_id) key that survives an assignments
+    /// M4-F2: stable (`project_id`, `task_id`) key that survives an assignments
     /// refresh — preferred over the index in Submit to avoid stale-index bugs.
     pub selected_project_key: Option<(i64, i64)>,
     pub hours_input: String,

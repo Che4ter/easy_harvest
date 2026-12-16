@@ -25,7 +25,9 @@ fn week_monday(date: NaiveDate) -> NaiveDate {
     date - Duration::days(i64::from(date.weekday().num_days_from_monday()))
 }
 
-/// Last day that must already be submitted: the Sunday before the current
+/// Last day that must already be submitted.
+///
+/// That is the Sunday before the current
 /// week, or the end of last month when that is later — a month ending
 /// mid-week is submitted up to its last day, before the week is over.
 pub fn submission_cutoff(today: NaiveDate) -> NaiveDate {
@@ -97,11 +99,12 @@ pub fn banner_text(weeks: &[UnsubmittedWeek], today: NaiveDate) -> String {
                 .take(MAX_LISTED_WEEKS)
                 .map(|w| format!("W{}", week_number(w.monday, today)))
                 .collect();
-            let mut text = format!("{} weeks unsubmitted: {}", weeks.len(), listed.join(", "));
-            if weeks.len() > MAX_LISTED_WEEKS {
-                text.push_str(&format!(" +{} more", weeks.len() - MAX_LISTED_WEEKS));
-            }
-            text
+            let more = if weeks.len() > MAX_LISTED_WEEKS {
+                format!(" +{} more", weeks.len() - MAX_LISTED_WEEKS)
+            } else {
+                String::new()
+            };
+            format!("{} weeks unsubmitted: {}{more}", weeks.len(), listed.join(", "))
         }
     }
 }

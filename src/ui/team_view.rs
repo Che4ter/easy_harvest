@@ -56,7 +56,7 @@ fn member_card<'a>(
     member: &'a crate::state::team::TeamMember,
     year: i32,
 ) -> Element<'a, Message> {
-    let stats = state.team.stats.get(&member.harvest_user_id);
+    let member_stats = state.team.stats.get(&member.harvest_user_id);
 
     let warn: Element<Message> = if member.missing_carryover_for(year) {
         text("⚠").size(14).color(WARNING).into()
@@ -75,7 +75,7 @@ fn member_card<'a>(
     .spacing(6)
     .align_y(Alignment::Center);
 
-    let body: Element<Message> = match stats {
+    let body: Element<Message> = match member_stats {
         None => caption("Not loaded yet — press Refresh.").into(),
         Some(s) if s.loading => caption("Loading…").into(),
         Some(s) => {

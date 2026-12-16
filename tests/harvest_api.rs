@@ -4,10 +4,10 @@
 //! They are marked `#[ignore]` so they don't run in plain `cargo test`.
 //!
 //! Run all:
-//!   HARVEST_TOKEN=<token> HARVEST_ACCOUNT_ID=<id> cargo test -- --ignored
+//!   `HARVEST_TOKEN=<token> HARVEST_ACCOUNT_ID=<id> cargo test -- --ignored`
 //!
 //! Run one:
-//!   HARVEST_TOKEN=<token> HARVEST_ACCOUNT_ID=<id> cargo test test_user -- --ignored
+//!   `HARVEST_TOKEN=<token> HARVEST_ACCOUNT_ID=<id> cargo test test_user -- --ignored`
 
 use easy_harvest::harvest::client::{HarvestClient, HarvestError};
 use easy_harvest::harvest::models::{CreateTimeEntry, UpdateTimeEntry};
@@ -50,7 +50,7 @@ async fn active_project_and_task(
     (pa, ta)
 }
 
-/// Returns a client built from HARVEST_TOKEN / HARVEST_ACCOUNT_ID env vars,
+/// Returns a client built from `HARVEST_TOKEN` / `HARVEST_ACCOUNT_ID` env vars,
 /// or panics with a clear message if they are not set.
 fn client() -> HarvestClient {
     let token = std::env::var("HARVEST_TOKEN")
@@ -65,7 +65,7 @@ fn client() -> HarvestClient {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_user() {
     let user = client()
         .get_current_user()
@@ -78,7 +78,7 @@ async fn test_user() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_project_assignments() {
     let assignments = client()
         .list_all_my_project_assignments()
@@ -99,7 +99,7 @@ async fn test_project_assignments() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_today_entries() {
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let entries = client()
@@ -131,7 +131,7 @@ async fn test_today_entries() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_create_update_delete_entry() {
     let client = client();
 
@@ -214,7 +214,7 @@ async fn test_create_update_delete_entry() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore]
+#[ignore = "needs a working OS keyring"]
 fn test_keyring_save_load() {
     let test_token = "test_token_easy_harvest_12345";
     let dir = tempfile::tempdir().expect("tempdir");
@@ -240,7 +240,7 @@ fn test_keyring_save_load() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_stats_current_month() {
     let today = chrono::Local::now().naive_local().date();
     let (from, to) = stats::month_bounds(today.year(), today.month());
@@ -271,7 +271,7 @@ async fn test_stats_current_month() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_stats_holiday_year() {
     let today = chrono::Local::now().naive_local().date();
     let year = today.year();
@@ -311,10 +311,10 @@ async fn test_stats_holiday_year() {
 // Error handling
 // ---------------------------------------------------------------------------
 
-/// A bad token must produce HarvestError::Unauthorized — not a network or
+/// A bad token must produce `HarvestError::Unauthorized` — not a network or
 /// parse error — so the UI can show a useful message.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_unauthorized_error() {
     let bad_client = HarvestClient::new("invalid-token".into(), "000000".into())
         .expect("failed to build client");
@@ -330,7 +330,7 @@ async fn test_unauthorized_error() {
 /// Fetching a time entry that does not exist must return an API error (404),
 /// not panic or produce a deserialization error.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_delete_nonexistent_entry_returns_api_error() {
     let result = client().delete_time_entry(1).await;
 
@@ -346,7 +346,7 @@ async fn test_delete_nonexistent_entry_returns_api_error() {
 
 /// The API must not return entries outside the requested date range.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_date_range_boundaries() {
     let today = chrono::Local::now().naive_local().date();
     let (from, to) = stats::month_bounds(today.year(), today.month());
@@ -371,7 +371,7 @@ async fn test_date_range_boundaries() {
 
 /// Requesting a single day must return only entries for that day.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_single_day_range() {
     let today = chrono::Local::now().naive_local().date().format("%Y-%m-%d").to_string();
 
@@ -396,7 +396,7 @@ async fn test_single_day_range() {
 /// All fields that must be present on every entry returned by the API are
 /// non-empty / in the expected range.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_entry_fields_are_valid() {
     let today = chrono::Local::now().naive_local().date();
     let (from, _) = stats::month_bounds(today.year(), today.month());
@@ -439,7 +439,7 @@ async fn test_entry_fields_are_valid() {
 /// Notes set on creation must come back unchanged in both the create response
 /// and a subsequent list query.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_notes_round_trip() {
     let client = client();
     let (pa, ta) = active_project_and_task(&client).await;
@@ -476,9 +476,9 @@ async fn test_notes_round_trip() {
 // Update — partial fields
 // ---------------------------------------------------------------------------
 
-/// Only the fields included in UpdateTimeEntry should change; others are untouched.
+/// Only the fields included in `UpdateTimeEntry` should change; others are untouched.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_partial_update_preserves_other_fields() {
     let client = client();
     let (pa, ta) = active_project_and_task(&client).await;
@@ -526,7 +526,7 @@ async fn test_partial_update_preserves_other_fields() {
 /// Create an entry, start its timer (restart), verify it is running,
 /// then stop it and verify it is no longer running. Cleans up after itself.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_timer_restart_and_stop() {
     let client = client();
     let (pa, ta) = active_project_and_task(&client).await;
@@ -571,10 +571,10 @@ async fn test_timer_restart_and_stop() {
 // Pagination
 // ---------------------------------------------------------------------------
 
-/// list_all_time_entries must accumulate all pages and return a consistent
+/// `list_all_time_entries` must accumulate all pages and return a consistent
 /// total hours sum regardless of how many pages the API splits the data into.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_pagination_total_hours_consistent() {
     let today = chrono::Local::now().naive_local().date();
     let year = today.year();
@@ -613,10 +613,10 @@ async fn test_pagination_total_hours_consistent() {
 // ---------------------------------------------------------------------------
 
 /// Fetch a full year of entries and verify that the sum of monthly totals
-/// equals the year-to-date total reported by year_to_date_balance.
-/// This validates that month_summaries and period_stats are consistent.
+/// equals the year-to-date total reported by `year_to_date_balance`.
+/// This validates that `month_summaries` and `period_stats` are consistent.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_month_summaries_match_ytd_total() {
     let today = chrono::Local::now().naive_local().date();
     let year = today.year();
@@ -663,7 +663,7 @@ async fn test_month_summaries_match_ytd_total() {
 /// Creating an entry without `hours` must start its timer — the new-entry
 /// form's "Start Timer" relies on it. Cleans up after itself.
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_create_without_hours_starts_timer() {
     let client = client();
     let (pa, ta) = active_project_and_task(&client).await;
@@ -687,7 +687,7 @@ async fn test_create_without_hours_starts_timer() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_project_budget_report() {
     let reports = client().list_all_project_budget_reports().await;
     assert!(reports.is_ok(), "list_all_project_budget_reports failed: {:?}", reports.err());

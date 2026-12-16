@@ -10,6 +10,7 @@ pub struct OvertimeAdjustmentForm {
     pub error: Option<String>,
 }
 
+#[derive(Debug)]
 pub struct ValidatedAdjustment {
     pub date: NaiveDate,
     pub hours: f64,

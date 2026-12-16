@@ -435,6 +435,14 @@ pub fn run() -> iced::Result {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 
+/// Prints only the current page: the full state is large and holds the
+/// HTTP client and form inputs.
+impl std::fmt::Debug for EasyHarvest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EasyHarvest").field("page", &self.page).finish_non_exhaustive()
+    }
+}
+
 impl EasyHarvest {
     pub(crate) fn new() -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]

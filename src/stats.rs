@@ -14,9 +14,9 @@ use crate::state::settings::PublicHoliday;
 pub struct PeriodStats {
     /// Sum of all entry hours.
     pub total_hours: f64,
-    /// Expected hours = working days × hours_per_day − public holiday credits.
+    /// Expected hours = working days × `hours_per_day` − public holiday credits.
     pub expected_hours: f64,
-    /// total_hours − expected_hours. Positive = overtime, negative = undertime.
+    /// `total_hours` − `expected_hours`. Positive = overtime, negative = undertime.
     pub balance_hours: f64,
     /// Calendar working days (Mon–Fri) in the period (up to `as_of`).
     pub working_days_expected: u32,
@@ -27,11 +27,11 @@ pub struct PeriodStats {
 /// Holiday usage for a calendar year.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HolidayStats {
-    /// Fractional days taken (holiday hours ÷ hours_per_day).
+    /// Fractional days taken (holiday hours ÷ `hours_per_day`).
     pub days_taken: f64,
-    /// total_days − days_taken.
+    /// `total_days` − `days_taken`.
     pub days_remaining: f64,
-    /// Effective total (base × work_percentage + carryover).
+    /// Effective total (base × `work_percentage` + carryover).
     pub total_days: f64,
 }
 
@@ -59,7 +59,7 @@ pub struct YearBalance {
     pub carryover_hours: f64,
     /// Sum of manual overtime adjustments (positive = added, negative = deducted).
     pub manual_adjustments_hours: f64,
-    /// carryover + period.balance_hours + manual_adjustments_hours.
+    /// carryover + `period.balance_hours` + `manual_adjustments_hours`.
     pub total_balance: f64,
 }
 
@@ -73,7 +73,7 @@ pub struct YearBalance {
 /// mid-month or future range does not penalise unworked future days.  Pass
 /// `chrono::Local::now().naive_local().date()` for live dashboards.
 ///
-/// Public holidays on weekdays within [from, min(to, as_of)] reduce expected
+/// Public holidays on weekdays within [from, min(to, `as_of`)] reduce expected
 /// hours by their stored credit.
 pub fn period_stats(
     entries: &[TimeEntry],
@@ -343,7 +343,7 @@ mod tests {
         }
     }
 
-    /// A date far in the future so that as_of clamping has no effect on
+    /// A date far in the future so that `as_of` clamping has no effect on
     /// historical test data.
     fn far_future() -> NaiveDate {
         NaiveDate::from_ymd_opt(2099, 12, 31).unwrap()
