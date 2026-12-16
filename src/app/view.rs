@@ -27,6 +27,10 @@ impl EasyHarvest {
             col = col.push(impersonation_banner(&name));
         }
 
+        if let Some(notice) = &self.token_notice {
+            col = col.push(error_banner(notice));
+        }
+
         if let Some(err) = &self.error_banner {
             col = col.push(error_banner(err));
         }

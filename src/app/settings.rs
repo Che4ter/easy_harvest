@@ -232,6 +232,7 @@ impl EasyHarvest {
                 self.cached_project_options = Vec::new();
                 self.team.stats.clear();
                 self.error_banner = clear_result.err().map(|e| e.to_string());
+                self.token_notice = None;
                 self.loading = false;
                 self.entries_gen = 0;
                 self.vacation_gen = 0;
@@ -325,10 +326,12 @@ impl EasyHarvest {
                         let token = self.settings_form.token_input.trim().to_string();
                         let account_id =
                             self.settings_form.account_input.trim().to_string();
-                        if let Err(e) = token::save(&*self.credentials, &token, &self.settings.data_dir) {
-                            // The client below still uses the token for this session.
-                            self.error_banner = Some(e.to_string());
-                        }
+                        // On failure the client below still uses the token for
+                        // this session; the notice says so until it is fixed.
+                        self.token_notice =
+                            token::save(&*self.credentials, &token, &self.settings.data_dir)
+                                .err()
+                                .map(|e| e.to_string());
                         self.settings.account_id = account_id.clone();
                         self.save_settings_or_warn();
                         let client = match HarvestClient::new(token, account_id) {

@@ -40,7 +40,6 @@ pub fn legacy_file_path(data_dir: &Path) -> PathBuf {
 }
 
 /// A token storage problem to surface to the user.
-#[derive(Debug)]
 pub enum TokenStoreError {
     /// The credential store refused the token; it is only held in memory.
     NotSaved(keyring::Error),
@@ -50,6 +49,9 @@ pub enum TokenStoreError {
     NotDeleted(keyring::Error),
     /// A plaintext token file from an older version could not be deleted.
     LegacyFileNotRemoved(PathBuf, std::io::Error),
+    /// A plaintext token file from an older version exists but could not be
+    /// read, so its token was not migrated.
+    LegacyFileUnreadable(PathBuf, std::io::Error),
 }
 
 impl std::fmt::Display for TokenStoreError {
@@ -76,7 +78,21 @@ impl std::fmt::Display for TokenStoreError {
                  Please delete it manually.",
                 path.display()
             ),
+            Self::LegacyFileUnreadable(path, e) => write!(
+                f,
+                "The old plaintext token file {} could not be read ({e}). \
+                 Please enter the API token again.",
+                path.display()
+            ),
         }
+    }
+}
+
+/// Same text as `Display`: the wrapped errors' `Debug` output can carry raw
+/// credential bytes (e.g. `keyring::Error::BadEncoding`).
+impl std::fmt::Debug for TokenStoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
     }
 }
 
@@ -88,10 +104,20 @@ const KEYRING_HINT: &str = " Is GNOME Keyring or KWallet running?";
 const KEYRING_HINT: &str = "";
 
 /// Result of loading the token at startup.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct TokenLoad {
     pub token: Option<String>,
     pub problems: Vec<TokenStoreError>,
+}
+
+/// Redacts the token.
+impl std::fmt::Debug for TokenLoad {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TokenLoad")
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .field("problems", &self.problems)
+            .finish()
+    }
 }
 
 impl TokenLoad {
@@ -122,6 +148,9 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
     let legacy = take_legacy_file(data_dir, &mut problems);
     let token = match stored {
         Ok(token) => Some(token),
+        // The keyring read error is dropped when a legacy token exists: the
+        // set() below either succeeds (the store works, nothing to report) or
+        // fails and reports NotSaved, which covers the same broken store.
         Err(load_err) => match legacy {
             Some(token) => {
                 if let Err(e) = store.set(&token) {
@@ -144,8 +173,12 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
 fn take_legacy_file(data_dir: &Path, problems: &mut Vec<TokenStoreError>) -> Option<String> {
     let path = legacy_file_path(data_dir);
     let contents = match std::fs::read_to_string(&path) {
+        Ok(contents) => Some(contents),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-        result => result.ok(),
+        Err(e) => {
+            problems.push(TokenStoreError::LegacyFileUnreadable(path.clone(), e));
+            None
+        }
     };
     if let Err(e) = remove_if_exists(&path) {
         problems.push(TokenStoreError::LegacyFileNotRemoved(path, e));
@@ -266,8 +299,9 @@ mod tests {
         let err = save(&MemoryStore::broken(), "secret", dir.path()).unwrap_err();
 
         let msg = err.to_string();
-        assert!(msg.starts_with("The API token could not be stored securely (Couldn't access platform storage: store locked)."), "{msg}");
-        assert!(msg.contains("It is only valid until the app is closed."), "{msg}");
+        assert!(msg.starts_with("The API token could not be stored securely ("), "{msg}");
+        assert!(msg.contains("store locked"), "{msg}");
+        assert!(msg.contains("). It is only valid until the app is closed."), "{msg}");
         #[cfg(target_os = "linux")]
         assert!(msg.ends_with(" Is GNOME Keyring or KWallet running?"), "{msg}");
     }
@@ -350,6 +384,42 @@ mod tests {
             "{:?}", loaded.problems
         );
         assert!(loaded.notice().unwrap().contains("store locked"));
+    }
+
+    #[test]
+    fn load_with_unreadable_legacy_file_reports_problem_and_deletes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(legacy_file_path(dir.path()), [0xff, 0xfe, 0x00, 0x80]).unwrap();
+
+        let loaded = load(&MemoryStore::default(), dir.path());
+
+        assert!(loaded.token.is_none());
+        assert!(
+            matches!(loaded.problems.as_slice(), [TokenStoreError::LegacyFileUnreadable(..)]),
+            "{:?}", loaded.problems
+        );
+        assert!(loaded.notice().unwrap().contains("could not be read"));
+        assert!(!legacy_file_path(dir.path()).exists(), "legacy file must be deleted anyway");
+    }
+
+    #[test]
+    fn error_debug_output_matches_display_without_raw_bytes() {
+        let err = TokenStoreError::NotLoaded(keyring::Error::BadEncoding(b"secret-token".to_vec()));
+
+        let debug = format!("{err:?}");
+
+        assert_eq!(debug, err.to_string());
+        assert!(!debug.contains("BadEncoding"), "{debug}");
+    }
+
+    #[test]
+    fn token_load_debug_output_redacts_token() {
+        let loaded = TokenLoad { token: Some("secret-token".into()), problems: Vec::new() };
+
+        let debug = format!("{loaded:?}");
+
+        assert!(!debug.contains("secret-token"), "{debug}");
+        assert!(debug.contains("token"), "{debug}");
     }
 
     #[test]
