@@ -23,6 +23,35 @@ fn parse_semver(v: &str) -> Option<(u32, u32, u32)> {
     Some((major, minor, patch))
 }
 
+/// Book every entry. When one fails, delete the ones already created so no
+/// partial booking stays behind. The error is the booking error; when a
+/// deletion fails too, it also says that some days remain in Harvest.
+pub(super) async fn book_all_or_undo(
+    client: &crate::harvest::client::HarvestClient,
+    entries: Vec<crate::harvest::models::CreateTimeEntry>,
+) -> Result<Vec<crate::harvest::models::TimeEntry>, String> {
+    let mut created = Vec::new();
+    for entry in entries {
+        match client.create_time_entry(&entry).await {
+            Ok(e) => created.push(e),
+            Err(e) => {
+                let mut undone = true;
+                for created_entry in &created {
+                    if client.delete_time_entry(created_entry.id).await.is_err() {
+                        undone = false;
+                    }
+                }
+                return Err(if undone {
+                    e.to_string()
+                } else {
+                    format!("{e} — some days could not be removed again; check Harvest.")
+                });
+            }
+        }
+    }
+    Ok(created)
+}
+
 impl EasyHarvest {
     /// Check GitHub releases for a newer version. Fires once on startup and
     /// resolves to `Some((tag, assets))` when a newer stable release is available, or
@@ -167,8 +196,10 @@ impl EasyHarvest {
                     .list_all_my_project_assignments()
                     .await
                     .map_err(|e| e.to_string())?;
-                // Best-effort cache write
-                let _ = ProjectCache::new(assignments.clone()).save(&data_dir);
+                // Best-effort cache write: a failure only costs a reload next time.
+                if let Err(e) = ProjectCache::new(assignments.clone()).save(&data_dir) {
+                    tracing::warn!(error = %e, "could not save the project cache");
+                }
                 Ok(assignments)
             },
             // M4-F3: pass the generation counter so stale responses are discarded.
@@ -514,25 +545,7 @@ impl EasyHarvest {
             return Task::none();
         };
         Task::perform(
-            async move {
-                let mut created = Vec::new();
-                for entry in entries {
-                    match client.create_time_entry(&entry).await {
-                        Ok(e) => created.push(e),
-                        Err(e) => {
-                            // M1-F8: roll back any entries already created so the user
-                            // is not left with a partial vacation booking.  Best-effort
-                            // — individual deletion failures are silently ignored because
-                            // the user can always clean up manually.
-                            for created_entry in &created {
-                                let _ = client.delete_time_entry(created_entry.id).await;
-                            }
-                            return Err(e.to_string());
-                        }
-                    }
-                }
-                Ok(created)
-            },
+            async move { book_all_or_undo(&client, entries).await },
             |result| Message::Vacation(VacationMsg::EntriesCreated(result)),
         )
     }

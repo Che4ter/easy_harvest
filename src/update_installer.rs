@@ -140,7 +140,9 @@ pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
 
     let replace_result = self_replace::self_replace(&tmp_path)
         .map_err(|e| InstallError::ReplaceFailed(e.to_string()));
-    let _ = std::fs::remove_file(&tmp_path);
+    if let Err(e) = std::fs::remove_file(&tmp_path) {
+        tracing::warn!(error = %e, "could not remove the temporary update file");
+    }
     replace_result?;
 
     std::process::Command::new(&current_exe)

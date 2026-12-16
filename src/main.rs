@@ -10,8 +10,10 @@ fn main() -> iced::Result {
     // Re-register the autostart entry with the current executable path so the
     // registry key stays correct if the binary is ever renamed or moved.
     #[cfg(target_os = "windows")]
-    if easy_harvest::autostart::is_enabled() {
-        let _ = easy_harvest::autostart::enable();
+    if easy_harvest::autostart::is_enabled()
+        && let Err(e) = easy_harvest::autostart::enable()
+    {
+        tracing::warn!(error = %e, "could not refresh the autostart entry");
     }
 
     app::run()

@@ -87,16 +87,21 @@ mod platform {
             return;
         }
         let icon_path = icon_dir.join("easy_harvest.png");
-        let _ = std::fs::write(&icon_path, ICON_PNG);
+        if let Err(e) = std::fs::write(&icon_path, ICON_PNG) {
+            tracing::warn!(error = %e, "could not write the application icon");
+        }
 
         // Best-effort: update the icon cache so the icon is visible immediately.
-        let _ = std::process::Command::new("gtk-update-icon-cache")
+        if let Err(e) = std::process::Command::new("gtk-update-icon-cache")
             .arg("-f")
             .arg("-t")
             .arg(data_home.join("icons/hicolor"))
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .status();
+            .status()
+        {
+            tracing::warn!(error = %e, "could not run gtk-update-icon-cache");
+        }
     }
 
     pub fn disable() -> Result<(), String> {

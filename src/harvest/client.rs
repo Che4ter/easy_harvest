@@ -26,6 +26,7 @@ pub enum HarvestError {
 #[derive(Clone)]
 pub struct HarvestClient {
     http: Client,
+    base_url: String,
 }
 
 /// Prints no fields: the HTTP client's default headers carry the API token.
@@ -61,12 +62,20 @@ impl HarvestClient {
                 .timeout(std::time::Duration::from_secs(30))
                 .default_headers(headers)
                 .build()?,
+            base_url: "https://api.harvestapp.com/v2".to_owned(),
         })
+    }
+
+    /// Point the client at a local stub server instead of Harvest.
+    #[cfg(test)]
+    pub(crate) fn with_base_url(mut self, base_url: &str) -> Self {
+        base_url.clone_into(&mut self.base_url);
+        self
     }
 
     fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
         self.http
-            .request(method, format!("https://api.harvestapp.com/v2{path}"))
+            .request(method, format!("{}{path}", self.base_url))
     }
 
     async fn check_response(

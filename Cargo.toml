@@ -44,6 +44,9 @@ open = "5"
 sha2 = "0.11.1"
 self-replace = "1.5.1"
 
+# Structured log events; the subscriber and file writer follow in the logging task
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 tray-icon = { version = "0.28", default-features = false }

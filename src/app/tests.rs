@@ -1,4 +1,6 @@
-use super::tasks::{build_vacation_entries, compute_budget_summaries, dedup_entries_by_id};
+use super::tasks::{
+    book_all_or_undo, build_vacation_entries, compute_budget_summaries, dedup_entries_by_id,
+};
 use super::*;
 use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 use crate::state::project_budgets::BudgetScope;
@@ -4258,4 +4260,103 @@ fn overflow_list_rebuilt_after_add() {
     );
     drop(app.update(Message::Settings(SettingsMsg::TemplateAddSave)));
     assert_eq!(overflow_labels(&app), ["T9", "New"]);
+}
+
+/// Local stand-in for Harvest: the first POST creates an entry, later POSTs
+/// answer 500, DELETE answers with `delete_status`. Returns the base URL.
+fn stub_harvest(delete_status: u16) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut posts = 0;
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 1024];
+            let head_end = loop {
+                let n = stream.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break buf.len();
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break p + 4;
+                }
+            };
+            let head = String::from_utf8_lossy(&buf[..head_end]).to_lowercase();
+            let want: usize = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(0);
+            let mut have = buf.len() - head_end;
+            while have < want {
+                let n = stream.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                have += n;
+            }
+            let (status, body) = if head.starts_with("post") {
+                posts += 1;
+                if posts == 1 {
+                    (
+                        201,
+                        r#"{"id":7,"spent_date":"2025-06-02","hours":8.0,"hours_without_timer":null,"rounded_hours":null,"notes":null,"is_locked":false,"is_running":false,"is_billed":false,"timer_started_at":null,"project":{"id":1,"name":"P","code":null},"task":{"id":1,"name":"T"},"client":{"id":1,"name":"C"},"user":{"id":1,"name":null},"created_at":"x","updated_at":"x"}"#,
+                    )
+                } else {
+                    (500, "{}")
+                }
+            } else {
+                (delete_status, "{}")
+            };
+            let reply = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            drop(stream.write_all(reply.as_bytes()));
+        }
+    });
+    url
+}
+
+fn two_vacation_entries() -> Vec<crate::harvest::models::CreateTimeEntry> {
+    ["2025-06-02", "2025-06-03"]
+        .into_iter()
+        .map(|d| crate::harvest::models::CreateTimeEntry {
+            project_id: 1,
+            task_id: 1,
+            spent_date: d.to_owned(),
+            hours: Some(8.0),
+            notes: None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn vacation_rollback_reports_booking_error_when_undone() {
+    let client = crate::harvest::client::HarvestClient::new("t", "1")
+        .unwrap()
+        .with_base_url(&stub_harvest(200));
+    let err = book_all_or_undo(&client, two_vacation_entries())
+        .await
+        .unwrap_err();
+    assert!(err.contains("500"), "{err}");
+    assert!(!err.contains("check Harvest"), "{err}");
+}
+
+#[tokio::test]
+async fn vacation_rollback_reports_partial_undo() {
+    let client = crate::harvest::client::HarvestClient::new("t", "1")
+        .unwrap()
+        .with_base_url(&stub_harvest(500));
+    let err = book_all_or_undo(&client, two_vacation_entries())
+        .await
+        .unwrap_err();
+    assert!(
+        err.ends_with(" — some days could not be removed again; check Harvest."),
+        "{err}"
+    );
+    assert!(err.contains("500"), "{err}");
 }

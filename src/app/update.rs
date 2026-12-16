@@ -199,7 +199,9 @@ impl EasyHarvest {
 
             Message::OpenReleases => {
                 let url = format!("{}/releases", env!("CARGO_PKG_REPOSITORY"));
-                let _ = open::that_detached(url);
+                if let Err(e) = open::that_detached(url) {
+                    tracing::warn!(error = %e, "could not open the releases page");
+                }
                 Task::none()
             }
 
