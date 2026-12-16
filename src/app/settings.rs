@@ -462,98 +462,116 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `SettingsMsg::TokenChanged`.
     fn on_settings_token_changed(&mut self, t: ApiToken) -> Task<Message> {
         self.settings_form.token_input = t;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::AccountIdChanged`.
     fn on_settings_account_id_changed(&mut self, a: String) -> Task<Message> {
         self.settings_form.account_input = a;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::CarryoverHolidayChanged`.
     fn on_settings_carryover_holiday_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.carryover_holiday_input = v;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::CarryoverOvertimeChanged`.
     fn on_settings_carryover_overtime_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.carryover_overtime_input = v;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::HolidayTaskQueryChanged`.
     fn on_settings_holiday_task_query_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.holiday_task_query = v;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TemplateAddCancel`.
     fn on_settings_template_add_cancel(&mut self) -> Task<Message> {
         self.template_form.open = false;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TemplateAddLabelChanged`.
     fn on_settings_template_add_label_changed(&mut self, v: String) -> Task<Message> {
         self.template_form.label = v;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TemplateAddHoursChanged`.
     fn on_settings_template_add_hours_changed(&mut self, v: String) -> Task<Message> {
         self.template_form.hours = v;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TemplateAddNotesChanged`.
     fn on_settings_template_add_notes_changed(&mut self, v: String) -> Task<Message> {
         self.template_form.notes = v;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::WebAddressChanged`.
     fn on_settings_web_address_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.web_address_input = v;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::WeeklyHoursChanged`.
     fn on_settings_weekly_hours_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.weekly_hours_input = v;
         self.settings_form.saved.profile = false;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::PercentageChanged`.
     fn on_settings_percentage_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.percentage_input = v;
         self.settings_form.saved.profile = false;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::HolidaysChanged`.
     fn on_settings_holidays_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.holidays_input = v;
         self.settings_form.saved.profile = false;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::FirstWorkDayChanged`.
     fn on_settings_first_work_day_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.first_work_day_input = v;
         self.settings_form.saved.profile = false;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TemplateAddProjectQueryChanged`.
     fn on_settings_template_add_project_query_changed(&mut self, v: String) -> Task<Message> {
         self.template_form.project_query = v;
         self.template_form.project_idx = None;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::DataDirChanged`.
     fn on_settings_data_dir_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.data_dir_input = v;
         self.settings_form.saved.data_dir = false;
         Task::none()
     }
 
+    /// Handles `SettingsMsg::DismissAdminHint`.
     fn on_settings_dismiss_admin_hint(&mut self) -> Task<Message> {
         self.settings.admin_hint_dismissed = true;
         self.save_settings_or_warn();
         Task::none()
     }
 
+    /// Handles `SettingsMsg::Disconnect`.
     fn on_settings_disconnect(&mut self) -> Task<Message> {
         // Clear token from the credential store and any legacy file.
         let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
@@ -600,6 +618,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::WizardNext`.
     fn on_settings_wizard_next(&mut self) -> Task<Message> {
         // Save the chosen data folder and advance to credentials step.
         let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
@@ -618,6 +637,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::WizardBack`.
     fn on_settings_wizard_back(&mut self) -> Task<Message> {
         if self.wizard_step == 2 {
             // "Skip for now" — exit the profile step without saving.
@@ -630,6 +650,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::WizardUseDefault`.
     fn on_settings_wizard_use_default(&mut self) -> Task<Message> {
         self.settings_form.data_dir_input = crate::state::bootstrap::default_data_dir()
             .display()
@@ -637,6 +658,7 @@ impl EasyHarvest {
         Task::done(Message::Settings(SettingsMsg::WizardNext))
     }
 
+    /// Handles `SettingsMsg::Save`.
     fn on_settings_save(&mut self) -> Task<Message> {
         let token = self.settings_form.token_input.trimmed();
         let account_id = self.settings_form.account_input.trim().to_string();
@@ -666,6 +688,7 @@ impl EasyHarvest {
         )
     }
 
+    /// Handles `SettingsMsg::Connected`.
     fn on_settings_connected(&mut self, result: Result<String, String>) -> Task<Message> {
         self.settings_form.connecting = false;
         match result {
@@ -716,6 +739,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `SettingsMsg::WizardPensumChanged`.
     fn on_settings_wizard_pensum_changed(&mut self, v: String) -> Task<Message> {
         if !self.settings_form.wizard_hours_manual
             && let Ok(pct) = v.replace(',', ".").parse::<f64>()
@@ -729,6 +753,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::WizardWeeklyHoursChanged`.
     fn on_settings_wizard_weekly_hours_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.wizard_hours_manual = true;
         self.settings_form.weekly_hours_input = v;
@@ -736,6 +761,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::WizardProfileContinue`.
     fn on_settings_wizard_profile_continue(&mut self) -> Task<Message> {
         let Some(pensum) = self
             .settings_form
@@ -819,6 +845,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `SettingsMsg::CarryoverYearChanged`.
     fn on_settings_carryover_year_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.carryover_year_input = v;
         // Reset the overwrite-confirm state when the year changes.
@@ -827,6 +854,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::CarryoverSave`.
     fn on_settings_carryover_save(&mut self) -> Task<Message> {
         let validated = match self.settings_form.validate_carryover() {
             Ok(v) => v,
@@ -874,6 +902,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::CarryoverDelete`.
     fn on_settings_carryover_delete(&mut self, year: i32) -> Task<Message> {
         self.settings.carryover.remove(&year);
         self.save_settings_or_warn();
@@ -881,6 +910,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::CarryoverReset`.
     fn on_settings_carryover_reset(&mut self) -> Task<Message> {
         // Keep only user-defined entries; clear all auto-computed ones.
         self.settings.carryover.retain(|_, v| v.is_user_defined);
@@ -898,6 +928,7 @@ impl EasyHarvest {
         self.update_settings(SettingsMsg::CarryoverSyncStart)
     }
 
+    /// Handles `SettingsMsg::CarryoverSyncStart`.
     fn on_settings_carryover_sync_start(&mut self) -> Task<Message> {
         let current_year = self.now.date().year();
         let Some(fwd) = self.settings.first_work_day else {
@@ -918,6 +949,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `SettingsMsg::CarryoverSyncLoaded`.
     fn on_settings_carryover_sync_loaded(
         &mut self,
         r#gen: u64,
@@ -970,6 +1002,7 @@ impl EasyHarvest {
         self.update_settings(SettingsMsg::CarryoverSyncStart)
     }
 
+    /// Handles `SettingsMsg::SaveProfile`.
     fn on_settings_save_profile(&mut self) -> Task<Message> {
         let profile = match self.settings_form.validate_profile() {
             Ok(p) => p,
@@ -1016,6 +1049,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `SettingsMsg::HolidayTaskToggle`.
     fn on_settings_holiday_task_toggle(&mut self, task_id: i64) -> Task<Message> {
         if self.settings.holiday_task_ids.contains(&task_id) {
             self.settings.holiday_task_ids.retain(|&id| id != task_id);
@@ -1027,6 +1061,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::HolidayViewYearPrev`.
     fn on_settings_holiday_view_year_prev(&mut self) -> Task<Message> {
         // M2-F6: guard against unbounded decrement — swiss_public_holidays
         // panics for very early years (e.g. year 0 in Easter algorithm).
@@ -1038,6 +1073,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::HolidayViewYearNext`.
     fn on_settings_holiday_view_year_next(&mut self) -> Task<Message> {
         self.settings_form.holiday_view_year += 1;
         self.settings_form.cached_holidays =
@@ -1045,6 +1081,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TemplateAddOpen`.
     fn on_settings_template_add_open(&mut self) -> Task<Message> {
         self.template_form.open = true;
         self.template_form.label = String::new();
@@ -1056,6 +1093,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TemplateAddProjectSelected`.
     fn on_settings_template_add_project_selected(&mut self, idx: usize) -> Task<Message> {
         let opts = self.cached_project_options.clone();
         if let Some(opt) = opts.get(idx) {
@@ -1068,6 +1106,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TemplateAddSave`.
     fn on_settings_template_add_save(&mut self) -> Task<Message> {
         let label = self.template_form.label.trim().to_owned();
         if label.is_empty() {
@@ -1099,6 +1138,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TemplateDelete`.
     fn on_settings_template_delete(&mut self, idx: usize) -> Task<Message> {
         if idx < self.templates.entries.len() {
             self.templates.entries.remove(idx);
@@ -1110,6 +1150,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TemplateMoveUp`.
     fn on_settings_template_move(&mut self, msg: &SettingsMsg, idx: usize) -> Task<Message> {
         let moved = if matches!(msg, SettingsMsg::TemplateMoveUp(_)) {
             self.templates.move_up(idx)
@@ -1125,6 +1166,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::DataDirPicked`.
     fn on_settings_data_dir_picked(
         &mut self,
         maybe_path: Option<std::path::PathBuf>,
@@ -1135,6 +1177,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::SaveDataDir`.
     fn on_settings_save_data_dir(&mut self) -> Task<Message> {
         let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
         if new_dir == self.settings.data_dir {
@@ -1179,6 +1222,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `SettingsMsg::AutostartToggle`.
     fn on_settings_autostart_toggle(&mut self) -> Task<Message> {
         let enabled = !self.settings.autostart;
         let result = if enabled {
@@ -1198,6 +1242,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::TeamLeadModeToggle`.
     fn on_settings_team_lead_mode_toggle(&mut self) -> Task<Message> {
         self.settings.team_lead_mode = !self.settings.team_lead_mode;
         self.save_settings_or_warn();
@@ -1205,6 +1250,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `SettingsMsg::SaveWebAddress`.
     fn on_settings_save_web_address(&mut self) -> Task<Message> {
         let addr = crate::unsubmitted::normalize_web_address(&self.settings_form.web_address_input);
         self.settings_form.web_address_input = addr.clone().unwrap_or_default();

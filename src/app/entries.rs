@@ -248,6 +248,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `EntryMsg::Loaded`.
     fn on_entries_loaded(
         &mut self,
         r#gen: u64,
@@ -265,6 +266,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `EntryMsg::AssignmentsLoaded`.
     fn on_assignments_loaded(
         &mut self,
         r#gen: u64,
@@ -286,6 +288,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `EntryMsg::ProjectSelected`.
     fn on_project_selected(&mut self, idx: usize) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -303,6 +306,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `EntryMsg::Created`.
     fn on_created(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
         // A create submitted as the lead can still be in flight when
         // impersonation starts; without this guard the response would
@@ -337,6 +341,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `EntryMsg::Updated`.
     fn on_updated(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -361,6 +366,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `EntryMsg::Delete`.
     fn on_delete(&mut self, id: i64) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -381,6 +387,7 @@ impl EasyHarvest {
         )
     }
 
+    /// Handles `EntryMsg::Deleted`.
     fn on_deleted(&mut self, result: Result<i64, String>) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -396,6 +403,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `EntryMsg::TimerStart`.
     fn on_timer_start(&mut self, id: i64) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -414,6 +422,7 @@ impl EasyHarvest {
         )
     }
 
+    /// Handles `EntryMsg::TimerStop`.
     fn on_timer_stop(&mut self, id: i64) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -427,6 +436,7 @@ impl EasyHarvest {
         )
     }
 
+    /// Handles `EntryMsg::TimerStarted`.
     fn on_timer_started(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -456,6 +466,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `EntryMsg::TimerStopped`.
     fn on_timer_stopped(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -476,6 +487,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `EntryMsg::FillRemaining`.
     fn on_fill_remaining(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -510,6 +522,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `EntryMsg::TemplateApply`.
     fn on_template_apply(&mut self, idx: usize) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();

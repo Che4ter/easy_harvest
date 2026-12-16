@@ -744,7 +744,7 @@ impl EasyHarvest {
         state.apply_token_load(loaded_token);
         let initial_page = state.page.clone();
 
-        let task = state.open_initial_window(&initial_page);
+        let task = state.open_window_and_start_load(&initial_page);
 
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
@@ -753,7 +753,7 @@ impl EasyHarvest {
     }
 
     /// Open the first window and queue the startup loads for `initial_page`.
-    fn open_initial_window(&mut self, initial_page: &Page) -> Task<Message> {
+    fn open_window_and_start_load(&mut self, initial_page: &Page) -> Task<Message> {
         self.refresh_template_overflow();
         // Open the initial window.  With `iced::daemon` windows must be opened
         // manually; the daemon does not create one automatically.

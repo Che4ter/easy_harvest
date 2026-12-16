@@ -170,6 +170,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `Message::CurrentUserLoaded`.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
         match result {
             Ok(info) => {
@@ -206,6 +207,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `Message::TrayUnavailable`.
     fn on_tray_unavailable(&mut self) -> Task<Message> {
         self.window.tray_available = false;
         // The window may have already been closed under the assumption that
@@ -220,6 +222,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `Message::TrayToggle`.
     fn on_tray_toggle(&mut self) -> Task<Message> {
         if let Some(id) = self.window_id {
             // Window exists — bring it to front.
@@ -236,6 +239,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `Message::StartUpdate`.
     fn on_start_update(&mut self) -> Task<Message> {
         let assets = match &self.update_state {
             UpdateState::Available {
@@ -257,6 +261,7 @@ impl EasyHarvest {
         )
     }
 
+    /// Handles `Message::UpdateDownloaded`.
     fn on_update_downloaded(&mut self, result: Result<Vec<u8>, String>) -> Task<Message> {
         let assets = match &self.update_state {
             UpdateState::Downloading { assets } => assets.clone(),
@@ -368,6 +373,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `NavMsg::PageChanged`.
     fn on_page_changed(&mut self, page: Page) -> Task<Message> {
         if self.impersonating.is_some() && matches!(page, Page::Billable | Page::ProjectTracking) {
             return Task::none();

@@ -281,6 +281,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `TeamMsg::Refresh`.
     fn on_team_refresh(&mut self) -> Task<Message> {
         if self.client.is_none() {
             return Task::none();
@@ -302,6 +303,7 @@ impl EasyHarvest {
         )
     }
 
+    /// Handles `TeamMsg::MemberStatsLoaded`.
     fn on_team_member_stats_loaded(
         &mut self,
         r#gen: u64,
@@ -324,6 +326,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `TeamMsg::AddMember`.
     fn on_team_add_member(&mut self) -> Task<Message> {
         let name = self.team.add_form.name_input.trim().to_string();
         if name.is_empty() {
@@ -369,6 +372,7 @@ impl EasyHarvest {
         ])
     }
 
+    /// Handles `TeamMsg::RemoveMember`.
     fn on_team_remove_member(&mut self, id: i64) -> Task<Message> {
         self.team_settings
             .members
@@ -394,6 +398,7 @@ impl EasyHarvest {
         exit.unwrap_or_else(Task::none)
     }
 
+    /// Handles `TeamMsg::ImpersonationStart`.
     fn on_team_impersonation_start(&mut self, id: i64) -> Task<Message> {
         self.impersonating = Some(id);
         self.page = Page::Day;
@@ -421,6 +426,7 @@ impl EasyHarvest {
         ])
     }
 
+    /// Handles `TeamMsg::ImpersonationExit`.
     fn on_team_impersonation_exit(&mut self) -> Task<Message> {
         self.impersonating = None;
         self.entry_form = None;
@@ -446,6 +452,7 @@ impl EasyHarvest {
         ])
     }
 
+    /// Handles `TeamMsg::FirstWorkDaySave`.
     fn on_team_first_work_day_save(&mut self, id: i64) -> Task<Message> {
         // Falls back to the member's stored value (formatted the same way the
         // field displays it) when nothing was typed, so clicking Save without
@@ -492,6 +499,7 @@ impl EasyHarvest {
         self.update_team(TeamMsg::CarryoverSyncStart(id))
     }
 
+    /// Handles `TeamMsg::MemberSave`.
     fn on_team_member_save(&mut self, id: i64) -> Task<Message> {
         let mut tasks = Vec::new();
         if self.team.work_percentage_inputs.contains_key(&id) {
@@ -503,6 +511,7 @@ impl EasyHarvest {
         Task::batch(tasks)
     }
 
+    /// Handles `TeamMsg::FirstWorkDayDetected`.
     fn on_team_first_work_day_detected(
         &mut self,
         id: i64,
@@ -531,6 +540,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `TeamMsg::WorkPercentageSave`.
     fn on_team_work_percentage_save(&mut self, id: i64) -> Task<Message> {
         // Same fallback as FirstWorkDaySave: use the member's stored value
         // when nothing was typed, so an untouched field can't be blanked
@@ -561,6 +571,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `TeamMsg::CarryoverDelete`.
     fn on_team_carryover_delete(&mut self, id: i64, year: i32) -> Task<Message> {
         if let Some(member) = self.team_settings.member_mut(id) {
             member.carryover.remove(&year);
@@ -569,6 +580,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `TeamMsg::CarryoverReset`.
     fn on_team_carryover_reset(&mut self, id: i64) -> Task<Message> {
         if let Some(member) = self.team_settings.member_mut(id) {
             member.carryover.retain(|_, v| v.is_user_defined);
@@ -581,6 +593,7 @@ impl EasyHarvest {
         self.update_team(TeamMsg::CarryoverSyncStart(id))
     }
 
+    /// Handles `TeamMsg::CarryoverSyncStart`.
     fn on_team_carryover_sync_start(&mut self, id: i64) -> Task<Message> {
         let current_year = self.now.date().year();
         let Some(member) = self.team_settings.member(id) else {
@@ -597,6 +610,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `TeamMsg::CarryoverSyncLoaded`.
     fn on_team_carryover_sync_loaded(
         &mut self,
         id: i64,
@@ -660,6 +674,7 @@ impl EasyHarvest {
         }
     }
 
+    /// Handles `TeamMsg::AdjShowForm`.
     fn on_team_adj_show_form(&mut self, id: i64) -> Task<Message> {
         self.team
             .adjustment_forms
@@ -667,6 +682,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `TeamMsg::AdjDateChanged`.
     fn on_team_adj_date_changed(&mut self, id: i64, v: String) -> Task<Message> {
         if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
             f.date_input = v;
@@ -675,6 +691,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `TeamMsg::AdjHoursChanged`.
     fn on_team_adj_hours_changed(&mut self, id: i64, v: String) -> Task<Message> {
         if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
             f.hours_input = v;
@@ -683,6 +700,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `TeamMsg::AdjReasonChanged`.
     fn on_team_adj_reason_changed(&mut self, id: i64, v: String) -> Task<Message> {
         if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
             f.reason_input = v;
@@ -691,6 +709,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `TeamMsg::AdjSubmit`.
     fn on_team_adj_submit(&mut self, id: i64) -> Task<Message> {
         let current_year = self.now.date().year();
         let Some(form) = self.team.adjustment_forms.get(&id).cloned() else {
@@ -735,6 +754,7 @@ impl EasyHarvest {
         Task::done(Message::Team(TeamMsg::Refresh))
     }
 
+    /// Handles `TeamMsg::AdjDelete`.
     fn on_team_adj_delete(&mut self, id: i64, adj_id: u64) -> Task<Message> {
         let current_year = self.now.date().year();
         let removed: Vec<_> = self.team_settings.member(id).map_or_default(|m| {
@@ -764,6 +784,7 @@ impl EasyHarvest {
         Task::done(Message::Team(TeamMsg::Refresh))
     }
 
+    /// Handles `TeamMsg::DirectoryEnsureLoaded`.
     fn on_team_directory_ensure_loaded(&mut self) -> Task<Message> {
         if !self.harvest_user_is_admin {
             return Task::none();
@@ -785,6 +806,7 @@ impl EasyHarvest {
         self.load_team_directory_task()
     }
 
+    /// Handles `TeamMsg::DirectoryRefresh`.
     fn on_team_directory_refresh(&mut self) -> Task<Message> {
         if !self.harvest_user_is_admin || self.client.is_none() {
             return Task::none();
@@ -794,6 +816,7 @@ impl EasyHarvest {
         self.load_team_directory_task()
     }
 
+    /// Handles `TeamMsg::DirectoryLoaded`.
     fn on_team_directory_loaded(
         &mut self,
         result: Result<Vec<crate::harvest::models::User>, String>,
@@ -814,6 +837,7 @@ impl EasyHarvest {
         Task::none()
     }
 
+    /// Handles `TeamMsg::DirectoryPick`.
     fn on_team_directory_pick(&mut self, id: i64) -> Task<Message> {
         if let Some(user) = self.team.directory.iter().find(|u| u.id == id) {
             self.team.add_form.name_input = format!("{} {}", user.first_name, user.last_name);
