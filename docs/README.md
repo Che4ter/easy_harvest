@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — the docs index, docs format 1. Playbook: agent-buenzli rust-stack/r1 (docs format 1).
+> **Status (2026-12-16):** current — the docs index, docs format 1. Playbook: agent-buenzli `rust-stack/r1` at commit `c8ea47b2` (docs format 1).
 
 # Documentation
 
@@ -15,7 +15,11 @@ Every current document is listed here with its Diátaxis type
 | [architecture/overview.md](architecture/overview.md) | explanation | developers, agents | goals, constraints, context |
 | [architecture/building-blocks.md](architecture/building-blocks.md) | explanation | developers, agents | modules of `src/` |
 | [architecture/runtime.md](architecture/runtime.md) | explanation | developers, agents | startup, booking, self-update |
+| [decisions/0002-lint-profile.md](decisions/0002-lint-profile.md) | record | everyone, reviewers first | ADR-0002: lint profile and rebuild themes |
+| [decisions/0003-agent-lint-feedback.md](decisions/0003-agent-lint-feedback.md) | record | everyone, reviewers first | ADR-0003: clippy findings reach the agent through a hook |
 | [quality/baseline-2026-12-16.md](quality/baseline-2026-12-16.md) | record | developers | quality baseline before the rebuild |
+| [quality/checkpoint-1.md](quality/checkpoint-1.md) | record | developers, owner | plan 1 checkpoint: numbers against the baseline, decisions, open questions |
+| [quality/checkpoint-1-measurements.md](quality/checkpoint-1-measurements.md) | record | developers | generated measurements for the checkpoint |
 | [superpowers/specs/2026-12-16-rust-quality-design.md](superpowers/specs/2026-12-16-rust-quality-design.md) | record | developers | design of the Rust quality rebuild |
 | [superpowers/plans/2026-12-16-rust-quality-foundation.md](superpowers/plans/2026-12-16-rust-quality-foundation.md) | record | developers | plan 1 of the rebuild: foundation |
 | [superpowers/specs/2026-08-18-team-lead-view-design.md](superpowers/specs/2026-08-18-team-lead-view-design.md) | record | developers | team lead view |

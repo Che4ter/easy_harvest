@@ -48,3 +48,8 @@ Editing an entry takes the same path through `update_time_entry` and
    swaps it in with `self_replace` and starts the new process; on success the
    app exits (`UpdateInstalled(Ok)`). A failure before the swap returns to a
    retryable `Failed` state.
+   If the swap succeeded but the new process does not start
+   (`InstallError::RelaunchFailed`), the state is
+   `UpdateState::InstalledNeedsManualRestart`: the new binary is already in
+   place, so there is no retry-download button and the user restarts the app
+   by hand (`src/app/update.rs`).
