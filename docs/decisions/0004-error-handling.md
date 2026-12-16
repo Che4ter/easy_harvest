@@ -318,7 +318,7 @@ in all.
 | `update_installer`, `install_and_relaunch` | `std::fs::remove_file` of the temporary binary | both | log |
 | `app/update`, `Message::OpenReleases` | `open::that_detached` of the releases page | both | log |
 | `app/tasks`, `load_assignments_task_inner` | `ProjectCache::save` | both | log |
-| `app/tasks`, `submit_vacation_task` | `delete_time_entry` while undoing a failed booking | both | handle: the error result reports a partial undo, and the user text names that some days may still be booked (a named user-visible change) |
+| `app/tasks`, `submit_vacation_task` | `delete_time_entry` while undoing a failed booking | both | handle: the error result reports a partial undo, with the text given above under "How the app reports" (a named user-visible change) |
 | `app/settings`, `migrate_data_files` | `std::fs::copy` of a `cache/` file | both | `#[expect]`: the cache is downloaded again on the next API call |
 
 That is 15 `#[expect]` sites (14 compiled on Windows), 6 logged and 1 handled.
