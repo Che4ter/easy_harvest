@@ -1,9 +1,285 @@
-//! Checked calendar-date construction.
+//! The time facade (ADR-0005): `Date`, `Time`, `Timestamp`, `LocalDateTime`
+//! and `Weekday`, plus checked calendar-date construction.
 //!
-//! Every helper returns `None` for an impossible date instead of panicking, so
-//! callers decide what an empty range means for them.
+//! The time library stays inside this module: no public signature names it,
+//! so a library swap changes this file only. Every helper returns `None` for
+//! an impossible value instead of panicking, so callers decide what an empty
+//! range means for them. Serde output is the persisted format of the existing
+//! files (`tests/persisted_format.rs`).
 
-use chrono::{Datelike, NaiveDate};
+use std::fmt;
+
+use chrono::{
+    DateTime, Datelike, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, Utc,
+};
+use serde::{Deserialize, Serialize};
+
+/// A calendar date. Serialises as `"YYYY-MM-DD"`, also as a map key.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Date(NaiveDate);
+
+/// A wall-clock time of day. Serialises as `"HH:MM:SS"` (a fraction only when
+/// the time has one).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Time(NaiveTime);
+
+/// An instant in UTC. Serialises as RFC 3339 with a `Z` suffix and the
+/// sub-second digits in groups of three (`"2026-03-02T08:15:31.500Z"`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Timestamp(DateTime<Utc>);
+
+/// A date and a time of day on the local wall clock. Not persisted.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LocalDateTime(NaiveDateTime);
+
+/// A day of the week, Monday first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Weekday {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+}
+
+const MONTH_ABBREV: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+impl Date {
+    /// `None` for an impossible date.
+    #[must_use]
+    pub fn new(year: i32, month: u32, day: u32) -> Option<Self> {
+        NaiveDate::from_ymd_opt(year, month, day).map(Self)
+    }
+
+    #[must_use]
+    pub fn year(self) -> i32 {
+        self.0.year()
+    }
+
+    /// 1..=12.
+    #[must_use]
+    pub fn month(self) -> u32 {
+        self.0.month()
+    }
+
+    /// 1..=31.
+    #[must_use]
+    pub fn day(self) -> u32 {
+        self.0.day()
+    }
+
+    #[must_use]
+    pub fn weekday(self) -> Weekday {
+        match self.0.weekday() {
+            chrono::Weekday::Mon => Weekday::Monday,
+            chrono::Weekday::Tue => Weekday::Tuesday,
+            chrono::Weekday::Wed => Weekday::Wednesday,
+            chrono::Weekday::Thu => Weekday::Thursday,
+            chrono::Weekday::Fri => Weekday::Friday,
+            chrono::Weekday::Sat => Weekday::Saturday,
+            chrono::Weekday::Sun => Weekday::Sunday,
+        }
+    }
+
+    /// `days` later (earlier when negative); `None` outside the supported range.
+    #[must_use]
+    pub fn add_days(self, days: i64) -> Option<Self> {
+        self.0
+            .checked_add_signed(Duration::try_days(days)?)
+            .map(Self)
+    }
+
+    /// Whole days from `self` to `other`; negative when `other` is earlier.
+    #[must_use]
+    pub fn days_until(self, other: Self) -> i64 {
+        other.0.signed_duration_since(self.0).num_days()
+    }
+
+    /// `YYYY-MM-DD`.
+    #[must_use]
+    pub fn iso(self) -> String {
+        self.0.format("%Y-%m-%d").to_string()
+    }
+
+    /// `DD.MM.YYYY`.
+    #[must_use]
+    pub fn swiss(self) -> String {
+        self.0.format("%d.%m.%Y").to_string()
+    }
+
+    /// `YYYY/MM/DD`.
+    #[must_use]
+    pub fn slash(self) -> String {
+        self.0.format("%Y/%m/%d").to_string()
+    }
+
+    /// English three-letter month name (`Jan` .. `Dec`).
+    #[must_use]
+    pub fn month_abbrev(self) -> &'static str {
+        usize::try_from(self.0.month0())
+            .ok()
+            .and_then(|index| MONTH_ABBREV.get(index))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Parses `YYYY-MM-DD` (single-digit month and day accepted).
+    #[must_use]
+    pub fn parse_iso(s: &str) -> Option<Self> {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().map(Self)
+    }
+
+    /// Parses `DD.MM.YYYY` (single-digit day and month accepted).
+    #[must_use]
+    pub fn parse_swiss(s: &str) -> Option<Self> {
+        NaiveDate::parse_from_str(s, "%d.%m.%Y").ok().map(Self)
+    }
+
+    /// First day of the given month; see [`month_start`].
+    #[must_use]
+    pub fn month_start(year: i32, month: u32) -> Option<Self> {
+        month_start(year, month).map(Self)
+    }
+
+    /// First day of the month after the given one; see [`next_month_start`].
+    #[must_use]
+    pub fn next_month_start(year: i32, month: u32) -> Option<Self> {
+        next_month_start(year, month).map(Self)
+    }
+
+    /// Last day of the given month; see [`month_end`].
+    #[must_use]
+    pub fn month_end(year: i32, month: u32) -> Option<Self> {
+        month_end(year, month).map(Self)
+    }
+
+    /// 1 January and 31 December of `year`.
+    #[must_use]
+    pub fn year_bounds(year: i32) -> Option<(Self, Self)> {
+        year_bounds(year).map(|(first, last)| (Self(first), Self(last)))
+    }
+
+    /// The first of the month `delta` months away from this date's month.
+    #[must_use]
+    pub fn shift_month(self, delta: i32) -> Option<Self> {
+        shift_month(self.0, delta).map(Self)
+    }
+}
+
+impl Time {
+    /// `None` for an impossible time.
+    #[must_use]
+    pub fn new(hour: u32, minute: u32, second: u32) -> Option<Self> {
+        NaiveTime::from_hms_opt(hour, minute, second).map(Self)
+    }
+
+    /// `HH:MM`.
+    #[must_use]
+    pub fn hh_mm(self) -> String {
+        self.0.format("%H:%M").to_string()
+    }
+
+    /// Parses `H:MM`/`HH:MM` (single-digit fields accepted, seconds zero).
+    #[must_use]
+    pub fn parse_hh_mm(s: &str) -> Option<Self> {
+        NaiveTime::parse_from_str(s, "%H:%M").ok().map(Self)
+    }
+
+    /// Whole minutes from `self` to `other`, truncated toward zero; negative
+    /// when `other` is earlier.
+    #[must_use]
+    pub fn minutes_until(self, other: Self) -> i64 {
+        other.0.signed_duration_since(self.0).num_minutes()
+    }
+}
+
+impl Timestamp {
+    /// Seconds since 1970-01-01T00:00:00Z; `None` outside the supported range.
+    #[must_use]
+    pub fn from_unix_seconds(seconds: i64) -> Option<Self> {
+        DateTime::from_timestamp(seconds, 0).map(Self)
+    }
+
+    /// Whole seconds from `earlier` to `self`, truncated toward zero.
+    #[must_use]
+    pub fn seconds_since(self, earlier: Self) -> i64 {
+        self.0.signed_duration_since(earlier.0).num_seconds()
+    }
+
+    /// The local wall-clock time of this instant in the system time zone.
+    #[must_use]
+    pub fn to_local(self) -> LocalDateTime {
+        LocalDateTime(self.0.with_timezone(&Local).naive_local())
+    }
+
+    /// The wall-clock time at a fixed UTC offset (seconds east of UTC), for
+    /// tests; `None` for an offset of a day or more.
+    #[must_use]
+    pub fn to_local_at_offset(self, offset_seconds: i32) -> Option<LocalDateTime> {
+        let zone = FixedOffset::east_opt(offset_seconds)?;
+        Some(LocalDateTime(self.0.with_timezone(&zone).naive_local()))
+    }
+}
+
+impl LocalDateTime {
+    #[must_use]
+    pub fn new(date: Date, time: Time) -> Self {
+        Self(date.0.and_time(time.0))
+    }
+
+    #[must_use]
+    pub fn date(self) -> Date {
+        Date(self.0.date())
+    }
+
+    #[must_use]
+    pub fn time(self) -> Time {
+        Time(self.0.time())
+    }
+}
+
+impl fmt::Debug for Date {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+impl fmt::Display for Date {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl fmt::Debug for Time {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+impl fmt::Display for Time {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl fmt::Debug for Timestamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+impl fmt::Debug for LocalDateTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
 
 /// First day of the given month; `None` for a month outside 1..=12 or a year
 /// outside the supported range.
@@ -83,6 +359,152 @@ mod tests {
         assert_eq!(month_end(2026, 0), None);
         assert_eq!(month_start(2026, 3), Some(date(2026, 3, 1)));
         assert_eq!(next_month_start(2026, 12), Some(date(2027, 1, 1)));
+    }
+
+    fn d(y: i32, m: u32, day: u32) -> Date {
+        Date::new(y, m, day).expect("test date")
+    }
+
+    fn t(h: u32, m: u32) -> Time {
+        Time::new(h, m, 0).expect("test time")
+    }
+
+    /// Results of chrono's `parse_from_str` with the patterns in use today
+    /// (`%H:%M`, `%d.%m.%Y`, `%Y-%m-%d`), recorded once as literals.
+    #[test]
+    fn parsers_match_recorded_chrono_behaviour() {
+        let times: [(&str, Option<Time>); 10] = [
+            ("8:05", Some(t(8, 5))),
+            ("08:05", Some(t(8, 5))),
+            ("24:00", None),
+            (" 08:00", Some(t(8, 0))),
+            ("08:5", Some(t(8, 5))),
+            ("8:5", Some(t(8, 5))),
+            ("0805", None),
+            ("08:05:00", None),
+            ("23:59", Some(t(23, 59))),
+            ("", None),
+        ];
+        for (input, expected) in times {
+            assert_eq!(Time::parse_hh_mm(input), expected, "parse_hh_mm({input:?})");
+        }
+        // (input, parse_swiss, parse_iso)
+        let dates: [(&str, Option<Date>, Option<Date>); 7] = [
+            ("1.2.2026", Some(d(2026, 2, 1)), None),
+            ("01.02.2026", Some(d(2026, 2, 1)), None),
+            (" 01.02.2026", Some(d(2026, 2, 1)), None),
+            ("1.2.26", Some(d(26, 2, 1)), None),
+            ("31.02.2026", None, None),
+            ("2026-2-1", None, Some(d(2026, 2, 1))),
+            ("2026-02-01", None, Some(d(2026, 2, 1))),
+        ];
+        for (input, swiss, iso) in dates {
+            assert_eq!(Date::parse_swiss(input), swiss, "parse_swiss({input:?})");
+            assert_eq!(Date::parse_iso(input), iso, "parse_iso({input:?})");
+        }
+    }
+
+    #[test]
+    fn date_fields_formats_and_arithmetic() {
+        let date = d(2026, 3, 2);
+        assert_eq!((date.year(), date.month(), date.day()), (2026, 3, 2));
+        assert_eq!(date.weekday(), Weekday::Monday);
+        assert_eq!(d(2026, 3, 8).weekday(), Weekday::Sunday);
+        assert_eq!(date.iso(), "2026-03-02");
+        assert_eq!(date.swiss(), "02.03.2026");
+        assert_eq!(date.slash(), "2026/03/02");
+        assert_eq!(date.to_string(), "2026-03-02");
+        assert_eq!(format!("{date:?}"), "2026-03-02");
+        assert_eq!(date.month_abbrev(), "Mar");
+        assert_eq!(d(2026, 12, 31).month_abbrev(), "Dec");
+        assert_eq!(date.add_days(-2), Some(d(2026, 2, 28)));
+        assert_eq!(d(2026, 12, 31).add_days(1), Some(d(2027, 1, 1)));
+        assert_eq!(date.add_days(i64::MAX), None);
+        assert_eq!(d(2026, 2, 28).days_until(date), 2);
+        assert_eq!(date.days_until(d(2026, 2, 28)), -2);
+        assert_eq!(Date::new(2026, 2, 29), None);
+        assert!(Weekday::Monday < Weekday::Sunday);
+    }
+
+    #[test]
+    fn date_month_helpers_match_the_free_functions() {
+        assert_eq!(Date::month_start(2026, 3), Some(d(2026, 3, 1)));
+        assert_eq!(Date::next_month_start(2026, 12), Some(d(2027, 1, 1)));
+        assert_eq!(Date::month_end(2024, 2), Some(d(2024, 2, 29)));
+        assert_eq!(Date::month_start(2026, 13), None);
+        assert_eq!(
+            Date::year_bounds(2026),
+            Some((d(2026, 1, 1), d(2026, 12, 31)))
+        );
+        assert_eq!(d(2026, 1, 1).shift_month(-1), Some(d(2025, 12, 1)));
+    }
+
+    #[test]
+    fn time_format_and_difference() {
+        let start = Time::new(8, 3, 27).expect("test time");
+        assert_eq!(start.hh_mm(), "08:03");
+        assert_eq!(start.to_string(), "08:03:27");
+        assert_eq!(format!("{start:?}"), "08:03:27");
+        assert_eq!(Time::new(24, 0, 0), None);
+        assert_eq!(t(8, 0).minutes_until(t(17, 30)), 570);
+        assert_eq!(t(17, 30).minutes_until(t(8, 0)), -570);
+        // 59 s short of a minute truncates to zero.
+        assert_eq!(start.minutes_until(Time::new(8, 4, 26).expect("t")), 0);
+    }
+
+    #[test]
+    fn timestamp_difference_and_local_view() {
+        let epoch = Timestamp::from_unix_seconds(0).expect("epoch");
+        let later = Timestamp::from_unix_seconds(86_399).expect("later");
+        assert_eq!(later.seconds_since(epoch), 86_399);
+        assert_eq!(epoch.seconds_since(later), -86_399);
+        let zurich_summer = later.to_local_at_offset(2 * 3600).expect("offset");
+        assert_eq!(zurich_summer.date(), d(1970, 1, 2));
+        assert_eq!(zurich_summer.time(), Time::new(1, 59, 59).expect("t"));
+        assert_eq!(later.to_local_at_offset(86_400), None);
+        let local = LocalDateTime::new(d(2026, 3, 2), t(8, 15));
+        assert_eq!((local.date(), local.time()), (d(2026, 3, 2), t(8, 15)));
+        // The system zone is unknown here: the local date is within a day of UTC.
+        assert!(epoch.to_local().date().days_until(d(1970, 1, 1)).abs() <= 1);
+    }
+
+    /// The facade writes exactly the strings of the persisted fixtures.
+    #[test]
+    fn serde_matches_the_persisted_format() {
+        let date: Date = serde_json::from_str(r#""2026-03-02""#).expect("date");
+        assert_eq!(date, d(2026, 3, 2));
+        assert_eq!(
+            serde_json::to_string(&date).expect("ser"),
+            r#""2026-03-02""#
+        );
+        let days = std::collections::BTreeMap::from([(date, 1_u8)]);
+        let keyed = serde_json::to_string(&days).expect("ser");
+        assert_eq!(keyed, r#"{"2026-03-02":1}"#);
+        assert_eq!(
+            serde_json::from_str::<std::collections::BTreeMap<Date, u8>>(&keyed).expect("de"),
+            days
+        );
+
+        let time: Time = serde_json::from_str(r#""08:03:27""#).expect("time");
+        assert_eq!(time, Time::new(8, 3, 27).expect("t"));
+        assert_eq!(serde_json::to_string(&time).expect("ser"), r#""08:03:27""#);
+        let none: Option<Time> = serde_json::from_str("null").expect("null");
+        assert_eq!(none, None);
+
+        for (input, output) in [
+            (
+                "\"2026-03-02T08:15:30.123456789Z\"",
+                "\"2026-03-02T08:15:30.123456789Z\"",
+            ),
+            ("\"2026-03-02T08:15:31.5Z\"", "\"2026-03-02T08:15:31.500Z\""),
+            (
+                "\"2026-03-02T08:15:31.500Z\"",
+                "\"2026-03-02T08:15:31.500Z\"",
+            ),
+        ] {
+            let stamp: Timestamp = serde_json::from_str(input).expect("timestamp");
+            assert_eq!(serde_json::to_string(&stamp).expect("ser"), output);
+        }
     }
 
     #[test]

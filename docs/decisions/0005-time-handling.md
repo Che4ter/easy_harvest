@@ -44,8 +44,9 @@ module, with the current time passed in. Accepted by the owner on 2026-12-16.
 ### Facade `crate::time`
 
 * `crate::time` owns the newtypes `Date`, `Time`, `Timestamp`, `LocalDateTime`
-  and `Weekday`. No other module names `jiff` or `chrono`, so a swap changes
-  one module.
+  and `Weekday`. No other production module names `jiff` or `chrono`, so a
+  swap changes one module; `tests/` and `src/app/tests.rs` use the facade by
+  Task 24.
 * The serde output of the facade is the persisted format of the existing
   files: the fixture format of `tests/persisted_format.rs` (plan 2, Task 17).
   The tests pass unchanged before and after the swap.
@@ -57,12 +58,18 @@ module, with the current time passed in. Accepted by the owner on 2026-12-16.
 * Domain and `state` functions take `today: Date` or `now: LocalDateTime` as a
   parameter; none reads the clock.
 * `EasyHarvest` holds `clock: Clock` and `now: LocalDateTime`. `Clock` is a
-  plain `enum Clock { System, Fixed(LocalDateTime) }`: no trait object, because
+  plain `enum Clock { System, Fixed(Timestamp) }`: no trait object, because
   there are two variants and tests need only a fixed value.
+* `now` is derived in the facade from a `Timestamp` with the system zone
+  (`Timestamp::to_local`); tests use a fixed offset
+  (`Timestamp::to_local_at_offset`).
+* `EasyHarvest.current_date` stays the selected date; the reads that set it
+  take `self.now`.
 * `now` is refreshed at the top of `EasyHarvest::update` and on the existing
   30 s tick. Views read `state.now`.
-* The only system-clock read is `time::system_now()`, with one
-  `#[expect(clippy::disallowed_methods)]`. It moves to the app crate at the
+* The only system-clock read is `time::system_now()`, which returns a
+  `Timestamp`, with one `#[expect(clippy::disallowed_methods)]`. The cache
+  `fetched_at` stamp and its TTL check use the same read. It moves to the app crate at the
   crate split.
 * `Instant::now` stays allowed: it measures elapsed time and is monotonic.
 
@@ -79,7 +86,8 @@ rendering, so one frame cannot mix two dates. Elapsed timer time uses
 The local date on Windows must equal the one `chrono::Local` gives. jiff's
 default features (version 1.0.x) include `tz-system`, which reads the system
 zone through the Windows API, and `tzdb-bundle-platform`, which bundles a zone
-database on Windows only. Task 24 pins the feature set and keeps these two. The
+database on Windows only. Task 24 pins the feature set, keeps these two and
+adds `serde`. The
 owner's manual test on Windows (Task 45) verifies the local date.
 
 ### Consequences
@@ -100,6 +108,14 @@ format test of Task 17 passes before and after.
 
 Revisit if the facade serde output cannot match the persisted files, or if the
 Windows local date differs from before.
+
+## Amendment 1 (2026-12-16, plan 2 Task 19)
+
+Decided by the controller while building the facade; the sections above are
+updated: the system read returns a `Timestamp` and `Clock::Fixed` holds one;
+`LocalDateTime` comes from `Timestamp::to_local`; `current_date` stays the
+selected date; jiff's `serde` feature arrives at Task 24; the "no other module"
+rule covers production code, with the tests on the facade by Task 24.
 
 ## More Information
 
