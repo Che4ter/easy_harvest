@@ -199,3 +199,71 @@ M-LINT-OVERRIDE-EXPECT (`https://microsoft.github.io/rust-guidelines/`, generate
 Profile: `Cargo.toml`, tables `[lints.rust]`, `[lints.clippy]`, `[lints.cargo]`.
 Revisit if a rebuild theme finds a lint's fix changes behaviour, or the owner
 moves easy_harvest to the library variant.
+
+## Amendment 1 (2026-12-16): `clippy.toml`
+
+Adds the `clippy.toml` decisions that the section above left open, two
+rebuild themes, and the `#[expect]` sites that need a theme to own them.
+Same rules as above: an entry is on only if it gives 0 warnings on both
+targets today; otherwise it is a rebuild-theme row.
+
+### Settings that are on
+
+* `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests`,
+  `allow-indexing-slicing-in-tests`, `allow-print-in-tests` = `true`. The
+  lints they relax are rebuild themes (`panics`, `errors`); with these keys
+  each theme only has to clean non-test code.
+* `doc-valid-idents = ["OneDrive", ".."]`: a product name, not code; `..`
+  keeps clippy's default list. The three doc sites lost their backticks.
+* `disallowed-methods`, every entry with a `reason` and, where there is one,
+  a `replacement`. Each entry was checked to fire on a probe call; 0 sites today.
+
+| Entry (`disallowed-methods`) | Sites today | Reason |
+|---|---:|---|
+| `std::boxed::Box::leak`, `std::vec::Vec::leak`, `std::string::String::leak` | 0 | memory held for the life of a tray process; use a `static` or `LazyLock` |
+| `reqwest::ClientBuilder::danger_accept_invalid_certs`, `…::danger_accept_invalid_hostnames`, `…::tls_danger_accept_invalid_certs`, `…::tls_danger_accept_invalid_hostnames` | 0 | TLS verification stays on |
+| `reqwest::get`, `reqwest::Client::new` | 0 | reqwest has no timeout by default; build clients with `Client::builder()` and timeouts |
+| `tokio::runtime::Handle::block_on`, `futures::executor::block_on` | 0 | iced owns the runtime; futures run through `Task` or a `Subscription` |
+
+Not listed: `tokio::runtime::Runtime::block_on`. `#[tokio::test]` expands to
+it, so the entry fired 18 times in `tests/harvest_api.rs`, and clippy cannot
+exempt macro-generated test code from a `disallowed-methods` entry. The two
+paths above cover the calls app code would make.
+
+No `disallowed-types` entry and no threshold change: the research found no
+type to ban crate-wide, and the clippy defaults for `too-many-lines-threshold`
+and `too-many-arguments-threshold` stay.
+
+### Scope limit
+
+`clippy.toml` applies to the whole crate. clippy cannot scope a
+`disallowed-methods` entry to one module or to non-test code, so a ban meant
+for domain modules only cannot be expressed while easy_harvest is one crate.
+After the crate split, a per-crate `clippy.toml` in the core crate carries
+such bans (a per-crate file replaces the root one; shared keys are copied).
+
+### New rebuild themes
+
+| Theme | Scope |
+|---|---|
+| `clock` | domain logic takes "today" or "now" as a parameter; only `update`, `Task` futures and subscriptions read the clock |
+| `async` | no `std::thread::sleep` or polling loops on the runtime or in the tray thread; blocking calls inside futures go through `spawn_blocking` |
+
+### Decision rows
+
+| Lint | Group | Baseline count | Decision (now / rebuild theme <name> / drop) | Reason |
+|---|---|---:|---|---|
+| `clippy::disallowed_methods`: `chrono::Local::now`, `chrono::Utc::now`, `std::time::SystemTime::now` | style (config) | 61 (count) | rebuild theme `clock` | 43 non-test calls (`src/app` 28, `src/ui` 10, `src/state` 5; the domain modules `src/state`, `stats.rs`, `unsubmitted.rs` have 5 of them) and 18 in tests; a crate-wide ban would flag all 61. The theme passes the time in, then bans the reads in the core crate's `clippy.toml` and marks shell reads with `#[expect]`. `Instant::now` (2 non-test) is decided with it |
+| `clippy::disallowed_methods`: `std::thread::sleep` | style (config) | 2 (count) | rebuild theme `async` | both in the tray thread's polling loop; the theme replaces the loop with a blocking channel, then bans the call |
+| `clippy::too_many_arguments` | complexity | 2 (`#[expect]`) | rebuild theme `structure` | `year_balance_and_holidays` (`src/app/tasks.rs`) and `year_to_date_balance` (`src/stats.rs`) take a parameter struct; the lint is on, the theme removes the two `#[expect]` |
+| `dead_code` | rustc | 2 (`#[expect]`) | rebuild theme `structure` | the two unused fields of `LegacyProjectBudget` (`src/state/project_budgets.rs`) are deleted; serde ignores unknown fields there (no `deny_unknown_fields`), so old files still load |
+
+`(count)`: call sites counted with `rg` on 2026-12-16, not clippy findings;
+"non-test" excludes `tests/`, `*/tests.rs` and `#[cfg(test)]` items.
+
+### Rule files
+
+The rule files in `.claude/rules/rust-*.md` name these lints and themes in
+their `*(check: …)*` and `*(planned check: … (theme <name>))*` annotations; a
+theme branch that switches a lint on turns the matching `planned check` into
+`check`.
