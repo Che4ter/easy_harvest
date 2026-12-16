@@ -193,42 +193,10 @@ impl EasyHarvest {
 
     pub(super) fn update_team(&mut self, msg: TeamMsg) -> Task<Message> {
         match msg {
-            TeamMsg::Refresh => {
-                if self.client.is_none() {
-                    return Task::none();
-                }
-                self.team.r#gen += 1;
-                for member in &self.team_settings.members {
-                    self.team
-                        .stats
-                        .entry(member.harvest_user_id)
-                        .or_default()
-                        .loading = true;
-                }
-                let members: Vec<TeamMember> = self.team_settings.members.clone();
-                Task::batch(
-                    members
-                        .iter()
-                        .map(|m| self.load_team_member_stats_task(m))
-                        .collect::<Vec<_>>(),
-                )
-            }
+            TeamMsg::Refresh => self.on_team_refresh(),
 
             TeamMsg::MemberStatsLoaded(r#gen, user_id, result) => {
-                if r#gen != self.team.r#gen {
-                    return Task::none();
-                }
-                let entry = self.team.stats.entry(user_id).or_default();
-                entry.loading = false;
-                match result {
-                    Ok((balance, holidays)) => {
-                        entry.year_balance = Some(balance);
-                        entry.holiday_stats = Some(holidays);
-                        entry.error = None;
-                    }
-                    Err(e) => entry.error = Some(e),
-                }
-                Task::none()
+                self.on_team_member_stats_loaded(r#gen, user_id, result)
             }
 
             TeamMsg::NameChanged(v) => {
@@ -243,212 +211,25 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            TeamMsg::AddMember => {
-                let name = self.team.add_form.name_input.trim().to_string();
-                if name.is_empty() {
-                    self.team.add_form.error = Some("Enter a name.".into());
-                    return Task::none();
-                }
-                let id_str = self.team.add_form.id_input.trim().to_string();
-                let harvest_user_id: i64 = match id_str.parse() {
-                    Ok(v) if v > 0 => v,
-                    _ => {
-                        self.team.add_form.error =
-                            Some("Enter a valid Harvest user ID (positive number).".into());
-                        return Task::none();
-                    }
-                };
-                if self.team_settings.member(harvest_user_id).is_some() {
-                    self.team.add_form.error =
-                        Some("A team member with this Harvest user ID already exists.".into());
-                    return Task::none();
-                }
-                self.team_settings.members.push(TeamMember {
-                    harvest_user_id,
-                    display_name: name,
-                    work_percentage: 1.0,
-                    total_holiday_days_per_year: self.settings.total_holiday_days_per_year,
-                    holiday_task_ids: self.settings.holiday_task_ids.clone(),
-                    first_work_day: None,
-                    carryover: BTreeMap::new(),
-                    overtime_adjustments: OvertimeAdjustmentStore::default(),
-                });
-                if let Err(e) = self.team_settings.save(&self.settings.data_dir) {
-                    self.team_settings
-                        .members
-                        .retain(|m| m.harvest_user_id != harvest_user_id);
-                    self.error_banner = Some(format!("Failed to save team roster: {e}"));
-                    return Task::none();
-                }
-                self.team.add_form = TeamMemberForm::default();
-                self.invalidate_project_tracking_entries();
-                Task::batch(vec![
-                    Task::done(Message::Team(TeamMsg::Refresh)),
-                    self.detect_member_first_work_day_task(harvest_user_id),
-                ])
-            }
+            TeamMsg::AddMember => self.on_team_add_member(),
 
-            TeamMsg::RemoveMember(id) => {
-                self.team_settings
-                    .members
-                    .retain(|m| m.harvest_user_id != id);
-                self.team.stats.remove(&id);
-                self.team.adjustment_forms.remove(&id);
-                self.team.first_work_day_inputs.remove(&id);
-                self.team.work_percentage_inputs.remove(&id);
-                self.team.carryover_sync_gen.remove(&id);
-                self.team.r#gen += 1;
-                self.invalidate_project_tracking_entries();
-                // Delegate to the real exit path: clearing the flag alone would
-                // leave the removed member's cached entries, vacation and stats
-                // on screen with no read-only banner and every mutation control
-                // re-enabled. `ImpersonationExit` is keyed purely off
-                // `self.impersonating` and never reads the roster, so running it
-                // here — after the member is gone, before the save — is safe. It
-                // must run *before* `save_team_or_warn`, because it clears
-                // `error_banner` and would otherwise swallow a save failure.
-                let exit = (self.impersonating == Some(id))
-                    .then(|| self.update_team(TeamMsg::ImpersonationExit));
-                self.save_team_or_warn();
-                exit.unwrap_or_else(Task::none)
-            }
+            TeamMsg::RemoveMember(id) => self.on_team_remove_member(id),
 
-            TeamMsg::ImpersonationStart(id) => {
-                self.impersonating = Some(id);
-                self.page = Page::Day;
-                self.date_picker.open = false;
-                self.entry_form = None;
-                self.pending_delete = None;
-                self.overtime_adj_form = None;
-                self.vacation.form = None;
-                self.error_banner = None;
-                self.entries.clear();
-                self.year_balance = None;
-                self.holiday_stats = None;
-                self.month_summaries = None;
-                self.vacation.entries.clear();
-                self.vacation.entries.shrink_to_fit();
-                self.vacation.summary = None;
-                self.entries_gen += 1;
-                self.stats_gen += 1;
-                self.vacation_gen += 1;
-                self.loading = true;
-                Task::batch([
-                    self.load_entries_task(),
-                    self.load_stats_task(),
-                    self.load_vacation_task(),
-                ])
-            }
+            TeamMsg::ImpersonationStart(id) => self.on_team_impersonation_start(id),
 
-            TeamMsg::ImpersonationExit => {
-                self.impersonating = None;
-                self.entry_form = None;
-                self.pending_delete = None;
-                self.overtime_adj_form = None;
-                self.vacation.form = None;
-                self.error_banner = None;
-                self.entries.clear();
-                self.year_balance = None;
-                self.holiday_stats = None;
-                self.month_summaries = None;
-                self.vacation.entries.clear();
-                self.vacation.entries.shrink_to_fit();
-                self.vacation.summary = None;
-                self.entries_gen += 1;
-                self.stats_gen += 1;
-                self.vacation_gen += 1;
-                self.loading = true;
-                Task::batch([
-                    self.load_entries_task(),
-                    self.load_stats_task(),
-                    self.load_vacation_task(),
-                ])
-            }
+            TeamMsg::ImpersonationExit => self.on_team_impersonation_exit(),
 
             TeamMsg::FirstWorkDayInputChanged(id, v) => {
                 self.team.first_work_day_inputs.insert(id, v);
                 Task::none()
             }
 
-            TeamMsg::FirstWorkDaySave(id) => {
-                // Falls back to the member's stored value (formatted the same way the
-                // field displays it) when nothing was typed, so clicking Save without
-                // editing the field doesn't wipe an already-set first work day.
-                let raw = self
-                    .team
-                    .first_work_day_inputs
-                    .get(&id)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        self.team_settings
-                            .member(id)
-                            .and_then(|m| m.first_work_day)
-                            .map_or_default(crate::time::Date::swiss)
-                    });
-                let raw = raw.trim().to_string();
-                let parsed = if raw.is_empty() {
-                    None
-                } else if let Some(d) = crate::time::Date::parse_swiss(&raw) {
-                    Some(d)
-                } else {
-                    self.error_banner = Some("Invalid first work day — use DD.MM.YYYY.".into());
-                    return Task::none();
-                };
-                let Some(member) = self.team_settings.member_mut(id) else {
-                    return Task::none();
-                };
-                let fwd_changed = member.first_work_day != parsed;
-                member.first_work_day = parsed;
-                if fwd_changed {
-                    // Mirrors the personal path's CarryoverReset-on-change: a
-                    // corrected first_work_day invalidates any auto-computed
-                    // carryover entries from the old date, which would otherwise
-                    // sit as stale entries that block first_missing_carryover_year
-                    // from ever resyncing those years.
-                    member.carryover.retain(|_, v| v.is_user_defined);
-                    *self.team.carryover_sync_gen.entry(id).or_default() += 1;
-                }
-                if let Some(fwd) = parsed {
-                    member.carryover.entry(fwd.year()).or_default();
-                }
-                self.save_team_or_warn();
-                self.team.first_work_day_inputs.remove(&id);
-                self.update_team(TeamMsg::CarryoverSyncStart(id))
-            }
+            TeamMsg::FirstWorkDaySave(id) => self.on_team_first_work_day_save(id),
 
-            TeamMsg::MemberSave(id) => {
-                let mut tasks = Vec::new();
-                if self.team.work_percentage_inputs.contains_key(&id) {
-                    tasks.push(self.update_team(TeamMsg::WorkPercentageSave(id)));
-                }
-                if self.team.first_work_day_inputs.contains_key(&id) {
-                    tasks.push(self.update_team(TeamMsg::FirstWorkDaySave(id)));
-                }
-                Task::batch(tasks)
-            }
+            TeamMsg::MemberSave(id) => self.on_team_member_save(id),
 
             TeamMsg::FirstWorkDayDetected(id, result) => {
-                match result {
-                    Ok(Some(date)) => {
-                        let Some(member) = self.team_settings.member_mut(id) else {
-                            return Task::none();
-                        };
-                        if member.first_work_day != Some(date) {
-                            member.carryover.retain(|_, c| c.is_user_defined);
-                            *self.team.carryover_sync_gen.entry(id).or_default() += 1;
-                        }
-                        member.first_work_day = Some(date);
-                        member.carryover.entry(date.year()).or_default();
-                        self.save_team_or_warn();
-                        self.update_team(TeamMsg::CarryoverSyncStart(id))
-                    }
-                    // No entries yet — expected for a brand-new hire, not an error.
-                    Ok(None) => Task::none(),
-                    Err(e) => {
-                        self.error_banner = Some(format!("Auto-detect first work day failed: {e}"));
-                        Task::none()
-                    }
-                }
+                self.on_team_first_work_day_detected(id, result)
             }
 
             TeamMsg::WorkPercentageInputChanged(id, v) => {
@@ -456,314 +237,590 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            TeamMsg::WorkPercentageSave(id) => {
-                // Same fallback as FirstWorkDaySave: use the member's stored value
-                // when nothing was typed, so an untouched field can't be blanked
-                // into a parse error or an unintended overwrite.
-                let raw = self
-                    .team
-                    .work_percentage_inputs
-                    .get(&id)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        self.team_settings
-                            .member(id)
-                            .map_or_default(|m| format!("{:.0}", m.work_percentage * 100.0))
-                    });
-                let percentage = match raw.trim().replace(',', ".").parse::<f64>() {
-                    Ok(v) if v > 0.0 && v <= 100.0 => v / 100.0,
-                    _ => {
-                        self.error_banner = Some("Invalid work percentage (1–100).".into());
-                        return Task::none();
-                    }
-                };
-                let Some(member) = self.team_settings.member_mut(id) else {
-                    return Task::none();
-                };
-                member.work_percentage = percentage;
-                self.save_team_or_warn();
-                self.team.work_percentage_inputs.remove(&id);
-                Task::none()
-            }
+            TeamMsg::WorkPercentageSave(id) => self.on_team_work_percentage_save(id),
 
-            TeamMsg::CarryoverDelete(id, year) => {
-                if let Some(member) = self.team_settings.member_mut(id) {
-                    member.carryover.remove(&year);
-                }
-                self.save_team_or_warn();
-                Task::none()
-            }
+            TeamMsg::CarryoverDelete(id, year) => self.on_team_carryover_delete(id, year),
 
-            TeamMsg::CarryoverReset(id) => {
-                if let Some(member) = self.team_settings.member_mut(id) {
-                    member.carryover.retain(|_, v| v.is_user_defined);
-                    if let Some(fwd) = member.first_work_day {
-                        member.carryover.entry(fwd.year()).or_default();
-                    }
-                }
-                self.save_team_or_warn();
-                *self.team.carryover_sync_gen.entry(id).or_default() += 1;
-                self.update_team(TeamMsg::CarryoverSyncStart(id))
-            }
+            TeamMsg::CarryoverReset(id) => self.on_team_carryover_reset(id),
 
-            TeamMsg::CarryoverSyncStart(id) => {
-                let current_year = self.now.date().year();
-                let Some(member) = self.team_settings.member(id) else {
-                    return Task::none();
-                };
-                let Some(fwd) = member.first_work_day else {
-                    return Task::none();
-                };
-                let start = fwd.year();
-                let r#gen = *self.team.carryover_sync_gen.entry(id).or_default();
-                match crate::stats::first_missing_carryover_year(
-                    &member.carryover,
-                    start,
-                    current_year,
-                ) {
-                    Some(first_missing) => {
-                        self.load_team_carryover_sync_task(member, first_missing, r#gen)
-                    }
-                    None => Task::none(),
-                }
-            }
+            TeamMsg::CarryoverSyncStart(id) => self.on_team_carryover_sync_start(id),
 
             TeamMsg::CarryoverSyncLoaded(id, r#gen, year, result) => {
-                if self.team.carryover_sync_gen.get(&id).copied().unwrap_or(0) != r#gen {
-                    // Superseded by a newer reset for this member — discard.
-                    return Task::none();
-                }
-                let next = year + 1;
-                let lead_weekly_hours = self.settings.total_weekly_hours;
-                if let Some(member) = self.team_settings.member_mut(id) {
-                    match result {
-                        Ok((balance, holidays)) => {
-                            let user_defined = member
-                                .carryover
-                                .get(&next)
-                                .is_some_and(|c| c.is_user_defined);
-                            if !user_defined {
-                                let epd = member.expected_hours_per_day(lead_weekly_hours);
-                                member.carryover.insert(
-                                    next,
-                                    YearCarryover {
-                                        overtime_hours: balance.total_balance,
-                                        holiday_hours: holidays.days_remaining * epd,
-                                        ..Default::default()
-                                    },
-                                );
-                            }
-                        }
-                        Err(_) => {
-                            member.carryover.entry(next).or_default();
-                        }
-                    }
-                }
-                self.save_team_or_warn();
-                let sync_task = self.update_team(TeamMsg::CarryoverSyncStart(id));
-                // If that was the last missing year, the member's displayed
-                // stats (computed earlier against incomplete carryover, since
-                // this chain runs sequentially over potentially many years)
-                // are now stale — refresh them. Without this, a card can show
-                // wrong overtime/vacation numbers until the next manual
-                // Refresh or Team page revisit.
-                let current_year = self.now.date().year();
-                let chain_finished = self.team_settings.member(id).is_some_and(|m| {
-                    m.first_work_day.is_some_and(|fwd| {
-                        crate::stats::first_missing_carryover_year(
-                            &m.carryover,
-                            fwd.year(),
-                            current_year,
-                        )
-                        .is_none()
-                    })
-                });
-                if chain_finished {
-                    let stats_task = match self.team_settings.member(id) {
-                        Some(member) => self.load_team_member_stats_task(member),
-                        None => Task::none(),
-                    };
-                    Task::batch([sync_task, stats_task])
-                } else {
-                    sync_task
-                }
+                self.on_team_carryover_sync_loaded(id, r#gen, year, result)
             }
 
-            TeamMsg::AdjShowForm(id) => {
-                self.team
-                    .adjustment_forms
-                    .insert(id, OvertimeAdjustmentForm::default());
-                Task::none()
-            }
+            TeamMsg::AdjShowForm(id) => self.on_team_adj_show_form(id),
 
             TeamMsg::AdjHideForm(id) => {
                 self.team.adjustment_forms.remove(&id);
                 Task::none()
             }
 
-            TeamMsg::AdjDateChanged(id, v) => {
-                if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
-                    f.date_input = v;
-                    f.error = None;
-                }
-                Task::none()
-            }
+            TeamMsg::AdjDateChanged(id, v) => self.on_team_adj_date_changed(id, v),
 
-            TeamMsg::AdjHoursChanged(id, v) => {
-                if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
-                    f.hours_input = v;
-                    f.error = None;
-                }
-                Task::none()
-            }
+            TeamMsg::AdjHoursChanged(id, v) => self.on_team_adj_hours_changed(id, v),
 
-            TeamMsg::AdjReasonChanged(id, v) => {
-                if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
-                    f.reason_input = v;
-                    f.error = None;
-                }
-                Task::none()
-            }
+            TeamMsg::AdjReasonChanged(id, v) => self.on_team_adj_reason_changed(id, v),
 
-            TeamMsg::AdjSubmit(id) => {
-                let current_year = self.now.date().year();
-                let Some(form) = self.team.adjustment_forms.get(&id).cloned() else {
-                    return Task::none();
-                };
-                let validated = match form.validate(current_year) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
-                            f.error = Some(e.to_string());
-                        }
-                        return Task::none();
-                    }
-                };
-                let adj_year = validated.date.year();
-                if let Some(member) = self.team_settings.member_mut(id) {
-                    let adj_id = member.overtime_adjustments.next_id;
-                    member.overtime_adjustments.next_id += 1;
-                    member
-                        .overtime_adjustments
-                        .adjustments_for_mut(adj_year)
-                        .push(crate::state::overtime_adjustments::OvertimeAdjustment {
-                            id: adj_id,
-                            date: validated.date.iso(),
-                            hours: validated.hours,
-                            reason: validated.reason,
-                        });
-                    if !self.save_team_or_warn() {
-                        // Roll back so displayed data matches disk, and leave the
-                        // form open so the lead can retry instead of it silently
-                        // closing on a failed save.
-                        if let Some(member) = self.team_settings.member_mut(id) {
-                            member
-                                .overtime_adjustments
-                                .adjustments_for_mut(adj_year)
-                                .retain(|a| a.id != adj_id);
-                        }
-                        return Task::none();
-                    }
-                }
-                self.team.adjustment_forms.remove(&id);
-                Task::done(Message::Team(TeamMsg::Refresh))
-            }
+            TeamMsg::AdjSubmit(id) => self.on_team_adj_submit(id),
 
-            TeamMsg::AdjDelete(id, adj_id) => {
-                let current_year = self.now.date().year();
-                let removed: Vec<_> = self.team_settings.member(id).map_or_default(|m| {
-                    m.overtime_adjustments
-                        .adjustments_for(current_year)
-                        .iter()
-                        .filter(|a| a.id == adj_id)
-                        .cloned()
-                        .collect()
-                });
-                if let Some(member) = self.team_settings.member_mut(id) {
-                    member
-                        .overtime_adjustments
-                        .adjustments_for_mut(current_year)
-                        .retain(|a| a.id != adj_id);
-                }
-                if !self.save_team_or_warn() {
-                    // Roll back so displayed data matches disk.
-                    if let Some(member) = self.team_settings.member_mut(id) {
-                        member
-                            .overtime_adjustments
-                            .adjustments_for_mut(current_year)
-                            .extend(removed);
-                    }
-                    return Task::none();
-                }
-                Task::done(Message::Team(TeamMsg::Refresh))
-            }
+            TeamMsg::AdjDelete(id, adj_id) => self.on_team_adj_delete(id, adj_id),
 
-            TeamMsg::DirectoryEnsureLoaded => {
-                if !self.harvest_user_is_admin {
-                    return Task::none();
-                }
-                if !self.team.directory.is_empty() {
-                    return Task::none();
-                }
-                if let Some(cache) =
-                    crate::state::cache::UserDirectoryCache::load(&self.settings.data_dir)
-                    && cache.is_valid(self.now_stamp)
-                {
-                    self.team.directory = cache.users;
-                    return Task::none();
-                }
-                if self.client.is_none() {
-                    return Task::none();
-                }
-                self.team.directory_loading = true;
-                self.team.directory_error = None;
-                self.load_team_directory_task()
-            }
+            TeamMsg::DirectoryEnsureLoaded => self.on_team_directory_ensure_loaded(),
 
-            TeamMsg::DirectoryRefresh => {
-                if !self.harvest_user_is_admin || self.client.is_none() {
-                    return Task::none();
-                }
-                self.team.directory_loading = true;
-                self.team.directory_error = None;
-                self.load_team_directory_task()
-            }
+            TeamMsg::DirectoryRefresh => self.on_team_directory_refresh(),
 
-            TeamMsg::DirectoryLoaded(result) => {
-                self.team.directory_loading = false;
-                match result {
-                    Ok(users) => {
-                        self.team.directory_error = None;
-                        let cache = crate::state::cache::UserDirectoryCache::new(
-                            users.clone(),
-                            self.now_stamp,
-                        );
-                        if let Err(e) = cache.save(&self.settings.data_dir) {
-                            self.error_banner =
-                                Some(format!("Failed to cache user directory: {e}"));
-                        }
-                        self.team.directory = users;
-                    }
-                    Err(e) => self.team.directory_error = Some(e),
-                }
-                Task::none()
-            }
+            TeamMsg::DirectoryLoaded(result) => self.on_team_directory_loaded(result),
 
             TeamMsg::DirectoryQueryChanged(v) => {
                 self.team.directory_query = v;
                 Task::none()
             }
 
-            TeamMsg::DirectoryPick(id) => {
-                if let Some(user) = self.team.directory.iter().find(|u| u.id == id) {
-                    self.team.add_form.name_input =
-                        format!("{} {}", user.first_name, user.last_name);
-                    self.team.add_form.id_input = user.id.to_string();
-                    self.team.add_form.error = None;
+            TeamMsg::DirectoryPick(id) => self.on_team_directory_pick(id),
+        }
+    }
+
+    fn on_team_refresh(&mut self) -> Task<Message> {
+        if self.client.is_none() {
+            return Task::none();
+        }
+        self.team.r#gen += 1;
+        for member in &self.team_settings.members {
+            self.team
+                .stats
+                .entry(member.harvest_user_id)
+                .or_default()
+                .loading = true;
+        }
+        let members: Vec<TeamMember> = self.team_settings.members.clone();
+        Task::batch(
+            members
+                .iter()
+                .map(|m| self.load_team_member_stats_task(m))
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    fn on_team_member_stats_loaded(
+        &mut self,
+        r#gen: u64,
+        user_id: i64,
+        result: Result<(YearBalance, HolidayStats), String>,
+    ) -> Task<Message> {
+        if r#gen != self.team.r#gen {
+            return Task::none();
+        }
+        let entry = self.team.stats.entry(user_id).or_default();
+        entry.loading = false;
+        match result {
+            Ok((balance, holidays)) => {
+                entry.year_balance = Some(balance);
+                entry.holiday_stats = Some(holidays);
+                entry.error = None;
+            }
+            Err(e) => entry.error = Some(e),
+        }
+        Task::none()
+    }
+
+    fn on_team_add_member(&mut self) -> Task<Message> {
+        let name = self.team.add_form.name_input.trim().to_string();
+        if name.is_empty() {
+            self.team.add_form.error = Some("Enter a name.".into());
+            return Task::none();
+        }
+        let id_str = self.team.add_form.id_input.trim().to_string();
+        let harvest_user_id: i64 = match id_str.parse() {
+            Ok(v) if v > 0 => v,
+            _ => {
+                self.team.add_form.error =
+                    Some("Enter a valid Harvest user ID (positive number).".into());
+                return Task::none();
+            }
+        };
+        if self.team_settings.member(harvest_user_id).is_some() {
+            self.team.add_form.error =
+                Some("A team member with this Harvest user ID already exists.".into());
+            return Task::none();
+        }
+        self.team_settings.members.push(TeamMember {
+            harvest_user_id,
+            display_name: name,
+            work_percentage: 1.0,
+            total_holiday_days_per_year: self.settings.total_holiday_days_per_year,
+            holiday_task_ids: self.settings.holiday_task_ids.clone(),
+            first_work_day: None,
+            carryover: BTreeMap::new(),
+            overtime_adjustments: OvertimeAdjustmentStore::default(),
+        });
+        if let Err(e) = self.team_settings.save(&self.settings.data_dir) {
+            self.team_settings
+                .members
+                .retain(|m| m.harvest_user_id != harvest_user_id);
+            self.error_banner = Some(format!("Failed to save team roster: {e}"));
+            return Task::none();
+        }
+        self.team.add_form = TeamMemberForm::default();
+        self.invalidate_project_tracking_entries();
+        Task::batch(vec![
+            Task::done(Message::Team(TeamMsg::Refresh)),
+            self.detect_member_first_work_day_task(harvest_user_id),
+        ])
+    }
+
+    fn on_team_remove_member(&mut self, id: i64) -> Task<Message> {
+        self.team_settings
+            .members
+            .retain(|m| m.harvest_user_id != id);
+        self.team.stats.remove(&id);
+        self.team.adjustment_forms.remove(&id);
+        self.team.first_work_day_inputs.remove(&id);
+        self.team.work_percentage_inputs.remove(&id);
+        self.team.carryover_sync_gen.remove(&id);
+        self.team.r#gen += 1;
+        self.invalidate_project_tracking_entries();
+        // Delegate to the real exit path: clearing the flag alone would
+        // leave the removed member's cached entries, vacation and stats
+        // on screen with no read-only banner and every mutation control
+        // re-enabled. `ImpersonationExit` is keyed purely off
+        // `self.impersonating` and never reads the roster, so running it
+        // here — after the member is gone, before the save — is safe. It
+        // must run *before* `save_team_or_warn`, because it clears
+        // `error_banner` and would otherwise swallow a save failure.
+        let exit =
+            (self.impersonating == Some(id)).then(|| self.update_team(TeamMsg::ImpersonationExit));
+        self.save_team_or_warn();
+        exit.unwrap_or_else(Task::none)
+    }
+
+    fn on_team_impersonation_start(&mut self, id: i64) -> Task<Message> {
+        self.impersonating = Some(id);
+        self.page = Page::Day;
+        self.date_picker.open = false;
+        self.entry_form = None;
+        self.pending_delete = None;
+        self.overtime_adj_form = None;
+        self.vacation.form = None;
+        self.error_banner = None;
+        self.entries.clear();
+        self.year_balance = None;
+        self.holiday_stats = None;
+        self.month_summaries = None;
+        self.vacation.entries.clear();
+        self.vacation.entries.shrink_to_fit();
+        self.vacation.summary = None;
+        self.entries_gen += 1;
+        self.stats_gen += 1;
+        self.vacation_gen += 1;
+        self.loading = true;
+        Task::batch([
+            self.load_entries_task(),
+            self.load_stats_task(),
+            self.load_vacation_task(),
+        ])
+    }
+
+    fn on_team_impersonation_exit(&mut self) -> Task<Message> {
+        self.impersonating = None;
+        self.entry_form = None;
+        self.pending_delete = None;
+        self.overtime_adj_form = None;
+        self.vacation.form = None;
+        self.error_banner = None;
+        self.entries.clear();
+        self.year_balance = None;
+        self.holiday_stats = None;
+        self.month_summaries = None;
+        self.vacation.entries.clear();
+        self.vacation.entries.shrink_to_fit();
+        self.vacation.summary = None;
+        self.entries_gen += 1;
+        self.stats_gen += 1;
+        self.vacation_gen += 1;
+        self.loading = true;
+        Task::batch([
+            self.load_entries_task(),
+            self.load_stats_task(),
+            self.load_vacation_task(),
+        ])
+    }
+
+    fn on_team_first_work_day_save(&mut self, id: i64) -> Task<Message> {
+        // Falls back to the member's stored value (formatted the same way the
+        // field displays it) when nothing was typed, so clicking Save without
+        // editing the field doesn't wipe an already-set first work day.
+        let raw = self
+            .team
+            .first_work_day_inputs
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| {
+                self.team_settings
+                    .member(id)
+                    .and_then(|m| m.first_work_day)
+                    .map_or_default(crate::time::Date::swiss)
+            });
+        let raw = raw.trim().to_string();
+        let parsed = if raw.is_empty() {
+            None
+        } else if let Some(d) = crate::time::Date::parse_swiss(&raw) {
+            Some(d)
+        } else {
+            self.error_banner = Some("Invalid first work day — use DD.MM.YYYY.".into());
+            return Task::none();
+        };
+        let Some(member) = self.team_settings.member_mut(id) else {
+            return Task::none();
+        };
+        let fwd_changed = member.first_work_day != parsed;
+        member.first_work_day = parsed;
+        if fwd_changed {
+            // Mirrors the personal path's CarryoverReset-on-change: a
+            // corrected first_work_day invalidates any auto-computed
+            // carryover entries from the old date, which would otherwise
+            // sit as stale entries that block first_missing_carryover_year
+            // from ever resyncing those years.
+            member.carryover.retain(|_, v| v.is_user_defined);
+            *self.team.carryover_sync_gen.entry(id).or_default() += 1;
+        }
+        if let Some(fwd) = parsed {
+            member.carryover.entry(fwd.year()).or_default();
+        }
+        self.save_team_or_warn();
+        self.team.first_work_day_inputs.remove(&id);
+        self.update_team(TeamMsg::CarryoverSyncStart(id))
+    }
+
+    fn on_team_member_save(&mut self, id: i64) -> Task<Message> {
+        let mut tasks = Vec::new();
+        if self.team.work_percentage_inputs.contains_key(&id) {
+            tasks.push(self.update_team(TeamMsg::WorkPercentageSave(id)));
+        }
+        if self.team.first_work_day_inputs.contains_key(&id) {
+            tasks.push(self.update_team(TeamMsg::FirstWorkDaySave(id)));
+        }
+        Task::batch(tasks)
+    }
+
+    fn on_team_first_work_day_detected(
+        &mut self,
+        id: i64,
+        result: Result<Option<Date>, String>,
+    ) -> Task<Message> {
+        match result {
+            Ok(Some(date)) => {
+                let Some(member) = self.team_settings.member_mut(id) else {
+                    return Task::none();
+                };
+                if member.first_work_day != Some(date) {
+                    member.carryover.retain(|_, c| c.is_user_defined);
+                    *self.team.carryover_sync_gen.entry(id).or_default() += 1;
                 }
-                self.team.directory_query = String::new();
+                member.first_work_day = Some(date);
+                member.carryover.entry(date.year()).or_default();
+                self.save_team_or_warn();
+                self.update_team(TeamMsg::CarryoverSyncStart(id))
+            }
+            // No entries yet — expected for a brand-new hire, not an error.
+            Ok(None) => Task::none(),
+            Err(e) => {
+                self.error_banner = Some(format!("Auto-detect first work day failed: {e}"));
                 Task::none()
             }
         }
+    }
+
+    fn on_team_work_percentage_save(&mut self, id: i64) -> Task<Message> {
+        // Same fallback as FirstWorkDaySave: use the member's stored value
+        // when nothing was typed, so an untouched field can't be blanked
+        // into a parse error or an unintended overwrite.
+        let raw = self
+            .team
+            .work_percentage_inputs
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| {
+                self.team_settings
+                    .member(id)
+                    .map_or_default(|m| format!("{:.0}", m.work_percentage * 100.0))
+            });
+        let percentage = match raw.trim().replace(',', ".").parse::<f64>() {
+            Ok(v) if v > 0.0 && v <= 100.0 => v / 100.0,
+            _ => {
+                self.error_banner = Some("Invalid work percentage (1–100).".into());
+                return Task::none();
+            }
+        };
+        let Some(member) = self.team_settings.member_mut(id) else {
+            return Task::none();
+        };
+        member.work_percentage = percentage;
+        self.save_team_or_warn();
+        self.team.work_percentage_inputs.remove(&id);
+        Task::none()
+    }
+
+    fn on_team_carryover_delete(&mut self, id: i64, year: i32) -> Task<Message> {
+        if let Some(member) = self.team_settings.member_mut(id) {
+            member.carryover.remove(&year);
+        }
+        self.save_team_or_warn();
+        Task::none()
+    }
+
+    fn on_team_carryover_reset(&mut self, id: i64) -> Task<Message> {
+        if let Some(member) = self.team_settings.member_mut(id) {
+            member.carryover.retain(|_, v| v.is_user_defined);
+            if let Some(fwd) = member.first_work_day {
+                member.carryover.entry(fwd.year()).or_default();
+            }
+        }
+        self.save_team_or_warn();
+        *self.team.carryover_sync_gen.entry(id).or_default() += 1;
+        self.update_team(TeamMsg::CarryoverSyncStart(id))
+    }
+
+    fn on_team_carryover_sync_start(&mut self, id: i64) -> Task<Message> {
+        let current_year = self.now.date().year();
+        let Some(member) = self.team_settings.member(id) else {
+            return Task::none();
+        };
+        let Some(fwd) = member.first_work_day else {
+            return Task::none();
+        };
+        let start = fwd.year();
+        let r#gen = *self.team.carryover_sync_gen.entry(id).or_default();
+        match crate::stats::first_missing_carryover_year(&member.carryover, start, current_year) {
+            Some(first_missing) => self.load_team_carryover_sync_task(member, first_missing, r#gen),
+            None => Task::none(),
+        }
+    }
+
+    fn on_team_carryover_sync_loaded(
+        &mut self,
+        id: i64,
+        r#gen: u64,
+        year: i32,
+        result: Result<(YearBalance, HolidayStats), String>,
+    ) -> Task<Message> {
+        if self.team.carryover_sync_gen.get(&id).copied().unwrap_or(0) != r#gen {
+            // Superseded by a newer reset for this member — discard.
+            return Task::none();
+        }
+        let next = year + 1;
+        let lead_weekly_hours = self.settings.total_weekly_hours;
+        if let Some(member) = self.team_settings.member_mut(id) {
+            match result {
+                Ok((balance, holidays)) => {
+                    let user_defined = member
+                        .carryover
+                        .get(&next)
+                        .is_some_and(|c| c.is_user_defined);
+                    if !user_defined {
+                        let epd = member.expected_hours_per_day(lead_weekly_hours);
+                        member.carryover.insert(
+                            next,
+                            YearCarryover {
+                                overtime_hours: balance.total_balance,
+                                holiday_hours: holidays.days_remaining * epd,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+                Err(_) => {
+                    member.carryover.entry(next).or_default();
+                }
+            }
+        }
+        self.save_team_or_warn();
+        let sync_task = self.update_team(TeamMsg::CarryoverSyncStart(id));
+        // If that was the last missing year, the member's displayed
+        // stats (computed earlier against incomplete carryover, since
+        // this chain runs sequentially over potentially many years)
+        // are now stale — refresh them. Without this, a card can show
+        // wrong overtime/vacation numbers until the next manual
+        // Refresh or Team page revisit.
+        let current_year = self.now.date().year();
+        let chain_finished = self.team_settings.member(id).is_some_and(|m| {
+            m.first_work_day.is_some_and(|fwd| {
+                crate::stats::first_missing_carryover_year(&m.carryover, fwd.year(), current_year)
+                    .is_none()
+            })
+        });
+        if chain_finished {
+            let stats_task = match self.team_settings.member(id) {
+                Some(member) => self.load_team_member_stats_task(member),
+                None => Task::none(),
+            };
+            Task::batch([sync_task, stats_task])
+        } else {
+            sync_task
+        }
+    }
+
+    fn on_team_adj_show_form(&mut self, id: i64) -> Task<Message> {
+        self.team
+            .adjustment_forms
+            .insert(id, OvertimeAdjustmentForm::default());
+        Task::none()
+    }
+
+    fn on_team_adj_date_changed(&mut self, id: i64, v: String) -> Task<Message> {
+        if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
+            f.date_input = v;
+            f.error = None;
+        }
+        Task::none()
+    }
+
+    fn on_team_adj_hours_changed(&mut self, id: i64, v: String) -> Task<Message> {
+        if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
+            f.hours_input = v;
+            f.error = None;
+        }
+        Task::none()
+    }
+
+    fn on_team_adj_reason_changed(&mut self, id: i64, v: String) -> Task<Message> {
+        if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
+            f.reason_input = v;
+            f.error = None;
+        }
+        Task::none()
+    }
+
+    fn on_team_adj_submit(&mut self, id: i64) -> Task<Message> {
+        let current_year = self.now.date().year();
+        let Some(form) = self.team.adjustment_forms.get(&id).cloned() else {
+            return Task::none();
+        };
+        let validated = match form.validate(current_year) {
+            Ok(v) => v,
+            Err(e) => {
+                if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
+                    f.error = Some(e.to_string());
+                }
+                return Task::none();
+            }
+        };
+        let adj_year = validated.date.year();
+        if let Some(member) = self.team_settings.member_mut(id) {
+            let adj_id = member.overtime_adjustments.next_id;
+            member.overtime_adjustments.next_id += 1;
+            member
+                .overtime_adjustments
+                .adjustments_for_mut(adj_year)
+                .push(crate::state::overtime_adjustments::OvertimeAdjustment {
+                    id: adj_id,
+                    date: validated.date.iso(),
+                    hours: validated.hours,
+                    reason: validated.reason,
+                });
+            if !self.save_team_or_warn() {
+                // Roll back so displayed data matches disk, and leave the
+                // form open so the lead can retry instead of it silently
+                // closing on a failed save.
+                if let Some(member) = self.team_settings.member_mut(id) {
+                    member
+                        .overtime_adjustments
+                        .adjustments_for_mut(adj_year)
+                        .retain(|a| a.id != adj_id);
+                }
+                return Task::none();
+            }
+        }
+        self.team.adjustment_forms.remove(&id);
+        Task::done(Message::Team(TeamMsg::Refresh))
+    }
+
+    fn on_team_adj_delete(&mut self, id: i64, adj_id: u64) -> Task<Message> {
+        let current_year = self.now.date().year();
+        let removed: Vec<_> = self.team_settings.member(id).map_or_default(|m| {
+            m.overtime_adjustments
+                .adjustments_for(current_year)
+                .iter()
+                .filter(|a| a.id == adj_id)
+                .cloned()
+                .collect()
+        });
+        if let Some(member) = self.team_settings.member_mut(id) {
+            member
+                .overtime_adjustments
+                .adjustments_for_mut(current_year)
+                .retain(|a| a.id != adj_id);
+        }
+        if !self.save_team_or_warn() {
+            // Roll back so displayed data matches disk.
+            if let Some(member) = self.team_settings.member_mut(id) {
+                member
+                    .overtime_adjustments
+                    .adjustments_for_mut(current_year)
+                    .extend(removed);
+            }
+            return Task::none();
+        }
+        Task::done(Message::Team(TeamMsg::Refresh))
+    }
+
+    fn on_team_directory_ensure_loaded(&mut self) -> Task<Message> {
+        if !self.harvest_user_is_admin {
+            return Task::none();
+        }
+        if !self.team.directory.is_empty() {
+            return Task::none();
+        }
+        if let Some(cache) = crate::state::cache::UserDirectoryCache::load(&self.settings.data_dir)
+            && cache.is_valid(self.now_stamp)
+        {
+            self.team.directory = cache.users;
+            return Task::none();
+        }
+        if self.client.is_none() {
+            return Task::none();
+        }
+        self.team.directory_loading = true;
+        self.team.directory_error = None;
+        self.load_team_directory_task()
+    }
+
+    fn on_team_directory_refresh(&mut self) -> Task<Message> {
+        if !self.harvest_user_is_admin || self.client.is_none() {
+            return Task::none();
+        }
+        self.team.directory_loading = true;
+        self.team.directory_error = None;
+        self.load_team_directory_task()
+    }
+
+    fn on_team_directory_loaded(
+        &mut self,
+        result: Result<Vec<crate::harvest::models::User>, String>,
+    ) -> Task<Message> {
+        self.team.directory_loading = false;
+        match result {
+            Ok(users) => {
+                self.team.directory_error = None;
+                let cache =
+                    crate::state::cache::UserDirectoryCache::new(users.clone(), self.now_stamp);
+                if let Err(e) = cache.save(&self.settings.data_dir) {
+                    self.error_banner = Some(format!("Failed to cache user directory: {e}"));
+                }
+                self.team.directory = users;
+            }
+            Err(e) => self.team.directory_error = Some(e),
+        }
+        Task::none()
+    }
+
+    fn on_team_directory_pick(&mut self, id: i64) -> Task<Message> {
+        if let Some(user) = self.team.directory.iter().find(|u| u.id == id) {
+            self.team.add_form.name_input = format!("{} {}", user.first_name, user.last_name);
+            self.team.add_form.id_input = user.id.to_string();
+            self.team.add_form.error = None;
+        }
+        self.team.directory_query = String::new();
+        Task::none()
     }
 }

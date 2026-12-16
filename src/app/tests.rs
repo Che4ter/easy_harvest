@@ -844,6 +844,42 @@ fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
 
 // ── M5-F1: vacation prefers non-billable project ──────────────────────────────
 
+/// Builds a project assignment carrying a single holiday-task assignment with
+/// the given billable flag.
+fn holiday_assignment(
+    assignment_id: i64,
+    project_id: i64,
+    project_name: &str,
+    task_id: i64,
+    billable: bool,
+) -> crate::harvest::models::ProjectAssignment {
+    use crate::harvest::models::ProjectTaskAssignment;
+    ProjectAssignment {
+        id: assignment_id,
+        project: ProjectRef {
+            id: project_id,
+            name: project_name.into(),
+            code: None,
+        },
+        client: ClientRef {
+            id: 1,
+            name: "Client".into(),
+        },
+        is_active: true,
+        is_project_manager: false,
+        budget: None,
+        task_assignments: vec![ProjectTaskAssignment {
+            id: assignment_id,
+            task: TaskRef {
+                id: task_id,
+                name: "Holiday".into(),
+            },
+            is_active: true,
+            billable: Some(billable),
+        }],
+    }
+}
+
 /// M5-F1: When the holiday task appears in multiple project assignments, the
 /// non-billable one must be chosen so vacation entries don't appear on a client
 /// invoice.  The billable assignment is placed first to prove first-match is
@@ -854,60 +890,13 @@ fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
 #[test]
 fn vacation_submit_prefers_non_billable_project() {
     use super::vacation::select_holiday_project_id;
-    use crate::harvest::models::{ProjectAssignment, ProjectTaskAssignment};
 
     let task_id: i64 = 42;
 
     // Billable project — placed first to verify first-match is not used.
-    let billable_pa = ProjectAssignment {
-        id: 1,
-        project: ProjectRef {
-            id: 100,
-            name: "Billable Project".into(),
-            code: None,
-        },
-        client: ClientRef {
-            id: 1,
-            name: "Client".into(),
-        },
-        is_active: true,
-        is_project_manager: false,
-        budget: None,
-        task_assignments: vec![ProjectTaskAssignment {
-            id: 1,
-            task: TaskRef {
-                id: task_id,
-                name: "Holiday".into(),
-            },
-            is_active: true,
-            billable: Some(true),
-        }],
-    };
+    let billable_pa = holiday_assignment(1, 100, "Billable Project", task_id, true);
     // Non-billable project — placed second; must win the selection.
-    let non_billable_pa = ProjectAssignment {
-        id: 2,
-        project: ProjectRef {
-            id: 200,
-            name: "Internal Project".into(),
-            code: None,
-        },
-        client: ClientRef {
-            id: 1,
-            name: "Client".into(),
-        },
-        is_active: true,
-        is_project_manager: false,
-        budget: None,
-        task_assignments: vec![ProjectTaskAssignment {
-            id: 2,
-            task: TaskRef {
-                id: task_id,
-                name: "Holiday".into(),
-            },
-            is_active: true,
-            billable: Some(false),
-        }],
-    };
+    let non_billable_pa = holiday_assignment(2, 200, "Internal Project", task_id, false);
 
     // Drive the real production selection function (called by FormSubmit handler).
     let assignments = vec![billable_pa, non_billable_pa];
@@ -920,55 +909,9 @@ fn vacation_submit_prefers_non_billable_project() {
     );
 
     // Additional: when ALL assignments are billable, fall back to the first one.
-    let billable_pa2 = ProjectAssignment {
-        id: 3,
-        project: ProjectRef {
-            id: 300,
-            name: "Billable 2".into(),
-            code: None,
-        },
-        client: ClientRef {
-            id: 1,
-            name: "Client".into(),
-        },
-        is_active: true,
-        is_project_manager: false,
-        budget: None,
-        task_assignments: vec![ProjectTaskAssignment {
-            id: 3,
-            task: TaskRef {
-                id: task_id,
-                name: "Holiday".into(),
-            },
-            is_active: true,
-            billable: Some(true),
-        }],
-    };
+    let billable_pa2 = holiday_assignment(3, 300, "Billable 2", task_id, true);
     let all_billable = vec![
-        ProjectAssignment {
-            id: 4,
-            project: ProjectRef {
-                id: 400,
-                name: "First Billable".into(),
-                code: None,
-            },
-            client: ClientRef {
-                id: 1,
-                name: "Client".into(),
-            },
-            is_active: true,
-            is_project_manager: false,
-            budget: None,
-            task_assignments: vec![ProjectTaskAssignment {
-                id: 4,
-                task: TaskRef {
-                    id: task_id,
-                    name: "Holiday".into(),
-                },
-                is_active: true,
-                billable: Some(true),
-            }],
-        },
+        holiday_assignment(4, 400, "First Billable", task_id, true),
         billable_pa2,
     ];
     let fallback_id = select_holiday_project_id(&all_billable, task_id);

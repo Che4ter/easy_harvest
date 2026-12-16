@@ -239,134 +239,22 @@ pub enum ProjectTrackingMsg {
 impl EasyHarvest {
     pub(super) fn update_project_tracking(&mut self, msg: ProjectTrackingMsg) -> Task<Message> {
         match msg {
-            ProjectTrackingMsg::YearPrev => {
-                self.project_tracking.year -= 1;
-                self.project_tracking.entries.clear();
-                self.project_tracking.entries.shrink_to_fit();
-                self.project_tracking.summaries.clear();
-                self.project_tracking.form = None;
-                let year = self.project_tracking.year;
-                if self.client.is_some()
-                    && !self.project_tracking.budgets.budgets_for(year).is_empty()
-                {
-                    self.loading = true;
-                    self.project_tracking_gen += 1;
-                    self.load_project_tracking_task()
-                } else {
-                    self.recompute_project_tracking_summaries();
-                    Task::none()
-                }
-            }
+            ProjectTrackingMsg::YearPrev => self.on_project_tracking_year_prev(),
 
-            ProjectTrackingMsg::YearNext => {
-                self.project_tracking.year += 1;
-                self.project_tracking.entries.clear();
-                self.project_tracking.entries.shrink_to_fit();
-                self.project_tracking.summaries.clear();
-                self.project_tracking.form = None;
-                let year = self.project_tracking.year;
-                if self.client.is_some()
-                    && !self.project_tracking.budgets.budgets_for(year).is_empty()
-                {
-                    self.loading = true;
-                    self.project_tracking_gen += 1;
-                    self.load_project_tracking_task()
-                } else {
-                    self.recompute_project_tracking_summaries();
-                    Task::none()
-                }
-            }
+            ProjectTrackingMsg::YearNext => self.on_project_tracking_year_next(),
 
-            ProjectTrackingMsg::Refresh => {
-                self.project_tracking.entries.clear();
-                self.project_tracking.entries.shrink_to_fit();
-                self.project_tracking.summaries.clear();
-                let year = self.project_tracking.year;
-                let manual = if self.client.is_some()
-                    && !self.project_tracking.budgets.budgets_for(year).is_empty()
-                {
-                    self.loading = true;
-                    self.project_tracking_gen += 1;
-                    self.load_project_tracking_task()
-                } else {
-                    self.recompute_project_tracking_summaries();
-                    Task::none()
-                };
-                Task::batch([manual, self.start_managed_budgets_load()])
-            }
+            ProjectTrackingMsg::Refresh => self.on_project_tracking_refresh(),
 
             ProjectTrackingMsg::EntriesLoaded(r#gen, result) => {
-                if r#gen != self.project_tracking_gen {
-                    return Task::none();
-                }
-                self.loading = false;
-                match result {
-                    Ok(entries) => {
-                        self.project_tracking.entries = entries;
-                        self.recompute_project_tracking_summaries();
-                    }
-                    Err(e) => self.error_banner = Some(e),
-                }
-                Task::none()
+                self.on_project_tracking_entries_loaded(r#gen, result)
             }
 
             ProjectTrackingMsg::ManagedLoaded(r#gen, result) => {
-                if r#gen != self.managed_budgets_gen {
-                    return Task::none();
-                }
-                self.project_tracking.managed_loading = false;
-                match result {
-                    Ok(Some((assignments, reports))) => {
-                        let mut managed =
-                            super::budget_split::managed_hour_budgets(&assignments, &reports);
-                        let managed_ids: Vec<i64> = managed.iter().map(|m| m.project_id).collect();
-                        managed.extend(super::budget_split::personal_hour_budgets(
-                            &assignments,
-                            &managed_ids,
-                        ));
-                        self.project_tracking.managed_splits = managed
-                            .iter()
-                            .map(|m| (m.project_id, SplitState::Loading))
-                            .collect();
-                        self.project_tracking.managed = managed;
-                        self.prune_project_tracking_layout();
-                        self.load_managed_splits_task()
-                    }
-                    Ok(None) => {
-                        self.project_tracking.managed.clear();
-                        self.project_tracking.managed_splits.clear();
-                        Task::none()
-                    }
-                    Err(e) => {
-                        self.error_banner = Some(e);
-                        Task::none()
-                    }
-                }
+                self.on_project_tracking_managed_loaded(r#gen, result)
             }
 
             ProjectTrackingMsg::SplitLoaded(r#gen, project_id, result) => {
-                if r#gen != self.managed_budgets_gen {
-                    return Task::none();
-                }
-                // Personal budgets get spent/remaining from the user's own hours.
-                if let (Ok(split), Some(m)) = (
-                    &result,
-                    self.project_tracking
-                        .managed
-                        .iter_mut()
-                        .find(|m| m.project_id == project_id && m.personal),
-                ) {
-                    m.spent_hours = split.segments.iter().map(|s| s.hours).sum();
-                    m.remaining_hours = m.budget_hours - m.spent_hours;
-                }
-                let state = match result {
-                    Ok(split) => SplitState::Ready(split),
-                    Err(_) => SplitState::Failed,
-                };
-                self.project_tracking
-                    .managed_splits
-                    .insert(project_id, state);
-                Task::none()
+                self.on_project_tracking_split_loaded(r#gen, project_id, result)
             }
 
             ProjectTrackingMsg::HideCard(key) => {
@@ -389,31 +277,11 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            ProjectTrackingMsg::DragOver(slot) => {
-                if let Some(drag) = &mut self.project_tracking.drag {
-                    drag.over = Some(slot);
-                }
-                Task::none()
-            }
+            ProjectTrackingMsg::DragOver(slot) => self.on_project_tracking_drag_over(slot),
 
-            ProjectTrackingMsg::DragLeave => {
-                if let Some(drag) = &mut self.project_tracking.drag {
-                    drag.over = None;
-                }
-                Task::none()
-            }
+            ProjectTrackingMsg::DragLeave => self.on_project_tracking_drag_leave(),
 
-            ProjectTrackingMsg::DragDrop => {
-                // Released outside the list (`over == None`) acts as a cancel.
-                if let Some(DragState {
-                    from,
-                    over: Some(to),
-                }) = self.project_tracking.drag.take()
-                {
-                    self.move_visible_card(from, to);
-                }
-                Task::none()
-            }
+            ProjectTrackingMsg::DragDrop => self.on_project_tracking_drag_drop(),
 
             ProjectTrackingMsg::DragCancel => {
                 self.project_tracking.drag = None;
@@ -430,197 +298,382 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            ProjectTrackingMsg::EditBudget(id) => {
-                let year = self.project_tracking.year;
-                if let Some(budget) = self
-                    .project_tracking
-                    .budgets
-                    .budgets_for(year)
-                    .iter()
-                    .find(|b| b.id == id)
-                {
-                    let selected_projects: Vec<(i64, String, String)> = budget
-                        .project_ids
-                        .iter()
-                        .filter_map(|&pid| {
-                            self.assignments
-                                .iter()
-                                .find(|a| a.project.id == pid)
-                                .map(|a| {
-                                    (a.project.id, a.project.name.clone(), a.client.name.clone())
-                                })
-                        })
-                        .collect();
+            ProjectTrackingMsg::EditBudget(id) => self.on_project_tracking_edit_budget(id),
 
-                    self.project_tracking.form = Some(BudgetForm {
-                        name_input: budget.name.clone(),
-                        budget_hours_input: format!("{}", budget.budget_hours),
-                        project_query: String::new(),
-                        selected_projects,
-                        editing_id: Some(id),
-                        scope: budget.scope,
-                        error: None,
-                    });
-                }
-                Task::none()
-            }
+            ProjectTrackingMsg::DeleteBudget(id) => self.on_project_tracking_delete_budget(id),
 
-            ProjectTrackingMsg::DeleteBudget(id) => {
-                let year = self.project_tracking.year;
-                // Stash the item before removing so we can roll back on save failure.
-                let removed: Vec<_> = self
-                    .project_tracking
-                    .budgets
-                    .budgets_for(year)
-                    .iter()
-                    .filter(|b| b.id == id)
-                    .cloned()
-                    .collect();
-                self.project_tracking
-                    .budgets
-                    .budgets_for_mut(year)
-                    .retain(|b| b.id != id);
-                if let Err(e) = self.project_tracking.budgets.save(&self.settings.data_dir) {
-                    // Roll back so displayed data matches disk.
-                    self.project_tracking
-                        .budgets
-                        .budgets_for_mut(year)
-                        .extend(removed);
-                    self.error_banner = Some(format!("Failed to save budgets: {e}"));
-                    return Task::none();
-                }
-                self.recompute_project_tracking_summaries();
-                Task::none()
-            }
-
-            ProjectTrackingMsg::NameChanged(v) => {
-                if let Some(f) = &mut self.project_tracking.form {
-                    f.name_input = v;
-                    f.error = None;
-                }
-                Task::none()
-            }
+            ProjectTrackingMsg::NameChanged(v) => self.on_project_tracking_name_changed(v),
 
             ProjectTrackingMsg::BudgetHoursChanged(v) => {
-                if let Some(f) = &mut self.project_tracking.form {
-                    f.budget_hours_input = v;
-                    f.error = None;
-                }
-                Task::none()
+                self.on_project_tracking_budget_hours_changed(v)
             }
 
             ProjectTrackingMsg::ProjectQueryChanged(v) => {
-                if let Some(f) = &mut self.project_tracking.form {
-                    f.project_query = v;
-                }
-                Task::none()
+                self.on_project_tracking_project_query_changed(v)
             }
 
             ProjectTrackingMsg::ProjectSelected(idx) => {
-                if let Some(f) = &mut self.project_tracking.form {
-                    if let Some(a) = self.assignments.iter().filter(|a| a.is_active).nth(idx) {
-                        let pid = a.project.id;
-                        if !f.selected_projects.iter().any(|(id, _, _)| *id == pid) {
-                            f.selected_projects.push((
-                                pid,
-                                a.project.name.clone(),
-                                a.client.name.clone(),
-                            ));
-                        }
-                    }
-                    f.project_query.clear();
-                    f.error = None;
-                }
-                Task::none()
+                self.on_project_tracking_project_selected(idx)
             }
 
             ProjectTrackingMsg::ProjectRemoved(pid) => {
-                if let Some(f) = &mut self.project_tracking.form {
-                    f.selected_projects.retain(|(id, _, _)| *id != pid);
-                }
-                Task::none()
+                self.on_project_tracking_project_removed(pid)
             }
 
             ProjectTrackingMsg::ScopeChanged(scope) => {
-                if let Some(f) = &mut self.project_tracking.form {
-                    f.scope = scope;
-                }
+                self.on_project_tracking_scope_changed(scope)
+            }
+
+            ProjectTrackingMsg::FormSubmit => self.on_project_tracking_form_submit(),
+        }
+    }
+
+    fn on_project_tracking_year_prev(&mut self) -> Task<Message> {
+        self.project_tracking.year -= 1;
+        self.project_tracking.entries.clear();
+        self.project_tracking.entries.shrink_to_fit();
+        self.project_tracking.summaries.clear();
+        self.project_tracking.form = None;
+        let year = self.project_tracking.year;
+        if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
+            self.loading = true;
+            self.project_tracking_gen += 1;
+            self.load_project_tracking_task()
+        } else {
+            self.recompute_project_tracking_summaries();
+            Task::none()
+        }
+    }
+
+    fn on_project_tracking_year_next(&mut self) -> Task<Message> {
+        self.project_tracking.year += 1;
+        self.project_tracking.entries.clear();
+        self.project_tracking.entries.shrink_to_fit();
+        self.project_tracking.summaries.clear();
+        self.project_tracking.form = None;
+        let year = self.project_tracking.year;
+        if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
+            self.loading = true;
+            self.project_tracking_gen += 1;
+            self.load_project_tracking_task()
+        } else {
+            self.recompute_project_tracking_summaries();
+            Task::none()
+        }
+    }
+
+    fn on_project_tracking_refresh(&mut self) -> Task<Message> {
+        self.project_tracking.entries.clear();
+        self.project_tracking.entries.shrink_to_fit();
+        self.project_tracking.summaries.clear();
+        let year = self.project_tracking.year;
+        let manual = if self.client.is_some()
+            && !self.project_tracking.budgets.budgets_for(year).is_empty()
+        {
+            self.loading = true;
+            self.project_tracking_gen += 1;
+            self.load_project_tracking_task()
+        } else {
+            self.recompute_project_tracking_summaries();
+            Task::none()
+        };
+        Task::batch([manual, self.start_managed_budgets_load()])
+    }
+
+    fn on_project_tracking_entries_loaded(
+        &mut self,
+        r#gen: u64,
+        result: Result<Vec<TimeEntry>, String>,
+    ) -> Task<Message> {
+        if r#gen != self.project_tracking_gen {
+            return Task::none();
+        }
+        self.loading = false;
+        match result {
+            Ok(entries) => {
+                self.project_tracking.entries = entries;
+                self.recompute_project_tracking_summaries();
+            }
+            Err(e) => self.error_banner = Some(e),
+        }
+        Task::none()
+    }
+
+    fn on_project_tracking_managed_loaded(
+        &mut self,
+        r#gen: u64,
+        result: Result<Option<ManagedData>, String>,
+    ) -> Task<Message> {
+        if r#gen != self.managed_budgets_gen {
+            return Task::none();
+        }
+        self.project_tracking.managed_loading = false;
+        match result {
+            Ok(Some((assignments, reports))) => {
+                let mut managed = super::budget_split::managed_hour_budgets(&assignments, &reports);
+                let managed_ids: Vec<i64> = managed.iter().map(|m| m.project_id).collect();
+                managed.extend(super::budget_split::personal_hour_budgets(
+                    &assignments,
+                    &managed_ids,
+                ));
+                self.project_tracking.managed_splits = managed
+                    .iter()
+                    .map(|m| (m.project_id, SplitState::Loading))
+                    .collect();
+                self.project_tracking.managed = managed;
+                self.prune_project_tracking_layout();
+                self.load_managed_splits_task()
+            }
+            Ok(None) => {
+                self.project_tracking.managed.clear();
+                self.project_tracking.managed_splits.clear();
                 Task::none()
             }
+            Err(e) => {
+                self.error_banner = Some(e);
+                Task::none()
+            }
+        }
+    }
 
-            ProjectTrackingMsg::FormSubmit => {
-                let Some(form) = &self.project_tracking.form else {
-                    return Task::none();
-                };
+    fn on_project_tracking_split_loaded(
+        &mut self,
+        r#gen: u64,
+        project_id: i64,
+        result: Result<super::PersonSplit, String>,
+    ) -> Task<Message> {
+        if r#gen != self.managed_budgets_gen {
+            return Task::none();
+        }
+        // Personal budgets get spent/remaining from the user's own hours.
+        if let (Ok(split), Some(m)) = (
+            &result,
+            self.project_tracking
+                .managed
+                .iter_mut()
+                .find(|m| m.project_id == project_id && m.personal),
+        ) {
+            m.spent_hours = split.segments.iter().map(|s| s.hours).sum();
+            m.remaining_hours = m.budget_hours - m.spent_hours;
+        }
+        let state = match result {
+            Ok(split) => SplitState::Ready(split),
+            Err(_) => SplitState::Failed,
+        };
+        self.project_tracking
+            .managed_splits
+            .insert(project_id, state);
+        Task::none()
+    }
 
-                let validated = match form.validate() {
-                    Ok(v) => v,
-                    Err(e) => {
-                        if let Some(f) = &mut self.project_tracking.form {
-                            f.error = Some(e.to_string());
-                        }
-                        return Task::none();
-                    }
-                };
+    fn on_project_tracking_drag_over(&mut self, slot: usize) -> Task<Message> {
+        if let Some(drag) = &mut self.project_tracking.drag {
+            drag.over = Some(slot);
+        }
+        Task::none()
+    }
 
-                let year = self.project_tracking.year;
-                let is_new = validated.editing_id.is_none();
+    fn on_project_tracking_drag_leave(&mut self) -> Task<Message> {
+        if let Some(drag) = &mut self.project_tracking.drag {
+            drag.over = None;
+        }
+        Task::none()
+    }
 
-                if let Some(id) = validated.editing_id {
-                    if let Some(budget) = self
-                        .project_tracking
-                        .budgets
-                        .budgets_for_mut(year)
-                        .iter_mut()
-                        .find(|b| b.id == id)
-                    {
-                        budget.name = validated.name;
-                        budget.budget_hours = validated.budget_hours;
-                        budget.project_ids = validated.project_ids;
-                        budget.scope = validated.scope;
-                    }
-                } else {
-                    let id = self.project_tracking.budgets.next_id;
-                    self.project_tracking.budgets.next_id += 1;
-                    self.project_tracking
-                        .budgets
-                        .budgets_for_mut(year)
-                        .push(ProjectBudget {
-                            id,
-                            name: validated.name,
-                            budget_hours: validated.budget_hours,
-                            project_ids: validated.project_ids,
-                            task_ids: Vec::new(),
-                            scope: validated.scope,
-                        });
-                }
+    fn on_project_tracking_drag_drop(&mut self) -> Task<Message> {
+        // Released outside the list (`over == None`) acts as a cancel.
+        if let Some(DragState {
+            from,
+            over: Some(to),
+        }) = self.project_tracking.drag.take()
+        {
+            self.move_visible_card(from, to);
+        }
+        Task::none()
+    }
 
-                if let Err(e) = self.project_tracking.budgets.save(&self.settings.data_dir) {
-                    // Roll back in-memory change and keep the form open so the user can retry.
-                    if is_new {
-                        self.project_tracking.budgets.budgets_for_mut(year).pop();
-                        self.project_tracking.budgets.next_id -= 1;
-                    }
-                    // For edits the budget fields were mutated in-place; we can't easily
-                    // restore them without cloning the old state up-front, so we surface the
-                    // error and let the user correct via the still-open form.
-                    self.error_banner = Some(format!("Failed to save budgets: {e}"));
-                    return Task::none();
-                }
+    fn on_project_tracking_edit_budget(&mut self, id: u64) -> Task<Message> {
+        let year = self.project_tracking.year;
+        if let Some(budget) = self
+            .project_tracking
+            .budgets
+            .budgets_for(year)
+            .iter()
+            .find(|b| b.id == id)
+        {
+            let selected_projects: Vec<(i64, String, String)> = budget
+                .project_ids
+                .iter()
+                .filter_map(|&pid| {
+                    self.assignments
+                        .iter()
+                        .find(|a| a.project.id == pid)
+                        .map(|a| (a.project.id, a.project.name.clone(), a.client.name.clone()))
+                })
+                .collect();
 
-                self.project_tracking.form = None;
+            self.project_tracking.form = Some(BudgetForm {
+                name_input: budget.name.clone(),
+                budget_hours_input: format!("{}", budget.budget_hours),
+                project_query: String::new(),
+                selected_projects,
+                editing_id: Some(id),
+                scope: budget.scope,
+                error: None,
+            });
+        }
+        Task::none()
+    }
 
-                if self.client.is_some()
-                    && !self.project_tracking.budgets.budgets_for(year).is_empty()
-                {
-                    self.loading = true;
-                    self.project_tracking_gen += 1;
-                    self.load_project_tracking_task()
-                } else {
-                    self.recompute_project_tracking_summaries();
-                    Task::none()
+    fn on_project_tracking_delete_budget(&mut self, id: u64) -> Task<Message> {
+        let year = self.project_tracking.year;
+        // Stash the item before removing so we can roll back on save failure.
+        let removed: Vec<_> = self
+            .project_tracking
+            .budgets
+            .budgets_for(year)
+            .iter()
+            .filter(|b| b.id == id)
+            .cloned()
+            .collect();
+        self.project_tracking
+            .budgets
+            .budgets_for_mut(year)
+            .retain(|b| b.id != id);
+        if let Err(e) = self.project_tracking.budgets.save(&self.settings.data_dir) {
+            // Roll back so displayed data matches disk.
+            self.project_tracking
+                .budgets
+                .budgets_for_mut(year)
+                .extend(removed);
+            self.error_banner = Some(format!("Failed to save budgets: {e}"));
+            return Task::none();
+        }
+        self.recompute_project_tracking_summaries();
+        Task::none()
+    }
+
+    fn on_project_tracking_name_changed(&mut self, v: String) -> Task<Message> {
+        if let Some(f) = &mut self.project_tracking.form {
+            f.name_input = v;
+            f.error = None;
+        }
+        Task::none()
+    }
+
+    fn on_project_tracking_budget_hours_changed(&mut self, v: String) -> Task<Message> {
+        if let Some(f) = &mut self.project_tracking.form {
+            f.budget_hours_input = v;
+            f.error = None;
+        }
+        Task::none()
+    }
+
+    fn on_project_tracking_project_query_changed(&mut self, v: String) -> Task<Message> {
+        if let Some(f) = &mut self.project_tracking.form {
+            f.project_query = v;
+        }
+        Task::none()
+    }
+
+    fn on_project_tracking_project_selected(&mut self, idx: usize) -> Task<Message> {
+        if let Some(f) = &mut self.project_tracking.form {
+            if let Some(a) = self.assignments.iter().filter(|a| a.is_active).nth(idx) {
+                let pid = a.project.id;
+                if !f.selected_projects.iter().any(|(id, _, _)| *id == pid) {
+                    f.selected_projects
+                        .push((pid, a.project.name.clone(), a.client.name.clone()));
                 }
             }
+            f.project_query.clear();
+            f.error = None;
+        }
+        Task::none()
+    }
+
+    fn on_project_tracking_project_removed(&mut self, pid: i64) -> Task<Message> {
+        if let Some(f) = &mut self.project_tracking.form {
+            f.selected_projects.retain(|(id, _, _)| *id != pid);
+        }
+        Task::none()
+    }
+
+    fn on_project_tracking_scope_changed(&mut self, scope: BudgetScope) -> Task<Message> {
+        if let Some(f) = &mut self.project_tracking.form {
+            f.scope = scope;
+        }
+        Task::none()
+    }
+
+    fn on_project_tracking_form_submit(&mut self) -> Task<Message> {
+        let Some(form) = &self.project_tracking.form else {
+            return Task::none();
+        };
+
+        let validated = match form.validate() {
+            Ok(v) => v,
+            Err(e) => {
+                if let Some(f) = &mut self.project_tracking.form {
+                    f.error = Some(e.to_string());
+                }
+                return Task::none();
+            }
+        };
+
+        let year = self.project_tracking.year;
+        let is_new = validated.editing_id.is_none();
+
+        if let Some(id) = validated.editing_id {
+            if let Some(budget) = self
+                .project_tracking
+                .budgets
+                .budgets_for_mut(year)
+                .iter_mut()
+                .find(|b| b.id == id)
+            {
+                budget.name = validated.name;
+                budget.budget_hours = validated.budget_hours;
+                budget.project_ids = validated.project_ids;
+                budget.scope = validated.scope;
+            }
+        } else {
+            let id = self.project_tracking.budgets.next_id;
+            self.project_tracking.budgets.next_id += 1;
+            self.project_tracking
+                .budgets
+                .budgets_for_mut(year)
+                .push(ProjectBudget {
+                    id,
+                    name: validated.name,
+                    budget_hours: validated.budget_hours,
+                    project_ids: validated.project_ids,
+                    task_ids: Vec::new(),
+                    scope: validated.scope,
+                });
+        }
+
+        if let Err(e) = self.project_tracking.budgets.save(&self.settings.data_dir) {
+            // Roll back in-memory change and keep the form open so the user can retry.
+            if is_new {
+                self.project_tracking.budgets.budgets_for_mut(year).pop();
+                self.project_tracking.budgets.next_id -= 1;
+            }
+            // For edits the budget fields were mutated in-place; we can't easily
+            // restore them without cloning the old state up-front, so we surface the
+            // error and let the user correct via the still-open form.
+            self.error_banner = Some(format!("Failed to save budgets: {e}"));
+            return Task::none();
+        }
+
+        self.project_tracking.form = None;
+
+        if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
+            self.loading = true;
+            self.project_tracking_gen += 1;
+            self.load_project_tracking_task()
+        } else {
+            self.recompute_project_tracking_summaries();
+            Task::none()
         }
     }
 }
