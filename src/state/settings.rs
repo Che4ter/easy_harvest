@@ -339,8 +339,8 @@ impl Settings {
     }
 
     ///
-    /// The second value is the backup path when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<PathBuf>) {
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
         let path = Self::settings_path(data_dir);
         // M2-F5: clamp individual invalid fields rather than discarding the entire
         // settings struct on validation failure — all other fields (account_id,

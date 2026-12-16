@@ -480,20 +480,31 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
 
-        let settings = Settings::load(&BootstrapConfig::load().0.data_dir).0;
+        let mut corrupt = Vec::new();
+        let (bootstrap, bootstrap_corrupt) = BootstrapConfig::load();
+        corrupt.extend(bootstrap_corrupt);
+        let (settings, settings_corrupt) = Settings::load(&bootstrap.data_dir);
+        corrupt.extend(settings_corrupt);
         #[cfg(debug_assertions)]
         eprintln!("[startup] Settings::load          {:?}", t0.elapsed());
 
         let today = Local::now().naive_local().date();
-        let work_day_store = WorkDayStore::load(&settings.data_dir, today.year(), today.month()).0;
+        let (work_day_store, c) =
+            WorkDayStore::load(&settings.data_dir, today.year(), today.month());
+        corrupt.extend(c);
         #[cfg(debug_assertions)]
         eprintln!("[startup] WorkDayStore::load       {:?}", t0.elapsed());
 
-        let favorites = Favorites::load(&settings.data_dir).0;
-        let templates = Templates::load(&settings.data_dir).0;
-        let project_tracking = ProjectTrackingPageState::new(&settings.data_dir, today.year()).0;
-        let overtime_adjustments = OvertimeAdjustmentStore::load(&settings.data_dir).0;
-        let team_settings = crate::state::team::TeamSettings::load(&settings.data_dir).0;
+        let (favorites, c) = Favorites::load(&settings.data_dir);
+        corrupt.extend(c);
+        let (templates, c) = Templates::load(&settings.data_dir);
+        corrupt.extend(c);
+        let (project_tracking, c) = ProjectTrackingPageState::new(&settings.data_dir, today.year());
+        corrupt.extend(c);
+        let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(&settings.data_dir);
+        corrupt.extend(c);
+        let (team_settings, c) = crate::state::team::TeamSettings::load(&settings.data_dir);
+        corrupt.extend(c);
         #[cfg(debug_assertions)]
         eprintln!("[startup] JSON loads done          {:?}", t0.elapsed());
 
@@ -535,7 +546,7 @@ impl EasyHarvest {
             holiday_stats: None,
             month_summaries: None,
             loading: false,
-            error_banner: None,
+            error_banner: crate::state::io::corrupt_banner(&corrupt),
             token_notice: None,
             impersonating: None,
             entries_gen: 0,

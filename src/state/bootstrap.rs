@@ -44,8 +44,8 @@ impl BootstrapConfig {
     /// Load from disk.  Falls back to `default_data_dir()` if the file
     /// does not exist or cannot be parsed.
     ///
-    /// The second value is the backup path when the file was corrupt.
-    pub fn load() -> (Self, Option<PathBuf>) {
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load() -> (Self, Option<crate::state::io::CorruptFile>) {
         let path = Self::config_path();
         let (loaded, backup) = super::io::load_json::<Self>(&path).into_parts();
         let config = loaded.unwrap_or_else(|| Self {

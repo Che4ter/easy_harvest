@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -47,8 +47,8 @@ impl ProjectBudgetStore {
         self.years.entry(year).or_default()
     }
 
-    /// The second value is the backup path when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<PathBuf>) {
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
         let path = data_dir.join("project_budgets.json");
         // Try new year-keyed format first (silent failure — old format tried next).
         if let Some(store) = super::io::try_load_json::<Self>(&path) {

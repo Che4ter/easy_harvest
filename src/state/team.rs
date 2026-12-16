@@ -68,8 +68,8 @@ impl TeamSettings {
         data_dir.join("team_settings.json")
     }
 
-    /// The second value is the backup path when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<PathBuf>) {
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
         super::io::load_or_default(&Self::path(data_dir))
     }
 

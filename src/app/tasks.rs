@@ -555,7 +555,13 @@ impl EasyHarvest {
         let y = self.current_date.year();
         let m = self.current_date.month();
         if self.work_day_store.year != y || self.work_day_store.month != m {
-            self.work_day_store = WorkDayStore::load(&self.settings.data_dir, y, m).0;
+            let (store, corrupt) = WorkDayStore::load(&self.settings.data_dir, y, m);
+            self.work_day_store = store;
+            if let Some(banner) =
+                crate::state::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>())
+            {
+                self.error_banner = Some(banner);
+            }
         }
     }
 

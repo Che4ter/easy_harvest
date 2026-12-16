@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -51,8 +51,8 @@ pub struct Templates {
 }
 
 impl Templates {
-    /// The second value is the backup path when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<PathBuf>) {
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
         let path = data_dir.join("templates.json");
         super::io::load_or_default(&path)
     }

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -30,8 +30,8 @@ impl OvertimeAdjustmentStore {
         self.adjustments_for(year).iter().map(|a| a.hours).sum()
     }
 
-    /// The second value is the backup path when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<PathBuf>) {
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
         super::io::load_or_default(&data_dir.join("overtime_adjustments.json"))
     }
 

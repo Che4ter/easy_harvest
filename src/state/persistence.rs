@@ -1,7 +1,4 @@
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, path::Path};
 
 use chrono::NaiveDate;
 
@@ -51,8 +48,12 @@ impl WorkDayStore {
     /// write, rather than risk overwriting real data with this incomplete
     /// in-memory copy.
     ///
-    /// The second value is the backup path when the file was corrupt.
-    pub fn load(data_dir: &Path, year: i32, month: u32) -> (Self, Option<PathBuf>) {
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(
+        data_dir: &Path,
+        year: i32,
+        month: u32,
+    ) -> (Self, Option<crate::state::io::CorruptFile>) {
         let path = Self::path(data_dir, year, month);
         let (days, load_failed, backup) = match super::io::load_json_checked(&path) {
             Ok(loaded) => {
@@ -60,10 +61,7 @@ impl WorkDayStore {
                 (days.unwrap_or_default(), false, backup)
             }
             Err(e) => {
-                eprintln!(
-                    "Warning: failed to read {}: {e} — refusing to save this month until it can be read again",
-                    path.display()
-                );
+                tracing::warn!(path = %path.display(), error = %e, "failed to read file, refusing to save this month until it can be read again");
                 (BTreeMap::new(), true, None)
             }
         };

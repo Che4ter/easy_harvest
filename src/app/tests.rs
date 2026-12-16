@@ -4361,3 +4361,53 @@ async fn vacation_rollback_reports_partial_undo() {
     );
     assert!(err.contains("500"), "{err}");
 }
+
+fn write_corrupt_month(dir: &std::path::Path, name: &str) {
+    let days = dir.join("work_days");
+    std::fs::create_dir_all(&days).unwrap();
+    std::fs::write(days.join(name), b"not json").unwrap();
+}
+
+#[test]
+fn month_change_with_corrupt_file_sets_one_banner_naming_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    write_corrupt_month(dir.path(), "2025-02.json");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    assert_eq!(app.error_banner, None);
+
+    app.current_date = NaiveDate::from_ymd_opt(2025, 2, 3).unwrap();
+    app.maybe_reload_work_day_store();
+
+    let backup = dir.path().join("work_days").join("2025-02.json.corrupt");
+    assert!(backup.exists());
+    assert_eq!(
+        app.error_banner,
+        Some(format!(
+            "Some saved data could not be read and was reset. Backups: {}",
+            backup.display()
+        ))
+    );
+}
+
+#[test]
+fn month_change_to_missing_month_sets_no_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.current_date = NaiveDate::from_ymd_opt(2025, 3, 3).unwrap();
+    app.maybe_reload_work_day_store();
+    assert_eq!(app.error_banner, None);
+}
+
+#[test]
+fn two_corrupt_stores_make_one_banner_listing_both() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("favorites.json"), b"not json").unwrap();
+    std::fs::write(dir.path().join("templates.json"), b"not json").unwrap();
+    let mut corrupt = Vec::new();
+    corrupt.extend(crate::state::favorites::Favorites::load(dir.path()).1);
+    corrupt.extend(crate::state::templates::Templates::load(dir.path()).1);
+    let banner = crate::state::io::corrupt_banner(&corrupt).unwrap();
+    assert!(banner.starts_with("Some saved data could not be read and was reset. Backups: "));
+    assert!(banner.contains("favorites.json.corrupt, "));
+    assert!(banner.ends_with("templates.json.corrupt"));
+}

@@ -961,27 +961,45 @@ impl EasyHarvest {
                 // Move to new data dir
                 self.settings.data_dir.clone_from(&new_dir);
                 self.save_settings_or_warn();
-                self.work_day_store = crate::state::persistence::WorkDayStore::load(
+                let mut corrupt = Vec::new();
+                let (store, c) = crate::state::persistence::WorkDayStore::load(
                     &new_dir,
                     self.current_date.year(),
                     self.current_date.month(),
-                )
-                .0;
-                self.favorites = Favorites::load(&new_dir).0;
-                self.set_templates(Templates::load(&new_dir).0);
+                );
+                self.work_day_store = store;
+                corrupt.extend(c);
+                let (favorites, c) = Favorites::load(&new_dir);
+                self.favorites = favorites;
+                corrupt.extend(c);
+                let (templates, c) = Templates::load(&new_dir);
+                self.set_templates(templates);
+                corrupt.extend(c);
                 self.recompute_project_options();
                 // Clear stale API-fetched data
                 self.assignments.clear();
                 self.entries.clear();
                 self.vacation = VacationPageState::new(self.current_date.year());
                 self.billable = BillablePageState::new(self.current_date.year());
-                self.project_tracking =
-                    ProjectTrackingPageState::new(&new_dir, self.current_date.year()).0;
+                let (project_tracking, c) =
+                    ProjectTrackingPageState::new(&new_dir, self.current_date.year());
+                self.project_tracking = project_tracking;
+                corrupt.extend(c);
                 self.year_balance = None;
                 self.holiday_stats = None;
-                self.overtime_adjustments = OvertimeAdjustmentStore::load(&new_dir).0;
+                let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(&new_dir);
+                self.overtime_adjustments = overtime_adjustments;
+                corrupt.extend(c);
                 self.overtime_adj_form = None;
-                self.team_settings = crate::state::team::TeamSettings::load(&new_dir).0;
+                let (team_settings, c) = crate::state::team::TeamSettings::load(&new_dir);
+                self.team_settings = team_settings;
+                corrupt.extend(c);
+                if let Some(banner) = crate::state::io::corrupt_banner(&corrupt) {
+                    self.error_banner = Some(match self.error_banner.take() {
+                        Some(earlier) => format!("{earlier}\n{banner}"),
+                        None => banner,
+                    });
+                }
                 self.settings_form.data_dir_saved = true;
                 if self.client.is_some() {
                     self.loading = true;

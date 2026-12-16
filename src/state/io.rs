@@ -4,6 +4,39 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::StoreError;
 
+/// A saved file that could not be parsed and was reset to defaults.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorruptFile {
+    /// The file that could not be parsed; it is left in place.
+    pub file: PathBuf,
+    /// Where the corrupt file was copied, or `None` when the copy failed.
+    pub backup: Option<PathBuf>,
+}
+
+impl std::fmt::Display for CorruptFile {
+    /// The backup path, or `<file> (no backup)` when no backup exists.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.backup {
+            Some(backup) => write!(f, "{}", backup.display()),
+            None => write!(f, "{} (no backup)", self.file.display()),
+        }
+    }
+}
+
+/// The one banner text for the corrupt files a load pass found, or `None`
+/// when there are none.
+#[must_use]
+pub fn corrupt_banner(files: &[CorruptFile]) -> Option<String> {
+    if files.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = files.iter().map(ToString::to_string).collect();
+    Some(format!(
+        "Some saved data could not be read and was reset. Backups: {}",
+        list.join(", ")
+    ))
+}
+
 /// What a load found at a path.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Loaded<T> {
@@ -11,21 +44,18 @@ pub enum Loaded<T> {
     Missing,
     /// The file parsed.
     Found(T),
-    /// The file exists but is not valid JSON for `T`; it was copied to `backup`.
-    Corrupt {
-        /// Where the corrupt file was copied; the copy may be absent if it failed.
-        backup: PathBuf,
-    },
+    /// The file exists but is not valid JSON for `T`; a backup was attempted.
+    Corrupt(CorruptFile),
 }
 
 impl<T> Loaded<T> {
-    /// Split into the value (if found) and the backup path (if corrupt).
+    /// Split into the value (if found) and the corrupt-file report (if corrupt).
     #[must_use]
-    pub fn into_parts(self) -> (Option<T>, Option<PathBuf>) {
+    pub fn into_parts(self) -> (Option<T>, Option<CorruptFile>) {
         match self {
             Self::Missing => (None, None),
             Self::Found(v) => (Some(v), None),
-            Self::Corrupt { backup } => (None, Some(backup)),
+            Self::Corrupt(c) => (None, Some(c)),
         }
     }
 }
@@ -96,10 +126,7 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T> {
     match load_json_checked(path) {
         Ok(v) => v,
         Err(e) => {
-            eprintln!(
-                "Warning: failed to read {}, treating as missing: {e}",
-                path.display()
-            );
+            tracing::warn!(path = %path.display(), error = %e, "failed to read file, treating as missing");
             Loaded::Missing
         }
     }
@@ -138,30 +165,30 @@ pub fn load_json_checked<T: serde::de::DeserializeOwned>(
     match serde_json::from_str(&contents) {
         Ok(v) => Ok(Loaded::Found(v)),
         Err(e) => {
-            eprintln!(
-                "Warning: corrupt JSON in {}, backing up to .corrupt: {e}",
-                path.display()
-            );
             let backup = path.with_extension("json.corrupt");
-            if let Err(backup_err) = std::fs::copy(path, &backup) {
-                eprintln!(
-                    "Warning: failed to back up corrupt file {} to {}: {backup_err}",
-                    path.display(),
-                    backup.display()
-                );
-            }
-            Ok(Loaded::Corrupt { backup })
+            let backup = match std::fs::copy(path, &backup) {
+                Ok(_) => Some(backup),
+                Err(copy_err) => {
+                    tracing::warn!(path = %path.display(), backup = %backup.display(), error = %copy_err, "failed to back up corrupt file");
+                    None
+                }
+            };
+            tracing::warn!(path = %path.display(), backup = ?backup.as_deref().map(Path::display), error = %e, "corrupt JSON, falling back to defaults");
+            Ok(Loaded::Corrupt(CorruptFile {
+                file: path.to_path_buf(),
+                backup,
+            }))
         }
     }
 }
 
 /// Load `path` like [`load_json`], falling back to `T::default()`; the second
-/// value is the backup path when the file was corrupt.
+/// value is the corrupt-file report when the file was corrupt.
 pub fn load_or_default<T: serde::de::DeserializeOwned + Default>(
     path: &Path,
-) -> (T, Option<PathBuf>) {
-    let (value, backup) = load_json::<T>(path).into_parts();
-    (value.unwrap_or_default(), backup)
+) -> (T, Option<CorruptFile>) {
+    let (value, corrupt) = load_json::<T>(path).into_parts();
+    (value.unwrap_or_default(), corrupt)
 }
 
 /// Like [`load_json`], but returns `None` silently on parse failure without
@@ -230,9 +257,10 @@ mod tests {
         let result: Loaded<Dummy> = load_json(&path);
         assert_eq!(
             result,
-            Loaded::Corrupt {
-                backup: backup.clone()
-            }
+            Loaded::Corrupt(CorruptFile {
+                file: path,
+                backup: Some(backup.clone())
+            })
         );
 
         // The corrupt original must have been backed up.
@@ -260,5 +288,51 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let result: Option<Dummy> = try_load_json(&dir.path().join("gone.json"));
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn corrupt_file_without_working_backup_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("data.json");
+        std::fs::write(&path, b"this is not json").unwrap();
+        // A directory where the backup should go makes the copy fail.
+        std::fs::create_dir(path.with_extension("json.corrupt")).unwrap();
+
+        let result: Loaded<Dummy> = load_json(&path);
+        let Loaded::Corrupt(corrupt) = result else {
+            panic!("expected a corrupt report");
+        };
+        assert_eq!(corrupt.file, path);
+        assert_eq!(corrupt.backup, None);
+        assert_eq!(
+            corrupt_banner(&[corrupt]),
+            Some(format!(
+                "Some saved data could not be read and was reset. Backups: {} (no backup)",
+                path.display()
+            ))
+        );
+    }
+
+    #[test]
+    fn banner_is_none_without_corrupt_files() {
+        assert_eq!(corrupt_banner(&[]), None);
+    }
+
+    #[test]
+    fn banner_lists_every_backup_in_one_text() {
+        let one = CorruptFile {
+            file: PathBuf::from("/d/a.json"),
+            backup: Some(PathBuf::from("/d/a.json.corrupt")),
+        };
+        let two = CorruptFile {
+            file: PathBuf::from("/d/b.json"),
+            backup: None,
+        };
+        assert_eq!(
+            corrupt_banner(&[one, two]).as_deref(),
+            Some(
+                "Some saved data could not be read and was reset. Backups: /d/a.json.corrupt, /d/b.json (no backup)"
+            )
+        );
     }
 }

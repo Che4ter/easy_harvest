@@ -111,8 +111,11 @@ pub struct ProjectTrackingPageState {
 }
 
 impl ProjectTrackingPageState {
-    /// The second value is the backup path when the budgets file was corrupt.
-    pub fn new(data_dir: &std::path::Path, year: i32) -> (Self, Option<std::path::PathBuf>) {
+    /// The second value is the corrupt-file report when the budgets file was corrupt.
+    pub fn new(
+        data_dir: &std::path::Path,
+        year: i32,
+    ) -> (Self, Option<crate::state::io::CorruptFile>) {
         let (budgets, backup) = ProjectBudgetStore::load(data_dir);
         let state = Self {
             budgets,
