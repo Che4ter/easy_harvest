@@ -295,86 +295,11 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
     // Edit mode works for both today and past days.
     let in_edit = state.work_day_edit.edit_mode;
 
-    // Right-side controls for the status row
-    let controls: Element<Message> = if in_edit {
-        row![
-            wd_secondary_btn("Cancel", Message::WorkDay(WorkDayMsg::EditCancel)),
-            Space::new().width(6).height(6),
-            wd_primary_btn("Save", SUCCESS, Message::WorkDay(WorkDayMsg::EditSave)),
-        ]
-        .align_y(Alignment::Center)
-        .into()
-    } else if is_today {
-        match phase {
-            WorkPhase::NotStarted => {
-                wd_primary_btn("Start Day", SUCCESS, Message::WorkDay(WorkDayMsg::Start))
-            }
-            WorkPhase::Working => row![
-                wd_secondary_btn("Start Break", Message::WorkDay(WorkDayMsg::StartBreak)),
-                Space::new().width(6).height(6),
-                wd_primary_btn("End Day", DANGER, Message::WorkDay(WorkDayMsg::End)),
-            ]
-            .align_y(Alignment::Center)
-            .into(),
-            WorkPhase::OnBreak => {
-                wd_primary_btn("End Break", ACCENT, Message::WorkDay(WorkDayMsg::EndBreak))
-            }
-            WorkPhase::Ended => row![wd_secondary_btn(
-                "Resume Day",
-                Message::WorkDay(WorkDayMsg::Resume)
-            ),]
-            .align_y(Alignment::Center)
-            .into(),
-        }
-    } else if phase == WorkPhase::NotStarted {
-        wd_secondary_btn("Add hours", Message::WorkDay(WorkDayMsg::EditStart))
-    } else {
-        Space::new().into()
-    };
+    let controls = work_day_controls(phase, is_today, in_edit);
 
-    // Timeline summary shown in display mode
-    let timeline_summary: Element<Message> = match work_day.start_time {
-        None => Space::new().into(),
-        Some(start) => {
-            let end_part = match work_day.end_time {
-                Some(e) => e.hh_mm(),
-                None => "…".into(),
-            };
-            let break_mins = work_day.break_duration().minutes();
-            let break_part = if break_mins > 0 {
-                format!("  ·  {}:{:02} break", break_mins / 60, break_mins % 60)
-            } else {
-                String::new()
-            };
-            text(format!("{} → {}{}", start.hh_mm(), end_part, break_part))
-                .font(FONT_REGULAR)
-                .size(12)
-                .color(TEXT_MUTED)
-                .into()
-        }
-    };
+    let timeline_summary = timeline_summary(&work_day);
 
-    // "Edit" button — shown in display mode for any day (today or past) that has data.
-    let edit_btn: Element<Message> = if !in_edit && phase != WorkPhase::NotStarted {
-        button(text("Edit").font(FONT_MEDIUM).size(12).color(TEXT_MUTED))
-            .on_press(Message::WorkDay(WorkDayMsg::EditStart))
-            .padding([1, 6])
-            .style(|_: &iced::Theme, status| button::Style {
-                background: Some(iced::Background::Color(match status {
-                    button::Status::Hovered => SURFACE_HOVER,
-                    _ => SURFACE_RAISED,
-                })),
-                text_color: TEXT_MUTED,
-                border: iced::Border {
-                    radius: 4.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            })
-            .into()
-    } else {
-        Space::new().into()
-    };
+    let edit_btn = work_day_edit_button(in_edit, phase);
 
     // Status row: dot + phase + [timeline] + [Edit] + controls
     let status_row: Element<Message> = row![
@@ -411,6 +336,93 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
         .padding([8, 12])
         .width(Length::Fill)
         .into()
+}
+
+/// Builds the right-hand start / break / end / save controls of the work-day strip.
+fn work_day_controls<'a>(phase: WorkPhase, is_today: bool, in_edit: bool) -> Element<'a, Message> {
+    if in_edit {
+        row![
+            wd_secondary_btn("Cancel", Message::WorkDay(WorkDayMsg::EditCancel)),
+            Space::new().width(6).height(6),
+            wd_primary_btn("Save", SUCCESS, Message::WorkDay(WorkDayMsg::EditSave)),
+        ]
+        .align_y(Alignment::Center)
+        .into()
+    } else if is_today {
+        match phase {
+            WorkPhase::NotStarted => {
+                wd_primary_btn("Start Day", SUCCESS, Message::WorkDay(WorkDayMsg::Start))
+            }
+            WorkPhase::Working => row![
+                wd_secondary_btn("Start Break", Message::WorkDay(WorkDayMsg::StartBreak)),
+                Space::new().width(6).height(6),
+                wd_primary_btn("End Day", DANGER, Message::WorkDay(WorkDayMsg::End)),
+            ]
+            .align_y(Alignment::Center)
+            .into(),
+            WorkPhase::OnBreak => {
+                wd_primary_btn("End Break", ACCENT, Message::WorkDay(WorkDayMsg::EndBreak))
+            }
+            WorkPhase::Ended => row![wd_secondary_btn(
+                "Resume Day",
+                Message::WorkDay(WorkDayMsg::Resume)
+            ),]
+            .align_y(Alignment::Center)
+            .into(),
+        }
+    } else if phase == WorkPhase::NotStarted {
+        wd_secondary_btn("Add hours", Message::WorkDay(WorkDayMsg::EditStart))
+    } else {
+        Space::new().into()
+    }
+}
+
+/// Builds the "start to end, break" summary shown in display mode.
+fn timeline_summary<'a>(work_day: &crate::state::work_day::WorkDay) -> Element<'a, Message> {
+    match work_day.start_time {
+        None => Space::new().into(),
+        Some(start) => {
+            let end_part = match work_day.end_time {
+                Some(e) => e.hh_mm(),
+                None => "…".into(),
+            };
+            let break_mins = work_day.break_duration().minutes();
+            let break_part = if break_mins > 0 {
+                format!("  ·  {}:{:02} break", break_mins / 60, break_mins % 60)
+            } else {
+                String::new()
+            };
+            text(format!("{} → {}{}", start.hh_mm(), end_part, break_part))
+                .font(FONT_REGULAR)
+                .size(12)
+                .color(TEXT_MUTED)
+                .into()
+        }
+    }
+}
+
+/// Builds the small "Edit" button of the work-day strip.
+fn work_day_edit_button<'a>(in_edit: bool, phase: WorkPhase) -> Element<'a, Message> {
+    if !in_edit && phase != WorkPhase::NotStarted {
+        button(text("Edit").font(FONT_MEDIUM).size(12).color(TEXT_MUTED))
+            .on_press(Message::WorkDay(WorkDayMsg::EditStart))
+            .padding([1, 6])
+            .style(|_: &iced::Theme, status| button::Style {
+                background: Some(iced::Background::Color(match status {
+                    button::Status::Hovered => SURFACE_HOVER,
+                    _ => SURFACE_RAISED,
+                })),
+                text_color: TEXT_MUTED,
+                border: iced::Border {
+                    radius: 4.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .into()
+    } else {
+        Space::new().into()
+    }
 }
 
 fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
@@ -658,34 +670,9 @@ fn entry_row(
     pending_delete: Option<i64>,
     impersonating: bool,
 ) -> Element<'_, Message> {
-    let locked_indicator: Element<Message> = if entry.is_billed {
-        status_badge("Billed", TEXT_MUTED)
-    } else if entry.approval_status.as_deref() == Some("submitted") {
-        status_badge("Pending", ACCENT)
-    } else if entry.approval_status.as_deref() == Some("approved") {
-        status_badge("Approved", SUCCESS)
-    } else if entry.is_locked {
-        status_badge("Locked", ACCENT)
-    } else {
-        Space::new().into()
-    };
+    let locked_indicator = entry_status_badge(entry);
 
-    let running_dot: Element<Message> = if entry.is_running {
-        container(Space::new().width(8).height(8))
-            .style(|_| container::Style {
-                background: Some(iced::Background::Color(SUCCESS)),
-                border: iced::Border {
-                    radius: 4.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            })
-            .width(8)
-            .height(8)
-            .into()
-    } else {
-        Space::new().into()
-    };
+    let running_dot = running_dot(entry.is_running);
 
     let client_project = text(format!("{} › {}", entry.client.name, entry.project.name))
         .font(FONT_MEDIUM)
@@ -707,7 +694,66 @@ fn entry_row(
         .size(13)
         .color(ACCENT);
 
-    let timer_btn: Element<Message> = if entry.is_running {
+    let actions = entry_actions(entry, pending_delete, impersonating);
+
+    let left_col = column![
+        row![running_dot, Space::new().width(4).height(4), client_project]
+            .align_y(Alignment::Center),
+        task,
+        notes,
+    ]
+    .spacing(2)
+    .width(Length::Fill);
+
+    let right_col = column![locked_indicator, hours, actions,]
+        .spacing(4)
+        .align_x(Alignment::End);
+
+    container(row![left_col, right_col].align_y(Alignment::Start))
+        .style(list_row_style)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .into()
+}
+
+/// Builds the billed / pending / approved / locked badge of an entry row.
+fn entry_status_badge(entry: &TimeEntry) -> Element<'_, Message> {
+    if entry.is_billed {
+        status_badge("Billed", TEXT_MUTED)
+    } else if entry.approval_status.as_deref() == Some("submitted") {
+        status_badge("Pending", ACCENT)
+    } else if entry.approval_status.as_deref() == Some("approved") {
+        status_badge("Approved", SUCCESS)
+    } else if entry.is_locked {
+        status_badge("Locked", ACCENT)
+    } else {
+        Space::new().into()
+    }
+}
+
+/// Builds the green dot shown in front of a running entry.
+fn running_dot<'a>(is_running: bool) -> Element<'a, Message> {
+    if is_running {
+        container(Space::new().width(8).height(8))
+            .style(|_| container::Style {
+                background: Some(iced::Background::Color(SUCCESS)),
+                border: iced::Border {
+                    radius: 4.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .width(8)
+            .height(8)
+            .into()
+    } else {
+        Space::new().into()
+    }
+}
+
+/// Builds the start / stop timer button of an entry row.
+fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Element<'a, Message> {
+    if entry.is_running {
         compact_ghost_btn("■  Stop", SUCCESS)
             .on_press_maybe(
                 (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStop(entry.id)))),
@@ -722,12 +768,19 @@ fn entry_row(
             .into()
     } else {
         Space::new().into()
-    };
+    }
+}
 
-    // Action area — confirmation state or normal edit/delete buttons
+/// Builds the confirm-delete row or the timer / edit / delete buttons of an entry row.
+fn entry_actions<'a>(
+    entry: &TimeEntry,
+    pending_delete: Option<i64>,
+    impersonating: bool,
+) -> Element<'a, Message> {
+    let timer_btn = entry_timer_button(entry, impersonating);
     let locked_or_pending =
         entry.is_locked || entry.approval_status.as_deref() == Some("submitted");
-    let actions: Element<Message> = if locked_or_pending {
+    if locked_or_pending {
         Space::new().into()
     } else if pending_delete == Some(entry.id) {
         // Confirmation row
@@ -764,26 +817,7 @@ fn entry_row(
         ]
         .align_y(Alignment::Center)
         .into()
-    };
-
-    let left_col = column![
-        row![running_dot, Space::new().width(4).height(4), client_project]
-            .align_y(Alignment::Center),
-        task,
-        notes,
-    ]
-    .spacing(2)
-    .width(Length::Fill);
-
-    let right_col = column![locked_indicator, hours, actions,]
-        .spacing(4)
-        .align_x(Alignment::End);
-
-    container(row![left_col, right_col].align_y(Alignment::Start))
-        .style(list_row_style)
-        .padding([10, 12])
-        .width(Length::Fill)
-        .into()
+    }
 }
 
 // ── Entry form ────────────────────────────────────────────────────────────────
@@ -792,7 +826,6 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
     let Some(form) = state.entry_form.as_ref() else {
         return Space::new().into();
     };
-    let options = &state.cached_project_options;
 
     let title = if form.editing_id.is_some() {
         "Edit Entry"
@@ -802,70 +835,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
 
     let heading = text(title).font(FONT_SEMIBOLD).size(16).color(TEXT_PRIMARY);
 
-    // Template quick-select chips (only for new entries)
-    let templates_section: Element<Message> =
-        if form.editing_id.is_none() && !state.templates.entries.is_empty() {
-            let (visible, overflow) = split_chips(&state.templates.entries);
-            let mut chips: Vec<Element<Message>> = visible
-                .iter()
-                .enumerate()
-                .map(|(idx, tpl)| {
-                    let label = tpl.label.clone();
-                    button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_PRIMARY))
-                        .style(|_, status| button::Style {
-                            background: Some(iced::Background::Color(match status {
-                                button::Status::Hovered => with_alpha(ACCENT, 0.1),
-                                _ => SURFACE_RAISED,
-                            })),
-                            text_color: TEXT_PRIMARY,
-                            border: template_chip_border(),
-                            ..Default::default()
-                        })
-                        .padding([5, 10])
-                        .on_press(Message::Entry(Box::new(EntryMsg::TemplateApply(idx))))
-                        .into()
-                })
-                .collect();
-
-            if !overflow.is_empty() {
-                let placeholder = format!("More ({}) \u{25be}", overflow.len());
-                chips.push(
-                    combo_box(
-                        &state.template_overflow,
-                        &placeholder,
-                        None,
-                        template_choice_message,
-                    )
-                    .font(FONT_MEDIUM)
-                    .size(12)
-                    .padding([5, 10])
-                    .width(Length::Fixed(150.0))
-                    .input_style(|_, status| text_input::Style {
-                        background: iced::Background::Color(match status {
-                            text_input::Status::Hovered | text_input::Status::Focused { .. } => {
-                                with_alpha(ACCENT, 0.1)
-                            }
-                            _ => SURFACE_RAISED,
-                        }),
-                        border: template_chip_border(),
-                        icon: TEXT_MUTED,
-                        placeholder: TEXT_PRIMARY,
-                        value: TEXT_PRIMARY,
-                        selection: with_alpha(ACCENT, 0.3),
-                    })
-                    .into(),
-                );
-            }
-
-            column![
-                caption("Quick fill from template"),
-                row(chips).spacing(6).wrap().vertical_spacing(6),
-            ]
-            .spacing(4)
-            .into()
-        } else {
-            Space::new().into()
-        };
+    let templates_section = template_chips(state, form);
 
     // Project search
     let project_label = field_label("Project & Task");
@@ -883,101 +853,9 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
         }
     };
 
-    let query = form.project_query.to_lowercase();
-    let mut suggestions: Vec<(usize, &ProjectOption)> = options
-        .iter()
-        .enumerate()
-        .filter(|(_, o)| o.matches_query(&query))
-        .collect();
-    // sort_by_cached_key computes the key once per element instead of on every comparison.
-    suggestions.sort_by(|(_, a), (_, b)| a.search_text_lower.cmp(&b.search_text_lower));
-    suggestions.truncate(25);
+    let suggestion_list = project_suggestions(state, form);
 
-    let suggestion_list: Element<Message> = if !suggestions.is_empty()
-        && form.selected_project_idx.is_none()
-        && !form.project_query.is_empty()
-    {
-        let items: Vec<Element<Message>> = suggestions
-            .iter()
-            .map(|(idx, opt)| {
-                let idx = *idx;
-                let pin = if opt.is_pinned { "★ " } else { "" };
-                button(
-                    text(format!("{pin}{}", opt.search_text))
-                        .font(FONT_REGULAR)
-                        .size(13)
-                        .color(TEXT_PRIMARY),
-                )
-                .style(suggestion_btn_style)
-                .padding([8, 12])
-                .width(Length::Fill)
-                .on_press(Message::Entry(Box::new(EntryMsg::ProjectSelected(idx))))
-                .into()
-            })
-            .collect();
-
-        container(
-            scrollable(column(items).spacing(1))
-                .direction(scrollable::Direction::Vertical(
-                    scrollable::Scrollbar::new().width(4).scroller_width(4),
-                ))
-                .height(Length::Fixed(210.0)),
-        )
-        .style(dropdown_container_style)
-        .width(Length::Fill)
-        .into()
-    } else {
-        Space::new().into()
-    };
-
-    // Hours
-    // Compute how much time is still unaccounted for so we can offer a quick-fill.
-    let booked_total: f64 = state.entries.iter().map(|e| e.hours).sum();
-    let editing_hours = form
-        .editing_id
-        .and_then(|id| state.entries.iter().find(|e| e.id == id))
-        .map_or(0.0, |e| e.hours);
-    // Target the work-day timer's clocked hours — matches EntryMsg::FillRemaining
-    // so the button label reflects what pressing it does.
-    let fill_remaining = state
-        .work_day_store
-        .get_or_default(state.current_date)
-        .unbooked_hours(booked_total - editing_hours, state.now.time());
-
-    let hours_label: Element<Message> = if fill_remaining > 0.01 {
-        {
-            let fill_btn: Element<Message> = button(
-                text(format!("Fill {}", super::fmt_hm(fill_remaining)))
-                    .font(FONT_MEDIUM)
-                    .size(11)
-                    .color(ACCENT),
-            )
-            .on_press(Message::Entry(Box::new(EntryMsg::FillRemaining)))
-            .padding([2, 8])
-            .style(|_: &iced::Theme, status| button::Style {
-                background: Some(iced::Background::Color(match status {
-                    button::Status::Hovered => with_alpha(ACCENT, 0.15),
-                    _ => with_alpha(ACCENT, 0.07),
-                })),
-                border: iced::Border {
-                    color: with_alpha(ACCENT, 0.3),
-                    width: 1.0,
-                    radius: 4.0.into(),
-                },
-                ..Default::default()
-            })
-            .into();
-            row![
-                field_label("Hours"),
-                Space::new().width(Length::Fill),
-                fill_btn
-            ]
-            .align_y(Alignment::Center)
-            .into()
-        }
-    } else {
-        field_label("Hours")
-    };
+    let hours_label = hours_label(state, form);
     let hours_input = text_input("e.g. 2:30", &form.hours_input)
         .id(iced::widget::Id::new("form_hours"))
         .on_input(|v| Message::Entry(Box::new(EntryMsg::HoursChanged(v))))
@@ -1024,18 +902,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
     let cancel_btn =
         ghost_btn_lg("Cancel").on_press(Message::Entry(Box::new(EntryMsg::CancelForm)));
 
-    // New entries on today's sheet can start a timer instead of fixed hours.
-    let timer_btn: Element<'_, Message> = if state.can_start_timer() {
-        let btn = ghost_btn_lg("▶  Start Timer");
-        if form.submitting {
-            btn.into()
-        } else {
-            btn.on_press(Message::Entry(Box::new(EntryMsg::StartTimer)))
-                .into()
-        }
-    } else {
-        Space::new().into()
-    };
+    let timer_btn = start_timer_button(state, form);
 
     scrollable(
         container(
@@ -1068,6 +935,198 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
     .into()
 }
 
+/// Builds the template quick-select chips shown above the form for new entries.
+fn template_chips<'a>(
+    state: &'a EasyHarvest,
+    form: &crate::app::EntryForm,
+) -> Element<'a, Message> {
+    if form.editing_id.is_none() && !state.templates.entries.is_empty() {
+        let (visible, overflow) = split_chips(&state.templates.entries);
+        let mut chips: Vec<Element<Message>> = visible
+            .iter()
+            .enumerate()
+            .map(|(idx, tpl)| {
+                let label = tpl.label.clone();
+                button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_PRIMARY))
+                    .style(|_, status| button::Style {
+                        background: Some(iced::Background::Color(match status {
+                            button::Status::Hovered => with_alpha(ACCENT, 0.1),
+                            _ => SURFACE_RAISED,
+                        })),
+                        text_color: TEXT_PRIMARY,
+                        border: template_chip_border(),
+                        ..Default::default()
+                    })
+                    .padding([5, 10])
+                    .on_press(Message::Entry(Box::new(EntryMsg::TemplateApply(idx))))
+                    .into()
+            })
+            .collect();
+
+        if !overflow.is_empty() {
+            let placeholder = format!("More ({}) \u{25be}", overflow.len());
+            chips.push(
+                combo_box(
+                    &state.template_overflow,
+                    &placeholder,
+                    None,
+                    template_choice_message,
+                )
+                .font(FONT_MEDIUM)
+                .size(12)
+                .padding([5, 10])
+                .width(Length::Fixed(150.0))
+                .input_style(|_, status| text_input::Style {
+                    background: iced::Background::Color(match status {
+                        text_input::Status::Hovered | text_input::Status::Focused { .. } => {
+                            with_alpha(ACCENT, 0.1)
+                        }
+                        _ => SURFACE_RAISED,
+                    }),
+                    border: template_chip_border(),
+                    icon: TEXT_MUTED,
+                    placeholder: TEXT_PRIMARY,
+                    value: TEXT_PRIMARY,
+                    selection: with_alpha(ACCENT, 0.3),
+                })
+                .into(),
+            );
+        }
+
+        column![
+            caption("Quick fill from template"),
+            row(chips).spacing(6).wrap().vertical_spacing(6),
+        ]
+        .spacing(4)
+        .into()
+    } else {
+        Space::new().into()
+    }
+}
+
+/// Builds the project / task suggestion dropdown below the search field.
+fn project_suggestions<'a>(
+    state: &'a EasyHarvest,
+    form: &crate::app::EntryForm,
+) -> Element<'a, Message> {
+    let options = &state.cached_project_options;
+    let query = form.project_query.to_lowercase();
+    let mut suggestions: Vec<(usize, &ProjectOption)> = options
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.matches_query(&query))
+        .collect();
+    // sort_by_cached_key computes the key once per element instead of on every comparison.
+    suggestions.sort_by(|(_, a), (_, b)| a.search_text_lower.cmp(&b.search_text_lower));
+    suggestions.truncate(25);
+
+    if !suggestions.is_empty()
+        && form.selected_project_idx.is_none()
+        && !form.project_query.is_empty()
+    {
+        let items: Vec<Element<Message>> = suggestions
+            .iter()
+            .map(|(idx, opt)| {
+                let idx = *idx;
+                let pin = if opt.is_pinned { "★ " } else { "" };
+                button(
+                    text(format!("{pin}{}", opt.search_text))
+                        .font(FONT_REGULAR)
+                        .size(13)
+                        .color(TEXT_PRIMARY),
+                )
+                .style(suggestion_btn_style)
+                .padding([8, 12])
+                .width(Length::Fill)
+                .on_press(Message::Entry(Box::new(EntryMsg::ProjectSelected(idx))))
+                .into()
+            })
+            .collect();
+
+        container(
+            scrollable(column(items).spacing(1))
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new().width(4).scroller_width(4),
+                ))
+                .height(Length::Fixed(210.0)),
+        )
+        .style(dropdown_container_style)
+        .width(Length::Fill)
+        .into()
+    } else {
+        Space::new().into()
+    }
+}
+
+/// Builds the "Hours" label, with a fill-remaining button when time is unbooked.
+fn hours_label<'a>(state: &EasyHarvest, form: &crate::app::EntryForm) -> Element<'a, Message> {
+    // Compute how much time is still unaccounted for so we can offer a quick-fill.
+    let booked_total: f64 = state.entries.iter().map(|e| e.hours).sum();
+    let editing_hours = form
+        .editing_id
+        .and_then(|id| state.entries.iter().find(|e| e.id == id))
+        .map_or(0.0, |e| e.hours);
+    // Target the work-day timer's clocked hours — matches EntryMsg::FillRemaining
+    // so the button label reflects what pressing it does.
+    let fill_remaining = state
+        .work_day_store
+        .get_or_default(state.current_date)
+        .unbooked_hours(booked_total - editing_hours, state.now.time());
+
+    if fill_remaining > 0.01 {
+        {
+            let fill_btn: Element<Message> = button(
+                text(format!("Fill {}", super::fmt_hm(fill_remaining)))
+                    .font(FONT_MEDIUM)
+                    .size(11)
+                    .color(ACCENT),
+            )
+            .on_press(Message::Entry(Box::new(EntryMsg::FillRemaining)))
+            .padding([2, 8])
+            .style(|_: &iced::Theme, status| button::Style {
+                background: Some(iced::Background::Color(match status {
+                    button::Status::Hovered => with_alpha(ACCENT, 0.15),
+                    _ => with_alpha(ACCENT, 0.07),
+                })),
+                border: iced::Border {
+                    color: with_alpha(ACCENT, 0.3),
+                    width: 1.0,
+                    radius: 4.0.into(),
+                },
+                ..Default::default()
+            })
+            .into();
+            row![
+                field_label("Hours"),
+                Space::new().width(Length::Fill),
+                fill_btn
+            ]
+            .align_y(Alignment::Center)
+            .into()
+        }
+    } else {
+        field_label("Hours")
+    }
+}
+
+/// Builds the "Start Timer" button, shown for new entries on today's sheet.
+fn start_timer_button<'a>(
+    state: &EasyHarvest,
+    form: &crate::app::EntryForm,
+) -> Element<'a, Message> {
+    if state.can_start_timer() {
+        let btn = ghost_btn_lg("▶  Start Timer");
+        if form.submitting {
+            btn.into()
+        } else {
+            btn.on_press(Message::Entry(Box::new(EntryMsg::StartTimer)))
+                .into()
+        }
+    } else {
+        Space::new().into()
+    }
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // ── Date picker calendar ──────────────────────────────────────────────────────
@@ -1092,18 +1151,7 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
         _ => (0, 0),
     };
 
-    // Month header
-    let header = row![
-        nav_arrow_btn("‹").on_press(Message::Nav(NavMsg::DatePickerMonthPrev)),
-        Space::new().width(Length::Fill),
-        text(format!("{} {year}", month_name(month)))
-            .font(FONT_SEMIBOLD)
-            .size(15)
-            .color(TEXT_PRIMARY),
-        Space::new().width(Length::Fill),
-        nav_arrow_btn("›").on_press(Message::Nav(NavMsg::DatePickerMonthNext)),
-    ]
-    .align_y(Alignment::Center);
+    let header = date_picker_header(year, month);
 
     // Weekday column headers
     let dow_cells: Vec<Element<Message>> = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
@@ -1128,57 +1176,7 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
                     if idx < offset || idx >= offset + days_in_month {
                         container(Space::new()).width(Length::FillPortion(1)).into()
                     } else {
-                        let day = idx - offset + 1;
-                        let Some(date) = Date::new(year, month, day) else {
-                            return container(Space::new()).width(Length::FillPortion(1)).into();
-                        };
-                        let is_selected = date == current;
-                        let is_today = date == today;
-                        let is_weekend =
-                            matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday);
-
-                        let txt_color = if is_selected {
-                            Color::WHITE
-                        } else if is_today {
-                            ACCENT
-                        } else if is_weekend {
-                            TEXT_MUTED
-                        } else {
-                            TEXT_PRIMARY
-                        };
-                        let bg = is_selected.then_some(ACCENT);
-                        let ring = is_today && !is_selected;
-
-                        button(
-                            container(
-                                text(day.to_string())
-                                    .font(FONT_MEDIUM)
-                                    .size(13)
-                                    .color(txt_color),
-                            )
-                            .width(Length::Fill)
-                            .align_x(Alignment::Center),
-                        )
-                        .style(move |_, status: button::Status| button::Style {
-                            background: Some(iced::Background::Color(if let Some(c) = bg {
-                                c
-                            } else if matches!(status, button::Status::Hovered) {
-                                SURFACE_RAISED
-                            } else {
-                                Color::TRANSPARENT
-                            })),
-                            text_color: txt_color,
-                            border: iced::Border {
-                                color: if ring { ACCENT } else { Color::TRANSPARENT },
-                                width: if ring { 1.0 } else { 0.0 },
-                                radius: 6.0.into(),
-                            },
-                            ..Default::default()
-                        })
-                        .padding([4, 2])
-                        .width(Length::FillPortion(1))
-                        .on_press(Message::Nav(NavMsg::DatePickerSelect(date)))
-                        .into()
+                        date_picker_cell(year, month, idx - offset + 1, today, current)
                     }
                 })
                 .collect();
@@ -1213,6 +1211,81 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
         .padding([10, 16])
         .width(Length::Fill)
         .into()
+}
+
+/// Builds the month header (previous / next arrows and month name) of the date picker.
+fn date_picker_header<'a>(year: i32, month: u32) -> Element<'a, Message> {
+    row![
+        nav_arrow_btn("‹").on_press(Message::Nav(NavMsg::DatePickerMonthPrev)),
+        Space::new().width(Length::Fill),
+        text(format!("{} {year}", month_name(month)))
+            .font(FONT_SEMIBOLD)
+            .size(15)
+            .color(TEXT_PRIMARY),
+        Space::new().width(Length::Fill),
+        nav_arrow_btn("›").on_press(Message::Nav(NavMsg::DatePickerMonthNext)),
+    ]
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// Builds one day button of the date picker grid.
+fn date_picker_cell<'a>(
+    year: i32,
+    month: u32,
+    day: u32,
+    today: Date,
+    current: Date,
+) -> Element<'a, Message> {
+    let Some(date) = Date::new(year, month, day) else {
+        return container(Space::new()).width(Length::FillPortion(1)).into();
+    };
+    let is_selected = date == current;
+    let is_today = date == today;
+    let is_weekend = matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday);
+
+    let txt_color = if is_selected {
+        Color::WHITE
+    } else if is_today {
+        ACCENT
+    } else if is_weekend {
+        TEXT_MUTED
+    } else {
+        TEXT_PRIMARY
+    };
+    let bg = is_selected.then_some(ACCENT);
+    let ring = is_today && !is_selected;
+
+    button(
+        container(
+            text(day.to_string())
+                .font(FONT_MEDIUM)
+                .size(13)
+                .color(txt_color),
+        )
+        .width(Length::Fill)
+        .align_x(Alignment::Center),
+    )
+    .style(move |_, status: button::Status| button::Style {
+        background: Some(iced::Background::Color(if let Some(c) = bg {
+            c
+        } else if matches!(status, button::Status::Hovered) {
+            SURFACE_RAISED
+        } else {
+            Color::TRANSPARENT
+        })),
+        text_color: txt_color,
+        border: iced::Border {
+            color: if ring { ACCENT } else { Color::TRANSPARENT },
+            width: if ring { 1.0 } else { 0.0 },
+            radius: 6.0.into(),
+        },
+        ..Default::default()
+    })
+    .padding([4, 2])
+    .width(Length::FillPortion(1))
+    .on_press(Message::Nav(NavMsg::DatePickerSelect(date)))
+    .into()
 }
 
 fn status_badge(label: &str, color: Color) -> Element<'static, Message> {
