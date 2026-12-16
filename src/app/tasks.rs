@@ -24,6 +24,35 @@ fn parse_semver(v: &str) -> Option<(u32, u32, u32)> {
     Some((major, minor, patch))
 }
 
+/// Runs blocking work (file I/O) on tokio's blocking pool, so no runtime
+/// worker waits on the disk (RSUI-09).
+pub(super) async fn on_blocking_pool<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, tokio::task::JoinError> {
+    tokio::task::spawn_blocking(work).await
+}
+
+/// Reads the project cache off the runtime. A failed read and a failed join
+/// both count as no cache: the assignments are then fetched from Harvest.
+pub(super) async fn load_project_cache(data_dir: std::path::PathBuf) -> Option<ProjectCache> {
+    on_blocking_pool(move || ProjectCache::load(&data_dir))
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "could not read the project cache");
+            None
+        })
+}
+
+/// Writes the project cache off the runtime. Best effort: a failure only
+/// costs a reload next time, so it is logged and dropped.
+pub(super) async fn save_project_cache(cache: ProjectCache, data_dir: std::path::PathBuf) {
+    match on_blocking_pool(move || cache.save(&data_dir)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => tracing::warn!(error = %e, "could not save the project cache"),
+        Err(e) => tracing::warn!(error = %e, "could not save the project cache"),
+    }
+}
+
 /// Book every entry. When one fails, delete the ones already created so no
 /// partial booking stays behind. The error is the booking error; when a
 /// deletion fails too, it also says that some days remain in Harvest.
@@ -190,7 +219,7 @@ impl EasyHarvest {
             async move {
                 // Try cache first (24-hour TTL), unless the user explicitly requested a sync.
                 if !force
-                    && let Some(cache) = ProjectCache::load(&data_dir)
+                    && let Some(cache) = load_project_cache(data_dir.clone()).await
                     && cache.is_valid(now)
                 {
                     return Ok(cache.assignments);
@@ -199,10 +228,7 @@ impl EasyHarvest {
                     .list_all_my_project_assignments()
                     .await
                     .map_err(|e| super::report(&e))?;
-                // Best-effort cache write: a failure only costs a reload next time.
-                if let Err(e) = ProjectCache::new(assignments.clone(), now).save(&data_dir) {
-                    tracing::warn!(error = %e, "could not save the project cache");
-                }
+                save_project_cache(ProjectCache::new(assignments.clone(), now), data_dir).await;
                 Ok(assignments)
             },
             // M4-F3: pass the generation counter so stale responses are discarded.

@@ -1,5 +1,5 @@
 clippy::disallowed_methods 1
-clippy::let_underscore_must_use 15
+clippy::let_underscore_must_use 14
 clippy::many_single_char_names 1
 clippy::match_same_arms 2
 clippy::needless_pass_by_value 1

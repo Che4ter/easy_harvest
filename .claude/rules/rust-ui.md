@@ -23,7 +23,7 @@ paths:
 
 - **RSUI-08** Network, keyring and multi-file I/O run in `Task::perform` or `Task::future` and report back through a `Message`, never inside `update`. *(review: does update block on I/O?)*
 - **RSUI-09** Inside a future, a blocking std or OS call (`std::fs`, a blocking channel receive, keyring) goes through `tokio::task::spawn_blocking`. *(review: does an async body call a blocking API directly?)*
-- **RSUI-10** Never call `std::thread::sleep` on the iced or tokio runtime. *(planned check: clippy::disallowed_methods on `std::thread::sleep` (theme async))*
+- **RSUI-10** Never call `std::thread::sleep` on the iced or tokio runtime. *(check: clippy::disallowed_methods on `std::thread::sleep`)*
 - **RSUI-11** A future or `spawn_blocking` closure does not panic. *(review: can a panic leave a page waiting for a message that never comes?)*
 - **RSUI-12** `spawn_blocking` is only for bounded work that finishes; a loop that lives as long as the app runs on a named `std::thread::Builder` thread. *(review: does the blocking task ever end?)*
 - **RSUI-13** Events from another thread enter the app as a `Message` through a `Subscription` or channel; shared state another thread reads is written only from `update`. *(review: does another thread mutate app state directly?)*

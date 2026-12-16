@@ -1,8 +1,10 @@
+use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
 
 use iced::Subscription;
 use iced::advanced::subscription::{self, EventStream};
 use tokio::sync::Notify;
+use tokio::sync::mpsc::UnboundedReceiver;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 
@@ -44,7 +46,7 @@ pub enum TrayError {
     ThreadSpawn(#[source] std::io::Error),
     /// The tray thread did not report back within 5 seconds, or ended first.
     #[error("Tray init timed out")]
-    InitTimedOut(#[source] std::sync::mpsc::RecvTimeoutError),
+    InitTimedOut(#[source] RecvTimeoutError),
 }
 
 /// Commands sent from the iced subscription to the OS tray thread.
@@ -167,58 +169,117 @@ fn map_menu_event(id: &tray_icon::menu::MenuId, ids: &MenuIds) -> Option<TrayAct
     }
 }
 
-/// How long the tray thread sleeps after each poll of its channels and the
-/// platform event queue.  Bounds command/menu latency while keeping the thread
-/// idle between polls.
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-const TRAY_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-const TRAY_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+/// How long the subscription waits for the tray thread to report that the icon
+/// is up.  GTK or Win32 start in well under a second; past 5 s something hangs
+/// and the app runs without a tray rather than waiting on it.
+const TRAY_INIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Pump the platform event loop so the tray icon can process menu clicks and
-/// tray notification messages.  Never blocks.
-fn pump_platform_events() {
-    // Drain only what is pending: a blocking `main_iteration_do(true)` would
-    // stall the tray-command polling until the next GTK event arrives.
-    #[cfg(target_os = "linux")]
-    while gtk::events_pending() {
-        gtk::main_iteration_do(false);
-    }
-    #[cfg(target_os = "windows")]
-    #[expect(
-        unsafe_code,
-        reason = "Win32 message pump for the tray icon; windows-sys has no safe API"
-    )]
-    {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
-        };
-        // Drain all pending messages so the hidden window can process
-        // WM_COMMAND (menu clicks) and tray notification messages.
-        // SAFETY: MSG is a plain C struct; all-zero bytes are a valid value.
-        let mut msg = unsafe { std::mem::zeroed::<MSG>() };
-        // SAFETY: `msg` is a valid, writable MSG; a null HWND asks for any
-        // message of this thread.
-        while unsafe { PeekMessageW(&raw mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
-            // SAFETY: `msg` was filled by the PeekMessageW call above.
-            unsafe { TranslateMessage(&raw const msg) };
-            // SAFETY: `msg` was filled by the PeekMessageW call above.
-            unsafe { DispatchMessageW(&raw const msg) };
+/// Wakes the tray thread out of its blocking wait on the platform event
+/// source.  Built on the tray thread, which knows its event source, and handed
+/// to the subscription with the ready signal.
+type Wake = Box<dyn Fn() + Send + Sync>;
+
+/// The subscription's end of the command channel to the tray thread.
+///
+/// The tray thread sleeps in its platform event wait, not on the channel, so
+/// every command is followed by a wake.  Dropping this closes the channel and
+/// wakes the thread once more; the thread sees the closed channel and ends.
+struct TrayCommands {
+    tx: Option<std::sync::mpsc::Sender<TrayCommand>>,
+    wake: Wake,
+}
+
+impl TrayCommands {
+    /// Queue `cmd`, then wake the tray thread so it reads it now.  A tray
+    /// thread that has ended takes no commands; the command is dropped.
+    fn send(&self, cmd: TrayCommand) {
+        if let Some(tx) = &self.tx
+            && tx.send(cmd).is_ok()
+        {
+            (self.wake)();
         }
     }
 }
 
-/// One tick of the tray thread's pacing: pump pending platform events, then
-/// wait before the next poll.
-fn pump_and_wait(pump: impl FnOnce()) {
-    pump();
-    std::thread::sleep(TRAY_POLL_INTERVAL);
+impl Drop for TrayCommands {
+    fn drop(&mut self) {
+        // Close the channel before the wake, so the woken thread finds it closed.
+        drop(self.tx.take());
+        (self.wake)();
+    }
+}
+
+/// The platform event source of the tray thread on Linux: the GTK main context.
+#[cfg(target_os = "linux")]
+mod platform {
+    /// A wake that makes the GTK main context return from its blocking
+    /// iteration, or skip blocking in the next one if it is not waiting yet.
+    pub(super) fn waker() -> super::Wake {
+        let context = gtk::glib::MainContext::default();
+        Box::new(move || context.wakeup())
+    }
+
+    /// Block until GTK has dispatched one event (menu clicks arrive this way)
+    /// or [`waker`]'s wake comes.  Returns `false` when no event can come
+    /// any more; GTK never says so.
+    pub(super) fn wait_for_event() -> bool {
+        gtk::main_iteration_do(true);
+        true
+    }
+}
+
+/// The platform event source of the tray thread on Windows: the thread's
+/// message queue, which the tray icon's hidden window reads from.
+#[cfg(target_os = "windows")]
+#[expect(
+    unsafe_code,
+    reason = "Win32 message loop and thread wake-up for the tray icon; windows-sys has no safe API"
+)]
+mod platform {
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, GetMessageW, MSG, PostThreadMessageW, TranslateMessage, WM_NULL,
+    };
+
+    /// A wake that posts an empty message to the calling thread's queue.
+    /// Call on the tray thread.
+    pub(super) fn waker() -> super::Wake {
+        // SAFETY: GetCurrentThreadId has no preconditions.
+        let thread_id = unsafe { GetCurrentThreadId() };
+        Box::new(move || {
+            // SAFETY: plain values only. When the thread has ended the call
+            // either fails (nothing is posted) or, if Windows has reused the
+            // id for another thread of this process, posts a WM_NULL there.
+            // WM_NULL is a no-op for every window procedure and message loop,
+            // so a late wake to a reused id is harmless.
+            unsafe { PostThreadMessageW(thread_id, WM_NULL, 0, 0) };
+        })
+    }
+
+    /// Block until one message has arrived and been dispatched (menu clicks
+    /// and tray notifications reach the hidden window this way).  Returns
+    /// `false` on `WM_QUIT` or an error: no further message will come.
+    pub(super) fn wait_for_event() -> bool {
+        // SAFETY: MSG is a plain C struct; all-zero bytes are a valid value.
+        let mut msg = unsafe { std::mem::zeroed::<MSG>() };
+        // SAFETY: `msg` is a valid, writable MSG; a null HWND asks for any
+        // message of this thread, thread messages included.
+        let got = unsafe { GetMessageW(&raw mut msg, std::ptr::null_mut(), 0, 0) };
+        if got <= 0 {
+            return false;
+        }
+        // SAFETY: `msg` was filled by the GetMessageW call above.
+        unsafe { TranslateMessage(&raw const msg) };
+        // SAFETY: `msg` was filled by the GetMessageW call above.
+        unsafe { DispatchMessageW(&raw const msg) };
+        true
+    }
 }
 
 /// Spawn the OS thread that owns the `TrayIcon`.
 ///
-/// Returns a channel to receive tray actions from the menu, and a channel to
-/// send phase-update commands to the tray thread.
+/// Returns a channel to receive tray actions from the menu, and the handle
+/// that sends phase-update commands to the tray thread.
 ///
 /// # Errors
 ///
@@ -226,21 +287,15 @@ fn pump_and_wait(pump: impl FnOnce()) {
 /// - [`TrayError::Icon`] if the embedded icon pixels are rejected.
 /// - [`TrayError::Build`] if the platform refuses to create the tray icon.
 /// - [`TrayError::ThreadSpawn`] if the tray thread cannot be spawned.
-/// - [`TrayError::InitTimedOut`] if the thread does not report back within 5 seconds, or ends before it does.
-fn spawn_tray_thread(
+/// - [`TrayError::InitTimedOut`] if the thread does not report back within [`TRAY_INIT_TIMEOUT`], or ends before it does.
+async fn spawn_tray_thread(
     initial_phase: WorkPhase,
-) -> Result<
-    (
-        std::sync::mpsc::Receiver<TrayAction>,
-        std::sync::mpsc::Sender<TrayCommand>,
-    ),
-    TrayError,
-> {
-    let (action_tx, action_rx) = std::sync::mpsc::channel::<TrayAction>();
+) -> Result<(UnboundedReceiver<TrayAction>, TrayCommands), TrayError> {
+    let (action_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<TrayCommand>();
 
     // One-shot channel so the spawned thread can report success or failure.
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), TrayError>>();
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<Result<Wake, TrayError>>();
 
     std::thread::Builder::new()
         .name("tray-icon".into())
@@ -293,13 +348,15 @@ fn spawn_tray_thread(
                 clippy::let_underscore_must_use,
                 reason = "the receiver may already be gone; the thread ends right after"
             )]
-            let _ = ready_tx.send(Ok(()));
+            let _ = ready_tx.send(Ok(platform::waker()));
 
-            // Event loop: poll menu events, icon clicks, and incoming commands.
+            // Event loop: block on the platform event source, then handle what
+            // the dispatched event produced.  Menu and icon events are sent
+            // while this thread dispatches, so they are queued by the time
+            // `wait_for_event` returns; commands come with a wake.
             let menu_rx = MenuEvent::receiver();
             let icon_rx = TrayIconEvent::receiver();
             loop {
-                // Check for menu clicks (non-blocking).
                 while let Ok(event) = menu_rx.try_recv() {
                     if let Some(action) = map_menu_event(&event.id, &ids)
                         && action_tx.send(action).is_err()
@@ -308,7 +365,7 @@ fn spawn_tray_thread(
                     }
                 }
 
-                // Check for tray icon clicks — left-click toggles the window.
+                // Left-click on the tray icon toggles the window.
                 // Do NOT match DoubleClick: on Windows a double-click fires
                 // both Click and DoubleClick, causing ToggleWindow twice
                 // (open then immediately close).
@@ -325,35 +382,83 @@ fn spawn_tray_thread(
                     }
                 }
 
-                // Check for phase-update commands (non-blocking).
-                while let Ok(cmd) = cmd_rx.try_recv() {
-                    match cmd {
-                        TrayCommand::UpdatePhase(phase) => {
+                loop {
+                    match cmd_rx.try_recv() {
+                        Ok(TrayCommand::UpdatePhase(phase)) => {
                             let (new_menu, new_ids) = build_menu(phase);
                             tray_icon.set_menu(Some(Box::new(new_menu)));
                             ids = new_ids;
                         }
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => return, // subscription dropped
                     }
                 }
 
-                pump_and_wait(pump_platform_events);
+                if !platform::wait_for_event() {
+                    return;
+                }
             }
         })
         .map_err(TrayError::ThreadSpawn)?;
 
-    // Wait for the tray to initialise (with a timeout).
-    match ready_rx.recv_timeout(std::time::Duration::from_secs(5)) {
-        Ok(Ok(())) => Ok((action_rx, cmd_tx)),
-        Ok(Err(e)) => Err(e),
-        Err(e) => Err(TrayError::InitTimedOut(e)),
+    // Wait for the tray to initialise, without blocking a runtime thread.
+    match tokio::time::timeout(TRAY_INIT_TIMEOUT, ready_rx).await {
+        Ok(Ok(Ok(wake))) => Ok((
+            action_rx,
+            TrayCommands {
+                tx: Some(cmd_tx),
+                wake,
+            },
+        )),
+        Ok(Ok(Err(e))) => Err(e),
+        Ok(Err(_thread_ended)) => Err(TrayError::InitTimedOut(RecvTimeoutError::Disconnected)),
+        Err(_elapsed) => Err(TrayError::InitTimedOut(RecvTimeoutError::Timeout)),
+    }
+}
+
+/// What the subscription wakes up for while the tray runs.
+#[derive(Debug)]
+enum Wakeup {
+    /// The user picked a tray menu item or clicked the icon.
+    Action(TrayAction),
+    /// The app changed the work phase; the tray menu is rebuilt.
+    PhaseChanged,
+}
+
+/// Wait for the next tray action or phase change, without a timed wake-up.
+///
+/// A pending action comes before a pending phase change.  Once the tray
+/// thread has ended (`action_rx` closed), only phase changes come.
+async fn next_wakeup(action_rx: &mut UnboundedReceiver<TrayAction>, notify: &Notify) -> Wakeup {
+    // Both futures are cancel-safe: `recv` loses no message when dropped, and
+    // a `notify_one` with no waiter stays stored for the next `notified`.
+    tokio::select! {
+        biased;
+        // A closed channel yields `None`, which disables this branch.
+        Some(action) = action_rx.recv() => Wakeup::Action(action),
+        () = notify.notified() => Wakeup::PhaseChanged,
+    }
+}
+
+/// The app message for a tray action.
+fn action_message(action: &TrayAction) -> crate::app::Message {
+    use crate::app::{Message, WorkDayMsg};
+    match action {
+        TrayAction::ToggleWindow => Message::TrayToggle,
+        TrayAction::StartDay => Message::WorkDay(WorkDayMsg::Start),
+        TrayAction::StartBreak => Message::WorkDay(WorkDayMsg::StartBreak),
+        TrayAction::EndBreak => Message::WorkDay(WorkDayMsg::EndBreak),
+        TrayAction::EndDay => Message::WorkDay(WorkDayMsg::End),
+        TrayAction::ResumeDay => Message::WorkDay(WorkDayMsg::Resume),
+        TrayAction::Quit => Message::QuitApp,
     }
 }
 
 enum TrayState {
     Bootstrap(Arc<Mutex<WorkPhase>>, Arc<Notify>),
     Active {
-        action_rx: std::sync::mpsc::Receiver<TrayAction>,
-        cmd_tx: std::sync::mpsc::Sender<TrayCommand>,
+        action_rx: UnboundedReceiver<TrayAction>,
+        cmds: TrayCommands,
         notify: Arc<Notify>,
         phase: Arc<Mutex<WorkPhase>>,
     },
@@ -386,12 +491,12 @@ impl subscription::Recipe for TrayRecipe {
                 match state {
                     TrayState::Bootstrap(phase, notify) => {
                         let initial_phase = phase.lock().map_or_default(|p| *p);
-                        match spawn_tray_thread(initial_phase) {
-                            Ok((action_rx, cmd_tx)) => Some((
+                        match spawn_tray_thread(initial_phase).await {
+                            Ok((action_rx, cmds)) => Some((
                                 Message::TrayReady,
                                 TrayState::Active {
                                     action_rx,
-                                    cmd_tx,
+                                    cmds,
                                     notify,
                                     phase,
                                 },
@@ -403,66 +508,28 @@ impl subscription::Recipe for TrayRecipe {
                         }
                     }
                     TrayState::Active {
-                        action_rx,
-                        cmd_tx,
+                        mut action_rx,
+                        cmds,
                         notify,
                         phase,
                     } => {
-                        // Use tokio::select! to wait for either a menu action
-                        // or a notify signal to update the phase.
-                        loop {
-                            // First, drain any pending actions.
-                            if let Ok(action) = action_rx.try_recv() {
-                                let msg = match action {
-                                    TrayAction::ToggleWindow => Message::TrayToggle,
-                                    TrayAction::StartDay => {
-                                        Message::WorkDay(crate::app::WorkDayMsg::Start)
-                                    }
-                                    TrayAction::StartBreak => {
-                                        Message::WorkDay(crate::app::WorkDayMsg::StartBreak)
-                                    }
-                                    TrayAction::EndBreak => {
-                                        Message::WorkDay(crate::app::WorkDayMsg::EndBreak)
-                                    }
-                                    TrayAction::EndDay => {
-                                        Message::WorkDay(crate::app::WorkDayMsg::End)
-                                    }
-                                    TrayAction::ResumeDay => {
-                                        Message::WorkDay(crate::app::WorkDayMsg::Resume)
-                                    }
-                                    TrayAction::Quit => Message::QuitApp,
-                                };
-                                return Some((
-                                    msg,
-                                    TrayState::Active {
-                                        action_rx,
-                                        cmd_tx,
-                                        notify,
-                                        phase,
-                                    },
-                                ));
+                        let msg = match next_wakeup(&mut action_rx, &notify).await {
+                            Wakeup::Action(action) => action_message(&action),
+                            Wakeup::PhaseChanged => {
+                                let new_phase = phase.lock().map_or_default(|p| *p);
+                                cmds.send(TrayCommand::UpdatePhase(new_phase));
+                                Message::TrayMenuRefreshed
                             }
-
-                            // Wait for either a notify signal or a short timeout
-                            // to check the action channel again.
-                            tokio::select! {
-                                () = notify.notified() => {
-                                    let new_phase = phase.lock().map_or_default(|p| *p);
-                                    #[expect(
-                                        clippy::let_underscore_must_use,
-                                        reason = "the tray thread has ended when the receiver is gone"
-                                    )]
-                                    let _ = cmd_tx.send(TrayCommand::UpdatePhase(new_phase));
-                                    return Some((
-                                        Message::TrayMenuRefreshed,
-                                        TrayState::Active { action_rx, cmd_tx, notify, phase },
-                                    ));
-                                }
-                                () = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
-                                    // Loop back to check action_rx again.
-                                }
-                            }
-                        }
+                        };
+                        Some((
+                            msg,
+                            TrayState::Active {
+                                action_rx,
+                                cmds,
+                                notify,
+                                phase,
+                            },
+                        ))
                     }
                     TrayState::Failed => None,
                 }
@@ -497,7 +564,7 @@ mod tests {
             "Thread spawn error: no threads"
         );
         assert_eq!(
-            TrayError::InitTimedOut(std::sync::mpsc::RecvTimeoutError::Timeout).to_string(),
+            TrayError::InitTimedOut(RecvTimeoutError::Timeout).to_string(),
             "Tray init timed out"
         );
     }
@@ -508,23 +575,106 @@ mod tests {
         assert_eq!(TrayError::GtkInit.to_string(), "GTK init failed");
     }
 
+    /// What a test wake saw in the command channel each time it ran.
+    #[derive(Debug, PartialEq)]
+    enum Seen {
+        Command,
+        Empty,
+        Closed,
+    }
+
+    /// `TrayCommands` with a wake that records what the tray thread would
+    /// find in the channel at that moment.
+    fn recording_commands() -> (TrayCommands, Arc<Mutex<Vec<Seen>>>) {
+        let (tx, rx) = std::sync::mpsc::channel::<TrayCommand>();
+        let rx = Mutex::new(rx);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        let wake: Wake = Box::new(move || {
+            let observed = match rx.lock().unwrap().try_recv() {
+                Ok(TrayCommand::UpdatePhase(_)) => Seen::Command,
+                Err(TryRecvError::Empty) => Seen::Empty,
+                Err(TryRecvError::Disconnected) => Seen::Closed,
+            };
+            log.lock().unwrap().push(observed);
+        });
+        (TrayCommands { tx: Some(tx), wake }, seen)
+    }
+
     #[test]
-    fn tray_tick_waits_after_pumping_instead_of_spinning() {
-        // The tray thread runs `pump_and_wait` in an endless loop; without a
-        // wait it busy-loops at 100 % of a core.
-        const TICKS: u32 = 10;
-        assert!(TRAY_POLL_INTERVAL >= std::time::Duration::from_millis(5));
-        let mut pumps = 0;
-        let start = std::time::Instant::now();
-        for _ in 0..TICKS {
-            pump_and_wait(|| pumps += 1);
+    fn a_command_is_queued_before_the_tray_thread_is_woken() {
+        let (cmds, seen) = recording_commands();
+        cmds.send(TrayCommand::UpdatePhase(WorkPhase::Working));
+        assert_eq!(*seen.lock().unwrap(), [Seen::Command]);
+        drop(cmds);
+        assert_eq!(*seen.lock().unwrap(), [Seen::Command, Seen::Closed]);
+    }
+
+    #[tokio::test]
+    async fn a_pending_action_comes_before_a_pending_phase_change() {
+        // `select!` picks a random branch first unless biased; 64 rounds make
+        // an unbiased pick fail this test all but certainly.
+        for _ in 0..64 {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let notify = Notify::new();
+            tx.send(TrayAction::Quit).unwrap();
+            notify.notify_one();
+            assert!(matches!(
+                next_wakeup(&mut rx, &notify).await,
+                Wakeup::Action(TrayAction::Quit)
+            ));
+            assert!(matches!(
+                next_wakeup(&mut rx, &notify).await,
+                Wakeup::PhaseChanged
+            ));
         }
-        let elapsed = start.elapsed();
-        assert_eq!(pumps, TICKS);
-        assert!(
-            elapsed >= TRAY_POLL_INTERVAL * TICKS,
-            "{TICKS} ticks took {elapsed:?}, expected at least {:?}",
-            TRAY_POLL_INTERVAL * TICKS
-        );
+    }
+
+    #[tokio::test]
+    async fn phase_changes_still_come_after_the_tray_thread_ended() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
+        drop(tx);
+        let notify = Notify::new();
+        notify.notify_one();
+        let woke = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            next_wakeup(&mut rx, &notify),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(woke, Wakeup::PhaseChanged));
+    }
+
+    #[test]
+    fn tray_actions_map_to_their_app_messages() {
+        use crate::app::{Message, WorkDayMsg};
+        assert!(matches!(
+            action_message(&TrayAction::ToggleWindow),
+            Message::TrayToggle
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::StartDay),
+            Message::WorkDay(WorkDayMsg::Start)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::StartBreak),
+            Message::WorkDay(WorkDayMsg::StartBreak)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::EndBreak),
+            Message::WorkDay(WorkDayMsg::EndBreak)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::EndDay),
+            Message::WorkDay(WorkDayMsg::End)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::ResumeDay),
+            Message::WorkDay(WorkDayMsg::Resume)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::Quit),
+            Message::QuitApp
+        ));
     }
 }
