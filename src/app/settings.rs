@@ -1175,6 +1175,8 @@ fn migration_error_text(new_dir: &std::path::Path, e: &crate::state::StoreError)
                 .collect();
             format!("{}: {e}", name.join("/"))
         }
+        // Unreachable by construction: `migrate_data_files` only produces the
+        // `Write` and `Copy` cases above.
         _ => e.to_string(),
     }
 }

@@ -335,4 +335,23 @@ mod tests {
             )
         );
     }
+
+    #[test]
+    fn load_json_checked_unreadable_path_is_a_read_error_naming_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("data.json");
+        std::fs::create_dir(&path).unwrap();
+        let err = load_json_checked::<Dummy>(&path).unwrap_err();
+        assert!(matches!(err, StoreError::Read { .. }));
+        assert_eq!(err.path(), Some(path.as_path()));
+    }
+
+    #[test]
+    fn atomic_write_failure_is_a_write_error_naming_the_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("no_such_dir").join("data.json");
+        let err = atomic_write(&path, "{}").unwrap_err();
+        assert!(matches!(err, StoreError::Write { .. }));
+        assert_eq!(err.path(), Some(path.as_path()));
+    }
 }

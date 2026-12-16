@@ -99,11 +99,13 @@ mod tests {
         for e in &errors {
             assert_eq!(e.to_string(), "disk on fire");
         }
+        let source = serde_json::from_str::<i32>("x").unwrap_err();
+        let expected = source.to_string();
         let serialize = StoreError::Serialize {
             path: PathBuf::from("/data/secret-folder/x.json"),
-            source: serde_json::from_str::<i32>("x").unwrap_err(),
+            source,
         };
-        assert!(!serialize.to_string().contains("secret-folder"));
+        assert_eq!(serialize.to_string(), expected);
     }
 
     #[test]

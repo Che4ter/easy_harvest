@@ -227,4 +227,20 @@ mod tests {
         assert_eq!(budgets[0].name, "Old Budget");
         assert_eq!(budgets[0].id, 1);
     }
+
+    #[test]
+    fn load_reports_a_corrupt_file_and_its_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("project_budgets.json");
+        std::fs::write(&file, b"not json").unwrap();
+        let (store, corrupt) = ProjectBudgetStore::load(dir.path());
+        assert!(store.budgets_for(2026).is_empty());
+        assert_eq!(
+            corrupt,
+            Some(crate::state::io::CorruptFile {
+                file,
+                backup: Some(dir.path().join("project_budgets.json.corrupt")),
+            })
+        );
+    }
 }

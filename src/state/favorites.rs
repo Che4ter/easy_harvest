@@ -428,4 +428,35 @@ mod tests {
         assert!(opt.matches_query("ack")); // "Backend" contains "ack"
         assert!(!opt.matches_query("acmez")); // no match when substring not present
     }
+
+    #[test]
+    fn load_reports_a_corrupt_file_and_its_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("favorites.json");
+        std::fs::write(&file, b"not json").unwrap();
+        let (_, corrupt) = Favorites::load(dir.path());
+        assert_eq!(
+            corrupt,
+            Some(crate::state::io::CorruptFile {
+                file,
+                backup: Some(dir.path().join("favorites.json.corrupt")),
+            })
+        );
+    }
+
+    #[test]
+    fn load_of_a_missing_file_reports_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Favorites::load(dir.path()).1, None);
+    }
+
+    #[test]
+    fn save_into_a_data_dir_that_is_a_file_is_a_write_error_naming_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        std::fs::write(&data_dir, b"x").unwrap();
+        let err = Favorites::default().save(&data_dir).unwrap_err();
+        assert!(matches!(err, crate::state::StoreError::Write { .. }));
+        assert_eq!(err.path(), Some(data_dir.as_path()));
+    }
 }

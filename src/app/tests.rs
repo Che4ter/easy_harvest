@@ -4411,3 +4411,72 @@ fn two_corrupt_stores_make_one_banner_listing_both() {
     assert!(banner.contains("favorites.json.corrupt, "));
     assert!(banner.ends_with("templates.json.corrupt"));
 }
+
+fn startup(dir: &std::path::Path) -> StartupStores {
+    let bootstrap = BootstrapConfig {
+        data_dir: dir.to_path_buf(),
+    };
+    let today = NaiveDate::from_ymd_opt(2026, 4, 10).unwrap();
+    load_startup_stores(&bootstrap, None, today)
+}
+
+#[test]
+fn startup_with_one_corrupt_file_gives_one_banner_naming_its_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("favorites.json"), b"not json").unwrap();
+    let banner = startup(dir.path()).banner;
+    let backup = dir.path().join("favorites.json.corrupt");
+    assert!(backup.exists());
+    assert_eq!(
+        banner,
+        Some(format!(
+            "Some saved data could not be read and was reset. Backups: {}",
+            backup.display()
+        ))
+    );
+}
+
+#[test]
+fn startup_with_nothing_saved_gives_no_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(startup(dir.path()).banner, None);
+}
+
+#[test]
+fn startup_with_two_corrupt_files_gives_one_banner_listing_both() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("settings.json"), b"not json").unwrap();
+    write_corrupt_month(dir.path(), "2026-04.json");
+    let banner = startup(dir.path()).banner.unwrap();
+    let settings = dir.path().join("settings.json.corrupt");
+    let month = dir.path().join("work_days").join("2026-04.json.corrupt");
+    assert_eq!(
+        banner,
+        format!(
+            "Some saved data could not be read and was reset. Backups: {}, {}",
+            settings.display(),
+            month.display()
+        )
+    );
+}
+
+#[test]
+fn startup_carries_the_bootstrap_report_into_the_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = crate::state::io::CorruptFile {
+        file: dir.path().join("bootstrap.json"),
+        backup: None,
+    };
+    let bootstrap = BootstrapConfig {
+        data_dir: dir.path().to_path_buf(),
+    };
+    let today = NaiveDate::from_ymd_opt(2026, 4, 10).unwrap();
+    let banner = load_startup_stores(&bootstrap, Some(report), today).banner;
+    assert_eq!(
+        banner,
+        Some(format!(
+            "Some saved data could not be read and was reset. Backups: {} (no backup)",
+            dir.path().join("bootstrap.json").display()
+        ))
+    );
+}

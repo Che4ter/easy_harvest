@@ -475,36 +475,72 @@ impl std::fmt::Debug for EasyHarvest {
     }
 }
 
+/// The stores read from the data directory at start-up, with the one banner
+/// naming the backups of every corrupt file found.
+struct StartupStores {
+    settings: Settings,
+    work_day_store: WorkDayStore,
+    favorites: Favorites,
+    templates: Templates,
+    project_tracking: ProjectTrackingPageState,
+    overtime_adjustments: OvertimeAdjustmentStore,
+    team_settings: crate::state::team::TeamSettings,
+    banner: Option<String>,
+}
+
+/// Load every start-up store below the bootstrap's data directory.
+/// `bootstrap_corrupt` is the report of the bootstrap load, which happens
+/// before this (it reads the OS config directory, not the data directory).
+fn load_startup_stores(
+    bootstrap: &BootstrapConfig,
+    bootstrap_corrupt: Option<crate::state::io::CorruptFile>,
+    today: NaiveDate,
+) -> StartupStores {
+    let mut corrupt = Vec::new();
+    corrupt.extend(bootstrap_corrupt);
+    let (settings, c) = Settings::load(&bootstrap.data_dir);
+    corrupt.extend(c);
+    let (work_day_store, c) = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
+    corrupt.extend(c);
+    let (favorites, c) = Favorites::load(&settings.data_dir);
+    corrupt.extend(c);
+    let (templates, c) = Templates::load(&settings.data_dir);
+    corrupt.extend(c);
+    let (project_tracking, c) = ProjectTrackingPageState::new(&settings.data_dir, today.year());
+    corrupt.extend(c);
+    let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(&settings.data_dir);
+    corrupt.extend(c);
+    let (team_settings, c) = crate::state::team::TeamSettings::load(&settings.data_dir);
+    corrupt.extend(c);
+    StartupStores {
+        settings,
+        work_day_store,
+        favorites,
+        templates,
+        project_tracking,
+        overtime_adjustments,
+        team_settings,
+        banner: crate::state::io::corrupt_banner(&corrupt),
+    }
+}
+
 impl EasyHarvest {
     pub(crate) fn new() -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
 
-        let mut corrupt = Vec::new();
         let (bootstrap, bootstrap_corrupt) = BootstrapConfig::load();
-        corrupt.extend(bootstrap_corrupt);
-        let (settings, settings_corrupt) = Settings::load(&bootstrap.data_dir);
-        corrupt.extend(settings_corrupt);
-        #[cfg(debug_assertions)]
-        eprintln!("[startup] Settings::load          {:?}", t0.elapsed());
-
         let today = Local::now().naive_local().date();
-        let (work_day_store, c) =
-            WorkDayStore::load(&settings.data_dir, today.year(), today.month());
-        corrupt.extend(c);
-        #[cfg(debug_assertions)]
-        eprintln!("[startup] WorkDayStore::load       {:?}", t0.elapsed());
-
-        let (favorites, c) = Favorites::load(&settings.data_dir);
-        corrupt.extend(c);
-        let (templates, c) = Templates::load(&settings.data_dir);
-        corrupt.extend(c);
-        let (project_tracking, c) = ProjectTrackingPageState::new(&settings.data_dir, today.year());
-        corrupt.extend(c);
-        let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(&settings.data_dir);
-        corrupt.extend(c);
-        let (team_settings, c) = crate::state::team::TeamSettings::load(&settings.data_dir);
-        corrupt.extend(c);
+        let StartupStores {
+            settings,
+            work_day_store,
+            favorites,
+            templates,
+            project_tracking,
+            overtime_adjustments,
+            team_settings,
+            banner: startup_banner,
+        } = load_startup_stores(&bootstrap, bootstrap_corrupt, today);
         #[cfg(debug_assertions)]
         eprintln!("[startup] JSON loads done          {:?}", t0.elapsed());
 
@@ -546,7 +582,7 @@ impl EasyHarvest {
             holiday_stats: None,
             month_summaries: None,
             loading: false,
-            error_banner: crate::state::io::corrupt_banner(&corrupt),
+            error_banner: startup_banner,
             token_notice: None,
             impersonating: None,
             entries_gen: 0,

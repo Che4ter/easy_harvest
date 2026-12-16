@@ -211,4 +211,27 @@ mod tests {
         let dates: Vec<NaiveDate> = store.all_days().map(|d| d.date).collect();
         assert_eq!(dates, vec![date(7), date(10), date(14)]);
     }
+
+    #[test]
+    fn save_after_failed_load_is_not_loaded_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = WorkDayStore::path(dir.path(), 2026, 4);
+        std::fs::create_dir_all(&file).unwrap();
+        let (store, backup) = WorkDayStore::load(dir.path(), 2026, 4);
+        assert_eq!(backup, None);
+        let err = store.save(dir.path()).unwrap_err();
+        assert!(matches!(
+            err,
+            crate::state::StoreError::NotLoaded {
+                year: 2026,
+                month: 4
+            }
+        ));
+        assert_eq!(
+            err.to_string(),
+            "not saving 2026-04: the existing file could not be read earlier in this session"
+        );
+        // Still the directory the test made: nothing replaced it.
+        assert!(file.is_dir());
+    }
 }
