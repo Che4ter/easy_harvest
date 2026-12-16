@@ -5,7 +5,6 @@
 //! its budget fails the test; so does a lint under it, so the budget only ever goes down.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -409,7 +408,7 @@ fn expect_budget_holds() {
         fs::read_to_string(root.join("expect-budget.txt")).expect("read expect-budget.txt");
     let budget = parse_budget(&budget_text);
 
-    let mut problems = String::new();
+    let mut problems: Vec<String> = Vec::new();
     let all: BTreeSet<&String> = totals.keys().chain(budget.keys()).collect();
     for lint in all {
         let have = totals.get(lint).copied().unwrap_or(0);
@@ -418,16 +417,18 @@ fn expect_budget_holds() {
             .get(lint)
             .map_or_else(String::new, |f| f.join(", "));
         if have > max {
-            let _ = writeln!(
-                problems,
+            problems.push(format!(
                 "{lint}: {have} #[expect] sites, budget {max}. Fix the code instead of adding an exemption (files: {files})."
-            );
+            ));
         } else if have < max {
-            let _ = writeln!(
-                problems,
+            problems.push(format!(
                 "{lint}: {have} #[expect] sites, budget {max}. Lower the budget in expect-budget.txt to {have} (ratchet)."
-            );
+            ));
         }
     }
-    assert!(problems.is_empty(), "expect budget violated:\n{problems}");
+    assert!(
+        problems.is_empty(),
+        "expect budget violated:\n{}",
+        problems.join("\n")
+    );
 }

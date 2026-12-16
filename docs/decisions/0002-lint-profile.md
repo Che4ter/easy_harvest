@@ -325,12 +325,12 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `api-shape` | `clippy::needless_pass_by_value` | 2 | +1 | ed97e42 |
 | `ci-hardening` | unused dependencies: `cargo shear` (RSDEP-03) | 0 | 0 | 74b3e53 |
 | `docs` | `clippy::missing_errors_doc` | 43 | 0 | `fc2e71f` |
-| `panics` | `clippy::unwrap_used` | 2 | 0 | this commit |
-| `panics` | `clippy::expect_used` | 21 | 0 | this commit |
-| `panics` | `clippy::panic` | 2 | 0 | this commit |
-| `panics` | `clippy::string_slice` | 7 | 0 | this commit |
-| `panics` | `clippy::indexing_slicing` | 5 | 0 | this commit |
-| `panics` | `clippy::missing_panics_doc` | 6 | 0 | this commit |
+| `panics` | `clippy::unwrap_used` | 2 | 0 | d1ad600 |
+| `panics` | `clippy::expect_used` | 21 | 0 | d1ad600 |
+| `panics` | `clippy::panic` | 2 | 0 | d1ad600 |
+| `panics` | `clippy::string_slice` | 7 | 0 | d1ad600 |
+| `panics` | `clippy::indexing_slicing` | 5 | 0 | d1ad600 |
+| `panics` | `clippy::missing_panics_doc` | 6 | 0 | d1ad600 |
 
 `ci-hardening`, unused dependencies: cargo-machete 0.10.1 (published 2026-11-16) and
 cargo-shear 1.14.1 (published 2026-11-13) both report nothing on the current tree, so neither
