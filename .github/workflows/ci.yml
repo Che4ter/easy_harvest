@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   linux:
-    name: Linux (fmt, clippy, probe, test)
+    name: Linux (fmt, clippy, probe, test, hook test)
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -25,7 +25,8 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
         with:
-          toolchain: stable
+          # Pinned; bump deliberately with rust-version in Cargo.toml.
+          toolchain: 1.100.1
           components: rustfmt, clippy
 
       - name: Cache Cargo registry
@@ -46,13 +47,16 @@ jobs:
         run: cargo fmt --check
 
       - name: cargo clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: Disallowed paths in clippy.toml resolve
         run: scripts/check-disallowed.sh
 
       - name: cargo test
-        run: cargo test
+        run: cargo test --locked
+
+      - name: clippy-feedback hook test
+        run: scripts/test-clippy-feedback.sh
 
   windows:
     name: Windows (clippy, test)
@@ -65,7 +69,8 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
         with:
-          toolchain: stable
+          # Pinned; bump deliberately with rust-version in Cargo.toml.
+          toolchain: 1.100.1
           components: clippy
 
       - name: Cache Cargo registry
@@ -78,10 +83,10 @@ jobs:
           restore-keys: ci-${{ runner.os }}-cargo-
 
       - name: cargo clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: cargo test
-        run: cargo test
+        run: cargo test --locked
 
   deny:
     name: cargo-deny
