@@ -341,7 +341,7 @@ impl EasyHarvest {
                 }
                 self.settings_form.connecting = true;
                 self.settings_form.error = None;
-                let client = match HarvestClient::new(token, account_id) {
+                let client = match HarvestClient::new(&token, &account_id) {
                     Ok(c) => c,
                     Err(e) => {
                         self.settings_form.connecting = false;
@@ -373,7 +373,7 @@ impl EasyHarvest {
                         }
                         self.settings.account_id.clone_from(&account_id);
                         self.save_settings_or_warn();
-                        let client = match HarvestClient::new(token, account_id) {
+                        let client = match HarvestClient::new(&token, &account_id) {
                             Ok(c) => c,
                             Err(e) => {
                                 self.settings_form.error =

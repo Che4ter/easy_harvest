@@ -488,7 +488,7 @@ impl EasyHarvest {
 
         let client = token
             .as_ref()
-            .and_then(|t| HarvestClient::new(t.clone(), settings.account_id.clone()).ok());
+            .and_then(|t| HarvestClient::new(t, &settings.account_id).ok());
 
         let initial_page = if client.is_some() && !settings.account_id.is_empty() {
             Page::Day
