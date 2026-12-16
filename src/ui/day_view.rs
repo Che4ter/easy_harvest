@@ -1,4 +1,3 @@
-use chrono::{Datelike, Local, NaiveDate, Weekday};
 use iced::widget::{
     Space, button, column, combo_box, container, row, scrollable, text, text_input,
 };
@@ -13,6 +12,7 @@ use crate::harvest::models::TimeEntry;
 use crate::state::favorites::ProjectOption;
 use crate::state::templates::split_chips;
 use crate::state::work_day::WorkPhase;
+use crate::time::{Date, Weekday};
 
 use super::{
     LIST_ROW_SPACING, caption, compact_ghost_btn, danger_btn_style, dropdown_container_style,
@@ -54,18 +54,10 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 // ── Date header ───────────────────────────────────────────────────────────────
 
 fn date_header(state: &EasyHarvest) -> Element<'_, Message> {
-    let today = Local::now().naive_local().date();
-    let d = state.current_date;
+    let today = crate::time::bridge_local_now().date();
+    let d = Date::from_chrono(state.current_date);
 
-    let weekday = match d.weekday() {
-        Weekday::Mon => "Monday",
-        Weekday::Tue => "Tuesday",
-        Weekday::Wed => "Wednesday",
-        Weekday::Thu => "Thursday",
-        Weekday::Fri => "Friday",
-        Weekday::Sat => "Saturday",
-        Weekday::Sun => "Sunday",
-    };
+    let weekday = d.weekday().name();
     let date_str = format!("{weekday}, {} {}", month_name(d.month()), d.day());
     let is_today = d == today;
 
@@ -171,11 +163,11 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     let expected = state.cached_expected_hours;
 
     // Drive the bar off the work day tracker so it reflects actual time at desk.
-    let now = Local::now().naive_local();
+    let now = crate::time::bridge_local_now();
     let work_day = state
         .work_day_store
-        .get_or_default(crate::time::Date::from_chrono(state.current_date));
-    let worked_h = work_day.worked_hours(crate::time::Time::from_chrono(now.time()));
+        .get_or_default(Date::from_chrono(state.current_date));
+    let worked_h = work_day.worked_hours(now.time());
     let phase = work_day.phase();
 
     // How many worked hours have not yet been entered in Harvest.
@@ -264,17 +256,16 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
 // ── Work-day strip ────────────────────────────────────────────────────────────
 
 fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
-    let now = Local::now().naive_local();
+    let now = crate::time::bridge_local_now();
     let today = now.date();
-    let is_today = state.current_date == today;
-    let work_day = state
-        .work_day_store
-        .get_or_default(crate::time::Date::from_chrono(state.current_date));
+    let current = Date::from_chrono(state.current_date);
+    let is_today = current == today;
+    let work_day = state.work_day_store.get_or_default(current);
     let phase = work_day.phase();
 
     // Future days can't have worked hours; past days stay visible so forgotten
     // days can be filled in.
-    if state.current_date > today && phase == WorkPhase::NotStarted {
+    if current > today && phase == WorkPhase::NotStarted {
         return Space::new().into();
     }
 
@@ -952,10 +943,10 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
     // so the button label reflects what pressing it does.
     let fill_remaining = state
         .work_day_store
-        .get_or_default(crate::time::Date::from_chrono(state.current_date))
+        .get_or_default(Date::from_chrono(state.current_date))
         .unbooked_hours(
             booked_total - editing_hours,
-            crate::time::Time::from_chrono(Local::now().naive_local().time()),
+            crate::time::bridge_local_now().time(),
         );
 
     let hours_label: Element<Message> = if fill_remaining > 0.01 {
@@ -1087,20 +1078,21 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
 // ── Date picker calendar ──────────────────────────────────────────────────────
 
 fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
-    let today = Local::now().naive_local().date();
-    let m = state.date_picker.month;
+    let today = crate::time::bridge_local_now().date();
+    let m = Date::from_chrono(state.date_picker.month);
+    let current = Date::from_chrono(state.current_date);
     let year = m.year();
     let month = m.month();
 
     // An impossible month yields an empty grid.
     let (offset, days_in_month) = match (
-        crate::time::Date::month_start(year, month).map(crate::time::Date::to_chrono),
-        crate::time::Date::next_month_start(year, month).map(crate::time::Date::to_chrono),
+        Date::month_start(year, month),
+        Date::next_month_start(year, month),
     ) {
         (Some(first_day), Some(next_month)) => (
-            first_day.weekday().num_days_from_monday(),
+            first_day.weekday().days_from_monday(),
             // Always 28..=31; an impossible value yields an empty grid.
-            u32::try_from((next_month - first_day).num_days()).unwrap_or(0),
+            u32::try_from(first_day.days_until(next_month)).unwrap_or(0),
         ),
         _ => (0, 0),
     };
@@ -1142,12 +1134,13 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
                         container(Space::new()).width(Length::FillPortion(1)).into()
                     } else {
                         let day = idx - offset + 1;
-                        let Some(date) = NaiveDate::from_ymd_opt(year, month, day) else {
+                        let Some(date) = Date::new(year, month, day) else {
                             return container(Space::new()).width(Length::FillPortion(1)).into();
                         };
-                        let is_selected = date == state.current_date;
+                        let is_selected = date == current;
                         let is_today = date == today;
-                        let is_weekend = matches!(date.weekday(), Weekday::Sat | Weekday::Sun);
+                        let is_weekend =
+                            matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday);
 
                         let txt_color = if is_selected {
                             Color::WHITE
@@ -1189,7 +1182,7 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
                         })
                         .padding([4, 2])
                         .width(Length::FillPortion(1))
-                        .on_press(Message::Nav(NavMsg::DatePickerSelect(date)))
+                        .on_press(Message::Nav(NavMsg::DatePickerSelect(date.to_chrono())))
                         .into()
                     }
                 })

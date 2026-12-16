@@ -1,5 +1,4 @@
 use crate::secret::ApiToken;
-use chrono::{Datelike, Local};
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
@@ -342,7 +341,7 @@ fn wizard_profile(state: &EasyHarvest) -> Element<'_, Message> {
 // ── Work Profile section ──────────────────────────────────────────────────────
 
 fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
-    let year = Local::now().year();
+    let year = crate::time::bridge_local_now().date().year();
     let hpd = state.settings.expected_hours_per_day();
     let hpw = state.settings.expected_hours_per_week();
     let eff_hols = state.settings.effective_holiday_days_for(year);
@@ -1098,7 +1097,7 @@ fn team_member_settings_card<'a>(
     member: &'a crate::state::team::TeamMember,
 ) -> Element<'a, Message> {
     let id = member.harvest_user_id;
-    let year = Local::now().naive_local().date().year();
+    let year = crate::time::bridge_local_now().date().year();
 
     let header = row![
         text(format!("{}  ·  #{id}", member.display_name))

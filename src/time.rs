@@ -36,7 +36,8 @@ pub struct Timestamp(DateTime<Utc>);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LocalDateTime(NaiveDateTime);
 
-/// A span of whole seconds. Not persisted.
+/// A span of whole seconds. Not persisted. Each span is truncated to whole
+/// seconds before summing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Duration(i64);
 
@@ -62,6 +63,36 @@ pub enum Weekday {
 const MONTH_ABBREV: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
+
+impl Weekday {
+    /// The English name (`Monday` .. `Sunday`).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Monday => "Monday",
+            Self::Tuesday => "Tuesday",
+            Self::Wednesday => "Wednesday",
+            Self::Thursday => "Thursday",
+            Self::Friday => "Friday",
+            Self::Saturday => "Saturday",
+            Self::Sunday => "Sunday",
+        }
+    }
+
+    /// 0 for Monday .. 6 for Sunday.
+    #[must_use]
+    pub fn days_from_monday(self) -> u32 {
+        match self {
+            Self::Monday => 0,
+            Self::Tuesday => 1,
+            Self::Wednesday => 2,
+            Self::Thursday => 3,
+            Self::Friday => 4,
+            Self::Saturday => 5,
+            Self::Sunday => 6,
+        }
+    }
+}
 
 impl Duration {
     pub const ZERO: Self = Self(0);
@@ -156,6 +187,13 @@ impl Date {
             chrono::Weekday::Sat => Weekday::Saturday,
             chrono::Weekday::Sun => Weekday::Sunday,
         }
+    }
+
+    /// The ISO 8601 week-numbering year and week number (1..=53).
+    #[must_use]
+    pub fn iso_week(self) -> (i32, u32) {
+        let week = self.0.iso_week();
+        (week.year(), week.week())
     }
 
     /// `days` later (earlier when negative); `None` outside the supported range.
@@ -334,6 +372,15 @@ impl Timestamp {
     }
 }
 
+/// The current local date and time.
+///
+/// Temporary until clock injection (Task 22/23): the one place the not yet
+/// injected clock reads of the domain and view modules go through.
+#[must_use]
+pub(crate) fn bridge_local_now() -> LocalDateTime {
+    LocalDateTime(Local::now().naive_local())
+}
+
 impl LocalDateTime {
     /// The given date at the given time of day.
     #[must_use]
@@ -508,6 +555,9 @@ mod tests {
         assert_eq!(date.slash(), "2026/03/02");
         assert_eq!(date.to_string(), "2026-03-02");
         assert_eq!(format!("{date:?}"), "2026-03-02");
+        assert_eq!(date.iso_week(), (2026, 10));
+        assert_eq!(d(2025, 12, 29).iso_week(), (2026, 1));
+        assert_eq!(d(2027, 1, 1).iso_week(), (2026, 53));
         assert_eq!(date.month_abbrev(), "Mar");
         assert_eq!(d(2026, 12, 31).month_abbrev(), "Dec");
         assert_eq!(date.add_days(-2), Some(d(2026, 2, 28)));
@@ -517,6 +567,12 @@ mod tests {
         assert_eq!(date.days_until(d(2026, 2, 28)), -2);
         assert_eq!(Date::new(2026, 2, 29), None);
         assert!(Weekday::Monday < Weekday::Sunday);
+        assert_eq!(Weekday::Monday.name(), "Monday");
+        assert_eq!(Weekday::Wednesday.name(), "Wednesday");
+        assert_eq!(Weekday::Sunday.name(), "Sunday");
+        assert_eq!(Weekday::Monday.days_from_monday(), 0);
+        assert_eq!(Weekday::Friday.days_from_monday(), 4);
+        assert_eq!(Weekday::Sunday.days_from_monday(), 6);
     }
 
     #[test]
@@ -600,6 +656,14 @@ mod tests {
             let stamp: Timestamp = serde_json::from_str(input).expect("timestamp");
             assert_eq!(serde_json::to_string(&stamp).expect("ser"), output);
         }
+    }
+
+    #[test]
+    fn bridge_local_now_reads_the_local_clock() {
+        let before = LocalDateTime(Local::now().naive_local());
+        let got = bridge_local_now();
+        let after = LocalDateTime(Local::now().naive_local());
+        assert!(before <= got && got <= after);
     }
 
     #[test]

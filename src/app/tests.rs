@@ -3059,8 +3059,8 @@ use crate::unsubmitted::UnsubmittedWeek;
 
 fn one_week() -> Vec<UnsubmittedWeek> {
     vec![UnsubmittedWeek {
-        monday: NaiveDate::from_ymd_opt(2026, 7, 6).unwrap(),
-        through: NaiveDate::from_ymd_opt(2026, 7, 12).unwrap(),
+        monday: crate::time::Date::new(2026, 7, 6).unwrap(),
+        through: crate::time::Date::new(2026, 7, 12).unwrap(),
         hours: 8.0,
     }]
 }
@@ -4623,11 +4623,12 @@ fn profile_error_texts_are_unchanged() {
 }
 
 #[test]
-fn profile_first_work_day_error_keeps_its_cause() {
+fn profile_first_work_day_error_is_its_own_variant() {
+    // The facade parser carries no cause, so the variant is unit-like.
     let e = profile_form("41", "80", "25", "nope")
         .validate_profile()
         .unwrap_err();
-    assert!(std::error::Error::source(&e).is_some());
+    assert!(matches!(e, super::settings::ProfileError::FirstWorkDay));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use super::{
     BillablePageState, BootstrapConfig, Datelike, EasyHarvest, Favorites, HarvestClient, Local,
-    Message, NaiveDate, OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday,
-    Task, Templates, VacationPageState, swiss_public_holidays,
+    Message, OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday, Task,
+    Templates, VacationPageState, swiss_public_holidays,
 };
 use crate::secret::ApiToken;
 use crate::state::token;
@@ -57,7 +57,7 @@ pub enum ProfileError {
     #[error("Invalid holiday days")]
     Holidays,
     #[error("Invalid first work day \u{2014} use DD.MM.YYYY")]
-    FirstWorkDay(#[source] chrono::ParseError),
+    FirstWorkDay,
 }
 
 /// Why the carryover inputs were rejected. `Display` is the text the form shows.
@@ -111,9 +111,7 @@ impl SettingsFormState {
         let first_work_day = if raw.is_empty() {
             None
         } else {
-            Some(Date::from_chrono(
-                NaiveDate::parse_from_str(raw, "%d.%m.%Y").map_err(ProfileError::FirstWorkDay)?,
-            ))
+            Some(Date::parse_swiss(raw).ok_or(ProfileError::FirstWorkDay)?)
         };
         Ok(ValidatedProfile {
             weekly_hours,

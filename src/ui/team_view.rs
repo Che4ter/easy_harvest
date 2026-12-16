@@ -1,4 +1,3 @@
-use chrono::{Datelike, Local};
 use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
@@ -11,7 +10,7 @@ use crate::app::{
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
-    let year = Local::now().naive_local().date().year();
+    let year = crate::time::bridge_local_now().date().year();
 
     if state.team_settings.members.is_empty() {
         return scrollable(

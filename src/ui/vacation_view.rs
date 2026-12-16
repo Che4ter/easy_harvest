@@ -1,4 +1,3 @@
-use chrono::{Datelike, Local, NaiveDate};
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
@@ -102,7 +101,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .into();
     }
 
-    let today = Local::now().naive_local().date();
+    let today = crate::time::bridge_local_now().date();
 
     // Filter and sort vacation entries for this year
     let mut vac_entries: Vec<&TimeEntry> = state
@@ -173,7 +172,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             .iter()
             .map(|e| {
                 let is_future =
-                    NaiveDate::parse_from_str(&e.spent_date, "%Y-%m-%d").is_ok_and(|d| d > today);
+                    crate::time::Date::parse_iso(&e.spent_date).is_some_and(|d| d > today);
                 vacation_row(e, expected_per_day, is_future, impersonating)
             })
             .collect();
@@ -384,8 +383,8 @@ fn vacation_row(
     is_future: bool,
     impersonating: bool,
 ) -> Element<'_, Message> {
-    let date_str = NaiveDate::parse_from_str(&entry.spent_date, "%Y-%m-%d").map_or_else(
-        |_| entry.spent_date.clone(),
+    let date_str = crate::time::Date::parse_iso(&entry.spent_date).map_or_else(
+        || entry.spent_date.clone(),
         |d| format!("{:2} {}", d.day(), month_abbr(d.month())),
     );
 

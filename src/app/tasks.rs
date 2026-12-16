@@ -1096,12 +1096,12 @@ pub(super) fn year_balance_and_holidays(
     let balance = year_to_date_balance(
         &ytd_entries,
         year,
-        effective_start,
+        effective_start.map(crate::time::Date::from_chrono),
         expected_per_day,
         public_holidays,
         carryover,
         adj_total,
-        balance_end,
+        crate::time::Date::from_chrono(balance_end),
     );
     let holidays = crate::stats::holiday_stats(
         all_entries,
@@ -1137,9 +1137,9 @@ pub(super) fn month_summaries_ytd(
     crate::stats::month_summaries(
         &ytd_entries,
         year,
-        effective_start,
+        effective_start.map(crate::time::Date::from_chrono),
         expected_per_day,
         public_holidays,
-        balance_end,
+        crate::time::Date::from_chrono(balance_end),
     )
 }

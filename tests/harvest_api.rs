@@ -14,6 +14,12 @@ use easy_harvest::harvest::client::{HarvestClient, HarvestError};
 use easy_harvest::harvest::models::{CreateTimeEntry, UpdateTimeEntry};
 use easy_harvest::state::token;
 use easy_harvest::stats;
+use easy_harvest::time::Date;
+
+/// The facade date for a chrono date (the tests move to the facade in Task 24).
+fn facade(date: NaiveDate) -> Date {
+    Date::new(date.year(), date.month(), date.day()).expect("a real calendar date")
+}
 
 /// Returns a Monday at least 30 days in the future, safe to use as a test date.
 fn safe_test_date() -> String {
@@ -278,7 +284,7 @@ async fn test_stats_current_month() {
 
     println!("Entries for {from} – {to}: {}", entries.len());
 
-    let period = stats::period_stats(&entries, from, to, 8.0, &[], today);
+    let period = stats::period_stats(&entries, from, to, 8.0, &[], facade(today));
     println!("  Total hours:    {:.2}h", period.total_hours);
     println!("  Expected hours: {:.2}h", period.expected_hours);
     println!("  Balance:        {:+.2}h", period.balance_hours);
@@ -330,7 +336,7 @@ async fn test_stats_holiday_year() {
     );
 
     // Year-to-date balance with zero carryover
-    let ytd = stats::year_to_date_balance(&entries, year, None, 8.0, &[], 0.0, 0.0, today);
+    let ytd = stats::year_to_date_balance(&entries, year, None, 8.0, &[], 0.0, 0.0, facade(today));
     println!("\nYear-to-date balance:");
     println!("  Total hours:    {:.2}h", ytd.period.total_hours);
     println!("  Expected hours: {:.2}h", ytd.period.expected_hours);
@@ -385,8 +391,8 @@ async fn test_delete_nonexistent_entry_returns_api_error() {
 async fn test_date_range_boundaries() {
     let today = chrono::Local::now().naive_local().date();
     let (from, to) = stats::month_bounds(today.year(), today.month()).unwrap();
-    let from_str = from.format("%Y-%m-%d").to_string();
-    let to_str = to.format("%Y-%m-%d").to_string();
+    let from_str = from.iso();
+    let to_str = to.iso();
 
     let entries = client()
         .list_all_time_entries(None, &from_str, &to_str)
@@ -394,8 +400,7 @@ async fn test_date_range_boundaries() {
         .expect("list_all_time_entries failed");
 
     for entry in &entries {
-        let date = NaiveDate::parse_from_str(&entry.spent_date, "%Y-%m-%d")
-            .expect("entry has invalid spent_date");
+        let date = Date::parse_iso(&entry.spent_date).expect("entry has invalid spent_date");
         assert!(
             date >= from && date <= to,
             "entry [{}] has date {} outside requested range {} – {}",
@@ -442,7 +447,7 @@ async fn test_single_day_range() {
 async fn test_entry_fields_are_valid() {
     let today = chrono::Local::now().naive_local().date();
     let (from, _) = stats::month_bounds(today.year(), today.month()).unwrap();
-    let from_str = from.format("%Y-%m-%d").to_string();
+    let from_str = from.iso();
     let to_str = today.format("%Y-%m-%d").to_string();
 
     let entries = client()
@@ -719,12 +724,12 @@ async fn test_month_summaries_match_ytd_total() {
         .await
         .expect("list_all_time_entries failed");
 
-    let months = stats::month_summaries(&entries, year, None, 8.0, &[], today);
+    let months = stats::month_summaries(&entries, year, None, 8.0, &[], facade(today));
     let month_total: f64 = months.iter().map(|m| m.total_hours).sum();
 
     // YTD uses the same entries filtered to today, which is the same set
     // month_summaries uses (entries past today are simply not fetched yet).
-    let ytd = stats::year_to_date_balance(&entries, year, None, 8.0, &[], 0.0, 0.0, today);
+    let ytd = stats::year_to_date_balance(&entries, year, None, 8.0, &[], 0.0, 0.0, facade(today));
 
     println!("Month-by-month total: {month_total:.2}h");
     println!("YTD period total:     {:.2}h", ytd.period.total_hours);

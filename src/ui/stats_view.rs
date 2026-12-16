@@ -1,4 +1,3 @@
-use chrono::Datelike;
 use iced::widget::{Space, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
@@ -177,7 +176,7 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
 
     // For the current year, don't show months beyond today — pre-booked
     // entries in future months would show 0 expected hours and inflate overtime.
-    let today = chrono::Local::now().date_naive();
+    let today = crate::time::bridge_local_now().date();
     let max_month = if state.overtime_year == today.year() {
         today.month()
     } else {
@@ -319,8 +318,8 @@ fn adjustment_row(
     let color = if adj.hours >= 0.0 { SUCCESS } else { DANGER };
 
     // Format date for display: YYYY-MM-DD → DD.MM.YYYY
-    let display_date = chrono::NaiveDate::parse_from_str(&adj.date, "%Y-%m-%d")
-        .map_or_else(|_| adj.date.clone(), |d| d.format("%d.%m.%Y").to_string());
+    let display_date = crate::time::Date::parse_iso(&adj.date)
+        .map_or_else(|| adj.date.clone(), crate::time::Date::swiss);
 
     let id = adj.id;
     container(

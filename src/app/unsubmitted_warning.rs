@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::{EasyHarvest, Local, Message, NavMsg, Page, Task};
+use super::{EasyHarvest, Message, NavMsg, Page, Task};
 use crate::unsubmitted::{
     UnsubmittedWeek, normalize_web_address, submission_cutoff, unsubmitted_weeks, week_url,
 };
@@ -61,8 +61,8 @@ impl EasyHarvest {
                     return Task::none();
                 };
                 self.unsubmitted_checked_at = Some(now);
-                let today = Local::now().naive_local().date();
-                let to = submission_cutoff(today).format("%Y-%m-%d").to_string();
+                let today = crate::time::bridge_local_now().date();
+                let to = submission_cutoff(today).iso();
                 Task::perform(
                     async move {
                         client

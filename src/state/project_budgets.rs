@@ -222,6 +222,7 @@ mod tests {
 
         let loaded = ProjectBudgetStore::load(dir.path()).0;
         assert_eq!(loaded.next_id, 5);
+        // The current-year check returns with clock injection (Task 22).
         let current_year = *loaded.years.keys().next().expect("one migrated year");
         assert_eq!(loaded.years.len(), 1);
         let budgets = loaded.budgets_for(current_year);

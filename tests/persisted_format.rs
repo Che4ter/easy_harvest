@@ -354,9 +354,6 @@ fn note_corrupt(rel: &str, was_corrupt: bool, bad: &mut Vec<String>) {
     }
 }
 
-/// Loads every persisted file found in `src` through its public `load`, saves it into `out`
-/// and returns the relative paths whose bytes differ, are missing after the save, or loaded
-/// as corrupt.
 /// `(year, month)` of a `YYYY-MM.json` file name; `None` for anything else
 /// (`*.corrupt` backups, stray files), which the store never loads.
 fn work_day_month(name: &str) -> Option<(i32, u32)> {
@@ -373,6 +370,9 @@ fn work_day_month(name: &str) -> Option<(i32, u32)> {
     Some((year.parse().ok()?, month.parse().ok()?))
 }
 
+/// Loads every persisted file found in `src` through its public `load`, saves it into `out`
+/// and returns the relative paths whose bytes differ, are missing after the save, or loaded
+/// as corrupt.
 fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     let mut bad = Vec::new();
     fs::create_dir_all(out).unwrap();

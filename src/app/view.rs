@@ -1,8 +1,8 @@
 use super::{
-    ACCENT, BACKGROUND, Color, DANGER, EasyHarvest, Element, FONT_MEDIUM, FONT_REGULAR, Local,
-    Message, NavMsg, Page, SURFACE, SURFACE_RAISED, Space, TEXT_MUTED, TeamMsg, UnsubmittedMsg,
-    UpdateState, WARNING, billable_view, button, container, day_view, project_tracking_view, row,
-    settings_view, stats_view, team_view, text, vacation_view, window,
+    ACCENT, BACKGROUND, Color, DANGER, EasyHarvest, Element, FONT_MEDIUM, FONT_REGULAR, Message,
+    NavMsg, Page, SURFACE, SURFACE_RAISED, Space, TEXT_MUTED, TeamMsg, UnsubmittedMsg, UpdateState,
+    WARNING, billable_view, button, container, day_view, project_tracking_view, row, settings_view,
+    stats_view, team_view, text, vacation_view, window,
 };
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use iced::widget::column;
@@ -242,7 +242,7 @@ fn impersonation_banner(name: &str) -> Element<'static, Message> {
 }
 
 fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
-    let today = Local::now().naive_local().date();
+    let today = crate::time::bridge_local_now().date();
     let mut actions = Vec::new();
     let label = if state.settings.harvest_web_address.is_some() {
         "Open in Harvest"
