@@ -25,7 +25,7 @@ quality rebuild ([design](../superpowers/specs/2026-12-16-rust-quality-design.md
 
 ## Decision Outcome
 
-Chosen option: "adopt docs format 1", as ruled by the owner in the approved design. Steps run by the migration: status lines (step 1), indexes and the architecture pages (step 4), this record and the `buenzli.toml` answer (step 7). There were no decision records or product log to convert, so steps 2, 3 and 5 did not apply. Specs and plans got status lines in step 1; the specs stay with the separate spec-format choice. The wiring of `buenzli docs check` into CI is left to the CI task of plan 1 (step 6).
+Chosen option: "adopt docs format 1", as ruled by the owner in the approved design. Steps run by the migration: status lines (step 1), indexes and the architecture pages (step 4), this record and the `buenzli.toml` answer (step 7). There were no decision records or product log to convert, so steps 2, 3 and 5 did not apply. Specs and plans got status lines in step 1; the specs stay with the separate spec-format choice. `buenzli docs check` runs in CI (job `docs` in `.github/workflows/ci.yml`, step 6), with the released binary pinned by version and SHA-256.
 
 ### Consequences
 
