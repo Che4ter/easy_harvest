@@ -429,52 +429,6 @@ impl Settings {
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         super::io::atomic_write(&path, &json)
     }
-
-    /// Load the API token — tries OS keyring first, falls back to a plain file.
-    pub fn load_token(data_dir: &Path) -> Option<String> {
-        // Try OS keyring
-        if let Some(token) = keyring::Entry::new("easy_harvest", "harvest_api_token")
-            .ok()
-            .and_then(|e| e.get_password().ok())
-        {
-            return Some(token);
-        }
-        // File fallback (keyring unavailable, e.g. on headless Linux)
-        std::fs::read_to_string(Self::token_file_path(data_dir))
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    }
-
-    /// Save the API token — tries OS keyring first, falls back to a plaintext file
-    /// only when keyring is unavailable (e.g. headless Linux).
-    pub fn save_token(token: &str, data_dir: &Path) -> Result<(), std::io::Error> {
-        let keyring_ok = keyring::Entry::new("easy_harvest", "harvest_api_token")
-            .ok()
-            .and_then(|e| e.set_password(token).ok())
-            .is_some();
-        if keyring_ok {
-            // Keyring succeeded — remove any stale plaintext fallback file.
-            let path = Self::token_file_path(data_dir);
-            if path.exists() {
-                let _ = std::fs::remove_file(&path);
-            }
-        } else {
-            std::fs::create_dir_all(data_dir)?;
-            let path = Self::token_file_path(data_dir);
-            std::fs::write(&path, token)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-            }
-        }
-        Ok(())
-    }
-
-    pub fn token_file_path(data_dir: &Path) -> PathBuf {
-        data_dir.join("harvest_token")
-    }
 }
 
 // ---------------------------------------------------------------------------

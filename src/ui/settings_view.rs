@@ -1628,6 +1628,27 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
     .into()
 }
 
+/// ↑ / ↓ button for reordering templates; `None` renders it disabled.
+fn template_move_btn(label: &str, msg: Option<SettingsMsg>) -> Element<'_, Message> {
+    button(text(label).font(FONT_MEDIUM).size(13))
+        .style(|_, status| button::Style {
+            background: Some(iced::Background::Color(match status {
+                button::Status::Hovered => super::with_alpha(ACCENT, 0.1),
+                _ => iced::Color::TRANSPARENT,
+            })),
+            text_color: match status {
+                button::Status::Hovered => ACCENT,
+                button::Status::Disabled => super::with_alpha(TEXT_MUTED, 0.35),
+                _ => TEXT_MUTED,
+            },
+            border: iced::Border { radius: 4.0.into(), ..Default::default() },
+            ..Default::default()
+        })
+        .padding([2, 7])
+        .on_press_maybe(msg.map(Message::Settings))
+        .into()
+}
+
 // ── Entry templates section ───────────────────────────────────────────────────
 
 fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
@@ -1681,6 +1702,15 @@ fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
 
             let del_btn =
                 super::delete_chip_btn(Message::Settings(SettingsMsg::TemplateDelete(idx)));
+            let last = state.templates.entries.len() - 1;
+            let up_btn = template_move_btn(
+                "\u{2191}",
+                (idx > 0).then_some(SettingsMsg::TemplateMoveUp(idx)),
+            );
+            let down_btn = template_move_btn(
+                "\u{2193}",
+                (idx < last).then_some(SettingsMsg::TemplateMoveDown(idx)),
+            );
 
             row![
                 column![
@@ -1693,8 +1723,11 @@ fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
                 ]
                 .spacing(2)
                 .width(Length::Fill),
+                up_btn,
+                down_btn,
                 del_btn,
             ]
+            .spacing(2)
             .align_y(Alignment::Center)
             .into()
         })

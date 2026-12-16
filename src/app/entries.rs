@@ -633,3 +633,9 @@ impl EasyHarvest {
         }
     }
 }
+
+/// Message for picking a template from the "More" list: the same path as
+/// pressing its chip.
+pub(crate) fn template_choice_message(choice: crate::state::templates::TemplateChoice) -> Message {
+    Message::Entry(Box::new(EntryMsg::TemplateApply(choice.idx)))
+}

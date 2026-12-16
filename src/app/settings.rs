@@ -1,8 +1,9 @@
 use super::{
     BillablePageState, BootstrapConfig, Datelike, EasyHarvest, Favorites, HarvestClient, Local,
     Message, NaiveDate, OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday,
-    Settings, Task, Templates, VacationPageState, swiss_public_holidays,
+    Task, Templates, VacationPageState, swiss_public_holidays,
 };
+use crate::state::token;
 
 /// Format an f64 for display in numeric fields: one decimal, trailing zeros stripped.
 fn fmt_hours(v: f64) -> String {
@@ -191,6 +192,8 @@ pub enum SettingsMsg {
     TemplateAddNotesChanged(String),
     TemplateAddSave,
     TemplateDelete(usize),
+    TemplateMoveUp(usize),
+    TemplateMoveDown(usize),
 
     /// Wizard step 2: pensum changed — auto-update weekly hours unless manually set.
     WizardPensumChanged(String),
@@ -242,11 +245,8 @@ impl EasyHarvest {
     pub(super) fn update_settings(&mut self, msg: SettingsMsg) -> Task<Message> {
         match msg {
             SettingsMsg::Disconnect => {
-                // Clear token from keyring and file.
-                if let Ok(entry) = keyring::Entry::new("easy_harvest", "harvest_api_token") {
-                    let _ = entry.delete_credential();
-                }
-                let _ = std::fs::remove_file(Settings::token_file_path(&self.settings.data_dir));
+                // Clear token from the credential store and any legacy file.
+                let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
                 self.settings.account_id = String::new();
                 self.reset_unsubmitted();
                 self.save_settings_or_warn();
@@ -267,10 +267,11 @@ impl EasyHarvest {
                 self.overtime_adj_form = None;
                 self.entry_form = None;
                 self.pending_delete = None;
-                self.templates = Templates::default();
+                self.set_templates(Templates::default());
                 self.cached_project_options = Vec::new();
                 self.team.stats.clear();
-                self.error_banner = None;
+                self.error_banner = clear_result.err().map(|e| e.to_string());
+                self.token_notice = None;
                 self.loading = false;
                 self.entries_gen = 0;
                 self.vacation_gen = 0;
@@ -368,9 +369,12 @@ impl EasyHarvest {
                     Ok(_) => {
                         let token = self.settings_form.token_input.trim().to_string();
                         let account_id = self.settings_form.account_input.trim().to_string();
-                        if let Err(e) = Settings::save_token(&token, &self.settings.data_dir) {
-                            self.error_banner = Some(format!("Failed to save token: {e}"));
-                        }
+                        // On failure the client below still uses the token for
+                        // this session; the notice says so until it is fixed.
+                        self.token_notice =
+                            token::save(&*self.credentials, &token, &self.settings.data_dir)
+                                .err()
+                                .map(|e| e.to_string());
                         self.settings.account_id.clone_from(&account_id);
                         self.save_settings_or_warn();
                         let client = match HarvestClient::new(&token, &account_id) {
@@ -857,6 +861,7 @@ impl EasyHarvest {
                     notes: self.template_form.notes.trim().to_owned(),
                 };
                 self.templates.entries.push(tpl);
+                self.refresh_template_overflow();
                 if let Err(e) = self.templates.save(&self.settings.data_dir) {
                     self.error_banner = Some(format!("Failed to save template: {e}"));
                 }
@@ -867,6 +872,22 @@ impl EasyHarvest {
             SettingsMsg::TemplateDelete(idx) => {
                 if idx < self.templates.entries.len() {
                     self.templates.entries.remove(idx);
+                    self.refresh_template_overflow();
+                    if let Err(e) = self.templates.save(&self.settings.data_dir) {
+                        self.error_banner = Some(format!("Failed to save templates: {e}"));
+                    }
+                }
+                Task::none()
+            }
+
+            SettingsMsg::TemplateMoveUp(idx) | SettingsMsg::TemplateMoveDown(idx) => {
+                let moved = if matches!(msg, SettingsMsg::TemplateMoveUp(_)) {
+                    self.templates.move_up(idx)
+                } else {
+                    self.templates.move_down(idx)
+                };
+                if moved {
+                    self.refresh_template_overflow();
                     if let Err(e) = self.templates.save(&self.settings.data_dir) {
                         self.error_banner = Some(format!("Failed to save templates: {e}"));
                     }
@@ -912,12 +933,8 @@ impl EasyHarvest {
                 {
                     self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
                 }
-                // Copy token to new location.
-                if let Some(token) = Settings::load_token(&self.settings.data_dir)
-                    && let Err(e) = Settings::save_token(&token, &new_dir)
-                {
-                    self.error_banner = Some(format!("Failed to copy token: {e}"));
-                }
+                // The token lives in the OS credential store, which does not
+                // depend on the data folder, so there is nothing to copy.
                 // Copy all other data files so the folder change is non-destructive.
                 let old_dir = self.settings.data_dir.clone();
                 let migrate_errors = migrate_data_files(&old_dir, &new_dir);
@@ -936,7 +953,7 @@ impl EasyHarvest {
                     self.current_date.month(),
                 );
                 self.favorites = Favorites::load(&new_dir);
-                self.templates = Templates::load(&new_dir);
+                self.set_templates(Templates::load(&new_dir));
                 self.recompute_project_options();
                 // Clear stale API-fetched data
                 self.assignments.clear();

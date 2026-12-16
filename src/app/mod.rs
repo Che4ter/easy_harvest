@@ -11,7 +11,7 @@ use crate::state::favorites::{Favorites, ProjectOption};
 use crate::state::overtime_adjustments::OvertimeAdjustmentStore;
 use crate::state::persistence::WorkDayStore;
 use crate::state::settings::{PublicHoliday, Settings, swiss_public_holidays};
-use crate::state::templates::Templates;
+use crate::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use crate::state::work_day::WorkPhase;
 use crate::stats::{HolidayStats, YearBalance, year_to_date_balance};
@@ -41,6 +41,7 @@ pub use billable::{BillablePageState, BillableSummary};
 pub use budget_split::{ManagedBudget, PersonSplit, Segment};
 pub use entries::EntryForm;
 pub use entries::EntryMsg;
+pub(crate) use entries::template_choice_message;
 pub use project_tracking::ProjectTrackingMsg;
 pub use project_tracking::{
     BudgetForm, BudgetSummary, DragState, ProjectTrackingPageState, SplitState,
@@ -299,6 +300,8 @@ pub struct EasyHarvest {
     pub page: Page,
     pub settings: Settings,
     pub client: Option<HarvestClient>,
+    /// Where the Harvest API token is persisted (the OS credential store).
+    pub credentials: Box<dyn crate::state::token::CredentialStore>,
     /// Harvest user-id of the authenticated account.
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
@@ -319,6 +322,10 @@ pub struct EasyHarvest {
     pub month_summaries: Option<Vec<crate::stats::MonthSummary>>,
     pub loading: bool,
     pub error_banner: Option<String>,
+    /// Token storage problem (e.g. the token is only held for this session).
+    /// Shown above `error_banner` and kept across page changes; cleared by a
+    /// successful token save or Disconnect.
+    pub token_notice: Option<String>,
     /// `Some(harvest_user_id)` of the `TeamMember` currently being viewed
     /// read-only via the Team tab's "Impersonate" button; `None` when the
     /// team lead is viewing their own data (the normal state).
@@ -373,6 +380,9 @@ pub struct EasyHarvest {
 
     // Templates
     pub templates: Templates,
+    /// Searchable "More" list for templates past the visible chips.  Rebuilt
+    /// by `refresh_template_overflow` whenever `templates` changes.
+    pub template_overflow: iced::widget::combo_box::State<TemplateChoice>,
 
     // Overtime tab
     pub overtime_year: i32,
@@ -482,19 +492,13 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         eprintln!("[startup] JSON loads done          {:?}", t0.elapsed());
 
-        let token = Settings::load_token(&settings.data_dir);
+        let credentials: Box<dyn crate::state::token::CredentialStore> =
+            Box::new(crate::state::token::OsKeyring);
+        // Migrates a legacy plaintext token file; applied below by
+        // `apply_token_load` (with no token the Settings page opens).
+        let loaded_token = crate::state::token::load(&*credentials, &settings.data_dir);
         #[cfg(debug_assertions)]
         eprintln!("[startup] load_token (keyring)     {:?}", t0.elapsed());
-
-        let client = token
-            .as_ref()
-            .and_then(|t| HarvestClient::new(t, &settings.account_id).ok());
-
-        let initial_page = if client.is_some() && !settings.account_id.is_empty() {
-            Page::Day
-        } else {
-            Page::Settings
-        };
 
         let init_data_dir = settings.data_dir.display().to_string();
         let init_weekly = settings.total_weekly_hours.to_string();
@@ -509,9 +513,10 @@ impl EasyHarvest {
         let initial_tray_phase = work_day_store.get_or_default(today).phase();
 
         let mut state = Self {
-            page: initial_page.clone(),
+            page: Page::Settings,
             settings,
-            client,
+            client: None,
+            credentials,
             harvest_user_id: None,
             harvest_user_is_admin: false,
             assignments: Vec::new(),
@@ -526,6 +531,7 @@ impl EasyHarvest {
             month_summaries: None,
             loading: false,
             error_banner: None,
+            token_notice: None,
             impersonating: None,
             entries_gen: 0,
             assignments_gen: 0,
@@ -568,6 +574,7 @@ impl EasyHarvest {
             overtime_adjustments,
             overtime_adj_form: None,
             templates,
+            template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
             #[cfg(not(target_os = "macos"))]
@@ -576,6 +583,10 @@ impl EasyHarvest {
             tray_update_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
         };
 
+        state.apply_token_load(loaded_token);
+        let initial_page = state.page.clone();
+
+        state.refresh_template_overflow();
         // Open the initial window.  With `iced::daemon` windows must be opened
         // manually; the daemon does not create one automatically.
         state.recompute_expected_hours();
@@ -603,6 +614,19 @@ impl EasyHarvest {
         (state, task)
     }
 
+    /// Replaces the templates (load, data-folder change, disconnect) and
+    /// rebuilds the overflow list.
+    pub(crate) fn set_templates(&mut self, templates: Templates) {
+        self.templates = templates;
+        self.refresh_template_overflow();
+    }
+
+    /// Rebuilds the "More" list from `templates`; call after every change.
+    pub(crate) fn refresh_template_overflow(&mut self) {
+        self.template_overflow =
+            iced::widget::combo_box::State::new(self.templates.overflow_choices());
+    }
+
     /// The `TeamMember` currently being viewed via impersonation, if any.
     /// `None` both when not impersonating and when `self.impersonating`
     /// points at an id no longer present in the roster (defensive; the
@@ -622,6 +646,20 @@ impl EasyHarvest {
     /// get past.
     fn effective_user_id(&self) -> Option<i64> {
         self.impersonating.or(self.harvest_user_id)
+    }
+
+    /// Apply the token loaded at startup: build the client, pick the first
+    /// page and keep any storage problem as the token notice.
+    fn apply_token_load(&mut self, loaded: crate::state::token::TokenLoad) {
+        self.token_notice = loaded.notice();
+        self.client = loaded
+            .token
+            .and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());
+        self.page = if self.client.is_some() && !self.settings.account_id.is_empty() {
+            Page::Day
+        } else {
+            Page::Settings
+        };
     }
 
     /// Construct a minimal `EasyHarvest` for unit tests.
@@ -644,6 +682,7 @@ impl EasyHarvest {
             page: Page::Day,
             settings,
             client: None,
+            credentials: Box::new(crate::state::token::fake::MemoryStore::default()),
             harvest_user_id: None,
             harvest_user_is_admin: false,
             assignments: Vec::new(),
@@ -658,6 +697,7 @@ impl EasyHarvest {
             month_summaries: None,
             loading: false,
             error_banner: None,
+            token_notice: None,
             impersonating: None,
             entries_gen: 0,
             assignments_gen: 0,
@@ -688,6 +728,7 @@ impl EasyHarvest {
             overtime_adjustments,
             overtime_adj_form: None,
             templates: Templates::default(),
+            template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
             #[cfg(not(target_os = "macos"))]
