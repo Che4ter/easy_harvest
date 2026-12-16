@@ -44,3 +44,6 @@ fn jiff_zoned_now() {
 fn system_time_now() {
     let _ = std::time::SystemTime::now();
 }
+fn thread_sleep() {
+    std::thread::sleep(std::time::Duration::ZERO);
+}

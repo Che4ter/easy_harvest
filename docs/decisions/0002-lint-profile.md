@@ -265,7 +265,7 @@ such bans (a per-crate file replaces the root one; shared keys are copied).
 | Lint | Group | Baseline count | Decision (now / rebuild theme <name> / drop) | Reason |
 |---|---|---:|---|---|
 | `clippy::disallowed_methods`: `chrono::Local::now`, `chrono::Utc::now`, `std::time::SystemTime::now` | style (config) | 61 (count) | rebuild theme `clock` (done) | 43 non-test calls (`src/app` 28, `src/ui` 10, `src/state` 5; the domain modules `src/state`, `stats.rs`, `unsubmitted.rs` have 5 of them) and 18 in tests; a crate-wide ban would flag all 61. The theme passes the time in, then bans the reads in the core crate's `clippy.toml` and marks shell reads with `#[expect]`. `Instant::now` (2 non-test) is decided with it |
-| `clippy::disallowed_methods`: `std::thread::sleep` | style (config) | 2 (count) | rebuild theme `async` | both in the tray thread's polling loop; the theme replaces the loop with a blocking channel, then bans the call |
+| `clippy::disallowed_methods`: `std::thread::sleep` | style (config) | 2 (count) | rebuild theme `async` (done) | both in the tray thread's polling loop; the theme replaces the loop with a blocking channel, then bans the call |
 | `clippy::too_many_arguments` | complexity | 2 (`#[expect]`) | rebuild theme `structure` | `year_balance_and_holidays` (`src/app/tasks.rs`) and `year_to_date_balance` (`src/stats.rs`) take a parameter struct; the lint is on, the theme removes the two `#[expect]` |
 | `dead_code` | rustc | 2 (`#[expect]`) | rebuild theme `structure` | the two unused fields of `LegacyProjectBudget` (`src/state/project_budgets.rs`) are deleted; serde ignores unknown fields there (no `deny_unknown_fields`), so old files still load |
 | `clippy::mod_module_files` | restriction | 4 (`mod.rs` files: `src/app`, `src/harvest`, `src/state`, `src/ui`) | rebuild theme `structure` | one layout per crate, `foo.rs` plus `foo/` (rule RSDESIGN-16); the theme renames the four files at the crate split, then switches the lint on |
@@ -337,6 +337,7 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `errors` | `clippy::print_stdout` | 0 Linux / 0 Windows → 0 | 0 | 5b545c2 |
 | `clock` | `clippy::disallowed_methods` (`chrono::Local::now`, `chrono::Utc::now`, `std::time::SystemTime::now`) | 43 non-test calls → 1 | +1 | 0739f7b |
 | `clock` | `clippy::disallowed_methods` paths after the swap to jiff (`jiff::Timestamp::now`, `jiff::ZonedDateTime::now`, `std::time::SystemTime::now`); chrono and the `RUSTSEC-2026-0543` ignore removed | 1 → 1 | 0 | 96a898e |
+| `async` | `clippy::disallowed_methods` (`std::thread::sleep`) | 2 → 0 | 0 | 0cab6bb |
 
 `ci-hardening`, unused dependencies: cargo-machete 0.10.1 (published 2026-11-16) and
 cargo-shear 1.14.1 (published 2026-11-13) both report nothing on the current tree, so neither
@@ -345,3 +346,13 @@ raises a false alarm on the target-specific dependencies (`gtk`, `winreg`, `wind
 unused: with an unused crate added to the plain, the Linux-only and the build dependencies,
 cargo-machete reported only the plain one, cargo-shear all three. cargo-shear is the check
 (gate step and CI job `linux`, `--locked --deny-warnings`).
+
+`clock`, `Instant::now`: decided in ADR-0005, not banned. It reads the monotonic clock and
+only measures elapsed time (the debug startup timing, the unsubmitted-check interval), so it cannot
+mix two dates the way a wall-clock read can.
+
+`async`: the tray thread blocks in its platform event wait (GTK `main_iteration_do(true)`,
+Win32 `GetMessageW`) and is woken for commands, the tray subscription awaits a tokio channel
+without a timed wake-up, and the project cache file I/O inside the assignments task runs
+through `spawn_blocking`. Then `std::thread::sleep` is banned crate-wide; the Harvest client's
+`Retry-After` wait is a `tokio::time::sleep` and stays.
