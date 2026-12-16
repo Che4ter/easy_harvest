@@ -72,7 +72,7 @@ checkpoint; the status stays `proposed` until the owner accepts at merge.
 |---|---|---|
 | `harvest` client | `HarvestError` (exists) | not at all: the app maps it at the `Task` boundary |
 | `state` stores (settings, work days, favorites, templates, caches, budgets, bootstrap) | one `state::StoreError` (`thiserror` enum, defined in `state`, which becomes the store crate later) replacing `std::io::Error` in the 12 signatures below; variants name the file operation and carry `std::io::Error` or `serde_json::Error` as `#[source]` | the `Display` string |
-| API token storage (`state/token`) | `TokenStoreError` (exists, merged from `main`; its own error, not a `StoreError` variant: the credential store is a different backend from the JSON files, and the type already separates the keyring failures from the legacy-file failures). Its hand-written `Display`, `Debug` (it holds paths and `keyring::Error`, no token) and `Error` impls are replaced by a `thiserror` derive in the `errors` theme with the displayed texts unchanged | the `Display` string (`TokenLoad::notice`, the persistent token notice) |
+| API token storage (`state/token`) | `TokenStoreError` (exists, merged from `main`; its own error, not a `StoreError` variant: the credential store is a different backend from the JSON files, and the type already separates the keyring failures from the legacy-file failures). Its hand-written `Display` and `Error` impls are replaced by a `thiserror` derive in the `errors` theme with the displayed texts unchanged; its hand-written `Debug` stays: it redacts, because `keyring::Error` can carry raw credential bytes, and only `thiserror::Error` is derived | the `Display` string (`TokenLoad::notice`, the persistent token notice) |
 | `autostart` | `AutostartError` | the `Display` string |
 | `update_installer` | `InstallError` (exists; keeps the replace/relaunch split) plus `UpdateError` (new, in `update_installer`) for `http_get` and `download_bytes` | `InstallError` stays `Clone`; `UpdateError` as the `Display` string |
 | `tray` | `TrayError` for start-up failures sent over the ready channel | `Display` string |
@@ -96,6 +96,9 @@ Rules:
 
 * Every enum is `#[derive(Debug, thiserror::Error)]`; I/O and parse failures are
   `#[source]` or `#[from]`, never flattened to a string inside the module.
+  Exception: an error type that can carry credential bytes (today `TokenStoreError`,
+  through `keyring::Error`) derives only `thiserror::Error` and keeps a hand-written
+  `Debug` that redacts them, with a test that its `Debug` output contains no raw bytes.
 * A `Message` payload is `Clone`. An enum that wraps `std::io::Error` or
   `reqwest::Error` is not, so it crosses as its `Display` string. A `Clone` enum
   crosses only where the receiver matches on the variant (today:
