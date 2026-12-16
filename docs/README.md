@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — the docs index, docs format 1. Playbook: agent-buenzli `rust-stack/r1` at commit `c8ea47b2` (docs format 1).
+> **Status (2026-12-16):** current — the docs index, docs format 1. Playbook: [agent-buenzli](https://github.com/Che4ter/agent-buenzli) docs format 1 (release 0.5.0).
 
 # Documentation
 

@@ -193,7 +193,8 @@ pub struct Settings {
 
     pub default_break_minutes: u32,
 
-    /// Vacation days per year (same for full- and part-time; hours/day adjusts via `work_percentage`).
+    /// Vacation days per year (same for full- and part-time; hours/day adjusts via
+    /// `work_percentage`).
     #[serde(default = "default_holiday_days")]
     pub total_holiday_days_per_year: u32,
 
