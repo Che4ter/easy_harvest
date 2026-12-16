@@ -14,7 +14,7 @@ paths:
 - **RSDEP-03** Never allow cargo's `unused_dependencies`. *(check: `cargo shear --locked --deny-warnings`, CI job `linux` and `scripts/quality-gate.sh`)*
 - **RSDEP-04** Every `disallowed-methods` entry in `clippy.toml` has a `reason`, and a `replacement` where one exists. *(review: does the new entry tell the reader what to do instead?)*
 - **RSDEP-05** The commit that adds a direct dependency says its purpose, its maintainer and why std or an existing dependency does not do. *(review: is the new dependency justified in the commit message?)*
-- **RSDEP-06** Every advisory `ignore` in `deny.toml` has an id and a reason, and `cargo deny check` runs in CI. *(check: `cargo deny check`, CI job `deny` and `scripts/quality-gate.sh`)*
+- **RSDEP-06** Every advisory `ignore` in `deny.toml` has an id and a reason, and `cargo deny check` runs in CI. *(check: `cargo deny check`, CI job `deny` and `scripts/quality-gate.sh`; review: does each ignore name its id, a reason and the theme that removes it?)*
 - **RSDEP-07** Dependencies come only from crates.io: unknown registries and git sources are denied. *(check: `cargo deny check` sources, CI job `deny` and `scripts/quality-gate.sh`)*
 - **RSDEP-08** One TLS stack: `reqwest` with `default-features = false` and `rustls`; `openssl-sys` and `native-tls` are banned. *(check: `cargo deny check bans` with `openssl-sys` and `native-tls` in `deny.toml`, CI job `deny` and `scripts/quality-gate.sh`)*
 - **RSDEP-09** Every `cargo build`, `test` and `clippy` step in CI runs with `--locked`. `cargo bundle` is the one exemption: cargo-bundle 0.12.0 has no `--locked` flag, so the release step runs `cargo build --release --locked` first. *(check: tests/workflows.rs)*
