@@ -1,5 +1,5 @@
-use super::{EasyHarvest, Message, NaiveDate, Task, TimeEntry};
 use super::tasks::build_vacation_entries;
+use super::{EasyHarvest, Message, NaiveDate, Task, TimeEntry};
 
 // ── Vacation form ────────────────────────────────────────────────────────────
 
@@ -136,7 +136,9 @@ impl EasyHarvest {
             }
 
             VacationMsg::EntriesLoaded(r#gen, result) => {
-                if r#gen != self.vacation_gen { return Task::none(); }
+                if r#gen != self.vacation_gen {
+                    return Task::none();
+                }
                 self.loading = false;
                 match result {
                     Ok(entries) => {
@@ -149,7 +151,9 @@ impl EasyHarvest {
             }
 
             VacationMsg::ShowForm => {
-                if self.impersonating.is_some() { return Task::none(); }
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
                 let mut form = VacationForm::new();
                 form.selected_task_id = self.settings.holiday_task_ids.first().copied();
                 self.vacation.form = Some(form);
@@ -157,13 +161,17 @@ impl EasyHarvest {
             }
 
             VacationMsg::HideForm => {
-                if self.impersonating.is_some() { return Task::none(); }
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
                 self.vacation.form = None;
                 Task::none()
             }
 
             VacationMsg::FromChanged(v) => {
-                if self.impersonating.is_some() { return Task::none(); }
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
                 if let Some(f) = &mut self.vacation.form {
                     f.from_input = v;
                     f.error = None;
@@ -172,7 +180,9 @@ impl EasyHarvest {
             }
 
             VacationMsg::ToChanged(v) => {
-                if self.impersonating.is_some() { return Task::none(); }
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
                 if let Some(f) = &mut self.vacation.form {
                     f.to_input = v;
                     f.error = None;
@@ -181,19 +191,29 @@ impl EasyHarvest {
             }
 
             VacationMsg::DayTypeFull => {
-                if self.impersonating.is_some() { return Task::none(); }
-                if let Some(f) = &mut self.vacation.form { f.full_day = true; }
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
+                if let Some(f) = &mut self.vacation.form {
+                    f.full_day = true;
+                }
                 Task::none()
             }
 
             VacationMsg::DayTypeHalf => {
-                if self.impersonating.is_some() { return Task::none(); }
-                if let Some(f) = &mut self.vacation.form { f.full_day = false; }
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
+                if let Some(f) = &mut self.vacation.form {
+                    f.full_day = false;
+                }
                 Task::none()
             }
 
             VacationMsg::TaskSelected(task_id) => {
-                if self.impersonating.is_some() { return Task::none(); }
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
                 if let Some(f) = &mut self.vacation.form {
                     f.selected_task_id = Some(task_id);
                     f.error = None;
@@ -202,8 +222,12 @@ impl EasyHarvest {
             }
 
             VacationMsg::FormSubmit => {
-                if self.impersonating.is_some() { return Task::none(); }
-                let Some(form) = &mut self.vacation.form else { return Task::none(); };
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
+                let Some(form) = &mut self.vacation.form else {
+                    return Task::none();
+                };
                 let parse = |s: &str| {
                     NaiveDate::parse_from_str(s.trim(), "%d.%m.%Y")
                         .or_else(|_| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d"))
@@ -219,7 +243,11 @@ impl EasyHarvest {
                 if let (Some(from), Some(to)) = (from, to) {
                     let full_day = form.full_day;
                     let hours_full = self.settings.expected_hours_per_day();
-                    let hours = if full_day { hours_full } else { hours_full / 2.0 };
+                    let hours = if full_day {
+                        hours_full
+                    } else {
+                        hours_full / 2.0
+                    };
                     // find project_id + task_id from assignments
                     let Some(task_id) = form.selected_task_id else {
                         form.error = Some("Please select a holiday task.".into());
@@ -230,10 +258,20 @@ impl EasyHarvest {
                     // helper so the selection logic is unit-testable.
                     let project_id = select_holiday_project_id(&self.assignments, task_id);
                     let Some(project_id) = project_id else {
-                        form.error = Some("Could not find project for holiday task. Try syncing assignments.".into());
+                        form.error = Some(
+                            "Could not find project for holiday task. Try syncing assignments."
+                                .into(),
+                        );
                         return Task::none();
                     };
-                    match build_vacation_entries(from, to, self.vacation.year, hours, project_id, task_id) {
+                    match build_vacation_entries(
+                        from,
+                        to,
+                        self.vacation.year,
+                        hours,
+                        project_id,
+                        task_id,
+                    ) {
                         Ok(entries_to_create) => {
                             form.submitting = true;
                             form.error = None;
@@ -246,14 +284,19 @@ impl EasyHarvest {
                     }
                 } else {
                     if let Some(f) = &mut self.vacation.form {
-                        f.error = Some("Enter valid dates in DD.MM.YYYY format. From must be \u{2264} To.".into());
+                        f.error = Some(
+                            "Enter valid dates in DD.MM.YYYY format. From must be \u{2264} To."
+                                .into(),
+                        );
                     }
                     Task::none()
                 }
             }
 
             VacationMsg::EntriesCreated(result) => {
-                if self.impersonating.is_some() { return Task::none(); }
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
                 if let Some(f) = &mut self.vacation.form {
                     f.submitting = false;
                 }
@@ -280,7 +323,9 @@ impl EasyHarvest {
                             .collect();
                         if !matching.is_empty() {
                             self.vacation.entries.extend(matching);
-                            self.vacation.entries.sort_by(|a, b| a.spent_date.cmp(&b.spent_date));
+                            self.vacation
+                                .entries
+                                .sort_by(|a, b| a.spent_date.cmp(&b.spent_date));
                             self.recompute_vacation_summary();
                         }
                     }
@@ -294,11 +339,17 @@ impl EasyHarvest {
             }
 
             VacationMsg::DeleteEntry(id) => {
-                if self.impersonating.is_some() { return Task::none(); }
-                let Some(client) = self.client.clone() else { return Task::none(); };
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
+                let Some(client) = self.client.clone() else {
+                    return Task::none();
+                };
                 Task::perform(
                     async move {
-                        client.delete_time_entry(id).await
+                        client
+                            .delete_time_entry(id)
+                            .await
                             .map(|()| id)
                             .map_err(|e| e.to_string())
                     },
@@ -307,7 +358,9 @@ impl EasyHarvest {
             }
 
             VacationMsg::EntryDeleted(result) => {
-                if self.impersonating.is_some() { return Task::none(); }
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
                 match result {
                     Ok(id) => {
                         self.vacation.entries.retain(|e| e.id != id);

@@ -43,7 +43,10 @@ impl BudgetForm {
         if name.is_empty() {
             return Err("Name is required.".into());
         }
-        let budget_hours: f64 = self.budget_hours_input.replace(',', ".").parse()
+        let budget_hours: f64 = self
+            .budget_hours_input
+            .replace(',', ".")
+            .parse()
             .ok()
             // M5-F2: also exclude non-finite values (Infinity, NaN) — they pass the
             // `v > 0.0` check but corrupt budget-remaining calculations downstream.
@@ -52,8 +55,18 @@ impl BudgetForm {
         if self.selected_projects.is_empty() {
             return Err("Select at least one project.".into());
         }
-        let project_ids = self.selected_projects.iter().map(|(id, _, _)| *id).collect();
-        Ok(ValidatedBudget { name, budget_hours, project_ids, scope: self.scope, editing_id: self.editing_id })
+        let project_ids = self
+            .selected_projects
+            .iter()
+            .map(|(id, _, _)| *id)
+            .collect();
+        Ok(ValidatedBudget {
+            name,
+            budget_hours,
+            project_ids,
+            scope: self.scope,
+            editing_id: self.editing_id,
+        })
     }
 }
 
@@ -210,7 +223,9 @@ impl EasyHarvest {
                 self.project_tracking.summaries.clear();
                 self.project_tracking.form = None;
                 let year = self.project_tracking.year;
-                if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
+                if self.client.is_some()
+                    && !self.project_tracking.budgets.budgets_for(year).is_empty()
+                {
                     self.loading = true;
                     self.project_tracking_gen += 1;
                     self.load_project_tracking_task()
@@ -227,7 +242,9 @@ impl EasyHarvest {
                 self.project_tracking.summaries.clear();
                 self.project_tracking.form = None;
                 let year = self.project_tracking.year;
-                if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
+                if self.client.is_some()
+                    && !self.project_tracking.budgets.budgets_for(year).is_empty()
+                {
                     self.loading = true;
                     self.project_tracking_gen += 1;
                     self.load_project_tracking_task()
@@ -242,7 +259,9 @@ impl EasyHarvest {
                 self.project_tracking.entries.shrink_to_fit();
                 self.project_tracking.summaries.clear();
                 let year = self.project_tracking.year;
-                let manual = if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
+                let manual = if self.client.is_some()
+                    && !self.project_tracking.budgets.budgets_for(year).is_empty()
+                {
                     self.loading = true;
                     self.project_tracking_gen += 1;
                     self.load_project_tracking_task()
@@ -254,7 +273,9 @@ impl EasyHarvest {
             }
 
             ProjectTrackingMsg::EntriesLoaded(r#gen, result) => {
-                if r#gen != self.project_tracking_gen { return Task::none(); }
+                if r#gen != self.project_tracking_gen {
+                    return Task::none();
+                }
                 self.loading = false;
                 match result {
                     Ok(entries) => {
@@ -267,13 +288,19 @@ impl EasyHarvest {
             }
 
             ProjectTrackingMsg::ManagedLoaded(r#gen, result) => {
-                if r#gen != self.managed_budgets_gen { return Task::none(); }
+                if r#gen != self.managed_budgets_gen {
+                    return Task::none();
+                }
                 self.project_tracking.managed_loading = false;
                 match result {
                     Ok(Some((assignments, reports))) => {
-                        let mut managed = super::budget_split::managed_hour_budgets(&assignments, &reports);
+                        let mut managed =
+                            super::budget_split::managed_hour_budgets(&assignments, &reports);
                         let managed_ids: Vec<i64> = managed.iter().map(|m| m.project_id).collect();
-                        managed.extend(super::budget_split::personal_hour_budgets(&assignments, &managed_ids));
+                        managed.extend(super::budget_split::personal_hour_budgets(
+                            &assignments,
+                            &managed_ids,
+                        ));
                         self.project_tracking.managed_splits = managed
                             .iter()
                             .map(|m| (m.project_id, SplitState::Loading))
@@ -295,11 +322,16 @@ impl EasyHarvest {
             }
 
             ProjectTrackingMsg::SplitLoaded(r#gen, project_id, result) => {
-                if r#gen != self.managed_budgets_gen { return Task::none(); }
+                if r#gen != self.managed_budgets_gen {
+                    return Task::none();
+                }
                 // Personal budgets get spent/remaining from the user's own hours.
                 if let (Ok(split), Some(m)) = (
                     &result,
-                    self.project_tracking.managed.iter_mut().find(|m| m.project_id == project_id && m.personal),
+                    self.project_tracking
+                        .managed
+                        .iter_mut()
+                        .find(|m| m.project_id == project_id && m.personal),
                 ) {
                     m.spent_hours = split.segments.iter().map(|s| s.hours).sum();
                     m.remaining_hours = m.budget_hours - m.spent_hours;
@@ -308,7 +340,9 @@ impl EasyHarvest {
                     Ok(split) => SplitState::Ready(split),
                     Err(_) => SplitState::Failed,
                 };
-                self.project_tracking.managed_splits.insert(project_id, state);
+                self.project_tracking
+                    .managed_splits
+                    .insert(project_id, state);
                 Task::none()
             }
 
@@ -348,7 +382,11 @@ impl EasyHarvest {
 
             ProjectTrackingMsg::DragDrop => {
                 // Released outside the list (`over == None`) acts as a cancel.
-                if let Some(DragState { from, over: Some(to) }) = self.project_tracking.drag.take() {
+                if let Some(DragState {
+                    from,
+                    over: Some(to),
+                }) = self.project_tracking.drag.take()
+                {
                     self.move_visible_card(from, to);
                 }
                 Task::none()
@@ -371,12 +409,25 @@ impl EasyHarvest {
 
             ProjectTrackingMsg::EditBudget(id) => {
                 let year = self.project_tracking.year;
-                if let Some(budget) = self.project_tracking.budgets.budgets_for(year).iter().find(|b| b.id == id) {
-                    let selected_projects: Vec<(i64, String, String)> = budget.project_ids.iter().filter_map(|&pid| {
-                        self.assignments.iter().find(|a| a.project.id == pid).map(|a| {
-                            (a.project.id, a.project.name.clone(), a.client.name.clone())
+                if let Some(budget) = self
+                    .project_tracking
+                    .budgets
+                    .budgets_for(year)
+                    .iter()
+                    .find(|b| b.id == id)
+                {
+                    let selected_projects: Vec<(i64, String, String)> = budget
+                        .project_ids
+                        .iter()
+                        .filter_map(|&pid| {
+                            self.assignments
+                                .iter()
+                                .find(|a| a.project.id == pid)
+                                .map(|a| {
+                                    (a.project.id, a.project.name.clone(), a.client.name.clone())
+                                })
                         })
-                    }).collect();
+                        .collect();
 
                     self.project_tracking.form = Some(BudgetForm {
                         name_input: budget.name.clone(),
@@ -394,16 +445,24 @@ impl EasyHarvest {
             ProjectTrackingMsg::DeleteBudget(id) => {
                 let year = self.project_tracking.year;
                 // Stash the item before removing so we can roll back on save failure.
-                let removed: Vec<_> = self.project_tracking.budgets
+                let removed: Vec<_> = self
+                    .project_tracking
+                    .budgets
                     .budgets_for(year)
                     .iter()
                     .filter(|b| b.id == id)
                     .cloned()
                     .collect();
-                self.project_tracking.budgets.budgets_for_mut(year).retain(|b| b.id != id);
+                self.project_tracking
+                    .budgets
+                    .budgets_for_mut(year)
+                    .retain(|b| b.id != id);
                 if let Err(e) = self.project_tracking.budgets.save(&self.settings.data_dir) {
                     // Roll back so displayed data matches disk.
-                    self.project_tracking.budgets.budgets_for_mut(year).extend(removed);
+                    self.project_tracking
+                        .budgets
+                        .budgets_for_mut(year)
+                        .extend(removed);
                     self.error_banner = Some(format!("Failed to save budgets: {e}"));
                     return Task::none();
                 }
@@ -412,17 +471,25 @@ impl EasyHarvest {
             }
 
             ProjectTrackingMsg::NameChanged(v) => {
-                if let Some(f) = &mut self.project_tracking.form { f.name_input = v; f.error = None; }
+                if let Some(f) = &mut self.project_tracking.form {
+                    f.name_input = v;
+                    f.error = None;
+                }
                 Task::none()
             }
 
             ProjectTrackingMsg::BudgetHoursChanged(v) => {
-                if let Some(f) = &mut self.project_tracking.form { f.budget_hours_input = v; f.error = None; }
+                if let Some(f) = &mut self.project_tracking.form {
+                    f.budget_hours_input = v;
+                    f.error = None;
+                }
                 Task::none()
             }
 
             ProjectTrackingMsg::ProjectQueryChanged(v) => {
-                if let Some(f) = &mut self.project_tracking.form { f.project_query = v; }
+                if let Some(f) = &mut self.project_tracking.form {
+                    f.project_query = v;
+                }
                 Task::none()
             }
 
@@ -431,7 +498,11 @@ impl EasyHarvest {
                     if let Some(a) = self.assignments.iter().filter(|a| a.is_active).nth(idx) {
                         let pid = a.project.id;
                         if !f.selected_projects.iter().any(|(id, _, _)| *id == pid) {
-                            f.selected_projects.push((pid, a.project.name.clone(), a.client.name.clone()));
+                            f.selected_projects.push((
+                                pid,
+                                a.project.name.clone(),
+                                a.client.name.clone(),
+                            ));
                         }
                     }
                     f.project_query.clear();
@@ -448,17 +519,23 @@ impl EasyHarvest {
             }
 
             ProjectTrackingMsg::ScopeChanged(scope) => {
-                if let Some(f) = &mut self.project_tracking.form { f.scope = scope; }
+                if let Some(f) = &mut self.project_tracking.form {
+                    f.scope = scope;
+                }
                 Task::none()
             }
 
             ProjectTrackingMsg::FormSubmit => {
-                let Some(form) = &self.project_tracking.form else { return Task::none(); };
+                let Some(form) = &self.project_tracking.form else {
+                    return Task::none();
+                };
 
                 let validated = match form.validate() {
                     Ok(v) => v,
                     Err(e) => {
-                        if let Some(f) = &mut self.project_tracking.form { f.error = Some(e); }
+                        if let Some(f) = &mut self.project_tracking.form {
+                            f.error = Some(e);
+                        }
                         return Task::none();
                     }
                 };
@@ -467,7 +544,13 @@ impl EasyHarvest {
                 let is_new = validated.editing_id.is_none();
 
                 if let Some(id) = validated.editing_id {
-                    if let Some(budget) = self.project_tracking.budgets.budgets_for_mut(year).iter_mut().find(|b| b.id == id) {
+                    if let Some(budget) = self
+                        .project_tracking
+                        .budgets
+                        .budgets_for_mut(year)
+                        .iter_mut()
+                        .find(|b| b.id == id)
+                    {
                         budget.name = validated.name;
                         budget.budget_hours = validated.budget_hours;
                         budget.project_ids = validated.project_ids;
@@ -476,14 +559,17 @@ impl EasyHarvest {
                 } else {
                     let id = self.project_tracking.budgets.next_id;
                     self.project_tracking.budgets.next_id += 1;
-                    self.project_tracking.budgets.budgets_for_mut(year).push(ProjectBudget {
-                        id,
-                        name: validated.name,
-                        budget_hours: validated.budget_hours,
-                        project_ids: validated.project_ids,
-                        task_ids: Vec::new(),
-                        scope: validated.scope,
-                    });
+                    self.project_tracking
+                        .budgets
+                        .budgets_for_mut(year)
+                        .push(ProjectBudget {
+                            id,
+                            name: validated.name,
+                            budget_hours: validated.budget_hours,
+                            project_ids: validated.project_ids,
+                            task_ids: Vec::new(),
+                            scope: validated.scope,
+                        });
                 }
 
                 if let Err(e) = self.project_tracking.budgets.save(&self.settings.data_dir) {
@@ -501,7 +587,9 @@ impl EasyHarvest {
 
                 self.project_tracking.form = None;
 
-                if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
+                if self.client.is_some()
+                    && !self.project_tracking.budgets.budgets_for(year).is_empty()
+                {
                     self.loading = true;
                     self.project_tracking_gen += 1;
                     self.load_project_tracking_task()
@@ -539,7 +627,11 @@ pub(crate) fn budget_preview(
         .iter()
         .filter(|m| m.project_id == project_id)
         .filter(|m| {
-            !m.personal || matches!(state.managed_splits.get(&m.project_id), Some(SplitState::Ready(_)))
+            !m.personal
+                || matches!(
+                    state.managed_splits.get(&m.project_id),
+                    Some(SplitState::Ready(_))
+                )
         })
         .map(|m| (managed_card_title(m), m.budget_hours, m.spent_hours));
     let manual = state
@@ -564,23 +656,35 @@ impl EasyHarvest {
     /// managed/personal totals move by `delta`, and the entry is merged into
     /// the manual-budget entries (then summaries recompute). `old` is the
     /// entry as it was before an update/delete, `new` the entry afterwards.
-    pub(super) fn apply_booking_to_budgets(&mut self, old: Option<&TimeEntry>, new: Option<&TimeEntry>) {
+    pub(super) fn apply_booking_to_budgets(
+        &mut self,
+        old: Option<&TimeEntry>,
+        new: Option<&TimeEntry>,
+    ) {
         let mut deltas: Vec<(i64, f64)> = Vec::new();
-        if let Some(o) = old { deltas.push((o.project.id, -o.hours)); }
-        if let Some(n) = new { deltas.push((n.project.id, n.hours)); }
+        if let Some(o) = old {
+            deltas.push((o.project.id, -o.hours));
+        }
+        if let Some(n) = new {
+            deltas.push((n.project.id, n.hours));
+        }
         let pt = &mut self.project_tracking;
         for (pid, delta) in deltas {
             let ready = matches!(pt.managed_splits.get(&pid), Some(SplitState::Ready(_)));
             for m in pt.managed.iter_mut().filter(|m| m.project_id == pid) {
                 // Task budgets only count some tasks; a personal card is only
                 // meaningful once its own hours are known.
-                if m.budget_by == "task" || (m.personal && !ready) { continue; }
+                if m.budget_by == "task" || (m.personal && !ready) {
+                    continue;
+                }
                 m.spent_hours += delta;
                 m.remaining_hours -= delta;
             }
         }
         // Manual budgets: only meaningful once their entries were loaded.
-        if pt.summaries.is_empty() { return; }
+        if pt.summaries.is_empty() {
+            return;
+        }
         let year = pt.year.to_string();
         let tracked: std::collections::HashSet<i64> = pt
             .budgets
@@ -588,7 +692,9 @@ impl EasyHarvest {
             .iter()
             .flat_map(|b| b.project_ids.iter().copied())
             .collect();
-        if let Some(o) = old { pt.entries.retain(|e| e.id != o.id); }
+        if let Some(o) = old {
+            pt.entries.retain(|e| e.id != o.id);
+        }
         if let Some(n) = new
             && n.spent_date.starts_with(&year)
             && tracked.contains(&n.project.id)
@@ -617,7 +723,13 @@ impl EasyHarvest {
             .managed
             .iter()
             .map(|m| CardKey::Harvest(m.project_id))
-            .chain(pt.budgets.years.values().flatten().map(|b| CardKey::Manual(b.id)))
+            .chain(
+                pt.budgets
+                    .years
+                    .values()
+                    .flatten()
+                    .map(|b| CardKey::Manual(b.id)),
+            )
             .collect();
         pt.layout.prune(&present);
     }
@@ -642,7 +754,9 @@ impl EasyHarvest {
             return; // Dropped in place: nothing to save.
         }
         let previous = self.project_tracking.layout.clone();
-        self.project_tracking.layout.move_card(&full, full_from, full_to);
+        self.project_tracking
+            .layout
+            .move_card(&full, full_from, full_to);
         if let Err(e) = self.project_tracking.layout.save(&self.settings.data_dir) {
             self.project_tracking.layout = previous;
             self.error_banner = Some(format!("Failed to save project layout: {e}"));
@@ -689,7 +803,10 @@ mod tests {
     }
 
     fn state() -> ProjectTrackingPageState {
-        let mut s = ProjectTrackingPageState { year: 2026, ..Default::default() };
+        let mut s = ProjectTrackingPageState {
+            year: 2026,
+            ..Default::default()
+        };
         s.managed = vec![managed(10, "Zeta"), managed(11, "Alpha")];
         s.budgets.budgets_for_mut(2026).push(manual(1, "Middle"));
         s
@@ -700,7 +817,11 @@ mod tests {
         let (visible, hidden) = visible_and_hidden_cards(&state());
         assert_eq!(
             visible,
-            vec![CardKey::Harvest(11), CardKey::Manual(1), CardKey::Harvest(10)]
+            vec![
+                CardKey::Harvest(11),
+                CardKey::Manual(1),
+                CardKey::Harvest(10)
+            ]
         );
         assert!(hidden.is_empty());
     }

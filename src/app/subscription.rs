@@ -12,9 +12,13 @@ impl EasyHarvest {
         };
 
         let tab = keyboard::listen().filter_map(|event| match event {
-            keyboard::Event::KeyPressed { key: keyboard::Key::Named(keyboard::key::Named::Tab), modifiers, .. } => {
-                Some(Message::TabPressed { shift: modifiers.shift() })
-            }
+            keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Tab),
+                modifiers,
+                ..
+            } => Some(Message::TabPressed {
+                shift: modifiers.shift(),
+            }),
             _ => None,
         });
 
@@ -54,7 +58,11 @@ impl EasyHarvest {
     }
 }
 
-fn drag_event(event: iced::Event, _status: iced::event::Status, _window: window::Id) -> Option<Message> {
+fn drag_event(
+    event: iced::Event,
+    _status: iced::event::Status,
+    _window: window::Id,
+) -> Option<Message> {
     let msg = match event {
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
             ProjectTrackingMsg::DragDrop

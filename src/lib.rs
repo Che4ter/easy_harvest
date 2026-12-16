@@ -3,8 +3,8 @@ pub mod autostart;
 pub mod harvest;
 pub mod state;
 pub mod stats;
-pub mod unsubmitted;
 #[cfg(not(target_os = "macos"))]
 pub mod tray;
 pub mod ui;
+pub mod unsubmitted;
 pub mod update_installer;

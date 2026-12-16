@@ -59,7 +59,12 @@ impl WorkDayStore {
                 (BTreeMap::new(), true)
             }
         };
-        Self { year, month, days, load_failed }
+        Self {
+            year,
+            month,
+            days,
+            load_failed,
+        }
     }
 
     /// Persist the store to disk (creates parent directories as needed).
@@ -77,8 +82,7 @@ impl WorkDayStore {
         }
         let path = Self::path(data_dir, self.year, self.month);
         std::fs::create_dir_all(path.parent().expect("path has parent"))?;
-        let json = serde_json::to_string_pretty(&self.days)
-            .map_err(std::io::Error::other)?;
+        let json = serde_json::to_string_pretty(&self.days).map_err(std::io::Error::other)?;
         super::io::atomic_write(&path, &json)
     }
 

@@ -1,60 +1,63 @@
 use chrono::{Datelike, Local, NaiveDate};
 use iced::font::Family;
-use iced::widget::{button, container, row, text, Space};
-use iced::{
-    self, font, keyboard, window, Color, Element, Font, Subscription, Task, Theme,
-};
+use iced::widget::{Space, button, container, row, text};
+use iced::{self, Color, Element, Font, Subscription, Task, Theme, font, keyboard, window};
 
 use crate::harvest::client::HarvestClient;
 use crate::harvest::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, UpdateTimeEntry};
+use crate::state::bootstrap::BootstrapConfig;
 use crate::state::cache::ProjectCache;
 use crate::state::favorites::{Favorites, ProjectOption};
-use crate::state::persistence::WorkDayStore;
-use crate::state::bootstrap::BootstrapConfig;
-use crate::state::settings::{swiss_public_holidays, PublicHoliday, Settings};
-use crate::state::templates::Templates;
 use crate::state::overtime_adjustments::OvertimeAdjustmentStore;
+use crate::state::persistence::WorkDayStore;
+use crate::state::settings::{PublicHoliday, Settings, swiss_public_holidays};
+use crate::state::templates::Templates;
 #[cfg(not(target_os = "macos"))]
 use crate::state::work_day::WorkPhase;
-use crate::stats::{year_to_date_balance, HolidayStats, YearBalance};
-use crate::ui::{billable_view, day_view, project_tracking_view, settings_view, stats_view, team_view, vacation_view};
+use crate::stats::{HolidayStats, YearBalance, year_to_date_balance};
+use crate::ui::{
+    billable_view, day_view, project_tracking_view, settings_view, stats_view, team_view,
+    vacation_view,
+};
 use crate::update_installer::{InstallError, UpdateAssets};
 
-mod tasks;
-mod update;
-mod entries;
-mod work_day;
-mod settings;
-mod vacation;
 mod billable;
+mod budget_split;
+mod entries;
+mod project_tracking;
+mod settings;
 mod stats;
 mod subscription;
+mod tasks;
 mod team;
-mod view;
-mod project_tracking;
-mod budget_split;
 mod unsubmitted_warning;
+mod update;
+mod vacation;
+mod view;
+mod work_day;
 
 pub use billable::BillableMsg;
 pub use billable::{BillablePageState, BillableSummary};
-pub use stats::StatsMsg;
-pub use stats::OvertimeAdjustmentForm;
-pub use vacation::VacationMsg;
-pub use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
-pub use vacation::{VacationForm, VacationPageState, VacationSummary};
-pub use work_day::WorkDayMsg;
-pub use work_day::WorkDayEditState;
-pub use update::NavMsg;
-pub use update::DatePickerState;
-pub use entries::EntryMsg;
-pub use entries::EntryForm;
-pub use settings::SettingsMsg;
-pub use settings::{SettingsFormState, ValidatedProfile, ValidatedCarryover, TemplateFormState};
-pub use project_tracking::ProjectTrackingMsg;
-pub use project_tracking::{ProjectTrackingPageState, BudgetSummary, BudgetForm, DragState, SplitState};
-pub(crate) use project_tracking::{managed_card_title, visible_and_hidden_cards, budget_preview};
 pub use budget_split::{ManagedBudget, PersonSplit, Segment};
-pub use team::{TeamMsg, TeamMemberForm, TeamMemberStats, TeamPageState};
+pub use entries::EntryForm;
+pub use entries::EntryMsg;
+pub use project_tracking::ProjectTrackingMsg;
+pub use project_tracking::{
+    BudgetForm, BudgetSummary, DragState, ProjectTrackingPageState, SplitState,
+};
+pub(crate) use project_tracking::{budget_preview, managed_card_title, visible_and_hidden_cards};
+pub use settings::SettingsMsg;
+pub use settings::{SettingsFormState, TemplateFormState, ValidatedCarryover, ValidatedProfile};
+pub use stats::OvertimeAdjustmentForm;
+pub use stats::StatsMsg;
+pub use team::{TeamMemberForm, TeamMemberStats, TeamMsg, TeamPageState};
+pub use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
+pub use update::DatePickerState;
+pub use update::NavMsg;
+pub use vacation::VacationMsg;
+pub use vacation::{VacationForm, VacationPageState, VacationSummary};
+pub use work_day::WorkDayEditState;
+pub use work_day::WorkDayMsg;
 
 #[cfg(test)]
 mod tests;
@@ -178,12 +181,22 @@ pub enum UpdateState {
     Idle,
     /// A newer version is available. `assets` is `None` on platforms without
     /// a self-update binary (macOS) — banner shows the manual link only.
-    Available { tag: String, assets: Option<UpdateAssets> },
-    Downloading { assets: UpdateAssets },
-    Installing { assets: UpdateAssets },
+    Available {
+        tag: String,
+        assets: Option<UpdateAssets>,
+    },
+    Downloading {
+        assets: UpdateAssets,
+    },
+    Installing {
+        assets: UpdateAssets,
+    },
     /// Download, verification, or install failed before the binary was
     /// replaced. The "Update now" button stays live to retry.
-    Failed { reason: String, assets: UpdateAssets },
+    Failed {
+        reason: String,
+        assets: UpdateAssets,
+    },
     /// The binary was replaced successfully, but relaunching the new
     /// process failed. No retry — the download is already done and the
     /// binary is already updated; the user just needs to start it by hand.
@@ -268,7 +281,9 @@ pub enum Message {
     UpdateInstalled(Result<(), InstallError>),
 
     // Focus
-    TabPressed { shift: bool },
+    TabPressed {
+        shift: bool,
+    },
 }
 
 /// Result of resolving `/v2/users/me` — just the fields the app acts on.
@@ -439,7 +454,9 @@ pub fn run() -> iced::Result {
 /// HTTP client and form inputs.
 impl std::fmt::Debug for EasyHarvest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EasyHarvest").field("page", &self.page).finish_non_exhaustive()
+        f.debug_struct("EasyHarvest")
+            .field("page", &self.page)
+            .finish_non_exhaustive()
     }
 }
 
@@ -453,8 +470,7 @@ impl EasyHarvest {
         eprintln!("[startup] Settings::load          {:?}", t0.elapsed());
 
         let today = Local::now().naive_local().date();
-        let work_day_store =
-            WorkDayStore::load(&settings.data_dir, today.year(), today.month());
+        let work_day_store = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
         #[cfg(debug_assertions)]
         eprintln!("[startup] WorkDayStore::load       {:?}", t0.elapsed());
 
@@ -470,9 +486,9 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         eprintln!("[startup] load_token (keyring)     {:?}", t0.elapsed());
 
-        let client = token.as_ref().and_then(|t| {
-            HarvestClient::new(t.clone(), settings.account_id.clone()).ok()
-        });
+        let client = token
+            .as_ref()
+            .and_then(|t| HarvestClient::new(t.clone(), settings.account_id.clone()).ok());
 
         let initial_page = if client.is_some() && !settings.account_id.is_empty() {
             Page::Day
@@ -484,7 +500,8 @@ impl EasyHarvest {
         let init_weekly = settings.total_weekly_hours.to_string();
         let init_pct = format!("{:.1}", settings.work_percentage * 100.0);
         let init_holidays = settings.total_holiday_days_per_year.to_string();
-        let init_first_work_day = settings.first_work_day
+        let init_first_work_day = settings
+            .first_work_day
             .map_or_default(|d| d.format("%d.%m.%Y").to_string());
         let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
 
@@ -591,7 +608,8 @@ impl EasyHarvest {
     /// points at an id no longer present in the roster (defensive; the
     /// Team tab only ever dispatches `ImpersonationStart` with a live id).
     pub fn impersonated_member(&self) -> Option<&crate::state::team::TeamMember> {
-        self.impersonating.and_then(|id| self.team_settings.member(id))
+        self.impersonating
+            .and_then(|id| self.team_settings.member(id))
     }
 
     /// Whose Harvest data a user-scoped fetch targets: the impersonated
@@ -615,7 +633,10 @@ impl EasyHarvest {
     #[cfg(test)]
     pub(super) fn test_instance(data_dir: &std::path::Path) -> Self {
         let today = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
-        let settings = Settings { data_dir: data_dir.to_path_buf(), ..Default::default() };
+        let settings = Settings {
+            data_dir: data_dir.to_path_buf(),
+            ..Default::default()
+        };
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month());
         let overtime_adjustments = OvertimeAdjustmentStore::load(data_dir);
         let team_settings = crate::state::team::TeamSettings::load(data_dir);

@@ -1,14 +1,14 @@
 use chrono::Datelike;
-use iced::widget::{column, container, row, scrollable, text, text_input, Space};
+use iced::widget::{Space, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
-use crate::app::{
-    EasyHarvest, Message, StatsMsg, DANGER, FONT_REGULAR, FONT_SEMIBOLD, SUCCESS,
-    TEXT_MUTED, TEXT_PRIMARY,
-};
 use super::{
-    card_style, field_label, input_style, nav_arrow_btn, outline_btn_sm, primary_btn,
-    refresh_btn, section_heading, PAGE_PADDING, SECTION_GAP,
+    PAGE_PADDING, SECTION_GAP, card_style, field_label, input_style, nav_arrow_btn, outline_btn_sm,
+    primary_btn, refresh_btn, section_heading,
+};
+use crate::app::{
+    DANGER, EasyHarvest, FONT_REGULAR, FONT_SEMIBOLD, Message, SUCCESS, StatsMsg, TEXT_MUTED,
+    TEXT_PRIMARY,
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -30,12 +30,9 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         let monthly_section = build_monthly_breakdown(state);
         let adjustments_section = build_adjustments_section(state, year);
 
-        scrollable(
-            column![balance_card, monthly_section, adjustments_section]
-                .spacing(SECTION_GAP),
-        )
-        .height(Length::Fill)
-        .into()
+        scrollable(column![balance_card, monthly_section, adjustments_section].spacing(SECTION_GAP))
+            .height(Length::Fill)
+            .into()
     };
 
     let year_nav = row![
@@ -50,23 +47,27 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     ]
     .align_y(Alignment::Center);
 
-    let refresh_label = if state.loading { "Syncing…" } else { "↻  Refresh" };
+    let refresh_label = if state.loading {
+        "Syncing…"
+    } else {
+        "↻  Refresh"
+    };
     let heading = row![
         year_nav,
         Space::new().width(Length::Fill),
-        refresh_btn(refresh_label).on_press_maybe(
-            if state.loading { None } else { Some(Message::Stats(StatsMsg::Refresh)) }
-        ),
+        refresh_btn(refresh_label).on_press_maybe(if state.loading {
+            None
+        } else {
+            Some(Message::Stats(StatsMsg::Refresh))
+        }),
     ]
     .align_y(Alignment::Center);
 
-    container(
-        column![heading, content].spacing(SECTION_GAP),
-    )
-    .padding(PAGE_PADDING)
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    container(column![heading, content].spacing(SECTION_GAP))
+        .padding(PAGE_PADDING)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
@@ -74,7 +75,11 @@ fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
         let balance = bal.total_balance;
         let balance_color = if balance >= 0.0 { SUCCESS } else { DANGER };
         let balance_sign = if balance >= 0.0 { "+" } else { "" };
-        let period_sign = if bal.period.balance_hours >= 0.0 { "+" } else { "" };
+        let period_sign = if bal.period.balance_hours >= 0.0 {
+            "+"
+        } else {
+            ""
+        };
         let carry_sign = if bal.carryover_hours >= 0.0 { "+" } else { "" };
 
         let mut rows = vec![
@@ -91,7 +96,11 @@ fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
             stat_row_owned(
                 "Period balance",
                 format!("{period_sign}{:.2}h", bal.period.balance_hours),
-                if bal.period.balance_hours >= 0.0 { SUCCESS } else { DANGER },
+                if bal.period.balance_hours >= 0.0 {
+                    SUCCESS
+                } else {
+                    DANGER
+                },
             ),
             divider(),
             stat_row_owned(
@@ -102,11 +111,19 @@ fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
         ];
 
         if bal.manual_adjustments_hours != 0.0 {
-            let adj_sign = if bal.manual_adjustments_hours >= 0.0 { "+" } else { "" };
+            let adj_sign = if bal.manual_adjustments_hours >= 0.0 {
+                "+"
+            } else {
+                ""
+            };
             rows.push(stat_row_owned(
                 "Manual adjustments",
                 format!("{adj_sign}{:.2}h", bal.manual_adjustments_hours),
-                if bal.manual_adjustments_hours >= 0.0 { SUCCESS } else { DANGER },
+                if bal.manual_adjustments_hours >= 0.0 {
+                    SUCCESS
+                } else {
+                    DANGER
+                },
             ));
         }
 
@@ -130,15 +147,30 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
     // Header row
     let header = row![
         text("Month")
-            .font(FONT_REGULAR).size(12).color(TEXT_MUTED).width(48),
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+            .width(48),
         text("Booked")
-            .font(FONT_REGULAR).size(12).color(TEXT_MUTED).width(Length::Fill),
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+            .width(Length::Fill),
         text("Expected")
-            .font(FONT_REGULAR).size(12).color(TEXT_MUTED).width(Length::Fill),
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+            .width(Length::Fill),
         text("Month Δ")
-            .font(FONT_REGULAR).size(12).color(TEXT_MUTED).width(72),
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+            .width(72),
         text("Status")
-            .font(FONT_REGULAR).size(12).color(TEXT_MUTED).width(80),
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+            .width(80),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
@@ -164,22 +196,41 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
         .map(|m| {
             running += m.balance_hours;
 
-            let delta_color = if m.balance_hours >= 0.0 { SUCCESS } else { DANGER };
+            let delta_color = if m.balance_hours >= 0.0 {
+                SUCCESS
+            } else {
+                DANGER
+            };
             let delta_sign = if m.balance_hours >= 0.0 { "+" } else { "" };
             let status_color = if running >= 0.0 { SUCCESS } else { DANGER };
             let status_sign = if running >= 0.0 { "+" } else { "" };
 
             row![
                 text(super::month_abbr(m.month))
-                    .font(FONT_SEMIBOLD).size(13).color(TEXT_PRIMARY).width(48),
+                    .font(FONT_SEMIBOLD)
+                    .size(13)
+                    .color(TEXT_PRIMARY)
+                    .width(48),
                 text(format!("{:.2}h", m.total_hours))
-                    .font(FONT_REGULAR).size(13).color(TEXT_PRIMARY).width(Length::Fill),
+                    .font(FONT_REGULAR)
+                    .size(13)
+                    .color(TEXT_PRIMARY)
+                    .width(Length::Fill),
                 text(format!("{:.2}h", m.expected_hours))
-                    .font(FONT_REGULAR).size(13).color(TEXT_MUTED).width(Length::Fill),
+                    .font(FONT_REGULAR)
+                    .size(13)
+                    .color(TEXT_MUTED)
+                    .width(Length::Fill),
                 text(format!("{delta_sign}{:.2}h", m.balance_hours))
-                    .font(FONT_REGULAR).size(13).color(delta_color).width(72),
+                    .font(FONT_REGULAR)
+                    .size(13)
+                    .color(delta_color)
+                    .width(72),
                 text(format!("{status_sign}{running:.2}h"))
-                    .font(FONT_SEMIBOLD).size(13).color(status_color).width(80),
+                    .font(FONT_SEMIBOLD)
+                    .size(13)
+                    .color(status_color)
+                    .width(80),
             ]
             .spacing(8)
             .align_y(Alignment::Center)
@@ -217,18 +268,19 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
         None
     } else if state.overtime_adj_form.is_some() {
         Some(Element::from(
-            outline_btn_sm("Cancel")
-                .on_press(Message::Stats(StatsMsg::HideAdjForm)),
+            outline_btn_sm("Cancel").on_press(Message::Stats(StatsMsg::HideAdjForm)),
         ))
     } else {
         Some(Element::from(
-            outline_btn_sm("+ Add Adjustment")
-                .on_press(Message::Stats(StatsMsg::ShowAdjForm)),
+            outline_btn_sm("+ Add Adjustment").on_press(Message::Stats(StatsMsg::ShowAdjForm)),
         ))
     };
 
-    let mut heading_row = row![section_heading("Adjustments"), Space::new().width(Length::Fill)]
-        .align_y(Alignment::Center);
+    let mut heading_row = row![
+        section_heading("Adjustments"),
+        Space::new().width(Length::Fill)
+    ]
+    .align_y(Alignment::Center);
     if let Some(btn) = toggle_btn {
         heading_row = heading_row.push(btn);
     }
@@ -256,12 +308,13 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
         content = content.push(column(rows).spacing(4));
     }
 
-    container(content)
-        .width(Length::Fill)
-        .into()
+    container(content).width(Length::Fill).into()
 }
 
-fn adjustment_row(adj: &crate::state::overtime_adjustments::OvertimeAdjustment, impersonating: bool) -> Element<'_, Message> {
+fn adjustment_row(
+    adj: &crate::state::overtime_adjustments::OvertimeAdjustment,
+    impersonating: bool,
+) -> Element<'_, Message> {
     let sign = if adj.hours >= 0.0 { "+" } else { "" };
     let color = if adj.hours >= 0.0 { SUCCESS } else { DANGER };
 
@@ -287,8 +340,9 @@ fn adjustment_row(adj: &crate::state::overtime_adjustments::OvertimeAdjustment, 
                 .size(13)
                 .color(TEXT_PRIMARY)
                 .width(Length::Fill),
-            outline_btn_sm("Delete")
-                .on_press_maybe((!impersonating).then_some(Message::Stats(StatsMsg::AdjDelete(id)))),
+            outline_btn_sm("Delete").on_press_maybe(
+                (!impersonating).then_some(Message::Stats(StatsMsg::AdjDelete(id)))
+            ),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
@@ -331,8 +385,7 @@ fn adjustment_form(form: &crate::app::OvertimeAdjustmentForm) -> Element<'_, Mes
                 .size(13)
                 .padding([8, 10]),
             error_el,
-            primary_btn("Add Adjustment")
-                .on_press(Message::Stats(StatsMsg::AdjSubmit)),
+            primary_btn("Add Adjustment").on_press(Message::Stats(StatsMsg::AdjSubmit)),
         ]
         .spacing(8),
     )
@@ -378,10 +431,7 @@ fn stat_row_owned(
     row![
         text(label).font(FONT_REGULAR).size(14).color(TEXT_MUTED),
         Space::new().width(Length::Fill),
-        text(value)
-            .font(FONT_SEMIBOLD)
-            .size(14)
-            .color(value_color),
+        text(value).font(FONT_SEMIBOLD).size(14).color(value_color),
     ]
     .align_y(Alignment::Center)
     .into()

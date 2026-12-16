@@ -10,7 +10,10 @@ fn main() {
         let version_quad = format!("{version}.0");
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/app_icon.ico");
-        res.set("FileDescription", "Easy Harvest — Harvest time tracking desktop app");
+        res.set(
+            "FileDescription",
+            "Easy Harvest — Harvest time tracking desktop app",
+        );
         res.set("ProductName", "Easy Harvest");
         res.set("LegalCopyright", "https://github.com/Che4ter/easy_harvest");
         res.set("OriginalFilename", "easy_harvest.exe");

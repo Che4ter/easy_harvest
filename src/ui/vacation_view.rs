@@ -1,25 +1,34 @@
 use chrono::{Datelike, Local, NaiveDate};
-use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
+use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
+use super::{
+    LIST_ROW_SPACING, PAGE_PADDING, SECTION_GAP, caption, delete_chip_btn, input_style,
+    list_row_style, month_abbr, nav_arrow_btn, primary_btn, refresh_btn, stat_chip,
+    toggle_active_style, toggle_inactive_style,
+};
 use crate::app::{
-    EasyHarvest, Message, VacationForm, VacationMsg, ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR,
-    FONT_SEMIBOLD, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
+    ACCENT, DANGER, EasyHarvest, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Message, SUCCESS,
+    TEXT_MUTED, TEXT_PRIMARY, VacationForm, VacationMsg,
 };
 use crate::harvest::models::TimeEntry;
-use super::{
-    caption, delete_chip_btn, input_style, list_row_style, month_abbr, nav_arrow_btn,
-    primary_btn, refresh_btn, stat_chip, toggle_active_style, toggle_inactive_style,
-    LIST_ROW_SPACING, PAGE_PADDING, SECTION_GAP,
-};
 
-const PLANNED_COLOR: Color = Color { r: 0.42, g: 0.71, b: 0.98, a: 1.0 };
+const PLANNED_COLOR: Color = Color {
+    r: 0.42,
+    g: 0.71,
+    b: 0.98,
+    a: 1.0,
+};
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.vacation.year;
 
     let impersonating = state.impersonating.is_some();
-    let add_label = if state.vacation.form.is_some() { "✕ Cancel" } else { "+ Add" };
+    let add_label = if state.vacation.form.is_some() {
+        "✕ Cancel"
+    } else {
+        "+ Add"
+    };
     let add_msg = if state.vacation.form.is_some() {
         Message::Vacation(VacationMsg::HideForm)
     } else {
@@ -36,13 +45,17 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         Space::new().width(10).height(10),
         nav_arrow_btn("›").on_press(Message::Vacation(VacationMsg::YearNext)),
         Space::new().width(Length::Fill),
-        refresh_btn("↻  Refresh").on_press_maybe(
-            if state.loading { None } else { Some(Message::Vacation(VacationMsg::Refresh)) }
-        ),
+        refresh_btn("↻  Refresh").on_press_maybe(if state.loading {
+            None
+        } else {
+            Some(Message::Vacation(VacationMsg::Refresh))
+        }),
     ]
     .align_y(Alignment::Center);
     if !impersonating {
-        year_row = year_row.push(Space::new().width(8).height(8)).push(primary_btn(add_label).on_press(add_msg));
+        year_row = year_row
+            .push(Space::new().width(8).height(8))
+            .push(primary_btn(add_label).on_press(add_msg));
     }
 
     let (expected_per_day, task_ids): (f64, Vec<i64>) = match state.impersonated_member() {
@@ -77,7 +90,10 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         return scrollable(
             column![
                 year_row,
-                text("Loading…").font(FONT_REGULAR).size(13).color(TEXT_MUTED),
+                text("Loading…")
+                    .font(FONT_REGULAR)
+                    .size(13)
+                    .color(TEXT_MUTED),
             ]
             .spacing(SECTION_GAP)
             .padding(PAGE_PADDING),
@@ -90,7 +106,8 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
     // Filter and sort vacation entries for this year
     let mut vac_entries: Vec<&TimeEntry> = state
-        .vacation.entries
+        .vacation
+        .entries
         .iter()
         .filter(|e| task_ids.contains(&e.task.id))
         .collect();
@@ -99,18 +116,43 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     // Read from cached summary (fall back to zeros if not yet computed)
     let (used_days, booked_days, days_remaining, total_days, carryover_days) =
         if let Some(s) = &state.vacation.summary {
-            (s.used_days, s.booked_days, s.days_remaining, s.total_days, s.carryover_days)
+            (
+                s.used_days,
+                s.booked_days,
+                s.days_remaining,
+                s.total_days,
+                s.carryover_days,
+            )
         } else {
             (0.0, 0.0, 0.0, 0.0, 0.0)
         };
-    let rem_color = if days_remaining <= 5.0 { DANGER } else { SUCCESS };
+    let rem_color = if days_remaining <= 5.0 {
+        DANGER
+    } else {
+        SUCCESS
+    };
 
     let summary_row = row![
-        stat_chip("Used",      format!("{used_days:.2}"),      format!("({:.2}h)", used_days      * expected_per_day), ACCENT),
+        stat_chip(
+            "Used",
+            format!("{used_days:.2}"),
+            format!("({:.2}h)", used_days * expected_per_day),
+            ACCENT
+        ),
         Space::new().width(8).height(8),
-        stat_chip("Planned",   format!("{booked_days:.2}"),    format!("({:.2}h)", booked_days    * expected_per_day), PLANNED_COLOR),
+        stat_chip(
+            "Planned",
+            format!("{booked_days:.2}"),
+            format!("({:.2}h)", booked_days * expected_per_day),
+            PLANNED_COLOR
+        ),
         Space::new().width(8).height(8),
-        stat_chip("Remaining", format!("{days_remaining:.2}"), format!("({:.2}h)", days_remaining * expected_per_day), rem_color),
+        stat_chip(
+            "Remaining",
+            format!("{days_remaining:.2}"),
+            format!("({:.2}h)", days_remaining * expected_per_day),
+            rem_color
+        ),
     ];
 
     // Add form
@@ -130,8 +172,8 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         let rows: Vec<Element<Message>> = vac_entries
             .iter()
             .map(|e| {
-                let is_future = NaiveDate::parse_from_str(&e.spent_date, "%Y-%m-%d")
-                    .is_ok_and(|d| d > today);
+                let is_future =
+                    NaiveDate::parse_from_str(&e.spent_date, "%Y-%m-%d").is_ok_and(|d| d > today);
                 vacation_row(e, expected_per_day, is_future, impersonating)
             })
             .collect();
@@ -176,7 +218,11 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
 // ── Add vacation form ─────────────────────────────────────────────────────────
 
-fn vacation_form_view<'a>(form: &VacationForm, expected_per_day: f64, state: &'a EasyHarvest) -> Element<'a, Message> {
+fn vacation_form_view<'a>(
+    form: &VacationForm,
+    expected_per_day: f64,
+    state: &'a EasyHarvest,
+) -> Element<'a, Message> {
     let half_h = expected_per_day / 2.0;
     let full_h = expected_per_day;
 
@@ -186,18 +232,27 @@ fn vacation_form_view<'a>(form: &VacationForm, expected_per_day: f64, state: &'a
 
     let full_btn = button(text(full_label).font(FONT_MEDIUM).size(12))
         .style(move |_, _: button::Status| {
-            if full_day { toggle_active_style(6.0) } else { toggle_inactive_style(6.0) }
+            if full_day {
+                toggle_active_style(6.0)
+            } else {
+                toggle_inactive_style(6.0)
+            }
         })
         .padding([5, 14])
         .on_press(Message::Vacation(VacationMsg::DayTypeFull));
     let half_btn = button(text(half_label).font(FONT_MEDIUM).size(12))
         .style(move |_, _: button::Status| {
-            if full_day { toggle_inactive_style(6.0) } else { toggle_active_style(6.0) }
+            if full_day {
+                toggle_inactive_style(6.0)
+            } else {
+                toggle_active_style(6.0)
+            }
         })
         .padding([5, 14])
         .on_press(Message::Vacation(VacationMsg::DayTypeHalf));
 
-    let day_type_row = row![full_btn, Space::new().width(8).height(8), half_btn].align_y(Alignment::Center);
+    let day_type_row =
+        row![full_btn, Space::new().width(8).height(8), half_btn].align_y(Alignment::Center);
 
     // Task picker — only shown when multiple holiday tasks are configured
     let task_picker_el: Element<Message> = if state.settings.holiday_task_ids.len() > 1 {
@@ -208,12 +263,19 @@ fn vacation_form_view<'a>(form: &VacationForm, expected_per_day: f64, state: &'a
             .filter_map(|&tid| {
                 // Resolve task name from assignments
                 let name = state.assignments.iter().find_map(|a| {
-                    a.task_assignments.iter().find(|t| t.task.id == tid).map(|t| t.task.name.clone())
+                    a.task_assignments
+                        .iter()
+                        .find(|t| t.task.id == tid)
+                        .map(|t| t.task.name.clone())
                 })?;
                 let selected = form.selected_task_id == Some(tid);
                 let btn = button(text(name).font(FONT_MEDIUM).size(12))
                     .style(move |_, _: button::Status| {
-                        if selected { toggle_active_style(6.0) } else { toggle_inactive_style(6.0) }
+                        if selected {
+                            toggle_active_style(6.0)
+                        } else {
+                            toggle_inactive_style(6.0)
+                        }
                     })
                     .padding([5, 14])
                     .on_press(Message::Vacation(VacationMsg::TaskSelected(tid)));
@@ -224,7 +286,10 @@ fn vacation_form_view<'a>(form: &VacationForm, expected_per_day: f64, state: &'a
             Space::new().into()
         } else {
             column![
-                text("Holiday task").font(FONT_MEDIUM).size(12).color(TEXT_MUTED),
+                text("Holiday task")
+                    .font(FONT_MEDIUM)
+                    .size(12)
+                    .color(TEXT_MUTED),
                 iced::widget::Row::with_children(
                     task_buttons
                         .into_iter()
@@ -279,12 +344,18 @@ fn vacation_form_view<'a>(form: &VacationForm, expected_per_day: f64, state: &'a
         Space::new().into()
     };
 
-    let submit_label = if form.submitting { "Adding…" } else { "Add vacation" };
+    let submit_label = if form.submitting {
+        "Adding…"
+    } else {
+        "Add vacation"
+    };
     let submit_btn = primary_btn(submit_label);
     let submit_btn: Element<Message> = if form.submitting {
         submit_btn.into()
     } else {
-        submit_btn.on_press(Message::Vacation(VacationMsg::FormSubmit)).into()
+        submit_btn
+            .on_press(Message::Vacation(VacationMsg::FormSubmit))
+            .into()
     };
 
     let form_content = column![
@@ -313,12 +384,18 @@ fn vacation_row(
     is_future: bool,
     impersonating: bool,
 ) -> Element<'_, Message> {
-    let date_str = NaiveDate::parse_from_str(&entry.spent_date, "%Y-%m-%d")
-        .map_or_else(|_| entry.spent_date.clone(), |d| format!("{:2} {}", d.day(), month_abbr(d.month())));
+    let date_str = NaiveDate::parse_from_str(&entry.spent_date, "%Y-%m-%d").map_or_else(
+        |_| entry.spent_date.clone(),
+        |d| format!("{:2} {}", d.day(), month_abbr(d.month())),
+    );
 
     // M6-F4: guard against division by zero when expected_hours_per_day == 0.0
     // (e.g. work_percentage not yet configured).
-    let days = if expected_per_day > 0.001 { entry.hours / expected_per_day } else { 0.0 };
+    let days = if expected_per_day > 0.001 {
+        entry.hours / expected_per_day
+    } else {
+        0.0
+    };
     let day_str = if (days - 1.0).abs() < 0.02 {
         format!("1 day  ({:.2}h)", entry.hours)
     } else if (days - 0.5).abs() < 0.02 {
@@ -372,5 +449,3 @@ fn vacation_row(
     .width(Length::Fill)
     .into()
 }
-
-

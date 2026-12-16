@@ -82,8 +82,7 @@ impl ProjectBudgetStore {
 
     pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
         std::fs::create_dir_all(data_dir)?;
-        let json =
-            serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         super::io::atomic_write(&data_dir.join("project_budgets.json"), &json)
     }
 }
@@ -102,10 +101,16 @@ struct LegacyProjectBudget {
     task_ids: Vec<i64>,
     // Ignored fields from the old format
     #[serde(default)]
-    #[expect(dead_code, reason = "field of the old file format, parsed but never read")]
+    #[expect(
+        dead_code,
+        reason = "field of the old file format, parsed but never read"
+    )]
     start_date: Option<String>,
     #[serde(default)]
-    #[expect(dead_code, reason = "field of the old file format, parsed but never read")]
+    #[expect(
+        dead_code,
+        reason = "field of the old file format, parsed but never read"
+    )]
     created_at: Option<String>,
 }
 

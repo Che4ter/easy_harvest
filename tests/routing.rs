@@ -16,16 +16,26 @@ fn test_message_routing_exhaustiveness() {
     ];
 
     // 1. Extract the `Message` enum block to find all variants
-    let enum_start = mod_src.find("pub enum Message {").expect("Could not find Message enum");
+    let enum_start = mod_src
+        .find("pub enum Message {")
+        .expect("Could not find Message enum");
     let enum_block = &mod_src[enum_start..];
-    let enum_end = enum_block.find("\n}\n").expect("Could not find end of Message enum");
+    let enum_end = enum_block
+        .find("\n}\n")
+        .expect("Could not find end of Message enum");
     let enum_body = &enum_block[..enum_end];
 
     let mut variants = std::collections::HashSet::new();
     for line in enum_body.lines() {
         let trimmed = line.trim();
         // Skip comments, decorators, and empty lines
-        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("pub enum") || trimmed.starts_with('#') {
+        if trimmed.is_empty()
+            || trimmed.starts_with("//")
+            || trimmed.starts_with("pub enum")
+            || trimmed.starts_with('#')
+            // Fields and the closing brace of a multi-line struct variant.
+            || !trimmed.starts_with(|c: char| c.is_ascii_uppercase())
+        {
             continue;
         }
 
@@ -58,7 +68,10 @@ fn test_message_routing_exhaustiveness() {
     }
 
     // 3. Verify completeness
-    let mut unhandled: Vec<_> = variants.iter().filter(|v| !handled_variants.contains(*v)).collect();
+    let mut unhandled: Vec<_> = variants
+        .iter()
+        .filter(|v| !handled_variants.contains(*v))
+        .collect();
     unhandled.sort(); // For deterministic output
 
     assert!(

@@ -1,8 +1,8 @@
-use super::*;
 use super::tasks::{build_vacation_entries, compute_budget_summaries, dedup_entries_by_id};
+use super::*;
 use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
-use crate::state::settings::YearCarryover;
 use crate::state::project_budgets::BudgetScope;
+use crate::state::settings::YearCarryover;
 use crate::stats::PeriodStats;
 
 #[test]
@@ -59,7 +59,10 @@ fn validate_profile_valid() {
     assert!((p.weekly_hours - 41.0).abs() < f64::EPSILON);
     assert!((p.percentage - 0.80).abs() < f64::EPSILON);
     assert_eq!(p.holidays, 25);
-    assert_eq!(p.first_work_day, Some(NaiveDate::from_ymd_opt(2025, 6, 1).unwrap()));
+    assert_eq!(
+        p.first_work_day,
+        Some(NaiveDate::from_ymd_opt(2025, 6, 1).unwrap())
+    );
 }
 
 #[test]
@@ -150,11 +153,19 @@ fn validate_carryover_bad_hours() {
 #[test]
 fn validate_carryover_year_boundaries() {
     // 2000 and 2100 are both within the valid range.
-    carryover_form("2000", "0", "0").validate_carryover().unwrap();
-    carryover_form("2100", "0", "0").validate_carryover().unwrap();
+    carryover_form("2000", "0", "0")
+        .validate_carryover()
+        .unwrap();
+    carryover_form("2100", "0", "0")
+        .validate_carryover()
+        .unwrap();
     // One outside each boundary must be rejected.
-    carryover_form("1999", "0", "0").validate_carryover().unwrap_err();
-    carryover_form("2101", "0", "0").validate_carryover().unwrap_err();
+    carryover_form("1999", "0", "0")
+        .validate_carryover()
+        .unwrap_err();
+    carryover_form("2101", "0", "0")
+        .validate_carryover()
+        .unwrap_err();
 }
 
 // ── compute_budget_summaries tests ─────────────────────────────────────────
@@ -173,9 +184,19 @@ fn make_entry(id: i64, project_id: i64, task_id: i64, hours: f64, billable: bool
         approval_status: None,
         billable,
         timer_started_at: None,
-        project: ProjectRef { id: project_id, name: format!("P{project_id}"), code: None },
-        task: TaskRef { id: task_id, name: format!("T{task_id}") },
-        client: ClientRef { id: 1, name: "Client".into() },
+        project: ProjectRef {
+            id: project_id,
+            name: format!("P{project_id}"),
+            code: None,
+        },
+        task: TaskRef {
+            id: task_id,
+            name: format!("T{task_id}"),
+        },
+        client: ClientRef {
+            id: 1,
+            name: "Client".into(),
+        },
         user: UserRef { id: 1, name: None },
         created_at: String::new(),
         updated_at: String::new(),
@@ -251,12 +272,20 @@ fn budget_summary_multiple_budgets() {
 
     let budgets = vec![
         ProjectBudget {
-            id: 1, name: "A".into(), budget_hours: 100.0,
-            project_ids: vec![10], task_ids: vec![],  scope: BudgetScope::default(),
+            id: 1,
+            name: "A".into(),
+            budget_hours: 100.0,
+            project_ids: vec![10],
+            task_ids: vec![],
+            scope: BudgetScope::default(),
         },
         ProjectBudget {
-            id: 2, name: "B".into(), budget_hours: 50.0,
-            project_ids: vec![20], task_ids: vec![],  scope: BudgetScope::default(),
+            id: 2,
+            name: "B".into(),
+            budget_hours: 50.0,
+            project_ids: vec![20],
+            task_ids: vec![],
+            scope: BudgetScope::default(),
         },
     ];
     let entries = vec![
@@ -494,20 +523,29 @@ fn validate_carryover_negative_overtime_is_valid() {
 #[test]
 fn validate_carryover_rejects_infinity_holiday() {
     let f = carryover_form("2025", "inf", "0");
-    assert!(f.validate_carryover().is_err(), "inf holiday_hours must be rejected");
+    assert!(
+        f.validate_carryover().is_err(),
+        "inf holiday_hours must be rejected"
+    );
 }
 
 #[test]
 fn validate_carryover_rejects_infinity_overtime() {
     let f = carryover_form("2025", "0", "inf");
-    assert!(f.validate_carryover().is_err(), "inf overtime_hours must be rejected");
+    assert!(
+        f.validate_carryover().is_err(),
+        "inf overtime_hours must be rejected"
+    );
 }
 
 #[test]
 fn validate_carryover_rejects_nan_holiday() {
     // "nan" parses as f64::NAN, which must be rejected.
     let f = carryover_form("2025", "nan", "0");
-    assert!(f.validate_carryover().is_err(), "NaN holiday_hours must be rejected");
+    assert!(
+        f.validate_carryover().is_err(),
+        "NaN holiday_hours must be rejected"
+    );
 }
 
 // ── M5-F2: BudgetForm::validate must reject infinity ─────────────────────────
@@ -520,7 +558,10 @@ fn budget_form_validate_rejects_infinity() {
         selected_projects: vec![(1, "Proj".into(), "Client".into())],
         ..Default::default()
     };
-    assert!(form.validate().is_err(), "infinite budget_hours must be rejected");
+    assert!(
+        form.validate().is_err(),
+        "infinite budget_hours must be rejected"
+    );
 }
 
 // ── M2-F2: effective_holiday_days_for returns 0 for pre-employment years ────
@@ -535,8 +576,11 @@ fn effective_holiday_days_before_employment_returns_zero() {
         ..Default::default()
     };
     // 2024 is entirely before employment started — must be 0.
-    assert_eq!(s.effective_holiday_days_for(2024), 0.0,
-        "year before first_work_day must return 0 entitlement");
+    assert_eq!(
+        s.effective_holiday_days_for(2024),
+        0.0,
+        "year before first_work_day must return 0 entitlement"
+    );
     // 2023 also 0.
     assert_eq!(s.effective_holiday_days_for(2023), 0.0);
     // 2025 is the employment year — proration applies (non-zero).
@@ -564,13 +608,20 @@ fn settings_load_invalid_hours_preserves_account_id() {
 
     let loaded = Settings::load(dir.path());
     // account_id must be preserved even though total_weekly_hours was invalid.
-    assert_eq!(loaded.account_id, "preserve-me",
-        "account_id must be preserved when only numeric fields are invalid");
-    assert_eq!(loaded.holiday_task_ids, vec![42],
-        "holiday_task_ids must be preserved");
+    assert_eq!(
+        loaded.account_id, "preserve-me",
+        "account_id must be preserved when only numeric fields are invalid"
+    );
+    assert_eq!(
+        loaded.holiday_task_ids,
+        vec![42],
+        "holiday_task_ids must be preserved"
+    );
     // The invalid weekly hours must be clamped to the default.
-    assert_eq!(loaded.total_weekly_hours, 41.0,
-        "invalid total_weekly_hours must be reset to default");
+    assert_eq!(
+        loaded.total_weekly_hours, 41.0,
+        "invalid total_weekly_hours must be reset to default"
+    );
 }
 
 // ── State-machine tests (M2-F1, M1-F1, M2-F4) ─────────────────────────────
@@ -595,7 +646,11 @@ fn zero_balance() -> YearBalance {
 }
 
 fn zero_holiday_stats() -> HolidayStats {
-    HolidayStats { days_taken: 0.0, days_remaining: 5.0, total_days: 25.0 }
+    HolidayStats {
+        days_taken: 0.0,
+        days_remaining: 5.0,
+        total_days: 25.0,
+    }
 }
 
 /// M2-F1: `CarryoverReset` must preserve entries marked `is_user_defined` and
@@ -607,19 +662,25 @@ fn carryover_reset_preserves_user_defined() {
     app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
 
     // A manually entered carryover — must survive Reset.
-    app.settings.carryover.insert(2025, YearCarryover {
-        holiday_hours: 16.0,
-        overtime_hours: 4.0,
-        legacy_holiday_days: 0.0,
-        is_user_defined: true,
-    });
+    app.settings.carryover.insert(
+        2025,
+        YearCarryover {
+            holiday_hours: 16.0,
+            overtime_hours: 4.0,
+            legacy_holiday_days: 0.0,
+            is_user_defined: true,
+        },
+    );
     // An auto-computed carryover — must be purged by Reset.
-    app.settings.carryover.insert(2026, YearCarryover {
-        holiday_hours: 8.0,
-        overtime_hours: 2.0,
-        legacy_holiday_days: 0.0,
-        is_user_defined: false,
-    });
+    app.settings.carryover.insert(
+        2026,
+        YearCarryover {
+            holiday_hours: 8.0,
+            overtime_hours: 2.0,
+            legacy_holiday_days: 0.0,
+            is_user_defined: false,
+        },
+    );
 
     let _ = app.update_settings(SettingsMsg::CarryoverReset);
 
@@ -646,12 +707,15 @@ fn carryover_sync_loaded_skips_user_defined() {
     app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
 
     // Suppose the user manually entered carryover for 2026.
-    app.settings.carryover.insert(2026, YearCarryover {
-        holiday_hours: 24.0,
-        overtime_hours: -8.0,
-        legacy_holiday_days: 0.0,
-        is_user_defined: true,
-    });
+    app.settings.carryover.insert(
+        2026,
+        YearCarryover {
+            holiday_hours: 24.0,
+            overtime_hours: -8.0,
+            legacy_holiday_days: 0.0,
+            is_user_defined: true,
+        },
+    );
 
     // Sync completes for year 2025; handler would normally write into 2026.
     let _ = app.update_settings(SettingsMsg::CarryoverSyncLoaded(
@@ -662,12 +726,18 @@ fn carryover_sync_loaded_skips_user_defined() {
 
     // The user-defined 2026 entry must be completely unchanged.
     let entry = &app.settings.carryover[&2026];
-    assert_eq!(entry.holiday_hours, 24.0,
-        "user-defined holiday_hours must not be overwritten by sync");
-    assert_eq!(entry.overtime_hours, -8.0,
-        "user-defined overtime_hours must not be overwritten by sync");
-    assert!(entry.is_user_defined,
-        "is_user_defined flag must remain true");
+    assert_eq!(
+        entry.holiday_hours, 24.0,
+        "user-defined holiday_hours must not be overwritten by sync"
+    );
+    assert_eq!(
+        entry.overtime_hours, -8.0,
+        "user-defined overtime_hours must not be overwritten by sync"
+    );
+    assert!(
+        entry.is_user_defined,
+        "is_user_defined flag must remain true"
+    );
 }
 
 /// M1-F1: `CarryoverSyncLoaded` (Err path) must insert a zero tombstone for
@@ -711,12 +781,15 @@ fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
     app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
 
     // User manually set carryover for 2026 before sync ran.
-    app.settings.carryover.insert(2026, YearCarryover {
-        holiday_hours: 20.0,
-        overtime_hours: 5.0,
-        legacy_holiday_days: 0.0,
-        is_user_defined: true,
-    });
+    app.settings.carryover.insert(
+        2026,
+        YearCarryover {
+            holiday_hours: 20.0,
+            overtime_hours: 5.0,
+            legacy_holiday_days: 0.0,
+            is_user_defined: true,
+        },
+    );
 
     // Sync fails for 2025.
     let _ = app.update_settings(SettingsMsg::CarryoverSyncLoaded(
@@ -727,8 +800,10 @@ fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
 
     // The user's value must be untouched — zero tombstone must NOT replace it.
     let entry = &app.settings.carryover[&2026];
-    assert_eq!(entry.holiday_hours, 20.0,
-        "sync error tombstone must not overwrite user-defined entry");
+    assert_eq!(
+        entry.holiday_hours, 20.0,
+        "sync error tombstone must not overwrite user-defined entry"
+    );
     assert!(entry.is_user_defined);
 }
 
@@ -743,22 +818,32 @@ fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
 /// so it can be tested without an Iced runtime or a Harvest client.
 #[test]
 fn vacation_submit_prefers_non_billable_project() {
-    use crate::harvest::models::{ProjectAssignment, ProjectTaskAssignment};
     use super::vacation::select_holiday_project_id;
+    use crate::harvest::models::{ProjectAssignment, ProjectTaskAssignment};
 
     let task_id: i64 = 42;
 
     // Billable project — placed first to verify first-match is not used.
     let billable_pa = ProjectAssignment {
         id: 1,
-        project: ProjectRef { id: 100, name: "Billable Project".into(), code: None },
-        client: ClientRef { id: 1, name: "Client".into() },
+        project: ProjectRef {
+            id: 100,
+            name: "Billable Project".into(),
+            code: None,
+        },
+        client: ClientRef {
+            id: 1,
+            name: "Client".into(),
+        },
         is_active: true,
         is_project_manager: false,
         budget: None,
         task_assignments: vec![ProjectTaskAssignment {
             id: 1,
-            task: TaskRef { id: task_id, name: "Holiday".into() },
+            task: TaskRef {
+                id: task_id,
+                name: "Holiday".into(),
+            },
             is_active: true,
             billable: Some(true),
         }],
@@ -766,14 +851,24 @@ fn vacation_submit_prefers_non_billable_project() {
     // Non-billable project — placed second; must win the selection.
     let non_billable_pa = ProjectAssignment {
         id: 2,
-        project: ProjectRef { id: 200, name: "Internal Project".into(), code: None },
-        client: ClientRef { id: 1, name: "Client".into() },
+        project: ProjectRef {
+            id: 200,
+            name: "Internal Project".into(),
+            code: None,
+        },
+        client: ClientRef {
+            id: 1,
+            name: "Client".into(),
+        },
         is_active: true,
         is_project_manager: false,
         budget: None,
         task_assignments: vec![ProjectTaskAssignment {
             id: 2,
-            task: TaskRef { id: task_id, name: "Holiday".into() },
+            task: TaskRef {
+                id: task_id,
+                name: "Holiday".into(),
+            },
             is_active: true,
             billable: Some(false),
         }],
@@ -792,14 +887,24 @@ fn vacation_submit_prefers_non_billable_project() {
     // Additional: when ALL assignments are billable, fall back to the first one.
     let billable_pa2 = ProjectAssignment {
         id: 3,
-        project: ProjectRef { id: 300, name: "Billable 2".into(), code: None },
-        client: ClientRef { id: 1, name: "Client".into() },
+        project: ProjectRef {
+            id: 300,
+            name: "Billable 2".into(),
+            code: None,
+        },
+        client: ClientRef {
+            id: 1,
+            name: "Client".into(),
+        },
         is_active: true,
         is_project_manager: false,
         budget: None,
         task_assignments: vec![ProjectTaskAssignment {
             id: 3,
-            task: TaskRef { id: task_id, name: "Holiday".into() },
+            task: TaskRef {
+                id: task_id,
+                name: "Holiday".into(),
+            },
             is_active: true,
             billable: Some(true),
         }],
@@ -807,14 +912,24 @@ fn vacation_submit_prefers_non_billable_project() {
     let all_billable = vec![
         ProjectAssignment {
             id: 4,
-            project: ProjectRef { id: 400, name: "First Billable".into(), code: None },
-            client: ClientRef { id: 1, name: "Client".into() },
+            project: ProjectRef {
+                id: 400,
+                name: "First Billable".into(),
+                code: None,
+            },
+            client: ClientRef {
+                id: 1,
+                name: "Client".into(),
+            },
             is_active: true,
             is_project_manager: false,
             budget: None,
             task_assignments: vec![ProjectTaskAssignment {
                 id: 4,
-                task: TaskRef { id: task_id, name: "Holiday".into() },
+                task: TaskRef {
+                    id: task_id,
+                    name: "Holiday".into(),
+                },
                 is_active: true,
                 billable: Some(true),
             }],
@@ -822,8 +937,11 @@ fn vacation_submit_prefers_non_billable_project() {
         billable_pa2,
     ];
     let fallback_id = select_holiday_project_id(&all_billable, task_id);
-    assert_eq!(fallback_id, Some(400),
-        "when all projects are billable, first match (id=400) must be selected");
+    assert_eq!(
+        fallback_id,
+        Some(400),
+        "when all projects are billable, first match (id=400) must be selected"
+    );
 }
 
 // ── M1-F3: recompute_vacation_summary with expected_per_day = 0.0 ─────────────
@@ -850,13 +968,23 @@ fn vacation_summary_zero_epd_no_nan() {
 
     let summary = app.vacation.summary.expect("summary must be computed");
     assert!(!summary.used_days.is_nan(), "used_days must not be NaN");
-    assert!(!summary.used_days.is_infinite(), "used_days must not be Infinite");
+    assert!(
+        !summary.used_days.is_infinite(),
+        "used_days must not be Infinite"
+    );
     assert!(!summary.booked_days.is_nan(), "booked_days must not be NaN");
-    assert!(!summary.booked_days.is_infinite(), "booked_days must not be Infinite");
-    assert_eq!(summary.used_days, 0.0,
-        "used_days must be 0.0 when expected_per_day is 0 (guard against division by zero)");
-    assert_eq!(summary.booked_days, 0.0,
-        "booked_days must be 0.0 when expected_per_day is 0");
+    assert!(
+        !summary.booked_days.is_infinite(),
+        "booked_days must not be Infinite"
+    );
+    assert_eq!(
+        summary.used_days, 0.0,
+        "used_days must be 0.0 when expected_per_day is 0 (guard against division by zero)"
+    );
+    assert_eq!(
+        summary.booked_days, 0.0,
+        "booked_days must be 0.0 when expected_per_day is 0"
+    );
 }
 
 // ── M1-F4: month_summaries uses YTD-capped entries ───────────────────────────
@@ -889,13 +1017,24 @@ fn month_summaries_excludes_future_entries() {
     let summaries = month_summaries_ytd(&all_entries, 2025, None, 8.0, &[], balance_end);
 
     // July must have zero hours — the future entry must be excluded.
-    let july = summaries.iter().find(|m| m.month == 7).expect("July summary must exist");
-    assert_eq!(july.total_hours, 0.0,
-        "future entry in July must not appear when month_summaries_ytd applies the ytd cap");
+    let july = summaries
+        .iter()
+        .find(|m| m.month == 7)
+        .expect("July summary must exist");
+    assert_eq!(
+        july.total_hours, 0.0,
+        "future entry in July must not appear when month_summaries_ytd applies the ytd cap"
+    );
 
     // January must still reflect the past entry.
-    let jan = summaries.iter().find(|m| m.month == 1).expect("January summary must exist");
-    assert!(jan.total_hours > 0.0, "past entry in January must be reflected");
+    let jan = summaries
+        .iter()
+        .find(|m| m.month == 1)
+        .expect("January summary must exist");
+    assert!(
+        jan.total_hours > 0.0,
+        "past entry in January must be reflected"
+    );
 }
 
 // ── M4-F1: TimerStarted clears is_running on other entries ───────────────────
@@ -930,14 +1069,26 @@ fn timer_started_clears_other_running_entries() {
     let _ = app.update_entries(EntryMsg::TimerStarted(Ok(updated_b)));
 
     // Entry A must now have is_running = false.
-    let a = app.entries.iter().find(|e| e.id == 1).expect("entry A must exist");
-    assert!(!a.is_running,
-        "entry A must have is_running cleared after another entry's timer is started");
+    let a = app
+        .entries
+        .iter()
+        .find(|e| e.id == 1)
+        .expect("entry A must exist");
+    assert!(
+        !a.is_running,
+        "entry A must have is_running cleared after another entry's timer is started"
+    );
 
     // Entry B must have is_running = true (the started one).
-    let b = app.entries.iter().find(|e| e.id == 2).expect("entry B must exist");
-    assert!(b.is_running,
-        "entry B must remain is_running = true after its timer is started");
+    let b = app
+        .entries
+        .iter()
+        .find(|e| e.id == 2)
+        .expect("entry B must exist");
+    assert!(
+        b.is_running,
+        "entry B must remain is_running = true after its timer is started"
+    );
 }
 
 // ── M4-F3: AssignmentsLoaded generation guard ────────────────────────────────
@@ -959,8 +1110,15 @@ fn assignments_loaded_discards_stale_generation() {
     // A response arrives from the first (stale) request.
     let stale_assignment = ProjectAssignment {
         id: 99,
-        project: ProjectRef { id: 999, name: "Stale Project".into(), code: None },
-        client: ClientRef { id: 1, name: "Client".into() },
+        project: ProjectRef {
+            id: 999,
+            name: "Stale Project".into(),
+            code: None,
+        },
+        client: ClientRef {
+            id: 1,
+            name: "Client".into(),
+        },
         is_active: true,
         is_project_manager: false,
         budget: None,
@@ -985,7 +1143,7 @@ fn work_day_break_outside_envelope_rejected() {
 
     // Set up edit inputs: work day 09:00–17:00, break at 07:00 (before start).
     app.work_day_edit.start_input = "09:00".into();
-    app.work_day_edit.end_input   = "17:00".into();
+    app.work_day_edit.end_input = "17:00".into();
     app.work_day_edit.break_inputs = vec![("07:00".into(), "08:00".into())];
 
     let _ = app.update_work_day(WorkDayMsg::EditSave);
@@ -1113,8 +1271,15 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
     // active-only subsequence: [active_A (idx 0), active_C (idx 1)]
     let inactive_b = ProjectAssignment {
         id: 10,
-        project: ProjectRef { id: 1000, name: "Inactive B".into(), code: None },
-        client: ClientRef { id: 1, name: "Client".into() },
+        project: ProjectRef {
+            id: 1000,
+            name: "Inactive B".into(),
+            code: None,
+        },
+        client: ClientRef {
+            id: 1,
+            name: "Client".into(),
+        },
         is_active: false,
         is_project_manager: false,
         budget: None,
@@ -1122,8 +1287,15 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
     };
     let active_a = ProjectAssignment {
         id: 20,
-        project: ProjectRef { id: 2000, name: "Active A".into(), code: None },
-        client: ClientRef { id: 1, name: "Client".into() },
+        project: ProjectRef {
+            id: 2000,
+            name: "Active A".into(),
+            code: None,
+        },
+        client: ClientRef {
+            id: 1,
+            name: "Client".into(),
+        },
         is_active: true,
         is_project_manager: false,
         budget: None,
@@ -1131,8 +1303,15 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
     };
     let active_c = ProjectAssignment {
         id: 30,
-        project: ProjectRef { id: 3000, name: "Active C".into(), code: None },
-        client: ClientRef { id: 1, name: "Client".into() },
+        project: ProjectRef {
+            id: 3000,
+            name: "Active C".into(),
+            code: None,
+        },
+        client: ClientRef {
+            id: 1,
+            name: "Client".into(),
+        },
         is_active: true,
         is_project_manager: false,
         budget: None,
@@ -1148,7 +1327,12 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
     // The inactive_B at the start must NOT shift the index.
     let _ = app.update_project_tracking(ProjectTrackingMsg::ProjectSelected(1));
 
-    let selected = &app.project_tracking.form.as_ref().unwrap().selected_projects;
+    let selected = &app
+        .project_tracking
+        .form
+        .as_ref()
+        .unwrap()
+        .selected_projects;
     assert_eq!(selected.len(), 1);
     assert_eq!(
         selected[0].0, 3000,
@@ -1173,12 +1357,18 @@ fn entry_form_submitting_cleared_on_created_error() {
     // Simulate a network error response for a create attempt.
     let _ = app.update_entries(EntryMsg::Created(Err("network timeout".into())));
 
-    let f = app.entry_form.as_ref()
+    let f = app
+        .entry_form
+        .as_ref()
         .expect("form must still be present after a create error");
-    assert!(!f.submitting,
-        "submitting must be reset to false after Created(Err(...)) so the user can retry");
-    assert!(f.error.is_some(),
-        "error message must be set for the user to see");
+    assert!(
+        !f.submitting,
+        "submitting must be reset to false after Created(Err(...)) so the user can retry"
+    );
+    assert!(
+        f.error.is_some(),
+        "error message must be set for the user to see"
+    );
 }
 
 /// M6-F3: Same as above for the update path.
@@ -1194,10 +1384,14 @@ fn entry_form_submitting_cleared_on_updated_error() {
 
     let _ = app.update_entries(EntryMsg::Updated(Err("server error".into())));
 
-    let f = app.entry_form.as_ref()
+    let f = app
+        .entry_form
+        .as_ref()
         .expect("form must still be present after an update error");
-    assert!(!f.submitting,
-        "submitting must be reset to false after Updated(Err(...)) so the user can retry");
+    assert!(
+        !f.submitting,
+        "submitting must be reset to false after Updated(Err(...)) so the user can retry"
+    );
     assert!(f.error.is_some());
 }
 
@@ -1226,7 +1420,11 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     // the assertion stays exact no matter what time of day the suite runs.
     let midnight = chrono::NaiveTime::from_hms_opt(0, 0, 0).unwrap();
     let target_start = now - chrono::Duration::minutes(77);
-    let start = if target_start <= now { target_start } else { midnight };
+    let start = if target_start <= now {
+        target_start
+    } else {
+        midnight
+    };
     // Round the same way production does (seconds/3600 hours, then *60
     // rounded) rather than truncating, so this matches exactly.
     let worked_secs = now.signed_duration_since(start).num_seconds();
@@ -1241,8 +1439,10 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
 
     let hours_input = app.entry_form.as_ref().unwrap().hours_input.clone();
     let expected = format!("{}:{:02}", worked_mins / 60, worked_mins % 60);
-    assert_eq!(hours_input, expected,
-        "Fill must propose the worked time, not the larger expected daily target (8:12)");
+    assert_eq!(
+        hours_input, expected,
+        "Fill must propose the worked time, not the larger expected daily target (8:12)"
+    );
 }
 
 // ── M6-F4: vacation_row division guard when expected_per_day == 0.0 ──────────
@@ -1338,8 +1538,12 @@ fn remove_member_clears_stats_and_forms() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(7, "Bye"));
-    app.team.stats.insert(7, crate::app::TeamMemberStats::default());
-    app.team.adjustment_forms.insert(7, crate::app::OvertimeAdjustmentForm::default());
+    app.team
+        .stats
+        .insert(7, crate::app::TeamMemberStats::default());
+    app.team
+        .adjustment_forms
+        .insert(7, crate::app::OvertimeAdjustmentForm::default());
 
     let _ = app.update_team(TeamMsg::RemoveMember(7));
 
@@ -1347,7 +1551,10 @@ fn remove_member_clears_stats_and_forms() {
     assert!(!app.team.stats.contains_key(&7));
     assert!(!app.team.adjustment_forms.contains_key(&7));
     let reloaded = crate::state::team::TeamSettings::load(dir.path());
-    assert!(reloaded.members.is_empty(), "RemoveMember must persist to disk");
+    assert!(
+        reloaded.members.is_empty(),
+        "RemoveMember must persist to disk"
+    );
 }
 
 #[test]
@@ -1372,8 +1579,11 @@ fn work_percentage_save_rejects_out_of_range_input() {
     let _ = app.update_team(TeamMsg::WorkPercentageInputChanged(7, "150".into()));
     let _ = app.update_team(TeamMsg::WorkPercentageSave(7));
 
-    assert_eq!(app.team_settings.member(7).unwrap().work_percentage, 1.0,
-        "invalid input must not change the stored percentage");
+    assert_eq!(
+        app.team_settings.member(7).unwrap().work_percentage,
+        1.0,
+        "invalid input must not change the stored percentage"
+    );
     assert!(app.error_banner.is_some());
 }
 
@@ -1386,8 +1596,17 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
 
     let _ = app.update_team(TeamMsg::FirstWorkDayDetected(7, Ok(Some(detected))));
 
-    assert_eq!(app.team_settings.member(7).unwrap().first_work_day, Some(detected));
-    assert!(app.team_settings.member(7).unwrap().carryover.contains_key(&2026));
+    assert_eq!(
+        app.team_settings.member(7).unwrap().first_work_day,
+        Some(detected)
+    );
+    assert!(
+        app.team_settings
+            .member(7)
+            .unwrap()
+            .carryover
+            .contains_key(&2026)
+    );
     let reloaded = crate::state::team::TeamSettings::load(dir.path());
     assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
 }
@@ -1401,7 +1620,10 @@ fn first_work_day_detected_none_leaves_member_unset_without_error() {
     let _ = app.update_team(TeamMsg::FirstWorkDayDetected(7, Ok(None)));
 
     assert_eq!(app.team_settings.member(7).unwrap().first_work_day, None);
-    assert!(app.error_banner.is_none(), "no entries yet is expected, not an error");
+    assert!(
+        app.error_banner.is_none(),
+        "no entries yet is expected, not an error"
+    );
 }
 
 #[test]
@@ -1460,9 +1682,18 @@ fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
     assert_eq!(app.entries_gen, before_entries + 1);
     assert_eq!(app.stats_gen, before_stats + 1);
     assert_eq!(app.vacation_gen, before_vacation + 1);
-    assert_eq!(app.assignments_gen, before_assignments, "assignments_gen must not be bumped");
-    assert_eq!(app.billable_gen, before_billable, "billable_gen must not be bumped");
-    assert_eq!(app.project_tracking_gen, before_project_tracking, "project_tracking_gen must not be bumped");
+    assert_eq!(
+        app.assignments_gen, before_assignments,
+        "assignments_gen must not be bumped"
+    );
+    assert_eq!(
+        app.billable_gen, before_billable,
+        "billable_gen must not be bumped"
+    );
+    assert_eq!(
+        app.project_tracking_gen, before_project_tracking,
+        "project_tracking_gen must not be bumped"
+    );
 }
 
 #[test]
@@ -1567,7 +1798,10 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     assert_eq!(app.impersonating, None);
     assert!(app.team_settings.member(9).is_none());
     // Everything ImpersonationExit clears must actually be cleared.
-    assert!(app.entries.is_empty(), "cached entries of the removed member must be dropped");
+    assert!(
+        app.entries.is_empty(),
+        "cached entries of the removed member must be dropped"
+    );
     assert!(app.vacation.entries.is_empty());
     assert!(app.vacation.summary.is_none());
     assert!(app.year_balance.is_none());
@@ -1619,8 +1853,11 @@ fn effective_user_id_prefers_impersonated_member() {
     app.harvest_user_id = Some(1);
     app.impersonating = Some(9);
 
-    assert_eq!(app.effective_user_id(), Some(9),
-        "while impersonating, fetches must target the member, not the lead");
+    assert_eq!(
+        app.effective_user_id(),
+        Some(9),
+        "while impersonating, fetches must target the member, not the lead"
+    );
 
     // Also true when the lead's own id was never resolved.
     app.harvest_user_id = None;
@@ -1663,7 +1900,11 @@ fn page_changed_to_billable_no_ops_while_impersonating() {
 
     let _ = app.update(Message::Nav(NavMsg::PageChanged(Page::Billable)));
 
-    assert_eq!(app.page, Page::Day, "navigation to Billable must be rejected while impersonating");
+    assert_eq!(
+        app.page,
+        Page::Day,
+        "navigation to Billable must be rejected while impersonating"
+    );
     assert_eq!(app.billable_gen, before_gen);
 }
 
@@ -1708,12 +1949,18 @@ fn load_entries_task_is_noop_without_client_regardless_of_impersonation() {
     app.harvest_user_id = Some(1);
     app.impersonating = Some(9);
 
-    assert_eq!(app.effective_user_id(), Some(9),
-        "with a client, this task would fetch the impersonated member's entries");
+    assert_eq!(
+        app.effective_user_id(),
+        Some(9),
+        "with a client, this task would fetch the impersonated member's entries"
+    );
 
     let _ = app.load_entries_task();
 
-    assert!(app.entries.is_empty(), "no client ⇒ nothing is fetched or applied");
+    assert!(
+        app.entries.is_empty(),
+        "no client ⇒ nothing is fetched or applied"
+    );
 }
 
 #[test]
@@ -1750,7 +1997,10 @@ fn entry_submit_no_ops_while_impersonating() {
     let _ = app.update_entries(EntryMsg::Submit);
 
     assert_eq!(app.entries.len(), before.len());
-    assert!(app.entry_form.is_some(), "guard must return before touching the form");
+    assert!(
+        app.entry_form.is_some(),
+        "guard must return before touching the form"
+    );
 }
 
 #[test]
@@ -1773,7 +2023,11 @@ fn entry_delete_no_ops_while_impersonating() {
 
     let _ = app.update_entries(EntryMsg::Delete(1));
 
-    assert_eq!(app.entries.len(), 1, "entry must not be locally removed pre-confirm while impersonating");
+    assert_eq!(
+        app.entries.len(),
+        1,
+        "entry must not be locally removed pre-confirm while impersonating"
+    );
 }
 
 #[test]
@@ -1802,8 +2056,10 @@ fn entry_created_no_ops_while_impersonating() {
 
     let _ = app.update_entries(EntryMsg::Created(Ok(make_entry(77, 10, 1, 3.0, false))));
 
-    assert!(app.entries.is_empty(),
-        "an in-flight create response must not land in the impersonated member's list");
+    assert!(
+        app.entries.is_empty(),
+        "an in-flight create response must not land in the impersonated member's list"
+    );
 }
 
 // Symmetric to the above: an in-flight Delete response must not retain() over
@@ -1817,8 +2073,11 @@ fn entry_deleted_no_ops_while_impersonating() {
 
     let _ = app.update_entries(EntryMsg::Deleted(Ok(1)));
 
-    assert_eq!(app.entries.len(), 1,
-        "an in-flight delete response must not remove an impersonated member's entry");
+    assert_eq!(
+        app.entries.len(),
+        1,
+        "an in-flight delete response must not remove an impersonated member's entry"
+    );
 }
 
 #[test]
@@ -1858,7 +2117,10 @@ fn stats_config_resolution_uses_member_when_impersonating() {
     app.impersonating = Some(9);
 
     let m = app.impersonated_member().expect("member must resolve");
-    assert_eq!(m.expected_hours_per_day(app.settings.total_weekly_hours), 4.0);
+    assert_eq!(
+        m.expected_hours_per_day(app.settings.total_weekly_hours),
+        4.0
+    );
 
     app.impersonating = None;
     assert!(app.impersonated_member().is_none());
@@ -1886,11 +2148,19 @@ fn stats_adj_submit_no_ops_while_impersonating() {
         reason_input: "test".into(),
         error: None,
     });
-    let before = app.overtime_adjustments.adjustments_for(app.overtime_year).len();
+    let before = app
+        .overtime_adjustments
+        .adjustments_for(app.overtime_year)
+        .len();
 
     let _ = app.update_stats(StatsMsg::AdjSubmit);
 
-    assert_eq!(app.overtime_adjustments.adjustments_for(app.overtime_year).len(), before);
+    assert_eq!(
+        app.overtime_adjustments
+            .adjustments_for(app.overtime_year)
+            .len(),
+        before
+    );
 }
 
 #[test]
@@ -1902,7 +2172,10 @@ fn stats_adj_delete_no_ops_while_impersonating() {
     app.overtime_adjustments.next_id += 1;
     app.overtime_adjustments.adjustments_for_mut(year).push(
         crate::state::overtime_adjustments::OvertimeAdjustment {
-            id, date: format!("{year}-06-01"), hours: 2.0, reason: "test".into(),
+            id,
+            date: format!("{year}-06-01"),
+            hours: 2.0,
+            reason: "test".into(),
         },
     );
     app.impersonating = Some(9);
@@ -1947,7 +2220,10 @@ fn stats_loaded_does_not_persist_carryover_while_impersonating() {
         Ok((balance, zero_holiday_stats(), Vec::new())),
     ));
 
-    assert!(app.year_balance.is_some(), "member's stats must still populate for display");
+    assert!(
+        app.year_balance.is_some(),
+        "member's stats must still populate for display"
+    );
     assert!(
         !app.settings.carryover.contains_key(&2026),
         "member's balance must never be persisted into the lead's own settings.json"
@@ -1959,12 +2235,19 @@ fn carryover_delete_removes_entry() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.carryover.insert(2026, crate::state::settings::YearCarryover::default());
+    m.carryover
+        .insert(2026, crate::state::settings::YearCarryover::default());
     app.team_settings.members.push(m);
 
     let _ = app.update_team(TeamMsg::CarryoverDelete(3, 2026));
 
-    assert!(!app.team_settings.member(3).unwrap().carryover.contains_key(&2026));
+    assert!(
+        !app.team_settings
+            .member(3)
+            .unwrap()
+            .carryover
+            .contains_key(&2026)
+    );
 }
 
 /// Correcting a team member's `first_work_day` to an earlier date must purge
@@ -1978,20 +2261,34 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     let mut m = team_member(3, "Carry");
     m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
     // Stale auto-computed entries from the original (wrong) first_work_day.
-    m.carryover.insert(2021, crate::state::settings::YearCarryover {
-        overtime_hours: 5.0, ..Default::default()
-    });
+    m.carryover.insert(
+        2021,
+        crate::state::settings::YearCarryover {
+            overtime_hours: 5.0,
+            ..Default::default()
+        },
+    );
     // A manually entered value — must survive the correction.
-    m.carryover.insert(2022, crate::state::settings::YearCarryover {
-        overtime_hours: 99.0, is_user_defined: true, ..Default::default()
-    });
+    m.carryover.insert(
+        2022,
+        crate::state::settings::YearCarryover {
+            overtime_hours: 99.0,
+            is_user_defined: true,
+            ..Default::default()
+        },
+    );
     app.team_settings.members.push(m);
 
-    app.team.first_work_day_inputs.insert(3, "01.01.2018".into());
+    app.team
+        .first_work_day_inputs
+        .insert(3, "01.01.2018".into());
     let _ = app.update_team(TeamMsg::FirstWorkDaySave(3));
 
     let member = app.team_settings.member(3).unwrap();
-    assert_eq!(member.first_work_day, Some(chrono::NaiveDate::from_ymd_opt(2018, 1, 1).unwrap()));
+    assert_eq!(
+        member.first_work_day,
+        Some(chrono::NaiveDate::from_ymd_opt(2018, 1, 1).unwrap())
+    );
     assert!(
         !member.carryover.contains_key(&2021),
         "stale auto-computed entry from the old first_work_day must be purged"
@@ -2009,13 +2306,22 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     let mut m = team_member(3, "Carry");
     m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
     // Stale auto-computed entries from the original (wrong) first_work_day.
-    m.carryover.insert(2021, crate::state::settings::YearCarryover {
-        overtime_hours: 5.0, ..Default::default()
-    });
+    m.carryover.insert(
+        2021,
+        crate::state::settings::YearCarryover {
+            overtime_hours: 5.0,
+            ..Default::default()
+        },
+    );
     // A manually entered value — must survive the correction.
-    m.carryover.insert(2022, crate::state::settings::YearCarryover {
-        overtime_hours: 99.0, is_user_defined: true, ..Default::default()
-    });
+    m.carryover.insert(
+        2022,
+        crate::state::settings::YearCarryover {
+            overtime_hours: 99.0,
+            is_user_defined: true,
+            ..Default::default()
+        },
+    );
     app.team_settings.members.push(m);
 
     let _ = app.update_team(TeamMsg::FirstWorkDayDetected(
@@ -2024,7 +2330,10 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     ));
 
     let member = app.team_settings.member(3).unwrap();
-    assert_eq!(member.first_work_day, Some(chrono::NaiveDate::from_ymd_opt(2018, 1, 1).unwrap()));
+    assert_eq!(
+        member.first_work_day,
+        Some(chrono::NaiveDate::from_ymd_opt(2018, 1, 1).unwrap())
+    );
     assert!(
         !member.carryover.contains_key(&2021),
         "stale auto-computed entry from the old first_work_day must be purged"
@@ -2041,27 +2350,47 @@ fn carryover_sync_loaded_preserves_user_defined_entry() {
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
     m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
-    m.carryover.insert(2026, crate::state::settings::YearCarryover {
-        holiday_hours: 12.0, overtime_hours: -2.0, is_user_defined: true, ..Default::default()
-    });
+    m.carryover.insert(
+        2026,
+        crate::state::settings::YearCarryover {
+            holiday_hours: 12.0,
+            overtime_hours: -2.0,
+            is_user_defined: true,
+            ..Default::default()
+        },
+    );
     app.team_settings.members.push(m);
 
     let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(
-        3, 0, 2025,
-        Ok((crate::stats::YearBalance {
-            period: crate::stats::PeriodStats {
-                total_hours: 0.0,
-                expected_hours: 0.0,
-                balance_hours: 0.0,
-                working_days_expected: 0,
-                days_with_entries: 0,
+        3,
+        0,
+        2025,
+        Ok((
+            crate::stats::YearBalance {
+                period: crate::stats::PeriodStats {
+                    total_hours: 0.0,
+                    expected_hours: 0.0,
+                    balance_hours: 0.0,
+                    working_days_expected: 0,
+                    days_with_entries: 0,
+                },
+                carryover_hours: 0.0,
+                manual_adjustments_hours: 0.0,
+                total_balance: 999.0,
             },
-            carryover_hours: 0.0, manual_adjustments_hours: 0.0, total_balance: 999.0,
-        }, crate::stats::HolidayStats { days_taken: 0.0, days_remaining: 0.0, total_days: 0.0 })),
+            crate::stats::HolidayStats {
+                days_taken: 0.0,
+                days_remaining: 0.0,
+                total_days: 0.0,
+            },
+        )),
     ));
 
     let entry = &app.team_settings.member(3).unwrap().carryover[&2026];
-    assert_eq!(entry.holiday_hours, 12.0, "user-defined entry must not be overwritten");
+    assert_eq!(
+        entry.holiday_hours, 12.0,
+        "user-defined entry must not be overwritten"
+    );
     assert_eq!(entry.overtime_hours, -2.0);
 }
 
@@ -2106,7 +2435,9 @@ fn carryover_sync_chains_across_multiple_years() {
 
     // Step 1: 2023's fetch completes → fills carryover[2024].
     let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(
-        3, 0, 2023,
+        3,
+        0,
+        2023,
         Ok((balance_for(10.0), holidays_for(3.0))),
     ));
     let member = app.team_settings.member(3).unwrap();
@@ -2119,7 +2450,9 @@ fn carryover_sync_chains_across_multiple_years() {
 
     // Step 2: 2024's fetch completes → fills carryover[2025].
     let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(
-        3, 0, 2024,
+        3,
+        0,
+        2024,
         Ok((balance_for(15.0), holidays_for(2.0))),
     ));
     let member = app.team_settings.member(3).unwrap();
@@ -2132,7 +2465,9 @@ fn carryover_sync_chains_across_multiple_years() {
 
     // Step 3: 2025's fetch completes → fills carryover[2026], catching up to current_year.
     let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(
-        3, 0, 2025,
+        3,
+        0,
+        2025,
         Ok((balance_for(-5.0), holidays_for(0.0))),
     ));
     let member = app.team_settings.member(3).unwrap();
@@ -2179,10 +2514,18 @@ fn carryover_sync_loaded_with_stale_gen_is_discarded() {
         manual_adjustments_hours: 0.0,
         total_balance: 999.0,
     };
-    let holidays =
-        crate::stats::HolidayStats { days_taken: 0.0, days_remaining: 0.0, total_days: 0.0 };
+    let holidays = crate::stats::HolidayStats {
+        days_taken: 0.0,
+        days_remaining: 0.0,
+        total_days: 0.0,
+    };
 
-    let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(3, 0, 2023, Ok((balance, holidays))));
+    let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(
+        3,
+        0,
+        2023,
+        Ok((balance, holidays)),
+    ));
 
     let member = app.team_settings.member(3).unwrap();
     assert!(
@@ -2204,11 +2547,15 @@ fn save_profile_weekly_hours_change_resets_team_carryover() {
 
     let mut m = team_member(3, "Carry");
     m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
-    m.carryover.insert(2025, crate::state::settings::YearCarryover::default());
-    m.carryover.insert(2026, crate::state::settings::YearCarryover {
-        overtime_hours: 12.0,
-        ..Default::default()
-    });
+    m.carryover
+        .insert(2025, crate::state::settings::YearCarryover::default());
+    m.carryover.insert(
+        2026,
+        crate::state::settings::YearCarryover {
+            overtime_hours: 12.0,
+            ..Default::default()
+        },
+    );
     app.team_settings.members.push(m);
     let gen_before = *app.team.carryover_sync_gen.entry(3).or_default();
 
@@ -2236,17 +2583,27 @@ fn adj_submit_rejects_invalid_form_without_mutating_store() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(9, "Adj"));
-    app.team.adjustment_forms.insert(9, crate::app::OvertimeAdjustmentForm {
-        date_input: "not-a-date".into(),
-        hours_input: "4".into(),
-        reason_input: "test".into(),
-        error: None,
-    });
+    app.team.adjustment_forms.insert(
+        9,
+        crate::app::OvertimeAdjustmentForm {
+            date_input: "not-a-date".into(),
+            hours_input: "4".into(),
+            reason_input: "test".into(),
+            error: None,
+        },
+    );
 
     let _ = app.update_team(TeamMsg::AdjSubmit(9));
 
     assert!(app.team.adjustment_forms.get(&9).unwrap().error.is_some());
-    assert!(app.team_settings.member(9).unwrap().overtime_adjustments.adjustments_for(chrono::Local::now().naive_local().date().year()).is_empty());
+    assert!(
+        app.team_settings
+            .member(9)
+            .unwrap()
+            .overtime_adjustments
+            .adjustments_for(chrono::Local::now().naive_local().date().year())
+            .is_empty()
+    );
 }
 
 #[test]
@@ -2257,14 +2614,24 @@ fn adj_delete_removes_entry_by_id() {
     let year = chrono::Local::now().naive_local().date().year();
     m.overtime_adjustments.adjustments_for_mut(year).push(
         crate::state::overtime_adjustments::OvertimeAdjustment {
-            id: 1, date: format!("{year}-03-01"), hours: 2.0, reason: "Bonus".into(),
-        }
+            id: 1,
+            date: format!("{year}-03-01"),
+            hours: 2.0,
+            reason: "Bonus".into(),
+        },
     );
     app.team_settings.members.push(m);
 
     let _ = app.update_team(TeamMsg::AdjDelete(9, 1));
 
-    assert!(app.team_settings.member(9).unwrap().overtime_adjustments.adjustments_for(year).is_empty());
+    assert!(
+        app.team_settings
+            .member(9)
+            .unwrap()
+            .overtime_adjustments
+            .adjustments_for(year)
+            .is_empty()
+    );
 }
 
 /// If the team-settings save fails, `AdjSubmit` must roll back the in-memory
@@ -2279,17 +2646,25 @@ fn adj_submit_rolls_back_on_save_failure() {
     app.settings.data_dir = blocked;
     app.team_settings.members.push(team_member(9, "Adj"));
     let year = chrono::Local::now().naive_local().date().year();
-    app.team.adjustment_forms.insert(9, crate::app::OvertimeAdjustmentForm {
-        date_input: format!("01.03.{year}"),
-        hours_input: "4".into(),
-        reason_input: "test".into(),
-        error: None,
-    });
+    app.team.adjustment_forms.insert(
+        9,
+        crate::app::OvertimeAdjustmentForm {
+            date_input: format!("01.03.{year}"),
+            hours_input: "4".into(),
+            reason_input: "test".into(),
+            error: None,
+        },
+    );
 
     let _ = app.update_team(TeamMsg::AdjSubmit(9));
 
     assert!(
-        app.team_settings.member(9).unwrap().overtime_adjustments.adjustments_for(year).is_empty(),
+        app.team_settings
+            .member(9)
+            .unwrap()
+            .overtime_adjustments
+            .adjustments_for(year)
+            .is_empty(),
         "the pushed adjustment must be rolled back when the save fails"
     );
     assert!(
@@ -2309,8 +2684,11 @@ fn adj_delete_rolls_back_on_save_failure() {
     let year = chrono::Local::now().naive_local().date().year();
     m.overtime_adjustments.adjustments_for_mut(year).push(
         crate::state::overtime_adjustments::OvertimeAdjustment {
-            id: 1, date: format!("{year}-03-01"), hours: 2.0, reason: "Bonus".into(),
-        }
+            id: 1,
+            date: format!("{year}-03-01"),
+            hours: 2.0,
+            reason: "Bonus".into(),
+        },
     );
     app.team_settings.members.push(m);
     // Save the initial state successfully first, then block the data dir so
@@ -2323,7 +2701,12 @@ fn adj_delete_rolls_back_on_save_failure() {
     let _ = app.update_team(TeamMsg::AdjDelete(9, 1));
 
     assert_eq!(
-        app.team_settings.member(9).unwrap().overtime_adjustments.adjustments_for(year).len(),
+        app.team_settings
+            .member(9)
+            .unwrap()
+            .overtime_adjustments
+            .adjustments_for(year)
+            .len(),
         1,
         "the removed adjustment must be restored when the save fails"
     );
@@ -2499,8 +2882,11 @@ fn vacation_delete_entry_no_ops_while_impersonating() {
     // discriminate on the impersonation guard itself (DeleteEntry touches no
     // local state either way, and test_instance has no client); the guard is
     // covered by `vacation_entry_deleted_no_ops_while_impersonating` below.
-    assert_eq!(app.vacation.entries.len(), 1,
-        "DeleteEntry must not optimistically remove the entry locally");
+    assert_eq!(
+        app.vacation.entries.len(),
+        1,
+        "DeleteEntry must not optimistically remove the entry locally"
+    );
 }
 
 #[test]
@@ -2565,7 +2951,10 @@ fn settings_save_profile_unaffected_by_impersonation() {
 
     let _ = app.update_settings(SettingsMsg::SaveProfile);
 
-    assert_eq!(app.settings.total_weekly_hours, 42.0, "Settings must remain editable while impersonating");
+    assert_eq!(
+        app.settings.total_weekly_hours, 42.0,
+        "Settings must remain editable while impersonating"
+    );
 }
 
 #[test]
@@ -2579,7 +2968,10 @@ fn team_add_member_unaffected_by_impersonation() {
 
     let _ = app.update_team(TeamMsg::AddMember);
 
-    assert!(app.team_settings.member(42).is_some(), "Team tab must remain editable while impersonating");
+    assert!(
+        app.team_settings.member(42).is_some(),
+        "Team tab must remain editable while impersonating"
+    );
 }
 
 #[test]
@@ -2620,8 +3012,8 @@ fn vacation_year_next_still_works_while_impersonating() {
 
 // ── Unsubmitted-weeks warning ──────────────────────────────────────────────
 
-use crate::unsubmitted::UnsubmittedWeek;
 use super::unsubmitted_warning::CHECK_INTERVAL;
+use crate::unsubmitted::UnsubmittedWeek;
 
 fn one_week() -> Vec<UnsubmittedWeek> {
     vec![UnsubmittedWeek {
@@ -2653,7 +3045,10 @@ fn dismiss_survives_later_results() {
     assert!(!app.show_unsubmitted_banner());
 
     let _ = app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week())));
-    assert!(!app.show_unsubmitted_banner(), "dismiss lasts until restart");
+    assert!(
+        !app.show_unsubmitted_banner(),
+        "dismiss lasts until restart"
+    );
 }
 
 #[test]
@@ -2674,10 +3069,19 @@ fn check_throttle() {
     let mut app = EasyHarvest::test_instance(dir.path());
     let now = std::time::Instant::now();
 
-    assert!(app.should_check_unsubmitted(false, now), "never checked → check");
+    assert!(
+        app.should_check_unsubmitted(false, now),
+        "never checked → check"
+    );
     app.unsubmitted_checked_at = Some(now);
-    assert!(!app.should_check_unsubmitted(false, now), "just checked → skip");
-    assert!(app.should_check_unsubmitted(true, now), "force bypasses throttle");
+    assert!(
+        !app.should_check_unsubmitted(false, now),
+        "just checked → skip"
+    );
+    assert!(
+        app.should_check_unsubmitted(true, now),
+        "force bypasses throttle"
+    );
     assert!(app.should_check_unsubmitted(false, now + CHECK_INTERVAL));
 }
 
@@ -2686,12 +3090,25 @@ fn company_address_fills_empty_setting_only() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
 
-    let _ = app.update_unsubmitted(UnsubmittedMsg::CompanyLoaded(Ok("https://acme.harvestapp.com/".into())));
-    assert_eq!(app.settings.harvest_web_address.as_deref(), Some("https://acme.harvestapp.com"));
-    assert_eq!(app.settings_form.web_address_input, "https://acme.harvestapp.com");
+    let _ = app.update_unsubmitted(UnsubmittedMsg::CompanyLoaded(Ok(
+        "https://acme.harvestapp.com/".into(),
+    )));
+    assert_eq!(
+        app.settings.harvest_web_address.as_deref(),
+        Some("https://acme.harvestapp.com")
+    );
+    assert_eq!(
+        app.settings_form.web_address_input,
+        "https://acme.harvestapp.com"
+    );
 
-    let _ = app.update_unsubmitted(UnsubmittedMsg::CompanyLoaded(Ok("https://other.harvestapp.com".into())));
-    assert_eq!(app.settings.harvest_web_address.as_deref(), Some("https://acme.harvestapp.com"));
+    let _ = app.update_unsubmitted(UnsubmittedMsg::CompanyLoaded(Ok(
+        "https://other.harvestapp.com".into(),
+    )));
+    assert_eq!(
+        app.settings.harvest_web_address.as_deref(),
+        Some("https://acme.harvestapp.com")
+    );
 }
 
 #[test]
@@ -2699,10 +3116,18 @@ fn save_web_address_normalizes_and_clears() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
 
-    let _ = app.update_settings(SettingsMsg::WebAddressChanged(" acme.harvestapp.com/ ".into()));
+    let _ = app.update_settings(SettingsMsg::WebAddressChanged(
+        " acme.harvestapp.com/ ".into(),
+    ));
     let _ = app.update_settings(SettingsMsg::SaveWebAddress);
-    assert_eq!(app.settings.harvest_web_address.as_deref(), Some("https://acme.harvestapp.com"));
-    assert_eq!(app.settings_form.web_address_input, "https://acme.harvestapp.com");
+    assert_eq!(
+        app.settings.harvest_web_address.as_deref(),
+        Some("https://acme.harvestapp.com")
+    );
+    assert_eq!(
+        app.settings_form.web_address_input,
+        "https://acme.harvestapp.com"
+    );
 
     let _ = app.update_settings(SettingsMsg::WebAddressChanged(String::new()));
     let _ = app.update_settings(SettingsMsg::SaveWebAddress);
@@ -2789,15 +3214,26 @@ fn created_running_entry_stops_other_timers() {
 
     let _ = app.update_entries(EntryMsg::Created(Ok(new)));
 
-    assert!(!app.entries[0].is_running, "Harvest runs one timer at a time");
+    assert!(
+        !app.entries[0].is_running,
+        "Harvest runs one timer at a time"
+    );
     assert!(app.entries[1].is_running);
 }
 
 #[test]
 fn entry_hours_keeps_typed_time_when_starting_a_timer() {
     use super::entries::entry_hours;
-    assert_eq!(entry_hours("", true), Ok(None), "blank: timer starts at zero");
-    assert_eq!(entry_hours("2:30", true), Ok(Some(2.5)), "typed: timer continues from it");
+    assert_eq!(
+        entry_hours("", true),
+        Ok(None),
+        "blank: timer starts at zero"
+    );
+    assert_eq!(
+        entry_hours("2:30", true),
+        Ok(Some(2.5)),
+        "typed: timer continues from it"
+    );
     entry_hours("abc", true).unwrap_err();
     assert_eq!(entry_hours("1.5", false), Ok(Some(1.5)));
     assert_eq!(entry_hours("", false), Err("Enter a valid number of hours"));
@@ -2809,7 +3245,11 @@ fn submit_ignored_while_request_in_flight() {
     let mut app = timer_test_app(dir.path());
     app.entry_form.as_mut().unwrap().submitting = true;
     let _ = app.update_entries(EntryMsg::Submit);
-    assert_eq!(app.entry_form.as_ref().unwrap().error, None, "second press must not re-validate or re-send");
+    assert_eq!(
+        app.entry_form.as_ref().unwrap().error,
+        None,
+        "second press must not re-validate or re-send"
+    );
 }
 
 #[test]
@@ -2822,7 +3262,10 @@ fn created_entry_for_another_day_is_not_listed() {
 
     let _ = app.update_entries(EntryMsg::Created(Ok(other_day)));
 
-    assert!(app.entries.is_empty(), "user navigated away while the create was in flight");
+    assert!(
+        app.entries.is_empty(),
+        "user navigated away while the create was in flight"
+    );
     assert!(app.entry_form.is_none());
 }
 
@@ -2850,7 +3293,10 @@ fn wizard_profile_continue_saves_web_address() {
 
     let _ = app.update_settings(SettingsMsg::WizardProfileContinue);
 
-    assert_eq!(app.settings.harvest_web_address.as_deref(), Some("https://acme.harvestapp.com"));
+    assert_eq!(
+        app.settings.harvest_web_address.as_deref(),
+        Some("https://acme.harvestapp.com")
+    );
 }
 
 #[test]
@@ -2858,7 +3304,10 @@ fn budget_summary_team_scope_counts_members() {
     use crate::state::project_budgets::{BudgetScope, ProjectBudget};
 
     let mut other = make_entry(2, 10, 1, 3.0, false);
-    other.user = UserRef { id: 2, name: Some("Bob".into()) };
+    other.user = UserRef {
+        id: 2,
+        name: Some("Bob".into()),
+    };
     let entries = vec![make_entry(1, 10, 1, 5.0, false), other];
     let mut budget = ProjectBudget {
         id: 1,
@@ -2953,8 +3402,15 @@ fn managed_loaded_computes_budgets_and_marks_splits_loading() {
     );
     let assignment = ProjectAssignment {
         id: 1,
-        project: ProjectRef { id: 42, name: "Managed".into(), code: None },
-        client: ClientRef { id: 1, name: "Client".into() },
+        project: ProjectRef {
+            id: 42,
+            name: "Managed".into(),
+            code: None,
+        },
+        client: ClientRef {
+            id: 1,
+            name: "Client".into(),
+        },
         is_active: true,
         is_project_manager: true,
         budget: None,
@@ -3027,7 +3483,8 @@ fn managed_loaded_error_sets_banner() {
     app.project_tracking.managed_loading = true;
     let r#gen = app.managed_budgets_gen;
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Err("boom".into())));
+    let _ =
+        app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Err("boom".into())));
 
     assert!(!app.project_tracking.managed_loading);
     assert_eq!(app.error_banner.as_deref(), Some("boom"));
@@ -3039,8 +3496,13 @@ fn stale_split_ignored() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.managed_budgets_gen = 2;
     app.project_tracking.managed = vec![managed_budget(42)];
-    app.project_tracking.managed_splits.insert(42, SplitState::Loading);
-    let split = PersonSplit { segments: vec![], approximate: false };
+    app.project_tracking
+        .managed_splits
+        .insert(42, SplitState::Loading);
+    let split = PersonSplit {
+        segments: vec![],
+        approximate: false,
+    };
 
     let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(1, 42, Ok(split)));
 
@@ -3055,11 +3517,20 @@ fn split_loaded_sets_ready() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.project_tracking.managed = vec![managed_budget(42)];
-    app.project_tracking.managed_splits.insert(42, SplitState::Loading);
+    app.project_tracking
+        .managed_splits
+        .insert(42, SplitState::Loading);
     let r#gen = app.managed_budgets_gen;
-    let split = PersonSplit { segments: vec![], approximate: true };
+    let split = PersonSplit {
+        segments: vec![],
+        approximate: true,
+    };
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 42, Ok(split.clone())));
+    let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(
+        r#gen,
+        42,
+        Ok(split.clone()),
+    ));
 
     assert!(matches!(
         app.project_tracking.managed_splits.get(&42),
@@ -3072,16 +3543,27 @@ fn failed_split_keeps_totals() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.project_tracking.managed = vec![managed_budget(42)];
-    app.project_tracking.managed_splits.insert(42, SplitState::Loading);
+    app.project_tracking
+        .managed_splits
+        .insert(42, SplitState::Loading);
     let r#gen = app.managed_budgets_gen;
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 42, Err("nope".into())));
+    let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(
+        r#gen,
+        42,
+        Err("nope".into()),
+    ));
 
     assert!(matches!(
         app.project_tracking.managed_splits.get(&42),
         Some(SplitState::Failed)
     ));
-    assert!(app.project_tracking.managed.iter().any(|m| m.project_id == 42));
+    assert!(
+        app.project_tracking
+            .managed
+            .iter()
+            .any(|m| m.project_id == 42)
+    );
     assert_eq!(app.error_banner, None);
 }
 
@@ -3098,18 +3580,33 @@ fn personal_split_sets_own_spent_and_remaining() {
     app.project_tracking.managed = vec![edu, managed_budget(42)];
     let r#gen = app.managed_budgets_gen;
     let split = PersonSplit {
-        segments: vec![Segment { user_id: Some(1), label: "You".into(), hours: 14.5 }],
+        segments: vec![Segment {
+            user_id: Some(1),
+            label: "You".into(),
+            hours: 14.5,
+        }],
         approximate: false,
     };
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 7, Ok(split.clone())));
+    let _ =
+        app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 7, Ok(split.clone())));
     let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 42, Ok(split)));
 
-    let edu = app.project_tracking.managed.iter().find(|m| m.project_id == 7).unwrap();
+    let edu = app
+        .project_tracking
+        .managed
+        .iter()
+        .find(|m| m.project_id == 7)
+        .unwrap();
     assert_eq!(edu.spent_hours, 14.5);
     assert_eq!(edu.remaining_hours, 41.5);
     // Managed (non-personal) totals stay as Harvest reported them.
-    let managed = app.project_tracking.managed.iter().find(|m| m.project_id == 42).unwrap();
+    let managed = app
+        .project_tracking
+        .managed
+        .iter()
+        .find(|m| m.project_id == 42)
+        .unwrap();
     assert_eq!(managed.spent_hours, 40.0);
 }
 
@@ -3172,7 +3669,11 @@ fn drag_drop_reorders_and_saves() {
     let _ = app.update_project_tracking(ProjectTrackingMsg::DragOver(0));
     let _ = app.update_project_tracking(ProjectTrackingMsg::DragDrop);
 
-    let expected = vec![CardKey::Harvest(3), CardKey::Harvest(1), CardKey::Harvest(2)];
+    let expected = vec![
+        CardKey::Harvest(3),
+        CardKey::Harvest(1),
+        CardKey::Harvest(2),
+    ];
     assert!(app.project_tracking.drag.is_none());
     assert_eq!(visible_and_hidden_cards(&app.project_tracking).0, expected);
     assert_eq!(ProjectTrackingLayout::load(dir.path()).order, expected);
@@ -3294,7 +3795,9 @@ fn drag_drop_preserves_hidden_positions() {
 
 #[test]
 fn drag_drop_keeps_positions_of_unloaded_cards() {
-    use crate::state::project_tracking_layout::{CardKey::Harvest as H, CardKey::Manual as M, ProjectTrackingLayout};
+    use crate::state::project_tracking_layout::{
+        CardKey::Harvest as H, CardKey::Manual as M, ProjectTrackingLayout,
+    };
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());

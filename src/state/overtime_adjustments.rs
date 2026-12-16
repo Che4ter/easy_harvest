@@ -36,8 +36,7 @@ impl OvertimeAdjustmentStore {
 
     pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
         std::fs::create_dir_all(data_dir)?;
-        let json =
-            serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         super::io::atomic_write(&data_dir.join("overtime_adjustments.json"), &json)
     }
 }
@@ -60,10 +59,16 @@ mod tests {
         let mut store = OvertimeAdjustmentStore::default();
         let adjs = store.adjustments_for_mut(2026);
         adjs.push(OvertimeAdjustment {
-            id: 1, date: "2026-03-01".into(), hours: 8.0, reason: "Bonus".into(),
+            id: 1,
+            date: "2026-03-01".into(),
+            hours: 8.0,
+            reason: "Bonus".into(),
         });
         adjs.push(OvertimeAdjustment {
-            id: 2, date: "2026-06-01".into(), hours: -4.5, reason: "Payout".into(),
+            id: 2,
+            date: "2026-06-01".into(),
+            hours: -4.5,
+            reason: "Payout".into(),
         });
         assert!((store.adjustments_total(2026) - 3.5).abs() < f64::EPSILON);
         assert_eq!(store.adjustments_total(2025), 0.0);
@@ -72,9 +77,15 @@ mod tests {
     #[test]
     fn save_load_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
-        let mut store = OvertimeAdjustmentStore { next_id: 3, years: HashMap::new() };
+        let mut store = OvertimeAdjustmentStore {
+            next_id: 3,
+            years: HashMap::new(),
+        };
         store.adjustments_for_mut(2026).push(OvertimeAdjustment {
-            id: 1, date: "2026-01-15".into(), hours: -10.0, reason: "Hours payout".into(),
+            id: 1,
+            date: "2026-01-15".into(),
+            hours: -10.0,
+            reason: "Hours payout".into(),
         });
         store.save(dir.path()).unwrap();
 

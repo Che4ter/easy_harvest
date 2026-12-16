@@ -1,4 +1,8 @@
-use super::{BillableMsg, BillableSummary, CurrentUserInfo, Datelike, EasyHarvest, EntryMsg, Local, Message, NaiveDate, ProjectCache, SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg, VacationSummary, WorkDayStore, swiss_public_holidays, year_to_date_balance};
+use super::{
+    BillableMsg, BillableSummary, CurrentUserInfo, Datelike, EasyHarvest, EntryMsg, Local, Message,
+    NaiveDate, ProjectCache, SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg, VacationSummary,
+    WorkDayStore, swiss_public_holidays, year_to_date_balance,
+};
 use crate::state::project_budgets::BudgetScope;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
@@ -38,9 +42,7 @@ impl EasyHarvest {
                 if slug.is_empty() || !slug.contains('/') || slug.starts_with('/') {
                     return None;
                 }
-                let url = format!(
-                    "https://api.github.com/repos/{slug}/releases/latest"
-                );
+                let url = format!("https://api.github.com/repos/{slug}/releases/latest");
                 let client = reqwest::Client::builder()
                     .timeout(std::time::Duration::from_secs(10))
                     .build()
@@ -64,10 +66,18 @@ impl EasyHarvest {
 
                 // Skip drafts and pre-releases (belt-and-suspenders on top of
                 // what the /releases/latest endpoint already enforces).
-                if json.get("draft").and_then(serde_json::Value::as_bool).unwrap_or(false) {
+                if json
+                    .get("draft")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false)
+                {
                     return None;
                 }
-                if json.get("prerelease").and_then(serde_json::Value::as_bool).unwrap_or(false) {
+                if json
+                    .get("prerelease")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false)
+                {
                     return None;
                 }
 
@@ -102,7 +112,10 @@ impl EasyHarvest {
                 client
                     .get_current_user()
                     .await
-                    .map(|u| CurrentUserInfo { id: u.id, is_admin: u.is_admin })
+                    .map(|u| CurrentUserInfo {
+                        id: u.id,
+                        is_admin: u.is_admin,
+                    })
                     .map_err(|e| e.to_string())
             },
             Message::CurrentUserLoaded,
@@ -146,7 +159,8 @@ impl EasyHarvest {
                 // Try cache first (24-hour TTL), unless the user explicitly requested a sync.
                 if !force
                     && let Some(cache) = ProjectCache::load(&data_dir)
-                    && cache.is_valid() {
+                    && cache.is_valid()
+                {
                     return Ok(cache.assignments);
                 }
                 let assignments = client
@@ -158,7 +172,12 @@ impl EasyHarvest {
                 Ok(assignments)
             },
             // M4-F3: pass the generation counter so stale responses are discarded.
-            move |result| Message::Entry(Box::new(EntryMsg::AssignmentsLoaded(assignments_gen, result))),
+            move |result| {
+                Message::Entry(Box::new(EntryMsg::AssignmentsLoaded(
+                    assignments_gen,
+                    result,
+                )))
+            },
         )
     }
 
@@ -171,27 +190,34 @@ impl EasyHarvest {
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
         let balance_end = balance_end_for_year(year, today);
-        let (user_id, expected_per_day, carryover, holiday_task_ids, total_holiday_days, first_work_day, adj_total) =
-            match self.impersonated_member() {
-                Some(member) => (
-                    Some(member.harvest_user_id),
-                    member.expected_hours_per_day(self.settings.total_weekly_hours),
-                    member.overtime_carryover_for(year),
-                    member.holiday_task_ids.clone(),
-                    member.effective_holiday_days_for(year, self.settings.total_weekly_hours),
-                    member.first_work_day,
-                    member.overtime_adjustments.adjustments_total(year),
-                ),
-                None => (
-                    self.harvest_user_id,
-                    self.settings.expected_hours_per_day(),
-                    self.settings.overtime_carryover_for(year),
-                    self.settings.holiday_task_ids.clone(),
-                    self.settings.effective_holiday_days_for(year),
-                    self.settings.first_work_day,
-                    self.overtime_adjustments.adjustments_total(year),
-                ),
-            };
+        let (
+            user_id,
+            expected_per_day,
+            carryover,
+            holiday_task_ids,
+            total_holiday_days,
+            first_work_day,
+            adj_total,
+        ) = match self.impersonated_member() {
+            Some(member) => (
+                Some(member.harvest_user_id),
+                member.expected_hours_per_day(self.settings.total_weekly_hours),
+                member.overtime_carryover_for(year),
+                member.holiday_task_ids.clone(),
+                member.effective_holiday_days_for(year, self.settings.total_weekly_hours),
+                member.first_work_day,
+                member.overtime_adjustments.adjustments_total(year),
+            ),
+            None => (
+                self.harvest_user_id,
+                self.settings.expected_hours_per_day(),
+                self.settings.overtime_carryover_for(year),
+                self.settings.holiday_task_ids.clone(),
+                self.settings.effective_holiday_days_for(year),
+                self.settings.first_work_day,
+                self.overtime_adjustments.adjustments_total(year),
+            ),
+        };
         let public_holidays = swiss_public_holidays(year);
         let r#gen = self.stats_gen;
 
@@ -301,7 +327,8 @@ impl EasyHarvest {
         let public_holidays = swiss_public_holidays(year);
         let carryover = member.overtime_carryover_for(year);
         let holiday_task_ids = member.holiday_task_ids.clone();
-        let total_holiday_days = member.effective_holiday_days_for(year, self.settings.total_weekly_hours);
+        let total_holiday_days =
+            member.effective_holiday_days_for(year, self.settings.total_weekly_hours);
         let first_work_day = member.first_work_day;
         let adj_total = member.overtime_adjustments.adjustments_total(year);
         let r#gen = self.team.r#gen;
@@ -352,7 +379,8 @@ impl EasyHarvest {
         let public_holidays = swiss_public_holidays(year);
         let carryover = member.overtime_carryover_for(year);
         let holiday_task_ids = member.holiday_task_ids.clone();
-        let total_holiday_days = member.effective_holiday_days_for(year, self.settings.total_weekly_hours);
+        let total_holiday_days =
+            member.effective_holiday_days_for(year, self.settings.total_weekly_hours);
         let first_work_day = member.first_work_day;
         let adj_total = member.overtime_adjustments.adjustments_total(year);
         let user_id = member.harvest_user_id;
@@ -402,7 +430,11 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        let today = Local::now().naive_local().date().format("%Y-%m-%d").to_string();
+        let today = Local::now()
+            .naive_local()
+            .date()
+            .format("%Y-%m-%d")
+            .to_string();
         Task::perform(
             async move {
                 let entries = client
@@ -451,15 +483,16 @@ impl EasyHarvest {
                 let first = NaiveDate::from_ymd_opt(year, m, 1)
                     .expect("month is 1-12, enforced by UI month picker");
                 let last = if m == 12 {
-                    NaiveDate::from_ymd_opt(year + 1, 1, 1)
-                        .expect("year+1 is always a valid year")
+                    NaiveDate::from_ymd_opt(year + 1, 1, 1).expect("year+1 is always a valid year")
                 } else {
-                    NaiveDate::from_ymd_opt(year, m + 1, 1)
-                        .expect("month+1 is 2-12, always valid")
+                    NaiveDate::from_ymd_opt(year, m + 1, 1).expect("month+1 is 2-12, always valid")
                 }
                 .pred_opt()
                 .expect("Jan 1 of any year always has a predecessor");
-                (first.format("%Y-%m-%d").to_string(), last.format("%Y-%m-%d").to_string())
+                (
+                    first.format("%Y-%m-%d").to_string(),
+                    last.format("%Y-%m-%d").to_string(),
+                )
             }
         };
         let r#gen = self.billable_gen;
@@ -544,14 +577,22 @@ impl EasyHarvest {
         let total_hours: f64 = entries.iter().map(|e| e.hours).sum();
         let billable_hours: f64 = entries.iter().filter(|e| e.billable).map(|e| e.hours).sum();
         let non_billable_hours = total_hours - billable_hours;
-        let billable_pct = if total_hours > 0.0 { billable_hours / total_hours } else { 0.0 };
+        let billable_pct = if total_hours > 0.0 {
+            billable_hours / total_hours
+        } else {
+            0.0
+        };
 
         // Group by project
         let mut map: HashMap<i64, (&str, &str, f64, f64)> = HashMap::new();
         for e in entries {
-            let rec = map.entry(e.project.id).or_insert((&e.project.name, &e.client.name, 0.0, 0.0));
+            let rec =
+                map.entry(e.project.id)
+                    .or_insert((&e.project.name, &e.client.name, 0.0, 0.0));
             rec.3 += e.hours;
-            if e.billable { rec.2 += e.hours; }
+            if e.billable {
+                rec.2 += e.hours;
+            }
         }
         let mut projects: Vec<(String, String, f64, f64)> = map
             .into_values()
@@ -560,26 +601,31 @@ impl EasyHarvest {
         projects.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
 
         self.billable.summary = Some(BillableSummary {
-            total_hours, billable_hours, non_billable_hours, billable_pct, projects,
+            total_hours,
+            billable_hours,
+            non_billable_hours,
+            billable_pct,
+            projects,
         });
     }
 
     pub(super) fn recompute_vacation_summary(&mut self) {
         let year = self.vacation.year;
-        let (expected_per_day, task_ids, total_holiday_days, carryover) = match self.impersonated_member() {
-            Some(member) => (
-                member.expected_hours_per_day(self.settings.total_weekly_hours),
-                member.holiday_task_ids.clone(),
-                member.effective_holiday_days_for(year, self.settings.total_weekly_hours),
-                member.carryover.get(&year).cloned(),
-            ),
-            None => (
-                self.settings.expected_hours_per_day(),
-                self.settings.holiday_task_ids.clone(),
-                self.settings.effective_holiday_days_for(year),
-                self.settings.carryover.get(&year).cloned(),
-            ),
-        };
+        let (expected_per_day, task_ids, total_holiday_days, carryover) =
+            match self.impersonated_member() {
+                Some(member) => (
+                    member.expected_hours_per_day(self.settings.total_weekly_hours),
+                    member.holiday_task_ids.clone(),
+                    member.effective_holiday_days_for(year, self.settings.total_weekly_hours),
+                    member.carryover.get(&year).cloned(),
+                ),
+                None => (
+                    self.settings.expected_hours_per_day(),
+                    self.settings.holiday_task_ids.clone(),
+                    self.settings.effective_holiday_days_for(year),
+                    self.settings.carryover.get(&year).cloned(),
+                ),
+            };
         let today = chrono::Local::now().naive_local().date();
 
         // Single pass: parse the date once per entry and bucket into used vs booked.
@@ -592,19 +638,41 @@ impl EasyHarvest {
                     .ok()
                     // M1-F3: guard against divide-by-zero when expected_per_day is 0
                     // (e.g. 0% work percentage) — return 0 days rather than Infinity.
-                    .map(|d| (d, if expected_per_day > 0.0 { e.hours / expected_per_day } else { 0.0 }))
+                    .map(|d| {
+                        (
+                            d,
+                            if expected_per_day > 0.0 {
+                                e.hours / expected_per_day
+                            } else {
+                                0.0
+                            },
+                        )
+                    })
             })
             .fold((0.0_f64, 0.0_f64), |(used, booked), (d, days)| {
-                if d <= today { (used + days, booked) } else { (used, booked + days) }
+                if d <= today {
+                    (used + days, booked)
+                } else {
+                    (used, booked + days)
+                }
             });
 
         let total_days = total_holiday_days;
         let days_remaining = total_days - used_days - booked_days;
-        let carryover_days = carryover
-            .map_or(0.0, |c| if expected_per_day > 0.0 { c.holiday_hours / expected_per_day } else { 0.0 });
+        let carryover_days = carryover.map_or(0.0, |c| {
+            if expected_per_day > 0.0 {
+                c.holiday_hours / expected_per_day
+            } else {
+                0.0
+            }
+        });
 
         self.vacation.summary = Some(VacationSummary {
-            used_days, booked_days, days_remaining, total_days, carryover_days,
+            used_days,
+            booked_days,
+            days_remaining,
+            total_days,
+            carryover_days,
         });
     }
 
@@ -657,7 +725,9 @@ impl EasyHarvest {
 
         let from = format!("{year}-01-01");
         let today = Local::now().naive_local().date();
-        let to = balance_end_for_year(year, today).format("%Y-%m-%d").to_string();
+        let to = balance_end_for_year(year, today)
+            .format("%Y-%m-%d")
+            .to_string();
 
         // Collect all project IDs from this year's budgets.
         let all_project_ids: std::collections::HashSet<i64> = self
@@ -705,7 +775,9 @@ impl EasyHarvest {
                     .collect();
                 Ok(filtered)
             },
-            move |result| Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(r#gen, result)),
+            move |result| {
+                Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(r#gen, result))
+            },
         )
     }
 
@@ -737,7 +809,9 @@ impl EasyHarvest {
                     Err(e) => Err(e.to_string()),
                 }
             },
-            move |result| Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(r#gen, result)),
+            move |result| {
+                Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(r#gen, result))
+            },
         )
     }
 
@@ -750,7 +824,10 @@ impl EasyHarvest {
         };
         let r#gen = self.managed_budgets_gen;
         let user_id = self.harvest_user_id;
-        let month_start = Local::now().date_naive().with_day(1).unwrap_or_else(|| Local::now().date_naive());
+        let month_start = Local::now()
+            .date_naive()
+            .with_day(1)
+            .unwrap_or_else(|| Local::now().date_naive());
         let month_start = month_start.format("%Y-%m-%d").to_string();
         let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(3));
         Task::batch(self.project_tracking.managed.iter().map(|m| {
@@ -769,7 +846,12 @@ impl EasyHarvest {
                             .list_all_project_task_assignments(project_id)
                             .await
                             .map_err(|e| e.to_string())?;
-                        Some(tas.into_iter().filter(|t| t.budget.is_some()).map(|t| t.task.id).collect())
+                        Some(
+                            tas.into_iter()
+                                .filter(|t| t.budget.is_some())
+                                .map(|t| t.task.id)
+                                .collect(),
+                        )
                     } else {
                         None
                     };
@@ -794,7 +876,9 @@ impl EasyHarvest {
                     ))
                 },
                 move |result| {
-                    Message::ProjectTracking(ProjectTrackingMsg::SplitLoaded(r#gen, project_id, result))
+                    Message::ProjectTracking(ProjectTrackingMsg::SplitLoaded(
+                        r#gen, project_id, result,
+                    ))
                 },
             )
         }))
@@ -862,8 +946,8 @@ pub(super) fn compute_budget_summaries(
                 .filter(|e| budget.task_ids.is_empty() || budget.task_ids.contains(&e.task.id))
                 .map(|e| e.hours)
                 .sum();
-            let task_filter: Option<std::collections::HashSet<i64>> = (!budget.task_ids.is_empty())
-                .then(|| budget.task_ids.iter().copied().collect());
+            let task_filter: Option<std::collections::HashSet<i64>> =
+                (!budget.task_ids.is_empty()).then(|| budget.task_ids.iter().copied().collect());
             let split = super::budget_split::compute_person_split(
                 &counted,
                 task_filter.as_ref(),
@@ -948,7 +1032,10 @@ pub(super) fn balance_end_for_year(year: i32, today: chrono::NaiveDate) -> chron
 /// year's stats page (`load_stats_task`) and the background carryover-sync
 /// task (`load_carryover_sync_task`), which had drifted into two
 /// independently-maintained copies of the same calculation.
-#[expect(clippy::too_many_arguments, reason = "shared balance calculation; a parameter struct is rebuild theme structure")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared balance calculation; a parameter struct is rebuild theme structure"
+)]
 pub(super) fn year_balance_and_holidays(
     all_entries: &[crate::harvest::models::TimeEntry],
     year: i32,

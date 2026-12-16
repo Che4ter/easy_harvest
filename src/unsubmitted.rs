@@ -80,7 +80,13 @@ fn date_range(from: NaiveDate, to: NaiveDate) -> String {
     } else if from.month() == to.month() {
         format!("{}–{} {}", from.day(), to.day(), to.format("%b"))
     } else {
-        format!("{} {}–{} {}", from.day(), from.format("%b"), to.day(), to.format("%b"))
+        format!(
+            "{} {}–{} {}",
+            from.day(),
+            from.format("%b"),
+            to.day(),
+            to.format("%b")
+        )
     }
 }
 
@@ -104,14 +110,22 @@ pub fn banner_text(weeks: &[UnsubmittedWeek], today: NaiveDate) -> String {
             } else {
                 String::new()
             };
-            format!("{} weeks unsubmitted: {}{more}", weeks.len(), listed.join(", "))
+            format!(
+                "{} weeks unsubmitted: {}{more}",
+                weeks.len(),
+                listed.join(", ")
+            )
         }
     }
 }
 
 /// Harvest web timesheet for the week starting `monday`.
 pub fn week_url(base_uri: &str, monday: NaiveDate) -> String {
-    format!("{}/time/week/{}", base_uri.trim_end_matches('/'), monday.format("%Y/%m/%d"))
+    format!(
+        "{}/time/week/{}",
+        base_uri.trim_end_matches('/'),
+        monday.format("%Y/%m/%d")
+    )
 }
 
 /// Trim, strip trailing slashes and default to `https://`; `None` when empty.
@@ -149,9 +163,19 @@ mod tests {
             approval_status: status.map(str::to_string),
             billable: false,
             timer_started_at: None,
-            project: ProjectRef { id: 1, name: "P".into(), code: None },
-            task: TaskRef { id: 1, name: "T".into() },
-            client: ClientRef { id: 1, name: "C".into() },
+            project: ProjectRef {
+                id: 1,
+                name: "P".into(),
+                code: None,
+            },
+            task: TaskRef {
+                id: 1,
+                name: "T".into(),
+            },
+            client: ClientRef {
+                id: 1,
+                name: "C".into(),
+            },
             user: UserRef { id: 1, name: None },
             created_at: String::new(),
             updated_at: String::new(),
@@ -159,12 +183,20 @@ mod tests {
     }
 
     fn week(monday: NaiveDate, hours: f64) -> UnsubmittedWeek {
-        UnsubmittedWeek { monday, through: monday + Duration::days(6), hours }
+        UnsubmittedWeek {
+            monday,
+            through: monday + Duration::days(6),
+            hours,
+        }
     }
 
     /// Week cut short by a month end: only days up to `through` are due.
     fn partial(monday: NaiveDate, through: NaiveDate, hours: f64) -> UnsubmittedWeek {
-        UnsubmittedWeek { monday, through, hours }
+        UnsubmittedWeek {
+            monday,
+            through,
+            hours,
+        }
     }
 
     const U: Option<&str> = Some("unsubmitted");
@@ -182,7 +214,10 @@ mod tests {
     #[test]
     fn groups_monday_and_sunday_into_one_week_and_sums_hours() {
         let entries = [entry("2026-07-06", 3.0, U), entry("2026-07-12", 5.0, U)];
-        assert_eq!(unsubmitted_weeks(&entries, d(2026, 10, 7)), vec![week(d(2026, 7, 6), 8.0)]);
+        assert_eq!(
+            unsubmitted_weeks(&entries, d(2026, 10, 7)),
+            vec![week(d(2026, 7, 6), 8.0)]
+        );
     }
 
     #[test]
@@ -198,14 +233,20 @@ mod tests {
     fn drops_current_week_on_sunday() {
         // today = Sun 2026-10-11; its week starts Mon 2026-10-05.
         let entries = [entry("2026-10-05", 4.0, U), entry("2026-10-04", 2.0, U)];
-        assert_eq!(unsubmitted_weeks(&entries, d(2026, 10, 11)), vec![week(d(2026, 9, 28), 2.0)]);
+        assert_eq!(
+            unsubmitted_weeks(&entries, d(2026, 10, 11)),
+            vec![week(d(2026, 9, 28), 2.0)]
+        );
     }
 
     #[test]
     fn groups_across_iso_year_boundary() {
         // Mon 2025-12-29 and Sun 2026-01-04 are both ISO week 1 of 2026.
         let entries = [entry("2025-12-29", 1.0, U), entry("2026-01-04", 1.0, U)];
-        assert_eq!(unsubmitted_weeks(&entries, d(2026, 3, 1)), vec![week(d(2025, 12, 29), 2.0)]);
+        assert_eq!(
+            unsubmitted_weeks(&entries, d(2026, 3, 1)),
+            vec![week(d(2025, 12, 29), 2.0)]
+        );
     }
 
     #[test]
@@ -242,14 +283,24 @@ mod tests {
 
     #[test]
     fn banner_text_several_weeks() {
-        let weeks = [week(d(2026, 7, 6), 1.0), week(d(2026, 8, 31), 1.0), week(d(2026, 9, 21), 1.0)];
-        assert_eq!(banner_text(&weeks, d(2026, 10, 7)), "3 weeks unsubmitted: W28, W36, W39");
+        let weeks = [
+            week(d(2026, 7, 6), 1.0),
+            week(d(2026, 8, 31), 1.0),
+            week(d(2026, 9, 21), 1.0),
+        ];
+        assert_eq!(
+            banner_text(&weeks, d(2026, 10, 7)),
+            "3 weeks unsubmitted: W28, W36, W39"
+        );
     }
 
     #[test]
     fn banner_text_marks_other_year() {
         let weeks = [week(d(2025, 12, 22), 1.0), week(d(2026, 7, 6), 1.0)];
-        assert_eq!(banner_text(&weeks, d(2026, 10, 7)), "2 weeks unsubmitted: W52/2025, W28");
+        assert_eq!(
+            banner_text(&weeks, d(2026, 10, 7)),
+            "2 weeks unsubmitted: W52/2025, W28"
+        );
         assert_eq!(
             banner_text(&[week(d(2025, 12, 22), 2.0)], d(2026, 10, 7)),
             "Week 52/2025 (22–28 Dec) has 2.0h unsubmitted",
@@ -258,7 +309,9 @@ mod tests {
 
     #[test]
     fn banner_text_caps_long_lists() {
-        let weeks: Vec<_> = (0..8).map(|i| week(d(2026, 1, 5) + Duration::weeks(i), 1.0)).collect();
+        let weeks: Vec<_> = (0..8)
+            .map(|i| week(d(2026, 1, 5) + Duration::weeks(i), 1.0))
+            .collect();
         assert_eq!(
             banner_text(&weeks, d(2026, 10, 7)),
             "8 weeks unsubmitted: W2, W3, W4, W5, W6 +3 more",
@@ -281,7 +334,10 @@ mod tests {
     fn normalize_web_address_variants() {
         let want = Some("https://acme.harvestapp.com".to_string());
         assert_eq!(normalize_web_address("acme.harvestapp.com"), want);
-        assert_eq!(normalize_web_address("  https://acme.harvestapp.com/ "), want);
+        assert_eq!(
+            normalize_web_address("  https://acme.harvestapp.com/ "),
+            want
+        );
         assert_eq!(normalize_web_address("https://acme.harvestapp.com"), want);
         assert_eq!(normalize_web_address("   "), None);
         assert_eq!(normalize_web_address(""), None);
@@ -323,13 +379,19 @@ mod tests {
     #[test]
     fn banner_text_shows_partial_week_range() {
         let weeks = [partial(d(2026, 9, 28), d(2026, 9, 30), 6.0)];
-        assert_eq!(banner_text(&weeks, d(2026, 10, 1)), "Week 40 (28–30 Sep) has 6.0h unsubmitted");
+        assert_eq!(
+            banner_text(&weeks, d(2026, 10, 1)),
+            "Week 40 (28–30 Sep) has 6.0h unsubmitted"
+        );
     }
 
     #[test]
     fn banner_text_single_due_day() {
         // August 2026 ends on Monday: on Tuesday only Mon 31 Aug is due.
         let weeks = unsubmitted_weeks(&[entry("2026-08-31", 4.0, U)], d(2026, 9, 1));
-        assert_eq!(banner_text(&weeks, d(2026, 9, 1)), "Week 36 (31 Aug) has 4.0h unsubmitted");
+        assert_eq!(
+            banner_text(&weeks, d(2026, 9, 1)),
+            "Week 36 (31 Aug) has 4.0h unsubmitted"
+        );
     }
 }

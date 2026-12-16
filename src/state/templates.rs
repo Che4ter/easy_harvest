@@ -29,8 +29,7 @@ impl Templates {
 
     pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
         std::fs::create_dir_all(data_dir)?;
-        let json = serde_json::to_string_pretty(self)
-            .map_err(std::io::Error::other)?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         super::io::atomic_write(&data_dir.join("templates.json"), &json)
     }
 }
@@ -84,15 +83,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut t = Templates::default();
         t.entries.push(EntryTemplate {
-            label: "Old".into(), project_id: 1, task_id: 1,
-            hours: String::new(), notes: String::new(),
+            label: "Old".into(),
+            project_id: 1,
+            task_id: 1,
+            hours: String::new(),
+            notes: String::new(),
         });
         t.save(dir.path()).unwrap();
 
         let mut t2 = Templates::default();
         t2.entries.push(EntryTemplate {
-            label: "New".into(), project_id: 2, task_id: 2,
-            hours: String::new(), notes: String::new(),
+            label: "New".into(),
+            project_id: 2,
+            task_id: 2,
+            hours: String::new(),
+            notes: String::new(),
         });
         t2.save(dir.path()).unwrap();
 

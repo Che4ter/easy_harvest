@@ -171,9 +171,10 @@ fn spawn_tray_thread(
                 // Check for menu clicks (non-blocking).
                 while let Ok(event) = menu_rx.try_recv() {
                     if let Some(action) = map_menu_event(&event.id, &ids)
-                        && action_tx.send(action).is_err() {
-                            return; // subscription dropped
-                        }
+                        && action_tx.send(action).is_err()
+                    {
+                        return; // subscription dropped
+                    }
                 }
 
                 // Check for tray icon clicks — left-click toggles the window.
@@ -183,7 +184,10 @@ fn spawn_tray_thread(
                 while let Ok(event) = icon_rx.try_recv() {
                     if matches!(
                         &event,
-                        TrayIconEvent::Click { button: tray_icon::MouseButton::Left, .. }
+                        TrayIconEvent::Click {
+                            button: tray_icon::MouseButton::Left,
+                            ..
+                        }
                     ) && action_tx.send(TrayAction::ToggleWindow).is_err()
                     {
                         return;
@@ -207,17 +211,23 @@ fn spawn_tray_thread(
                 #[cfg(target_os = "linux")]
                 gtk::main_iteration_do(false);
                 #[cfg(target_os = "windows")]
-                #[expect(unsafe_code, reason = "Win32 message pump for the tray icon; windows-sys has no safe API")]
+                #[expect(
+                    unsafe_code,
+                    reason = "Win32 message pump for the tray icon; windows-sys has no safe API"
+                )]
                 {
                     use windows_sys::Win32::UI::WindowsAndMessaging::{
-                        DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+                        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
                     };
                     // Drain all pending messages before sleeping.
                     // SAFETY: MSG is a plain C struct; all-zero bytes are a valid value.
                     let mut msg = unsafe { std::mem::zeroed::<MSG>() };
                     // SAFETY: `msg` is a valid, writable MSG; a null HWND asks for any
                     // message of this thread.
-                    while unsafe { PeekMessageW(&raw mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
+                    while unsafe {
+                        PeekMessageW(&raw mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE)
+                    } != 0
+                    {
                         // SAFETY: `msg` was filled by the PeekMessageW call above.
                         unsafe { TranslateMessage(&raw const msg) };
                         // SAFETY: `msg` was filled by the PeekMessageW call above.
@@ -279,7 +289,12 @@ impl subscription::Recipe for TrayRecipe {
                         match spawn_tray_thread(initial_phase) {
                             Ok((action_rx, cmd_tx)) => Some((
                                 Message::TrayReady,
-                                TrayState::Active { action_rx, cmd_tx, notify, phase },
+                                TrayState::Active {
+                                    action_rx,
+                                    cmd_tx,
+                                    notify,
+                                    phase,
+                                },
                             )),
                             Err(e) => {
                                 eprintln!("Tray spawn failed: {e}");
@@ -287,7 +302,12 @@ impl subscription::Recipe for TrayRecipe {
                             }
                         }
                     }
-                    TrayState::Active { action_rx, cmd_tx, notify, phase } => {
+                    TrayState::Active {
+                        action_rx,
+                        cmd_tx,
+                        notify,
+                        phase,
+                    } => {
                         // Use tokio::select! to wait for either a menu action
                         // or a notify signal to update the phase.
                         loop {
@@ -295,14 +315,32 @@ impl subscription::Recipe for TrayRecipe {
                             if let Ok(action) = action_rx.try_recv() {
                                 let msg = match action {
                                     TrayAction::ToggleWindow => Message::TrayToggle,
-                                    TrayAction::StartDay => Message::WorkDay(crate::app::WorkDayMsg::Start),
-                                    TrayAction::StartBreak => Message::WorkDay(crate::app::WorkDayMsg::StartBreak),
-                                    TrayAction::EndBreak => Message::WorkDay(crate::app::WorkDayMsg::EndBreak),
-                                    TrayAction::EndDay => Message::WorkDay(crate::app::WorkDayMsg::End),
-                                    TrayAction::ResumeDay => Message::WorkDay(crate::app::WorkDayMsg::Resume),
+                                    TrayAction::StartDay => {
+                                        Message::WorkDay(crate::app::WorkDayMsg::Start)
+                                    }
+                                    TrayAction::StartBreak => {
+                                        Message::WorkDay(crate::app::WorkDayMsg::StartBreak)
+                                    }
+                                    TrayAction::EndBreak => {
+                                        Message::WorkDay(crate::app::WorkDayMsg::EndBreak)
+                                    }
+                                    TrayAction::EndDay => {
+                                        Message::WorkDay(crate::app::WorkDayMsg::End)
+                                    }
+                                    TrayAction::ResumeDay => {
+                                        Message::WorkDay(crate::app::WorkDayMsg::Resume)
+                                    }
                                     TrayAction::Quit => Message::QuitApp,
                                 };
-                                return Some((msg, TrayState::Active { action_rx, cmd_tx, notify, phase }));
+                                return Some((
+                                    msg,
+                                    TrayState::Active {
+                                        action_rx,
+                                        cmd_tx,
+                                        notify,
+                                        phase,
+                                    },
+                                ));
                             }
 
                             // Wait for either a notify signal or a short timeout
@@ -333,5 +371,8 @@ pub fn tray_subscription(
     phase: Arc<Mutex<WorkPhase>>,
     update_notify: Arc<Notify>,
 ) -> Subscription<crate::app::Message> {
-    iced::advanced::subscription::from_recipe(TrayRecipe { phase, update_notify })
+    iced::advanced::subscription::from_recipe(TrayRecipe {
+        phase,
+        update_notify,
+    })
 }

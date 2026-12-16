@@ -1,10 +1,10 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use super::overtime_adjustments::OvertimeAdjustmentStore;
-use super::settings::{effective_holiday_days, YearCarryover};
+use super::settings::{YearCarryover, effective_holiday_days};
 
 fn default_work_percentage() -> f64 {
     1.0
@@ -79,11 +79,15 @@ impl TeamSettings {
     }
 
     pub fn member(&self, harvest_user_id: i64) -> Option<&TeamMember> {
-        self.members.iter().find(|m| m.harvest_user_id == harvest_user_id)
+        self.members
+            .iter()
+            .find(|m| m.harvest_user_id == harvest_user_id)
     }
 
     pub fn member_mut(&mut self, harvest_user_id: i64) -> Option<&mut TeamMember> {
-        self.members.iter_mut().find(|m| m.harvest_user_id == harvest_user_id)
+        self.members
+            .iter_mut()
+            .find(|m| m.harvest_user_id == harvest_user_id)
     }
 }
 
@@ -143,7 +147,9 @@ mod tests {
 
     #[test]
     fn member_and_member_mut_lookup_by_id() {
-        let mut ts = TeamSettings { members: vec![member(1), member(2)] };
+        let mut ts = TeamSettings {
+            members: vec![member(1), member(2)],
+        };
         assert_eq!(ts.member(2).unwrap().harvest_user_id, 2);
         assert!(ts.member(999).is_none());
         ts.member_mut(1).unwrap().display_name = "Renamed".into();
@@ -156,13 +162,22 @@ mod tests {
         let mut ts = TeamSettings::default();
         let mut m = member(42);
         m.display_name = "Gian Luca's Report".into();
-        m.carryover.insert(2026, YearCarryover { overtime_hours: 3.5, ..Default::default() });
+        m.carryover.insert(
+            2026,
+            YearCarryover {
+                overtime_hours: 3.5,
+                ..Default::default()
+            },
+        );
         ts.members.push(m);
         ts.save(dir.path()).unwrap();
 
         let loaded = TeamSettings::load(dir.path());
         assert_eq!(loaded.members.len(), 1);
-        assert_eq!(loaded.member(42).unwrap().display_name, "Gian Luca's Report");
+        assert_eq!(
+            loaded.member(42).unwrap().display_name,
+            "Gian Luca's Report"
+        );
         assert_eq!(loaded.member(42).unwrap().overtime_carryover_for(2026), 3.5);
     }
 

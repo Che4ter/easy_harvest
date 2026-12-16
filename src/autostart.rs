@@ -70,7 +70,9 @@ mod platform {
     pub fn install_icon() {
         const ICON_PNG: &[u8] = include_bytes!("../assets/easy_harvest_128.png");
 
-        let Some(data_home) = dirs::data_dir() else { return; };
+        let Some(data_home) = dirs::data_dir() else {
+            return;
+        };
         let icon_dir = data_home.join("icons/hicolor/128x128/apps");
         if std::fs::create_dir_all(&icon_dir).is_err() {
             return;
@@ -102,8 +104,8 @@ mod platform {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
     use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
 
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const VALUE_NAME: &str = "EasyHarvest";

@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use std::collections::HashMap;
 use chrono::{Datelike, Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 // ---------------------------------------------------------------------------
 // Year-indexed carryover
@@ -60,7 +60,10 @@ impl PublicHoliday {
 }
 
 /// Easter Sunday for the given year (Anonymous Gregorian algorithm / Computus).
-#[expect(clippy::many_single_char_names, reason = "names follow the published Anonymous Gregorian algorithm")]
+#[expect(
+    clippy::many_single_char_names,
+    reason = "names follow the published Anonymous Gregorian algorithm"
+)]
 fn easter_sunday(year: i32) -> NaiveDate {
     let a = year % 19;
     let b = year / 100;
@@ -76,8 +79,9 @@ fn easter_sunday(year: i32) -> NaiveDate {
     let m = (a + 11 * h + 22 * l) / 451;
     let month = (h + l - 7 * m + 114) / 31;
     let day = ((h + l - 7 * m + 114) % 31) + 1;
-    NaiveDate::from_ymd_opt(year, month as u32, day as u32)
-        .unwrap_or_else(|| panic!("easter algorithm produced invalid date for year {year}: month={month} day={day}"))
+    NaiveDate::from_ymd_opt(year, month as u32, day as u32).unwrap_or_else(|| {
+        panic!("easter algorithm produced invalid date for year {year}: month={month} day={day}")
+    })
 }
 
 /// Generate Swiss cantonal public holidays for the given year.
@@ -88,24 +92,81 @@ fn easter_sunday(year: i32) -> NaiveDate {
 pub fn swiss_public_holidays(year: i32) -> Vec<PublicHoliday> {
     let easter = easter_sunday(year);
     let d = |m, day| {
-        NaiveDate::from_ymd_opt(year, m, day)
-            .unwrap_or_else(|| panic!("fixed holiday date invalid for year {year}: month={m} day={day}"))
+        NaiveDate::from_ymd_opt(year, m, day).unwrap_or_else(|| {
+            panic!("fixed holiday date invalid for year {year}: month={m} day={day}")
+        })
     };
     vec![
-        PublicHoliday { date: d(1, 1),               name: "Neujahr".into(),           half_day: false },
-        PublicHoliday { date: easter - Duration::days(2), name: "Karfreitag".into(),    half_day: false },
-        PublicHoliday { date: easter + Duration::days(1), name: "Ostermontag".into(),   half_day: false },
-        PublicHoliday { date: d(5, 1),               name: "Tag der Arbeit".into(),     half_day: true  },
-        PublicHoliday { date: easter + Duration::days(39), name: "Auffahrt".into(),     half_day: false },
-        PublicHoliday { date: easter + Duration::days(50), name: "Pfingstmontag".into(),half_day: false },
-        PublicHoliday { date: easter + Duration::days(60), name: "Fronleichnam".into(), half_day: false },
-        PublicHoliday { date: d(8, 1),               name: "Bundesfeiertag".into(),     half_day: false },
-        PublicHoliday { date: d(8, 15),              name: "Mariä Himmelfahrt".into(),  half_day: false },
-        PublicHoliday { date: d(11, 1),              name: "Allerheiligen".into(),       half_day: false },
-        PublicHoliday { date: d(12, 24),             name: "Heiligabend".into(),         half_day: true  },
-        PublicHoliday { date: d(12, 25),             name: "Weihnachtstag".into(),       half_day: false },
-        PublicHoliday { date: d(12, 26),             name: "Stephanstag".into(),         half_day: false },
-        PublicHoliday { date: d(12, 31),             name: "Silvester".into(),           half_day: true  },
+        PublicHoliday {
+            date: d(1, 1),
+            name: "Neujahr".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: easter - Duration::days(2),
+            name: "Karfreitag".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: easter + Duration::days(1),
+            name: "Ostermontag".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: d(5, 1),
+            name: "Tag der Arbeit".into(),
+            half_day: true,
+        },
+        PublicHoliday {
+            date: easter + Duration::days(39),
+            name: "Auffahrt".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: easter + Duration::days(50),
+            name: "Pfingstmontag".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: easter + Duration::days(60),
+            name: "Fronleichnam".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: d(8, 1),
+            name: "Bundesfeiertag".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: d(8, 15),
+            name: "Mariä Himmelfahrt".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: d(11, 1),
+            name: "Allerheiligen".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: d(12, 24),
+            name: "Heiligabend".into(),
+            half_day: true,
+        },
+        PublicHoliday {
+            date: d(12, 25),
+            name: "Weihnachtstag".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: d(12, 26),
+            name: "Stephanstag".into(),
+            half_day: false,
+        },
+        PublicHoliday {
+            date: d(12, 31),
+            name: "Silvester".into(),
+            half_day: true,
+        },
     ]
 }
 
@@ -206,7 +267,8 @@ pub fn effective_holiday_days(
 ) -> f64 {
     // M2-F2: years entirely before employment started contribute zero entitlement.
     if let Some(fwd) = first_work_day
-        && year < fwd.year() {
+        && year < fwd.year()
+    {
         return 0.0;
     }
     let base = if let Some(fwd) = first_work_day {
@@ -217,9 +279,7 @@ pub fn effective_holiday_days(
             let days_worked = (year_end.signed_duration_since(fwd).num_days() + 1)
                 .min(days_in_year)
                 .max(0);
-            f64::from(total_holiday_days_per_year)
-                * days_worked as f64
-                / days_in_year as f64
+            f64::from(total_holiday_days_per_year) * days_worked as f64 / days_in_year as f64
         } else {
             f64::from(total_holiday_days_per_year)
         }
@@ -318,19 +378,16 @@ impl Settings {
         // M2-F5: clamp individual invalid fields rather than discarding the entire
         // settings struct on validation failure — all other fields (account_id,
         // carryover, holiday_task_ids, etc.) are preserved.
-        let mut settings: Self = super::io::load_json(&path)
-            .unwrap_or_else(|| Self {
-                data_dir: data_dir.to_path_buf(),
-                ..Default::default()
-            });
+        let mut settings: Self = super::io::load_json(&path).unwrap_or_else(|| Self {
+            data_dir: data_dir.to_path_buf(),
+            ..Default::default()
+        });
         if settings.total_weekly_hours.is_nan()
             || !(0.0..=168.0).contains(&settings.total_weekly_hours)
         {
             settings.total_weekly_hours = default_total_weekly_hours();
         }
-        if settings.work_percentage.is_nan()
-            || !(0.0..=1.0).contains(&settings.work_percentage)
-        {
+        if settings.work_percentage.is_nan() || !(0.0..=1.0).contains(&settings.work_percentage) {
             settings.work_percentage = default_work_percentage();
         }
         settings.data_dir = data_dir.to_path_buf();
@@ -339,11 +396,14 @@ impl Settings {
         // starting point.  Only inserted when first_work_day is configured and
         // no entry exists yet — never overwrites a user-defined value.
         if let Some(fwd) = settings.first_work_day {
-            settings.carryover.entry(fwd.year()).or_insert_with(|| YearCarryover {
-                overtime_hours: 0.0,
-                holiday_hours: 0.0,
-                ..Default::default()
-            });
+            settings
+                .carryover
+                .entry(fwd.year())
+                .or_insert_with(|| YearCarryover {
+                    overtime_hours: 0.0,
+                    holiday_hours: 0.0,
+                    ..Default::default()
+                });
         }
         settings
     }
@@ -351,8 +411,7 @@ impl Settings {
     pub fn save(&self) -> Result<(), std::io::Error> {
         std::fs::create_dir_all(&self.data_dir)?;
         let path = Self::settings_path(&self.data_dir);
-        let json = serde_json::to_string_pretty(self)
-            .map_err(std::io::Error::other)?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         super::io::atomic_write(&path, &json)
     }
 
@@ -457,7 +516,15 @@ mod tests {
     fn test_effective_holiday_days_with_carryover() {
         let mut carryover = std::collections::HashMap::new();
         // 3.5 days at 80% (6.56 h/day) = 22.96 h
-        carryover.insert(2026, YearCarryover { holiday_hours: 22.96, overtime_hours: 0.0, legacy_holiday_days: 0.0, is_user_defined: false });
+        carryover.insert(
+            2026,
+            YearCarryover {
+                holiday_hours: 22.96,
+                overtime_hours: 0.0,
+                legacy_holiday_days: 0.0,
+                is_user_defined: false,
+            },
+        );
         let s = Settings {
             total_holiday_days_per_year: 25,
             work_percentage: 0.8,
@@ -535,22 +602,64 @@ mod tests {
 
         let by_name = |n: &str| holidays.iter().find(|h| h.name == n).unwrap();
 
-        assert_eq!(by_name("Neujahr").date, NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
-        assert_eq!(by_name("Karfreitag").date, NaiveDate::from_ymd_opt(2026, 4, 3).unwrap());
-        assert_eq!(by_name("Ostermontag").date, NaiveDate::from_ymd_opt(2026, 4, 6).unwrap());
-        assert_eq!(by_name("Tag der Arbeit").date, NaiveDate::from_ymd_opt(2026, 5, 1).unwrap());
+        assert_eq!(
+            by_name("Neujahr").date,
+            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()
+        );
+        assert_eq!(
+            by_name("Karfreitag").date,
+            NaiveDate::from_ymd_opt(2026, 4, 3).unwrap()
+        );
+        assert_eq!(
+            by_name("Ostermontag").date,
+            NaiveDate::from_ymd_opt(2026, 4, 6).unwrap()
+        );
+        assert_eq!(
+            by_name("Tag der Arbeit").date,
+            NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()
+        );
         assert!(by_name("Tag der Arbeit").half_day);
-        assert_eq!(by_name("Auffahrt").date, NaiveDate::from_ymd_opt(2026, 5, 14).unwrap());
-        assert_eq!(by_name("Pfingstmontag").date, NaiveDate::from_ymd_opt(2026, 5, 25).unwrap());
-        assert_eq!(by_name("Fronleichnam").date, NaiveDate::from_ymd_opt(2026, 6, 4).unwrap());
-        assert_eq!(by_name("Bundesfeiertag").date, NaiveDate::from_ymd_opt(2026, 8, 1).unwrap());
-        assert_eq!(by_name("Mariä Himmelfahrt").date, NaiveDate::from_ymd_opt(2026, 8, 15).unwrap());
-        assert_eq!(by_name("Allerheiligen").date, NaiveDate::from_ymd_opt(2026, 11, 1).unwrap());
-        assert_eq!(by_name("Heiligabend").date, NaiveDate::from_ymd_opt(2026, 12, 24).unwrap());
+        assert_eq!(
+            by_name("Auffahrt").date,
+            NaiveDate::from_ymd_opt(2026, 5, 14).unwrap()
+        );
+        assert_eq!(
+            by_name("Pfingstmontag").date,
+            NaiveDate::from_ymd_opt(2026, 5, 25).unwrap()
+        );
+        assert_eq!(
+            by_name("Fronleichnam").date,
+            NaiveDate::from_ymd_opt(2026, 6, 4).unwrap()
+        );
+        assert_eq!(
+            by_name("Bundesfeiertag").date,
+            NaiveDate::from_ymd_opt(2026, 8, 1).unwrap()
+        );
+        assert_eq!(
+            by_name("Mariä Himmelfahrt").date,
+            NaiveDate::from_ymd_opt(2026, 8, 15).unwrap()
+        );
+        assert_eq!(
+            by_name("Allerheiligen").date,
+            NaiveDate::from_ymd_opt(2026, 11, 1).unwrap()
+        );
+        assert_eq!(
+            by_name("Heiligabend").date,
+            NaiveDate::from_ymd_opt(2026, 12, 24).unwrap()
+        );
         assert!(by_name("Heiligabend").half_day);
-        assert_eq!(by_name("Weihnachtstag").date, NaiveDate::from_ymd_opt(2026, 12, 25).unwrap());
-        assert_eq!(by_name("Stephanstag").date, NaiveDate::from_ymd_opt(2026, 12, 26).unwrap());
-        assert_eq!(by_name("Silvester").date, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap());
+        assert_eq!(
+            by_name("Weihnachtstag").date,
+            NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()
+        );
+        assert_eq!(
+            by_name("Stephanstag").date,
+            NaiveDate::from_ymd_opt(2026, 12, 26).unwrap()
+        );
+        assert_eq!(
+            by_name("Silvester").date,
+            NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
+        );
         assert!(by_name("Silvester").half_day);
     }
 
@@ -560,20 +669,62 @@ mod tests {
         let holidays = swiss_public_holidays(2025);
         let by_name = |n: &str| holidays.iter().find(|h| h.name == n).unwrap();
 
-        assert_eq!(by_name("Neujahr").date, NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
-        assert_eq!(by_name("Karfreitag").date, NaiveDate::from_ymd_opt(2025, 4, 18).unwrap());
-        assert_eq!(by_name("Ostermontag").date, NaiveDate::from_ymd_opt(2025, 4, 21).unwrap());
-        assert_eq!(by_name("Tag der Arbeit").date, NaiveDate::from_ymd_opt(2025, 5, 1).unwrap());
-        assert_eq!(by_name("Auffahrt").date, NaiveDate::from_ymd_opt(2025, 5, 29).unwrap());
-        assert_eq!(by_name("Pfingstmontag").date, NaiveDate::from_ymd_opt(2025, 6, 9).unwrap());
-        assert_eq!(by_name("Fronleichnam").date, NaiveDate::from_ymd_opt(2025, 6, 19).unwrap());
-        assert_eq!(by_name("Bundesfeiertag").date, NaiveDate::from_ymd_opt(2025, 8, 1).unwrap());
-        assert_eq!(by_name("Mariä Himmelfahrt").date, NaiveDate::from_ymd_opt(2025, 8, 15).unwrap());
-        assert_eq!(by_name("Allerheiligen").date, NaiveDate::from_ymd_opt(2025, 11, 1).unwrap());
-        assert_eq!(by_name("Heiligabend").date, NaiveDate::from_ymd_opt(2025, 12, 24).unwrap());
-        assert_eq!(by_name("Weihnachtstag").date, NaiveDate::from_ymd_opt(2025, 12, 25).unwrap());
-        assert_eq!(by_name("Stephanstag").date, NaiveDate::from_ymd_opt(2025, 12, 26).unwrap());
-        assert_eq!(by_name("Silvester").date, NaiveDate::from_ymd_opt(2025, 12, 31).unwrap());
+        assert_eq!(
+            by_name("Neujahr").date,
+            NaiveDate::from_ymd_opt(2025, 1, 1).unwrap()
+        );
+        assert_eq!(
+            by_name("Karfreitag").date,
+            NaiveDate::from_ymd_opt(2025, 4, 18).unwrap()
+        );
+        assert_eq!(
+            by_name("Ostermontag").date,
+            NaiveDate::from_ymd_opt(2025, 4, 21).unwrap()
+        );
+        assert_eq!(
+            by_name("Tag der Arbeit").date,
+            NaiveDate::from_ymd_opt(2025, 5, 1).unwrap()
+        );
+        assert_eq!(
+            by_name("Auffahrt").date,
+            NaiveDate::from_ymd_opt(2025, 5, 29).unwrap()
+        );
+        assert_eq!(
+            by_name("Pfingstmontag").date,
+            NaiveDate::from_ymd_opt(2025, 6, 9).unwrap()
+        );
+        assert_eq!(
+            by_name("Fronleichnam").date,
+            NaiveDate::from_ymd_opt(2025, 6, 19).unwrap()
+        );
+        assert_eq!(
+            by_name("Bundesfeiertag").date,
+            NaiveDate::from_ymd_opt(2025, 8, 1).unwrap()
+        );
+        assert_eq!(
+            by_name("Mariä Himmelfahrt").date,
+            NaiveDate::from_ymd_opt(2025, 8, 15).unwrap()
+        );
+        assert_eq!(
+            by_name("Allerheiligen").date,
+            NaiveDate::from_ymd_opt(2025, 11, 1).unwrap()
+        );
+        assert_eq!(
+            by_name("Heiligabend").date,
+            NaiveDate::from_ymd_opt(2025, 12, 24).unwrap()
+        );
+        assert_eq!(
+            by_name("Weihnachtstag").date,
+            NaiveDate::from_ymd_opt(2025, 12, 25).unwrap()
+        );
+        assert_eq!(
+            by_name("Stephanstag").date,
+            NaiveDate::from_ymd_opt(2025, 12, 26).unwrap()
+        );
+        assert_eq!(
+            by_name("Silvester").date,
+            NaiveDate::from_ymd_opt(2025, 12, 31).unwrap()
+        );
     }
 
     #[test]
@@ -584,22 +735,64 @@ mod tests {
 
         let by_name = |n: &str| holidays.iter().find(|h| h.name == n).unwrap();
 
-        assert_eq!(by_name("Neujahr").date,          NaiveDate::from_ymd_opt(2027, 1, 1).unwrap());
-        assert_eq!(by_name("Karfreitag").date,       NaiveDate::from_ymd_opt(2027, 3, 26).unwrap());
-        assert_eq!(by_name("Ostermontag").date,      NaiveDate::from_ymd_opt(2027, 3, 29).unwrap());
-        assert_eq!(by_name("Tag der Arbeit").date,   NaiveDate::from_ymd_opt(2027, 5, 1).unwrap());
+        assert_eq!(
+            by_name("Neujahr").date,
+            NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()
+        );
+        assert_eq!(
+            by_name("Karfreitag").date,
+            NaiveDate::from_ymd_opt(2027, 3, 26).unwrap()
+        );
+        assert_eq!(
+            by_name("Ostermontag").date,
+            NaiveDate::from_ymd_opt(2027, 3, 29).unwrap()
+        );
+        assert_eq!(
+            by_name("Tag der Arbeit").date,
+            NaiveDate::from_ymd_opt(2027, 5, 1).unwrap()
+        );
         assert!(by_name("Tag der Arbeit").half_day);
-        assert_eq!(by_name("Auffahrt").date,         NaiveDate::from_ymd_opt(2027, 5, 6).unwrap());
-        assert_eq!(by_name("Pfingstmontag").date,    NaiveDate::from_ymd_opt(2027, 5, 17).unwrap());
-        assert_eq!(by_name("Fronleichnam").date,     NaiveDate::from_ymd_opt(2027, 5, 27).unwrap());
-        assert_eq!(by_name("Bundesfeiertag").date,   NaiveDate::from_ymd_opt(2027, 8, 1).unwrap());
-        assert_eq!(by_name("Mariä Himmelfahrt").date,NaiveDate::from_ymd_opt(2027, 8, 15).unwrap());
-        assert_eq!(by_name("Allerheiligen").date,    NaiveDate::from_ymd_opt(2027, 11, 1).unwrap());
-        assert_eq!(by_name("Heiligabend").date,      NaiveDate::from_ymd_opt(2027, 12, 24).unwrap());
+        assert_eq!(
+            by_name("Auffahrt").date,
+            NaiveDate::from_ymd_opt(2027, 5, 6).unwrap()
+        );
+        assert_eq!(
+            by_name("Pfingstmontag").date,
+            NaiveDate::from_ymd_opt(2027, 5, 17).unwrap()
+        );
+        assert_eq!(
+            by_name("Fronleichnam").date,
+            NaiveDate::from_ymd_opt(2027, 5, 27).unwrap()
+        );
+        assert_eq!(
+            by_name("Bundesfeiertag").date,
+            NaiveDate::from_ymd_opt(2027, 8, 1).unwrap()
+        );
+        assert_eq!(
+            by_name("Mariä Himmelfahrt").date,
+            NaiveDate::from_ymd_opt(2027, 8, 15).unwrap()
+        );
+        assert_eq!(
+            by_name("Allerheiligen").date,
+            NaiveDate::from_ymd_opt(2027, 11, 1).unwrap()
+        );
+        assert_eq!(
+            by_name("Heiligabend").date,
+            NaiveDate::from_ymd_opt(2027, 12, 24).unwrap()
+        );
         assert!(by_name("Heiligabend").half_day);
-        assert_eq!(by_name("Weihnachtstag").date,    NaiveDate::from_ymd_opt(2027, 12, 25).unwrap());
-        assert_eq!(by_name("Stephanstag").date,      NaiveDate::from_ymd_opt(2027, 12, 26).unwrap());
-        assert_eq!(by_name("Silvester").date,        NaiveDate::from_ymd_opt(2027, 12, 31).unwrap());
+        assert_eq!(
+            by_name("Weihnachtstag").date,
+            NaiveDate::from_ymd_opt(2027, 12, 25).unwrap()
+        );
+        assert_eq!(
+            by_name("Stephanstag").date,
+            NaiveDate::from_ymd_opt(2027, 12, 26).unwrap()
+        );
+        assert_eq!(
+            by_name("Silvester").date,
+            NaiveDate::from_ymd_opt(2027, 12, 31).unwrap()
+        );
         assert!(by_name("Silvester").half_day);
     }
 
@@ -607,22 +800,22 @@ mod tests {
     fn test_easter_known_years() {
         // Dates verified against https://www.timeanddate.com/calendar/catholic-easter.html
         let known = [
-            (2020,  4, 12),
-            (2021,  4,  4),
-            (2022,  4, 17),
-            (2023,  4,  9),
-            (2024,  3, 31),
-            (2025,  4, 20),
-            (2026,  4,  5),
-            (2027,  3, 28),
-            (2028,  4, 16),
-            (2029,  4,  1),
-            (2030,  4, 21),
-            (2031,  4, 13),
-            (2032,  3, 28),
-            (2033,  4, 17),
-            (2034,  4,  9),
-            (2035,  3, 25),
+            (2020, 4, 12),
+            (2021, 4, 4),
+            (2022, 4, 17),
+            (2023, 4, 9),
+            (2024, 3, 31),
+            (2025, 4, 20),
+            (2026, 4, 5),
+            (2027, 3, 28),
+            (2028, 4, 16),
+            (2029, 4, 1),
+            (2030, 4, 21),
+            (2031, 4, 13),
+            (2032, 3, 28),
+            (2033, 4, 17),
+            (2034, 4, 9),
+            (2035, 3, 25),
         ];
         for (year, month, day) in known {
             assert_eq!(
@@ -641,7 +834,9 @@ mod tests {
         for year in 2020..=2035 {
             let holidays = swiss_public_holidays(year);
             let by_name = |n: &str| {
-                holidays.iter().find(|h| h.name == n)
+                holidays
+                    .iter()
+                    .find(|h| h.name == n)
                     .unwrap_or_else(|| panic!("{n} missing for {year}"))
             };
 
@@ -654,40 +849,58 @@ mod tests {
             }
 
             // Fixed-date holidays are always the same calendar date.
-            assert_eq!(by_name("Neujahr").date.month(),          1);
-            assert_eq!(by_name("Neujahr").date.day(),            1);
-            assert_eq!(by_name("Tag der Arbeit").date.month(),   5);
-            assert_eq!(by_name("Tag der Arbeit").date.day(),     1);
-            assert_eq!(by_name("Bundesfeiertag").date.month(),   8);
-            assert_eq!(by_name("Bundesfeiertag").date.day(),     1);
-            assert_eq!(by_name("Mariä Himmelfahrt").date.month(),8);
+            assert_eq!(by_name("Neujahr").date.month(), 1);
+            assert_eq!(by_name("Neujahr").date.day(), 1);
+            assert_eq!(by_name("Tag der Arbeit").date.month(), 5);
+            assert_eq!(by_name("Tag der Arbeit").date.day(), 1);
+            assert_eq!(by_name("Bundesfeiertag").date.month(), 8);
+            assert_eq!(by_name("Bundesfeiertag").date.day(), 1);
+            assert_eq!(by_name("Mariä Himmelfahrt").date.month(), 8);
             assert_eq!(by_name("Mariä Himmelfahrt").date.day(), 15);
-            assert_eq!(by_name("Allerheiligen").date.month(),   11);
-            assert_eq!(by_name("Allerheiligen").date.day(),      1);
-            assert_eq!(by_name("Heiligabend").date.month(),     12);
-            assert_eq!(by_name("Heiligabend").date.day(),       24);
-            assert_eq!(by_name("Weihnachtstag").date.month(),   12);
-            assert_eq!(by_name("Weihnachtstag").date.day(),     25);
-            assert_eq!(by_name("Stephanstag").date.month(),     12);
-            assert_eq!(by_name("Stephanstag").date.day(),       26);
-            assert_eq!(by_name("Silvester").date.month(),       12);
-            assert_eq!(by_name("Silvester").date.day(),         31);
+            assert_eq!(by_name("Allerheiligen").date.month(), 11);
+            assert_eq!(by_name("Allerheiligen").date.day(), 1);
+            assert_eq!(by_name("Heiligabend").date.month(), 12);
+            assert_eq!(by_name("Heiligabend").date.day(), 24);
+            assert_eq!(by_name("Weihnachtstag").date.month(), 12);
+            assert_eq!(by_name("Weihnachtstag").date.day(), 25);
+            assert_eq!(by_name("Stephanstag").date.month(), 12);
+            assert_eq!(by_name("Stephanstag").date.day(), 26);
+            assert_eq!(by_name("Silvester").date.month(), 12);
+            assert_eq!(by_name("Silvester").date.day(), 31);
 
             // Easter-derived holidays have the correct offset from Easter Sunday.
             let easter = easter_sunday(year);
-            assert_eq!(by_name("Karfreitag").date,   easter - Duration::days(2));
-            assert_eq!(by_name("Ostermontag").date,  easter + Duration::days(1));
-            assert_eq!(by_name("Auffahrt").date,     easter + Duration::days(39));
-            assert_eq!(by_name("Pfingstmontag").date,easter + Duration::days(50));
+            assert_eq!(by_name("Karfreitag").date, easter - Duration::days(2));
+            assert_eq!(by_name("Ostermontag").date, easter + Duration::days(1));
+            assert_eq!(by_name("Auffahrt").date, easter + Duration::days(39));
+            assert_eq!(by_name("Pfingstmontag").date, easter + Duration::days(50));
             assert_eq!(by_name("Fronleichnam").date, easter + Duration::days(60));
 
             // Half-day flags.
-            assert!( by_name("Tag der Arbeit").half_day,  "Tag der Arbeit should be half-day for {year}");
-            assert!( by_name("Heiligabend").half_day,     "Heiligabend should be half-day for {year}");
-            assert!( by_name("Silvester").half_day,       "Silvester should be half-day for {year}");
-            assert!(!by_name("Karfreitag").half_day,      "Karfreitag should be full-day for {year}");
-            assert!(!by_name("Ostermontag").half_day,     "Ostermontag should be full-day for {year}");
-            assert!(!by_name("Weihnachtstag").half_day,   "Weihnachtstag should be full-day for {year}");
+            assert!(
+                by_name("Tag der Arbeit").half_day,
+                "Tag der Arbeit should be half-day for {year}"
+            );
+            assert!(
+                by_name("Heiligabend").half_day,
+                "Heiligabend should be half-day for {year}"
+            );
+            assert!(
+                by_name("Silvester").half_day,
+                "Silvester should be half-day for {year}"
+            );
+            assert!(
+                !by_name("Karfreitag").half_day,
+                "Karfreitag should be full-day for {year}"
+            );
+            assert!(
+                !by_name("Ostermontag").half_day,
+                "Ostermontag should be full-day for {year}"
+            );
+            assert!(
+                !by_name("Weihnachtstag").half_day,
+                "Weihnachtstag should be full-day for {year}"
+            );
 
             // Chronological ordering of Easter cluster.
             assert!(by_name("Karfreitag").date < by_name("Ostermontag").date);
@@ -735,7 +948,15 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let mut carryover = std::collections::HashMap::new();
         // 2 days at 80% (6.56 h/day) = 13.12 h
-        carryover.insert(2026, YearCarryover { holiday_hours: 13.12, overtime_hours: 5.5, legacy_holiday_days: 0.0, is_user_defined: false });
+        carryover.insert(
+            2026,
+            YearCarryover {
+                holiday_hours: 13.12,
+                overtime_hours: 5.5,
+                legacy_holiday_days: 0.0,
+                is_user_defined: false,
+            },
+        );
         let settings = Settings {
             account_id: "12345".into(),
             data_dir: dir.path().to_path_buf(),
@@ -778,7 +999,15 @@ mod tests {
         // Carryover stored for 2025 must NOT appear when querying 2026.
         let mut carryover = std::collections::HashMap::new();
         // 5 days at 100% (8.2 h/day) = 41.0 h
-        carryover.insert(2025, YearCarryover { holiday_hours: 41.0, overtime_hours: 10.0, legacy_holiday_days: 0.0, is_user_defined: false });
+        carryover.insert(
+            2025,
+            YearCarryover {
+                holiday_hours: 41.0,
+                overtime_hours: 10.0,
+                legacy_holiday_days: 0.0,
+                is_user_defined: false,
+            },
+        );
         let s = Settings {
             total_holiday_days_per_year: 25,
             carryover,
@@ -796,8 +1025,24 @@ mod tests {
         // Two carryover entries — each year returns only its own values.
         let mut carryover = std::collections::HashMap::new();
         // 2 days at 100% (8.2 h/day) = 16.4 h; 3.5 days = 28.7 h
-        carryover.insert(2025, YearCarryover { holiday_hours: 16.4, overtime_hours: 8.0, legacy_holiday_days: 0.0, is_user_defined: false });
-        carryover.insert(2026, YearCarryover { holiday_hours: 28.7, overtime_hours: -4.0, legacy_holiday_days: 0.0, is_user_defined: false });
+        carryover.insert(
+            2025,
+            YearCarryover {
+                holiday_hours: 16.4,
+                overtime_hours: 8.0,
+                legacy_holiday_days: 0.0,
+                is_user_defined: false,
+            },
+        );
+        carryover.insert(
+            2026,
+            YearCarryover {
+                holiday_hours: 28.7,
+                overtime_hours: -4.0,
+                legacy_holiday_days: 0.0,
+                is_user_defined: false,
+            },
+        );
         let s = Settings {
             total_holiday_days_per_year: 25,
             carryover,
@@ -814,14 +1059,30 @@ mod tests {
         // Inserting a new entry for the same year must replace the old one.
         let mut carryover = std::collections::HashMap::new();
         // 5 days at 100% (8.2 h/day) = 41.0 h
-        carryover.insert(2026, YearCarryover { holiday_hours: 41.0, overtime_hours: 20.0, legacy_holiday_days: 0.0, is_user_defined: false });
+        carryover.insert(
+            2026,
+            YearCarryover {
+                holiday_hours: 41.0,
+                overtime_hours: 20.0,
+                legacy_holiday_days: 0.0,
+                is_user_defined: false,
+            },
+        );
         let mut s = Settings {
             total_holiday_days_per_year: 25,
             carryover,
             ..Default::default()
         };
         // Overwrite with corrected values: 3 days = 24.6 h
-        s.carryover.insert(2026, YearCarryover { holiday_hours: 24.6, overtime_hours: 12.0, legacy_holiday_days: 0.0, is_user_defined: false });
+        s.carryover.insert(
+            2026,
+            YearCarryover {
+                holiday_hours: 24.6,
+                overtime_hours: 12.0,
+                legacy_holiday_days: 0.0,
+                is_user_defined: false,
+            },
+        );
         assert!((s.effective_holiday_days_for(2026) - 28.0).abs() < 1e-9);
         assert_eq!(s.overtime_carryover_for(2026), 12.0);
         assert_eq!(s.carryover.len(), 1);
@@ -842,7 +1103,15 @@ mod tests {
 
         let mut carryover = std::collections::HashMap::new();
         // 2 days at 100% (8.2 h/day) = 16.4 h
-        carryover.insert(2025, YearCarryover { holiday_hours: 16.4, overtime_hours: 0.0, legacy_holiday_days: 0.0, is_user_defined: false });
+        carryover.insert(
+            2025,
+            YearCarryover {
+                holiday_hours: 16.4,
+                overtime_hours: 0.0,
+                legacy_holiday_days: 0.0,
+                is_user_defined: false,
+            },
+        );
         let s = Settings {
             total_holiday_days_per_year: 25,
             first_work_day: Some(fwd),
@@ -885,7 +1154,8 @@ mod tests {
         let epd = 41.0 * 0.8 / 5.0; // 6.56h/day
         let holiday_hours = 2.0 * epd; // 2 days worth of hours
 
-        let json = format!(r#"{{"2025": {{"holiday_hours": {holiday_hours}, "overtime_hours": 0.0}}}}"#);
+        let json =
+            format!(r#"{{"2025": {{"holiday_hours": {holiday_hours}, "overtime_hours": 0.0}}}}"#);
         let carryover: std::collections::HashMap<i32, YearCarryover> =
             serde_json::from_str(&json).unwrap();
 
@@ -904,7 +1174,13 @@ mod tests {
     #[test]
     fn effective_holiday_days_matches_method_for_prorated_first_year() {
         let mut carryover = HashMap::new();
-        carryover.insert(2025, YearCarryover { holiday_hours: 13.12, ..Default::default() });
+        carryover.insert(
+            2025,
+            YearCarryover {
+                holiday_hours: 13.12,
+                ..Default::default()
+            },
+        );
         let fwd = NaiveDate::from_ymd_opt(2025, 7, 1).unwrap();
         let direct = effective_holiday_days(25, Some(fwd), &carryover, 8.2, 2025);
 
