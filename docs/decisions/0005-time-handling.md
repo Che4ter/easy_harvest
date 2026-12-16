@@ -87,12 +87,16 @@ rendering, so one frame cannot mix two dates. Elapsed timer time uses
 The local date on Windows must equal the one `chrono::Local` gives. jiff's
 default features (version 1.0.x) include `tz-system`, which reads the system
 zone through the Windows API, and `tzdb-bundle-platform`, which bundles a zone
-database on Windows only. Task 24 pins the feature set, keeps these two and
-adds `serde`. The owner's manual test on Windows (Task 45) verifies the local
+database on Windows only. Task 24 pins the feature set and keeps these two.
+The facade has its own Serialize/Deserialize impls that write today's bytes,
+so jiff's `serde` feature is not enabled. The owner's manual test on Windows (Task 45) verifies the local
 date. As built (Task 24): jiff 1.0.3 with `std`, `tz-system`, `tz-fat`,
 `tzdb-bundle-platform`, `tzdb-zoneinfo` and `perf-inline` (the defaults
 without `tzdb-concatenated`, which serves Android only); no `serde` feature,
-because the facade writes and reads the persisted text itself.
+because the facade writes and reads the persisted text itself. jiff reads `TZ`
+first on every platform, including Windows. An unknown `TZ`, or a Windows zone
+with no IANA mapping, falls back to UTC, where chrono used the Windows API or
+/etc/localtime. Accepted, and checked in the owner's manual test.
 
 ### Consequences
 
@@ -118,8 +122,9 @@ Windows local date differs from before.
 Clarifications within the accepted decision (controller, 2026-12-16); the
 owner reviews them at merge. The sections above are updated: the system read
 returns a `Timestamp` and `Clock::Fixed` holds one; `LocalDateTime` comes from
-`Timestamp::to_local`; `current_date` stays the selected date; jiff's `serde`
-feature arrives at Task 24; the "no other module" rule covers production code,
+`Timestamp::to_local`; `current_date` stays the selected date; the facade has its own
+Serialize/Deserialize impls that write today's bytes, so jiff's `serde` feature
+is not enabled; the "no other module" rule covers production code,
 with the tests on the facade by Task 24. The facade also has a `Duration`
 newtype (whole seconds) for work-day spans.
 
