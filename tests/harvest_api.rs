@@ -360,10 +360,7 @@ async fn test_delete_nonexistent_entry_returns_api_error() {
     let result = client().delete_time_entry(1).await;
 
     assert!(
-        matches!(
-            result,
-            Err(HarvestError::Api { status: 404, .. } | HarvestError::Api { .. })
-        ),
+        matches!(result, Err(HarvestError::Api { .. })),
         "expected an API error for a nonexistent entry, got: {result:?}"
     );
 }

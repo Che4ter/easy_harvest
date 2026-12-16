@@ -816,7 +816,7 @@ impl EasyHarvest {
                     // Users without manager rights get a 403 on the report; they
                     // still see personal budgets from their own assignments.
                     let reports = match client.list_all_project_budget_reports().await {
-                        Err(HarvestError::Api { status: 403, .. }) => Vec::new(),
+                        Err(HarvestError::Api { status: 403 }) => Vec::new(),
                         other => other?,
                     };
                     Ok::<_, HarvestError>((assignments, reports))
@@ -824,7 +824,7 @@ impl EasyHarvest {
                 .await;
                 match fetched {
                     Ok(data) => Ok(Some(data)),
-                    Err(HarvestError::Api { status: 403, .. }) => Ok(None),
+                    Err(HarvestError::Api { status: 403 }) => Ok(None),
                     Err(e) => Err(super::report(&e)),
                 }
             },

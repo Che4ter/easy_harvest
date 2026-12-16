@@ -13,8 +13,10 @@ pub enum HarvestError {
     Http(#[from] reqwest::Error),
     #[error("Authentication failed. Please check your API token and Account ID.")]
     Unauthorized,
-    #[error("API error ({status}): {body}")]
-    Api { status: u16, body: String },
+    /// The response body is not kept: it could carry user data and must never
+    /// reach a banner, a `Debug` print or the log.
+    #[error("API error ({status})")]
+    Api { status: u16 },
     #[error("Rate limited — retry after {retry_after_secs}s")]
     RateLimited { retry_after_secs: u64 },
     /// M3-F1/F2: non-ASCII characters in the token or account ID would
@@ -78,9 +80,7 @@ impl HarvestClient {
             .request(method, format!("{}{path}", self.base_url))
     }
 
-    async fn check_response(
-        response: reqwest::Response,
-    ) -> Result<reqwest::Response, HarvestError> {
+    fn check_response(response: reqwest::Response) -> Result<reqwest::Response, HarvestError> {
         let status = response.status();
         if status == reqwest::StatusCode::UNAUTHORIZED {
             return Err(HarvestError::Unauthorized);
@@ -97,10 +97,8 @@ impl HarvestClient {
             });
         }
         if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
             return Err(HarvestError::Api {
                 status: status.as_u16(),
-                body,
             });
         }
         Ok(response)
@@ -115,7 +113,7 @@ impl HarvestClient {
         const MAX_RETRIES: u32 = 3;
         for attempt in 0..=MAX_RETRIES {
             let resp = build().send().await?;
-            match Self::check_response(resp).await {
+            match Self::check_response(resp) {
                 Ok(resp) => return Ok(resp),
                 // Sleep and retry only when retries remain.
                 Err(HarvestError::RateLimited { retry_after_secs }) if attempt < MAX_RETRIES => {
@@ -569,6 +567,15 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR-0004 decision C: the API error shows the status only; no body is kept.
+    #[test]
+    fn api_error_displays_the_status_only() {
+        assert_eq!(
+            HarvestError::Api { status: 422 }.to_string(),
+            "API error (422)"
+        );
+    }
 
     /// M3-F1: Invalid characters in the API token must return Err instead of panicking.
     ///
