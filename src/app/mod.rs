@@ -607,6 +607,28 @@ fn join_notices(banner: Option<String>, logging_notice: Option<&str>) -> Option<
     }
 }
 
+/// Settings-page inputs prefilled from the loaded settings.
+fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState {
+    let init_data_dir = settings.data_dir.display().to_string();
+    let init_weekly = settings.total_weekly_hours.to_string();
+    let init_pct = format!("{:.1}", settings.work_percentage * 100.0);
+    let init_holidays = settings.total_holiday_days_per_year.to_string();
+    let init_first_work_day = settings
+        .first_work_day
+        .map_or_default(crate::time::Date::swiss);
+    let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
+    SettingsFormState {
+        weekly_hours_input: init_weekly,
+        percentage_input: init_pct,
+        holidays_input: init_holidays,
+        first_work_day_input: init_first_work_day,
+        holiday_view_year: today.year(),
+        data_dir_input: init_data_dir,
+        web_address_input: init_web_address,
+        ..SettingsFormState::new(today.year())
+    }
+}
+
 impl EasyHarvest {
     /// Re-read the clock; called at the top of every `update`.
     pub(super) fn refresh_now(&mut self) {
@@ -647,14 +669,7 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
-        let init_data_dir = settings.data_dir.display().to_string();
-        let init_weekly = settings.total_weekly_hours.to_string();
-        let init_pct = format!("{:.1}", settings.work_percentage * 100.0);
-        let init_holidays = settings.total_holiday_days_per_year.to_string();
-        let init_first_work_day = settings
-            .first_work_day
-            .map_or_default(crate::time::Date::swiss);
-        let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
+        let settings_form = initial_settings_form(&settings, today);
 
         #[cfg(not(target_os = "macos"))]
         let initial_tray_phase = work_day_store.get_or_default(today).phase();
@@ -691,16 +706,7 @@ impl EasyHarvest {
             project_tracking_gen: 0,
             managed_budgets_gen: 0,
             carryover_sync_gen: 0,
-            settings_form: SettingsFormState {
-                weekly_hours_input: init_weekly,
-                percentage_input: init_pct,
-                holidays_input: init_holidays,
-                first_work_day_input: init_first_work_day,
-                holiday_view_year: today.year(),
-                data_dir_input: init_data_dir,
-                web_address_input: init_web_address,
-                ..SettingsFormState::new(today.year())
-            },
+            settings_form,
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
             vacation: VacationPageState::new(today.year()),
@@ -738,18 +744,28 @@ impl EasyHarvest {
         state.apply_token_load(loaded_token);
         let initial_page = state.page.clone();
 
-        state.refresh_template_overflow();
+        let task = state.open_initial_window(&initial_page);
+
+        #[cfg(debug_assertions)]
+        tracing::info!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
+
+        (state, task)
+    }
+
+    /// Open the first window and queue the startup loads for `initial_page`.
+    fn open_initial_window(&mut self, initial_page: &Page) -> Task<Message> {
+        self.refresh_template_overflow();
         // Open the initial window.  With `iced::daemon` windows must be opened
         // manually; the daemon does not create one automatically.
-        state.recompute_expected_hours();
+        self.recompute_expected_hours();
         let (win_id, open_task) = window::open(window_settings());
-        state.window_id = Some(win_id);
+        self.window_id = Some(win_id);
 
         let update_task = EasyHarvest::check_for_update_task();
-        let task = if initial_page == Page::Day {
-            state.loading = true;
+        if *initial_page == Page::Day {
+            self.loading = true;
             Task::batch([
-                state.load_current_user_task(),
+                self.load_current_user_task(),
                 open_task.map(|id| Message::WindowIdReceived(Some(id))),
                 update_task,
             ])
@@ -758,12 +774,7 @@ impl EasyHarvest {
                 open_task.map(|id| Message::WindowIdReceived(Some(id))),
                 update_task,
             ])
-        };
-
-        #[cfg(debug_assertions)]
-        tracing::info!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
-
-        (state, task)
+        }
     }
 
     /// Replaces the templates (load, data-folder change, disconnect) and

@@ -341,7 +341,7 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `structure` | `unreachable_pub` | 10 Linux / 9 Windows → 0 | 0 | bb65d10 |
 | `structure` | `dead_code` (unused `LegacyProjectBudget` fields) | 2 → 0 | -2 | edf4073 |
 | `structure` | `clippy::too_many_arguments` (parameter structs) | 2 → 0 | -2 | edf4073 |
-| `structure` | `clippy::struct_excessive_bools` (`EasyHarvest`, `SettingsFormState` grouped; `TimeEntry` mirrors the Harvest API) | 3 Linux / 3 Windows → 0 | +1 | this commit |
+| `structure` | `clippy::struct_excessive_bools` (`EasyHarvest`, `SettingsFormState` grouped; `TimeEntry` mirrors the Harvest API) | 3 Linux / 3 Windows → 0 | +1 | 9fc4fec |
 
 `ci-hardening`, unused dependencies: cargo-machete 0.10.1 (published 2026-11-16) and
 cargo-shear 1.14.1 (published 2026-11-13) both report nothing on the current tree, so neither
