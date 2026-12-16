@@ -4,14 +4,14 @@ use iced::widget::{
 use iced::{Alignment, Color, Element, Length, Padding};
 
 use crate::app::{
-    ACCENT, DANGER, EasyHarvest, EntryMsg, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Message,
-    NavMsg, SUCCESS, SURFACE, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING,
-    WorkDayMsg, template_choice_message,
+    ACCENT, DANGER, EasyHarvest, EntryForm, EntryMsg, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD,
+    Message, NavMsg, SUCCESS, SURFACE, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY,
+    WARNING, WorkDayMsg, template_choice_message,
 };
 use crate::harvest::models::TimeEntry;
 use crate::state::favorites::ProjectOption;
 use crate::state::templates::split_chips;
-use crate::state::work_day::WorkPhase;
+use crate::state::work_day::{WorkDay, WorkPhase};
 use crate::time::{Date, Weekday};
 
 use super::{
@@ -123,7 +123,7 @@ fn date_header(state: &EasyHarvest) -> Element<'_, Message> {
 }
 
 /// Returns a small "Locked" or "Billed" pill if all entries for the day are locked.
-fn day_lock_badge(entries: &[crate::harvest::models::TimeEntry]) -> Element<'static, Message> {
+fn day_lock_badge(entries: &[TimeEntry]) -> Element<'static, Message> {
     if entries.is_empty() {
         return Space::new().into();
     }
@@ -297,7 +297,7 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
 
     let controls = work_day_controls(phase, is_today, in_edit);
 
-    let timeline_summary = timeline_summary(&work_day);
+    let timeline = timeline_summary(&work_day);
 
     let edit_btn = work_day_edit_button(in_edit, phase);
 
@@ -313,7 +313,7 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
         if in_edit {
             Space::new().into()
         } else {
-            timeline_summary
+            timeline
         },
         Space::new().width(6).height(6),
         edit_btn,
@@ -378,7 +378,7 @@ fn work_day_controls<'a>(phase: WorkPhase, is_today: bool, in_edit: bool) -> Ele
 }
 
 /// Builds the "start to end, break" summary shown in display mode.
-fn timeline_summary<'a>(work_day: &crate::state::work_day::WorkDay) -> Element<'a, Message> {
+fn timeline_summary<'a>(work_day: &WorkDay) -> Element<'a, Message> {
     match work_day.start_time {
         None => Space::new().into(),
         Some(start) => {
@@ -672,7 +672,7 @@ fn entry_row(
 ) -> Element<'_, Message> {
     let locked_indicator = entry_status_badge(entry);
 
-    let running_dot = running_dot(entry.is_running);
+    let dot = running_dot(entry.is_running);
 
     let client_project = text(format!("{} › {}", entry.client.name, entry.project.name))
         .font(FONT_MEDIUM)
@@ -697,8 +697,7 @@ fn entry_row(
     let actions = entry_actions(entry, pending_delete, impersonating);
 
     let left_col = column![
-        row![running_dot, Space::new().width(4).height(4), client_project]
-            .align_y(Alignment::Center),
+        row![dot, Space::new().width(4).height(4), client_project].align_y(Alignment::Center),
         task,
         notes,
     ]
@@ -855,7 +854,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
 
     let suggestion_list = project_suggestions(state, form);
 
-    let hours_label = hours_label(state, form);
+    let hours = hours_label(state, form);
     let hours_input = text_input("e.g. 2:30", &form.hours_input)
         .id(iced::widget::Id::new("form_hours"))
         .on_input(|v| Message::Entry(Box::new(EntryMsg::HoursChanged(v))))
@@ -913,7 +912,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
                 project_input,
                 suggestion_list,
                 budget_preview_view(state, form),
-                hours_label,
+                hours,
                 hours_input,
                 notes_label,
                 notes_input,
@@ -936,10 +935,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
 }
 
 /// Builds the template quick-select chips shown above the form for new entries.
-fn template_chips<'a>(
-    state: &'a EasyHarvest,
-    form: &crate::app::EntryForm,
-) -> Element<'a, Message> {
+fn template_chips<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, Message> {
     if form.editing_id.is_none() && !state.templates.entries.is_empty() {
         let (visible, overflow) = split_chips(&state.templates.entries);
         let mut chips: Vec<Element<Message>> = visible
@@ -1005,10 +1001,7 @@ fn template_chips<'a>(
 }
 
 /// Builds the project / task suggestion dropdown below the search field.
-fn project_suggestions<'a>(
-    state: &'a EasyHarvest,
-    form: &crate::app::EntryForm,
-) -> Element<'a, Message> {
+fn project_suggestions<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, Message> {
     let options = &state.cached_project_options;
     let query = form.project_query.to_lowercase();
     let mut suggestions: Vec<(usize, &ProjectOption)> = options
@@ -1059,7 +1052,7 @@ fn project_suggestions<'a>(
 }
 
 /// Builds the "Hours" label, with a fill-remaining button when time is unbooked.
-fn hours_label<'a>(state: &EasyHarvest, form: &crate::app::EntryForm) -> Element<'a, Message> {
+fn hours_label<'a>(state: &EasyHarvest, form: &EntryForm) -> Element<'a, Message> {
     // Compute how much time is still unaccounted for so we can offer a quick-fill.
     let booked_total: f64 = state.entries.iter().map(|e| e.hours).sum();
     let editing_hours = form
@@ -1074,46 +1067,41 @@ fn hours_label<'a>(state: &EasyHarvest, form: &crate::app::EntryForm) -> Element
         .unbooked_hours(booked_total - editing_hours, state.now.time());
 
     if fill_remaining > 0.01 {
-        {
-            let fill_btn: Element<Message> = button(
-                text(format!("Fill {}", super::fmt_hm(fill_remaining)))
-                    .font(FONT_MEDIUM)
-                    .size(11)
-                    .color(ACCENT),
-            )
-            .on_press(Message::Entry(Box::new(EntryMsg::FillRemaining)))
-            .padding([2, 8])
-            .style(|_: &iced::Theme, status| button::Style {
-                background: Some(iced::Background::Color(match status {
-                    button::Status::Hovered => with_alpha(ACCENT, 0.15),
-                    _ => with_alpha(ACCENT, 0.07),
-                })),
-                border: iced::Border {
-                    color: with_alpha(ACCENT, 0.3),
-                    width: 1.0,
-                    radius: 4.0.into(),
-                },
-                ..Default::default()
-            })
-            .into();
-            row![
-                field_label("Hours"),
-                Space::new().width(Length::Fill),
-                fill_btn
-            ]
-            .align_y(Alignment::Center)
-            .into()
-        }
+        let fill_btn: Element<Message> = button(
+            text(format!("Fill {}", super::fmt_hm(fill_remaining)))
+                .font(FONT_MEDIUM)
+                .size(11)
+                .color(ACCENT),
+        )
+        .on_press(Message::Entry(Box::new(EntryMsg::FillRemaining)))
+        .padding([2, 8])
+        .style(|_: &iced::Theme, status| button::Style {
+            background: Some(iced::Background::Color(match status {
+                button::Status::Hovered => with_alpha(ACCENT, 0.15),
+                _ => with_alpha(ACCENT, 0.07),
+            })),
+            border: iced::Border {
+                color: with_alpha(ACCENT, 0.3),
+                width: 1.0,
+                radius: 4.0.into(),
+            },
+            ..Default::default()
+        })
+        .into();
+        row![
+            field_label("Hours"),
+            Space::new().width(Length::Fill),
+            fill_btn
+        ]
+        .align_y(Alignment::Center)
+        .into()
     } else {
         field_label("Hours")
     }
 }
 
 /// Builds the "Start Timer" button, shown for new entries on today's sheet.
-fn start_timer_button<'a>(
-    state: &EasyHarvest,
-    form: &crate::app::EntryForm,
-) -> Element<'a, Message> {
+fn start_timer_button<'a>(state: &EasyHarvest, form: &EntryForm) -> Element<'a, Message> {
     if state.can_start_timer() {
         let btn = ghost_btn_lg("▶  Start Timer");
         if form.submitting {
@@ -1313,10 +1301,7 @@ fn status_badge(label: &str, color: Color) -> Element<'static, Message> {
 
 /// Remaining budget of the selected project under the picker, with a live
 /// warning once the typed hours would push it over.
-fn budget_preview_view<'a>(
-    state: &'a EasyHarvest,
-    form: &'a crate::app::EntryForm,
-) -> Element<'a, Message> {
+fn budget_preview_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'a, Message> {
     let Some((project_id, task_id)) = form.selected_project_key else {
         return Space::new().into();
     };

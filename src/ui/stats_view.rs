@@ -6,9 +6,12 @@ use super::{
     primary_btn, refresh_btn, section_heading,
 };
 use crate::app::{
-    DANGER, EasyHarvest, FONT_REGULAR, FONT_SEMIBOLD, Message, SUCCESS, StatsMsg, TEXT_MUTED,
-    TEXT_PRIMARY,
+    DANGER, EasyHarvest, FONT_REGULAR, FONT_SEMIBOLD, Message, OvertimeAdjustmentForm, SUCCESS,
+    StatsMsg, TEXT_MUTED, TEXT_PRIMARY,
 };
+use crate::state::overtime_adjustments::OvertimeAdjustment;
+use crate::stats::MonthSummary;
+use crate::time::Date;
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.overtime_year;
@@ -191,7 +194,6 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
 
 /// Builds the column header row of the monthly breakdown table.
 fn breakdown_header<'a>() -> Element<'a, Message> {
-    // Header row
     row![
         text("Month")
             .font(FONT_REGULAR)
@@ -225,7 +227,7 @@ fn breakdown_header<'a>() -> Element<'a, Message> {
 }
 
 /// Builds one month row of the monthly breakdown table.
-fn breakdown_row<'a>(m: &crate::stats::MonthSummary, running: f64) -> Element<'a, Message> {
+fn breakdown_row<'a>(m: &MonthSummary, running: f64) -> Element<'a, Message> {
     let delta_color = if m.balance_hours >= 0.0 {
         SUCCESS
     } else {
@@ -321,16 +323,12 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
     container(content).width(Length::Fill).into()
 }
 
-fn adjustment_row(
-    adj: &crate::state::overtime_adjustments::OvertimeAdjustment,
-    impersonating: bool,
-) -> Element<'_, Message> {
+fn adjustment_row(adj: &OvertimeAdjustment, impersonating: bool) -> Element<'_, Message> {
     let sign = if adj.hours >= 0.0 { "+" } else { "" };
     let color = if adj.hours >= 0.0 { SUCCESS } else { DANGER };
 
     // Format date for display: YYYY-MM-DD → DD.MM.YYYY
-    let display_date = crate::time::Date::parse_iso(&adj.date)
-        .map_or_else(|| adj.date.clone(), crate::time::Date::swiss);
+    let display_date = Date::parse_iso(&adj.date).map_or_else(|| adj.date.clone(), Date::swiss);
 
     let id = adj.id;
     container(
@@ -363,7 +361,7 @@ fn adjustment_row(
     .into()
 }
 
-fn adjustment_form(form: &crate::app::OvertimeAdjustmentForm) -> Element<'_, Message> {
+fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
     let error_el: Element<Message> = if let Some(err) = &form.error {
         text(err.clone())
             .font(FONT_REGULAR)

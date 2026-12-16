@@ -304,7 +304,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Adds the created entry to the day's list and the budget bookings, unless the user left that date.
+    /// Applies the created entry to the budget bookings, and adds it to the day's list unless the user left that date.
     fn on_created(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
         // A create submitted as the lead can still be in flight when
         // impersonation starts; without this guard the response would

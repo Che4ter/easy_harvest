@@ -35,8 +35,8 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     }
 
     let billable_pct = summary.billable_pct;
-    let pct_color = pct_color(billable_pct);
-    let summary_row = summary_chips(summary, pct_color);
+    let tint = pct_color(billable_pct);
+    let summary_row = summary_chips(summary, tint);
 
     let rows: Vec<Element<Message>> = summary
         .projects
@@ -49,7 +49,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             year_row,
             month_row,
             summary_row,
-            progress_bar(billable_pct, pct_color, 6),
+            progress_bar(billable_pct, tint, 6),
             caption(format!(
                 "{:.1}% of all hours are billable",
                 billable_pct * 100.0
@@ -89,7 +89,6 @@ fn year_selector(state: &EasyHarvest) -> Element<'_, Message> {
 
 /// Builds the month tab row ("All" plus Jan to Dec).
 fn month_selector<'a>(selected_month: Option<u32>) -> Element<'a, Message> {
-    // Month selector: "All" + Jan…Dec
     let month_cells: Vec<Element<Message>> = std::iter::once({
         let active = selected_month.is_none();
         month_tab_btn("All", active, Message::Billable(BillableMsg::MonthClear))
@@ -137,7 +136,7 @@ fn pct_color(billable_pct: f64) -> Color {
 }
 
 /// Builds the row of billable, non-billable and percentage chips.
-fn summary_chips<'a>(summary: &BillableSummary, pct_color: Color) -> Element<'a, Message> {
+fn summary_chips<'a>(summary: &BillableSummary, tint: Color) -> Element<'a, Message> {
     let billable_hours = summary.billable_hours;
     let non_billable_hours = summary.non_billable_hours;
     row![
@@ -155,7 +154,7 @@ fn summary_chips<'a>(summary: &BillableSummary, pct_color: Color) -> Element<'a,
             TEXT_MUTED
         ),
         Space::new().width(8).height(8),
-        pct_chip(summary.billable_pct, pct_color),
+        pct_chip(summary.billable_pct, tint),
     ]
     .into()
 }
@@ -178,7 +177,6 @@ fn project_row<'a>(
     } else {
         DANGER
     };
-    let pct_color = bar_color;
 
     container(
         column![
@@ -204,7 +202,7 @@ fn project_row<'a>(
                     text(format!("{:.0}% billable", pct * 100.0))
                         .font(FONT_REGULAR)
                         .size(12)
-                        .color(pct_color),
+                        .color(bar_color),
                 ]
                 .spacing(2)
                 .align_x(Alignment::End),
