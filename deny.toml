@@ -10,8 +10,13 @@ targets = [
 ]
 
 [advisories]
-# Default: every advisory (vulnerability, unmaintained, unsound, yanked) is an error.
-# No ignore list: a real advisory is fixed or recorded, not silenced here.
+# Every advisory kind (vulnerability, unmaintained, unsound, yanked) is an error. An ignore is
+# allowed only for an "unmaintained" notice whose removal is scheduled in a rebuild theme
+# (docs/decisions/0002-lint-profile.md); vulnerabilities are never ignored.
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no safe upgrade; migration off chrono is rebuild theme `clock` (docs/decisions/0002-lint-profile.md)" },
+]
 
 [licenses]
 # Exactly the licenses the current tree needs: removing any line below makes `cargo deny check`
@@ -39,7 +44,6 @@ ignore = true
 [bans]
 # iced and the windows crates pull in several versions of the same crate.
 multiple-versions = "warn"
-wildcards = "allow"
 
 [sources]
 unknown-registry = "deny"

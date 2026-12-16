@@ -251,7 +251,7 @@ such bans (a per-crate file replaces the root one; shared keys are copied).
 
 | Theme | Scope |
 |---|---|
-| `clock` | domain logic takes "today" or "now" as a parameter; only `update`, `Task` futures and subscriptions read the clock |
+| `clock` | domain logic takes "today" or "now" as a parameter; only `update`, `Task` futures and subscriptions read the clock; migrate off chrono (RUSTSEC-2026-0543, unmaintained) to a maintained date/time crate and remove the `deny.toml` advisory ignore |
 | `async` | no `std::thread::sleep` or polling loops on the runtime or in the tray thread; blocking calls inside futures go through `spawn_blocking` |
 
 ### Decision rows
