@@ -110,11 +110,16 @@ literal_string_with_formatting_args = "allow"
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 dbg_macro = "warn"
+expect_used = "warn"
+indexing_slicing = "warn"
 mem_forget = "warn"
 multiple_unsafe_ops_per_block = "warn"
+panic = "warn"
 redundant_clone = "warn"
+string_slice = "warn"
 todo = "warn"
 unimplemented = "warn"
+unwrap_used = "warn"
 
 # Dropped: noise for this application (reasons in ADR-0002).
 assert_is_empty = "allow"
@@ -123,7 +128,6 @@ multiple_crate_versions = "allow"
 must_use_candidate = "allow"
 
 # Rebuild themes: allowed until the theme's branch makes them clean (ADR-0002).
-missing_panics_doc = "allow" # panics
 struct_excessive_bools = "allow" # structure
 too_many_lines = "allow" # structure
 
