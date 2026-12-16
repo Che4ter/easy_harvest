@@ -22,7 +22,11 @@ use super::{
 
 /// Border shared by the template chips and the "More" list.
 fn template_chip_border() -> iced::Border {
-    iced::Border { color: with_alpha(ACCENT, 0.3), width: 1.0, radius: 6.0.into() }
+    iced::Border {
+        color: with_alpha(ACCENT, 0.3),
+        width: 1.0,
+        radius: 6.0.into(),
+    }
 }
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -811,70 +815,69 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
     let heading = text(title).font(FONT_SEMIBOLD).size(16).color(TEXT_PRIMARY);
 
     // Template quick-select chips (only for new entries)
-    let templates_section: Element<Message> = if form.editing_id.is_none()
-        && !state.templates.entries.is_empty()
-    {
-        let (visible, overflow) = split_chips(&state.templates.entries);
-        let mut chips: Vec<Element<Message>> = visible
-            .iter()
-            .enumerate()
-            .map(|(idx, tpl)| {
-                let label = tpl.label.clone();
-                button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_PRIMARY))
-                    .style(|_, status| button::Style {
-                        background: Some(iced::Background::Color(match status {
-                            button::Status::Hovered => with_alpha(ACCENT, 0.1),
-                            _ => SURFACE_RAISED,
-                        })),
-                        text_color: TEXT_PRIMARY,
-                        border: template_chip_border(),
-                        ..Default::default()
-                    })
-                    .padding([5, 10])
-                    .on_press(Message::Entry(Box::new(EntryMsg::TemplateApply(idx))))
-                    .into()
-            })
-            .collect();
-
-        if !overflow.is_empty() {
-            let placeholder = format!("More ({}) \u{25be}", overflow.len());
-            chips.push(
-                combo_box(
-                    &state.template_overflow,
-                    &placeholder,
-                    None,
-                    template_choice_message,
-                )
-                .font(FONT_MEDIUM)
-                .size(12)
-                .padding([5, 10])
-                .width(Length::Fixed(150.0))
-                .input_style(|_, status| text_input::Style {
-                    background: iced::Background::Color(match status {
-                        text_input::Status::Hovered | text_input::Status::Focused { .. } => {
-                            with_alpha(ACCENT, 0.1)
-                        }
-                        _ => SURFACE_RAISED,
-                    }),
-                    border: template_chip_border(),
-                    icon: TEXT_MUTED,
-                    placeholder: TEXT_PRIMARY,
-                    value: TEXT_PRIMARY,
-                    selection: with_alpha(ACCENT, 0.3),
+    let templates_section: Element<Message> =
+        if form.editing_id.is_none() && !state.templates.entries.is_empty() {
+            let (visible, overflow) = split_chips(&state.templates.entries);
+            let mut chips: Vec<Element<Message>> = visible
+                .iter()
+                .enumerate()
+                .map(|(idx, tpl)| {
+                    let label = tpl.label.clone();
+                    button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_PRIMARY))
+                        .style(|_, status| button::Style {
+                            background: Some(iced::Background::Color(match status {
+                                button::Status::Hovered => with_alpha(ACCENT, 0.1),
+                                _ => SURFACE_RAISED,
+                            })),
+                            text_color: TEXT_PRIMARY,
+                            border: template_chip_border(),
+                            ..Default::default()
+                        })
+                        .padding([5, 10])
+                        .on_press(Message::Entry(Box::new(EntryMsg::TemplateApply(idx))))
+                        .into()
                 })
-                .into(),
-            );
-        }
+                .collect();
 
-        column![
-            caption("Quick fill from template"),
-            row(chips).spacing(6).wrap().vertical_spacing(6),
-        ]
-        .spacing(4)
-        .into()
-    } else {
-        Space::new().into()
-    };
+            if !overflow.is_empty() {
+                let placeholder = format!("More ({}) \u{25be}", overflow.len());
+                chips.push(
+                    combo_box(
+                        &state.template_overflow,
+                        &placeholder,
+                        None,
+                        template_choice_message,
+                    )
+                    .font(FONT_MEDIUM)
+                    .size(12)
+                    .padding([5, 10])
+                    .width(Length::Fixed(150.0))
+                    .input_style(|_, status| text_input::Style {
+                        background: iced::Background::Color(match status {
+                            text_input::Status::Hovered | text_input::Status::Focused { .. } => {
+                                with_alpha(ACCENT, 0.1)
+                            }
+                            _ => SURFACE_RAISED,
+                        }),
+                        border: template_chip_border(),
+                        icon: TEXT_MUTED,
+                        placeholder: TEXT_PRIMARY,
+                        value: TEXT_PRIMARY,
+                        selection: with_alpha(ACCENT, 0.3),
+                    })
+                    .into(),
+                );
+            }
+
+            column![
+                caption("Quick fill from template"),
+                row(chips).spacing(6).wrap().vertical_spacing(6),
+            ]
+            .spacing(4)
+            .into()
+        } else {
+            Space::new().into()
+        };
 
     // Project search
     let project_label = field_label("Project & Task");

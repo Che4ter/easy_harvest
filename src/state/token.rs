@@ -18,6 +18,7 @@ pub trait CredentialStore {
 
 /// The OS credential store (Windows Credential Manager, macOS Keychain,
 /// Secret Service on Linux).
+#[derive(Debug)]
 pub struct OsKeyring;
 
 impl CredentialStore for OsKeyring {
@@ -151,20 +152,19 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
         // The keyring read error is dropped when a legacy token exists: the
         // set() below either succeeds (the store works, nothing to report) or
         // fails and reports NotSaved, which covers the same broken store.
-        Err(load_err) => match legacy {
-            Some(token) => {
+        Err(load_err) => {
+            if let Some(token) = legacy {
                 if let Err(e) = store.set(&token) {
                     problems.push(TokenStoreError::NotSaved(e));
                 }
                 Some(token)
-            }
-            None => {
+            } else {
                 if !matches!(load_err, keyring::Error::NoEntry) {
                     problems.push(TokenStoreError::NotLoaded(load_err));
                 }
                 None
             }
-        },
+        }
     };
     TokenLoad { token, problems }
 }
@@ -183,7 +183,9 @@ fn take_legacy_file(data_dir: &Path, problems: &mut Vec<TokenStoreError>) -> Opt
     if let Err(e) = remove_if_exists(&path) {
         problems.push(TokenStoreError::LegacyFileNotRemoved(path, e));
     }
-    contents.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    contents
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 fn remove_if_exists(path: &Path) -> std::io::Result<()> {
@@ -196,7 +198,11 @@ fn remove_if_exists(path: &Path) -> std::io::Result<()> {
 /// Save the API token in the credential store. Nothing is written to disk.
 ///
 /// On success any legacy plaintext token file in `data_dir` is removed.
-pub fn save(store: &dyn CredentialStore, token: &str, data_dir: &Path) -> Result<(), TokenStoreError> {
+pub fn save(
+    store: &dyn CredentialStore,
+    token: &str,
+    data_dir: &Path,
+) -> Result<(), TokenStoreError> {
     store.set(token).map_err(TokenStoreError::NotSaved)?;
     let path = legacy_file_path(data_dir);
     remove_if_exists(&path).map_err(|e| TokenStoreError::LegacyFileNotRemoved(path, e))
@@ -232,11 +238,17 @@ pub(crate) mod fake {
 
     impl MemoryStore {
         pub(crate) fn with_token(token: &str) -> Self {
-            Self { entry: Arc::new(Mutex::new(Some(token.to_string()))), broken: false }
+            Self {
+                entry: Arc::new(Mutex::new(Some(token.to_string()))),
+                broken: false,
+            }
         }
 
         pub(crate) fn broken() -> Self {
-            Self { broken: true, ..Self::default() }
+            Self {
+                broken: true,
+                ..Self::default()
+            }
         }
 
         pub(crate) fn stored(&self) -> Option<String> {
@@ -253,7 +265,11 @@ pub(crate) mod fake {
             if self.broken {
                 return Err(Self::failure());
             }
-            self.entry.lock().unwrap().clone().ok_or(keyring::Error::NoEntry)
+            self.entry
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or(keyring::Error::NoEntry)
         }
 
         fn set(&self, token: &str) -> keyring::Result<()> {
@@ -268,7 +284,12 @@ pub(crate) mod fake {
             if self.broken {
                 return Err(Self::failure());
             }
-            self.entry.lock().unwrap().take().map(|_| ()).ok_or(keyring::Error::NoEntry)
+            self.entry
+                .lock()
+                .unwrap()
+                .take()
+                .map(|_| ())
+                .ok_or(keyring::Error::NoEntry)
         }
     }
 }
@@ -289,7 +310,10 @@ mod tests {
 
         let result = save(&store, "secret", dir.path());
 
-        assert!(matches!(result, Err(TokenStoreError::NotSaved(_))), "got {result:?}");
+        assert!(
+            matches!(result, Err(TokenStoreError::NotSaved(_))),
+            "got {result:?}"
+        );
         assert!(!legacy_file_path(dir.path()).exists());
     }
 
@@ -299,11 +323,20 @@ mod tests {
         let err = save(&MemoryStore::broken(), "secret", dir.path()).unwrap_err();
 
         let msg = err.to_string();
-        assert!(msg.starts_with("The API token could not be stored securely ("), "{msg}");
+        assert!(
+            msg.starts_with("The API token could not be stored securely ("),
+            "{msg}"
+        );
         assert!(msg.contains("store locked"), "{msg}");
-        assert!(msg.contains("). It is only valid until the app is closed."), "{msg}");
+        assert!(
+            msg.contains("). It is only valid until the app is closed."),
+            "{msg}"
+        );
         #[cfg(target_os = "linux")]
-        assert!(msg.ends_with(" Is GNOME Keyring or KWallet running?"), "{msg}");
+        assert!(
+            msg.ends_with(" Is GNOME Keyring or KWallet running?"),
+            "{msg}"
+        );
     }
 
     #[test]
@@ -328,7 +361,10 @@ mod tests {
         assert_eq!(loaded.token.as_deref(), Some("legacy-token"));
         assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
         assert_eq!(store.stored().as_deref(), Some("legacy-token"));
-        assert!(!legacy_file_path(dir.path()).exists(), "legacy file must be deleted");
+        assert!(
+            !legacy_file_path(dir.path()).exists(),
+            "legacy file must be deleted"
+        );
     }
 
     #[test]
@@ -340,12 +376,21 @@ mod tests {
         let loaded = load(&store, dir.path());
 
         assert_eq!(loaded.token.as_deref(), Some("legacy-token"));
-        assert!(!legacy_file_path(dir.path()).exists(), "legacy file must be deleted anyway");
+        assert!(
+            !legacy_file_path(dir.path()).exists(),
+            "legacy file must be deleted anyway"
+        );
         assert!(
             matches!(loaded.problems.as_slice(), [TokenStoreError::NotSaved(_)]),
-            "{:?}", loaded.problems
+            "{:?}",
+            loaded.problems
         );
-        assert!(loaded.notice().unwrap().contains("only valid until the app is closed"));
+        assert!(
+            loaded
+                .notice()
+                .unwrap()
+                .contains("only valid until the app is closed")
+        );
     }
 
     #[test]
@@ -381,7 +426,8 @@ mod tests {
         assert!(loaded.token.is_none());
         assert!(
             matches!(loaded.problems.as_slice(), [TokenStoreError::NotLoaded(_)]),
-            "{:?}", loaded.problems
+            "{:?}",
+            loaded.problems
         );
         assert!(loaded.notice().unwrap().contains("store locked"));
     }
@@ -395,11 +441,18 @@ mod tests {
 
         assert!(loaded.token.is_none());
         assert!(
-            matches!(loaded.problems.as_slice(), [TokenStoreError::LegacyFileUnreadable(..)]),
-            "{:?}", loaded.problems
+            matches!(
+                loaded.problems.as_slice(),
+                [TokenStoreError::LegacyFileUnreadable(..)]
+            ),
+            "{:?}",
+            loaded.problems
         );
         assert!(loaded.notice().unwrap().contains("could not be read"));
-        assert!(!legacy_file_path(dir.path()).exists(), "legacy file must be deleted anyway");
+        assert!(
+            !legacy_file_path(dir.path()).exists(),
+            "legacy file must be deleted anyway"
+        );
     }
 
     #[test]
@@ -414,7 +467,10 @@ mod tests {
 
     #[test]
     fn token_load_debug_output_redacts_token() {
-        let loaded = TokenLoad { token: Some("secret-token".into()), problems: Vec::new() };
+        let loaded = TokenLoad {
+            token: Some("secret-token".into()),
+            problems: Vec::new(),
+        };
 
         let debug = format!("{loaded:?}");
 
@@ -437,13 +493,16 @@ mod tests {
     #[test]
     fn clear_without_entry_or_file_is_ok() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(clear(&MemoryStore::default(), dir.path()).is_ok());
+        clear(&MemoryStore::default(), dir.path()).unwrap();
     }
 
     #[test]
     fn clear_reports_store_failure() {
         let dir = tempfile::tempdir().unwrap();
         let result = clear(&MemoryStore::broken(), dir.path());
-        assert!(matches!(result, Err(TokenStoreError::NotDeleted(_))), "got {result:?}");
+        assert!(
+            matches!(result, Err(TokenStoreError::NotDeleted(_))),
+            "got {result:?}"
+        );
     }
 }
