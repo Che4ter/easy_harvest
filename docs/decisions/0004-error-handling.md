@@ -87,35 +87,59 @@ accepts at merge.
 * `Read { path: PathBuf, source: std::io::Error }`: the file exists but cannot be read.
 * `Write { path: PathBuf, source: std::io::Error }`: creating the directory, writing, syncing or renaming the file.
 * `Serialize { path: PathBuf, source: serde_json::Error }`: the value cannot be turned into JSON.
-* `Copy { from: PathBuf, to: PathBuf, source: std::io::Error }`: one file of the data-folder migration.
+* `Copy { from: PathBuf, to: PathBuf, source: std::io::Error }`: one file of the data-folder migration; its `Display` is the cause's text, as today.
 * `NotLoaded { year: i32, month: u32 }`: `WorkDayStore::save` refuses to write a month whose file could not be read when it was loaded (today an `std::io::Error` of kind `Other`; the displayed text stays).
 
 `StoreError` is a user-facing enum (see Rules): the `Display` of `Read`, `Write`
 and `Serialize` is the cause's text, as the banners show it today.
 
-The path stays out of `Display`, so no banner changes. The log event for a
-`StoreError` carries it as a structured field (`path = %path.display()`, or
-`from` and `to` for `Copy`), emitted by `report` (or the log call at the
-site), so the log names the file without a user-visible change.
+The path stays out of `Display`, so no banner changes. `StoreError::path(&self)
+-> Option<&Path>` returns the file the operation was on (`path` for `Read`,
+`Write` and `Serialize`, `from` for `Copy`, `None` for `NotLoaded`); `report`
+adds it to the log event as the field `path = %path.display()`, so the log
+names the file without a user-visible change.
 
 There is no `Parse` variant: no load function returns a parse error. Corrupt
 JSON is backed up to `<file>.json.corrupt` and the load falls back to defaults
-(see "How the app reports").
+(see "How the app reports"); the load says so through its return value:
+
+* `state::io` gets `enum Loaded<T> { Missing, Found(T), Corrupt { backup: PathBuf } }`
+  (new). `load_json_checked` returns `Result<Loaded<T>, StoreError>`;
+  `load_json` returns `Loaded<T>` and, as today, treats a read error as
+  `Missing` after logging it at `warn` with the path field. A corrupt file is
+  logged at `warn` with the path field as well.
+* The store `load` functions that read through them return
+  `(Self, Option<PathBuf>)`, the second value being the backup path of a corrupt
+  file: `BootstrapConfig::load`, `Settings::load`, `WorkDayStore::load`,
+  `Favorites::load`, `Templates::load`, `TeamSettings::load`,
+  `OvertimeAdjustmentStore::load` and `ProjectBudgetStore::load` (its legacy
+  format goes through `load_json`). `ProjectTrackingPageState::new` passes the
+  budgets' backup path on in the same shape.
+* `ProjectCache::load` and `UserDirectoryCache::load` keep `Option<Self>`: a
+  corrupt cache is backed up and logged at `warn` but not shown, because the
+  next API call downloads it again. `ProjectTrackingLayout::load` and the first
+  attempt in `ProjectBudgetStore::load` use `try_load_json`, which makes no
+  backup, and stay as they are.
 
 The 13 `state` signatures that change from `std::io::Error` to `StoreError`:
 `atomic_write` and `load_json_checked` (both `state/io.rs`;
-`load_json_checked` returns `Result<Option<T>, StoreError>`), `save` in
+`load_json_checked` returns `Result<Loaded<T>, StoreError>`), `save` in
 `state/overtime_adjustments`, `favorites`, `project_budgets`, `persistence`,
 `bootstrap`, `cache` (two types), `templates`, `project_tracking_layout` and
 `team`, and `save` in `state/settings`. The token no longer lives in
 `state/settings` (`main` moved it to `state/token`, see above), so there is no
 `save_token` here. `load_json`, `try_load_json` and the `load` functions return
-values or `Option` and stay.
+no `StoreError`; their return values are the ones listed above.
 
 The data-folder migration helper `migrate_data_files` (`app/settings`), which
 returns `Vec<String>` today, is included: it returns `Vec<StoreError>` (`Write`
 for a directory it cannot create, `Copy` for a file), and the app renders the
-list at the boundary into today's banner text.
+list at the boundary into today's banner text, unchanged: each error passes
+through `report` (which logs it) and gets today's prefix. A `Copy` is prefixed
+with the path of `to` relative to `new_dir`, its components joined with `/`
+(`favorites.json: …`, `work_days/2026-01.json: …`); a `Write` on `new_dir`
+reads `create destination directory: …` and one on `new_dir/work_days` reads
+`work_days/ (mkdir): …`.
 
 The "`Task` boundary" is the closure passed to `Task::perform` (or `.map`) that
 turns a module result into a `Message`: the only place where a `String` error
@@ -137,9 +161,11 @@ Rules:
 * A user-facing error enum may include its cause in `Display` (the texts stay as
   today). Such an error is logged with `%e` only, never with its source chain, so
   the cause is not written twice.
-* `report(&e) -> String` (new, in `app`) is the one function that turns an error
-  into a user text: it logs the error with `%e` at `error` level (plus the path
-  field for a `StoreError`) and returns its `Display` string.
+* `pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String`
+  (new, in `app`) is the one function that turns an error into a user text: it
+  logs the error with `%e` at `error` level, adds the `path` field when
+  `e.downcast_ref::<StoreError>()` has one (`StoreError::path`), and returns
+  `e.to_string()`.
 * A `Message` payload is `Clone`. An enum that wraps `std::io::Error` or
   `reqwest::Error` is not, so it crosses as its `Display` string. A `Clone` enum
   crosses only where the receiver matches on the variant (today:
@@ -160,16 +186,23 @@ Rules:
 * A failed form action sets that form's own error field, as today.
 * A Disconnect failure is shown in the persistent token notice, not the
   transient banner (owner decision 2).
-* `HarvestError::Api` shows the HTTP status only; the variant keeps no response
-  body, so a body never reaches a banner, a `Debug` print or the log (decision C,
-  a named user-visible change).
+* `HarvestError::Api { status: u16 }` keeps no response body and displays
+  `API error ({status})`, so a body never reaches a banner, a `Debug` print or
+  the log (decision C, a named user-visible change).
 * A persisted file that `load_json` or `load_json_checked` finds corrupt is
   backed up to `<file>.json.corrupt`, the load falls back to defaults, the event
-  is logged at `warn`, and the app shows it once in `error_banner` with the
-  backup file's path (decision D, a named new user-visible report).
+  is logged at `warn`, and the app shows it once in `error_banner` (decision D,
+  a named new user-visible report). `EasyHarvest::new` collects the backup paths
+  of all its loads and sets one banner: `Some saved data could not be read and
+  was reset. Backups: <path1>, <path2>`. A later load that the app keeps (the
+  month change in `maybe_reload_work_day_store`, the data-folder change) sets
+  the same banner for its own paths. A load that is only read and dropped
+  (`sync_tray_phase`) does not report: the file stays as it is, so the next
+  kept load reports it.
 * When a vacation booking fails part-way, the bookings already created are
-  deleted again; if a deletion fails, the error text says that some days may
-  still be booked (a named user-visible change).
+  deleted again. If they are all deleted, the form's error text stays the
+  booking error as today; if a deletion fails, it reads `{e} — some days could
+  not be removed again; check Harvest.` (a named user-visible change).
 * Everything that is not for the user goes to the log (below); no
   `eprintln!` remains (14 sites, `print_stderr` goes on in the `errors` theme).
 
@@ -220,15 +253,27 @@ Rules:
   off for that run and the app shows one notice in `error_banner`: "Logging is
   off: the log folder is inside the data folder." So two machines never share a
   log.
-* If the log directory cannot be created or written, the app starts without a
-  log file; it never panics for it.
+* If the log directory cannot be created or written, or `dirs` returns `None`
+  for it, the app starts without a log file; it never panics for it.
+* Start-up order in `EasyHarvest::new`: `BootstrapConfig::load`,
+  then logging starts (checked against `BootstrapConfig::data_dir`), then
+  `Settings::load`, then the log directory is checked again against
+  `settings.data_dir`; if it is that directory or under it, the log file is
+  closed and the notice above is shown.
 * The log never contains a token, a password or a request or response body, and
   spans and events carry no URL with a query secret; log call sites pass
   identifiers and counts only.
 
 ### Secrets in `Debug` (decision A)
 
-The API token lives in a newtype `ApiToken(String)` (new, in `state::token`).
+The API token lives in a newtype `ApiToken(String)` (new, in a leaf module
+`secret`, `crate::secret::ApiToken`, which uses nothing else of the crate).
+Both the client (`HarvestClient::new`) and the token store (`state::token`)
+use it, and in the planned crate split (plan 2, Task 32) the API client and the
+store are both infrastructure on the core crate and neither depends on the
+other (RSDESIGN-02). So the type can live in neither of them: in `state::token`
+the client would depend on the store, in `harvest` the store would depend on
+the client. A leaf module moves to the core crate unchanged.
 Its `Debug` and `Display` print `<redacted>`; `expose(&self) -> &str` is the
 only access to the value. It is used in `SettingsFormState.token_input`,
 `SettingsMsg::TokenChanged`, `TokenLoad.token`, `HarvestClient::new`,
