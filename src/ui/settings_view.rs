@@ -450,7 +450,7 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
 
 fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
     // Collect existing entries sorted by year descending
-    let mut entries: Vec<(i32, &crate::state::settings::YearCarryover)> = state
+    let mut entries: Vec<(i32, &YearCarryover)> = state
         .settings
         .carryover
         .iter()
@@ -681,7 +681,6 @@ fn holiday_tasks_section(state: &EasyHarvest) -> Element<'_, Message> {
         .into();
     }
 
-    // Search input
     let search_input = text_input(
         "Search tasks to add…",
         &state.settings_form.holiday_task_query,

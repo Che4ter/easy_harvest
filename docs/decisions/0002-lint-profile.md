@@ -87,7 +87,7 @@ lints are on only where named below. `literal_string_with_formatting_args` is
 | `clippy::option_if_let_else` | nursery | 29 | drop | nursery; the `map_or_else` rewrite of `if let` reads worse at most sites |
 | `clippy::assert_is_empty` | pedantic | 23 | drop | test-only; the fix needs a typed empty value at each site (`[] as [CardKey; 0]`) |
 | `clippy::cast_possible_truncation` | pedantic | 22 | rebuild theme `numerics` | each cast needs a checked conversion or a stated bound |
-| `clippy::too_many_lines` | pedantic | 20 | rebuild theme `structure` | functions up to 658 lines; splitting them is refactoring |
+| `clippy::too_many_lines` | pedantic | 26 | rebuild theme `structure` | functions up to 658 lines (the survey counted 20; 26 once the lint ran on all targets); splitting them is refactoring |
 | `clippy::ignore_without_reason` | pedantic | 19 | now | reason strings on the live-API tests |
 | `clippy::missing_const_for_fn` | nursery | 19 | drop | nursery; `const` on app functions buys nothing |
 | `clippy::uninlined_format_args` | pedantic | 18 | now | `cargo clippy --fix` |
@@ -338,7 +338,7 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `clock` | `clippy::disallowed_methods` (`chrono::Local::now`, `chrono::Utc::now`, `std::time::SystemTime::now`) | 43 non-test calls → 1 | +1 | 0739f7b |
 | `clock` | `clippy::disallowed_methods` paths after the swap to jiff (`jiff::Timestamp::now`, `jiff::ZonedDateTime::now`, `std::time::SystemTime::now`); chrono and the `RUSTSEC-2026-0543` ignore removed | 1 → 1 | 0 | 96a898e |
 | `async` | `clippy::disallowed_methods` (`std::thread::sleep`) | 2 → 0 | 0 | 0cab6bb |
-| `structure` | `clippy::too_many_lines` | 26 → 0 | 0 | `dfb66f5` |
+| `structure` | `clippy::too_many_lines` | 26 (18 in 69ac492..3792a8f, 8 in 6a34ae4..d9bac9a) → 0 | 0 | `dfb66f5` |
 | `structure` | `unreachable_pub` | 10 Linux / 9 Windows → 0 | 0 | bb65d10 |
 | `structure` | `dead_code` (unused `LegacyProjectBudget` fields) | 2 → 0 | -2 | edf4073 |
 | `structure` | `clippy::too_many_arguments` (parameter structs) | 2 → 0 | -2 | edf4073 |

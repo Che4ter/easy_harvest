@@ -276,7 +276,8 @@ mod platform {
     }
 }
 
-/// Run the tray thread's event loop until the subscription is dropped.
+/// Run the tray thread's event loop until the subscription is dropped or the platform
+/// event source quits (`platform::wait_for_event` returns `false`: message loop or GTK quit).
 fn run_event_loop(
     tray_icon: &TrayIcon,
     mut ids: MenuIds,

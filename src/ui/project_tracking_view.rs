@@ -14,7 +14,7 @@ use super::{
 use crate::app::{
     ACCENT, BACKGROUND, BudgetForm, BudgetSummary, DANGER, DragState, EasyHarvest, FONT_MEDIUM,
     FONT_REGULAR, FONT_SEMIBOLD, ManagedBudget, Message, PersonSplit, ProjectTrackingMsg, SUCCESS,
-    SplitState, TEXT_MUTED, TEXT_PRIMARY, managed_card_title, visible_and_hidden_cards,
+    Segment, SplitState, TEXT_MUTED, TEXT_PRIMARY, managed_card_title, visible_and_hidden_cards,
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -285,7 +285,7 @@ fn visibility_btn<'a>(key: CardKey, hidden: bool) -> button::Button<'a, Message>
 
 /// Segments with positive hours paired with their colour: named segments take
 /// `SPLIT_PALETTE` in order, "Others" (no user id) takes `OTHERS_COLOR`.
-fn colored_segments(split: &PersonSplit) -> Vec<(&crate::app::Segment, Color)> {
+fn colored_segments(split: &PersonSplit) -> Vec<(&Segment, Color)> {
     let mut named = 0usize;
     split
         .segments
@@ -311,11 +311,7 @@ fn colored_segments(split: &PersonSplit) -> Vec<(&crate::app::Segment, Color)> {
 
 /// Stacked bar fractions: hours / budget, or hours / used when over budget so
 /// the bar fills 100 %.
-fn split_fractions(
-    segments: &[(&crate::app::Segment, Color)],
-    budget: f64,
-    used: f64,
-) -> Vec<(f64, Color)> {
+fn split_fractions(segments: &[(&Segment, Color)], budget: f64, used: f64) -> Vec<(f64, Color)> {
     let denom = budget.max(used);
     if denom <= 0.0 {
         return Vec::new();
@@ -326,10 +322,7 @@ fn split_fractions(
         .collect()
 }
 
-fn split_legend<'a>(
-    segments: &[(&'a crate::app::Segment, Color)],
-    approximate: bool,
-) -> Element<'a, Message> {
+fn split_legend<'a>(segments: &[(&'a Segment, Color)], approximate: bool) -> Element<'a, Message> {
     let prefix = if approximate { "≈ " } else { "" };
     let items: Vec<Element<Message>> = segments
         .iter()
@@ -468,7 +461,7 @@ fn manual_header(id: u64, name: &str, hidden: bool) -> iced::widget::Row<'_, Mes
 /// Split segments a manual card shows as a stacked bar with legend. Empty
 /// (plain usage-coloured bar) when the effective scope is Me or at most one
 /// person has hours.
-fn manual_split_segments(summary: &BudgetSummary) -> Vec<(&crate::app::Segment, Color)> {
+fn manual_split_segments(summary: &BudgetSummary) -> Vec<(&Segment, Color)> {
     if summary.budget.scope == BudgetScope::Me {
         return Vec::new();
     }
@@ -733,7 +726,6 @@ fn scope_toggle<'a>(state: &EasyHarvest, form: &BudgetForm) -> Element<'a, Messa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::Segment;
     use crate::state::project_budgets::ProjectBudget;
 
     fn summary(scope: BudgetScope, people: &[(i64, f64)]) -> BudgetSummary {

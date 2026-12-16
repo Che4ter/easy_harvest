@@ -8,6 +8,7 @@ use crate::app::{
     DANGER, EasyHarvest, FONT_REGULAR, FONT_SEMIBOLD, Message, SUCCESS, TEXT_PRIMARY, TeamMsg,
     WARNING,
 };
+use crate::state::team::TeamMember;
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.now.date().year();
@@ -54,7 +55,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
 fn member_card<'a>(
     state: &'a EasyHarvest,
-    member: &'a crate::state::team::TeamMember,
+    member: &'a TeamMember,
     year: i32,
 ) -> Element<'a, Message> {
     let member_stats = state.team.stats.get(&member.harvest_user_id);
