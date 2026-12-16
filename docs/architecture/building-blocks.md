@@ -23,7 +23,7 @@ described in the [crate-split spec](../superpowers/specs/2026-12-17-crate-split-
 | `lib.rs` | declares the modules; `tray` is compiled everywhere except macOS | | root |
 | `app` | the iced application. `mod.rs`: state, `Message`, theme constants, `run()` (`iced::daemon`), `Clock`, `report`. `update.rs` dispatches to one file per area: `entries`, `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `budget_split`, `team`, `unsubmitted_warning`, `tasks` (startup and background tasks, update check), `subscription` (timers, window and tray events), `view`; `tests` | `EasyHarvest`, `Message`, `Page`, `Clock`, `UpdateState`, `run` | root; `budget_split` (`ManagedBudget`, `PersonSplit`, `Segment`) to core; the update check to update |
 | `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`), shared helpers in `mod.rs` | `format_hhmm`, `parse_hours`, `month_abbr` | root |
-| `state` | persisted data: `settings` (also public holidays and carryover), `work_day`, `persistence` (work days per month), `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`; `io` (atomic write, tolerant load), `error`, `bootstrap` (data-folder location), `token` (API token in the OS keyring) | `Settings`, `YearCarryover`, `PublicHoliday`, `WorkDay`, `WorkPhase`, `WorkDayStore`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings`, `StoreError`, `CorruptFile`, `BootstrapConfig`, `CredentialStore`, `TokenStoreError` | data types to core, `load`/`save`, `io`, `error`, `bootstrap`, `token` to store |
+| `state` | persisted data: `settings` (also public holidays and carryover), `work_day`, `persistence` (work days per month), `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`; `io` (atomic write, tolerant load), `error`, `bootstrap` (data-folder location), `token` (API token in the OS keyring) | `Settings`, `YearCarryover`, `PublicHoliday`, `WorkDay`, `WorkPhase`, `WorkDayStore`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings`, `StoreError`, `CorruptFile`, `BootstrapConfig`, `CredentialStore`, `TokenStoreError` | data types to core except `WorkDayStore`; `WorkDayStore` (it guards against saving over a month it could not read), `load`/`save`, `io`, `error`, `bootstrap`, `token` to store |
 | `harvest` | `client.rs`: async wrapper over reqwest for the Harvest v2 API; `models.rs`: serde types | `HarvestClient`, `HarvestError`, `TimeEntry`, `User`, `ProjectAssignment` | client to harvest, models to core |
 | `stats` | pure statistics over entries: periods, holidays, year to date, month and day summaries | `PeriodStats`, `HolidayStats`, `YearBalance`, `YearBalanceInput` | core |
 | `unsubmitted` | pure detection of past weeks with unsubmitted time | `UnsubmittedWeek`, `banner_text` | core |
@@ -31,7 +31,7 @@ described in the [crate-split spec](../superpowers/specs/2026-12-17-crate-split-
 | `secret` | the API token newtype that redacts itself ([ADR-0004](../decisions/0004-error-handling.md)) | `ApiToken` | core |
 | `logging` | log folder, file subscriber, the switch that turns logging off | `log_dir`, `Switchable`, `Gated` | root |
 | `update_installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`self_replace`) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` | update |
-| `tray` | system tray icon and menu, an iced subscription that today emits app `Message`s | `TrayAction`, `TrayError`, `tray_subscription` | platform |
+| `tray` | system tray icon and menu, an iced subscription that today emits app `Message`s | `TrayAction`, `TrayError`, `tray_subscription` | platform as a `Tray` handle; the iced subscription to root |
 | `autostart` | per-platform autostart entry and the freedesktop icon install | `AutostartError`, `enable`, `disable`, `is_enabled` | platform |
 
 ## Invariants
@@ -48,9 +48,9 @@ adds the check; until then the rule is a review question.
 | No persisted-format change | `tests/persisted_format.rs` |
 | No API token in `Debug` or `Display` output | `secret` unit tests |
 | No non-test file over 800 lines beyond its budget | `tests/file_size.rs` |
-| No dependency from a pure or infrastructure module to `app` or `ui`; none between harvest, store, platform and update | planned: `tests/layering.rs` (Task 33), then cargo (Task 42) |
+| No dependency from a pure or infrastructure module to `app` or `ui`; core names no other group; none between harvest, store, platform and update | planned: `tests/layering.rs` (Task 33), then cargo (Task 42) |
 | No runtime, I/O, GUI or OS crate in core's dependencies; no tempfile in its dev-dependencies | planned: `cargo tree -p easy_harvest_core` in the gate and CI (Task 38) |
-| No file, network, process, environment, thread or clock call in core | planned: core `clippy.toml` `disallowed-methods` (Task 38) |
+| No file, network, process, environment, thread or clock call in core, except the system time-zone lookup in `Timestamp::to_local`, which reads `TZ` and the zone database through jiff; core tests do not call `to_local` (they use `to_local_at_offset`) | planned: core `clippy.toml` `disallowed-methods` (Task 38); the jiff exception by review |
 | No `foo/mod.rs` | planned: `clippy::mod_module_files` (Task 42) |
 
 ## Data directory
