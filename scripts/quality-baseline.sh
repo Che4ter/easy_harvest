@@ -55,13 +55,20 @@ echo
 echo "- Commit: \`$SHA\`"
 echo "- Toolchain: \`$(rustc -V)\`, \`$(cargo clippy -V)\`"
 echo "- Lint set: $GUIDELINES_VERSION, plus \`clippy::indexing_slicing\`"
-echo "- Targets: $(printf '`%s` ' "${TARGETS[@]}")"
+TARGETS_MD=$(printf '`%s`, ' "${TARGETS[@]}")
+echo "- Targets: ${TARGETS_MD%, }"
 echo
 
 for t in "${TARGETS[@]}"; do
     echo "clippy $t ..." >&2
     cargo clippy --all-targets --target "$t" --message-format=json \
-        -- "${CLIPPY_LINTS[@]}" "${EXTRA_LINTS[@]}" >"$TMP/clippy-$t.json" 2>/dev/null || true
+        -- "${CLIPPY_LINTS[@]}" "${EXTRA_LINTS[@]}" >"$TMP/clippy-$t.json" 2>/dev/null && rc=0 || rc=$?
+    echo "$rc" >"$TMP/clippy-$t.rc"
+    # Cargo prints a diagnostic once, so with --all-targets lib code is reported by the
+    # lib-test build. A second run without test targets attributes findings to lib or bin.
+    cargo clippy --lib --bins --target "$t" --message-format=json \
+        -- "${CLIPPY_LINTS[@]}" "${EXTRA_LINTS[@]}" >"$TMP/prod-$t.json" 2>/dev/null && rc=0 || rc=$?
+    echo "$rc" >"$TMP/prod-$t.rc"
 done
 
 # Longest functions: too_many_lines with threshold 1 via a throwaway config dir, non-test
@@ -70,14 +77,20 @@ mkdir "$TMP/conf"
 echo 'too-many-lines-threshold = 1' >"$TMP/conf/clippy.toml"
 echo "clippy too_many_lines ..." >&2
 CLIPPY_CONF_DIR="$TMP/conf" cargo clippy --lib --bins --target-dir "$ROOT/target/quality-fnlen" \
-    --message-format=json -- -W clippy::too_many_lines >"$TMP/fnlen.json" 2>/dev/null || true
+    --message-format=json -- -W clippy::too_many_lines >"$TMP/fnlen.json" 2>/dev/null && rc=0 || rc=$?
+echo "$rc" >"$TMP/fnlen.rc"
 
 # Tests (host only: a foreign-target test binary cannot be listed).
 echo "test list ..." >&2
-cargo test -- --list >"$TMP/tests.txt" 2>/dev/null || true
+cargo test -- --list >"$TMP/tests.txt" 2>/dev/null && rc=0 || rc=$?
+echo "$rc" >"$TMP/tests.rc"
+cargo test -- --list --ignored >"$TMP/ignored.txt" 2>/dev/null && rc=0 || rc=$?
+echo "$rc" >"$TMP/ignored.rc"
 
 for t in "${TARGETS[@]}"; do
-    cargo tree -e normal --prefix none --target "$t" 2>/dev/null | sort -u | wc -l >"$TMP/tree-$t.txt"
+    cargo tree -e normal --prefix none --target "$t" 2>/dev/null >"$TMP/tree-$t.raw" && rc=0 || rc=$?
+    echo "$rc" >"$TMP/tree-$t.rc"
+    sort -u "$TMP/tree-$t.raw" | wc -l >"$TMP/tree-$t.txt"
 done
 if cargo deny --version >/dev/null 2>&1; then
     cargo deny check 2>&1 | tail -n 1 >"$TMP/deny.txt" || true
@@ -90,23 +103,50 @@ import collections, json, os, re, sys
 
 root, tmp, host = sys.argv[1:4]
 targets = sys.argv[4:]
+failed = []  # visible failures; printed in place, and the script exits non-zero at the end
+
+
+def warn(text):
+    failed.append(text)
+    print(f"**WARNING:** {text}")
+    print()
+
+
+def rc_of(name):
+    try:
+        return int(open(f"{tmp}/{name}.rc").read().strip())
+    except (OSError, ValueError):
+        return -1
 
 
 def messages(path):
+    """Yield (target kind, message) of each compiler-message; kind is lib, bin, test or other."""
     with open(path) as f:
         for line in f:
             try:
                 m = json.loads(line)
             except ValueError:
                 continue
-            if m.get("reason") == "compiler-message":
-                yield m["message"]
+            if m.get("reason") != "compiler-message":
+                continue
+            tgt = m.get("target") or {}
+            kinds = tgt.get("kind") or []
+            if "test" in kinds:  # target.test is true for lib and bin too, so it is not used
+                kind = "test"
+            elif any(k in ("lib", "rlib", "cdylib", "dylib", "staticlib", "proc-macro") for k in kinds):
+                kind = "lib"
+            elif "bin" in kinds:
+                kind = "bin"
+            else:
+                kind = "other"
+            yield kind, m["message"]
 
 
 def clippy_findings(path):
-    """Return (set of (code, file, line, col), raw count, build errors)."""
-    keys, raw, errors = set(), 0, 0
-    for msg in messages(path):
+    """Return ({key: set of target kinds}, raw count, build errors, compiler-message count)."""
+    keys, raw, errors, seen = collections.defaultdict(set), 0, 0, 0
+    for kind, msg in messages(path):
+        seen += 1
         if msg["level"] not in ("warning", "error"):
             continue
         code = (msg.get("code") or {}).get("code")
@@ -120,36 +160,66 @@ def clippy_findings(path):
         else:  # manifest-level lints (clippy::cargo) have no span
             key = (code, "Cargo.toml", 0, 0)
         raw += 1
-        keys.add(key)
-    return keys, raw, errors
+        keys[key].add(kind)
+    return keys, raw, errors, seen
 
 
 per_target = {t: clippy_findings(f"{tmp}/clippy-{t}.json") for t in targets}
-union = set().union(*(v[0] for v in per_target.values()))
+prod_kinds = {}  # finding -> kind, from the `--lib --bins` runs (no test targets)
+for t in targets:
+    for k, kinds in clippy_findings(f"{tmp}/prod-{t}.json")[0].items():
+        prod_kinds.setdefault(k, set()).update(kinds)
+union = set()
+for v in per_target.values():
+    union |= set(v[0])
+
+
+def kind_of(key):
+    """lib or bin when the `--lib --bins` run reports it; otherwise it lives in test code."""
+    kinds = prod_kinds.get(key)
+    if not kinds:
+        return "test"
+    return "lib" if "lib" in kinds else "bin" if "bin" in kinds else "other"
+
+
+by_kind = {k: collections.Counter() for k in ("lib", "bin", "test", "other")}
+for key in union:
+    by_kind[kind_of(key)][key[0]] += 1
+KINDS = ["lib", "bin", "test"] + (["other"] if by_kind["other"] else [])
 
 print("## Clippy by lint")
 print()
-print("Findings deduplicated by (lint, file, line, column) of the primary span; the")
-print("last column deduplicates across targets as well.")
+print("Findings deduplicated by (lint, file, line, column) of the primary span. The target")
+print("columns count per triple (`--all-targets`); `All targets` deduplicates across triples.")
+print("`lib`, `bin` and `test` split `All targets` by cargo target: `lib` and `bin` are findings")
+print("of `cargo clippy --lib --bins`, `test` is everything else of `--all-targets` (unit-test")
+print("code and `tests/`), `other` has no code target (manifest lints). They sum to `All targets`.")
 print()
-print("| Lint | " + " | ".join(f"`{t}`" for t in targets) + " | All targets |")
-print("|---|" + "---:|" * (len(targets) + 1))
+print("| Lint | " + " | ".join(f"`{t}`" for t in targets) + " | All targets | "
+      + " | ".join(KINDS) + " |")
+print("|---|" + "---:|" * (len(targets) + 1 + len(KINDS)))
 counts = {t: collections.Counter(k[0] for k in per_target[t][0]) for t in targets}
 total_all = collections.Counter(k[0] for k in union)
 for lint, n in sorted(total_all.items(), key=lambda kv: (-kv[1], kv[0])):
-    print(f"| `{lint}` | " + " | ".join(str(counts[t][lint]) for t in targets) + f" | {n} |")
+    print(f"| `{lint}` | " + " | ".join(str(counts[t][lint]) for t in targets) + f" | {n} | "
+          + " | ".join(str(by_kind[k][lint]) for k in KINDS) + " |")
 print("| **Total** | " + " | ".join(f"**{len(per_target[t][0])}**" for t in targets)
-      + f" | **{len(union)}** |")
+      + f" | **{len(union)}** | " + " | ".join(f"**{sum(by_kind[k].values())}**" for k in KINDS) + " |")
 print()
 print("Raw diagnostics before deduplication: "
       + ", ".join(f"`{t}` {per_target[t][1]}" for t in targets) + ".")
-for t in targets:
-    if per_target[t][2]:
-        print(f"\n**Build errors on `{t}`: {per_target[t][2]} - clippy did not finish.**")
 print()
+for t in targets:
+    if rc_of(f"prod-{t}") != 0:
+        warn(f"clippy `--lib --bins` on `{t}` failed (exit {rc_of(f'prod-{t}')}); the lib/bin columns are incomplete.")
+    rc, errs, seen = rc_of(f"clippy-{t}"), per_target[t][2], per_target[t][3]
+    if rc != 0 and seen == 0:
+        warn(f"clippy on `{t}` failed (exit {rc}) and produced no compiler messages; its counts are zero only because it did not run.")
+    elif rc != 0:
+        warn(f"clippy on `{t}` failed (exit {rc}, {errs} build errors); its counts are incomplete.")
 
 funcs = {}
-for msg in messages(f"{tmp}/fnlen.json"):
+for _, msg in messages(f"{tmp}/fnlen.json"):
     mm = re.search(r"too many lines \((\d+)/1\)", msg["message"])
     prim = next((s for s in msg["spans"] if s["is_primary"]), None)
     if mm and prim:
@@ -159,11 +229,17 @@ print()
 print("Lines per function (`clippy::too_many_lines`, threshold 1, lib and bin code only,")
 print(f"host target). Functions measured: {len(funcs)}.")
 print()
+print("This table uses threshold 1 to rank every function; the `too_many_lines` row in the")
+print("clippy table above uses clippy's default threshold of 100, so it counts only the")
+print("functions longer than that.")
+print()
 print("| Lines | Function location |")
 print("|---:|---|")
 for (fn, ln), n in sorted(funcs.items(), key=lambda kv: (-kv[1], kv[0]))[:20]:
     print(f"| {n} | `{fn}:{ln}` |")
 print()
+if not funcs or rc_of("fnlen") != 0:
+    warn(f"function-length run failed or measured no functions (exit {rc_of('fnlen')}).")
 
 
 def blank(s):
@@ -210,19 +286,36 @@ def strip_code(src):
     return "".join(out)
 
 
-TESTMOD = r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*"
+TESTATTR = r"#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*"
+OUTLINE_MOD = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;")
 
 
-def blank_test_modules(code):
-    """Blank inline `#[cfg(test)] mod x { ... }`; return (code, out-of-line test mod names)."""
-    names = [m.group(1) for m in re.finditer(TESTMOD + ";", code)]
+def blank_test_items(code):
+    """Blank every item annotated `#[cfg(test)]` (mod, fn, impl, const, use, ...), keeping
+    newlines. Return (code, names of out-of-line `#[cfg(test)] mod x;`)."""
+    names = []
     while True:
-        m = re.search(TESTMOD + r"\{", code)
+        m = re.search(TESTATTR, code)
         if not m:
             break
-        depth, j = 1, m.end()
-        while j < len(code) and depth:
-            depth += {"{": 1, "}": -1}.get(code[j], 0)
+        om = OUTLINE_MOD.match(code, m.end())
+        if om:
+            names.append(om.group(1))
+        depth, j, head_eq = 0, m.end(), False
+        while j < len(code):
+            c = code[j]
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+                if depth == 0 and c == "}" and not head_eq:
+                    j += 1
+                    break
+            elif c == ";" and depth == 0:
+                j += 1
+                break
+            elif c == "=" and depth == 0 and code[j + 1:j + 2] not in ("=", ">") and code[j - 1] not in "=<>!":
+                head_eq = True
             j += 1
         code = code[:m.start()] + blank(code[m.start():j]) + code[j:]
     return code, names
@@ -247,7 +340,7 @@ test_files = set()
 for rel, code in raw.items():
     d, b = os.path.split(rel)
     base = d if b[:-3] in ("mod", "lib", "main") else os.path.join(d, b[:-3])
-    for nme in blank_test_modules(code)[1]:
+    for nme in blank_test_items(code)[1]:
         test_files.update({os.path.join(base, nme + ".rs"), os.path.join(base, nme, "mod.rs")})
 
 prod = {}
@@ -255,14 +348,14 @@ for rel, code in raw.items():
     if (rel.startswith("tests/") or os.path.basename(rel) == "tests.rs" or rel in test_files
             or re.search(r"#!\[cfg\(test\)\]", code)):
         continue
-    prod[rel] = blank_test_modules(code)[0]
+    prod[rel] = blank_test_items(code)[0]
 
 PANIC = [(".unwrap()", r"\.unwrap\(\)"), (".expect(", r"\.expect\("), ("panic!", r"\bpanic!"),
          ("unreachable!", r"\bunreachable!"), ("todo!", r"\btodo!"),
          ("unimplemented!", r"\bunimplemented!")]
 print("## Panic sites")
 print()
-print("Outside `tests/`, `*/tests.rs` and `#[cfg(test)]` modules; comments and string literals")
+print("Outside `tests/`, `*/tests.rs` and items annotated `#[cfg(test)]` (modules, fns, impls); comments and string literals")
 print("ignored. Slice indexing is measured by clippy's `indexing_slicing` (see above).")
 print()
 print("| Construct | Count |")
@@ -318,8 +411,17 @@ print("## Tests")
 print()
 with open(f"{tmp}/tests.txt") as f:
     ntests = sum(1 for line in f if line.rstrip().endswith(": test"))
-print(f"`cargo test -- --list` (host `{host}`): **{ntests}** tests.")
+with open(f"{tmp}/ignored.txt") as f:
+    nignored = sum(1 for line in f if line.rstrip().endswith(": test"))
+print(f"Listed by `cargo test -- --list` (host `{host}`), including ignored tests and doc tests: **{ntests}**.")
+print(f"Of these, ignored (`cargo test -- --list --ignored`): **{nignored}**.")
 print()
+print("Tests behind `#[cfg(windows)]` cannot be listed from a cross target and are not in this count.")
+print()
+if rc_of("tests") != 0 or ntests == 0:
+    warn(f"test listing failed or is empty (exit {rc_of('tests')}, {ntests} tests).")
+if rc_of("ignored") != 0:
+    warn(f"ignored-test listing failed (exit {rc_of('ignored')}).")
 
 print("## Size")
 print()
@@ -340,5 +442,12 @@ print("Unique lines of `cargo tree -e normal --prefix none | sort -u`.")
 print()
 for t in targets:
     print(f"- `{t}`: {open(f'{tmp}/tree-{t}.txt').read().strip()}")
+    if rc_of(f"tree-{t}") != 0:
+        print(f"  - **WARNING:** `cargo tree` failed for `{t}` (exit {rc_of(f'tree-{t}')}).")
+        failed.append(f"cargo tree {t}")
 print(f"- `cargo deny check`: {open(f'{tmp}/deny.txt').read().strip()}")
+if failed:
+    print()
+    print(f"**WARNING:** {len(failed)} measurement(s) failed, see above; numbers are incomplete.")
+    sys.exit(1)
 PY
