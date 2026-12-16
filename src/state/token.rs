@@ -11,8 +11,23 @@ const LEGACY_FILE: &str = "harvest_token";
 
 /// The single credential entry holding the Harvest API token.
 pub trait CredentialStore {
+    /// Read the stored token.
+    ///
+    /// # Errors
+    ///
+    /// - A [`keyring::Error`] if the credential store cannot be read; [`keyring::Error::NoEntry`] if no token is stored.
     fn get(&self) -> keyring::Result<String>;
+    /// Store `token`, replacing any existing one.
+    ///
+    /// # Errors
+    ///
+    /// - A [`keyring::Error`] if the credential store refuses the token.
     fn set(&self, token: &str) -> keyring::Result<()>;
+    /// Remove the stored token.
+    ///
+    /// # Errors
+    ///
+    /// - A [`keyring::Error`] if the credential store cannot remove the entry; [`keyring::Error::NoEntry`] if none exists.
     fn delete(&self) -> keyring::Result<()>;
 }
 
@@ -198,6 +213,11 @@ fn remove_if_exists(path: &Path) -> std::io::Result<()> {
 /// Save the API token in the credential store. Nothing is written to disk.
 ///
 /// On success any legacy plaintext token file in `data_dir` is removed.
+///
+/// # Errors
+///
+/// - [`TokenStoreError::NotSaved`] if the credential store refuses the token.
+/// - [`TokenStoreError::LegacyFileNotRemoved`] if the token was saved but the legacy plaintext file exists and cannot be deleted.
 pub fn save(
     store: &dyn CredentialStore,
     token: &str,
@@ -211,6 +231,12 @@ pub fn save(
 /// Remove the API token from the credential store and delete any legacy
 /// plaintext token file in `data_dir`. Both are attempted; the first failure
 /// is returned. A missing entry or file is not an error.
+///
+/// # Errors
+///
+/// - [`TokenStoreError::NotDeleted`] if the credential store cannot remove the entry (a missing entry is not an error).
+/// - [`TokenStoreError::LegacyFileNotRemoved`] if the legacy plaintext file exists and cannot be deleted.
+/// - If both fail, the credential store error is returned.
 pub fn clear(store: &dyn CredentialStore, data_dir: &Path) -> Result<(), TokenStoreError> {
     let path = legacy_file_path(data_dir);
     let file = remove_if_exists(&path).map_err(|e| TokenStoreError::LegacyFileNotRemoved(path, e));

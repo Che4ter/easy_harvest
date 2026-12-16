@@ -445,6 +445,11 @@ fn window_theme(_state: &EasyHarvest, _window: window::Id) -> Theme {
     app_theme()
 }
 
+/// Run the application until its last window closes.
+///
+/// # Errors
+///
+/// - Returns the [`iced::Error`] if the runtime or the window system cannot be started.
 pub fn run() -> iced::Result {
     // Use `daemon` instead of `application` so the process (and tray icon)
     // stays alive when the window is closed.  The initial window is opened

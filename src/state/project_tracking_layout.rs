@@ -27,6 +27,11 @@ impl ProjectTrackingLayout {
         super::io::try_load_json::<Self>(&data_dir.join(FILE_NAME)).unwrap_or_default()
     }
 
+    /// Persist the layout to `project_tracking_layout.json` in `data_dir`.
+    ///
+    /// # Errors
+    ///
+    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
     pub fn save(&self, data_dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(data_dir)?;
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;

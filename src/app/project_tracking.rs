@@ -38,6 +38,11 @@ pub struct ValidatedBudget {
 }
 
 impl BudgetForm {
+    /// Check the form and return the validated budget.
+    ///
+    /// # Errors
+    ///
+    /// - A message if the name is empty, the budget hours are not a positive finite number (a comma is accepted as decimal separator), or no project is selected.
     pub fn validate(&self) -> Result<ValidatedBudget, String> {
         let name = self.name_input.trim().to_string();
         if name.is_empty() {

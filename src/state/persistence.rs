@@ -73,6 +73,11 @@ impl WorkDayStore {
     /// store failed to read the existing file (see [`Self::load`]) —
     /// writing here would permanently replace the real, unread file with
     /// this store's incomplete in-memory contents.
+    ///
+    /// # Errors
+    ///
+    /// - Returns an error of kind [`std::io::ErrorKind::Other`] without writing if the load of this store failed to read the existing file.
+    /// - Otherwise returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
     pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
         if self.load_failed {
             return Err(std::io::Error::other(format!(

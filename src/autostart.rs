@@ -5,6 +5,10 @@ pub fn is_enabled() -> bool {
 
 /// Creates the platform-specific autostart entry pointing at the current executable.
 /// Returns `Err` with a description if the operation failed.
+///
+/// # Errors
+///
+/// - A message with the OS error text if the current executable path cannot be determined, or if the entry cannot be written: on Linux and macOS the directory cannot be created or the `.desktop` or plist file cannot be written, on Windows the `Run` registry key cannot be opened or set. Other platforms never fail.
 pub fn enable() -> Result<(), String> {
     platform::enable()
 }
@@ -19,6 +23,10 @@ pub fn install_icon() {
 
 /// Removes the platform-specific autostart entry.
 /// Returns `Err` with a description if the operation failed.
+///
+/// # Errors
+///
+/// - A message with the OS error text if the entry exists but cannot be removed: on Linux and macOS the file cannot be deleted, on Windows the `Run` key cannot be opened or the value cannot be deleted. A missing entry is not an error.
 pub fn disable() -> Result<(), String> {
     platform::disable()
 }

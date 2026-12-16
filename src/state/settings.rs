@@ -345,6 +345,10 @@ impl Settings {
     }
 
     /// Check that numeric fields are within sane bounds.
+    ///
+    /// # Errors
+    ///
+    /// - Returns a message if `total_weekly_hours` or `work_percentage` is NaN, if `total_weekly_hours` is outside 0 to 168, or if `work_percentage` is outside 0.0 to 1.0.
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.total_weekly_hours.is_nan() || self.work_percentage.is_nan() {
             return Err("numeric settings must not be NaN");
@@ -423,6 +427,11 @@ impl Settings {
         settings
     }
 
+    /// Persist the settings to `settings.json` in the data directory.
+    ///
+    /// # Errors
+    ///
+    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
     pub fn save(&self) -> Result<(), std::io::Error> {
         std::fs::create_dir_all(&self.data_dir)?;
         let path = Self::settings_path(&self.data_dir);

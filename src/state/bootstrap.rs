@@ -50,6 +50,11 @@ impl BootstrapConfig {
         })
     }
 
+    /// Persist the bootstrap configuration.
+    ///
+    /// # Errors
+    ///
+    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
     pub fn save(&self) -> Result<(), std::io::Error> {
         let path = Self::config_path();
         if let Some(parent) = path.parent() {

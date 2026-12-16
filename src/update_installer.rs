@@ -90,6 +90,11 @@ async fn http_get(url: &str, timeout_secs: u64) -> Result<reqwest::Response, Str
     Ok(resp)
 }
 
+/// Download `url` and return the response body.
+///
+/// # Errors
+///
+/// - A message if the HTTP client cannot be built, the request fails or times out (300 seconds), the status is not a success (the message names the URL and status), or the body cannot be read.
 pub async fn download_bytes(url: &str) -> Result<Vec<u8>, String> {
     let resp = http_get(url, 300).await?;
     resp.bytes()
@@ -118,6 +123,11 @@ pub enum InstallError {
 /// bits onto the replacement itself, so no manual chmod is needed here; it
 /// also copies from (rather than consumes) the temp file, so it must be
 /// cleaned up here regardless of whether the replace succeeded.
+///
+/// # Errors
+///
+/// - [`InstallError::ReplaceFailed`] if the executable path cannot be determined or has no parent directory, if the temporary file cannot be written, or if `self_replace` cannot swap it in.
+/// - [`InstallError::RelaunchFailed`] if the binary was replaced but the new process cannot be started.
 pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
     let current_exe =
         std::env::current_exe().map_err(|e| InstallError::ReplaceFailed(e.to_string()))?;

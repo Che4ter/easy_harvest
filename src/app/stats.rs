@@ -18,6 +18,11 @@ pub struct ValidatedAdjustment {
 }
 
 impl OvertimeAdjustmentForm {
+    /// Check the form and return the validated adjustment.
+    ///
+    /// # Errors
+    ///
+    /// - A message if the date is not `DD.MM.YYYY` or `YYYY-MM-DD`, if it lies outside `expected_year`, if the hours are not a non-zero number, or if the reason is empty.
     pub fn validate(&self, expected_year: i32) -> Result<ValidatedAdjustment, String> {
         let date = NaiveDate::parse_from_str(self.date_input.trim(), "%d.%m.%Y")
             .or_else(|_| NaiveDate::parse_from_str(self.date_input.trim(), "%Y-%m-%d"))
