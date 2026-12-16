@@ -172,8 +172,10 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
 
     // Drive the bar off the work day tracker so it reflects actual time at desk.
     let now = Local::now().naive_local();
-    let work_day = state.work_day_store.get_or_default(state.current_date);
-    let worked_h = work_day.worked_hours(now.time());
+    let work_day = state
+        .work_day_store
+        .get_or_default(crate::time::Date::from_chrono(state.current_date));
+    let worked_h = work_day.worked_hours(crate::time::Time::from_chrono(now.time()));
     let phase = work_day.phase();
 
     // How many worked hours have not yet been entered in Harvest.
@@ -265,7 +267,9 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
     let now = Local::now().naive_local();
     let today = now.date();
     let is_today = state.current_date == today;
-    let work_day = state.work_day_store.get_or_default(state.current_date);
+    let work_day = state
+        .work_day_store
+        .get_or_default(crate::time::Date::from_chrono(state.current_date));
     let phase = work_day.phase();
 
     // Future days can't have worked hours; past days stay visible so forgotten
@@ -344,25 +348,20 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
         None => Space::new().into(),
         Some(start) => {
             let end_part = match work_day.end_time {
-                Some(e) => e.format("%H:%M").to_string(),
+                Some(e) => e.hh_mm(),
                 None => "…".into(),
             };
-            let break_mins = work_day.break_duration().num_minutes();
+            let break_mins = work_day.break_duration().minutes();
             let break_part = if break_mins > 0 {
                 format!("  ·  {}:{:02} break", break_mins / 60, break_mins % 60)
             } else {
                 String::new()
             };
-            text(format!(
-                "{} → {}{}",
-                start.format("%H:%M"),
-                end_part,
-                break_part
-            ))
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .into()
+            text(format!("{} → {}{}", start.hh_mm(), end_part, break_part))
+                .font(FONT_REGULAR)
+                .size(12)
+                .color(TEXT_MUTED)
+                .into()
         }
     };
 
@@ -953,10 +952,10 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
     // so the button label reflects what pressing it does.
     let fill_remaining = state
         .work_day_store
-        .get_or_default(state.current_date)
+        .get_or_default(crate::time::Date::from_chrono(state.current_date))
         .unbooked_hours(
             booked_total - editing_hours,
-            Local::now().naive_local().time(),
+            crate::time::Time::from_chrono(Local::now().naive_local().time()),
         );
 
     let hours_label: Element<Message> = if fill_remaining > 0.01 {
@@ -1095,8 +1094,8 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
 
     // An impossible month yields an empty grid.
     let (offset, days_in_month) = match (
-        crate::time::month_start(year, month),
-        crate::time::next_month_start(year, month),
+        crate::time::Date::month_start(year, month).map(crate::time::Date::to_chrono),
+        crate::time::Date::next_month_start(year, month).map(crate::time::Date::to_chrono),
     ) {
         (Some(first_day), Some(next_month)) => (
             first_day.weekday().num_days_from_monday(),

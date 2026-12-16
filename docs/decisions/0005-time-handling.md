@@ -68,9 +68,9 @@ module, with the current time passed in. Accepted by the owner on 2026-12-16.
 * `now` is refreshed at the top of `EasyHarvest::update` and on the existing
   30 s tick. Views read `state.now`.
 * The only system-clock read is `time::system_now()`, which returns a
-  `Timestamp`, with one `#[expect(clippy::disallowed_methods)]`. The cache
-  `fetched_at` stamp and its TTL check use the same read. It moves to the app crate at the
-  crate split.
+  `Timestamp`, with one `#[expect(clippy::disallowed_methods)]`. It moves to
+  the app crate at the crate split. The cache `fetched_at` stamp and its TTL
+  check use the same read.
 * `Instant::now` stays allowed: it measures elapsed time and is monotonic.
 
 ### Midnight semantics
@@ -87,8 +87,8 @@ The local date on Windows must equal the one `chrono::Local` gives. jiff's
 default features (version 1.0.x) include `tz-system`, which reads the system
 zone through the Windows API, and `tzdb-bundle-platform`, which bundles a zone
 database on Windows only. Task 24 pins the feature set, keeps these two and
-adds `serde`. The
-owner's manual test on Windows (Task 45) verifies the local date.
+adds `serde`. The owner's manual test on Windows (Task 45) verifies the local
+date.
 
 ### Consequences
 
@@ -111,11 +111,13 @@ Windows local date differs from before.
 
 ## Amendment 1 (2026-12-16, plan 2 Task 19)
 
-Decided by the controller while building the facade; the sections above are
-updated: the system read returns a `Timestamp` and `Clock::Fixed` holds one;
-`LocalDateTime` comes from `Timestamp::to_local`; `current_date` stays the
-selected date; jiff's `serde` feature arrives at Task 24; the "no other module"
-rule covers production code, with the tests on the facade by Task 24.
+Clarifications within the accepted decision (controller, 2026-12-16); the
+owner reviews them at merge. The sections above are updated: the system read
+returns a `Timestamp` and `Clock::Fixed` holds one; `LocalDateTime` comes from
+`Timestamp::to_local`; `current_date` stays the selected date; jiff's `serde`
+feature arrives at Task 24; the "no other module" rule covers production code,
+with the tests on the facade by Task 24. The facade also has a `Duration`
+newtype (whole seconds) for work-day spans.
 
 ## More Information
 

@@ -64,7 +64,7 @@ fn validate_profile_valid() {
     assert_eq!(p.holidays, 25);
     assert_eq!(
         p.first_work_day,
-        Some(NaiveDate::from_ymd_opt(2025, 6, 1).unwrap())
+        Some(crate::time::Date::new(2025, 6, 1).unwrap())
     );
 }
 
@@ -604,10 +604,9 @@ fn budget_form_validate_rejects_infinity() {
 #[test]
 fn effective_holiday_days_before_employment_returns_zero() {
     use crate::state::settings::Settings;
-    use chrono::NaiveDate;
     let s = Settings {
         total_holiday_days_per_year: 25,
-        first_work_day: Some(NaiveDate::from_ymd_opt(2025, 6, 1).unwrap()),
+        first_work_day: Some(crate::time::Date::new(2025, 6, 1).unwrap()),
         ..Default::default()
     };
     // 2024 is entirely before employment started — must be 0.
@@ -694,7 +693,7 @@ fn zero_holiday_stats() -> HolidayStats {
 fn carryover_reset_preserves_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
 
     // A manually entered carryover — must survive Reset.
     app.settings.carryover.insert(
@@ -739,7 +738,7 @@ fn carryover_reset_preserves_user_defined() {
 fn carryover_sync_loaded_skips_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
 
     // Suppose the user manually entered carryover for 2026.
     app.settings.carryover.insert(
@@ -782,7 +781,7 @@ fn carryover_sync_loaded_skips_user_defined() {
 fn carryover_sync_loaded_err_inserts_tombstone() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
 
     // No carryover for 2026 yet.
     assert!(!app.settings.carryover.contains_key(&2026));
@@ -813,7 +812,7 @@ fn carryover_sync_loaded_err_inserts_tombstone() {
 fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
 
     // User manually set carryover for 2026 before sync ran.
     app.settings.carryover.insert(
@@ -1466,8 +1465,9 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     let worked_hours = f64::from(i32::try_from(worked_secs).unwrap()) / 3600.0;
     let worked_mins = i64::from(crate::state::work_day::hours_to_minutes(worked_hours));
 
-    let mut work_day = crate::state::work_day::WorkDay::new(app.current_date);
-    work_day.start(start);
+    let mut work_day =
+        crate::state::work_day::WorkDay::new(crate::time::Date::from_chrono(app.current_date));
+    work_day.start(crate::time::Time::from_chrono(start));
     app.work_day_store.set(work_day);
 
     app.entry_form = Some(EntryForm::new());
@@ -1512,7 +1512,7 @@ fn team_member(id: i64, name: &str) -> TeamMember {
         total_holiday_days_per_year: 25,
         holiday_task_ids: vec![],
         first_work_day: None,
-        carryover: std::collections::HashMap::new(),
+        carryover: std::collections::BTreeMap::new(),
         overtime_adjustments: OvertimeAdjustmentStore::default(),
     }
 }
@@ -1629,12 +1629,13 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(7, "Alex"));
     let detected = NaiveDate::from_ymd_opt(2026, 3, 17).unwrap();
+    let detected_date = crate::time::Date::from_chrono(detected);
 
     drop(app.update_team(TeamMsg::FirstWorkDayDetected(7, Ok(Some(detected)))));
 
     assert_eq!(
         app.team_settings.member(7).unwrap().first_work_day,
-        Some(detected)
+        Some(detected_date)
     );
     assert!(
         app.team_settings
@@ -1644,7 +1645,10 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
             .contains_key(&2026)
     );
     let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
-    assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
+    assert_eq!(
+        reloaded.member(7).unwrap().first_work_day,
+        Some(detected_date)
+    );
 }
 
 #[test]
@@ -2295,7 +2299,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2020, 1, 1).unwrap());
     // Stale auto-computed entries from the original (wrong) first_work_day.
     m.carryover.insert(
         2021,
@@ -2323,7 +2327,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(
         member.first_work_day,
-        Some(chrono::NaiveDate::from_ymd_opt(2018, 1, 1).unwrap())
+        Some(crate::time::Date::new(2018, 1, 1).unwrap())
     );
     assert!(
         !member.carryover.contains_key(&2021),
@@ -2341,7 +2345,7 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2020, 1, 1).unwrap());
     // Stale auto-computed entries from the original (wrong) first_work_day.
     m.carryover.insert(
         2021,
@@ -2369,7 +2373,7 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(
         member.first_work_day,
-        Some(chrono::NaiveDate::from_ymd_opt(2018, 1, 1).unwrap())
+        Some(crate::time::Date::new(2018, 1, 1).unwrap())
     );
     assert!(
         !member.carryover.contains_key(&2021),
@@ -2387,7 +2391,7 @@ fn carryover_sync_loaded_preserves_user_defined_entry() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
     m.carryover.insert(
         2026,
         crate::state::settings::YearCarryover {
@@ -2442,7 +2446,7 @@ fn carryover_sync_chains_across_multiple_years() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2023, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2023, 1, 1).unwrap());
     app.team_settings.members.push(m);
 
     let current_year = 2026;
@@ -2533,7 +2537,7 @@ fn carryover_sync_loaded_with_stale_gen_is_discarded() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2023, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2023, 1, 1).unwrap());
     app.team_settings.members.push(m);
 
     // A newer chain has already started (e.g. via FirstWorkDaySave), bumping
@@ -2581,10 +2585,10 @@ fn save_profile_weekly_hours_change_resets_team_carryover() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.settings.team_lead_mode = true;
     app.settings.total_weekly_hours = 40.0;
-    app.settings.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
 
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+    m.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
     m.carryover
         .insert(2025, crate::state::settings::YearCarryover::default());
     m.carryover.insert(

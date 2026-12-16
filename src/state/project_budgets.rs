@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -26,14 +26,14 @@ pub struct ProjectBudget {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectBudgetStore {
     pub next_id: u64,
-    pub years: HashMap<i32, Vec<ProjectBudget>>,
+    pub years: BTreeMap<i32, Vec<ProjectBudget>>,
 }
 
 impl Default for ProjectBudgetStore {
     fn default() -> Self {
         Self {
             next_id: 1,
-            years: HashMap::new(),
+            years: BTreeMap::new(),
         }
     }
 }
@@ -57,7 +57,10 @@ impl ProjectBudgetStore {
         // Try migrating from the old flat format.
         let (legacy, backup) = super::io::load_json::<LegacyProjectBudgets>(&path).into_parts();
         if let Some(old) = legacy {
-            let current_year = chrono::Local::now().naive_local().year();
+            let current_year = crate::time::Timestamp::from_chrono(chrono::Utc::now())
+                .to_local()
+                .date()
+                .year(); // clock read stays until Task 22
             let budgets: Vec<ProjectBudget> = old
                 .budgets
                 .into_iter()
@@ -70,7 +73,7 @@ impl ProjectBudgetStore {
                     scope: BudgetScope::default(),
                 })
                 .collect();
-            let mut years = HashMap::new();
+            let mut years = BTreeMap::new();
             if !budgets.is_empty() {
                 years.insert(current_year, budgets);
             }
@@ -97,8 +100,6 @@ impl ProjectBudgetStore {
 }
 
 // ── Legacy format for backward-compatible migration ─────────────────────────
-
-use chrono::Datelike;
 
 #[derive(Deserialize)]
 struct LegacyProjectBudget {
@@ -221,7 +222,8 @@ mod tests {
 
         let loaded = ProjectBudgetStore::load(dir.path()).0;
         assert_eq!(loaded.next_id, 5);
-        let current_year = chrono::Local::now().naive_local().year();
+        let current_year = *loaded.years.keys().next().expect("one migrated year");
+        assert_eq!(loaded.years.len(), 1);
         let budgets = loaded.budgets_for(current_year);
         assert_eq!(budgets.len(), 1);
         assert_eq!(budgets[0].name, "Old Budget");

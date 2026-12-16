@@ -307,10 +307,10 @@ async fn test_stats_current_month() {
 async fn test_stats_holiday_year() {
     let today = chrono::Local::now().naive_local().date();
     let year = today.year();
-    let (from, to) = easy_harvest::time::year_bounds(year).unwrap();
+    let (from, to) = easy_harvest::time::Date::year_bounds(year).unwrap();
 
     let entries = client()
-        .list_all_time_entries(None, &from.to_string(), &to.to_string())
+        .list_all_time_entries(None, &from.iso(), &to.iso())
         .await
         .expect("list_all_time_entries failed");
 
@@ -661,9 +661,9 @@ async fn test_timer_restart_and_stop() {
 async fn test_pagination_total_hours_consistent() {
     let today = chrono::Local::now().naive_local().date();
     let year = today.year();
-    let (from, to) = easy_harvest::time::year_bounds(year).unwrap();
-    let from_str = from.format("%Y-%m-%d").to_string();
-    let to_str = to.format("%Y-%m-%d").to_string();
+    let (from, to) = easy_harvest::time::Date::year_bounds(year).unwrap();
+    let from_str = from.iso();
+    let to_str = to.iso();
 
     let entries = client()
         .list_all_time_entries(None, &from_str, &to_str)
@@ -712,14 +712,10 @@ async fn test_pagination_total_hours_consistent() {
 async fn test_month_summaries_match_ytd_total() {
     let today = chrono::Local::now().naive_local().date();
     let year = today.year();
-    let (from, to) = easy_harvest::time::year_bounds(year).unwrap();
+    let (from, to) = easy_harvest::time::Date::year_bounds(year).unwrap();
 
     let entries = client()
-        .list_all_time_entries(
-            None,
-            &from.format("%Y-%m-%d").to_string(),
-            &to.format("%Y-%m-%d").to_string(),
-        )
+        .list_all_time_entries(None, &from.iso(), &to.iso())
         .await
         .expect("list_all_time_entries failed");
 

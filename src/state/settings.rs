@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use chrono::{Datelike, Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
+
+use crate::time::Date;
 
 // ---------------------------------------------------------------------------
 // Year-indexed carryover
@@ -41,7 +42,7 @@ pub struct YearCarryover {
 /// changes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PublicHoliday {
-    pub date: NaiveDate,
+    pub date: Date,
     pub name: String,
     /// If true, only half a working day's credit (e.g. "Tag der Arbeit ab 12:00").
     #[serde(default)]
@@ -70,7 +71,7 @@ fn days_as_f64(days: i64) -> f64 {
     clippy::many_single_char_names,
     reason = "names follow the published Anonymous Gregorian algorithm"
 )]
-fn easter_sunday(year: i32) -> Option<NaiveDate> {
+fn easter_sunday(year: i32) -> Option<Date> {
     let a = year % 19;
     let b = year / 100;
     let c = year % 100;
@@ -88,7 +89,7 @@ fn easter_sunday(year: i32) -> Option<NaiveDate> {
     u32::try_from(month)
         .ok()
         .zip(u32::try_from(day).ok())
-        .and_then(|(month, day)| NaiveDate::from_ymd_opt(year, month, day))
+        .and_then(|(month, day)| Date::new(year, month, day))
 }
 
 /// Generate Swiss cantonal public holidays for the given year.
@@ -101,8 +102,8 @@ pub fn swiss_public_holidays(year: i32) -> Vec<PublicHoliday> {
     let Some(easter) = easter_sunday(year) else {
         return Vec::new();
     };
-    let fixed = |m, day| NaiveDate::from_ymd_opt(year, m, day);
-    let after_easter = |days| easter.checked_add_signed(Duration::days(days));
+    let fixed = |m, day| Date::new(year, m, day);
+    let after_easter = |days| easter.add_days(days);
     let table = [
         (fixed(1, 1), "Neujahr", false),
         (after_easter(-2), "Karfreitag", false),
@@ -163,14 +164,14 @@ pub struct Settings {
     /// Already adjusted for percentage — stored as absolute days.
     /// Keyed by the year the values are carried *into*.
     #[serde(default)]
-    pub carryover: HashMap<i32, YearCarryover>,
+    pub carryover: BTreeMap<i32, YearCarryover>,
 
     pub holiday_task_ids: Vec<i64>,
 
     /// Optional first day of employment.  If set and `year` matches, vacation
     /// entitlement is prorated by the fraction of the year actually worked.
     #[serde(default)]
-    pub first_work_day: Option<NaiveDate>,
+    pub first_work_day: Option<Date>,
 
     /// Enables the Team tab and Team management section in Settings.
     /// Manual toggle only — the Harvest "manager" access role is per-project,
@@ -223,8 +224,8 @@ fn default_holiday_days() -> u32 {
 /// never drift into separately-maintained copies of the same formula.
 pub fn effective_holiday_days(
     total_holiday_days_per_year: u32,
-    first_work_day: Option<NaiveDate>,
-    carryover: &HashMap<i32, YearCarryover>,
+    first_work_day: Option<Date>,
+    carryover: &BTreeMap<i32, YearCarryover>,
     expected_hours_per_day: f64,
     year: i32,
 ) -> f64 {
@@ -236,12 +237,10 @@ pub fn effective_holiday_days(
     }
     let base = if let Some(fwd) = first_work_day
         && fwd.year() == year
-        && let Some((year_start, year_end)) = crate::time::year_bounds(year)
+        && let Some((year_start, year_end)) = crate::time::Date::year_bounds(year)
     {
-        let days_in_year = year_end.signed_duration_since(year_start).num_days() + 1;
-        let days_worked = (year_end.signed_duration_since(fwd).num_days() + 1)
-            .min(days_in_year)
-            .max(0);
+        let days_in_year = year_start.days_until(year_end) + 1;
+        let days_worked = (fwd.days_until(year_end) + 1).min(days_in_year).max(0);
         f64::from(total_holiday_days_per_year) * days_as_f64(days_worked)
             / days_as_f64(days_in_year)
     } else {
@@ -318,7 +317,7 @@ impl Default for Settings {
             work_percentage: default_work_percentage(),
             default_break_minutes: 60,
             total_holiday_days_per_year: default_holiday_days(),
-            carryover: HashMap::new(),
+            carryover: BTreeMap::new(),
             holiday_task_ids: Vec::new(),
             first_work_day: None,
             team_lead_mode: false,
@@ -450,7 +449,7 @@ mod tests {
 
     #[test]
     fn test_effective_holiday_days_with_carryover() {
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         // 3.5 days at 80% (6.56 h/day) = 22.96 h
         carryover.insert(
             2026,
@@ -477,7 +476,7 @@ mod tests {
         let s = Settings {
             total_holiday_days_per_year: 25,
             work_percentage: 0.8,
-            first_work_day: Some(NaiveDate::from_ymd_opt(2025, 11, 15).unwrap()),
+            first_work_day: Some(Date::new(2025, 11, 15).unwrap()),
             ..Default::default()
         };
         let expected = 25.0 * 47.0 / 365.0;
@@ -489,7 +488,7 @@ mod tests {
         let s = Settings {
             total_holiday_days_per_year: 25,
             work_percentage: 0.8,
-            first_work_day: Some(NaiveDate::from_ymd_opt(2025, 11, 15).unwrap()),
+            first_work_day: Some(Date::new(2025, 11, 15).unwrap()),
             ..Default::default()
         };
         // Post-employment years get full entitlement regardless of work_percentage.
@@ -503,7 +502,7 @@ mod tests {
         let s = Settings {
             total_holiday_days_per_year: 25,
             work_percentage: 1.0,
-            first_work_day: Some(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()),
+            first_work_day: Some(Date::new(2026, 1, 1).unwrap()),
             ..Default::default()
         };
         assert_eq!(s.effective_holiday_days_for(2026), 25.0);
@@ -512,7 +511,7 @@ mod tests {
     #[test]
     fn test_public_holiday_credit_full_day() {
         let h = PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            date: Date::new(2026, 1, 1).unwrap(),
             name: "Neujahr".into(),
             half_day: false,
         };
@@ -523,7 +522,7 @@ mod tests {
     #[test]
     fn test_public_holiday_credit_half_day() {
         let h = PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2026, 5, 1).unwrap(),
+            date: Date::new(2026, 5, 1).unwrap(),
             name: "Tag der Arbeit".into(),
             half_day: true,
         };
@@ -538,64 +537,46 @@ mod tests {
 
         let by_name = |n: &str| holidays.iter().find(|h| h.name == n).unwrap();
 
-        assert_eq!(
-            by_name("Neujahr").date,
-            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()
-        );
-        assert_eq!(
-            by_name("Karfreitag").date,
-            NaiveDate::from_ymd_opt(2026, 4, 3).unwrap()
-        );
-        assert_eq!(
-            by_name("Ostermontag").date,
-            NaiveDate::from_ymd_opt(2026, 4, 6).unwrap()
-        );
+        assert_eq!(by_name("Neujahr").date, Date::new(2026, 1, 1).unwrap());
+        assert_eq!(by_name("Karfreitag").date, Date::new(2026, 4, 3).unwrap());
+        assert_eq!(by_name("Ostermontag").date, Date::new(2026, 4, 6).unwrap());
         assert_eq!(
             by_name("Tag der Arbeit").date,
-            NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()
+            Date::new(2026, 5, 1).unwrap()
         );
         assert!(by_name("Tag der Arbeit").half_day);
-        assert_eq!(
-            by_name("Auffahrt").date,
-            NaiveDate::from_ymd_opt(2026, 5, 14).unwrap()
-        );
+        assert_eq!(by_name("Auffahrt").date, Date::new(2026, 5, 14).unwrap());
         assert_eq!(
             by_name("Pfingstmontag").date,
-            NaiveDate::from_ymd_opt(2026, 5, 25).unwrap()
+            Date::new(2026, 5, 25).unwrap()
         );
-        assert_eq!(
-            by_name("Fronleichnam").date,
-            NaiveDate::from_ymd_opt(2026, 6, 4).unwrap()
-        );
+        assert_eq!(by_name("Fronleichnam").date, Date::new(2026, 6, 4).unwrap());
         assert_eq!(
             by_name("Bundesfeiertag").date,
-            NaiveDate::from_ymd_opt(2026, 8, 1).unwrap()
+            Date::new(2026, 8, 1).unwrap()
         );
         assert_eq!(
             by_name("Mariä Himmelfahrt").date,
-            NaiveDate::from_ymd_opt(2026, 8, 15).unwrap()
+            Date::new(2026, 8, 15).unwrap()
         );
         assert_eq!(
             by_name("Allerheiligen").date,
-            NaiveDate::from_ymd_opt(2026, 11, 1).unwrap()
+            Date::new(2026, 11, 1).unwrap()
         );
         assert_eq!(
             by_name("Heiligabend").date,
-            NaiveDate::from_ymd_opt(2026, 12, 24).unwrap()
+            Date::new(2026, 12, 24).unwrap()
         );
         assert!(by_name("Heiligabend").half_day);
         assert_eq!(
             by_name("Weihnachtstag").date,
-            NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()
+            Date::new(2026, 12, 25).unwrap()
         );
         assert_eq!(
             by_name("Stephanstag").date,
-            NaiveDate::from_ymd_opt(2026, 12, 26).unwrap()
+            Date::new(2026, 12, 26).unwrap()
         );
-        assert_eq!(
-            by_name("Silvester").date,
-            NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
-        );
+        assert_eq!(by_name("Silvester").date, Date::new(2026, 12, 31).unwrap());
         assert!(by_name("Silvester").half_day);
     }
 
@@ -605,62 +586,47 @@ mod tests {
         let holidays = swiss_public_holidays(2025);
         let by_name = |n: &str| holidays.iter().find(|h| h.name == n).unwrap();
 
-        assert_eq!(
-            by_name("Neujahr").date,
-            NaiveDate::from_ymd_opt(2025, 1, 1).unwrap()
-        );
-        assert_eq!(
-            by_name("Karfreitag").date,
-            NaiveDate::from_ymd_opt(2025, 4, 18).unwrap()
-        );
-        assert_eq!(
-            by_name("Ostermontag").date,
-            NaiveDate::from_ymd_opt(2025, 4, 21).unwrap()
-        );
+        assert_eq!(by_name("Neujahr").date, Date::new(2025, 1, 1).unwrap());
+        assert_eq!(by_name("Karfreitag").date, Date::new(2025, 4, 18).unwrap());
+        assert_eq!(by_name("Ostermontag").date, Date::new(2025, 4, 21).unwrap());
         assert_eq!(
             by_name("Tag der Arbeit").date,
-            NaiveDate::from_ymd_opt(2025, 5, 1).unwrap()
+            Date::new(2025, 5, 1).unwrap()
         );
-        assert_eq!(
-            by_name("Auffahrt").date,
-            NaiveDate::from_ymd_opt(2025, 5, 29).unwrap()
-        );
+        assert_eq!(by_name("Auffahrt").date, Date::new(2025, 5, 29).unwrap());
         assert_eq!(
             by_name("Pfingstmontag").date,
-            NaiveDate::from_ymd_opt(2025, 6, 9).unwrap()
+            Date::new(2025, 6, 9).unwrap()
         );
         assert_eq!(
             by_name("Fronleichnam").date,
-            NaiveDate::from_ymd_opt(2025, 6, 19).unwrap()
+            Date::new(2025, 6, 19).unwrap()
         );
         assert_eq!(
             by_name("Bundesfeiertag").date,
-            NaiveDate::from_ymd_opt(2025, 8, 1).unwrap()
+            Date::new(2025, 8, 1).unwrap()
         );
         assert_eq!(
             by_name("Mariä Himmelfahrt").date,
-            NaiveDate::from_ymd_opt(2025, 8, 15).unwrap()
+            Date::new(2025, 8, 15).unwrap()
         );
         assert_eq!(
             by_name("Allerheiligen").date,
-            NaiveDate::from_ymd_opt(2025, 11, 1).unwrap()
+            Date::new(2025, 11, 1).unwrap()
         );
         assert_eq!(
             by_name("Heiligabend").date,
-            NaiveDate::from_ymd_opt(2025, 12, 24).unwrap()
+            Date::new(2025, 12, 24).unwrap()
         );
         assert_eq!(
             by_name("Weihnachtstag").date,
-            NaiveDate::from_ymd_opt(2025, 12, 25).unwrap()
+            Date::new(2025, 12, 25).unwrap()
         );
         assert_eq!(
             by_name("Stephanstag").date,
-            NaiveDate::from_ymd_opt(2025, 12, 26).unwrap()
+            Date::new(2025, 12, 26).unwrap()
         );
-        assert_eq!(
-            by_name("Silvester").date,
-            NaiveDate::from_ymd_opt(2025, 12, 31).unwrap()
-        );
+        assert_eq!(by_name("Silvester").date, Date::new(2025, 12, 31).unwrap());
     }
 
     #[test]
@@ -671,64 +637,49 @@ mod tests {
 
         let by_name = |n: &str| holidays.iter().find(|h| h.name == n).unwrap();
 
-        assert_eq!(
-            by_name("Neujahr").date,
-            NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()
-        );
-        assert_eq!(
-            by_name("Karfreitag").date,
-            NaiveDate::from_ymd_opt(2027, 3, 26).unwrap()
-        );
-        assert_eq!(
-            by_name("Ostermontag").date,
-            NaiveDate::from_ymd_opt(2027, 3, 29).unwrap()
-        );
+        assert_eq!(by_name("Neujahr").date, Date::new(2027, 1, 1).unwrap());
+        assert_eq!(by_name("Karfreitag").date, Date::new(2027, 3, 26).unwrap());
+        assert_eq!(by_name("Ostermontag").date, Date::new(2027, 3, 29).unwrap());
         assert_eq!(
             by_name("Tag der Arbeit").date,
-            NaiveDate::from_ymd_opt(2027, 5, 1).unwrap()
+            Date::new(2027, 5, 1).unwrap()
         );
         assert!(by_name("Tag der Arbeit").half_day);
-        assert_eq!(
-            by_name("Auffahrt").date,
-            NaiveDate::from_ymd_opt(2027, 5, 6).unwrap()
-        );
+        assert_eq!(by_name("Auffahrt").date, Date::new(2027, 5, 6).unwrap());
         assert_eq!(
             by_name("Pfingstmontag").date,
-            NaiveDate::from_ymd_opt(2027, 5, 17).unwrap()
+            Date::new(2027, 5, 17).unwrap()
         );
         assert_eq!(
             by_name("Fronleichnam").date,
-            NaiveDate::from_ymd_opt(2027, 5, 27).unwrap()
+            Date::new(2027, 5, 27).unwrap()
         );
         assert_eq!(
             by_name("Bundesfeiertag").date,
-            NaiveDate::from_ymd_opt(2027, 8, 1).unwrap()
+            Date::new(2027, 8, 1).unwrap()
         );
         assert_eq!(
             by_name("Mariä Himmelfahrt").date,
-            NaiveDate::from_ymd_opt(2027, 8, 15).unwrap()
+            Date::new(2027, 8, 15).unwrap()
         );
         assert_eq!(
             by_name("Allerheiligen").date,
-            NaiveDate::from_ymd_opt(2027, 11, 1).unwrap()
+            Date::new(2027, 11, 1).unwrap()
         );
         assert_eq!(
             by_name("Heiligabend").date,
-            NaiveDate::from_ymd_opt(2027, 12, 24).unwrap()
+            Date::new(2027, 12, 24).unwrap()
         );
         assert!(by_name("Heiligabend").half_day);
         assert_eq!(
             by_name("Weihnachtstag").date,
-            NaiveDate::from_ymd_opt(2027, 12, 25).unwrap()
+            Date::new(2027, 12, 25).unwrap()
         );
         assert_eq!(
             by_name("Stephanstag").date,
-            NaiveDate::from_ymd_opt(2027, 12, 26).unwrap()
+            Date::new(2027, 12, 26).unwrap()
         );
-        assert_eq!(
-            by_name("Silvester").date,
-            NaiveDate::from_ymd_opt(2027, 12, 31).unwrap()
-        );
+        assert_eq!(by_name("Silvester").date, Date::new(2027, 12, 31).unwrap());
         assert!(by_name("Silvester").half_day);
     }
 
@@ -756,7 +707,7 @@ mod tests {
         for (year, month, day) in known {
             assert_eq!(
                 easter_sunday(year),
-                NaiveDate::from_ymd_opt(year, month, day),
+                Date::new(year, month, day),
                 "Easter {year}",
             );
         }
@@ -788,7 +739,7 @@ mod tests {
     }
 
     #[test]
-    fn easter_sunday_none_outside_chrono_range() {
+    fn easter_sunday_none_outside_supported_range() {
         assert_eq!(easter_sunday(i32::MAX), None);
         assert_eq!(easter_sunday(i32::MIN), None);
         assert!(swiss_public_holidays(i32::MAX).is_empty());
@@ -799,8 +750,6 @@ mod tests {
 
     #[test]
     fn test_swiss_public_holidays_structural_invariants() {
-        use chrono::Duration;
-
         // Run structural checks for every year 2020–2035.
         for year in 2020..=2035 {
             let holidays = swiss_public_holidays(year);
@@ -841,11 +790,11 @@ mod tests {
 
             // Easter-derived holidays have the correct offset from Easter Sunday.
             let easter = easter_sunday(year).unwrap();
-            assert_eq!(by_name("Karfreitag").date, easter - Duration::days(2));
-            assert_eq!(by_name("Ostermontag").date, easter + Duration::days(1));
-            assert_eq!(by_name("Auffahrt").date, easter + Duration::days(39));
-            assert_eq!(by_name("Pfingstmontag").date, easter + Duration::days(50));
-            assert_eq!(by_name("Fronleichnam").date, easter + Duration::days(60));
+            assert_eq!(by_name("Karfreitag").date, easter.add_days(-2).unwrap());
+            assert_eq!(by_name("Ostermontag").date, easter.add_days(1).unwrap());
+            assert_eq!(by_name("Auffahrt").date, easter.add_days(39).unwrap());
+            assert_eq!(by_name("Pfingstmontag").date, easter.add_days(50).unwrap());
+            assert_eq!(by_name("Fronleichnam").date, easter.add_days(60).unwrap());
 
             // Half-day flags.
             assert!(
@@ -917,7 +866,7 @@ mod tests {
     #[test]
     fn test_save_load_roundtrip() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         // 2 days at 80% (6.56 h/day) = 13.12 h
         carryover.insert(
             2026,
@@ -968,7 +917,7 @@ mod tests {
     #[test]
     fn test_carryover_cross_year_isolation() {
         // Carryover stored for 2025 must NOT appear when querying 2026.
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         // 5 days at 100% (8.2 h/day) = 41.0 h
         carryover.insert(
             2025,
@@ -994,7 +943,7 @@ mod tests {
     #[test]
     fn test_carryover_multiple_years_independent() {
         // Two carryover entries — each year returns only its own values.
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         // 2 days at 100% (8.2 h/day) = 16.4 h; 3.5 days = 28.7 h
         carryover.insert(
             2025,
@@ -1028,7 +977,7 @@ mod tests {
     #[test]
     fn test_carryover_overwrite_replaces_existing_year() {
         // Inserting a new entry for the same year must replace the old one.
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         // 5 days at 100% (8.2 h/day) = 41.0 h
         carryover.insert(
             2026,
@@ -1065,14 +1014,14 @@ mod tests {
         // carryover is added on top, independent of proration.
         // Start date: Jul 1, 2025. days_worked = 184 (Jul 1 → Dec 31 inclusive).
         // days_in_year = 365. base ≈ 25 * 184/365 ≈ 12.603.
-        let fwd = NaiveDate::from_ymd_opt(2025, 7, 1).unwrap();
-        let year_end = NaiveDate::from_ymd_opt(2025, 12, 31).unwrap();
-        let year_start = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
-        let days_in_year = year_end.signed_duration_since(year_start).num_days() + 1;
-        let days_worked = year_end.signed_duration_since(fwd).num_days() + 1;
+        let fwd = Date::new(2025, 7, 1).unwrap();
+        let year_end = Date::new(2025, 12, 31).unwrap();
+        let year_start = Date::new(2025, 1, 1).unwrap();
+        let days_in_year = year_start.days_until(year_end) + 1;
+        let days_worked = fwd.days_until(year_end) + 1;
         let expected_base = 25.0 * days_as_f64(days_worked) / days_as_f64(days_in_year);
 
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         // 2 days at 100% (8.2 h/day) = 16.4 h
         carryover.insert(
             2025,
@@ -1101,7 +1050,7 @@ mod tests {
         let json = r#"{
             "2025": { "holiday_days": 2.5, "overtime_hours": 4.0 }
         }"#;
-        let carryover: std::collections::HashMap<i32, YearCarryover> =
+        let carryover: std::collections::BTreeMap<i32, YearCarryover> =
             serde_json::from_str(json).unwrap();
 
         let s = Settings {
@@ -1127,7 +1076,7 @@ mod tests {
 
         let json =
             format!(r#"{{"2025": {{"holiday_hours": {holiday_hours}, "overtime_hours": 0.0}}}}"#);
-        let carryover: std::collections::HashMap<i32, YearCarryover> =
+        let carryover: std::collections::BTreeMap<i32, YearCarryover> =
             serde_json::from_str(&json).unwrap();
 
         let s = Settings {
@@ -1144,7 +1093,7 @@ mod tests {
 
     #[test]
     fn effective_holiday_days_matches_method_for_prorated_first_year() {
-        let mut carryover = HashMap::new();
+        let mut carryover = BTreeMap::new();
         carryover.insert(
             2025,
             YearCarryover {
@@ -1152,7 +1101,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let fwd = NaiveDate::from_ymd_opt(2025, 7, 1).unwrap();
+        let fwd = Date::new(2025, 7, 1).unwrap();
         let direct = effective_holiday_days(25, Some(fwd), &carryover, 8.2, 2025);
 
         let s = Settings {

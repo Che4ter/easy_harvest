@@ -19,13 +19,13 @@
 //! - A legacy `project_budgets.json` is rewritten in the year-keyed format, under the year
 //!   of the migration (current local year); its `start_date` and `created_at` are dropped.
 //!   Covered by `legacy_project_budgets_migrate_to_the_year_keyed_format`.
-//! - Maps keyed by year (`carryover`, `years`) are `HashMap`s, so a file with two or more
-//!   keys is not byte-stable between runs. The fixtures hold one key per map.
+//! - Maps keyed by year (`carryover`, `years`) are `BTreeMap`s, so keys are written in
+//!   ascending order and a file with several keys is byte-stable. The fixtures hold two keys
+//!   per map.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::NaiveDate;
 use easy_harvest::state::bootstrap::BootstrapConfig;
 use easy_harvest::state::cache::{ProjectCache, UserDirectoryCache};
 use easy_harvest::state::favorites::Favorites;
@@ -36,6 +36,7 @@ use easy_harvest::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest::state::settings::{Settings, YearCarryover};
 use easy_harvest::state::team::TeamSettings;
 use easy_harvest::state::templates::Templates;
+use easy_harvest::time::Date;
 use serde::de::DeserializeOwned;
 
 fn fixture_dir() -> PathBuf {
@@ -51,7 +52,12 @@ fn copy_tree(from: &Path, to: &Path) {
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
         let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        let kind = entry.file_type().unwrap();
+        // Symlinks (a linked data directory, say) are skipped, not followed.
+        if kind.is_symlink() {
+            continue;
+        }
+        if kind.is_dir() {
             copy_tree(&entry.path(), &target);
         } else {
             fs::copy(entry.path(), target).unwrap();
@@ -68,7 +74,7 @@ fn from_json<T: DeserializeOwned>(json: &str) -> T {
 // ---------------------------------------------------------------------------
 
 fn sample_settings(data_dir: &Path) -> Settings {
-    let first_work_day = NaiveDate::from_ymd_opt(2026, 2, 16).unwrap();
+    let first_work_day = Date::new(2026, 2, 16).unwrap();
     let mut settings = Settings {
         account_id: "100001".to_owned(),
         data_dir: data_dir.to_path_buf(),
@@ -83,6 +89,15 @@ fn sample_settings(data_dir: &Path) -> Settings {
         harvest_web_address: Some("https://example.harvestapp.com".to_owned()),
         ..Settings::default()
     };
+    settings.carryover.insert(
+        2025,
+        YearCarryover {
+            holiday_hours: 4.0,
+            legacy_holiday_days: 0.0,
+            overtime_hours: 7.5,
+            is_user_defined: false,
+        },
+    );
     settings.carryover.insert(
         2026,
         YearCarryover {
@@ -134,8 +149,11 @@ const TEMPLATES: &str = r#"{
 }"#;
 
 const OVERTIME_ADJUSTMENTS: &str = r#"{
-  "next_id": 3,
+  "next_id": 4,
   "years": {
+    "2025": [
+      { "id": 3, "date": "2025-12-01", "hours": 0.5, "reason": "Reason D" }
+    ],
     "2026": [
       { "id": 1, "date": "2026-01-15", "hours": 2.5, "reason": "Reason A" },
       { "id": 2, "date": "2026-02-20", "hours": -1.25, "reason": "Reason B" }
@@ -144,8 +162,11 @@ const OVERTIME_ADJUSTMENTS: &str = r#"{
 }"#;
 
 const PROJECT_BUDGETS: &str = r#"{
-  "next_id": 3,
+  "next_id": 4,
   "years": {
+    "2025": [
+      { "id": 3, "name": "Budget C", "budget_hours": 8.0, "project_ids": [1001], "task_ids": [], "scope": "Me" }
+    ],
     "2026": [
       { "id": 1, "name": "Budget A", "budget_hours": 120.5, "project_ids": [1001, 1002], "task_ids": [2001], "scope": "Me" },
       { "id": 2, "name": "Budget B", "budget_hours": 40.0, "project_ids": [1003], "task_ids": [], "scope": "MeAndTeam" }
@@ -195,11 +216,13 @@ const TEAM: &str = r#"{
       "holiday_task_ids": [3001],
       "first_work_day": "2025-08-04",
       "carryover": {
+        "2025": { "holiday_hours": 2.0, "overtime_hours": -0.5, "is_user_defined": false },
         "2026": { "holiday_hours": 8.0, "overtime_hours": 1.5, "is_user_defined": true }
       },
       "overtime_adjustments": {
-        "next_id": 2,
+        "next_id": 3,
         "years": {
+          "2025": [ { "id": 2, "date": "2025-11-05", "hours": 1.0, "reason": "Reason E" } ],
           "2026": [ { "id": 1, "date": "2026-01-10", "hours": 0.75, "reason": "Reason C" } ]
         }
       }
@@ -283,7 +306,7 @@ fn generate_persisted_fixtures() {
     sample_settings(&dir).save().unwrap();
 
     let mut work_days = WorkDayStore::load(&dir, 2026, 3).0;
-    let days: std::collections::BTreeMap<NaiveDate, easy_harvest::state::work_day::WorkDay> =
+    let days: std::collections::BTreeMap<Date, easy_harvest::state::work_day::WorkDay> =
         from_json(WORK_DAYS_2026_03);
     for day in days.into_values() {
         work_days.set(day);
@@ -334,6 +357,22 @@ fn note_corrupt(rel: &str, was_corrupt: bool, bad: &mut Vec<String>) {
 /// Loads every persisted file found in `src` through its public `load`, saves it into `out`
 /// and returns the relative paths whose bytes differ, are missing after the save, or loaded
 /// as corrupt.
+/// `(year, month)` of a `YYYY-MM.json` file name; `None` for anything else
+/// (`*.corrupt` backups, stray files), which the store never loads.
+fn work_day_month(name: &str) -> Option<(i32, u32)> {
+    let (year, month) = name.strip_suffix(".json")?.split_once('-')?;
+    let well_formed = year.len() == 4
+        && month.len() == 2
+        && year
+            .bytes()
+            .chain(month.bytes())
+            .all(|b| b.is_ascii_digit());
+    if !well_formed {
+        return None;
+    }
+    Some((year.parse().ok()?, month.parse().ok()?))
+}
+
 fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     let mut bad = Vec::new();
     fs::create_dir_all(out).unwrap();
@@ -379,11 +418,7 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
             .collect();
         names.sort();
         for name in names {
-            let parsed = name
-                .strip_suffix(".json")
-                .and_then(|stem| stem.split_once('-'))
-                .and_then(|(y, m)| Some((y.parse::<i32>().ok()?, m.parse::<u32>().ok()?)));
-            if let Some((year, month)) = parsed {
+            if let Some((year, month)) = work_day_month(&name) {
                 let (store, backup) = WorkDayStore::load(src, year, month);
                 note_corrupt(&format!("work_days/{name}"), backup.is_some(), &mut bad);
                 store.save(out).unwrap();
@@ -407,10 +442,10 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     }
     if let Ok(entries) = fs::read_dir(src.join("work_days")) {
         for entry in entries {
-            compare.push(format!(
-                "work_days/{}",
-                entry.unwrap().file_name().to_string_lossy()
-            ));
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            if work_day_month(&name).is_some() {
+                compare.push(format!("work_days/{name}"));
+            }
         }
     }
     compare.sort();
@@ -539,12 +574,45 @@ fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
 fn work_day_fixture_keeps_seconds_and_open_break() {
     let (store, backup) = WorkDayStore::load(&fixture_dir(), 2026, 3);
     assert!(backup.is_none());
-    let day = store
-        .get(NaiveDate::from_ymd_opt(2026, 3, 2).unwrap())
-        .unwrap();
+    let day = store.get(Date::new(2026, 3, 2).unwrap()).unwrap();
     assert_eq!(day.start_time.unwrap().to_string(), "08:03:27");
     assert_eq!(day.breaks.len(), 2);
     assert!(day.breaks[1].end.is_none());
+}
+
+#[test]
+fn settings_without_optional_fields_round_trip() {
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let mut settings = sample_settings(first.path());
+    settings.first_work_day = None;
+    settings.harvest_web_address = None;
+    settings.carryover.clear();
+    settings.save().unwrap();
+    let written = fs::read_to_string(first.path().join("settings.json")).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert!(json["first_work_day"].is_null());
+    assert!(json["harvest_web_address"].is_null());
+
+    let (mut loaded, backup) = Settings::load(first.path());
+    assert!(backup.is_none());
+    assert_eq!(loaded.first_work_day, None);
+    assert_eq!(loaded.harvest_web_address, None);
+    loaded.data_dir = second.path().to_path_buf();
+    loaded.save().unwrap();
+    assert_eq!(
+        fs::read_to_string(second.path().join("settings.json")).unwrap(),
+        written
+    );
+}
+
+#[test]
+fn work_day_month_accepts_only_month_files() {
+    assert_eq!(work_day_month("2026-03.json"), Some((2026, 3)));
+    assert_eq!(work_day_month("2026-03.json.corrupt"), None);
+    assert_eq!(work_day_month("2026-3.json"), None);
+    assert_eq!(work_day_month("notes.json"), None);
+    assert_eq!(work_day_month("2026-03.corrupt"), None);
 }
 
 #[test]

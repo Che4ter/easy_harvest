@@ -10,6 +10,11 @@
       ],
       "first_work_day": "2025-08-04",
       "carryover": {
+        "2025": {
+          "holiday_hours": 2.0,
+          "overtime_hours": -0.5,
+          "is_user_defined": false
+        },
         "2026": {
           "holiday_hours": 8.0,
           "overtime_hours": 1.5,
@@ -17,8 +22,16 @@
         }
       },
       "overtime_adjustments": {
-        "next_id": 2,
+        "next_id": 3,
         "years": {
+          "2025": [
+            {
+              "id": 2,
+              "date": "2025-11-05",
+              "hours": 1.0,
+              "reason": "Reason E"
+            }
+          ],
           "2026": [
             {
               "id": 1,

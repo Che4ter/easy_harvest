@@ -5,6 +5,11 @@
   "default_break_minutes": 45,
   "total_holiday_days_per_year": 25,
   "carryover": {
+    "2025": {
+      "holiday_hours": 4.0,
+      "overtime_hours": 7.5,
+      "is_user_defined": false
+    },
     "2026": {
       "holiday_hours": 16.5,
       "overtime_hours": -3.25,

@@ -389,7 +389,7 @@ impl EasyHarvest {
                     self.settings_form.first_work_day_input = self
                         .settings
                         .first_work_day
-                        .map_or_default(|d| d.format("%d.%m.%Y").to_string());
+                        .map_or_default(crate::time::Date::swiss);
                     self.settings_form.profile_saved = false;
                     self.settings_form.data_dir_input =
                         self.settings.data_dir.display().to_string();
@@ -456,7 +456,10 @@ impl EasyHarvest {
 
             NavMsg::DatePickerMonthPrev => {
                 // Out of range: the view stays on the current month.
-                if let Some(prev) = crate::time::shift_month(self.date_picker.month, -1) {
+                if let Some(prev) = crate::time::Date::from_chrono(self.date_picker.month)
+                    .shift_month(-1)
+                    .map(crate::time::Date::to_chrono)
+                {
                     self.date_picker.month = prev;
                 }
                 Task::none()
@@ -464,7 +467,10 @@ impl EasyHarvest {
 
             NavMsg::DatePickerMonthNext => {
                 // Out of range: the view stays on the current month.
-                if let Some(next) = crate::time::shift_month(self.date_picker.month, 1) {
+                if let Some(next) = crate::time::Date::from_chrono(self.date_picker.month)
+                    .shift_month(1)
+                    .map(crate::time::Date::to_chrono)
+                {
                     self.date_picker.month = next;
                 }
                 Task::none()

@@ -4,6 +4,7 @@ use super::{
     WorkDayStore, swiss_public_holidays, year_to_date_balance,
 };
 use crate::state::project_budgets::BudgetScope;
+use crate::time::Date;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
 
@@ -262,7 +263,9 @@ impl EasyHarvest {
 
                 // Use first_work_day as effective start when it falls in the target year so
                 // expected hours are not inflated by months the user wasn't employed yet.
-                let effective_start = first_work_day.filter(|d| d.year() == year);
+                let effective_start = first_work_day
+                    .filter(|d| d.year() == year)
+                    .map(Date::to_chrono);
                 let (balance, holidays) = year_balance_and_holidays(
                     &all_entries,
                     year,
@@ -319,7 +322,9 @@ impl EasyHarvest {
                     .await
                     .map_err(|e| super::report(&e))?;
 
-                let effective_start = first_work_day.filter(|d| d.year() == year);
+                let effective_start = first_work_day
+                    .filter(|d| d.year() == year)
+                    .map(Date::to_chrono);
                 let (balance, holidays) = year_balance_and_holidays(
                     &all_entries,
                     year,
@@ -372,7 +377,9 @@ impl EasyHarvest {
                     .list_all_time_entries(Some(user_id), &from, &to)
                     .await
                     .map_err(|e| super::report(&e))?;
-                let effective_start = first_work_day.filter(|d| d.year() == year);
+                let effective_start = first_work_day
+                    .filter(|d| d.year() == year)
+                    .map(Date::to_chrono);
                 Ok(year_balance_and_holidays(
                     &all_entries,
                     year,
@@ -423,7 +430,9 @@ impl EasyHarvest {
                     .list_all_time_entries(Some(user_id), &from, &to)
                     .await
                     .map_err(|e| super::report(&e))?;
-                let effective_start = first_work_day.filter(|d| d.year() == year);
+                let effective_start = first_work_day
+                    .filter(|d| d.year() == year)
+                    .map(Date::to_chrono);
                 Ok(year_balance_and_holidays(
                     &all_entries,
                     year,
@@ -514,8 +523,8 @@ impl EasyHarvest {
             Some(m) => {
                 // An impossible month or year has no range to load.
                 let (Some(first), Some(last)) = (
-                    crate::time::month_start(year, m),
-                    crate::time::month_end(year, m),
+                    Date::month_start(year, m).map(Date::to_chrono),
+                    Date::month_end(year, m).map(Date::to_chrono),
                 ) else {
                     return Task::none();
                 };
@@ -578,11 +587,11 @@ impl EasyHarvest {
         let day = if self.work_day_store.year == today.year()
             && self.work_day_store.month == today.month()
         {
-            self.work_day_store.get_or_default(today)
+            self.work_day_store.get_or_default(Date::from_chrono(today))
         } else {
             WorkDayStore::load(&self.settings.data_dir, today.year(), today.month())
                 .0
-                .get_or_default(today)
+                .get_or_default(Date::from_chrono(today))
         };
         if let Ok(mut lock) = self.tray_phase.lock() {
             *lock = day.phase();
@@ -708,7 +717,7 @@ impl EasyHarvest {
         }
         let epd = self.settings.expected_hours_per_day();
         for h in &crate::state::settings::swiss_public_holidays(d.year()) {
-            if h.date == d {
+            if h.date == Date::from_chrono(d) {
                 self.cached_expected_hours = epd - h.credit_hours(epd);
                 return;
             }
@@ -1026,7 +1035,7 @@ pub(super) fn build_vacation_entries(
     let mut d = from;
     while d <= to {
         let is_weekend = matches!(d.weekday(), Weekday::Sat | Weekday::Sun);
-        let is_holiday = holidays.iter().any(|h| h.date == d);
+        let is_holiday = holidays.iter().any(|h| h.date == Date::from_chrono(d));
         if !is_weekend && !is_holiday {
             entries.push(crate::harvest::models::CreateTimeEntry {
                 project_id,

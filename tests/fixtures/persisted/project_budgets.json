@@ -1,6 +1,18 @@
 {
-  "next_id": 3,
+  "next_id": 4,
   "years": {
+    "2025": [
+      {
+        "id": 3,
+        "name": "Budget C",
+        "budget_hours": 8.0,
+        "project_ids": [
+          1001
+        ],
+        "task_ids": [],
+        "scope": "Me"
+      }
+    ],
     "2026": [
       {
         "id": 1,

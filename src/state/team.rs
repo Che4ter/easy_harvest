@@ -1,6 +1,5 @@
-use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::overtime_adjustments::OvertimeAdjustmentStore;
@@ -20,9 +19,9 @@ pub struct TeamMember {
     #[serde(default)]
     pub holiday_task_ids: Vec<i64>,
     #[serde(default)]
-    pub first_work_day: Option<NaiveDate>,
+    pub first_work_day: Option<crate::time::Date>,
     #[serde(default)]
-    pub carryover: HashMap<i32, YearCarryover>,
+    pub carryover: BTreeMap<i32, YearCarryover>,
     #[serde(default)]
     pub overtime_adjustments: OvertimeAdjustmentStore,
 }
@@ -110,7 +109,7 @@ mod tests {
             total_holiday_days_per_year: 25,
             holiday_task_ids: vec![],
             first_work_day: None,
-            carryover: HashMap::new(),
+            carryover: BTreeMap::new(),
             overtime_adjustments: OvertimeAdjustmentStore::default(),
         }
     }

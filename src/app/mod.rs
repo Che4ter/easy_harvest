@@ -596,11 +596,13 @@ impl EasyHarvest {
         let init_holidays = settings.total_holiday_days_per_year.to_string();
         let init_first_work_day = settings
             .first_work_day
-            .map_or_default(|d| d.format("%d.%m.%Y").to_string());
+            .map_or_default(crate::time::Date::swiss);
         let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
 
         #[cfg(not(target_os = "macos"))]
-        let initial_tray_phase = work_day_store.get_or_default(today).phase();
+        let initial_tray_phase = work_day_store
+            .get_or_default(crate::time::Date::from_chrono(today))
+            .phase();
 
         let mut state = Self {
             page: Page::Settings,

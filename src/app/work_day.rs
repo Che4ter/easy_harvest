@@ -1,4 +1,5 @@
 use super::{EasyHarvest, Local, Message, Task, UnsubmittedMsg};
+use crate::time::{Date, Time};
 
 // ── Work Day edit state ─────────────────────────────────────────────────────
 
@@ -44,8 +45,10 @@ impl EasyHarvest {
         match msg {
             WorkDayMsg::Start => {
                 let now = Local::now().naive_local();
-                let mut day = self.work_day_store.get_or_default(now.date());
-                day.start(now.time());
+                let mut day = self
+                    .work_day_store
+                    .get_or_default(Date::from_chrono(now.date()));
+                day.start(Time::from_chrono(now.time()));
                 self.work_day_store.set(day);
                 self.save_work_day();
                 #[cfg(not(target_os = "macos"))]
@@ -55,8 +58,10 @@ impl EasyHarvest {
 
             WorkDayMsg::StartBreak => {
                 let now = Local::now().naive_local();
-                let mut day = self.work_day_store.get_or_default(now.date());
-                day.start_break(now.time());
+                let mut day = self
+                    .work_day_store
+                    .get_or_default(Date::from_chrono(now.date()));
+                day.start_break(Time::from_chrono(now.time()));
                 self.work_day_store.set(day);
                 self.save_work_day();
                 #[cfg(not(target_os = "macos"))]
@@ -66,8 +71,10 @@ impl EasyHarvest {
 
             WorkDayMsg::EndBreak => {
                 let now = Local::now().naive_local();
-                let mut day = self.work_day_store.get_or_default(now.date());
-                day.end_break(now.time());
+                let mut day = self
+                    .work_day_store
+                    .get_or_default(Date::from_chrono(now.date()));
+                day.end_break(Time::from_chrono(now.time()));
                 self.work_day_store.set(day);
                 self.save_work_day();
                 #[cfg(not(target_os = "macos"))]
@@ -77,8 +84,10 @@ impl EasyHarvest {
 
             WorkDayMsg::End => {
                 let now = Local::now().naive_local();
-                let mut day = self.work_day_store.get_or_default(now.date());
-                day.end(now.time());
+                let mut day = self
+                    .work_day_store
+                    .get_or_default(Date::from_chrono(now.date()));
+                day.end(Time::from_chrono(now.time()));
                 self.work_day_store.set(day);
                 self.save_work_day();
                 #[cfg(not(target_os = "macos"))]
@@ -88,16 +97,18 @@ impl EasyHarvest {
 
             WorkDayMsg::Resume => {
                 let now = Local::now().naive_local();
-                let mut day = self.work_day_store.get_or_default(now.date());
+                let mut day = self
+                    .work_day_store
+                    .get_or_default(Date::from_chrono(now.date()));
                 // Record the gap as a break only when the stored end time is
                 // genuinely in the past — a manually entered future end time
                 // would produce an inverted break (start > end).
                 if let Some(ended_at) = day.end_time
-                    && ended_at < now.time()
+                    && ended_at < Time::from_chrono(now.time())
                 {
                     day.breaks.push(crate::state::work_day::Break {
                         start: ended_at,
-                        end: Some(now.time()),
+                        end: Some(Time::from_chrono(now.time())),
                     });
                 }
                 day.end_time = None;
@@ -116,22 +127,15 @@ impl EasyHarvest {
             }
 
             WorkDayMsg::EditStart => {
-                let day = self.work_day_store.get_or_default(self.current_date);
-                self.work_day_edit.start_input = day
-                    .start_time
-                    .map_or_default(|t| t.format("%H:%M").to_string());
-                self.work_day_edit.end_input = day
-                    .end_time
-                    .map_or_default(|t| t.format("%H:%M").to_string());
+                let day = self
+                    .work_day_store
+                    .get_or_default(Date::from_chrono(self.current_date));
+                self.work_day_edit.start_input = day.start_time.map_or_default(Time::hh_mm);
+                self.work_day_edit.end_input = day.end_time.map_or_default(Time::hh_mm);
                 self.work_day_edit.break_inputs = day
                     .breaks
                     .iter()
-                    .map(|b| {
-                        (
-                            b.start.format("%H:%M").to_string(),
-                            b.end.map_or_default(|t| t.format("%H:%M").to_string()),
-                        )
-                    })
+                    .map(|b| (b.start.hh_mm(), b.end.map_or_default(Time::hh_mm)))
                     .collect();
                 self.work_day_edit.edit_mode = true;
                 Task::none()
@@ -182,25 +186,26 @@ impl EasyHarvest {
             }
 
             WorkDayMsg::EditSave => {
-                use chrono::NaiveTime;
-                let mut day = self.work_day_store.get_or_default(self.current_date);
+                let mut day = self
+                    .work_day_store
+                    .get_or_default(Date::from_chrono(self.current_date));
                 let mut errors: Vec<&str> = Vec::new();
 
                 if self.work_day_edit.start_input.is_empty() {
                     day.start_time = None;
                 } else {
-                    match NaiveTime::parse_from_str(&self.work_day_edit.start_input, "%H:%M") {
-                        Ok(t) => day.start_time = Some(t),
-                        Err(_) => errors.push("Invalid start time"),
+                    match Time::parse_hh_mm(&self.work_day_edit.start_input) {
+                        Some(t) => day.start_time = Some(t),
+                        None => errors.push("Invalid start time"),
                     }
                 }
 
                 if self.work_day_edit.end_input.is_empty() {
                     day.end_time = None;
                 } else {
-                    match NaiveTime::parse_from_str(&self.work_day_edit.end_input, "%H:%M") {
-                        Ok(t) => day.end_time = Some(t),
-                        Err(_) => errors.push("Invalid end time"),
+                    match Time::parse_hh_mm(&self.work_day_edit.end_input) {
+                        Some(t) => day.end_time = Some(t),
+                        None => errors.push("Invalid end time"),
                     }
                 }
 
@@ -223,13 +228,13 @@ impl EasyHarvest {
                     .break_inputs
                     .iter()
                     .filter_map(|(s, e)| {
-                        let Ok(start) = NaiveTime::parse_from_str(s, "%H:%M") else {
+                        let Some(start) = Time::parse_hh_mm(s) else {
                             break_errors = true;
                             return None;
                         };
                         let end = if e.is_empty() {
                             None
-                        } else if let Ok(t) = NaiveTime::parse_from_str(e, "%H:%M") {
+                        } else if let Some(t) = Time::parse_hh_mm(e) {
                             Some(t)
                         } else {
                             break_errors = true;

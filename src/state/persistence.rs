@@ -1,8 +1,7 @@
 use std::{collections::BTreeMap, path::Path};
 
-use chrono::NaiveDate;
-
 use super::work_day::WorkDay;
+use crate::time::Date;
 
 /// Persistent store for all [`WorkDay`] records in one calendar month.
 ///
@@ -25,7 +24,7 @@ use super::work_day::WorkDay;
 pub struct WorkDayStore {
     pub year: i32,
     pub month: u32,
-    days: BTreeMap<NaiveDate, WorkDay>,
+    days: BTreeMap<Date, WorkDay>,
     /// Set when the last load hit a real read error (not just "file
     /// missing") — e.g. an OneDrive sharing-violation lock on a file that
     /// exists and is intact. `save` refuses to write while this is set, so
@@ -101,12 +100,12 @@ impl WorkDayStore {
     }
 
     /// Return the record for `date`, or `None` if no entry exists yet.
-    pub fn get(&self, date: NaiveDate) -> Option<&WorkDay> {
+    pub fn get(&self, date: Date) -> Option<&WorkDay> {
         self.days.get(&date)
     }
 
     /// Return the record for `date`, or a fresh [`WorkDay`] if absent.
-    pub fn get_or_default(&self, date: NaiveDate) -> WorkDay {
+    pub fn get_or_default(&self, date: Date) -> WorkDay {
         self.days
             .get(&date)
             .cloned()
@@ -131,14 +130,14 @@ impl WorkDayStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::NaiveTime;
+    use crate::time::Time;
 
-    fn date(d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 4, d).unwrap()
+    fn date(d: u32) -> Date {
+        Date::new(2026, 4, d).unwrap()
     }
 
-    fn t(h: u32, m: u32) -> NaiveTime {
-        NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    fn t(h: u32, m: u32) -> Time {
+        Time::new(h, m, 0).unwrap()
     }
 
     #[test]
@@ -208,7 +207,7 @@ mod tests {
         store.set(WorkDay::new(date(7)));
         store.set(WorkDay::new(date(14)));
 
-        let dates: Vec<NaiveDate> = store.all_days().map(|d| d.date).collect();
+        let dates: Vec<Date> = store.all_days().map(|d| d.date).collect();
         assert_eq!(dates, vec![date(7), date(10), date(14)]);
     }
 

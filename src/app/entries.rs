@@ -2,6 +2,7 @@ use super::{
     CreateTimeEntry, EasyHarvest, Local, Message, ProjectAssignment, Task, TimeEntry,
     UpdateTimeEntry,
 };
+use crate::time::{Date, Time};
 
 // ── Entry form ──────────────────────────────────────────────────────────────
 
@@ -464,8 +465,8 @@ impl EasyHarvest {
                 let now = chrono::Local::now().naive_local().time();
                 let remaining = self
                     .work_day_store
-                    .get_or_default(self.current_date)
-                    .unbooked_hours(booked - editing_hours, now);
+                    .get_or_default(Date::from_chrono(self.current_date))
+                    .unbooked_hours(booked - editing_hours, Time::from_chrono(now));
                 let total_mins = crate::state::work_day::hours_to_minutes(remaining);
                 let h = total_mins / 60;
                 let m = total_mins % 60;

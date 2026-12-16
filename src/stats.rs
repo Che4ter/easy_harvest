@@ -4,7 +4,7 @@ use chrono::{Datelike, Duration, NaiveDate};
 
 use crate::harvest::models::TimeEntry;
 use crate::state::settings::PublicHoliday;
-use crate::time::{month_end, month_start, year_bounds};
+use crate::time::Date;
 
 // ---------------------------------------------------------------------------
 // Result types
@@ -98,7 +98,9 @@ pub fn period_stats(
     let holiday_credit: f64 = public_holidays
         .iter()
         .filter(|h| {
-            h.date >= from && h.date <= effective_to && h.date.weekday().num_days_from_monday() < 5
+            h.date.to_chrono() >= from
+                && h.date.to_chrono() <= effective_to
+                && h.date.to_chrono().weekday().num_days_from_monday() < 5
         })
         .map(|h| h.credit_hours(expected_hours_per_day))
         .sum();
@@ -168,7 +170,9 @@ pub fn year_to_date_balance(
     as_of: NaiveDate,
 ) -> YearBalance {
     // A year outside the supported range has no days: an empty balance.
-    let Some((year_start, to)) = year_bounds(year) else {
+    let Some((year_start, to)) =
+        Date::year_bounds(year).map(|(first, last)| (first.to_chrono(), last.to_chrono()))
+    else {
         return YearBalance {
             carryover_hours,
             manual_adjustments_hours,
@@ -210,7 +214,7 @@ pub fn year_to_date_balance(
 /// at a time; the caller re-invokes this after each fetch completes to walk
 /// forward until every year is caught up.
 pub fn first_missing_carryover_year(
-    carryover: &std::collections::HashMap<i32, crate::state::settings::YearCarryover>,
+    carryover: &std::collections::BTreeMap<i32, crate::state::settings::YearCarryover>,
     start_year: i32,
     current_year: i32,
 ) -> Option<i32> {
@@ -334,7 +338,10 @@ pub fn week_bounds(date: NaiveDate) -> (NaiveDate, NaiveDate) {
 ///
 /// `None` for a month outside 1..=12 or a year outside the supported range.
 pub fn month_bounds(year: i32, month: u32) -> Option<(NaiveDate, NaiveDate)> {
-    Some((month_start(year, month)?, month_end(year, month)?))
+    Some((
+        Date::month_start(year, month)?.to_chrono(),
+        Date::month_end(year, month)?.to_chrono(),
+    ))
 }
 
 fn parse_date(s: &str) -> Result<NaiveDate, chrono::ParseError> {
@@ -554,7 +561,7 @@ mod tests {
         let to = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
         // Wed Jan 8 is a public holiday (full day)
         let holidays = vec![PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2025, 1, 8).unwrap(),
+            date: crate::time::Date::new(2025, 1, 8).unwrap(),
             name: "Test".into(),
             half_day: false,
         }];
@@ -576,7 +583,7 @@ mod tests {
         let to = NaiveDate::from_ymd_opt(2025, 1, 7).unwrap();
         // Tue Jan 7 is a half-day holiday (4h credit at 8h/day)
         let holidays = vec![PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2025, 1, 7).unwrap(),
+            date: crate::time::Date::new(2025, 1, 7).unwrap(),
             name: "Half Day".into(),
             half_day: true,
         }];
@@ -594,7 +601,7 @@ mod tests {
         let from = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
         let to = NaiveDate::from_ymd_opt(2025, 1, 12).unwrap();
         let holidays = vec![PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2025, 1, 11).unwrap(), // Saturday
+            date: crate::time::Date::new(2025, 1, 11).unwrap(), // Saturday
             name: "Sat Holiday".into(),
             half_day: false,
         }];
@@ -609,7 +616,7 @@ mod tests {
         let from = NaiveDate::from_ymd_opt(2025, 1, 6).unwrap();
         let to = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
         let holidays = vec![PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2025, 1, 13).unwrap(), // next week
+            date: crate::time::Date::new(2025, 1, 13).unwrap(), // next week
             name: "Out of Range".into(),
             half_day: false,
         }];
@@ -664,7 +671,7 @@ mod tests {
 
     #[test]
     fn first_missing_carryover_year_full_history_returns_none() {
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         carryover.insert(2024, yc());
         carryover.insert(2025, yc());
         carryover.insert(2026, yc());
@@ -673,7 +680,7 @@ mod tests {
 
     #[test]
     fn first_missing_carryover_year_empty_history_returns_start_year() {
-        let carryover = std::collections::HashMap::new();
+        let carryover = std::collections::BTreeMap::new();
         assert_eq!(
             first_missing_carryover_year(&carryover, 2023, 2026),
             Some(2023)
@@ -686,14 +693,14 @@ mod tests {
         // The gap spans three years (2024, 2025, 2026 all missing) — the
         // earliest one (2023 → yields 2024) must be picked first so the
         // chain always advances one year at a time.
-        let carryover = std::collections::HashMap::new();
+        let carryover = std::collections::BTreeMap::new();
         assert_eq!(
             first_missing_carryover_year(&carryover, 2023, 2026),
             Some(2023)
         );
 
         // Once 2024 is filled, the next gap (2025) becomes earliest.
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         carryover.insert(2024, yc());
         assert_eq!(
             first_missing_carryover_year(&carryover, 2023, 2026),
@@ -701,7 +708,7 @@ mod tests {
         );
 
         // Once 2024 and 2025 are filled, only 2026 remains.
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         carryover.insert(2024, yc());
         carryover.insert(2025, yc());
         assert_eq!(
@@ -714,7 +721,7 @@ mod tests {
     fn first_missing_carryover_year_skips_gap_in_middle_at_earliest_hole() {
         // A hole earlier in the range must win even if later years exist
         // (e.g. from a manually entered future carryover).
-        let mut carryover = std::collections::HashMap::new();
+        let mut carryover = std::collections::BTreeMap::new();
         carryover.insert(2027, yc()); // manually entered far-future entry
         assert_eq!(
             first_missing_carryover_year(&carryover, 2023, 2026),
@@ -734,12 +741,12 @@ mod tests {
         // Jan 1 (Wed) + Jan 2 (Thu) are public holidays
         let holidays = vec![
             PublicHoliday {
-                date: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+                date: crate::time::Date::new(2025, 1, 1).unwrap(),
                 name: "Neujahr".into(),
                 half_day: false,
             },
             PublicHoliday {
-                date: NaiveDate::from_ymd_opt(2025, 1, 2).unwrap(),
+                date: crate::time::Date::new(2025, 1, 2).unwrap(),
                 name: "Berchtoldstag".into(),
                 half_day: false,
             },
@@ -943,7 +950,7 @@ mod tests {
     fn test_month_summaries_holiday_reduces_expected() {
         // Jan 1 2025 is a Wednesday — public holiday reduces January expected by 8h.
         let holidays = vec![PublicHoliday {
-            date: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            date: crate::time::Date::new(2025, 1, 1).unwrap(),
             name: "New Year".into(),
             half_day: false,
         }];

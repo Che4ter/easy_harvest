@@ -1119,7 +1119,7 @@ fn team_member_settings_card<'a>(
         .unwrap_or_else(|| {
             member
                 .first_work_day
-                .map_or_default(|d| d.format("%d.%m.%Y").to_string())
+                .map_or_default(crate::time::Date::swiss)
         });
     let fwd_row = row![
         field_label("First work day"),

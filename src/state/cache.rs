@@ -1,9 +1,21 @@
 use std::path::Path;
 
-use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::harvest::models::{ProjectAssignment, User};
+use crate::time::Timestamp;
+
+/// Cache entries older than this many seconds are stale.
+const TTL_SECONDS: i64 = 24 * 60 * 60;
+
+/// The one wall-clock read of this module; it moves behind the clock in Task 22.
+fn clock_read() -> Timestamp {
+    Timestamp::from_chrono(chrono::Utc::now())
+}
+
+fn is_fresh(fetched_at: Timestamp) -> bool {
+    clock_read().seconds_since(fetched_at) < TTL_SECONDS
+}
 
 /// Cached list of project assignments with a 24-hour TTL.
 ///
@@ -24,7 +36,7 @@ use crate::harvest::models::{ProjectAssignment, User};
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ProjectCache {
     pub assignments: Vec<ProjectAssignment>,
-    pub fetched_at: DateTime<Utc>,
+    pub fetched_at: Timestamp,
 }
 
 impl ProjectCache {
@@ -32,13 +44,13 @@ impl ProjectCache {
     pub fn new(assignments: Vec<ProjectAssignment>) -> Self {
         Self {
             assignments,
-            fetched_at: Utc::now(),
+            fetched_at: clock_read(),
         }
     }
 
     /// Returns `true` if the cache is younger than 24 hours.
     pub fn is_valid(&self) -> bool {
-        Utc::now().signed_duration_since(self.fetched_at) < Duration::hours(24)
+        is_fresh(self.fetched_at)
     }
 
     /// Load from disk.  Returns `None` if the file is missing or cannot be parsed.
@@ -69,7 +81,7 @@ impl ProjectCache {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UserDirectoryCache {
     pub users: Vec<User>,
-    pub fetched_at: DateTime<Utc>,
+    pub fetched_at: Timestamp,
 }
 
 impl UserDirectoryCache {
@@ -77,13 +89,13 @@ impl UserDirectoryCache {
     pub fn new(users: Vec<User>) -> Self {
         Self {
             users,
-            fetched_at: Utc::now(),
+            fetched_at: clock_read(),
         }
     }
 
     /// Returns `true` if the cache is younger than 24 hours.
     pub fn is_valid(&self) -> bool {
-        Utc::now().signed_duration_since(self.fetched_at) < Duration::hours(24)
+        is_fresh(self.fetched_at)
     }
 
     /// Load from disk.  Returns `None` if the file is missing or cannot be parsed.
@@ -151,8 +163,8 @@ mod tests {
     #[test]
     fn test_stale_cache_is_invalid() {
         let mut cache = ProjectCache::new(dummy_assignments());
-        // Push fetched_at 25 hours into the past.
-        cache.fetched_at = Utc::now() - Duration::hours(25);
+        // Far older than the TTL.
+        cache.fetched_at = Timestamp::from_unix_seconds(0).unwrap();
         assert!(!cache.is_valid());
     }
 
@@ -195,7 +207,7 @@ mod tests {
     #[test]
     fn test_stale_user_directory_cache_is_invalid() {
         let mut cache = UserDirectoryCache::new(dummy_users());
-        cache.fetched_at = Utc::now() - Duration::hours(25);
+        cache.fetched_at = Timestamp::from_unix_seconds(0).unwrap();
         assert!(!cache.is_valid());
     }
 

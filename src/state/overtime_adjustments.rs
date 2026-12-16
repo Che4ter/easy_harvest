@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ pub struct OvertimeAdjustment {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct OvertimeAdjustmentStore {
     pub next_id: u64,
-    pub years: HashMap<i32, Vec<OvertimeAdjustment>>,
+    pub years: BTreeMap<i32, Vec<OvertimeAdjustment>>,
 }
 
 impl OvertimeAdjustmentStore {
@@ -86,7 +86,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = OvertimeAdjustmentStore {
             next_id: 3,
-            years: HashMap::new(),
+            years: BTreeMap::new(),
         };
         store.adjustments_for_mut(2026).push(OvertimeAdjustment {
             id: 1,
