@@ -361,6 +361,10 @@ impl Timestamp {
 /// The current instant: the one clock read of the program (ADR-0005). Local
 /// values come from [`Timestamp::to_local`].
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the one place that reads the system clock (ADR-0005)"
+)]
 pub fn system_now() -> Timestamp {
     Timestamp(Utc::now())
 }
@@ -673,10 +677,11 @@ mod tests {
 
     #[test]
     fn system_now_lies_between_two_reads() {
-        let before = Utc::now();
+        let before = system_now();
         let got = system_now();
-        let after = Utc::now();
-        assert!(before <= got.0 && got.0 <= after);
+        let after = system_now();
+        assert!(before <= got && got <= after);
+        assert!(got.seconds_since(Timestamp::from_unix_seconds(0).expect("epoch")) > 1_700_000_000);
     }
 
     #[test]

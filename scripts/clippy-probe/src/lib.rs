@@ -35,3 +35,12 @@ fn handle_block_on(h: tokio::runtime::Handle) {
 fn futures_block_on() {
     futures::executor::block_on(async {});
 }
+fn local_now() {
+    let _ = chrono::Local::now();
+}
+fn utc_now() {
+    let _ = chrono::Utc::now();
+}
+fn system_time_now() {
+    let _ = std::time::SystemTime::now();
+}
