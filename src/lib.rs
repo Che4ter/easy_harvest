@@ -3,6 +3,7 @@ pub mod autostart;
 pub mod harvest;
 pub mod state;
 pub mod stats;
+pub mod time;
 #[cfg(not(target_os = "macos"))]
 pub mod tray;
 pub mod ui;

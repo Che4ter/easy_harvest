@@ -87,9 +87,9 @@ pub fn format_hhmm(hours: f64) -> String {
 /// Returns `None` if the value is ≤ 0 or unparseable.
 pub fn parse_hours(s: &str) -> Option<f64> {
     let s = s.trim().replace(',', ".");
-    if let Some(pos) = s.find(':') {
-        let h: f64 = s[..pos].parse().ok()?;
-        let m: f64 = s[pos + 1..].parse().ok()?;
+    if let Some((h, m)) = s.split_once(':') {
+        let h: f64 = h.parse().ok()?;
+        let m: f64 = m.parse().ok()?;
         if !(0.0..60.0).contains(&m) {
             return None;
         }
@@ -857,6 +857,9 @@ mod tests {
         assert_eq!(parse_hours(""), None);
         assert_eq!(parse_hours("::"), None);
         assert_eq!(parse_hours("1:2:3"), None);
+        assert_eq!(parse_hours("é:30"), None);
+        assert_eq!(parse_hours("1:é"), None);
+        assert_eq!(parse_hours("é"), None);
     }
 
     #[test]

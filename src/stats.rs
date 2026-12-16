@@ -4,6 +4,7 @@ use chrono::{Datelike, Duration, NaiveDate};
 
 use crate::harvest::models::TimeEntry;
 use crate::state::settings::PublicHoliday;
+use crate::time::{month_end, month_start, year_bounds};
 
 // ---------------------------------------------------------------------------
 // Result types
@@ -166,7 +167,21 @@ pub fn year_to_date_balance(
     manual_adjustments_hours: f64,
     as_of: NaiveDate,
 ) -> YearBalance {
-    let (year_start, to) = year_bounds(year);
+    // A year outside the supported range has no days: an empty balance.
+    let Some((year_start, to)) = year_bounds(year) else {
+        return YearBalance {
+            carryover_hours,
+            manual_adjustments_hours,
+            total_balance: carryover_hours + manual_adjustments_hours,
+            period: PeriodStats {
+                total_hours: 0.0,
+                expected_hours: 0.0,
+                balance_hours: 0.0,
+                working_days_expected: 0,
+                days_with_entries: 0,
+            },
+        };
+    };
     let from = effective_start
         .filter(|d| d.year() == year && *d > year_start)
         .unwrap_or(year_start);
@@ -220,12 +235,20 @@ pub fn month_summaries(
 ) -> Vec<MonthSummary> {
     (1..=12)
         .map(|month| {
-            let (month_start, to) = month_bounds(year, month);
+            // An impossible month is an empty month.
+            let Some((first, to)) = month_bounds(year, month) else {
+                return MonthSummary {
+                    month,
+                    total_hours: 0.0,
+                    expected_hours: 0.0,
+                    balance_hours: 0.0,
+                };
+            };
             // Clamp `from` to effective_start so months before employment don't
             // accumulate expected hours.
             let from = match effective_start {
-                Some(start) if start > month_start => start,
-                _ => month_start,
+                Some(start) if start > first => start,
+                _ => first,
             };
             let stats = period_stats(
                 entries,
@@ -308,23 +331,10 @@ pub fn week_bounds(date: NaiveDate) -> (NaiveDate, NaiveDate) {
 }
 
 /// First and last day of a calendar month.
-pub fn month_bounds(year: i32, month: u32) -> (NaiveDate, NaiveDate) {
-    let start = NaiveDate::from_ymd_opt(year, month, 1).expect("invalid month");
-    let next = if month == 12 {
-        NaiveDate::from_ymd_opt(year + 1, 1, 1)
-    } else {
-        NaiveDate::from_ymd_opt(year, month + 1, 1)
-    }
-    .expect("invalid month");
-    (start, next - Duration::days(1))
-}
-
-/// First and last day of a calendar year.
-pub fn year_bounds(year: i32) -> (NaiveDate, NaiveDate) {
-    (
-        NaiveDate::from_ymd_opt(year, 1, 1).expect("invalid year"),
-        NaiveDate::from_ymd_opt(year, 12, 31).expect("invalid year"),
-    )
+///
+/// `None` for a month outside 1..=12 or a year outside the supported range.
+pub fn month_bounds(year: i32, month: u32) -> Option<(NaiveDate, NaiveDate)> {
+    Some((month_start(year, month)?, month_end(year, month)?))
 }
 
 fn parse_date(s: &str) -> Result<NaiveDate, chrono::ParseError> {
@@ -860,17 +870,17 @@ mod tests {
 
     #[test]
     fn test_month_bounds() {
-        let (start, end) = month_bounds(2025, 2);
+        let (start, end) = month_bounds(2025, 2).unwrap();
         assert_eq!(start, NaiveDate::from_ymd_opt(2025, 2, 1).unwrap());
         assert_eq!(end, NaiveDate::from_ymd_opt(2025, 2, 28).unwrap());
 
-        let (_, end_jan) = month_bounds(2025, 1);
+        let (_, end_jan) = month_bounds(2025, 1).unwrap();
         assert_eq!(end_jan, NaiveDate::from_ymd_opt(2025, 1, 31).unwrap());
     }
 
     #[test]
     fn test_month_bounds_december_wraps() {
-        let (start, end) = month_bounds(2025, 12);
+        let (start, end) = month_bounds(2025, 12).unwrap();
         assert_eq!(start, NaiveDate::from_ymd_opt(2025, 12, 1).unwrap());
         assert_eq!(end, NaiveDate::from_ymd_opt(2025, 12, 31).unwrap());
     }

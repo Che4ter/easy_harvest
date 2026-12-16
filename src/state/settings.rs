@@ -70,7 +70,7 @@ fn days_as_f64(days: i64) -> f64 {
     clippy::many_single_char_names,
     reason = "names follow the published Anonymous Gregorian algorithm"
 )]
-fn easter_sunday(year: i32) -> NaiveDate {
+fn easter_sunday(year: i32) -> Option<NaiveDate> {
     let a = year % 19;
     let b = year / 100;
     let c = year % 100;
@@ -89,11 +89,6 @@ fn easter_sunday(year: i32) -> NaiveDate {
         .ok()
         .zip(u32::try_from(day).ok())
         .and_then(|(month, day)| NaiveDate::from_ymd_opt(year, month, day))
-        .unwrap_or_else(|| {
-            panic!(
-                "easter algorithm produced invalid date for year {year}: month={month} day={day}"
-            )
-        })
 }
 
 /// Generate Swiss cantonal public holidays for the given year.
@@ -102,84 +97,38 @@ fn easter_sunday(year: i32) -> NaiveDate {
 /// company-observed days (Ostermontag, Pfingstmontag, Heiligabend,
 /// Stephanstag, Silvester).
 pub fn swiss_public_holidays(year: i32) -> Vec<PublicHoliday> {
-    let easter = easter_sunday(year);
-    let d = |m, day| {
-        NaiveDate::from_ymd_opt(year, m, day).unwrap_or_else(|| {
-            panic!("fixed holiday date invalid for year {year}: month={m} day={day}")
-        })
+    // A year outside the supported date range has no holidays.
+    let Some(easter) = easter_sunday(year) else {
+        return Vec::new();
     };
-    vec![
-        PublicHoliday {
-            date: d(1, 1),
-            name: "Neujahr".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: easter - Duration::days(2),
-            name: "Karfreitag".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: easter + Duration::days(1),
-            name: "Ostermontag".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: d(5, 1),
-            name: "Tag der Arbeit".into(),
-            half_day: true,
-        },
-        PublicHoliday {
-            date: easter + Duration::days(39),
-            name: "Auffahrt".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: easter + Duration::days(50),
-            name: "Pfingstmontag".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: easter + Duration::days(60),
-            name: "Fronleichnam".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: d(8, 1),
-            name: "Bundesfeiertag".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: d(8, 15),
-            name: "Mariä Himmelfahrt".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: d(11, 1),
-            name: "Allerheiligen".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: d(12, 24),
-            name: "Heiligabend".into(),
-            half_day: true,
-        },
-        PublicHoliday {
-            date: d(12, 25),
-            name: "Weihnachtstag".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: d(12, 26),
-            name: "Stephanstag".into(),
-            half_day: false,
-        },
-        PublicHoliday {
-            date: d(12, 31),
-            name: "Silvester".into(),
-            half_day: true,
-        },
-    ]
+    let fixed = |m, day| NaiveDate::from_ymd_opt(year, m, day);
+    let after_easter = |days| easter.checked_add_signed(Duration::days(days));
+    let table = [
+        (fixed(1, 1), "Neujahr", false),
+        (after_easter(-2), "Karfreitag", false),
+        (after_easter(1), "Ostermontag", false),
+        (fixed(5, 1), "Tag der Arbeit", true),
+        (after_easter(39), "Auffahrt", false),
+        (after_easter(50), "Pfingstmontag", false),
+        (after_easter(60), "Fronleichnam", false),
+        (fixed(8, 1), "Bundesfeiertag", false),
+        (fixed(8, 15), "Mariä Himmelfahrt", false),
+        (fixed(11, 1), "Allerheiligen", false),
+        (fixed(12, 24), "Heiligabend", true),
+        (fixed(12, 25), "Weihnachtstag", false),
+        (fixed(12, 26), "Stephanstag", false),
+        (fixed(12, 31), "Silvester", true),
+    ];
+    table
+        .into_iter()
+        .filter_map(|(date, name, half_day)| {
+            Some(PublicHoliday {
+                date: date?,
+                name: name.into(),
+                half_day,
+            })
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -285,19 +234,16 @@ pub fn effective_holiday_days(
     {
         return 0.0;
     }
-    let base = if let Some(fwd) = first_work_day {
-        if fwd.year() == year {
-            let year_start = NaiveDate::from_ymd_opt(year, 1, 1).unwrap();
-            let year_end = NaiveDate::from_ymd_opt(year, 12, 31).unwrap();
-            let days_in_year = year_end.signed_duration_since(year_start).num_days() + 1;
-            let days_worked = (year_end.signed_duration_since(fwd).num_days() + 1)
-                .min(days_in_year)
-                .max(0);
-            f64::from(total_holiday_days_per_year) * days_as_f64(days_worked)
-                / days_as_f64(days_in_year)
-        } else {
-            f64::from(total_holiday_days_per_year)
-        }
+    let base = if let Some(fwd) = first_work_day
+        && fwd.year() == year
+        && let Some((year_start, year_end)) = crate::time::year_bounds(year)
+    {
+        let days_in_year = year_end.signed_duration_since(year_start).num_days() + 1;
+        let days_worked = (year_end.signed_duration_since(fwd).num_days() + 1)
+            .min(days_in_year)
+            .max(0);
+        f64::from(total_holiday_days_per_year) * days_as_f64(days_worked)
+            / days_as_f64(days_in_year)
     } else {
         f64::from(total_holiday_days_per_year)
     };
@@ -807,10 +753,45 @@ mod tests {
         for (year, month, day) in known {
             assert_eq!(
                 easter_sunday(year),
-                NaiveDate::from_ymd_opt(year, month, day).unwrap(),
+                NaiveDate::from_ymd_opt(year, month, day),
                 "Easter {year}",
             );
         }
+    }
+
+    /// Renders Easter and the holiday list for 1900-2200 in the fixture's format.
+    fn render_swiss_holidays_1900_to_2200() -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for year in 1900..=2200 {
+            let easter = easter_sunday(year).unwrap();
+            writeln!(out, "easter {year} {easter}").unwrap();
+            for h in swiss_public_holidays(year) {
+                writeln!(out, "{year} {} {} {}", h.date, h.name, h.half_day).unwrap();
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn swiss_holidays_unchanged_1900_to_2200() {
+        // The fixture was captured from the implementation before the checked
+        // date construction rewrite (commit 81ea66d).
+        let expected = include_str!("../../tests/fixtures/swiss_holidays_1900_2200.txt");
+        assert!(
+            render_swiss_holidays_1900_to_2200() == expected,
+            "holiday output differs from tests/fixtures/swiss_holidays_1900_2200.txt"
+        );
+    }
+
+    #[test]
+    fn easter_sunday_none_outside_chrono_range() {
+        assert_eq!(easter_sunday(i32::MAX), None);
+        assert_eq!(easter_sunday(i32::MIN), None);
+        assert!(swiss_public_holidays(i32::MAX).is_empty());
+        assert!(swiss_public_holidays(i32::MIN).is_empty());
+        assert!(easter_sunday(1900).is_some());
+        assert!(easter_sunday(2200).is_some());
     }
 
     #[test]
@@ -856,7 +837,7 @@ mod tests {
             assert_eq!(by_name("Silvester").date.day(), 31);
 
             // Easter-derived holidays have the correct offset from Easter Sunday.
-            let easter = easter_sunday(year);
+            let easter = easter_sunday(year).unwrap();
             assert_eq!(by_name("Karfreitag").date, easter - Duration::days(2));
             assert_eq!(by_name("Ostermontag").date, easter + Duration::days(1));
             assert_eq!(by_name("Auffahrt").date, easter + Duration::days(39));

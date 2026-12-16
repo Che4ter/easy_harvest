@@ -7,7 +7,7 @@ paths:
 
 - **RS-01** Suppress a lint only with `#[expect(lint, reason = "…")]` whose reason says why this site is right, never with `#[allow]`. *(check: clippy::allow_attributes, clippy::allow_attributes_without_reason)*
 - **RS-02** Lint levels live only in the `[lints]` table of `Cargo.toml`; no `#![warn]`, `#![deny]` or `#![deny(warnings)]` in source. *(review: does the change set a lint level in a source file?)*
-- **RS-03** Non-test code does not call `.unwrap()` or `.expect()`; a true invariant uses `expect("why it holds")` under `#[expect(clippy::expect_used, reason = "…")]`. *(planned check: clippy::unwrap_used, clippy::expect_used (theme panics))*
+- **RS-03** Non-test code does not call `.unwrap()` or `.expect()`; a true invariant uses `expect("why it holds")` under `#[expect(clippy::expect_used, reason = "…")]`. *(check: clippy::unwrap_used, clippy::expect_used)*
 - **RS-04** Handle or report every `Result`; a deliberate discard carries `#[expect(clippy::let_underscore_must_use, reason = "…")]`. *(planned check: clippy::let_underscore_must_use (theme errors))*
 - **RS-05** Convert numbers with `From` when widening and `TryFrom` when narrowing; `as` only for an intended truncation or rounding, named in an `#[expect]` reason or a helper. *(check: clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_precision_loss, clippy::cast_sign_loss)*
 - **RS-06** A parameter the function does not consume is borrowed (`&str`, `&[T]`, `&Path`), and no `.clone()` is added only to satisfy the borrow checker. *(check: clippy::needless_pass_by_value)*

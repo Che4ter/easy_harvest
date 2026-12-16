@@ -81,8 +81,9 @@ impl ProjectTrackingLayout {
             if current.contains(key) || self.order.contains(key) {
                 continue;
             }
-            let insert_at = previous[..i]
+            let insert_at = previous
                 .iter()
+                .take(i)
                 .rev()
                 .find_map(|k| self.order.iter().position(|o| o == k))
                 .map_or(0, |pos| pos + 1);

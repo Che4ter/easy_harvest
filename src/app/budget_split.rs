@@ -138,8 +138,9 @@ pub fn compute_person_split(
         && let Some(pos) = others.iter().position(|u| u.0 == me)
     {
         let mine = others.remove(pos);
-        let displaced = users.pop().expect("top_n > 0 and others non-empty");
-        others.push(displaced);
+        if let Some(displaced) = users.pop() {
+            others.push(displaced);
+        }
         users.push(mine);
         users.sort_by(by_hours);
     }

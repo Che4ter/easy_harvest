@@ -48,17 +48,15 @@ impl EntryForm {
             "{} > {} — {}",
             entry.client.name, entry.project.name, entry.task.name
         );
-        let idx = options
+        let found = options
             .iter()
-            .position(|o| o.project_id == entry.project.id && o.task_id == entry.task.id);
+            .enumerate()
+            .find(|(_, o)| o.project_id == entry.project.id && o.task_id == entry.task.id);
+        let idx = found.map(|(i, _)| i);
         let key = Some((entry.project.id, entry.task.id));
         Self {
             editing_id: Some(entry.id),
-            project_query: if let Some(i) = idx {
-                options[i].search_text.clone()
-            } else {
-                display
-            },
+            project_query: found.map_or(display, |(_, o)| o.search_text.clone()),
             selected_project_idx: idx,
             selected_project_key: key,
             hours_input: crate::ui::format_hhmm(entry.hours),
@@ -296,8 +294,8 @@ impl EasyHarvest {
                     Ok(updated) => {
                         let old = self.entries.iter().find(|e| e.id == updated.id).cloned();
                         self.apply_booking_to_budgets(old.as_ref(), Some(&updated));
-                        if let Some(pos) = self.entries.iter().position(|e| e.id == updated.id) {
-                            self.entries[pos] = updated;
+                        if let Some(slot) = self.entries.iter_mut().find(|e| e.id == updated.id) {
+                            *slot = updated;
                         }
                         self.entry_form = None;
                     }
@@ -480,12 +478,12 @@ impl EasyHarvest {
                     return Task::none();
                 };
                 let opts = self.cached_project_options.clone();
-                let pos = opts
+                let found = opts
                     .iter()
-                    .position(|o| o.project_id == tpl.project_id && o.task_id == tpl.task_id);
+                    .enumerate()
+                    .find(|(_, o)| o.project_id == tpl.project_id && o.task_id == tpl.task_id);
                 let form = self.entry_form.get_or_insert_with(EntryForm::new);
-                if let Some(p) = pos {
-                    let opt = &opts[p];
+                if let Some((p, opt)) = found {
                     form.project_query = format!(
                         "{} \u{203a} {} \u{2014} {}",
                         opt.client_name, opt.project_name, opt.task_name

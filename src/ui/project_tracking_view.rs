@@ -293,7 +293,12 @@ fn colored_segments(split: &PersonSplit) -> Vec<(&crate::app::Segment, Color)> {
         .filter(|s| s.hours > 0.0)
         .map(|s| {
             let color = if s.user_id.is_some() {
-                let c = SPLIT_PALETTE[named % SPLIT_PALETTE.len()];
+                let c = SPLIT_PALETTE
+                    .iter()
+                    .cycle()
+                    .nth(named)
+                    .copied()
+                    .unwrap_or(OTHERS_COLOR);
                 named += 1;
                 c
             } else {
@@ -769,6 +774,25 @@ mod tests {
             manual_split_segments(&summary(BudgetScope::MeAndTeam, &[(1, 12.0), (2, 0.0)]))
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn colors_wrap_around_the_palette_and_others_keep_their_own() {
+        let people: Vec<(i64, f64)> = (1..=6).map(|id| (id, 1.0)).collect();
+        let mut s = summary(BudgetScope::MeAndTeam, &people);
+        s.split.segments.push(Segment {
+            user_id: None,
+            label: "Others".into(),
+            hours: 1.0,
+        });
+        let colors: Vec<Color> = colored_segments(&s.split)
+            .into_iter()
+            .map(|(_, c)| c)
+            .collect();
+        assert_eq!(colors.len(), 7);
+        assert_eq!(colors[4], SPLIT_PALETTE[0]);
+        assert_eq!(colors[5], SPLIT_PALETTE[1]);
+        assert_eq!(colors[6], OTHERS_COLOR);
     }
 
     #[test]

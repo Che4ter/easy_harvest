@@ -1,6 +1,6 @@
 use super::{
-    Datelike, EasyHarvest, InstallError, Local, Message, NaiveDate, Page, SettingsMsg, Task,
-    TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
+    EasyHarvest, InstallError, Local, Message, NaiveDate, Page, SettingsMsg, Task, TeamMsg,
+    UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
 };
 
 // ── Date picker state ───────────────────────────────────────────────────────
@@ -458,23 +458,18 @@ impl EasyHarvest {
             }
 
             NavMsg::DatePickerMonthPrev => {
-                let d = self.date_picker.month;
-                self.date_picker.month = if d.month() == 1 {
-                    NaiveDate::from_ymd_opt(d.year() - 1, 12, 1).expect("valid backward date")
-                } else {
-                    NaiveDate::from_ymd_opt(d.year(), d.month() - 1, 1)
-                        .expect("valid backward date")
-                };
+                // Out of range: the view stays on the current month.
+                if let Some(prev) = crate::time::shift_month(self.date_picker.month, -1) {
+                    self.date_picker.month = prev;
+                }
                 Task::none()
             }
 
             NavMsg::DatePickerMonthNext => {
-                let d = self.date_picker.month;
-                self.date_picker.month = if d.month() == 12 {
-                    NaiveDate::from_ymd_opt(d.year() + 1, 1, 1).expect("valid forward date")
-                } else {
-                    NaiveDate::from_ymd_opt(d.year(), d.month() + 1, 1).expect("valid forward date")
-                };
+                // Out of range: the view stays on the current month.
+                if let Some(next) = crate::time::shift_month(self.date_picker.month, 1) {
+                    self.date_picker.month = next;
+                }
                 Task::none()
             }
 
