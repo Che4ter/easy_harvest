@@ -1,0 +1,5 @@
+disallowed-methods = [
+    # { path = "x::gone", reason = "removed" },
+    { path = "a::b", reason = "x" },
+]
+# disallowed-types = [{ path = "c::d", reason = "y" }]

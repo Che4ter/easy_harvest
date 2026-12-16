@@ -20,6 +20,9 @@ cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warning
 step "disallowed paths in clippy.toml resolve"
 scripts/check-disallowed.sh
 
+step "check-disallowed extraction test"
+scripts/test-check-disallowed.sh
+
 step "cargo test --locked"
 cargo test --locked
 
