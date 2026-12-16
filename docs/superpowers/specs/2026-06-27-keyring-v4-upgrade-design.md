@@ -1,3 +1,5 @@
+> **Status (2026-12-16):** history — design of the keyring v3 to v4 upgrade
+
 # keyring v3 → v4 Upgrade Design
 
 **Date:** 2026-06-27

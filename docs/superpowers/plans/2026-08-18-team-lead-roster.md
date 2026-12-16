@@ -1,3 +1,5 @@
+> **Status (2026-12-16):** history — implementation plan for the team lead roster and stats
+
 # Team Lead Roster & Stats Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
