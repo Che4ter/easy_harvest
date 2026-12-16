@@ -47,24 +47,31 @@ impl WorkDayStore {
     /// "file missing") instead marks the store so [`Self::save`] refuses to
     /// write, rather than risk overwriting real data with this incomplete
     /// in-memory copy.
-    pub fn load(data_dir: &Path, year: i32, month: u32) -> Self {
+    ///
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(
+        data_dir: &Path,
+        year: i32,
+        month: u32,
+    ) -> (Self, Option<crate::state::io::CorruptFile>) {
         let path = Self::path(data_dir, year, month);
-        let (days, load_failed) = match super::io::load_json_checked(&path) {
-            Ok(days) => (days.unwrap_or_default(), false),
+        let (days, load_failed, backup) = match super::io::load_json_checked(&path) {
+            Ok(loaded) => {
+                let (days, backup) = loaded.into_parts();
+                (days.unwrap_or_default(), false, backup)
+            }
             Err(e) => {
-                eprintln!(
-                    "Warning: failed to read {}: {e} — refusing to save this month until it can be read again",
-                    path.display()
-                );
-                (BTreeMap::new(), true)
+                tracing::warn!(path = %path.display(), error = %e, "failed to read file, refusing to save this month until it can be read again");
+                (BTreeMap::new(), true, None)
             }
         };
-        Self {
+        let store = Self {
             year,
             month,
             days,
             load_failed,
-        }
+        };
+        (store, backup)
     }
 
     /// Persist the store to disk (creates parent directories as needed).
@@ -76,20 +83,20 @@ impl WorkDayStore {
     ///
     /// # Errors
     ///
-    /// - Returns an error of kind [`std::io::ErrorKind::Other`] without writing if the load of this store failed to read the existing file.
-    /// - Otherwise returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
-    pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
+    /// - Returns [`super::StoreError::NotLoaded`] without writing if the load of this store failed to read the existing file.
+    /// - Otherwise returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the days cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
         if self.load_failed {
-            return Err(std::io::Error::other(format!(
-                "not saving {}-{:02}: the existing file could not be read earlier in this session",
-                self.year, self.month
-            )));
+            return Err(super::StoreError::NotLoaded {
+                year: self.year,
+                month: self.month,
+            });
         }
         let path = Self::path(data_dir, self.year, self.month);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            super::io::create_dir(parent)?;
         }
-        let json = serde_json::to_string_pretty(&self.days).map_err(std::io::Error::other)?;
+        let json = super::io::to_json(&path, &self.days)?;
         super::io::atomic_write(&path, &json)
     }
 
@@ -136,7 +143,7 @@ mod tests {
 
     #[test]
     fn test_get_or_default_missing() {
-        let store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4);
+        let store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4).0;
         let day = store.get_or_default(date(10));
         assert_eq!(day.date, date(10));
         assert!(day.start_time.is_none());
@@ -144,7 +151,7 @@ mod tests {
 
     #[test]
     fn test_set_and_get() {
-        let mut store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4);
+        let mut store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4).0;
         let mut day = store.get_or_default(date(10));
         day.start(t(9, 0));
         store.set(day);
@@ -155,7 +162,7 @@ mod tests {
 
     #[test]
     fn test_set_overwrites_existing() {
-        let mut store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4);
+        let mut store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4).0;
         let mut day = store.get_or_default(date(10));
         day.start(t(9, 0));
         store.set(day);
@@ -171,7 +178,7 @@ mod tests {
     #[test]
     fn test_save_and_load_roundtrip() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let mut store = WorkDayStore::load(dir.path(), 2026, 4);
+        let mut store = WorkDayStore::load(dir.path(), 2026, 4).0;
 
         let mut day1 = store.get_or_default(date(7));
         day1.start(t(9, 0));
@@ -184,7 +191,7 @@ mod tests {
 
         store.save(dir.path()).expect("save failed");
 
-        let loaded = WorkDayStore::load(dir.path(), 2026, 4);
+        let loaded = WorkDayStore::load(dir.path(), 2026, 4).0;
         let d7 = loaded.get(date(7)).unwrap();
         assert_eq!(d7.start_time, Some(t(9, 0)));
         assert_eq!(d7.end_time, Some(t(17, 0)));
@@ -196,12 +203,35 @@ mod tests {
 
     #[test]
     fn test_all_days_sorted() {
-        let mut store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4);
+        let mut store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4).0;
         store.set(WorkDay::new(date(10)));
         store.set(WorkDay::new(date(7)));
         store.set(WorkDay::new(date(14)));
 
         let dates: Vec<NaiveDate> = store.all_days().map(|d| d.date).collect();
         assert_eq!(dates, vec![date(7), date(10), date(14)]);
+    }
+
+    #[test]
+    fn save_after_failed_load_is_not_loaded_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = WorkDayStore::path(dir.path(), 2026, 4);
+        std::fs::create_dir_all(&file).unwrap();
+        let (store, backup) = WorkDayStore::load(dir.path(), 2026, 4);
+        assert_eq!(backup, None);
+        let err = store.save(dir.path()).unwrap_err();
+        assert!(matches!(
+            err,
+            crate::state::StoreError::NotLoaded {
+                year: 2026,
+                month: 4
+            }
+        ));
+        assert_eq!(
+            err.to_string(),
+            "not saving 2026-04: the existing file could not be read earlier in this session"
+        );
+        // Still the directory the test made: nothing replaced it.
+        assert!(file.is_dir());
     }
 }

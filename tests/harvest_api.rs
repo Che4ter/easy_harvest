@@ -60,7 +60,8 @@ fn client() -> HarvestClient {
         std::env::var("HARVEST_TOKEN").expect("Set HARVEST_TOKEN env var to run integration tests");
     let account_id = std::env::var("HARVEST_ACCOUNT_ID")
         .expect("Set HARVEST_ACCOUNT_ID env var to run integration tests");
-    HarvestClient::new(&token, &account_id).expect("Failed to build HTTP client")
+    HarvestClient::new(&easy_harvest::secret::ApiToken::new(token), &account_id)
+        .expect("Failed to build HTTP client")
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +240,12 @@ fn test_keyring_save_load() {
     let test_token = "test_token_easy_harvest_12345";
     let dir = tempfile::tempdir().expect("tempdir");
 
-    token::save(&token::OsKeyring, test_token, dir.path()).expect("save_token failed");
+    token::save(
+        &token::OsKeyring,
+        &easy_harvest::secret::ApiToken::new(test_token),
+        dir.path(),
+    )
+    .expect("save_token failed");
 
     // Surface the actual keyring error if load fails
     let entry = keyring::Entry::new("easy_harvest", "harvest_api_token")
@@ -342,7 +348,11 @@ async fn test_stats_holiday_year() {
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_unauthorized_error() {
-    let bad_client = HarvestClient::new("invalid-token", "000000").expect("failed to build client");
+    let bad_client = HarvestClient::new(
+        &easy_harvest::secret::ApiToken::new("invalid-token"),
+        "000000",
+    )
+    .expect("failed to build client");
 
     let result = bad_client.get_current_user().await;
 
@@ -360,10 +370,7 @@ async fn test_delete_nonexistent_entry_returns_api_error() {
     let result = client().delete_time_entry(1).await;
 
     assert!(
-        matches!(
-            result,
-            Err(HarvestError::Api { status: 404, .. } | HarvestError::Api { .. })
-        ),
+        matches!(result, Err(HarvestError::Api { .. })),
         "expected an API error for a nonexistent entry, got: {result:?}"
     );
 }

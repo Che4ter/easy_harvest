@@ -47,14 +47,16 @@ impl ProjectBudgetStore {
         self.years.entry(year).or_default()
     }
 
-    pub fn load(data_dir: &Path) -> Self {
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
         let path = data_dir.join("project_budgets.json");
         // Try new year-keyed format first (silent failure — old format tried next).
         if let Some(store) = super::io::try_load_json::<Self>(&path) {
-            return store;
+            return (store, None);
         }
         // Try migrating from the old flat format.
-        if let Some(old) = super::io::load_json::<LegacyProjectBudgets>(&path) {
+        let (legacy, backup) = super::io::load_json::<LegacyProjectBudgets>(&path).into_parts();
+        if let Some(old) = legacy {
             let current_year = chrono::Local::now().naive_local().year();
             let budgets: Vec<ProjectBudget> = old
                 .budgets
@@ -72,23 +74,25 @@ impl ProjectBudgetStore {
             if !budgets.is_empty() {
                 years.insert(current_year, budgets);
             }
-            return Self {
+            let store = Self {
                 next_id: old.next_id,
                 years,
             };
+            return (store, None);
         }
-        Self::default()
+        (Self::default(), backup)
     }
 
     /// Persist the budgets to `project_budgets.json` in `data_dir`.
     ///
     /// # Errors
     ///
-    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
-    pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
-        std::fs::create_dir_all(data_dir)?;
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        super::io::atomic_write(&data_dir.join("project_budgets.json"), &json)
+    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
+        super::io::create_dir(data_dir)?;
+        let path = data_dir.join("project_budgets.json");
+        let json = super::io::to_json(&path, self)?;
+        super::io::atomic_write(&path, &json)
     }
 }
 
@@ -184,7 +188,7 @@ mod tests {
         store.next_id = 3;
         store.save(dir.path()).unwrap();
 
-        let loaded = ProjectBudgetStore::load(dir.path());
+        let loaded = ProjectBudgetStore::load(dir.path()).0;
         assert_eq!(loaded.next_id, 3);
         assert_eq!(loaded.budgets_for(2025).len(), 1);
         assert_eq!(loaded.budgets_for(2025)[0].name, "Alpha");
@@ -215,12 +219,28 @@ mod tests {
         )
         .unwrap();
 
-        let loaded = ProjectBudgetStore::load(dir.path());
+        let loaded = ProjectBudgetStore::load(dir.path()).0;
         assert_eq!(loaded.next_id, 5);
         let current_year = chrono::Local::now().naive_local().year();
         let budgets = loaded.budgets_for(current_year);
         assert_eq!(budgets.len(), 1);
         assert_eq!(budgets[0].name, "Old Budget");
         assert_eq!(budgets[0].id, 1);
+    }
+
+    #[test]
+    fn load_reports_a_corrupt_file_and_its_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("project_budgets.json");
+        std::fs::write(&file, b"not json").unwrap();
+        let (store, corrupt) = ProjectBudgetStore::load(dir.path());
+        assert!(store.budgets_for(2026).is_empty());
+        assert_eq!(
+            corrupt,
+            Some(crate::state::io::CorruptFile {
+                file,
+                backup: Some(dir.path().join("project_budgets.json.corrupt")),
+            })
+        );
     }
 }

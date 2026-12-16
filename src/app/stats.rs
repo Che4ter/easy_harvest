@@ -17,18 +17,31 @@ pub struct ValidatedAdjustment {
     pub reason: String,
 }
 
+/// Why an overtime adjustment form was rejected. `Display` is the text the form shows.
+#[derive(Debug, thiserror::Error)]
+pub enum AdjustmentError {
+    #[error("Enter a valid date (DD.MM.YYYY).")]
+    Date(#[source] chrono::ParseError),
+    #[error("Date must be in year {expected_year}.")]
+    Year { expected_year: i32 },
+    #[error("Enter a non-zero number of hours (negative to subtract).")]
+    Hours,
+    #[error("Enter a reason for the adjustment.")]
+    Reason,
+}
+
 impl OvertimeAdjustmentForm {
     /// Check the form and return the validated adjustment.
     ///
     /// # Errors
     ///
     /// - A message if the date is not `DD.MM.YYYY` or `YYYY-MM-DD`, if it lies outside `expected_year`, if the hours are not a non-zero number, or if the reason is empty.
-    pub fn validate(&self, expected_year: i32) -> Result<ValidatedAdjustment, String> {
+    pub fn validate(&self, expected_year: i32) -> Result<ValidatedAdjustment, AdjustmentError> {
         let date = NaiveDate::parse_from_str(self.date_input.trim(), "%d.%m.%Y")
             .or_else(|_| NaiveDate::parse_from_str(self.date_input.trim(), "%Y-%m-%d"))
-            .map_err(|_| "Enter a valid date (DD.MM.YYYY).".to_string())?;
+            .map_err(AdjustmentError::Date)?;
         if date.year() != expected_year {
-            return Err(format!("Date must be in year {expected_year}."));
+            return Err(AdjustmentError::Year { expected_year });
         }
         let hours: f64 = self
             .hours_input
@@ -36,12 +49,10 @@ impl OvertimeAdjustmentForm {
             .parse()
             .ok()
             .filter(|&v: &f64| v != 0.0)
-            .ok_or_else(|| {
-                "Enter a non-zero number of hours (negative to subtract).".to_string()
-            })?;
+            .ok_or(AdjustmentError::Hours)?;
         let reason = self.reason_input.trim().to_string();
         if reason.is_empty() {
-            return Err("Enter a reason for the adjustment.".into());
+            return Err(AdjustmentError::Reason);
         }
         Ok(ValidatedAdjustment {
             date,
@@ -227,7 +238,7 @@ impl EasyHarvest {
                     Ok(v) => v,
                     Err(e) => {
                         if let Some(f) = &mut self.overtime_adj_form {
-                            f.error = Some(e);
+                            f.error = Some(e.to_string());
                         }
                         return Task::none();
                     }

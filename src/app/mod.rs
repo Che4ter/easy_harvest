@@ -21,6 +21,24 @@ use crate::ui::{
 };
 use crate::update_installer::{InstallError, UpdateAssets};
 
+/// Log an error and return the text to show the user.
+///
+/// Logs with `%e` only: `Display` already holds the cause, so the source chain
+/// would write it twice. A `StoreError` adds the file it was working on as the
+/// `path` field, which `Display` leaves out. Never pass a value that holds a
+/// secret or a response body.
+pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
+    let path = e
+        .downcast_ref::<crate::state::StoreError>()
+        .and_then(crate::state::StoreError::path);
+    if let Some(path) = path {
+        tracing::error!(error = %e, path = %path.display(), "operation failed");
+    } else {
+        tracing::error!(error = %e, "operation failed");
+    }
+    e.to_string()
+}
+
 mod billable;
 mod budget_split;
 mod entries;
@@ -475,27 +493,94 @@ impl std::fmt::Debug for EasyHarvest {
     }
 }
 
+/// The stores read from the data directory at start-up, with the one banner
+/// naming the backups of every corrupt file found.
+struct StartupStores {
+    settings: Settings,
+    work_day_store: WorkDayStore,
+    favorites: Favorites,
+    templates: Templates,
+    project_tracking: ProjectTrackingPageState,
+    overtime_adjustments: OvertimeAdjustmentStore,
+    team_settings: crate::state::team::TeamSettings,
+    banner: Option<String>,
+}
+
+/// Add `banner` to the error banner on a new line, keeping what is there.
+pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
+    *slot = Some(match slot.take() {
+        Some(earlier) => format!("{earlier}\n{banner}"),
+        None => banner,
+    });
+}
+
+/// Load every start-up store below the bootstrap's data directory.
+/// `bootstrap_corrupt` is the report of the bootstrap load, which happens
+/// before this (it reads the OS config directory, not the data directory).
+fn load_startup_stores(
+    bootstrap: &BootstrapConfig,
+    bootstrap_corrupt: Option<crate::state::io::CorruptFile>,
+    today: NaiveDate,
+) -> StartupStores {
+    let mut corrupt = Vec::new();
+    corrupt.extend(bootstrap_corrupt);
+    let (settings, c) = Settings::load(&bootstrap.data_dir);
+    corrupt.extend(c);
+    let (work_day_store, c) = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
+    corrupt.extend(c);
+    let (favorites, c) = Favorites::load(&settings.data_dir);
+    corrupt.extend(c);
+    let (templates, c) = Templates::load(&settings.data_dir);
+    corrupt.extend(c);
+    let (project_tracking, c) = ProjectTrackingPageState::new(&settings.data_dir, today.year());
+    corrupt.extend(c);
+    let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(&settings.data_dir);
+    corrupt.extend(c);
+    let (team_settings, c) = crate::state::team::TeamSettings::load(&settings.data_dir);
+    corrupt.extend(c);
+    StartupStores {
+        settings,
+        work_day_store,
+        favorites,
+        templates,
+        project_tracking,
+        overtime_adjustments,
+        team_settings,
+        banner: crate::state::io::corrupt_banner(&corrupt),
+    }
+}
+
+/// The start-up banner: the corrupt-file report and the logging notice, if any.
+fn join_notices(banner: Option<String>, logging_notice: Option<&str>) -> Option<String> {
+    match (banner, logging_notice) {
+        (Some(banner), Some(notice)) => Some(format!("{banner} {notice}")),
+        (Some(text), None) => Some(text),
+        (None, notice) => notice.map(str::to_owned),
+    }
+}
+
 impl EasyHarvest {
     pub(crate) fn new() -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
 
-        let settings = Settings::load(&BootstrapConfig::load().data_dir);
-        #[cfg(debug_assertions)]
-        eprintln!("[startup] Settings::load          {:?}", t0.elapsed());
-
+        let (bootstrap, bootstrap_corrupt) = BootstrapConfig::load();
+        let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         let today = Local::now().naive_local().date();
-        let work_day_store = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
+        let StartupStores {
+            settings,
+            work_day_store,
+            favorites,
+            templates,
+            project_tracking,
+            overtime_adjustments,
+            team_settings,
+            banner: startup_banner,
+        } = load_startup_stores(&bootstrap, bootstrap_corrupt, today);
+        let startup_banner =
+            join_notices(startup_banner, logging.check_data_dir(&settings.data_dir));
         #[cfg(debug_assertions)]
-        eprintln!("[startup] WorkDayStore::load       {:?}", t0.elapsed());
-
-        let favorites = Favorites::load(&settings.data_dir);
-        let templates = Templates::load(&settings.data_dir);
-        let project_tracking = ProjectTrackingPageState::new(&settings.data_dir, today.year());
-        let overtime_adjustments = OvertimeAdjustmentStore::load(&settings.data_dir);
-        let team_settings = crate::state::team::TeamSettings::load(&settings.data_dir);
-        #[cfg(debug_assertions)]
-        eprintln!("[startup] JSON loads done          {:?}", t0.elapsed());
+        tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
         let credentials: Box<dyn crate::state::token::CredentialStore> =
             Box::new(crate::state::token::OsKeyring);
@@ -503,7 +588,7 @@ impl EasyHarvest {
         // `apply_token_load` (with no token the Settings page opens).
         let loaded_token = crate::state::token::load(&*credentials, &settings.data_dir);
         #[cfg(debug_assertions)]
-        eprintln!("[startup] load_token (keyring)     {:?}", t0.elapsed());
+        tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
         let init_data_dir = settings.data_dir.display().to_string();
         let init_weekly = settings.total_weekly_hours.to_string();
@@ -535,7 +620,7 @@ impl EasyHarvest {
             holiday_stats: None,
             month_summaries: None,
             loading: false,
-            error_banner: None,
+            error_banner: startup_banner,
             token_notice: None,
             impersonating: None,
             entries_gen: 0,
@@ -614,7 +699,7 @@ impl EasyHarvest {
         };
 
         #[cfg(debug_assertions)]
-        eprintln!("[startup] EasyHarvest::new total   {:?}", t0.elapsed());
+        tracing::info!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
 
         (state, task)
     }
@@ -680,9 +765,9 @@ impl EasyHarvest {
             data_dir: data_dir.to_path_buf(),
             ..Default::default()
         };
-        let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month());
-        let overtime_adjustments = OvertimeAdjustmentStore::load(data_dir);
-        let team_settings = crate::state::team::TeamSettings::load(data_dir);
+        let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
+        let overtime_adjustments = OvertimeAdjustmentStore::load(data_dir).0;
+        let team_settings = crate::state::team::TeamSettings::load(data_dir).0;
         let mut state = Self {
             page: Page::Day,
             settings,
@@ -717,7 +802,7 @@ impl EasyHarvest {
             work_day_edit: WorkDayEditState::default(),
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
-            project_tracking: ProjectTrackingPageState::new(data_dir, today.year()),
+            project_tracking: ProjectTrackingPageState::new(data_dir, today.year()).0,
             team_settings,
             team: TeamPageState::new(),
             date_picker: DatePickerState::new(today),

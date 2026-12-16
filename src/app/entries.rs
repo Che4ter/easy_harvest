@@ -340,7 +340,7 @@ impl EasyHarvest {
                             .delete_time_entry(id)
                             .await
                             .map(|()| id)
-                            .map_err(|e| e.to_string())
+                            .map_err(|e| super::report(&e))
                     },
                     |result| Message::Entry(Box::new(EntryMsg::Deleted(result))),
                 )
@@ -369,7 +369,12 @@ impl EasyHarvest {
                     return Task::none();
                 };
                 Task::perform(
-                    async move { client.restart_timer(id).await.map_err(|e| e.to_string()) },
+                    async move {
+                        client
+                            .restart_timer(id)
+                            .await
+                            .map_err(|e| super::report(&e))
+                    },
                     |result| Message::Entry(Box::new(EntryMsg::TimerStarted(result))),
                 )
             }
@@ -382,7 +387,7 @@ impl EasyHarvest {
                     return Task::none();
                 };
                 Task::perform(
-                    async move { client.stop_timer(id).await.map_err(|e| e.to_string()) },
+                    async move { client.stop_timer(id).await.map_err(|e| super::report(&e)) },
                     |result| Message::Entry(Box::new(EntryMsg::TimerStopped(result))),
                 )
             }
@@ -597,7 +602,7 @@ impl EasyHarvest {
                     client
                         .update_time_entry(edit_id, &update)
                         .await
-                        .map_err(|e| e.to_string())
+                        .map_err(|e| super::report(&e))
                 },
                 |result| Message::Entry(Box::new(EntryMsg::Updated(result))),
             )
@@ -614,14 +619,14 @@ impl EasyHarvest {
                     let created = client
                         .create_time_entry(&create)
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| super::report(&e))?;
                     // Typed hours: Harvest only starts a timer on a blank entry, so
                     // continue from the typed time like its web timesheet does.
                     if start_timer && !created.is_running {
                         client
                             .restart_timer(created.id)
                             .await
-                            .map_err(|e| e.to_string())
+                            .map_err(|e| super::report(&e))
                     } else {
                         Ok(created)
                     }

@@ -31,11 +31,12 @@ impl ProjectTrackingLayout {
     ///
     /// # Errors
     ///
-    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
-    pub fn save(&self, data_dir: &Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(data_dir)?;
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        super::io::atomic_write(&data_dir.join(FILE_NAME), &json)
+    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
+        super::io::create_dir(data_dir)?;
+        let path = data_dir.join(FILE_NAME);
+        let json = super::io::to_json(&path, self)?;
+        super::io::atomic_write(&path, &json)
     }
 
     /// Present keys in stored order, followed by the remaining present keys

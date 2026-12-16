@@ -3,6 +3,7 @@ use super::{
     Message, NaiveDate, OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday,
     Task, Templates, VacationPageState, swiss_public_holidays,
 };
+use crate::secret::ApiToken;
 use crate::state::token;
 
 /// Format an f64 for display in numeric fields: one decimal, trailing zeros stripped.
@@ -15,7 +16,7 @@ fn fmt_hours(v: f64) -> String {
 
 #[derive(Debug, Clone, Default)]
 pub struct SettingsFormState {
-    pub token_input: String,
+    pub token_input: ApiToken,
     pub account_input: String,
     pub connecting: bool,
     pub error: Option<String>,
@@ -45,6 +46,30 @@ pub struct SettingsFormState {
     pub wizard_hours_manual: bool,
 }
 
+/// Why the profile inputs were rejected. `Display` is the text the form shows.
+#[derive(Debug, thiserror::Error)]
+pub enum ProfileError {
+    #[error("Invalid weekly hours (must be 1\u{2013}168)")]
+    WeeklyHours,
+    #[error("Invalid percentage (1\u{2013}100)")]
+    Percentage,
+    #[error("Invalid holiday days")]
+    Holidays,
+    #[error("Invalid first work day \u{2014} use DD.MM.YYYY")]
+    FirstWorkDay(#[source] chrono::ParseError),
+}
+
+/// Why the carryover inputs were rejected. `Display` is the text the form shows.
+#[derive(Debug, thiserror::Error)]
+pub enum CarryoverError {
+    #[error("Invalid year (2000\u{2013}2100)")]
+    Year,
+    #[error("Invalid vacation hours")]
+    HolidayHours,
+    #[error("Invalid overtime hours")]
+    OvertimeHours,
+}
+
 impl SettingsFormState {
     pub fn new(year: i32) -> Self {
         Self {
@@ -59,14 +84,14 @@ impl SettingsFormState {
     /// # Errors
     ///
     /// - A message if the weekly hours are not a number above 0 up to 168, the percentage is not above 0 up to 100, the holiday days are not a whole number up to 365, or the first work day is not empty and not a `DD.MM.YYYY` date.
-    pub fn validate_profile(&self) -> Result<ValidatedProfile, String> {
+    pub fn validate_profile(&self) -> Result<ValidatedProfile, ProfileError> {
         let weekly_hours: f64 = self
             .weekly_hours_input
             .replace(',', ".")
             .parse()
             .ok()
             .filter(|&v: &f64| v > 0.0 && v <= 168.0)
-            .ok_or_else(|| "Invalid weekly hours (must be 1\u{2013}168)".to_string())?;
+            .ok_or(ProfileError::WeeklyHours)?;
         let percentage: f64 = self
             .percentage_input
             .replace(',', ".")
@@ -74,21 +99,18 @@ impl SettingsFormState {
             .ok()
             .filter(|&v| v > 0.0 && v <= 100.0)
             .map(|v| v / 100.0)
-            .ok_or_else(|| "Invalid percentage (1\u{2013}100)".to_string())?;
+            .ok_or(ProfileError::Percentage)?;
         let holidays: u32 = self
             .holidays_input
             .parse::<u32>()
             .ok()
             .filter(|&v| v <= 365)
-            .ok_or_else(|| "Invalid holiday days".to_string())?;
+            .ok_or(ProfileError::Holidays)?;
         let raw = self.first_work_day_input.trim();
         let first_work_day = if raw.is_empty() {
             None
         } else {
-            Some(
-                NaiveDate::parse_from_str(raw, "%d.%m.%Y")
-                    .map_err(|_| "Invalid first work day \u{2014} use DD.MM.YYYY".to_string())?,
-            )
+            Some(NaiveDate::parse_from_str(raw, "%d.%m.%Y").map_err(ProfileError::FirstWorkDay)?)
         };
         Ok(ValidatedProfile {
             weekly_hours,
@@ -103,14 +125,14 @@ impl SettingsFormState {
     /// # Errors
     ///
     /// - A message if the year is not a whole number from 2000 to 2100, or the vacation or overtime hours are not finite numbers.
-    pub fn validate_carryover(&self) -> Result<ValidatedCarryover, String> {
+    pub fn validate_carryover(&self) -> Result<ValidatedCarryover, CarryoverError> {
         let year: i32 = self
             .carryover_year_input
             .trim()
             .parse()
             .ok()
             .filter(|y: &i32| (2000..=2100).contains(y))
-            .ok_or_else(|| "Invalid year (2000\u{2013}2100)".to_string())?;
+            .ok_or(CarryoverError::Year)?;
         // M2-F3: reject non-finite values (NaN / Infinity) — they would silently
         // corrupt carryover calculations downstream.
         let holiday_hours: f64 = self
@@ -119,14 +141,14 @@ impl SettingsFormState {
             .parse::<f64>()
             .ok()
             .filter(|v| v.is_finite())
-            .ok_or_else(|| "Invalid vacation hours".to_string())?;
+            .ok_or(CarryoverError::HolidayHours)?;
         let overtime_hours: f64 = self
             .carryover_overtime_input
             .replace(',', ".")
             .parse::<f64>()
             .ok()
             .filter(|v| v.is_finite())
-            .ok_or_else(|| "Invalid overtime hours".to_string())?;
+            .ok_or(CarryoverError::OvertimeHours)?;
         Ok(ValidatedCarryover {
             year,
             holiday_hours,
@@ -169,7 +191,7 @@ pub enum SettingsMsg {
     WizardNext,
     WizardBack,
     WizardUseDefault,
-    TokenChanged(String),
+    TokenChanged(ApiToken),
     AccountIdChanged(String),
     Save,
     Connected(Result<String, String>),
@@ -252,6 +274,46 @@ impl EasyHarvest {
         }
     }
 
+    /// Replace every folder-backed store with the one read from `dir` and
+    /// append a corrupt-file banner for any file that had to be reset.
+    pub(super) fn reload_stores_from(&mut self, dir: &std::path::Path) {
+        let mut corrupt = Vec::new();
+        let (store, c) = crate::state::persistence::WorkDayStore::load(
+            dir,
+            self.current_date.year(),
+            self.current_date.month(),
+        );
+        self.work_day_store = store;
+        corrupt.extend(c);
+        let (favorites, c) = Favorites::load(dir);
+        self.favorites = favorites;
+        corrupt.extend(c);
+        let (templates, c) = Templates::load(dir);
+        self.set_templates(templates);
+        corrupt.extend(c);
+        self.recompute_project_options();
+        // Clear stale API-fetched data
+        self.assignments.clear();
+        self.entries.clear();
+        self.vacation = VacationPageState::new(self.current_date.year());
+        self.billable = BillablePageState::new(self.current_date.year());
+        let (project_tracking, c) = ProjectTrackingPageState::new(dir, self.current_date.year());
+        self.project_tracking = project_tracking;
+        corrupt.extend(c);
+        self.year_balance = None;
+        self.holiday_stats = None;
+        let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(dir);
+        self.overtime_adjustments = overtime_adjustments;
+        corrupt.extend(c);
+        self.overtime_adj_form = None;
+        let (team_settings, c) = crate::state::team::TeamSettings::load(dir);
+        self.team_settings = team_settings;
+        corrupt.extend(c);
+        if let Some(banner) = crate::state::io::corrupt_banner(&corrupt) {
+            super::append_banner(&mut self.error_banner, banner);
+        }
+    }
+
     pub(super) fn update_settings(&mut self, msg: SettingsMsg) -> Task<Message> {
         match msg {
             SettingsMsg::Disconnect => {
@@ -269,8 +331,9 @@ impl EasyHarvest {
                 let cur_year = chrono::Local::now().naive_local().year();
                 self.vacation = VacationPageState::new(cur_year);
                 self.billable = BillablePageState::new(cur_year);
-                self.project_tracking =
+                let (project_tracking, corrupt) =
                     ProjectTrackingPageState::new(&self.settings.data_dir, cur_year);
+                self.project_tracking = project_tracking;
                 self.template_form = TemplateFormState::default();
                 self.year_balance = None;
                 self.holiday_stats = None;
@@ -280,8 +343,11 @@ impl EasyHarvest {
                 self.set_templates(Templates::default());
                 self.cached_project_options = Vec::new();
                 self.team.stats.clear();
-                self.error_banner = clear_result.err().map(|e| e.to_string());
-                self.token_notice = None;
+                // A failed removal stays in the persistent token notice; the
+                // transient banner carries only the corrupt-file report.
+                self.error_banner =
+                    crate::state::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>());
+                self.token_notice = clear_result.err().map(|e| super::report(&e));
                 self.loading = false;
                 self.entries_gen = 0;
                 self.vacation_gen = 0;
@@ -344,7 +410,7 @@ impl EasyHarvest {
             }
 
             SettingsMsg::Save => {
-                let token = self.settings_form.token_input.trim().to_string();
+                let token = self.settings_form.token_input.trimmed();
                 let account_id = self.settings_form.account_input.trim().to_string();
                 if token.is_empty() || account_id.is_empty() {
                     self.settings_form.error = Some("Token and Account ID are required".into());
@@ -367,7 +433,7 @@ impl EasyHarvest {
                             .get_current_user()
                             .await
                             .map(|u| format!("{} {}", u.first_name, u.last_name))
-                            .map_err(|e| e.to_string())
+                            .map_err(|e| super::report(&e))
                     },
                     |result| Message::Settings(SettingsMsg::Connected(result)),
                 )
@@ -377,14 +443,14 @@ impl EasyHarvest {
                 self.settings_form.connecting = false;
                 match result {
                     Ok(_) => {
-                        let token = self.settings_form.token_input.trim().to_string();
+                        let token = self.settings_form.token_input.trimmed();
                         let account_id = self.settings_form.account_input.trim().to_string();
                         // On failure the client below still uses the token for
                         // this session; the notice says so until it is fixed.
                         self.token_notice =
                             token::save(&*self.credentials, &token, &self.settings.data_dir)
                                 .err()
-                                .map(|e| e.to_string());
+                                .map(|e| super::report(&e));
                         self.settings.account_id.clone_from(&account_id);
                         self.save_settings_or_warn();
                         let client = match HarvestClient::new(&token, &account_id) {
@@ -578,7 +644,7 @@ impl EasyHarvest {
                 let validated = match self.settings_form.validate_carryover() {
                     Ok(v) => v,
                     Err(e) => {
-                        self.settings_form.carryover_error = Some(e);
+                        self.settings_form.carryover_error = Some(e.to_string());
                         return Task::none();
                     }
                 };
@@ -723,7 +789,7 @@ impl EasyHarvest {
                 let profile = match self.settings_form.validate_profile() {
                     Ok(p) => p,
                     Err(e) => {
-                        self.settings_form.profile_error = Some(e);
+                        self.settings_form.profile_error = Some(e.to_string());
                         return Task::none();
                     }
                 };
@@ -949,34 +1015,19 @@ impl EasyHarvest {
                 let old_dir = self.settings.data_dir.clone();
                 let migrate_errors = migrate_data_files(&old_dir, &new_dir);
                 if !migrate_errors.is_empty() {
+                    let lines: Vec<String> = migrate_errors
+                        .iter()
+                        .map(|e| migration_error_text(&new_dir, e))
+                        .collect();
                     self.error_banner = Some(format!(
                         "Data folder migration: some files could not be copied — {}",
-                        migrate_errors.join("; ")
+                        lines.join("; ")
                     ));
                 }
                 // Move to new data dir
                 self.settings.data_dir.clone_from(&new_dir);
                 self.save_settings_or_warn();
-                self.work_day_store = crate::state::persistence::WorkDayStore::load(
-                    &new_dir,
-                    self.current_date.year(),
-                    self.current_date.month(),
-                );
-                self.favorites = Favorites::load(&new_dir);
-                self.set_templates(Templates::load(&new_dir));
-                self.recompute_project_options();
-                // Clear stale API-fetched data
-                self.assignments.clear();
-                self.entries.clear();
-                self.vacation = VacationPageState::new(self.current_date.year());
-                self.billable = BillablePageState::new(self.current_date.year());
-                self.project_tracking =
-                    ProjectTrackingPageState::new(&new_dir, self.current_date.year());
-                self.year_balance = None;
-                self.holiday_stats = None;
-                self.overtime_adjustments = OvertimeAdjustmentStore::load(&new_dir);
-                self.overtime_adj_form = None;
-                self.team_settings = crate::state::team::TeamSettings::load(&new_dir);
+                self.reload_stores_from(&new_dir);
                 self.settings_form.data_dir_saved = true;
                 if self.client.is_some() {
                     self.loading = true;
@@ -1047,12 +1098,16 @@ impl EasyHarvest {
 ///
 /// Returns a list of human-readable error strings for any file that could not
 /// be copied so the caller can surface them to the user.
-fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> Vec<String> {
-    let mut errors: Vec<String> = Vec::new();
+fn migrate_data_files(
+    old_dir: &std::path::Path,
+    new_dir: &std::path::Path,
+) -> Vec<crate::state::StoreError> {
+    use crate::state::StoreError;
+    let mut errors: Vec<StoreError> = Vec::new();
 
     // Ensure the destination exists before attempting any copies.
-    if let Err(e) = std::fs::create_dir_all(new_dir) {
-        errors.push(format!("create destination directory: {e}"));
+    if let Err(e) = crate::state::io::create_dir(new_dir) {
+        errors.push(e);
         return errors;
     }
 
@@ -1065,10 +1120,15 @@ fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> V
     ];
     for name in &files {
         let src = old_dir.join(name);
+        let dst = new_dir.join(name);
         if src.exists()
-            && let Err(e) = std::fs::copy(&src, new_dir.join(name))
+            && let Err(source) = std::fs::copy(&src, &dst)
         {
-            errors.push(format!("{name}: {e}"));
+            errors.push(StoreError::Copy {
+                from: src,
+                to: dst,
+                source,
+            });
         }
     }
 
@@ -1076,16 +1136,22 @@ fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> V
     let src_wd = old_dir.join("work_days");
     if src_wd.is_dir() {
         let dst_wd = new_dir.join("work_days");
-        if let Err(e) = std::fs::create_dir_all(&dst_wd) {
-            errors.push(format!("work_days/ (mkdir): {e}"));
+        if let Err(e) = crate::state::io::create_dir(&dst_wd) {
+            errors.push(e);
         } else if let Ok(entries) = std::fs::read_dir(&src_wd) {
             for entry in entries.flatten() {
                 let src_file = entry.path();
                 if src_file.is_file()
                     && let Some(name) = src_file.file_name()
-                    && let Err(e) = std::fs::copy(&src_file, dst_wd.join(name))
                 {
-                    errors.push(format!("work_days/{}: {e}", name.to_string_lossy()));
+                    let dst_file = dst_wd.join(name);
+                    if let Err(source) = std::fs::copy(&src_file, &dst_file) {
+                        errors.push(StoreError::Copy {
+                            from: src_file,
+                            to: dst_file,
+                            source,
+                        });
+                    }
                 }
             }
         }
@@ -1104,6 +1170,10 @@ fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> V
                 if src_file.is_file()
                     && let Some(name) = src_file.file_name()
                 {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the cache is downloaded again on the next API call"
+                    )]
                     let _ = std::fs::copy(&src_file, dst_cache.join(name));
                 }
             }
@@ -1111,4 +1181,101 @@ fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> V
     }
 
     errors
+}
+
+/// Render one migration error as a banner line: the cause's text with the
+/// prefix naming the file (its path below `new_dir`, joined with `/`) or the
+/// failed directory step.
+fn migration_error_text(new_dir: &std::path::Path, e: &crate::state::StoreError) -> String {
+    use crate::state::StoreError;
+    let text = super::report(e);
+    match e {
+        StoreError::Write { path, .. } if path == new_dir => {
+            format!("create destination directory: {text}")
+        }
+        StoreError::Write { path, .. } if *path == new_dir.join("work_days") => {
+            format!("work_days/ (mkdir): {text}")
+        }
+        StoreError::Copy { to, .. } => {
+            let rel = to.strip_prefix(new_dir).unwrap_or(to);
+            let name: Vec<String> = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            format!("{}: {text}", name.join("/"))
+        }
+        // Unreachable by construction: `migrate_data_files` only produces the
+        // `Write` and `Copy` cases above.
+        _ => text,
+    }
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::{migrate_data_files, migration_error_text};
+
+    fn texts(old: &std::path::Path, new: &std::path::Path) -> Vec<String> {
+        migrate_data_files(old, new)
+            .iter()
+            .map(|e| migration_error_text(new, e))
+            .collect()
+    }
+
+    #[test]
+    fn copy_failures_are_prefixed_with_the_path_below_the_new_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("old");
+        let new = tmp.path().join("new");
+        std::fs::create_dir_all(old.join("work_days")).unwrap();
+        std::fs::write(old.join("favorites.json"), "{}").unwrap();
+        std::fs::write(old.join("work_days").join("2026-01.json"), "{}").unwrap();
+        // A directory where the file belongs makes each copy fail.
+        std::fs::create_dir_all(new.join("favorites.json")).unwrap();
+        std::fs::create_dir_all(new.join("work_days").join("2026-01.json")).unwrap();
+
+        let want_fav = std::fs::copy(old.join("favorites.json"), new.join("favorites.json"))
+            .unwrap_err()
+            .to_string();
+        let want_wd = std::fs::copy(
+            old.join("work_days").join("2026-01.json"),
+            new.join("work_days").join("2026-01.json"),
+        )
+        .unwrap_err()
+        .to_string();
+        assert_eq!(
+            texts(&old, &new),
+            vec![
+                format!("favorites.json: {want_fav}"),
+                format!("work_days/2026-01.json: {want_wd}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn directory_failures_have_their_own_prefix() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("old");
+        std::fs::create_dir_all(old.join("work_days")).unwrap();
+
+        // The new folder is a file: it cannot be created.
+        let blocked = tmp.path().join("blocked");
+        std::fs::write(&blocked, "x").unwrap();
+        let want = std::fs::create_dir_all(&blocked).unwrap_err().to_string();
+        assert_eq!(
+            texts(&old, &blocked),
+            vec![format!("create destination directory: {want}")]
+        );
+
+        // `work_days` in the new folder is a file: the subfolder cannot be created.
+        let new = tmp.path().join("new");
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("work_days"), "x").unwrap();
+        let want = std::fs::create_dir_all(new.join("work_days"))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            texts(&old, &new),
+            vec![format!("work_days/ (mkdir): {want}")]
+        );
+    }
 }

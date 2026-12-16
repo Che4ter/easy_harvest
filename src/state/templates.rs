@@ -51,20 +51,22 @@ pub struct Templates {
 }
 
 impl Templates {
-    pub fn load(data_dir: &Path) -> Self {
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
         let path = data_dir.join("templates.json");
-        super::io::load_json(&path).unwrap_or_default()
+        super::io::load_or_default(&path)
     }
 
     /// Persist the templates to `templates.json` in `data_dir`.
     ///
     /// # Errors
     ///
-    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
-    pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
-        std::fs::create_dir_all(data_dir)?;
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        super::io::atomic_write(&data_dir.join("templates.json"), &json)
+    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
+        super::io::create_dir(data_dir)?;
+        let path = data_dir.join("templates.json");
+        let json = super::io::to_json(&path, self)?;
+        super::io::atomic_write(&path, &json)
     }
 
     /// Swaps the template at `idx` with its predecessor. Returns `false`
@@ -112,7 +114,7 @@ mod tests {
     #[test]
     fn load_returns_empty_for_missing_file() {
         let dir = tempfile::tempdir().unwrap();
-        let t = Templates::load(dir.path());
+        let t = Templates::load(dir.path()).0;
         assert!(t.entries.is_empty());
     }
 
@@ -136,7 +138,7 @@ mod tests {
         });
         t.save(dir.path()).unwrap();
 
-        let loaded = Templates::load(dir.path());
+        let loaded = Templates::load(dir.path()).0;
         assert_eq!(loaded.entries.len(), 2);
         assert_eq!(loaded.entries[0].label, "Travel Luzern-Olten");
         assert_eq!(loaded.entries[0].project_id, 42);
@@ -168,7 +170,7 @@ mod tests {
         });
         t2.save(dir.path()).unwrap();
 
-        let loaded = Templates::load(dir.path());
+        let loaded = Templates::load(dir.path()).0;
         assert_eq!(loaded.entries.len(), 1);
         assert_eq!(loaded.entries[0].label, "New");
     }

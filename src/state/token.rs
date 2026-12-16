@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::secret::ApiToken;
+
 const SERVICE: &str = "easy_harvest";
 const USER: &str = "harvest_api_token";
 const LEGACY_FILE: &str = "harvest_token";
@@ -16,13 +18,13 @@ pub trait CredentialStore {
     /// # Errors
     ///
     /// - A [`keyring::Error`] if the credential store cannot be read; [`keyring::Error::NoEntry`] if no token is stored.
-    fn get(&self) -> keyring::Result<String>;
+    fn get(&self) -> keyring::Result<ApiToken>;
     /// Store `token`, replacing any existing one.
     ///
     /// # Errors
     ///
     /// - A [`keyring::Error`] if the credential store refuses the token.
-    fn set(&self, token: &str) -> keyring::Result<()>;
+    fn set(&self, token: &ApiToken) -> keyring::Result<()>;
     /// Remove the stored token.
     ///
     /// # Errors
@@ -37,12 +39,14 @@ pub trait CredentialStore {
 pub struct OsKeyring;
 
 impl CredentialStore for OsKeyring {
-    fn get(&self) -> keyring::Result<String> {
-        keyring::Entry::new(SERVICE, USER)?.get_password()
+    fn get(&self) -> keyring::Result<ApiToken> {
+        keyring::Entry::new(SERVICE, USER)?
+            .get_password()
+            .map(ApiToken::new)
     }
 
-    fn set(&self, token: &str) -> keyring::Result<()> {
-        keyring::Entry::new(SERVICE, USER)?.set_password(token)
+    fn set(&self, token: &ApiToken) -> keyring::Result<()> {
+        keyring::Entry::new(SERVICE, USER)?.set_password(token.expose())
     }
 
     fn delete(&self) -> keyring::Result<()> {
@@ -56,52 +60,48 @@ pub fn legacy_file_path(data_dir: &Path) -> PathBuf {
 }
 
 /// A token storage problem to surface to the user.
+///
+/// Only `thiserror::Error` is derived: the wrapped `keyring::Error` can carry
+/// raw credential bytes, so `Debug` is hand-written below and redacts them,
+/// and the keyring cause is not exposed as a `source`.
+#[derive(thiserror::Error)]
 pub enum TokenStoreError {
     /// The credential store refused the token; it is only held in memory.
+    #[error(
+        "The API token could not be stored securely ({0}). \
+         It is only valid until the app is closed.{hint}",
+        hint = KEYRING_HINT
+    )]
     NotSaved(keyring::Error),
     /// Reading the credential store failed (other than "no entry").
+    #[error(
+        "The stored API token could not be read from the system \
+         credential store ({0}).{hint}",
+        hint = KEYRING_HINT
+    )]
     NotLoaded(keyring::Error),
     /// Removing the token from the credential store failed.
+    #[error(
+        "The API token could not be removed from the system \
+         credential store ({0}).{hint}",
+        hint = KEYRING_HINT
+    )]
     NotDeleted(keyring::Error),
     /// A plaintext token file from an older version could not be deleted.
-    LegacyFileNotRemoved(PathBuf, std::io::Error),
+    #[error(
+        "The old plaintext token file {path} could not be deleted ({1}). \
+         Please delete it manually.",
+        path = .0.display()
+    )]
+    LegacyFileNotRemoved(PathBuf, #[source] std::io::Error),
     /// A plaintext token file from an older version exists but could not be
     /// read, so its token was not migrated.
-    LegacyFileUnreadable(PathBuf, std::io::Error),
-}
-
-impl std::fmt::Display for TokenStoreError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotSaved(e) => write!(
-                f,
-                "The API token could not be stored securely ({e}). \
-                 It is only valid until the app is closed.{KEYRING_HINT}"
-            ),
-            Self::NotLoaded(e) => write!(
-                f,
-                "The stored API token could not be read from the system \
-                 credential store ({e}).{KEYRING_HINT}"
-            ),
-            Self::NotDeleted(e) => write!(
-                f,
-                "The API token could not be removed from the system \
-                 credential store ({e}).{KEYRING_HINT}"
-            ),
-            Self::LegacyFileNotRemoved(path, e) => write!(
-                f,
-                "The old plaintext token file {} could not be deleted ({e}). \
-                 Please delete it manually.",
-                path.display()
-            ),
-            Self::LegacyFileUnreadable(path, e) => write!(
-                f,
-                "The old plaintext token file {} could not be read ({e}). \
-                 Please enter the API token again.",
-                path.display()
-            ),
-        }
-    }
+    #[error(
+        "The old plaintext token file {path} could not be read ({1}). \
+         Please enter the API token again.",
+        path = .0.display()
+    )]
+    LegacyFileUnreadable(PathBuf, #[source] std::io::Error),
 }
 
 /// Same text as `Display`: the wrapped errors' `Debug` output can carry raw
@@ -112,28 +112,16 @@ impl std::fmt::Debug for TokenStoreError {
     }
 }
 
-impl std::error::Error for TokenStoreError {}
-
 #[cfg(target_os = "linux")]
 const KEYRING_HINT: &str = " Is GNOME Keyring or KWallet running?";
 #[cfg(not(target_os = "linux"))]
 const KEYRING_HINT: &str = "";
 
 /// Result of loading the token at startup.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct TokenLoad {
-    pub token: Option<String>,
+    pub token: Option<ApiToken>,
     pub problems: Vec<TokenStoreError>,
-}
-
-/// Redacts the token.
-impl std::fmt::Debug for TokenLoad {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TokenLoad")
-            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
-            .field("problems", &self.problems)
-            .finish()
-    }
 }
 
 impl TokenLoad {
@@ -185,7 +173,7 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
 }
 
 /// Read and delete the legacy plaintext token file, if any.
-fn take_legacy_file(data_dir: &Path, problems: &mut Vec<TokenStoreError>) -> Option<String> {
+fn take_legacy_file(data_dir: &Path, problems: &mut Vec<TokenStoreError>) -> Option<ApiToken> {
     let path = legacy_file_path(data_dir);
     let contents = match std::fs::read_to_string(&path) {
         Ok(contents) => Some(contents),
@@ -201,6 +189,7 @@ fn take_legacy_file(data_dir: &Path, problems: &mut Vec<TokenStoreError>) -> Opt
     contents
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
+        .map(ApiToken::new)
 }
 
 fn remove_if_exists(path: &Path) -> std::io::Result<()> {
@@ -220,7 +209,7 @@ fn remove_if_exists(path: &Path) -> std::io::Result<()> {
 /// - [`TokenStoreError::LegacyFileNotRemoved`] if the token was saved but the legacy plaintext file exists and cannot be deleted.
 pub fn save(
     store: &dyn CredentialStore,
-    token: &str,
+    token: &ApiToken,
     data_dir: &Path,
 ) -> Result<(), TokenStoreError> {
     store.set(token).map_err(TokenStoreError::NotSaved)?;
@@ -252,7 +241,7 @@ pub fn clear(store: &dyn CredentialStore, data_dir: &Path) -> Result<(), TokenSt
 pub(crate) mod fake {
     use std::sync::{Arc, Mutex};
 
-    use super::CredentialStore;
+    use super::{ApiToken, CredentialStore};
 
     /// Shared in-memory store; clones see the same entry. When `broken` is
     /// set every operation fails with a platform error.
@@ -287,7 +276,7 @@ pub(crate) mod fake {
     }
 
     impl CredentialStore for MemoryStore {
-        fn get(&self) -> keyring::Result<String> {
+        fn get(&self) -> keyring::Result<ApiToken> {
             if self.broken {
                 return Err(Self::failure());
             }
@@ -295,14 +284,15 @@ pub(crate) mod fake {
                 .lock()
                 .unwrap()
                 .clone()
+                .map(ApiToken::new)
                 .ok_or(keyring::Error::NoEntry)
         }
 
-        fn set(&self, token: &str) -> keyring::Result<()> {
+        fn set(&self, token: &ApiToken) -> keyring::Result<()> {
             if self.broken {
                 return Err(Self::failure());
             }
-            *self.entry.lock().unwrap() = Some(token.to_string());
+            *self.entry.lock().unwrap() = Some(token.expose().to_string());
             Ok(())
         }
 
@@ -334,7 +324,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryStore::broken();
 
-        let result = save(&store, "secret", dir.path());
+        let result = save(&store, &ApiToken::new("secret"), dir.path());
 
         assert!(
             matches!(result, Err(TokenStoreError::NotSaved(_))),
@@ -346,7 +336,7 @@ mod tests {
     #[test]
     fn save_failure_notice_says_token_is_session_only() {
         let dir = tempfile::tempdir().unwrap();
-        let err = save(&MemoryStore::broken(), "secret", dir.path()).unwrap_err();
+        let err = save(&MemoryStore::broken(), &ApiToken::new("secret"), dir.path()).unwrap_err();
 
         let msg = err.to_string();
         assert!(
@@ -370,7 +360,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryStore::default();
 
-        save(&store, "secret", dir.path()).unwrap();
+        save(&store, &ApiToken::new("secret"), dir.path()).unwrap();
 
         assert_eq!(store.stored().as_deref(), Some("secret"));
         assert!(!legacy_file_path(dir.path()).exists());
@@ -384,7 +374,10 @@ mod tests {
 
         let loaded = load(&store, dir.path());
 
-        assert_eq!(loaded.token.as_deref(), Some("legacy-token"));
+        assert_eq!(
+            loaded.token.as_ref().map(ApiToken::expose),
+            Some("legacy-token")
+        );
         assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
         assert_eq!(store.stored().as_deref(), Some("legacy-token"));
         assert!(
@@ -401,7 +394,10 @@ mod tests {
 
         let loaded = load(&store, dir.path());
 
-        assert_eq!(loaded.token.as_deref(), Some("legacy-token"));
+        assert_eq!(
+            loaded.token.as_ref().map(ApiToken::expose),
+            Some("legacy-token")
+        );
         assert!(
             !legacy_file_path(dir.path()).exists(),
             "legacy file must be deleted anyway"
@@ -427,7 +423,7 @@ mod tests {
 
         let loaded = load(&store, dir.path());
 
-        assert_eq!(loaded.token.as_deref(), Some("current"));
+        assert_eq!(loaded.token.as_ref().map(ApiToken::expose), Some("current"));
         assert!(loaded.problems.is_empty());
         assert!(!legacy_file_path(dir.path()).exists());
     }
@@ -494,7 +490,7 @@ mod tests {
     #[test]
     fn token_load_debug_output_redacts_token() {
         let loaded = TokenLoad {
-            token: Some("secret-token".into()),
+            token: Some(ApiToken::new("secret-token")),
             problems: Vec::new(),
         };
 

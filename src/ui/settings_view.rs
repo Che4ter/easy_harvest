@@ -1,3 +1,4 @@
+use crate::secret::ApiToken;
 use chrono::{Datelike, Local};
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
@@ -1436,13 +1437,16 @@ fn connection_section(state: &EasyHarvest) -> Element<'_, Message> {
 // ── Shared field widgets ──────────────────────────────────────────────────────
 
 fn token_input(state: &EasyHarvest) -> Element<'_, Message> {
-    text_input("Paste your token here…", &state.settings_form.token_input)
-        .on_input(|v| Message::Settings(SettingsMsg::TokenChanged(v)))
-        .secure(true)
-        .size(13)
-        .padding([8, 10])
-        .style(input_style)
-        .into()
+    text_input(
+        "Paste your token here…",
+        state.settings_form.token_input.expose(),
+    )
+    .on_input(|v| Message::Settings(SettingsMsg::TokenChanged(ApiToken::new(v))))
+    .secure(true)
+    .size(13)
+    .padding([8, 10])
+    .style(input_style)
+    .into()
 }
 
 fn account_input(state: &EasyHarvest) -> Element<'_, Message> {

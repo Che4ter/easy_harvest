@@ -1,6 +1,9 @@
-use super::tasks::{build_vacation_entries, compute_budget_summaries, dedup_entries_by_id};
+use super::tasks::{
+    book_all_or_undo, build_vacation_entries, compute_budget_summaries, dedup_entries_by_id,
+};
 use super::*;
 use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
+use crate::secret::ApiToken;
 use crate::state::project_budgets::BudgetScope;
 use crate::state::settings::YearCarryover;
 use crate::stats::PeriodStats;
@@ -77,7 +80,7 @@ fn save_profile_resets_team_carryover_only_when_weekly_hours_change() {
     let generation = |app: &EasyHarvest| app.team.carryover_sync_gen.get(&9).copied().unwrap_or(0);
     let save = |app: &mut EasyHarvest, hours: &str| {
         app.settings_form.weekly_hours_input = hours.into();
-        let _ = app.update_settings(SettingsMsg::SaveProfile);
+        drop(app.update_settings(SettingsMsg::SaveProfile));
     };
 
     save(&mut app, "41.5");
@@ -638,7 +641,7 @@ fn settings_load_invalid_hours_preserves_account_id() {
     }"#;
     std::fs::write(dir.path().join("settings.json"), json).unwrap();
 
-    let loaded = Settings::load(dir.path());
+    let loaded = Settings::load(dir.path()).0;
     // account_id must be preserved even though total_weekly_hours was invalid.
     assert_eq!(
         loaded.account_id, "preserve-me",
@@ -714,7 +717,7 @@ fn carryover_reset_preserves_user_defined() {
         },
     );
 
-    let _ = app.update_settings(SettingsMsg::CarryoverReset);
+    drop(app.update_settings(SettingsMsg::CarryoverReset));
 
     assert!(
         app.settings.carryover.contains_key(&2025),
@@ -750,11 +753,11 @@ fn carryover_sync_loaded_skips_user_defined() {
     );
 
     // Sync completes for year 2025; handler would normally write into 2026.
-    let _ = app.update_settings(SettingsMsg::CarryoverSyncLoaded(
+    drop(app.update_settings(SettingsMsg::CarryoverSyncLoaded(
         app.carryover_sync_gen,
         2025,
         Ok((zero_balance(), zero_holiday_stats())),
-    ));
+    )));
 
     // The user-defined 2026 entry must be completely unchanged.
     let entry = &app.settings.carryover[&2026];
@@ -785,11 +788,11 @@ fn carryover_sync_loaded_err_inserts_tombstone() {
     assert!(!app.settings.carryover.contains_key(&2026));
 
     // Simulate a network failure while syncing year 2025.
-    let _ = app.update_settings(SettingsMsg::CarryoverSyncLoaded(
+    drop(app.update_settings(SettingsMsg::CarryoverSyncLoaded(
         app.carryover_sync_gen,
         2025,
         Err("network error".to_string()),
-    ));
+    )));
 
     // A tombstone (zero-value, auto-computed) entry must be inserted for 2026
     // so the sync chain can advance past this year.
@@ -824,11 +827,11 @@ fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
     );
 
     // Sync fails for 2025.
-    let _ = app.update_settings(SettingsMsg::CarryoverSyncLoaded(
+    drop(app.update_settings(SettingsMsg::CarryoverSyncLoaded(
         app.carryover_sync_gen,
         2025,
         Err("timeout".to_string()),
-    ));
+    )));
 
     // The user's value must be untouched — zero tombstone must NOT replace it.
     let entry = &app.settings.carryover[&2026];
@@ -1098,7 +1101,7 @@ fn timer_started_clears_other_running_entries() {
     updated_b.spent_date = today.into();
     updated_b.is_running = true;
 
-    let _ = app.update_entries(EntryMsg::TimerStarted(Ok(updated_b)));
+    drop(app.update_entries(EntryMsg::TimerStarted(Ok(updated_b))));
 
     // Entry A must now have is_running = false.
     let a = app
@@ -1156,7 +1159,7 @@ fn assignments_loaded_discards_stale_generation() {
         budget: None,
         task_assignments: vec![],
     };
-    let _ = app.update_entries(EntryMsg::AssignmentsLoaded(1, Ok(vec![stale_assignment])));
+    drop(app.update_entries(EntryMsg::AssignmentsLoaded(1, Ok(vec![stale_assignment]))));
 
     assert!(
         app.assignments.is_empty(),
@@ -1178,7 +1181,7 @@ fn work_day_break_outside_envelope_rejected() {
     app.work_day_edit.end_input = "17:00".into();
     app.work_day_edit.break_inputs = vec![("07:00".into(), "08:00".into())];
 
-    let _ = app.update_work_day(WorkDayMsg::EditSave);
+    drop(app.update_work_day(WorkDayMsg::EditSave));
 
     assert!(
         app.error_banner.is_some(),
@@ -1197,7 +1200,7 @@ fn page_changed_clears_date_picker() {
 
     app.date_picker.open = true;
 
-    let _ = app.update(Message::Nav(NavMsg::PageChanged(Page::Stats)));
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
 
     assert!(
         !app.date_picker.open,
@@ -1215,7 +1218,7 @@ fn page_changed_clears_work_day_edit() {
     app.work_day_edit.edit_mode = true;
     app.work_day_edit.start_input = "08:00".into();
 
-    let _ = app.update(Message::Nav(NavMsg::PageChanged(Page::Stats)));
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
 
     assert!(
         !app.work_day_edit.edit_mode,
@@ -1242,7 +1245,7 @@ fn wizard_profile_continue_rejects_holidays_above_365() {
     app.settings_form.first_work_day_input = "01.01.2020".into();
     app.settings_form.holidays_input = "366".into(); // one above maximum
 
-    let _ = app.update_settings(SettingsMsg::WizardProfileContinue);
+    drop(app.update_settings(SettingsMsg::WizardProfileContinue));
 
     assert!(
         app.settings_form.profile_error.is_some(),
@@ -1271,7 +1274,7 @@ fn wizard_back_from_step2_navigates_to_day() {
     app.wizard_step = 2;
     app.page = Page::Settings;
 
-    let _ = app.update_settings(SettingsMsg::WizardBack);
+    drop(app.update_settings(SettingsMsg::WizardBack));
 
     // Skip must navigate into the app, not back to credentials.
     assert_eq!(
@@ -1352,12 +1355,12 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
     app.assignments = vec![inactive_b, active_a, active_c];
 
     // Open the budget form
-    let _ = app.update_project_tracking(ProjectTrackingMsg::ShowForm);
+    drop(app.update_project_tracking(ProjectTrackingMsg::ShowForm));
     assert!(app.project_tracking.form.is_some());
 
     // Click the 2nd active project (active_C, active-only idx 1).
     // The inactive_B at the start must NOT shift the index.
-    let _ = app.update_project_tracking(ProjectTrackingMsg::ProjectSelected(1));
+    drop(app.update_project_tracking(ProjectTrackingMsg::ProjectSelected(1)));
 
     let selected = &app
         .project_tracking
@@ -1387,7 +1390,7 @@ fn entry_form_submitting_cleared_on_created_error() {
     app.entry_form = Some(form);
 
     // Simulate a network error response for a create attempt.
-    let _ = app.update_entries(EntryMsg::Created(Err("network timeout".into())));
+    drop(app.update_entries(EntryMsg::Created(Err("network timeout".into()))));
 
     let f = app
         .entry_form
@@ -1414,7 +1417,7 @@ fn entry_form_submitting_cleared_on_updated_error() {
     form.submitting = true;
     app.entry_form = Some(form);
 
-    let _ = app.update_entries(EntryMsg::Updated(Err("server error".into())));
+    drop(app.update_entries(EntryMsg::Updated(Err("server error".into()))));
 
     let f = app
         .entry_form
@@ -1468,7 +1471,7 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     app.work_day_store.set(work_day);
 
     app.entry_form = Some(EntryForm::new());
-    let _ = app.update_entries(EntryMsg::FillRemaining);
+    drop(app.update_entries(EntryMsg::FillRemaining));
 
     let hours_input = app.entry_form.as_ref().unwrap().hours_input.clone();
     let expected = format!("{}:{:02}", worked_mins / 60, worked_mins % 60);
@@ -1519,7 +1522,7 @@ fn add_member_rejects_empty_name() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team.add_form.id_input = "12345".into();
-    let _ = app.update_team(TeamMsg::AddMember);
+    drop(app.update_team(TeamMsg::AddMember));
     assert!(app.team.add_form.error.is_some());
     assert!(app.team_settings.members.is_empty());
 }
@@ -1530,7 +1533,7 @@ fn add_member_rejects_non_numeric_id() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team.add_form.name_input = "Alex".into();
     app.team.add_form.id_input = "not-a-number".into();
-    let _ = app.update_team(TeamMsg::AddMember);
+    drop(app.update_team(TeamMsg::AddMember));
     assert!(app.team.add_form.error.is_some());
     assert!(app.team_settings.members.is_empty());
 }
@@ -1542,7 +1545,7 @@ fn add_member_rejects_duplicate_id() {
     app.team_settings.members.push(team_member(99, "Existing"));
     app.team.add_form.name_input = "Alex".into();
     app.team.add_form.id_input = "99".into();
-    let _ = app.update_team(TeamMsg::AddMember);
+    drop(app.update_team(TeamMsg::AddMember));
     assert!(app.team.add_form.error.is_some());
     assert_eq!(app.team_settings.members.len(), 1);
 }
@@ -1553,7 +1556,7 @@ fn add_member_succeeds_and_persists() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team.add_form.name_input = "Alex".into();
     app.team.add_form.id_input = "555".into();
-    let _ = app.update_team(TeamMsg::AddMember);
+    drop(app.update_team(TeamMsg::AddMember));
     assert!(app.team.add_form.error.is_none());
     assert_eq!(app.team_settings.members.len(), 1);
     assert_eq!(app.team_settings.members[0].harvest_user_id, 555);
@@ -1562,7 +1565,7 @@ fn add_member_succeeds_and_persists() {
     // lead's own current percentage.
     assert_eq!(app.team_settings.members[0].work_percentage, 1.0);
 
-    let reloaded = crate::state::team::TeamSettings::load(dir.path());
+    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
     assert_eq!(reloaded.members.len(), 1, "AddMember must persist to disk");
 }
 
@@ -1578,12 +1581,12 @@ fn remove_member_clears_stats_and_forms() {
         .adjustment_forms
         .insert(7, crate::app::OvertimeAdjustmentForm::default());
 
-    let _ = app.update_team(TeamMsg::RemoveMember(7));
+    drop(app.update_team(TeamMsg::RemoveMember(7)));
 
     assert!(app.team_settings.members.is_empty());
     assert!(!app.team.stats.contains_key(&7));
     assert!(!app.team.adjustment_forms.contains_key(&7));
-    let reloaded = crate::state::team::TeamSettings::load(dir.path());
+    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
     assert!(
         reloaded.members.is_empty(),
         "RemoveMember must persist to disk"
@@ -1595,12 +1598,12 @@ fn work_percentage_save_parses_and_persists_valid_input() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(7, "Alex"));
-    let _ = app.update_team(TeamMsg::WorkPercentageInputChanged(7, "50".into()));
-    let _ = app.update_team(TeamMsg::WorkPercentageSave(7));
+    drop(app.update_team(TeamMsg::WorkPercentageInputChanged(7, "50".into())));
+    drop(app.update_team(TeamMsg::WorkPercentageSave(7)));
 
     assert_eq!(app.team_settings.member(7).unwrap().work_percentage, 0.5);
     assert!(!app.team.work_percentage_inputs.contains_key(&7));
-    let reloaded = crate::state::team::TeamSettings::load(dir.path());
+    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().work_percentage, 0.5);
 }
 
@@ -1609,8 +1612,8 @@ fn work_percentage_save_rejects_out_of_range_input() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(7, "Alex"));
-    let _ = app.update_team(TeamMsg::WorkPercentageInputChanged(7, "150".into()));
-    let _ = app.update_team(TeamMsg::WorkPercentageSave(7));
+    drop(app.update_team(TeamMsg::WorkPercentageInputChanged(7, "150".into())));
+    drop(app.update_team(TeamMsg::WorkPercentageSave(7)));
 
     assert_eq!(
         app.team_settings.member(7).unwrap().work_percentage,
@@ -1627,7 +1630,7 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
     app.team_settings.members.push(team_member(7, "Alex"));
     let detected = NaiveDate::from_ymd_opt(2026, 3, 17).unwrap();
 
-    let _ = app.update_team(TeamMsg::FirstWorkDayDetected(7, Ok(Some(detected))));
+    drop(app.update_team(TeamMsg::FirstWorkDayDetected(7, Ok(Some(detected)))));
 
     assert_eq!(
         app.team_settings.member(7).unwrap().first_work_day,
@@ -1640,7 +1643,7 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
             .carryover
             .contains_key(&2026)
     );
-    let reloaded = crate::state::team::TeamSettings::load(dir.path());
+    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
 }
 
@@ -1650,7 +1653,7 @@ fn first_work_day_detected_none_leaves_member_unset_without_error() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(7, "Alex"));
 
-    let _ = app.update_team(TeamMsg::FirstWorkDayDetected(7, Ok(None)));
+    drop(app.update_team(TeamMsg::FirstWorkDayDetected(7, Ok(None))));
 
     assert_eq!(app.team_settings.member(7).unwrap().first_work_day, None);
     assert!(
@@ -1665,7 +1668,7 @@ fn first_work_day_detected_err_sets_error_banner() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(7, "Alex"));
 
-    let _ = app.update_team(TeamMsg::FirstWorkDayDetected(7, Err("boom".into())));
+    drop(app.update_team(TeamMsg::FirstWorkDayDetected(7, Err("boom".into()))));
 
     assert_eq!(app.team_settings.member(7).unwrap().first_work_day, None);
     assert!(app.error_banner.is_some());
@@ -1676,11 +1679,11 @@ fn member_stats_loaded_ignores_stale_generation() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team.r#gen = 5;
-    let _ = app.update_team(TeamMsg::MemberStatsLoaded(
+    drop(app.update_team(TeamMsg::MemberStatsLoaded(
         4, // stale gen
         1,
         Err("should be ignored".into()),
-    ));
+    )));
     assert!(!app.team.stats.contains_key(&1));
 }
 
@@ -1689,7 +1692,7 @@ fn member_stats_loaded_stores_result_for_current_generation() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team.r#gen = 1;
-    let _ = app.update_team(TeamMsg::MemberStatsLoaded(1, 1, Err("boom".into())));
+    drop(app.update_team(TeamMsg::MemberStatsLoaded(1, 1, Err("boom".into()))));
     let s = app.team.stats.get(&1).expect("entry must be created");
     assert_eq!(s.error.as_deref(), Some("boom"));
     assert!(!s.loading);
@@ -1708,7 +1711,7 @@ fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
     let before_billable = app.billable_gen;
     let before_project_tracking = app.project_tracking_gen;
 
-    let _ = app.update_team(TeamMsg::ImpersonationStart(9));
+    drop(app.update_team(TeamMsg::ImpersonationStart(9)));
 
     assert_eq!(app.impersonating, Some(9));
     assert_eq!(app.page, Page::Day);
@@ -1739,7 +1742,7 @@ fn impersonation_start_clears_open_forms_and_pending_delete() {
     app.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
     app.vacation.form = Some(VacationForm::new());
 
-    let _ = app.update_team(TeamMsg::ImpersonationStart(9));
+    drop(app.update_team(TeamMsg::ImpersonationStart(9)));
 
     assert!(app.entry_form.is_none());
     assert!(app.pending_delete.is_none());
@@ -1758,7 +1761,7 @@ fn impersonation_exit_clears_id_keeps_page_and_bumps_gens() {
     let before_stats = app.stats_gen;
     let before_vacation = app.vacation_gen;
 
-    let _ = app.update_team(TeamMsg::ImpersonationExit);
+    drop(app.update_team(TeamMsg::ImpersonationExit));
 
     assert_eq!(app.impersonating, None);
     assert_eq!(app.page, Page::Stats, "exit must not force navigation");
@@ -1774,7 +1777,7 @@ fn remove_member_clears_impersonation_of_removed_member() {
     app.team_settings.members.push(team_member(9, "Sam"));
     app.impersonating = Some(9);
 
-    let _ = app.update_team(TeamMsg::RemoveMember(9));
+    drop(app.update_team(TeamMsg::RemoveMember(9)));
 
     assert_eq!(app.impersonating, None);
 }
@@ -1787,7 +1790,7 @@ fn remove_member_leaves_other_impersonation_untouched() {
     app.team_settings.members.push(team_member(10, "Alex"));
     app.impersonating = Some(9);
 
-    let _ = app.update_team(TeamMsg::RemoveMember(10));
+    drop(app.update_team(TeamMsg::RemoveMember(10)));
 
     assert_eq!(app.impersonating, Some(9));
 }
@@ -1826,7 +1829,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     let before_stats = app.stats_gen;
     let before_vacation = app.vacation_gen;
 
-    let _ = app.update_team(TeamMsg::RemoveMember(9));
+    drop(app.update_team(TeamMsg::RemoveMember(9)));
 
     assert_eq!(app.impersonating, None);
     assert!(app.team_settings.member(9).is_none());
@@ -1863,7 +1866,7 @@ fn remove_impersonated_member_keeps_save_failure_banner() {
     app.team_settings.members.push(team_member(9, "Sam"));
     app.impersonating = Some(9);
 
-    let _ = app.update_team(TeamMsg::RemoveMember(9));
+    drop(app.update_team(TeamMsg::RemoveMember(9)));
 
     assert_eq!(app.impersonating, None, "the exit still runs");
     assert!(
@@ -1931,7 +1934,7 @@ fn page_changed_to_billable_no_ops_while_impersonating() {
     app.page = Page::Day;
     let before_gen = app.billable_gen;
 
-    let _ = app.update(Message::Nav(NavMsg::PageChanged(Page::Billable)));
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Billable))));
 
     assert_eq!(
         app.page,
@@ -1949,7 +1952,7 @@ fn page_changed_to_project_tracking_no_ops_while_impersonating() {
     app.page = Page::Day;
     let before_gen = app.project_tracking_gen;
 
-    let _ = app.update(Message::Nav(NavMsg::PageChanged(Page::ProjectTracking)));
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::ProjectTracking))));
 
     assert_eq!(app.page, Page::Day);
     assert_eq!(app.project_tracking_gen, before_gen);
@@ -1962,7 +1965,7 @@ fn page_changed_to_billable_still_works_when_not_impersonating() {
     app.impersonating = None;
     app.page = Page::Day;
 
-    let _ = app.update(Message::Nav(NavMsg::PageChanged(Page::Billable)));
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Billable))));
 
     assert_eq!(app.page, Page::Billable);
 }
@@ -1988,7 +1991,7 @@ fn load_entries_task_is_noop_without_client_regardless_of_impersonation() {
         "with a client, this task would fetch the impersonated member's entries"
     );
 
-    let _ = app.load_entries_task();
+    drop(app.load_entries_task());
 
     assert!(
         app.entries.is_empty(),
@@ -2002,7 +2005,7 @@ fn entry_show_form_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    let _ = app.update_entries(EntryMsg::ShowForm);
+    drop(app.update_entries(EntryMsg::ShowForm));
 
     assert!(app.entry_form.is_none());
 }
@@ -2014,7 +2017,7 @@ fn entry_edit_no_ops_while_impersonating() {
     app.impersonating = Some(9);
     app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
 
-    let _ = app.update_entries(EntryMsg::Edit(1));
+    drop(app.update_entries(EntryMsg::Edit(1)));
 
     assert!(app.entry_form.is_none());
 }
@@ -2027,7 +2030,7 @@ fn entry_submit_no_ops_while_impersonating() {
     app.entry_form = Some(EntryForm::new());
     let before = app.entries.clone();
 
-    let _ = app.update_entries(EntryMsg::Submit);
+    drop(app.update_entries(EntryMsg::Submit));
 
     assert_eq!(app.entries.len(), before.len());
     assert!(
@@ -2042,7 +2045,7 @@ fn entry_delete_request_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    let _ = app.update_entries(EntryMsg::DeleteRequest(1));
+    drop(app.update_entries(EntryMsg::DeleteRequest(1)));
 
     assert!(app.pending_delete.is_none());
 }
@@ -2054,7 +2057,7 @@ fn entry_delete_no_ops_while_impersonating() {
     app.impersonating = Some(9);
     app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
 
-    let _ = app.update_entries(EntryMsg::Delete(1));
+    drop(app.update_entries(EntryMsg::Delete(1)));
 
     assert_eq!(
         app.entries.len(),
@@ -2070,8 +2073,8 @@ fn entry_timer_start_stop_no_op_while_impersonating() {
     app.impersonating = Some(9);
     app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
 
-    let _ = app.update_entries(EntryMsg::TimerStart(1));
-    let _ = app.update_entries(EntryMsg::TimerStop(1));
+    drop(app.update_entries(EntryMsg::TimerStart(1)));
+    drop(app.update_entries(EntryMsg::TimerStop(1)));
 
     assert!(!app.entries[0].is_running);
 }
@@ -2087,7 +2090,7 @@ fn entry_created_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    let _ = app.update_entries(EntryMsg::Created(Ok(make_entry(77, 10, 1, 3.0, false))));
+    drop(app.update_entries(EntryMsg::Created(Ok(make_entry(77, 10, 1, 3.0, false)))));
 
     assert!(
         app.entries.is_empty(),
@@ -2104,7 +2107,7 @@ fn entry_deleted_no_ops_while_impersonating() {
     app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
     app.impersonating = Some(9);
 
-    let _ = app.update_entries(EntryMsg::Deleted(Ok(1)));
+    drop(app.update_entries(EntryMsg::Deleted(Ok(1))));
 
     assert_eq!(
         app.entries.len(),
@@ -2120,7 +2123,7 @@ fn entry_fill_remaining_no_ops_while_impersonating() {
     app.impersonating = Some(9);
     app.entry_form = Some(EntryForm::new());
 
-    let _ = app.update_entries(EntryMsg::FillRemaining);
+    drop(app.update_entries(EntryMsg::FillRemaining));
 
     assert!(app.entry_form.as_ref().unwrap().hours_input.is_empty());
 }
@@ -2131,7 +2134,7 @@ fn entry_show_form_works_when_not_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = None;
 
-    let _ = app.update_entries(EntryMsg::ShowForm);
+    drop(app.update_entries(EntryMsg::ShowForm));
 
     assert!(app.entry_form.is_some());
 }
@@ -2165,7 +2168,7 @@ fn stats_show_adj_form_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    let _ = app.update_stats(StatsMsg::ShowAdjForm);
+    drop(app.update_stats(StatsMsg::ShowAdjForm));
 
     assert!(app.overtime_adj_form.is_none());
 }
@@ -2186,7 +2189,7 @@ fn stats_adj_submit_no_ops_while_impersonating() {
         .adjustments_for(app.overtime_year)
         .len();
 
-    let _ = app.update_stats(StatsMsg::AdjSubmit);
+    drop(app.update_stats(StatsMsg::AdjSubmit));
 
     assert_eq!(
         app.overtime_adjustments
@@ -2213,7 +2216,7 @@ fn stats_adj_delete_no_ops_while_impersonating() {
     );
     app.impersonating = Some(9);
 
-    let _ = app.update_stats(StatsMsg::AdjDelete(id));
+    drop(app.update_stats(StatsMsg::AdjDelete(id)));
 
     assert_eq!(app.overtime_adjustments.adjustments_for(year).len(), 1);
 }
@@ -2224,7 +2227,7 @@ fn stats_show_adj_form_works_when_not_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = None;
 
-    let _ = app.update_stats(StatsMsg::ShowAdjForm);
+    drop(app.update_stats(StatsMsg::ShowAdjForm));
 
     assert!(app.overtime_adj_form.is_some());
 }
@@ -2248,10 +2251,10 @@ fn stats_loaded_does_not_persist_carryover_while_impersonating() {
     let mut balance = zero_balance();
     balance.total_balance = 12345.0; // distinctive value that must never reach lead settings
 
-    let _ = app.update_stats(StatsMsg::Loaded(
+    drop(app.update_stats(StatsMsg::Loaded(
         r#gen,
         Ok((balance, zero_holiday_stats(), Vec::new())),
-    ));
+    )));
 
     assert!(
         app.year_balance.is_some(),
@@ -2272,7 +2275,7 @@ fn carryover_delete_removes_entry() {
         .insert(2026, crate::state::settings::YearCarryover::default());
     app.team_settings.members.push(m);
 
-    let _ = app.update_team(TeamMsg::CarryoverDelete(3, 2026));
+    drop(app.update_team(TeamMsg::CarryoverDelete(3, 2026)));
 
     assert!(
         !app.team_settings
@@ -2315,7 +2318,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     app.team
         .first_work_day_inputs
         .insert(3, "01.01.2018".into());
-    let _ = app.update_team(TeamMsg::FirstWorkDaySave(3));
+    drop(app.update_team(TeamMsg::FirstWorkDaySave(3)));
 
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(
@@ -2358,10 +2361,10 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     );
     app.team_settings.members.push(m);
 
-    let _ = app.update_team(TeamMsg::FirstWorkDayDetected(
+    drop(app.update_team(TeamMsg::FirstWorkDayDetected(
         3,
         Ok(Some(chrono::NaiveDate::from_ymd_opt(2018, 1, 1).unwrap())),
-    ));
+    )));
 
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(
@@ -2396,7 +2399,7 @@ fn carryover_sync_loaded_preserves_user_defined_entry() {
     );
     app.team_settings.members.push(m);
 
-    let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(
+    drop(app.update_team(TeamMsg::CarryoverSyncLoaded(
         3,
         0,
         2025,
@@ -2419,7 +2422,7 @@ fn carryover_sync_loaded_preserves_user_defined_entry() {
                 total_days: 0.0,
             },
         )),
-    ));
+    )));
 
     let entry = &app.team_settings.member(3).unwrap().carryover[&2026];
     assert_eq!(
@@ -2469,12 +2472,12 @@ fn carryover_sync_chains_across_multiple_years() {
     );
 
     // Step 1: 2023's fetch completes → fills carryover[2024].
-    let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(
+    drop(app.update_team(TeamMsg::CarryoverSyncLoaded(
         3,
         0,
         2023,
         Ok((balance_for(10.0), holidays_for(3.0))),
-    ));
+    )));
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(member.carryover[&2024].overtime_hours, 10.0);
     assert_eq!(
@@ -2484,12 +2487,12 @@ fn carryover_sync_chains_across_multiple_years() {
     );
 
     // Step 2: 2024's fetch completes → fills carryover[2025].
-    let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(
+    drop(app.update_team(TeamMsg::CarryoverSyncLoaded(
         3,
         0,
         2024,
         Ok((balance_for(15.0), holidays_for(2.0))),
-    ));
+    )));
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(member.carryover[&2025].overtime_hours, 15.0);
     assert_eq!(
@@ -2499,12 +2502,12 @@ fn carryover_sync_chains_across_multiple_years() {
     );
 
     // Step 3: 2025's fetch completes → fills carryover[2026], catching up to current_year.
-    let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(
+    drop(app.update_team(TeamMsg::CarryoverSyncLoaded(
         3,
         0,
         2025,
         Ok((balance_for(-5.0), holidays_for(0.0))),
-    ));
+    )));
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(member.carryover[&2026].overtime_hours, -5.0);
     assert_eq!(
@@ -2555,12 +2558,12 @@ fn carryover_sync_loaded_with_stale_gen_is_discarded() {
         total_days: 0.0,
     };
 
-    let _ = app.update_team(TeamMsg::CarryoverSyncLoaded(
+    drop(app.update_team(TeamMsg::CarryoverSyncLoaded(
         3,
         0,
         2023,
         Ok((balance, holidays)),
-    ));
+    )));
 
     let member = app.team_settings.member(3).unwrap();
     assert!(
@@ -2599,7 +2602,7 @@ fn save_profile_weekly_hours_change_resets_team_carryover() {
     app.settings_form.holidays_input = "25".into();
     app.settings_form.first_work_day_input = "01.01.2025".into();
 
-    let _ = app.update_settings(crate::app::SettingsMsg::SaveProfile);
+    drop(app.update_settings(crate::app::SettingsMsg::SaveProfile));
 
     assert_eq!(app.settings.total_weekly_hours, 42.0);
     let member = app.team_settings.member(3).unwrap();
@@ -2628,7 +2631,7 @@ fn adj_submit_rejects_invalid_form_without_mutating_store() {
         },
     );
 
-    let _ = app.update_team(TeamMsg::AdjSubmit(9));
+    drop(app.update_team(TeamMsg::AdjSubmit(9)));
 
     assert!(app.team.adjustment_forms.get(&9).unwrap().error.is_some());
     assert!(
@@ -2657,7 +2660,7 @@ fn adj_delete_removes_entry_by_id() {
     );
     app.team_settings.members.push(m);
 
-    let _ = app.update_team(TeamMsg::AdjDelete(9, 1));
+    drop(app.update_team(TeamMsg::AdjDelete(9, 1)));
 
     assert!(
         app.team_settings
@@ -2691,7 +2694,7 @@ fn adj_submit_rolls_back_on_save_failure() {
         },
     );
 
-    let _ = app.update_team(TeamMsg::AdjSubmit(9));
+    drop(app.update_team(TeamMsg::AdjSubmit(9)));
 
     assert!(
         app.team_settings
@@ -2728,12 +2731,12 @@ fn adj_delete_rolls_back_on_save_failure() {
     app.team_settings.members.push(m);
     // Save the initial state successfully first, then block the data dir so
     // only the delete's save fails.
-    let _ = app.team_settings.save(&app.settings.data_dir);
+    drop(app.team_settings.save(&app.settings.data_dir));
     let blocked = dir.path().join("blocked");
     std::fs::write(&blocked, b"not a directory").unwrap();
     app.settings.data_dir = blocked;
 
-    let _ = app.update_team(TeamMsg::AdjDelete(9, 1));
+    drop(app.update_team(TeamMsg::AdjDelete(9, 1)));
 
     assert_eq!(
         app.team_settings
@@ -2759,7 +2762,7 @@ fn dispatch_page_load_team_does_not_panic_without_client() {
     // rather than marking members as loading — otherwise the cards would be
     // stuck on "Loading…" forever with no fetch task ever able to clear the
     // flag. That no-op (and not panicking) is the observable effect we pin here.
-    let _ = app.dispatch_page_load(&Page::Team);
+    drop(app.dispatch_page_load(&Page::Team));
     assert!(!app.team.stats.get(&1).is_some_and(|s| s.loading));
 }
 
@@ -2771,7 +2774,7 @@ fn start_all_team_carryover_syncs_noop_when_team_lead_mode_off() {
     app.team_settings.members.push(team_member(1, "X"));
     // Should not panic; with client: None every branch resolves to Task::none()
     // regardless, but this also documents that the gate exists.
-    let _ = app.start_all_team_carryover_syncs();
+    drop(app.start_all_team_carryover_syncs());
 }
 
 // ── Company user directory (roster picker) ────────────────────────────────
@@ -2793,7 +2796,7 @@ fn directory_ensure_loaded_noops_when_not_admin() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.harvest_user_is_admin = false;
-    let _ = app.update_team(TeamMsg::DirectoryEnsureLoaded);
+    drop(app.update_team(TeamMsg::DirectoryEnsureLoaded));
     assert!(app.team.directory.is_empty());
     assert!(!app.team.directory_loading);
 }
@@ -2811,7 +2814,7 @@ fn directory_ensure_loaded_reads_valid_cache_without_a_client() {
     // client is None in test_instance — a cache hit must serve without one,
     // proving DirectoryEnsureLoaded checks the cache before the client guard
     // would otherwise make it a no-op.
-    let _ = app.update_team(TeamMsg::DirectoryEnsureLoaded);
+    drop(app.update_team(TeamMsg::DirectoryEnsureLoaded));
 
     assert_eq!(app.team.directory.len(), 1);
     assert_eq!(app.team.directory[0].email, "ada.lovelace@example.com");
@@ -2827,7 +2830,7 @@ fn directory_ensure_loaded_skips_refetch_once_already_populated() {
 
     // No client and no cache on disk — if this tried to fetch or reload,
     // it would either panic or clear the directory. Neither happens.
-    let _ = app.update_team(TeamMsg::DirectoryEnsureLoaded);
+    drop(app.update_team(TeamMsg::DirectoryEnsureLoaded));
 
     assert_eq!(app.team.directory.len(), 1);
 }
@@ -2838,7 +2841,7 @@ fn directory_loaded_err_sets_error_and_clears_loading() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team.directory_loading = true;
 
-    let _ = app.update_team(TeamMsg::DirectoryLoaded(Err("boom".into())));
+    drop(app.update_team(TeamMsg::DirectoryLoaded(Err("boom".into()))));
 
     assert!(!app.team.directory_loading);
     assert_eq!(app.team.directory_error.as_deref(), Some("boom"));
@@ -2851,7 +2854,7 @@ fn directory_pick_fills_add_form_and_clears_query() {
     app.team.directory = vec![dummy_directory_user(42, "Grace", "Hopper")];
     app.team.directory_query = "gra".into();
 
-    let _ = app.update_team(TeamMsg::DirectoryPick(42));
+    drop(app.update_team(TeamMsg::DirectoryPick(42)));
 
     assert_eq!(app.team.add_form.name_input, "Grace Hopper");
     assert_eq!(app.team.add_form.id_input, "42");
@@ -2864,7 +2867,7 @@ fn directory_pick_unknown_id_noops_add_form() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team.directory_query = "gra".into();
 
-    let _ = app.update_team(TeamMsg::DirectoryPick(999));
+    drop(app.update_team(TeamMsg::DirectoryPick(999)));
 
     assert!(app.team.add_form.name_input.is_empty());
     assert!(app.team.add_form.id_input.is_empty());
@@ -2878,7 +2881,7 @@ fn vacation_show_form_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    let _ = app.update_vacation(VacationMsg::ShowForm);
+    drop(app.update_vacation(VacationMsg::ShowForm));
 
     assert!(app.vacation.form.is_none());
 }
@@ -2893,7 +2896,7 @@ fn vacation_form_submit_no_ops_while_impersonating() {
     form.selected_task_id = Some(1);
     app.vacation.form = Some(form);
 
-    let _ = app.update_vacation(VacationMsg::FormSubmit);
+    drop(app.update_vacation(VacationMsg::FormSubmit));
 
     assert!(!app.vacation.form.as_ref().unwrap().submitting);
     // Without the guard, FormSubmit would still run (assignments are empty in
@@ -2910,7 +2913,7 @@ fn vacation_delete_entry_no_ops_while_impersonating() {
     app.vacation.entries = vec![make_entry(1, 1, 1, 8.0, false)];
     app.impersonating = Some(9);
 
-    let _ = app.update_vacation(VacationMsg::DeleteEntry(1));
+    drop(app.update_vacation(VacationMsg::DeleteEntry(1)));
 
     // Pins the invariant that DeleteEntry never removes locally — it only
     // fires the request; removal happens in EntryDeleted. Note this cannot
@@ -2930,7 +2933,7 @@ fn vacation_show_form_works_when_not_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = None;
 
-    let _ = app.update_vacation(VacationMsg::ShowForm);
+    drop(app.update_vacation(VacationMsg::ShowForm));
 
     assert!(app.vacation.form.is_some());
 }
@@ -2949,7 +2952,7 @@ fn vacation_entries_created_no_ops_while_impersonating() {
     app.vacation.year = 2025;
 
     let entry = make_entry(1, 1, 1, 8.0, false);
-    let _ = app.update_vacation(VacationMsg::EntriesCreated(Ok(vec![entry])));
+    drop(app.update_vacation(VacationMsg::EntriesCreated(Ok(vec![entry]))));
 
     assert!(app.vacation.entries.is_empty());
 }
@@ -2968,7 +2971,7 @@ fn vacation_entry_deleted_no_ops_while_impersonating() {
     app.vacation.entries = vec![entry];
     app.impersonating = Some(9);
 
-    let _ = app.update_vacation(VacationMsg::EntryDeleted(Ok(1)));
+    drop(app.update_vacation(VacationMsg::EntryDeleted(Ok(1))));
 
     assert_eq!(app.vacation.entries.len(), 1);
 }
@@ -2984,7 +2987,7 @@ fn settings_save_profile_unaffected_by_impersonation() {
     app.settings_form.holidays_input = "25".into();
     app.settings_form.first_work_day_input = String::new();
 
-    let _ = app.update_settings(SettingsMsg::SaveProfile);
+    drop(app.update_settings(SettingsMsg::SaveProfile));
 
     assert_eq!(
         app.settings.total_weekly_hours, 42.0,
@@ -3001,7 +3004,7 @@ fn team_add_member_unaffected_by_impersonation() {
     app.team.add_form.name_input = "Jamie".into();
     app.team.add_form.id_input = "42".into();
 
-    let _ = app.update_team(TeamMsg::AddMember);
+    drop(app.update_team(TeamMsg::AddMember));
 
     assert!(
         app.team_settings.member(42).is_some(),
@@ -3016,7 +3019,7 @@ fn nav_date_next_still_works_while_impersonating() {
     app.impersonating = Some(9);
     let before = app.current_date;
 
-    let _ = app.update(Message::Nav(NavMsg::DateNext));
+    drop(app.update(Message::Nav(NavMsg::DateNext)));
 
     assert_eq!(app.current_date, before + chrono::Duration::days(1));
 }
@@ -3028,7 +3031,7 @@ fn stats_year_next_still_works_while_impersonating() {
     app.impersonating = Some(9);
     let before = app.overtime_year;
 
-    let _ = app.update_stats(StatsMsg::YearNext);
+    drop(app.update_stats(StatsMsg::YearNext));
 
     assert_eq!(app.overtime_year, before + 1);
 }
@@ -3040,7 +3043,7 @@ fn vacation_year_next_still_works_while_impersonating() {
     app.impersonating = Some(9);
     let before = app.vacation.year;
 
-    let _ = app.update_vacation(VacationMsg::YearNext);
+    drop(app.update_vacation(VacationMsg::YearNext));
 
     assert_eq!(app.vacation.year, before + 1);
 }
@@ -3064,7 +3067,7 @@ fn loaded_weeks_show_banner() {
     let mut app = EasyHarvest::test_instance(dir.path());
     assert!(!app.show_unsubmitted_banner());
 
-    let _ = app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week())));
+    drop(app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week()))));
 
     assert_eq!(app.unsubmitted_weeks, one_week());
     assert!(app.show_unsubmitted_banner());
@@ -3074,12 +3077,12 @@ fn loaded_weeks_show_banner() {
 fn dismiss_survives_later_results() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    let _ = app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week())));
+    drop(app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week()))));
 
-    let _ = app.update_unsubmitted(UnsubmittedMsg::Dismiss);
+    drop(app.update_unsubmitted(UnsubmittedMsg::Dismiss));
     assert!(!app.show_unsubmitted_banner());
 
-    let _ = app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week())));
+    drop(app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week()))));
     assert!(
         !app.show_unsubmitted_banner(),
         "dismiss lasts until restart"
@@ -3090,9 +3093,9 @@ fn dismiss_survives_later_results() {
 fn failed_check_keeps_previous_result_and_error_banner() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    let _ = app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week())));
+    drop(app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week()))));
 
-    let _ = app.update_unsubmitted(UnsubmittedMsg::Loaded(Err("boom".into())));
+    drop(app.update_unsubmitted(UnsubmittedMsg::Loaded(Err("boom".into()))));
 
     assert_eq!(app.unsubmitted_weeks, one_week());
     assert_eq!(app.error_banner, None);
@@ -3125,9 +3128,9 @@ fn company_address_fills_empty_setting_only() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
 
-    let _ = app.update_unsubmitted(UnsubmittedMsg::CompanyLoaded(Ok(
+    drop(app.update_unsubmitted(UnsubmittedMsg::CompanyLoaded(Ok(
         "https://acme.harvestapp.com/".into(),
-    )));
+    ))));
     assert_eq!(
         app.settings.harvest_web_address.as_deref(),
         Some("https://acme.harvestapp.com")
@@ -3137,9 +3140,9 @@ fn company_address_fills_empty_setting_only() {
         "https://acme.harvestapp.com"
     );
 
-    let _ = app.update_unsubmitted(UnsubmittedMsg::CompanyLoaded(Ok(
+    drop(app.update_unsubmitted(UnsubmittedMsg::CompanyLoaded(Ok(
         "https://other.harvestapp.com".into(),
-    )));
+    ))));
     assert_eq!(
         app.settings.harvest_web_address.as_deref(),
         Some("https://acme.harvestapp.com")
@@ -3151,10 +3154,10 @@ fn save_web_address_normalizes_and_clears() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
 
-    let _ = app.update_settings(SettingsMsg::WebAddressChanged(
+    drop(app.update_settings(SettingsMsg::WebAddressChanged(
         " acme.harvestapp.com/ ".into(),
-    ));
-    let _ = app.update_settings(SettingsMsg::SaveWebAddress);
+    )));
+    drop(app.update_settings(SettingsMsg::SaveWebAddress));
     assert_eq!(
         app.settings.harvest_web_address.as_deref(),
         Some("https://acme.harvestapp.com")
@@ -3164,8 +3167,8 @@ fn save_web_address_normalizes_and_clears() {
         "https://acme.harvestapp.com"
     );
 
-    let _ = app.update_settings(SettingsMsg::WebAddressChanged(String::new()));
-    let _ = app.update_settings(SettingsMsg::SaveWebAddress);
+    drop(app.update_settings(SettingsMsg::WebAddressChanged(String::new())));
+    drop(app.update_settings(SettingsMsg::SaveWebAddress));
     assert_eq!(app.settings.harvest_web_address, None);
 }
 
@@ -3212,7 +3215,7 @@ fn timer_test_app(dir: &std::path::Path) -> EasyHarvest {
 fn start_timer_needs_no_hours() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = timer_test_app(dir.path());
-    let _ = app.update_entries(EntryMsg::Submit);
+    drop(app.update_entries(EntryMsg::Submit));
     assert_eq!(
         app.entry_form.as_ref().unwrap().error.as_deref(),
         Some("Enter a valid number of hours"),
@@ -3220,7 +3223,7 @@ fn start_timer_needs_no_hours() {
     );
 
     let mut app = timer_test_app(dir.path());
-    let _ = app.update_entries(EntryMsg::StartTimer);
+    drop(app.update_entries(EntryMsg::StartTimer));
     assert_eq!(app.entry_form.as_ref().unwrap().error, None);
 }
 
@@ -3229,7 +3232,7 @@ fn start_timer_refused_on_other_days() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = timer_test_app(dir.path());
     app.current_date -= chrono::Duration::days(1);
-    let _ = app.update_entries(EntryMsg::StartTimer);
+    drop(app.update_entries(EntryMsg::StartTimer));
     assert_eq!(
         app.entry_form.as_ref().unwrap().error.as_deref(),
         Some("A timer can only be started today"),
@@ -3247,7 +3250,7 @@ fn created_running_entry_stops_other_timers() {
     new.is_running = true;
     new.spent_date = app.current_date.format("%Y-%m-%d").to_string();
 
-    let _ = app.update_entries(EntryMsg::Created(Ok(new)));
+    drop(app.update_entries(EntryMsg::Created(Ok(new))));
 
     assert!(
         !app.entries[0].is_running,
@@ -3279,7 +3282,7 @@ fn submit_ignored_while_request_in_flight() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = timer_test_app(dir.path());
     app.entry_form.as_mut().unwrap().submitting = true;
-    let _ = app.update_entries(EntryMsg::Submit);
+    drop(app.update_entries(EntryMsg::Submit));
     assert_eq!(
         app.entry_form.as_ref().unwrap().error,
         None,
@@ -3295,7 +3298,7 @@ fn created_entry_for_another_day_is_not_listed() {
     let mut other_day = make_entry(2, 10, 1, 1.0, false);
     other_day.spent_date = "2025-01-14".into(); // test_instance shows 2025-01-15
 
-    let _ = app.update_entries(EntryMsg::Created(Ok(other_day)));
+    drop(app.update_entries(EntryMsg::Created(Ok(other_day))));
 
     assert!(
         app.entries.is_empty(),
@@ -3309,7 +3312,7 @@ fn open_in_harvest_without_address_goes_to_settings() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
     app.settings.harvest_web_address = None;
-    let _ = app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week())));
+    drop(app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week()))));
 
     // Returns a navigation task rather than silently doing nothing.
     let task = app.update_unsubmitted(UnsubmittedMsg::OpenInHarvest);
@@ -3326,7 +3329,7 @@ fn wizard_profile_continue_saves_web_address() {
     app.settings_form.first_work_day_input = String::new();
     app.settings_form.web_address_input = "acme.harvestapp.com/".into();
 
-    let _ = app.update_settings(SettingsMsg::WizardProfileContinue);
+    drop(app.update_settings(SettingsMsg::WizardProfileContinue));
 
     assert_eq!(
         app.settings.harvest_web_address.as_deref(),
@@ -3408,7 +3411,7 @@ fn managed_loaded_403_shows_manual_only() {
     app.project_tracking.managed_loading = true;
     let r#gen = app.managed_budgets_gen;
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Ok(None)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Ok(None))));
 
     assert!(app.project_tracking.managed.is_empty());
     assert!(app.project_tracking.managed_splits.is_empty());
@@ -3465,10 +3468,12 @@ fn managed_loaded_computes_budgets_and_marks_splits_loading() {
     app.project_tracking.managed_loading = true;
     let r#gen = app.managed_budgets_gen;
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(
-        r#gen,
-        Ok(Some((vec![assignment], vec![report]))),
-    ));
+    drop(
+        app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(
+            r#gen,
+            Ok(Some((vec![assignment], vec![report]))),
+        )),
+    );
 
     assert!(!app.project_tracking.managed_loading);
     assert_eq!(app.project_tracking.managed.len(), 1);
@@ -3487,7 +3492,7 @@ fn stale_managed_loaded_ignored() {
     app.managed_budgets_gen = 2;
     app.project_tracking.managed_loading = true;
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(1, Err("boom".into())));
+    drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(1, Err("boom".into()))));
 
     assert!(app.project_tracking.managed_loading);
     assert_eq!(app.error_banner, None);
@@ -3501,12 +3506,12 @@ fn managed_gen_survives_projects_state_rebuild() {
     // rebuilt (disconnect, data folder change); the generation must not
     // restart, or that stale result could match a later load.
     app.managed_budgets_gen = 3;
-    app.project_tracking = ProjectTrackingPageState::new(dir.path(), 2026);
+    app.project_tracking = ProjectTrackingPageState::new(dir.path(), 2026).0;
     assert_eq!(app.managed_budgets_gen, 3);
 
     app.managed_budgets_gen += 1;
     app.project_tracking.managed_loading = true;
-    let _ = app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(3, Err("stale".into())));
+    drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(3, Err("stale".into()))));
     assert!(app.project_tracking.managed_loading);
     assert_eq!(app.error_banner, None);
 }
@@ -3518,8 +3523,7 @@ fn managed_loaded_error_sets_banner() {
     app.project_tracking.managed_loading = true;
     let r#gen = app.managed_budgets_gen;
 
-    let _ =
-        app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Err("boom".into())));
+    drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Err("boom".into()))));
 
     assert!(!app.project_tracking.managed_loading);
     assert_eq!(app.error_banner.as_deref(), Some("boom"));
@@ -3539,7 +3543,7 @@ fn stale_split_ignored() {
         approximate: false,
     };
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(1, 42, Ok(split)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(1, 42, Ok(split))));
 
     assert!(matches!(
         app.project_tracking.managed_splits.get(&42),
@@ -3561,11 +3565,11 @@ fn split_loaded_sets_ready() {
         approximate: true,
     };
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(
+    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(
         r#gen,
         42,
         Ok(split.clone()),
-    ));
+    )));
 
     assert!(matches!(
         app.project_tracking.managed_splits.get(&42),
@@ -3583,11 +3587,11 @@ fn failed_split_keeps_totals() {
         .insert(42, SplitState::Loading);
     let r#gen = app.managed_budgets_gen;
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(
+    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(
         r#gen,
         42,
         Err("nope".into()),
-    ));
+    )));
 
     assert!(matches!(
         app.project_tracking.managed_splits.get(&42),
@@ -3623,9 +3627,8 @@ fn personal_split_sets_own_spent_and_remaining() {
         approximate: false,
     };
 
-    let _ =
-        app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 7, Ok(split.clone())));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 42, Ok(split)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 7, Ok(split.clone()))));
+    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 42, Ok(split))));
 
     let edu = app
         .project_tracking
@@ -3652,13 +3655,13 @@ fn hide_card_persists() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::HideCard(CardKey::Harvest(1)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::HideCard(CardKey::Harvest(1))));
 
     assert!(app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
     assert!(dir.path().join("project_tracking_layout.json").exists());
     assert!(ProjectTrackingLayout::load(dir.path()).is_hidden(CardKey::Harvest(1)));
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::UnhideCard(CardKey::Harvest(1)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::UnhideCard(CardKey::Harvest(1))));
 
     assert!(!app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
     assert!(!ProjectTrackingLayout::load(dir.path()).is_hidden(CardKey::Harvest(1)));
@@ -3669,7 +3672,7 @@ fn toggle_show_hidden_flips_flag() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     assert!(!app.project_tracking.show_hidden);
-    let _ = app.update_project_tracking(ProjectTrackingMsg::ToggleShowHidden);
+    drop(app.update_project_tracking(ProjectTrackingMsg::ToggleShowHidden));
     assert!(app.project_tracking.show_hidden);
 }
 
@@ -3680,7 +3683,7 @@ fn year_switch_keeps_managed_data() {
     app.project_tracking.managed = vec![managed_budget(42)];
     let before = app.managed_budgets_gen;
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::YearPrev);
+    drop(app.update_project_tracking(ProjectTrackingMsg::YearPrev));
 
     assert_eq!(app.project_tracking.managed.len(), 1);
     assert_eq!(app.managed_budgets_gen, before);
@@ -3700,9 +3703,9 @@ fn drag_drop_reorders_and_saves() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragStart(CardKey::Harvest(3)));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragOver(0));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragDrop);
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragStart(CardKey::Harvest(3))));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragOver(0)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragDrop));
 
     let expected = vec![
         CardKey::Harvest(3),
@@ -3722,10 +3725,10 @@ fn drag_cancel_no_change() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragStart(CardKey::Harvest(1)));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragOver(3));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragCancel);
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragDrop);
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragStart(CardKey::Harvest(1))));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragOver(3)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragCancel));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragDrop));
 
     assert!(app.project_tracking.drag.is_none());
     assert!(app.project_tracking.layout.order.is_empty());
@@ -3739,11 +3742,11 @@ fn drag_drop_without_over_is_cancel() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragStart(CardKey::Harvest(1)));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragOver(3));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragStart(CardKey::Harvest(1))));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragOver(3)));
     // Cursor left the list before release.
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragLeave);
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragDrop);
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragLeave));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragDrop));
 
     assert!(app.project_tracking.drag.is_none());
     assert!(app.project_tracking.layout.order.is_empty());
@@ -3757,11 +3760,11 @@ fn drag_moves_dragged_card_when_cards_load_mid_drag() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragStart(H(3)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragStart(H(3))));
     // A reload adds "Project 0", which sorts first and shifts every index.
     app.project_tracking.managed.insert(0, managed_budget(0));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragOver(0));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragDrop);
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragOver(0)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragDrop));
 
     assert_eq!(
         visible_and_hidden_cards(&app.project_tracking).0,
@@ -3776,10 +3779,10 @@ fn drag_of_card_gone_mid_drag_is_cancelled() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragStart(H(3)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragStart(H(3))));
     app.project_tracking.managed.retain(|m| m.project_id != 3);
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragOver(0));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragDrop);
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragOver(0)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragDrop));
 
     assert!(app.project_tracking.drag.is_none());
     assert!(app.project_tracking.layout.order.is_empty());
@@ -3792,9 +3795,9 @@ fn page_change_clears_drag() {
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragStart(H(1)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragStart(H(1))));
 
-    let _ = app.update(Message::Nav(NavMsg::PageChanged(Page::Stats)));
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
 
     assert!(app.project_tracking.drag.is_none());
 }
@@ -3818,9 +3821,9 @@ fn drag_drop_preserves_hidden_positions() {
     let mut app = drag_test_app(dir.path());
     app.project_tracking.layout.set_hidden(H(2), true);
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragStart(H(3)));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragOver(0));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragDrop);
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragStart(H(3))));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragOver(0)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragDrop));
 
     assert_eq!(app.project_tracking.layout.order, vec![H(3), H(1), H(2)]);
     let (visible, hidden) = visible_and_hidden_cards(&app.project_tracking);
@@ -3839,9 +3842,9 @@ fn drag_drop_keeps_positions_of_unloaded_cards() {
     // M(7): manual budget of another year; H(99): managed card not loaded.
     app.project_tracking.layout.order = vec![M(7), H(1), H(99), H(2), H(3)];
 
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragStart(H(3)));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragOver(0));
-    let _ = app.update_project_tracking(ProjectTrackingMsg::DragDrop);
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragStart(H(3))));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragOver(0)));
+    drop(app.update_project_tracking(ProjectTrackingMsg::DragDrop));
 
     // M(7) stays first; H(99) stays right after H(1).
     let expected = vec![M(7), H(3), H(1), H(99), H(2)];
@@ -3873,20 +3876,20 @@ fn team_settings_changes_invalidate_project_tracking_entries() {
     let mut app = EasyHarvest::test_instance(dir.path());
 
     seed_project_tracking_entries(&mut app);
-    let _ = app.update_settings(SettingsMsg::TeamLeadModeToggle);
+    drop(app.update_settings(SettingsMsg::TeamLeadModeToggle));
     assert!(app.project_tracking.entries.is_empty());
     assert!(app.project_tracking.summaries.is_empty());
 
     seed_project_tracking_entries(&mut app);
     app.team.add_form.name_input = "Alex".into();
     app.team.add_form.id_input = "555".into();
-    let _ = app.update_team(TeamMsg::AddMember);
+    drop(app.update_team(TeamMsg::AddMember));
     assert_eq!(app.team_settings.members.len(), 1);
     assert!(app.project_tracking.entries.is_empty());
     assert!(app.project_tracking.summaries.is_empty());
 
     seed_project_tracking_entries(&mut app);
-    let _ = app.update_team(TeamMsg::RemoveMember(555));
+    drop(app.update_team(TeamMsg::RemoveMember(555)));
     assert!(app.team_settings.members.is_empty());
     assert!(app.project_tracking.entries.is_empty());
     assert!(app.project_tracking.summaries.is_empty());
@@ -3899,7 +3902,7 @@ fn rejected_add_member_keeps_project_tracking_entries() {
     seed_project_tracking_entries(&mut app);
     app.team.add_form.id_input = "555".into();
 
-    let _ = app.update_team(TeamMsg::AddMember);
+    drop(app.update_team(TeamMsg::AddMember));
 
     assert_eq!(app.project_tracking.entries.len(), 1);
     assert_eq!(app.project_tracking.summaries.len(), 1);
@@ -3953,11 +3956,11 @@ mod token_storage {
     use crate::state::token::legacy_file_path;
 
     fn connect(app: &mut EasyHarvest) {
-        app.settings_form.token_input = "secret-token".into();
+        app.settings_form.token_input = ApiToken::new("secret-token");
         app.settings_form.account_input = "12345".into();
-        let _ = app.update(Message::Settings(SettingsMsg::Connected(Ok(
+        drop(app.update(Message::Settings(SettingsMsg::Connected(Ok(
             "Ada Lovelace".into(),
-        ))));
+        )))));
     }
 
     #[test]
@@ -4010,7 +4013,7 @@ mod token_storage {
         app.credentials = Box::new(store.clone());
         std::fs::write(legacy_file_path(dir.path()), "secret-token").unwrap();
 
-        let _ = app.update(Message::Settings(SettingsMsg::Disconnect));
+        drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
 
         assert_eq!(store.stored(), None);
         assert!(!legacy_file_path(dir.path()).exists());
@@ -4023,14 +4026,15 @@ mod token_storage {
         let mut app = EasyHarvest::test_instance(dir.path());
         app.credentials = Box::new(MemoryStore::broken());
 
-        let _ = app.update(Message::Settings(SettingsMsg::Disconnect));
+        drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
 
-        let banner = app.error_banner.as_deref().unwrap_or_default();
+        let notice = app.token_notice.as_deref().unwrap_or_default();
         assert!(
-            banner.contains("could not be removed"),
-            "banner: {banner:?}"
+            notice.contains("could not be removed"),
+            "notice: {notice:?}"
         );
-        assert!(banner.contains("store locked"), "banner: {banner:?}");
+        assert!(notice.contains("store locked"), "notice: {notice:?}");
+        assert_eq!(app.error_banner, None);
     }
 
     #[test]
@@ -4040,7 +4044,7 @@ mod token_storage {
         app.credentials = Box::new(MemoryStore::broken());
         connect(&mut app);
 
-        let _ = app.update(Message::Nav(NavMsg::PageChanged(Page::Day)));
+        drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Day))));
 
         let notice = app.token_notice.as_deref().unwrap_or_default();
         assert!(
@@ -4060,7 +4064,7 @@ mod token_storage {
         let mut app = EasyHarvest::test_instance(dir.path());
         app.token_notice = Some("The API token could not be stored securely.".into());
 
-        let _ = app.update(Message::Settings(SettingsMsg::Disconnect));
+        drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
 
         assert_eq!(app.token_notice, None);
     }
@@ -4127,7 +4131,7 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
     }
     app.templates.save(dir).unwrap();
     // Load as startup / a data-folder change does, so the list is built from disk.
-    app.set_templates(crate::state::templates::Templates::load(dir));
+    app.set_templates(crate::state::templates::Templates::load(dir).0);
     app
 }
 
@@ -4151,9 +4155,9 @@ fn overflow_labels(app: &EasyHarvest) -> Vec<String> {
 fn template_move_down_swaps_and_persists() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = template_test_app(dir.path(), 3);
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0)));
+    drop(app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0))));
     assert_eq!(template_labels(&app), ["T2", "T1", "T3"]);
-    let on_disk = crate::state::templates::Templates::load(dir.path());
+    let on_disk = crate::state::templates::Templates::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries
@@ -4168,9 +4172,9 @@ fn template_move_down_swaps_and_persists() {
 fn template_move_up_swaps_and_persists() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = template_test_app(dir.path(), 3);
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateMoveUp(2)));
+    drop(app.update(Message::Settings(SettingsMsg::TemplateMoveUp(2))));
     assert_eq!(template_labels(&app), ["T1", "T3", "T2"]);
-    let on_disk = crate::state::templates::Templates::load(dir.path());
+    let on_disk = crate::state::templates::Templates::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries
@@ -4189,7 +4193,7 @@ fn template_move_save_failure_is_reported() {
     let blocker = dir.path().join("not_a_dir");
     std::fs::write(&blocker, "x").unwrap();
     app.settings.data_dir = blocker;
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0)));
+    drop(app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0))));
     assert!(
         app.error_banner
             .as_deref()
@@ -4216,7 +4220,7 @@ fn overflow_selection_fills_entry_form_like_chip() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = template_test_app(dir.path(), 10);
     let choice = app.template_overflow.options()[1].clone();
-    let _ = app.update(template_choice_message(choice));
+    drop(app.update(template_choice_message(choice)));
     let form = app.entry_form.as_ref().unwrap();
     assert_eq!(form.selected_project_key, Some((10, 1)));
     assert_eq!(form.hours_input, "10:00");
@@ -4228,7 +4232,7 @@ fn overflow_list_rebuilt_after_reorder() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = template_test_app(dir.path(), 10);
     // Move T9 into the visible chips; T8 drops into the overflow.
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateMoveUp(8)));
+    drop(app.update(Message::Settings(SettingsMsg::TemplateMoveUp(8))));
     assert_eq!(overflow_labels(&app), ["T8", "T10"]);
     assert_eq!(app.template_overflow.options()[0].idx, 8);
 }
@@ -4237,7 +4241,7 @@ fn overflow_list_rebuilt_after_reorder() {
 fn overflow_list_rebuilt_after_delete() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = template_test_app(dir.path(), 10);
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateDelete(0)));
+    drop(app.update(Message::Settings(SettingsMsg::TemplateDelete(0))));
     assert_eq!(overflow_labels(&app), ["T10"]);
 }
 
@@ -4245,13 +4249,506 @@ fn overflow_list_rebuilt_after_delete() {
 fn overflow_list_rebuilt_after_add() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = template_test_app(dir.path(), 9);
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateAddOpen));
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateAddLabelChanged(
-        "New".into(),
-    )));
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateAddProjectSelected(
-        0,
-    )));
-    let _ = app.update(Message::Settings(SettingsMsg::TemplateAddSave));
+    drop(app.update(Message::Settings(SettingsMsg::TemplateAddOpen)));
+    drop(
+        app.update(Message::Settings(SettingsMsg::TemplateAddLabelChanged(
+            "New".into(),
+        ))),
+    );
+    drop(
+        app.update(Message::Settings(SettingsMsg::TemplateAddProjectSelected(
+            0,
+        ))),
+    );
+    drop(app.update(Message::Settings(SettingsMsg::TemplateAddSave)));
     assert_eq!(overflow_labels(&app), ["T9", "New"]);
+}
+
+/// Local stand-in for Harvest: the first POST creates an entry, later POSTs
+/// answer 500, DELETE answers with `delete_status`. Returns the base URL.
+fn stub_harvest(delete_status: u16) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    // Intentionally detached: the listener thread ends with the test process.
+    std::thread::spawn(move || {
+        let mut posts = 0;
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 1024];
+            let head_end = loop {
+                let n = stream.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break buf.len();
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break p + 4;
+                }
+            };
+            let head = String::from_utf8_lossy(&buf[..head_end]).to_lowercase();
+            let want: usize = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(0);
+            let mut have = buf.len() - head_end;
+            while have < want {
+                let n = stream.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                have += n;
+            }
+            let (status, body) = if head.starts_with("post") {
+                posts += 1;
+                if posts == 1 {
+                    (
+                        201,
+                        r#"{"id":7,"spent_date":"2025-06-02","hours":8.0,"hours_without_timer":null,"rounded_hours":null,"notes":null,"is_locked":false,"is_running":false,"is_billed":false,"timer_started_at":null,"project":{"id":1,"name":"P","code":null},"task":{"id":1,"name":"T"},"client":{"id":1,"name":"C"},"user":{"id":1,"name":null},"created_at":"x","updated_at":"x"}"#,
+                    )
+                } else {
+                    (500, "{}")
+                }
+            } else {
+                (delete_status, "{}")
+            };
+            let reply = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            drop(stream.write_all(reply.as_bytes()));
+        }
+    });
+    url
+}
+
+fn two_vacation_entries() -> Vec<crate::harvest::models::CreateTimeEntry> {
+    ["2025-06-02", "2025-06-03"]
+        .into_iter()
+        .map(|d| crate::harvest::models::CreateTimeEntry {
+            project_id: 1,
+            task_id: 1,
+            spent_date: d.to_owned(),
+            hours: Some(8.0),
+            notes: None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_panicking_install_task_becomes_a_retryable_error() {
+    let joined =
+        tokio::task::spawn_blocking(|| -> Result<(), crate::update_installer::InstallError> {
+            panic!("install task blew up")
+        })
+        .await
+        .unwrap_or_else(|e| update::install_join_failure(&e));
+    match joined {
+        Err(crate::update_installer::InstallError::ReplaceFailed(text)) => {
+            assert!(text.contains("panicked"), "{text}");
+        }
+        other => panic!("expected ReplaceFailed, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn vacation_rollback_reports_booking_error_when_undone() {
+    let client = crate::harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
+        .unwrap()
+        .with_base_url(&stub_harvest(200));
+    let err = book_all_or_undo(&client, two_vacation_entries())
+        .await
+        .unwrap_err();
+    assert!(err.contains("500"), "{err}");
+    assert!(!err.contains("check Harvest"), "{err}");
+}
+
+#[tokio::test]
+async fn vacation_rollback_reports_partial_undo() {
+    let client = crate::harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
+        .unwrap()
+        .with_base_url(&stub_harvest(500));
+    let err = book_all_or_undo(&client, two_vacation_entries())
+        .await
+        .unwrap_err();
+    assert!(
+        err.ends_with(" — some days could not be removed again; check Harvest."),
+        "{err}"
+    );
+    assert!(err.contains("500"), "{err}");
+}
+
+fn write_corrupt_month(dir: &std::path::Path, name: &str) {
+    let days = dir.join("work_days");
+    std::fs::create_dir_all(&days).unwrap();
+    std::fs::write(days.join(name), b"not json").unwrap();
+}
+
+#[test]
+fn month_change_with_corrupt_file_sets_one_banner_naming_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    write_corrupt_month(dir.path(), "2025-02.json");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    assert_eq!(app.error_banner, None);
+
+    app.current_date = NaiveDate::from_ymd_opt(2025, 2, 3).unwrap();
+    app.maybe_reload_work_day_store();
+
+    let backup = dir.path().join("work_days").join("2025-02.json.corrupt");
+    assert!(backup.exists());
+    assert_eq!(
+        app.error_banner,
+        Some(format!(
+            "Some saved data could not be read and was reset. Backups: {}",
+            backup.display()
+        ))
+    );
+}
+
+#[test]
+fn month_change_to_missing_month_sets_no_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.current_date = NaiveDate::from_ymd_opt(2025, 3, 3).unwrap();
+    app.maybe_reload_work_day_store();
+    assert_eq!(app.error_banner, None);
+}
+
+const CORRUPT_PREFIX: &str = "Some saved data could not be read and was reset. Backups: ";
+
+#[test]
+fn month_change_appends_the_corrupt_banner_to_an_existing_one() {
+    let dir = tempfile::tempdir().unwrap();
+    write_corrupt_month(dir.path(), "2025-02.json");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.error_banner = Some("earlier".to_owned());
+    app.current_date = NaiveDate::from_ymd_opt(2025, 2, 3).unwrap();
+    app.maybe_reload_work_day_store();
+    let banner = app.error_banner.unwrap();
+    assert!(
+        banner.starts_with(&format!("earlier\n{CORRUPT_PREFIX}")),
+        "{banner}"
+    );
+}
+
+#[test]
+fn data_folder_change_with_corrupt_file_sets_the_banner() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    std::fs::write(new.path().join("favorites.json"), b"not json").unwrap();
+    let mut app = EasyHarvest::test_instance(old.path());
+    app.reload_stores_from(new.path());
+    assert_eq!(
+        app.error_banner,
+        Some(format!(
+            "{CORRUPT_PREFIX}{}",
+            new.path().join("favorites.json.corrupt").display()
+        ))
+    );
+}
+
+#[test]
+fn data_folder_change_appends_the_corrupt_banner_after_a_migration_banner() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    std::fs::write(new.path().join("templates.json"), b"not json").unwrap();
+    let mut app = EasyHarvest::test_instance(old.path());
+    app.error_banner = Some("Data folder migration: x".to_owned());
+    app.reload_stores_from(new.path());
+    assert_eq!(
+        app.error_banner,
+        Some(format!(
+            "Data folder migration: x\n{CORRUPT_PREFIX}{}",
+            new.path().join("templates.json.corrupt").display()
+        ))
+    );
+}
+
+#[test]
+fn data_folder_change_with_clean_files_leaves_the_banner_alone() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(old.path());
+    app.error_banner = Some("keep".to_owned());
+    app.reload_stores_from(new.path());
+    assert_eq!(app.error_banner.as_deref(), Some("keep"));
+}
+
+#[test]
+fn disconnect_reports_a_corrupt_budgets_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.credentials = Box::new(crate::state::token::fake::MemoryStore::with_token("t"));
+    drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    let banner = app.error_banner.unwrap();
+    assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
+    assert!(banner.contains("project_budgets.json.corrupt"), "{banner}");
+}
+
+#[test]
+fn disconnect_keeps_the_removal_error_out_of_the_corrupt_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.credentials = Box::new(crate::state::token::fake::MemoryStore::broken());
+    drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    let banner = app.error_banner.unwrap();
+    assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
+    assert!(!banner.contains("could not be removed"), "{banner}");
+    let notice = app.token_notice.unwrap();
+    assert!(notice.contains("could not be removed"), "{notice}");
+}
+
+#[test]
+fn debug_output_of_the_form_and_a_token_message_hides_the_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    drop(
+        app.update(Message::Settings(SettingsMsg::TokenChanged(ApiToken::new(
+            "tok-7f3a9c-distinct",
+        )))),
+    );
+    assert_eq!(
+        app.settings_form.token_input.expose(),
+        "tok-7f3a9c-distinct"
+    );
+    let form = format!("{:?}", app.settings_form);
+    let msg = format!(
+        "{:?}",
+        SettingsMsg::TokenChanged(ApiToken::new("tok-7f3a9c-distinct"))
+    );
+    assert!(!form.contains("tok-7f3a9c"), "{form}");
+    assert!(!msg.contains("tok-7f3a9c"), "{msg}");
+}
+
+fn startup(dir: &std::path::Path) -> StartupStores {
+    let bootstrap = BootstrapConfig {
+        data_dir: dir.to_path_buf(),
+    };
+    let today = NaiveDate::from_ymd_opt(2026, 4, 10).unwrap();
+    load_startup_stores(&bootstrap, None, today)
+}
+
+#[test]
+fn startup_with_one_corrupt_file_gives_one_banner_naming_its_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("favorites.json"), b"not json").unwrap();
+    let banner = startup(dir.path()).banner;
+    let backup = dir.path().join("favorites.json.corrupt");
+    assert!(backup.exists());
+    assert_eq!(
+        banner,
+        Some(format!(
+            "Some saved data could not be read and was reset. Backups: {}",
+            backup.display()
+        ))
+    );
+}
+
+#[test]
+fn startup_with_nothing_saved_gives_no_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(startup(dir.path()).banner, None);
+}
+
+#[test]
+fn startup_with_two_corrupt_files_gives_one_banner_listing_both() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("settings.json"), b"not json").unwrap();
+    write_corrupt_month(dir.path(), "2026-04.json");
+    let banner = startup(dir.path()).banner.unwrap();
+    let settings = dir.path().join("settings.json.corrupt");
+    let month = dir.path().join("work_days").join("2026-04.json.corrupt");
+    assert_eq!(
+        banner,
+        format!(
+            "Some saved data could not be read and was reset. Backups: {}, {}",
+            settings.display(),
+            month.display()
+        )
+    );
+}
+
+#[test]
+fn startup_carries_the_bootstrap_report_into_the_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = crate::state::io::CorruptFile {
+        file: dir.path().join("bootstrap.json"),
+        backup: None,
+    };
+    let bootstrap = BootstrapConfig {
+        data_dir: dir.path().to_path_buf(),
+    };
+    let today = NaiveDate::from_ymd_opt(2026, 4, 10).unwrap();
+    let banner = load_startup_stores(&bootstrap, Some(report), today).banner;
+    assert_eq!(
+        banner,
+        Some(format!(
+            "Some saved data could not be read and was reset. Backups: {} (no backup)",
+            dir.path().join("bootstrap.json").display()
+        ))
+    );
+}
+
+// ── validation error texts (ADR-0004: Display equals the old string) ───────
+
+#[test]
+fn profile_error_texts_are_unchanged() {
+    let text = |w: &str, p: &str, h: &str, f: &str| {
+        profile_form(w, p, h, f)
+            .validate_profile()
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        text("0", "80", "25", ""),
+        "Invalid weekly hours (must be 1\u{2013}168)"
+    );
+    assert_eq!(
+        text("41", "0", "25", ""),
+        "Invalid percentage (1\u{2013}100)"
+    );
+    assert_eq!(text("41", "80", "400", ""), "Invalid holiday days");
+    assert_eq!(
+        text("41", "80", "25", "nope"),
+        "Invalid first work day \u{2014} use DD.MM.YYYY"
+    );
+}
+
+#[test]
+fn profile_first_work_day_error_keeps_its_cause() {
+    let e = profile_form("41", "80", "25", "nope")
+        .validate_profile()
+        .unwrap_err();
+    assert!(std::error::Error::source(&e).is_some());
+}
+
+#[test]
+fn carryover_error_texts_are_unchanged() {
+    let text = |y: &str, h: &str, o: &str| {
+        carryover_form(y, h, o)
+            .validate_carryover()
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(text("1999", "1", "1"), "Invalid year (2000\u{2013}2100)");
+    assert_eq!(text("2025", "x", "1"), "Invalid vacation hours");
+    assert_eq!(text("2025", "1", "x"), "Invalid overtime hours");
+}
+
+#[test]
+fn adjustment_error_texts_are_unchanged() {
+    let text = |d: &str, h: &str, r: &str| {
+        OvertimeAdjustmentForm {
+            date_input: d.into(),
+            hours_input: h.into(),
+            reason_input: r.into(),
+            ..Default::default()
+        }
+        .validate(2025)
+        .unwrap_err()
+        .to_string()
+    };
+    assert_eq!(text("x", "1", "r"), "Enter a valid date (DD.MM.YYYY).");
+    assert_eq!(text("01.01.2024", "1", "r"), "Date must be in year 2025.");
+    assert_eq!(
+        text("01.01.2025", "0", "r"),
+        "Enter a non-zero number of hours (negative to subtract)."
+    );
+    assert_eq!(
+        text("01.01.2025", "1", " "),
+        "Enter a reason for the adjustment."
+    );
+}
+
+#[test]
+fn budget_error_texts_are_unchanged() {
+    let text = |n: &str, h: &str, sel: bool| {
+        BudgetForm {
+            name_input: n.into(),
+            budget_hours_input: h.into(),
+            selected_projects: if sel {
+                vec![(1, "P".into(), "C".into())]
+            } else {
+                vec![]
+            },
+            ..Default::default()
+        }
+        .validate()
+        .unwrap_err()
+        .to_string()
+    };
+    assert_eq!(text("", "1", true), "Name is required.");
+    assert_eq!(
+        text("n", "0", true),
+        "Enter a valid positive number for budget hours."
+    );
+    assert_eq!(text("n", "1", false), "Select at least one project.");
+}
+
+#[test]
+fn vacation_entries_error_texts_are_unchanged() {
+    let d = |y, m, day| NaiveDate::from_ymd_opt(y, m, day).unwrap();
+    let text = |from, to| {
+        build_vacation_entries(from, to, 2025, 8.0, 1, 1)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        text(d(2025, 12, 30), d(2026, 1, 2)),
+        "Dates must be in the year 2025."
+    );
+    assert_eq!(
+        text(d(2025, 6, 9), d(2025, 6, 6)),
+        "From date must be before or equal to To date."
+    );
+    assert_eq!(
+        text(d(2025, 6, 7), d(2025, 6, 8)),
+        "No workdays in selected range (weekends and holidays excluded)."
+    );
+}
+
+#[test]
+fn report_returns_the_display_text_without_the_path() {
+    let e = crate::state::StoreError::Write {
+        path: std::path::PathBuf::from("/some/secret-dir/file.json"),
+        source: std::io::Error::other("disk full"),
+    };
+    assert_eq!(super::report(&e), "disk full");
+}
+
+use crate::logging::capture::capture_log;
+
+#[test]
+fn report_logs_a_store_error_at_error_level_with_the_path() {
+    let e = crate::state::StoreError::Write {
+        path: std::path::PathBuf::from("/some/dir/file.json"),
+        source: std::io::Error::other("disk full"),
+    };
+    let log = capture_log(|| {
+        let _ = super::report(&e);
+    });
+    assert!(log.contains("ERROR"), "{log}");
+    assert!(log.contains("error=disk full"), "{log}");
+    assert!(log.contains("path=/some/dir/file.json"), "{log}");
+}
+
+#[test]
+fn join_notices_keeps_both_texts() {
+    assert_eq!(super::join_notices(None, None), None);
+    assert_eq!(
+        super::join_notices(None, Some("off")),
+        Some("off".to_owned())
+    );
+    assert_eq!(
+        super::join_notices(Some("a".to_owned()), None),
+        Some("a".to_owned())
+    );
+    assert_eq!(
+        super::join_notices(Some("a".to_owned()), Some("b")),
+        Some("a b".to_owned())
+    );
 }

@@ -69,7 +69,7 @@ impl EasyHarvest {
                             .list_unsubmitted_time_entries(user_id, &to)
                             .await
                             .map(|entries| unsubmitted_weeks(&entries, today))
-                            .map_err(|e| e.to_string())
+                            .map_err(|e| super::report(&e))
                     },
                     |r| Message::Unsubmitted(UnsubmittedMsg::Loaded(r)),
                 )
@@ -79,7 +79,7 @@ impl EasyHarvest {
                 Task::none()
             }
             UnsubmittedMsg::Loaded(Err(e)) => {
-                eprintln!("Unsubmitted-weeks check failed: {e}");
+                tracing::warn!(error = %e, "unsubmitted-weeks check failed");
                 Task::none()
             }
             UnsubmittedMsg::CompanyLoaded(Ok(base_uri)) => {
@@ -89,13 +89,13 @@ impl EasyHarvest {
                     self.settings_form.web_address_input.clone_from(&addr);
                     self.settings.harvest_web_address = Some(addr);
                     if let Err(e) = self.settings.save() {
-                        eprintln!("Failed to save Harvest web address: {e}");
+                        tracing::warn!(error = %e, "could not save the Harvest web address");
                     }
                 }
                 Task::none()
             }
             UnsubmittedMsg::CompanyLoaded(Err(e)) => {
-                eprintln!("Company lookup failed: {e}");
+                tracing::warn!(error = %e, "company lookup failed");
                 Task::none()
             }
             UnsubmittedMsg::OpenInHarvest => {
@@ -108,7 +108,7 @@ impl EasyHarvest {
                         .chain(iced::widget::operation::focus(WEB_ADDRESS_INPUT_ID));
                 };
                 if let Err(e) = open::that_detached(week_url(base, oldest.monday)) {
-                    eprintln!("Failed to open Harvest in the browser: {e}");
+                    tracing::warn!(error = %e, "could not open Harvest in the browser");
                 }
                 Task::none()
             }
@@ -133,7 +133,7 @@ impl EasyHarvest {
                     .get_company()
                     .await
                     .map(|c| c.base_uri)
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| super::report(&e))
             },
             |r| Message::Unsubmitted(UnsubmittedMsg::CompanyLoaded(r)),
         )

@@ -24,6 +24,29 @@ pub enum TrayAction {
     Quit,
 }
 
+/// Why the tray thread could not start.
+///
+/// Each variant's text is what is logged for a failed start.
+#[derive(Debug, thiserror::Error)]
+pub enum TrayError {
+    /// GTK, which the Linux tray needs, cannot be initialised.
+    #[cfg(target_os = "linux")]
+    #[error("GTK init failed")]
+    GtkInit,
+    /// The embedded tray icon pixels are rejected.
+    #[error("Icon error: {0}")]
+    Icon(#[source] tray_icon::BadIcon),
+    /// The platform refuses to create the tray icon.
+    #[error("TrayIcon build error: {0}")]
+    Build(#[source] tray_icon::Error),
+    /// The OS thread that owns the tray icon cannot be spawned.
+    #[error("Thread spawn error: {0}")]
+    ThreadSpawn(#[source] std::io::Error),
+    /// The tray thread did not report back within 5 seconds, or ended first.
+    #[error("Tray init timed out")]
+    InitTimedOut(#[source] std::sync::mpsc::RecvTimeoutError),
+}
+
 /// Commands sent from the iced subscription to the OS tray thread.
 enum TrayCommand {
     UpdatePhase(WorkPhase),
@@ -63,26 +86,62 @@ fn build_menu(phase: WorkPhase) -> (Menu, MenuIds) {
     };
 
     let menu = Menu::new();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+    )]
     let _ = menu.append(&toggle);
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+    )]
     let _ = menu.append(&PredefinedMenuItem::separator());
 
     match phase {
         WorkPhase::NotStarted => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+            )]
             let _ = menu.append(&start_day);
         }
         WorkPhase::Working => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+            )]
             let _ = menu.append(&start_break);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+            )]
             let _ = menu.append(&end_day);
         }
         WorkPhase::OnBreak => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+            )]
             let _ = menu.append(&end_break);
         }
         WorkPhase::Ended => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+            )]
             let _ = menu.append(&resume_day);
         }
     }
 
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+    )]
     let _ = menu.append(&PredefinedMenuItem::separator());
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+    )]
     let _ = menu.append(&quit);
 
     (menu, ids)
@@ -160,6 +219,14 @@ fn pump_and_wait(pump: impl FnOnce()) {
 ///
 /// Returns a channel to receive tray actions from the menu, and a channel to
 /// send phase-update commands to the tray thread.
+///
+/// # Errors
+///
+/// - [`TrayError::GtkInit`] if (Linux) GTK cannot be initialised.
+/// - [`TrayError::Icon`] if the embedded icon pixels are rejected.
+/// - [`TrayError::Build`] if the platform refuses to create the tray icon.
+/// - [`TrayError::ThreadSpawn`] if the tray thread cannot be spawned.
+/// - [`TrayError::InitTimedOut`] if the thread does not report back within 5 seconds, or ends before it does.
 fn spawn_tray_thread(
     initial_phase: WorkPhase,
 ) -> Result<
@@ -167,13 +234,13 @@ fn spawn_tray_thread(
         std::sync::mpsc::Receiver<TrayAction>,
         std::sync::mpsc::Sender<TrayCommand>,
     ),
-    String,
+    TrayError,
 > {
     let (action_tx, action_rx) = std::sync::mpsc::channel::<TrayAction>();
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<TrayCommand>();
 
     // One-shot channel so the spawned thread can report success or failure.
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), TrayError>>();
 
     std::thread::Builder::new()
         .name("tray-icon".into())
@@ -182,7 +249,11 @@ fn spawn_tray_thread(
             // Initialize GTK on this thread so the tray can render.
             #[cfg(target_os = "linux")]
             if gtk::init().is_err() {
-                let _ = ready_tx.send(Err("GTK init failed".into()));
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the receiver may already be gone; the thread ends right after"
+                )]
+                let _ = ready_tx.send(Err(TrayError::GtkInit));
                 return;
             }
 
@@ -190,7 +261,11 @@ fn spawn_tray_thread(
             let icon = match Icon::from_rgba(TRAY_32.to_vec(), 64, 64) {
                 Ok(i) => i,
                 Err(e) => {
-                    let _ = ready_tx.send(Err(format!("Icon error: {e}")));
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the receiver may already be gone; the thread ends right after"
+                    )]
+                    let _ = ready_tx.send(Err(TrayError::Icon(e)));
                     return;
                 }
             };
@@ -205,11 +280,19 @@ fn spawn_tray_thread(
             {
                 Ok(t) => t,
                 Err(e) => {
-                    let _ = ready_tx.send(Err(format!("TrayIcon build error: {e}")));
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the receiver may already be gone; the thread ends right after"
+                    )]
+                    let _ = ready_tx.send(Err(TrayError::Build(e)));
                     return;
                 }
             };
 
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the receiver may already be gone; the thread ends right after"
+            )]
             let _ = ready_tx.send(Ok(()));
 
             // Event loop: poll menu events, icon clicks, and incoming commands.
@@ -256,13 +339,13 @@ fn spawn_tray_thread(
                 pump_and_wait(pump_platform_events);
             }
         })
-        .map_err(|e| format!("Thread spawn error: {e}"))?;
+        .map_err(TrayError::ThreadSpawn)?;
 
     // Wait for the tray to initialise (with a timeout).
     match ready_rx.recv_timeout(std::time::Duration::from_secs(5)) {
         Ok(Ok(())) => Ok((action_rx, cmd_tx)),
         Ok(Err(e)) => Err(e),
-        Err(_) => Err("Tray init timed out".into()),
+        Err(e) => Err(TrayError::InitTimedOut(e)),
     }
 }
 
@@ -314,7 +397,7 @@ impl subscription::Recipe for TrayRecipe {
                                 },
                             )),
                             Err(e) => {
-                                eprintln!("Tray spawn failed: {e}");
+                                tracing::warn!(error = %e, "tray spawn failed");
                                 Some((Message::TrayUnavailable, TrayState::Failed))
                             }
                         }
@@ -365,6 +448,10 @@ impl subscription::Recipe for TrayRecipe {
                             tokio::select! {
                                 () = notify.notified() => {
                                     let new_phase = phase.lock().map_or_default(|p| *p);
+                                    #[expect(
+                                        clippy::let_underscore_must_use,
+                                        reason = "the tray thread has ended when the receiver is gone"
+                                    )]
                                     let _ = cmd_tx.send(TrayCommand::UpdatePhase(new_phase));
                                     return Some((
                                         Message::TrayMenuRefreshed,
@@ -397,6 +484,29 @@ pub fn tray_subscription(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_error_display_matches_the_old_strings() {
+        let bad_icon = || tray_icon::BadIcon::ByteCountNotDivisibleBy4 { byte_count: 5 };
+        assert_eq!(
+            TrayError::Icon(bad_icon()).to_string(),
+            format!("Icon error: {}", bad_icon())
+        );
+        assert_eq!(
+            TrayError::ThreadSpawn(std::io::Error::other("no threads")).to_string(),
+            "Thread spawn error: no threads"
+        );
+        assert_eq!(
+            TrayError::InitTimedOut(std::sync::mpsc::RecvTimeoutError::Timeout).to_string(),
+            "Tray init timed out"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn tray_error_gtk_init_display() {
+        assert_eq!(TrayError::GtkInit.to_string(), "GTK init failed");
+    }
 
     #[test]
     fn tray_tick_waits_after_pumping_instead_of_spinning() {

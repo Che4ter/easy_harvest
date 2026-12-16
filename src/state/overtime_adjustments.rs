@@ -30,19 +30,21 @@ impl OvertimeAdjustmentStore {
         self.adjustments_for(year).iter().map(|a| a.hours).sum()
     }
 
-    pub fn load(data_dir: &Path) -> Self {
-        super::io::load_json(&data_dir.join("overtime_adjustments.json")).unwrap_or_default()
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
+        super::io::load_or_default(&data_dir.join("overtime_adjustments.json"))
     }
 
     /// Persist the adjustments to `overtime_adjustments.json` in `data_dir`.
     ///
     /// # Errors
     ///
-    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
-    pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
-        std::fs::create_dir_all(data_dir)?;
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        super::io::atomic_write(&data_dir.join("overtime_adjustments.json"), &json)
+    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
+        super::io::create_dir(data_dir)?;
+        let path = data_dir.join("overtime_adjustments.json");
+        let json = super::io::to_json(&path, self)?;
+        super::io::atomic_write(&path, &json)
     }
 }
 
@@ -94,7 +96,7 @@ mod tests {
         });
         store.save(dir.path()).unwrap();
 
-        let loaded = OvertimeAdjustmentStore::load(dir.path());
+        let loaded = OvertimeAdjustmentStore::load(dir.path()).0;
         assert_eq!(loaded.next_id, 3);
         assert_eq!(loaded.adjustments_for(2026).len(), 1);
         assert_eq!(loaded.adjustments_for(2026)[0].reason, "Hours payout");

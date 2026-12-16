@@ -158,20 +158,22 @@ impl Favorites {
         options
     }
 
-    pub fn load(data_dir: &Path) -> Self {
+    /// The second value is the corrupt-file report when the file was corrupt.
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
         let path = data_dir.join("favorites.json");
-        super::io::load_json(&path).unwrap_or_default()
+        super::io::load_or_default(&path)
     }
 
     /// Persist the favorites to `favorites.json` in `data_dir`.
     ///
     /// # Errors
     ///
-    /// - Returns the [`std::io::Error`] from creating the directory, from serializing to JSON (reported as [`std::io::ErrorKind::Other`]) or from the atomic write of the file.
-    pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
-        std::fs::create_dir_all(data_dir)?;
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        super::io::atomic_write(&data_dir.join("favorites.json"), &json)
+    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
+        super::io::create_dir(data_dir)?;
+        let path = data_dir.join("favorites.json");
+        let json = super::io::to_json(&path, self)?;
+        super::io::atomic_write(&path, &json)
     }
 }
 
@@ -353,7 +355,7 @@ mod tests {
         fav.toggle_pin(11, 202);
         fav.save(dir.path()).expect("save failed");
 
-        let loaded = Favorites::load(dir.path());
+        let loaded = Favorites::load(dir.path()).0;
         assert_eq!(loaded.entries.len(), 2);
         let backend = loaded.entries.iter().find(|e| e.task_id == 200).unwrap();
         assert_eq!(backend.use_count, 2);
@@ -364,7 +366,7 @@ mod tests {
     #[test]
     fn test_load_returns_default_for_missing_file() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let fav = Favorites::load(dir.path());
+        let fav = Favorites::load(dir.path()).0;
         assert!(fav.entries.is_empty());
     }
 
@@ -425,5 +427,36 @@ mod tests {
         assert!(opt.matches_query("acm"));
         assert!(opt.matches_query("ack")); // "Backend" contains "ack"
         assert!(!opt.matches_query("acmez")); // no match when substring not present
+    }
+
+    #[test]
+    fn load_reports_a_corrupt_file_and_its_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("favorites.json");
+        std::fs::write(&file, b"not json").unwrap();
+        let (_, corrupt) = Favorites::load(dir.path());
+        assert_eq!(
+            corrupt,
+            Some(crate::state::io::CorruptFile {
+                file,
+                backup: Some(dir.path().join("favorites.json.corrupt")),
+            })
+        );
+    }
+
+    #[test]
+    fn load_of_a_missing_file_reports_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Favorites::load(dir.path()).1, None);
+    }
+
+    #[test]
+    fn save_into_a_data_dir_that_is_a_file_is_a_write_error_naming_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        std::fs::write(&data_dir, b"x").unwrap();
+        let err = Favorites::default().save(&data_dir).unwrap_err();
+        assert!(matches!(err, crate::state::StoreError::Write { .. }));
+        assert_eq!(err.path(), Some(data_dir.as_path()));
     }
 }
