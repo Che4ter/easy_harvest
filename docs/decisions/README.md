@@ -6,5 +6,6 @@ One record per decision, `NNNN-<slug>.md`, in the MADR 4.0.0 form. Numbers are u
 
 | ADR | Title | Category | Status | Date |
 |---|---|---|---|---|
+| [ADR-0001](0001-adopt-docs-format-1.md) | Adopt the agent-buenzli docs format 1 | process | accepted | 2026-12-16 |
 
 **Category legend**: `architecture`, `security`, `testing`, `process`, `data`, `ops`, `quality`.
