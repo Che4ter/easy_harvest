@@ -16,8 +16,8 @@ code, and results that are dropped on purpose or by accident. The Rust quality
 rebuild ([design](../superpowers/specs/2026-12-16-rust-quality-design.md),
 section 6.3) puts this in theme `errors` ([ADR-0002](0002-lint-profile.md)),
 which waits for three decisions: which error type each layer uses, how an error
-crosses a `Message`, and whether a logging crate comes in. Tasks 9-16 and 38-41
-of plan 2 implement this record.
+crosses a `Message`, and whether a logging crate comes in. The tasks of theme `errors`
+in plan 2 implement this record.
 
 Inventory on the tree at the base of this branch (clippy 0.1.100, counts with
 `-W clippy::<lint>` on both targets):
@@ -71,11 +71,23 @@ checkpoint; the status stays `proposed` until the owner accepts at merge.
 | Layer | Error type | Crosses a `Message` as |
 |---|---|---|
 | `harvest` client | `HarvestError` (exists) | not at all: the app maps it at the `Task` boundary |
-| `state` stores (settings, work days, favorites, templates, caches, budgets) | `StoreError` per store module that does I/O, or one `StateError` for the module tree if the variants coincide; variants name the file operation and carry `std::io::Error` or `serde_json::Error` as `#[source]` | the `Display` string |
+| `state` stores (settings, work days, favorites, templates, caches, budgets, bootstrap) | one `state::StoreError` (`thiserror` enum, defined in `state`, which becomes the store crate later) replacing `std::io::Error` in the 13 signatures below; variants name the file operation and carry `std::io::Error` or `serde_json::Error` as `#[source]` | the `Display` string |
 | `autostart` | `AutostartError` | the `Display` string |
-| `update_installer` | `InstallError` (exists; keeps the replace/relaunch split) plus `UpdateError` for download and version check | `InstallError` stays `Clone`; `UpdateError` as the `Display` string |
+| `update_installer` | `InstallError` (exists; keeps the replace/relaunch split) plus `UpdateError` (new, in `update_installer`) for `http_get` and `download_bytes` | `InstallError` stays `Clone`; `UpdateError` as the `Display` string |
 | `tray` | `TrayError` for start-up failures sent over the ready channel | `Display` string |
-| `app` (update functions, `Task` builders) | no new enum: it maps module errors to the user-facing string | `String` built by `to_string()` at the `Task` boundary |
+| `app` form validators (`app/settings`, `app/stats`, `app/project_tracking`, `app/tasks`) | one validation enum per validating module, `Display` equal to today's exact text: `ProfileError` and `CarryoverError` (`validate_profile`, `validate_carryover`), `AdjustmentError` (`app/stats` `validate`), `BudgetError` (`app/project_tracking` `validate`), `VacationEntriesError` (`build_vacation_entries`); all new, each in the module of its validator | not at all while the form is validated synchronously; a `Message` carries the `Display` string |
+| `app` (update functions, `Task` builders) | no further enum: it maps module errors to the user-facing string | `String` built by `to_string()` at the `Task` boundary |
+
+The 13 `state` signatures that change from `std::io::Error` to `StoreError`:
+`atomic_write` (`state/io.rs`), `save` in `state/overtime_adjustments`,
+`favorites`, `project_budgets`, `persistence`, `bootstrap`, `cache` (two types),
+`templates`, `project_tracking_layout` and `team`, and `save` and `save_token`
+in `state/settings`. The `load` functions return values or `Option` and stay.
+
+The "`Task` boundary" is the closure passed to `Task::perform` (or `.map`) that
+turns a module result into a `Message`: the only place where a `String` error
+is built, by `to_string()` on a typed error. Inside a function signature the
+error is always a typed enum.
 
 Rules:
 
@@ -98,7 +110,7 @@ Rules:
 * A Disconnect failure is shown in the persistent token notice, not the
   transient banner (owner decision 2).
 * Everything that is not for the user goes to the log (below); no
-  `eprintln!` remains (14 sites, `print_stderr` goes on in Task 16).
+  `eprintln!` remains (14 sites, `print_stderr` goes on in the `errors` theme).
 
 ### Logging: options
 
@@ -107,13 +119,17 @@ Rules:
 | Cost | one `report` function, one `#[expect]` over the stderr lines | a 50-100 line file logger to write and test (rotation, size cap, the path) | `tracing-subscriber` and `tracing-appender` added; the file writer and its filter live in one module |
 | New dependencies | none | `log` is already in the lock file through iced; a logger crate or hand-written code | `tracing` and `tracing-core` are already in the lock file; new: `tracing-subscriber`, `tracing-appender` and their dependencies (counted in the adding commit) |
 | Bug report | a screenshot or the user's description; stderr is invisible to a GUI or tray user | a log file the user can attach | a log file with levels and spans (which request, which store) the user can attach |
-| Fits the rules | stderr stays a lint exception | structured fields need hand-made formatting | structured fields; the iced and reqwest dependencies already emit `tracing`/`log` events that the same file then carries |
+| Fits the rules | stderr stays a lint exception | structured fields need hand-made formatting | structured fields; the iced and reqwest dependencies already emit `tracing`/`log` events that the same file then carries, through the `tracing-log` bridge of `tracing-subscriber` (feature enabled) for `log` events |
 
-The log file is written under the local data directory (never the synced
-OneDrive folder, so two machines do not share it). The writer rotates by day
+The log file is written to `dirs::data_local_dir()/easy_harvest/logs`
+(`easy_harvest` is the directory name `state/bootstrap.rs` already uses). It is
+never `settings.data_dir`, `BootstrapConfig::data_dir` or anything under the
+user-chosen data directory, which defaults to the OneDrive folder on Windows;
+so two machines never share a log. The writer rotates by day
 and keeps a fixed number of files. The log never contains a token, a password
-or a request or response body; log call sites pass identifiers and counts only.
-Task 16 applies this.
+or a request or response body, and spans and events carry no URL with a query
+secret; log call sites pass identifiers and counts only. The `errors` theme
+applies this.
 
 ### Secrets in `Debug`
 
@@ -131,10 +147,11 @@ A discarded result gets a decision at each site of `let _ = ...`
 * The result matters: handle it, report it through the layers above.
 * The discard is the intended behaviour (a best-effort cleanup, a send to a
   receiver that may be gone): `#[expect(clippy::let_underscore_must_use, reason = "...")]`
-  with a reason a reviewer can check, and one line in `expect-budget.txt`.
-* A `Task` that a test drops: `drop(task)`, not `let _ = task`.
-* Test code that discards a returned `Task` or `Command` uses `drop(...)`, so
-  the lint can go on without 150 `#[expect]` lines.
+  with a reason a reviewer can check; it is counted in the
+  `clippy::let_underscore_must_use <n>` budget line (a rise needs owner approval
+  and an ADR-0002 row).
+* Test code that discards a returned `Task` or `Command` uses `drop(task)`, not
+  `let _ = task`, so the lint can go on without 150 `#[expect]` lines.
 
 ### Consequences
 
@@ -146,16 +163,19 @@ A discarded result gets a decision at each site of `let _ = ...`
   a module that has to be kept free of secrets; the review rule is "no value of
   a secret type in a log call".
 * Bad, because converting 17 signatures and 28 message positions touches many
-  files; Tasks 9-15 do it one module group at a time.
+  files; the `errors` theme does it one module group at a time.
 
 ### Confirmation
 
 Theme `errors` switches on `clippy::let_underscore_must_use`,
 `clippy::print_stderr` and `clippy::map_err_ignore` (ADR-0002 rows) and leaves
-no `Result<_, String>` in a function signature outside the app's `Task`
-boundary. `tests/expect_budget.rs` holds the number of `let_underscore_must_use`
+no `Result<_, String>` in any of the 17 function signatures counted above: the
+10 `autostart`, 2 `update_installer` and 5 app validator signatures return
+typed errors, with displayed texts unchanged (the tests that compare them keep
+passing). A `String` error appears only in a `Message` payload, built at the
+`Task` boundary defined above. `tests/expect_budget.rs` holds the number of `let_underscore_must_use`
 expectations. A search for `derive(Debug)` on a type with a token field is part
-of Task 16's review. Revisit if the log file turns out to be needed on a
+of the `errors` theme's review. Revisit if the log file turns out to be needed on a
 machine that cannot write the local data directory, or if the owner moves the
 app to a different logging stack.
 
