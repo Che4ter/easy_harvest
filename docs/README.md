@@ -22,6 +22,7 @@ Every current document is listed here with its Diátaxis type
 | [quality/checkpoint-1-measurements.md](quality/checkpoint-1-measurements.md) | record | developers | generated measurements for the checkpoint |
 | [superpowers/specs/2026-12-16-rust-quality-design.md](superpowers/specs/2026-12-16-rust-quality-design.md) | record | developers | design of the Rust quality rebuild |
 | [superpowers/plans/2026-12-16-rust-quality-foundation.md](superpowers/plans/2026-12-16-rust-quality-foundation.md) | record | developers | plan 1 of the rebuild: foundation |
+| [superpowers/plans/2026-12-16-rust-quality-plan-2-rebuild.md](superpowers/plans/2026-12-16-rust-quality-plan-2-rebuild.md) | record | developers | plan 2 of the rebuild: rebuild themes |
 | [superpowers/specs/2026-08-18-team-lead-view-design.md](superpowers/specs/2026-08-18-team-lead-view-design.md) | record | developers | team lead view |
 | [superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md](superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md) | record | developers | unsubmitted-weeks warning |
 
