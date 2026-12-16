@@ -32,7 +32,10 @@ fn week_monday(date: NaiveDate) -> NaiveDate {
 /// before the week is over.
 pub fn submission_cutoff(today: NaiveDate) -> NaiveDate {
     let last_sunday = week_monday(today) - Duration::days(1);
-    let last_month_end = today.with_day(1).expect("day 1 exists") - Duration::days(1);
+    // Day 1 always exists; were it missing, only the Sunday rule would apply.
+    let Some(last_month_end) = today.with_day(1).and_then(|first| first.pred_opt()) else {
+        return last_sunday;
+    };
     last_sunday.max(last_month_end)
 }
 

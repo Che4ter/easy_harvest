@@ -263,7 +263,7 @@ fn test_keyring_save_load() {
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_stats_current_month() {
     let today = chrono::Local::now().naive_local().date();
-    let (from, to) = stats::month_bounds(today.year(), today.month());
+    let (from, to) = stats::month_bounds(today.year(), today.month()).unwrap();
 
     let entries = client()
         .list_all_time_entries(None, &from.to_string(), &to.to_string())
@@ -301,7 +301,7 @@ async fn test_stats_current_month() {
 async fn test_stats_holiday_year() {
     let today = chrono::Local::now().naive_local().date();
     let year = today.year();
-    let (from, to) = stats::year_bounds(year);
+    let (from, to) = easy_harvest::time::year_bounds(year).unwrap();
 
     let entries = client()
         .list_all_time_entries(None, &from.to_string(), &to.to_string())
@@ -377,7 +377,7 @@ async fn test_delete_nonexistent_entry_returns_api_error() {
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_date_range_boundaries() {
     let today = chrono::Local::now().naive_local().date();
-    let (from, to) = stats::month_bounds(today.year(), today.month());
+    let (from, to) = stats::month_bounds(today.year(), today.month()).unwrap();
     let from_str = from.format("%Y-%m-%d").to_string();
     let to_str = to.format("%Y-%m-%d").to_string();
 
@@ -434,7 +434,7 @@ async fn test_single_day_range() {
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_entry_fields_are_valid() {
     let today = chrono::Local::now().naive_local().date();
-    let (from, _) = stats::month_bounds(today.year(), today.month());
+    let (from, _) = stats::month_bounds(today.year(), today.month()).unwrap();
     let from_str = from.format("%Y-%m-%d").to_string();
     let to_str = today.format("%Y-%m-%d").to_string();
 
@@ -654,7 +654,7 @@ async fn test_timer_restart_and_stop() {
 async fn test_pagination_total_hours_consistent() {
     let today = chrono::Local::now().naive_local().date();
     let year = today.year();
-    let (from, to) = stats::year_bounds(year);
+    let (from, to) = easy_harvest::time::year_bounds(year).unwrap();
     let from_str = from.format("%Y-%m-%d").to_string();
     let to_str = to.format("%Y-%m-%d").to_string();
 
@@ -705,7 +705,7 @@ async fn test_pagination_total_hours_consistent() {
 async fn test_month_summaries_match_ytd_total() {
     let today = chrono::Local::now().naive_local().date();
     let year = today.year();
-    let (from, to) = stats::year_bounds(year);
+    let (from, to) = easy_harvest::time::year_bounds(year).unwrap();
 
     let entries = client()
         .list_all_time_entries(

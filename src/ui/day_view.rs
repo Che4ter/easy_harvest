@@ -1093,15 +1093,18 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = m.year();
     let month = m.month();
 
-    let first_day = NaiveDate::from_ymd_opt(year, month, 1).expect("valid first day");
-    let offset = first_day.weekday().num_days_from_monday();
-    let next_month = if month == 12 {
-        NaiveDate::from_ymd_opt(year + 1, 1, 1).expect("valid next year")
-    } else {
-        NaiveDate::from_ymd_opt(year, month + 1, 1).expect("valid next month")
+    // An impossible month yields an empty grid.
+    let (offset, days_in_month) = match (
+        crate::time::month_start(year, month),
+        crate::time::next_month_start(year, month),
+    ) {
+        (Some(first_day), Some(next_month)) => (
+            first_day.weekday().num_days_from_monday(),
+            // Always 28..=31; an impossible value yields an empty grid.
+            u32::try_from((next_month - first_day).num_days()).unwrap_or(0),
+        ),
+        _ => (0, 0),
     };
-    // Always 28..=31; an impossible value yields an empty grid.
-    let days_in_month = u32::try_from((next_month - first_day).num_days()).unwrap_or(0);
 
     // Month header
     let header = row![
@@ -1140,8 +1143,9 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
                         container(Space::new()).width(Length::FillPortion(1)).into()
                     } else {
                         let day = idx - offset + 1;
-                        let date =
-                            NaiveDate::from_ymd_opt(year, month, day).expect("valid day of month");
+                        let Some(date) = NaiveDate::from_ymd_opt(year, month, day) else {
+                            return container(Space::new()).width(Length::FillPortion(1)).into();
+                        };
                         let is_selected = date == state.current_date;
                         let is_today = date == today;
                         let is_weekend = matches!(date.weekday(), Weekday::Sat | Weekday::Sun);

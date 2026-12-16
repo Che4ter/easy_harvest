@@ -480,15 +480,13 @@ impl EasyHarvest {
         let (from, to) = match self.billable.month {
             None => (format!("{year}-01-01"), format!("{year}-12-31")),
             Some(m) => {
-                let first = NaiveDate::from_ymd_opt(year, m, 1)
-                    .expect("month is 1-12, enforced by UI month picker");
-                let last = if m == 12 {
-                    NaiveDate::from_ymd_opt(year + 1, 1, 1).expect("year+1 is always a valid year")
-                } else {
-                    NaiveDate::from_ymd_opt(year, m + 1, 1).expect("month+1 is 2-12, always valid")
-                }
-                .pred_opt()
-                .expect("Jan 1 of any year always has a predecessor");
+                // An impossible month or year has no range to load.
+                let (Some(first), Some(last)) = (
+                    crate::time::month_start(year, m),
+                    crate::time::month_end(year, m),
+                ) else {
+                    return Task::none();
+                };
                 (
                     first.format("%Y-%m-%d").to_string(),
                     last.format("%Y-%m-%d").to_string(),
