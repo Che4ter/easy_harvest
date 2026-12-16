@@ -1,5 +1,15 @@
 //! Checks over `.github/workflows/*.yml` without a YAML parser: a line scan of `run:` values
-//! (block scalars included) and of `dtolnay/rust-toolchain` steps.
+//! (block scalars included), of `dtolnay/rust-toolchain` steps and of the top-level
+//! `permissions:` block.
+//!
+//! Known limits of the `run:` scan. None of these shapes occurs in a workflow today, and a
+//! command in one of them is not seen at all, so a missing `--locked` there would pass:
+//! - a quoted single-line value (`run: "cargo build"`): the quotes hide the leading `cargo`;
+//! - a toolchain selector (`cargo +1.100.1 build`): the second word is not the subcommand;
+//! - an environment prefix (`RUSTFLAGS=… cargo build`): the first word is not `cargo`.
+//!
+//! The `cargo bundle` check works per job, not per step: a locked build in another step of the
+//! same job (for example one guarded by a different `if:`) satisfies it.
 
 use std::fs;
 use std::io;
@@ -87,6 +97,82 @@ fn unlocked_cargo_commands(src: &str) -> Vec<String> {
         .collect()
 }
 
+/// Commands (split as in [`unlocked_cargo_commands`]) of one job or file, in order.
+fn commands_in_order(src: &str) -> Vec<String> {
+    run_commands(src)
+        .iter()
+        .flat_map(|line| {
+            line.split(['&', '|', ';'])
+                .map(str::trim)
+                .filter(|cmd| !cmd.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The text of each job (`name`, lines below its two-space `name:` key under `jobs:`).
+fn jobs(src: &str) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    let mut in_jobs = false;
+    for line in src.lines() {
+        if indent(line) == 0 && !line.trim().is_empty() && !line.trim_start().starts_with('#') {
+            in_jobs = line.trim_end() == "jobs:";
+            continue;
+        }
+        if !in_jobs {
+            continue;
+        }
+        let trimmed = line.trim();
+        if indent(line) == 2 && trimmed.ends_with(':') && !trimmed.starts_with('#') {
+            found.push((trimmed.trim_end_matches(':').to_owned(), String::new()));
+        } else if let Some((_, body)) = found.last_mut() {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    found
+}
+
+/// Jobs that run `cargo bundle` (exempt from `--locked`) without an earlier
+/// `cargo build … --locked` in the same job: the exemption relies on that build.
+fn bundles_without_locked_build(src: &str) -> Vec<String> {
+    jobs(src)
+        .into_iter()
+        .filter(|(_, body)| {
+            let commands = commands_in_order(body);
+            let Some(bundle) = commands.iter().position(|c| c.starts_with("cargo bundle")) else {
+                return false;
+            };
+            !commands[..bundle].iter().any(|c| {
+                let words: Vec<&str> = c.split_whitespace().collect();
+                words.starts_with(&["cargo", "build"]) && words.contains(&"--locked")
+            })
+        })
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// Whether the workflow has a top-level `permissions:` block that contains `contents: read`.
+/// A `permissions:` key deeper down (per job) does not count.
+fn grants_top_level_read(src: &str) -> bool {
+    let mut in_block = false;
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if indent(line) == 0 {
+            in_block = trimmed.split('#').next().unwrap_or_default().trim() == "permissions:";
+        } else if in_block
+            && trimmed.split('#').next().unwrap_or_default().trim() == "contents: read"
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// The `toolchain:` value of each `dtolnay/rust-toolchain` step (`None` when a step sets none).
 fn toolchains(src: &str) -> Vec<Option<String>> {
     let lines: Vec<&str> = src.lines().collect();
@@ -147,6 +233,29 @@ fn every_cargo_step_is_locked() -> io::Result<()> {
 }
 
 #[test]
+fn bundle_is_preceded_by_a_locked_build() -> io::Result<()> {
+    for (name, src) in workflows()? {
+        let bad = bundles_without_locked_build(&src);
+        assert!(
+            bad.is_empty(),
+            "{name}: jobs run `cargo bundle` without an earlier `cargo build --locked`: {bad:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn every_workflow_grants_read_only_contents_at_the_top() -> io::Result<()> {
+    for (name, src) in workflows()? {
+        assert!(
+            grants_top_level_read(&src),
+            "{name}: no top-level `permissions:` block with `contents: read`"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn toolchain_is_pinned() -> io::Result<()> {
     let files = workflows()?;
     let ci = files
@@ -198,4 +307,47 @@ fn continuation_lines_are_joined_and_locked_is_seen() {
 fn toolchain_scan_reads_each_step() {
     let src = "  - uses: dtolnay/rust-toolchain@abc # stable\n    with:\n      toolchain: 1.2.3 # pin\n  - uses: dtolnay/rust-toolchain@abc\n";
     assert_eq!(toolchains(src), [Some("1.2.3".to_owned()), None]);
+}
+
+#[test]
+fn bundle_needs_an_earlier_locked_build_in_its_job() {
+    let ok = "jobs:\n  mac:\n    steps:\n      - run: |\n          cargo build --release --locked\n          cargo bundle --release\n";
+    assert!(bundles_without_locked_build(ok).is_empty());
+    let deleted = "jobs:\n  mac:\n    steps:\n      - run: cargo bundle --release\n";
+    assert_eq!(bundles_without_locked_build(deleted), ["mac"]);
+    let unlocked = "jobs:\n  mac:\n    steps:\n      - run: |\n          cargo build --release\n          cargo bundle\n";
+    assert_eq!(bundles_without_locked_build(unlocked), ["mac"]);
+    let other_job = "jobs:\n  a:\n    steps:\n      - run: cargo build --locked\n  b:\n    steps:\n      - run: cargo bundle\n";
+    assert_eq!(bundles_without_locked_build(other_job), ["b"]);
+    let after = "jobs:\n  mac:\n    steps:\n      - run: |\n          cargo bundle\n          cargo build --locked\n";
+    assert_eq!(bundles_without_locked_build(after), ["mac"]);
+}
+
+#[test]
+fn top_level_permissions_must_grant_contents_read() {
+    assert!(grants_top_level_read(
+        "on: push\n\npermissions:\n  contents: read\n\njobs:\n  a:\n    steps: []\n"
+    ));
+    assert!(grants_top_level_read(
+        "permissions: # why\n  # note\n  contents: read # only\n"
+    ));
+    // Only per-job permissions: not top level.
+    assert!(!grants_top_level_read(
+        "jobs:\n  a:\n    permissions:\n      contents: read\n"
+    ));
+    // No block at all.
+    assert!(!grants_top_level_read(
+        "on: push\njobs:\n  a:\n    steps: []\n"
+    ));
+    // Top-level block without contents read.
+    assert!(!grants_top_level_read(
+        "permissions:\n  contents: write\njobs:\n  a:\n    steps: []\n"
+    ));
+    assert!(!grants_top_level_read(
+        "permissions: {}\njobs:\n  a:\n    steps: []\n"
+    ));
+    // `contents: read` of a later top-level key's block must not leak in.
+    assert!(!grants_top_level_read(
+        "permissions:\n  id-token: write\nenv:\n  contents: read\n"
+    ));
 }
