@@ -13,7 +13,7 @@ A desktop app for quickly booking and reviewing time entries in [Harvest](https:
 - **Entry templates** — save project+task+notes combinations for entries you book often (e.g. "Travel Luzern-Olten")
 - **Settings** — work profile (weekly hours, percentage, vacation days), carryover values, Swiss public holidays, data folder, and launch-at-startup
 
-The API token is stored in the system keyring (GNOME Keyring, KWallet, Windows Credential Manager, macOS Keychain), with a plain-file fallback on headless Linux.
+The API token is stored in the system keyring (GNOME Keyring, KWallet, Windows Credential Manager, macOS Keychain). It is never written to disk in plain text: if the keyring is unavailable, the token is kept only until the app is closed.
 
 ## Platform
 

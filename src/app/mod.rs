@@ -284,6 +284,8 @@ pub struct EasyHarvest {
     pub page: Page,
     pub settings: Settings,
     pub client: Option<HarvestClient>,
+    /// Where the Harvest API token is persisted (the OS credential store).
+    pub credentials: Box<dyn crate::state::token::CredentialStore>,
     /// Harvest user-id of the authenticated account.
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
@@ -458,7 +460,13 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         eprintln!("[startup] JSON loads done          {:?}", t0.elapsed());
 
-        let token = Settings::load_token(&settings.data_dir);
+        let credentials: Box<dyn crate::state::token::CredentialStore> =
+            Box::new(crate::state::token::OsKeyring);
+        // Migrates a legacy plaintext token file; problems are shown in the
+        // error banner (with no token the Settings page opens for re-entry).
+        let loaded_token = crate::state::token::load(&*credentials, &settings.data_dir);
+        let token_notice = loaded_token.notice();
+        let token = loaded_token.token;
         #[cfg(debug_assertions)]
         eprintln!("[startup] load_token (keyring)     {:?}", t0.elapsed());
 
@@ -488,6 +496,7 @@ impl EasyHarvest {
             page: initial_page.clone(),
             settings,
             client,
+            credentials,
             harvest_user_id: None,
             harvest_user_is_admin: false,
             assignments: Vec::new(),
@@ -501,7 +510,7 @@ impl EasyHarvest {
             holiday_stats: None,
             month_summaries: None,
             loading: false,
-            error_banner: None,
+            error_banner: token_notice,
             impersonating: None,
             entries_gen: 0,
             assignments_gen: 0,
@@ -616,6 +625,7 @@ impl EasyHarvest {
             page: Page::Day,
             settings,
             client: None,
+            credentials: Box::new(crate::state::token::fake::MemoryStore::default()),
             harvest_user_id: None,
             harvest_user_is_admin: false,
             assignments: Vec::new(),

@@ -9,4 +9,5 @@ pub mod project_tracking_layout;
 pub mod settings;
 pub mod team;
 pub mod templates;
+pub mod token;
 pub mod work_day;

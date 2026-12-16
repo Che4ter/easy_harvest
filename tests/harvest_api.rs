@@ -11,7 +11,7 @@
 
 use easy_harvest::harvest::client::{HarvestClient, HarvestError};
 use easy_harvest::harvest::models::{CreateTimeEntry, UpdateTimeEntry};
-use easy_harvest::state::settings::Settings;
+use easy_harvest::state::token;
 use easy_harvest::stats;
 use chrono::{Datelike, Duration, NaiveDate};
 
@@ -220,7 +220,7 @@ fn test_keyring_save_load() {
     let test_token = "test_token_easy_harvest_12345";
     let dir = tempfile::tempdir().expect("tempdir");
 
-    Settings::save_token(test_token, dir.path()).expect("save_token failed");
+    token::save(&token::OsKeyring, test_token, dir.path()).expect("save_token failed");
 
     // Surface the actual keyring error if load fails
     let entry = keyring::Entry::new("easy_harvest", "harvest_api_token")
