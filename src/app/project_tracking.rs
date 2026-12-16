@@ -197,7 +197,7 @@ pub(crate) fn full_list_move(
 
 /// Raw inputs for managed budgets: the user's project assignments and the
 /// project budget report.
-pub type ManagedData = (Vec<ProjectAssignment>, Vec<ProjectBudgetReport>);
+pub(crate) type ManagedData = (Vec<ProjectAssignment>, Vec<ProjectBudgetReport>);
 
 #[derive(Debug, Clone)]
 pub enum ProjectTrackingMsg {
@@ -628,7 +628,7 @@ impl EasyHarvest {
 /// What booking `delta` more hours on a project would do to its tightest
 /// budget. Shown under the project picker of the entry form.
 #[derive(Debug, Clone, PartialEq)]
-pub struct BudgetPreview {
+pub(crate) struct BudgetPreview {
     pub title: String,
     pub budget_hours: f64,
     pub used_hours: f64,

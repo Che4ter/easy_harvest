@@ -1009,7 +1009,7 @@ pub(super) fn compute_budget_summaries(
 
 /// Why a vacation booking range was rejected. `Display` is the text the form shows.
 #[derive(Debug, thiserror::Error)]
-pub enum VacationEntriesError {
+pub(crate) enum VacationEntriesError {
     #[error("Dates must be in the year {vacation_year}.")]
     WrongYear { vacation_year: i32 },
     #[error("From date must be before or equal to To date.")]

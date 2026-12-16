@@ -39,7 +39,7 @@ pub struct PersonSplit {
 
 /// Hour budgets (`budget_by` project/task/person with a non-null budget) of
 /// projects where the user is an active project manager.
-pub fn managed_hour_budgets(
+pub(crate) fn managed_hour_budgets(
     assignments: &[ProjectAssignment],
     reports: &[ProjectBudgetReport],
 ) -> Vec<ManagedBudget> {
@@ -75,7 +75,7 @@ pub fn managed_hour_budgets(
 /// positive `budget` of their own (e.g. a yearly education allowance).
 /// Projects in `exclude` (already shown as managed cards) are skipped. Spent
 /// starts at 0 and is filled in from the user's own entries.
-pub fn personal_hour_budgets(
+pub(crate) fn personal_hour_budgets(
     assignments: &[ProjectAssignment],
     exclude: &[i64],
 ) -> Vec<ManagedBudget> {
@@ -102,7 +102,7 @@ pub fn personal_hour_budgets(
 /// Splits entry hours per person: top `top_n` named (the current user is
 /// always named if they have hours), the rest summed into "Others". With
 /// `target_total`, segments are scaled to sum to it.
-pub fn compute_person_split(
+pub(crate) fn compute_person_split(
     entries: &[TimeEntry],
     counted_task_ids: Option<&HashSet<i64>>,
     target_total: Option<f64>,

@@ -77,6 +77,7 @@ trivial_numeric_casts = "warn"
 unused_lifetimes = "warn"
 # Adopted by the rust stack research.
 unsafe_code = "warn"
+unreachable_pub = "warn"
 
 [lints.clippy]
 # Groups from M-STATIC-VERIFICATION; nursery stays off.
