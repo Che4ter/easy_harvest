@@ -1,0 +1,16 @@
+{
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "@DIR@/README.md",
+    "old_string": "old",
+    "new_string": "new",
+    "replace_all": false
+  },
+  "tool_response": {
+    "filePath": "@DIR@/README.md",
+    "structuredPatch": [
+      { "oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1, "lines": ["-old", "+new"] }
+    ]
+  }
+}

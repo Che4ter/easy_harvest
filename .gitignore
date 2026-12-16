@@ -14,3 +14,4 @@ api.txt
 /.claude/*
 !/.claude/rules/
 !/.claude/settings.json
+!/.claude/hooks/
