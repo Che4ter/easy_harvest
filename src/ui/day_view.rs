@@ -1061,14 +1061,14 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
     let month = m.month();
 
     let first_day = NaiveDate::from_ymd_opt(year, month, 1).expect("valid first day");
-    let offset = first_day.weekday().num_days_from_monday() as usize;
+    let offset = first_day.weekday().num_days_from_monday();
     let next_month = if month == 12 {
         NaiveDate::from_ymd_opt(year + 1, 1, 1).expect("valid next year")
     } else {
         NaiveDate::from_ymd_opt(year, month + 1, 1).expect("valid next month")
     };
-    let days_in_month = usize::try_from((next_month - first_day).num_days())
-        .expect("a month has a positive number of days");
+    // Always 28..=31; an impossible value yields an empty grid.
+    let days_in_month = u32::try_from((next_month - first_day).num_days()).unwrap_or(0);
 
     // Month header
     let header = row![
@@ -1100,13 +1100,13 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
 
     let week_rows: Vec<Element<Message>> = (0..num_weeks)
         .map(|week| {
-            let cells: Vec<Element<Message>> = (0..7usize)
+            let cells: Vec<Element<Message>> = (0..7_u32)
                 .map(|dow| {
                     let idx = week * 7 + dow;
                     if idx < offset || idx >= offset + days_in_month {
                         container(Space::new()).width(Length::FillPortion(1)).into()
                     } else {
-                        let day = u32::try_from(idx - offset + 1).expect("day of month fits u32");
+                        let day = idx - offset + 1;
                         let date =
                             NaiveDate::from_ymd_opt(year, month, day).expect("valid day of month");
                         let is_selected = date == state.current_date;

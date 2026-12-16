@@ -66,20 +66,35 @@ fn validate_profile_valid() {
 }
 
 #[test]
-fn validate_profile_same_input_parses_to_identical_bits() {
-    // `update_settings` compares weekly hours with `to_bits()`: two parses of
-    // the same input must be bit-identical, or every save would reset the team.
-    let a = profile_form("41.5", "80", "25", "")
-        .validate_profile()
-        .unwrap();
-    let b = profile_form("41.5", "80", "25", "")
-        .validate_profile()
-        .unwrap();
-    let c = profile_form("41,5", "80", "25", "")
-        .validate_profile()
-        .unwrap();
-    assert_eq!(a.weekly_hours.to_bits(), b.weekly_hours.to_bits());
-    assert_eq!(a.weekly_hours.to_bits(), c.weekly_hours.to_bits());
+fn save_profile_resets_team_carryover_only_when_weekly_hours_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.team_lead_mode = true;
+    app.team_settings.members.push(team_member(9, "Sam"));
+    app.settings_form.percentage_input = "100".into();
+    app.settings_form.holidays_input = "25".into();
+    app.settings_form.first_work_day_input = String::new();
+    let generation = |app: &EasyHarvest| app.team.carryover_sync_gen.get(&9).copied().unwrap_or(0);
+    let save = |app: &mut EasyHarvest, hours: &str| {
+        app.settings_form.weekly_hours_input = hours.into();
+        let _ = app.update_settings(SettingsMsg::SaveProfile);
+    };
+
+    save(&mut app, "41.5");
+    let after_first = generation(&app);
+    assert!(
+        after_first > 0,
+        "a changed weekly-hours value resets the team"
+    );
+
+    save(&mut app, "41,5");
+    assert_eq!(generation(&app), after_first, "same value is no change");
+
+    save(&mut app, "42");
+    assert!(
+        generation(&app) > after_first,
+        "a different value resets again"
+    );
 }
 
 #[test]
