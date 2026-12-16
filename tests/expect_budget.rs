@@ -174,8 +174,21 @@ fn count_in_attribute(body: &[char], counts: &mut BTreeMap<String, usize>) {
 
 /// Splits `lint_a, lint_b, reason = ""` at depth 0 and counts the bare paths.
 fn count_lint_paths(args: &[char], counts: &mut BTreeMap<String, usize>) {
-    let text: String = args.iter().collect();
-    for item in text.split(',') {
+    let mut items: Vec<String> = vec![String::new()];
+    let mut depth = 0_usize;
+    for &c in args {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if c == ',' && depth == 0 {
+            items.push(String::new());
+        } else if let Some(last) = items.last_mut() {
+            last.push(c);
+        }
+    }
+    for item in items {
         let path: String = item.chars().filter(|c| !c.is_whitespace()).collect();
         if path.is_empty() || path.contains('=') {
             continue;
@@ -199,20 +212,36 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Parses `<lint path> <max count>` lines; duplicates and unsorted lines panic, so the file
+/// stays reviewable and a repeated lint cannot silently override an earlier one.
 fn parse_budget(text: &str) -> BTreeMap<String, usize> {
-    text.lines()
+    let mut budget = BTreeMap::new();
+    let mut previous: Option<&str> = None;
+    for line in text
+        .lines()
         .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .map(|line| {
-            let (lint, max) = line
-                .split_once(' ')
-                .unwrap_or_else(|| panic!("bad budget line: {line:?}"));
-            let max = max
-                .trim()
-                .parse()
-                .unwrap_or_else(|_| panic!("bad budget count in line: {line:?}"));
-            (lint.to_owned(), max)
-        })
-        .collect()
+    {
+        let (lint, max) = line
+            .split_once(' ')
+            .unwrap_or_else(|| panic!("bad budget line: {line:?}"));
+        let max: usize = max
+            .trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("bad budget count in line: {line:?}"));
+        assert!(
+            !budget.contains_key(lint),
+            "duplicate budget line for {lint:?}: keep one line per lint"
+        );
+        if let Some(prev) = previous {
+            assert!(
+                prev < lint,
+                "expect-budget.txt is not sorted: {lint:?} comes after {prev:?}"
+            );
+        }
+        previous = Some(lint);
+        budget.insert(lint.to_owned(), max);
+    }
+    budget
 }
 
 #[test]
@@ -259,6 +288,33 @@ fn counts_repeats_per_occurrence() {
         count_expects(src),
         BTreeMap::from([("clippy::a".to_owned(), 2)])
     );
+}
+
+#[test]
+fn splits_lint_paths_at_depth_zero_only() {
+    let got = count_expects(r#"#[expect(clippy::a, reason = concat!("a", "b"))] fn f() {}"#);
+    assert_eq!(got, BTreeMap::from([("clippy::a".to_owned(), 1)]));
+}
+
+#[test]
+fn budget_parse_accepts_sorted_unique_lines() {
+    let got = parse_budget("# c\nclippy::a 1\nclippy::b 2\n");
+    assert_eq!(
+        got,
+        BTreeMap::from([("clippy::a".to_owned(), 1), ("clippy::b".to_owned(), 2)])
+    );
+}
+
+#[test]
+#[should_panic(expected = "duplicate budget line")]
+fn budget_parse_rejects_duplicates() {
+    let _ = parse_budget("clippy::a 1\nclippy::a 2\n");
+}
+
+#[test]
+#[should_panic(expected = "not sorted")]
+fn budget_parse_rejects_unsorted() {
+    let _ = parse_budget("clippy::b 1\nclippy::a 2\n");
 }
 
 #[test]
