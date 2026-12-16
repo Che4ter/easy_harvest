@@ -12,7 +12,7 @@ use crate::state::favorites::{Favorites, ProjectOption};
 use crate::state::persistence::WorkDayStore;
 use crate::state::bootstrap::BootstrapConfig;
 use crate::state::settings::{swiss_public_holidays, PublicHoliday, Settings};
-use crate::state::templates::Templates;
+use crate::state::templates::{TemplateChoice, Templates};
 use crate::state::overtime_adjustments::OvertimeAdjustmentStore;
 #[cfg(not(target_os = "macos"))]
 use crate::state::work_day::WorkPhase;
@@ -48,6 +48,7 @@ pub use update::NavMsg;
 pub use update::DatePickerState;
 pub use entries::EntryMsg;
 pub use entries::EntryForm;
+pub(crate) use entries::template_choice_message;
 pub use settings::SettingsMsg;
 pub use settings::{SettingsFormState, ValidatedProfile, ValidatedCarryover, TemplateFormState};
 pub use project_tracking::ProjectTrackingMsg;
@@ -364,6 +365,9 @@ pub struct EasyHarvest {
 
     // Templates
     pub templates: Templates,
+    /// Searchable "More" list for templates past the visible chips.  Rebuilt
+    /// by `refresh_template_overflow` whenever `templates` changes.
+    pub template_overflow: iced::widget::combo_box::State<TemplateChoice>,
 
     // Overtime tab
     pub overtime_year: i32,
@@ -546,6 +550,7 @@ impl EasyHarvest {
             overtime_adjustments,
             overtime_adj_form: None,
             templates,
+            template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
             #[cfg(not(target_os = "macos"))]
@@ -557,6 +562,7 @@ impl EasyHarvest {
         state.apply_token_load(loaded_token);
         let initial_page = state.page.clone();
 
+        state.refresh_template_overflow();
         // Open the initial window.  With `iced::daemon` windows must be opened
         // manually; the daemon does not create one automatically.
         state.recompute_expected_hours();
@@ -582,6 +588,19 @@ impl EasyHarvest {
         eprintln!("[startup] EasyHarvest::new total   {:?}", t0.elapsed());
 
         (state, task)
+    }
+
+    /// Replaces the templates (load, data-folder change, disconnect) and
+    /// rebuilds the overflow list.
+    pub(crate) fn set_templates(&mut self, templates: Templates) {
+        self.templates = templates;
+        self.refresh_template_overflow();
+    }
+
+    /// Rebuilds the "More" list from `templates`; call after every change.
+    pub(crate) fn refresh_template_overflow(&mut self) {
+        self.template_overflow =
+            iced::widget::combo_box::State::new(self.templates.overflow_choices());
     }
 
     /// The `TeamMember` currently being viewed via impersonation, if any.
@@ -681,6 +700,7 @@ impl EasyHarvest {
             overtime_adjustments,
             overtime_adj_form: None,
             templates: Templates::default(),
+            template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
             #[cfg(not(target_os = "macos"))]

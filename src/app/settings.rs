@@ -160,6 +160,8 @@ pub enum SettingsMsg {
     TemplateAddNotesChanged(String),
     TemplateAddSave,
     TemplateDelete(usize),
+    TemplateMoveUp(usize),
+    TemplateMoveDown(usize),
 
     /// Wizard step 2: pensum changed — auto-update weekly hours unless manually set.
     WizardPensumChanged(String),
@@ -228,7 +230,7 @@ impl EasyHarvest {
                 self.overtime_adj_form = None;
                 self.entry_form = None;
                 self.pending_delete = None;
-                self.templates = Templates::default();
+                self.set_templates(Templates::default());
                 self.cached_project_options = Vec::new();
                 self.team.stats.clear();
                 self.error_banner = clear_result.err().map(|e| e.to_string());
@@ -812,6 +814,7 @@ impl EasyHarvest {
                     notes: self.template_form.notes.trim().to_owned(),
                 };
                 self.templates.entries.push(tpl);
+                self.refresh_template_overflow();
                 if let Err(e) = self.templates.save(&self.settings.data_dir) {
                     self.error_banner = Some(format!("Failed to save template: {e}"));
                 }
@@ -822,6 +825,22 @@ impl EasyHarvest {
             SettingsMsg::TemplateDelete(idx) => {
                 if idx < self.templates.entries.len() {
                     self.templates.entries.remove(idx);
+                    self.refresh_template_overflow();
+                    if let Err(e) = self.templates.save(&self.settings.data_dir) {
+                        self.error_banner = Some(format!("Failed to save templates: {e}"));
+                    }
+                }
+                Task::none()
+            }
+
+            SettingsMsg::TemplateMoveUp(idx) | SettingsMsg::TemplateMoveDown(idx) => {
+                let moved = if matches!(msg, SettingsMsg::TemplateMoveUp(_)) {
+                    self.templates.move_up(idx)
+                } else {
+                    self.templates.move_down(idx)
+                };
+                if moved {
+                    self.refresh_template_overflow();
                     if let Err(e) = self.templates.save(&self.settings.data_dir) {
                         self.error_banner = Some(format!("Failed to save templates: {e}"));
                     }
@@ -883,7 +902,7 @@ impl EasyHarvest {
                     self.current_date.month(),
                 );
                 self.favorites = Favorites::load(&new_dir);
-                self.templates = Templates::load(&new_dir);
+                self.set_templates(Templates::load(&new_dir));
                 self.recompute_project_options();
                 // Clear stale API-fetched data
                 self.assignments.clear();

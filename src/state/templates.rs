@@ -15,6 +15,28 @@ pub struct EntryTemplate {
     pub notes: String,
 }
 
+/// Number of template chips shown in the entry form; the rest go into a list.
+pub const MAX_TEMPLATE_CHIPS: usize = 8;
+
+/// Splits templates (in stored order) into the chips shown directly and the
+/// overflow that goes into the "More" list.
+pub fn split_chips(entries: &[EntryTemplate]) -> (&[EntryTemplate], &[EntryTemplate]) {
+    entries.split_at(entries.len().min(MAX_TEMPLATE_CHIPS))
+}
+
+/// An overflow template in the "More" list; `idx` indexes `Templates::entries`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateChoice {
+    pub idx: usize,
+    pub label: String,
+}
+
+impl std::fmt::Display for TemplateChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
 /// Collection of entry templates, persisted to `<data_dir>/templates.json`.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Templates {
@@ -32,6 +54,36 @@ impl Templates {
         let json = serde_json::to_string_pretty(self)
             .map_err(std::io::Error::other)?;
         super::io::atomic_write(&data_dir.join("templates.json"), &json)
+    }
+
+    /// Swaps the template at `idx` with its predecessor. Returns `false`
+    /// (and changes nothing) for the first template or an invalid index.
+    pub fn move_up(&mut self, idx: usize) -> bool {
+        if idx == 0 || idx >= self.entries.len() {
+            return false;
+        }
+        self.entries.swap(idx - 1, idx);
+        true
+    }
+
+    /// Swaps the template at `idx` with its successor. Returns `false`
+    /// (and changes nothing) for the last template or an invalid index.
+    pub fn move_down(&mut self, idx: usize) -> bool {
+        if idx + 1 >= self.entries.len() {
+            return false;
+        }
+        self.entries.swap(idx, idx + 1);
+        true
+    }
+
+    /// The templates past the visible chips, for the "More" list.
+    pub fn overflow_choices(&self) -> Vec<TemplateChoice> {
+        let (visible, overflow) = split_chips(&self.entries);
+        overflow
+            .iter()
+            .enumerate()
+            .map(|(i, t)| TemplateChoice { idx: visible.len() + i, label: t.label.clone() })
+            .collect()
     }
 }
 
@@ -99,5 +151,63 @@ mod tests {
         let loaded = Templates::load(dir.path());
         assert_eq!(loaded.entries.len(), 1);
         assert_eq!(loaded.entries[0].label, "New");
+    }
+
+    fn named(n: usize) -> Templates {
+        let mut t = Templates::default();
+        for i in 1..=n {
+            t.entries.push(EntryTemplate {
+                label: format!("T{i}"), project_id: i as i64, task_id: 1,
+                hours: String::new(), notes: String::new(),
+            });
+        }
+        t
+    }
+
+    fn labels(entries: &[EntryTemplate]) -> Vec<&str> {
+        entries.iter().map(|e| e.label.as_str()).collect()
+    }
+
+    #[test]
+    fn move_up_swaps_with_previous() {
+        let mut t = named(3);
+        assert!(t.move_up(2));
+        assert_eq!(labels(&t.entries), ["T1", "T3", "T2"]);
+    }
+
+    #[test]
+    fn move_down_swaps_with_next() {
+        let mut t = named(3);
+        assert!(t.move_down(0));
+        assert_eq!(labels(&t.entries), ["T2", "T1", "T3"]);
+    }
+
+    #[test]
+    fn first_cannot_move_up_and_last_cannot_move_down() {
+        let mut t = named(3);
+        assert!(!t.move_up(0));
+        assert!(!t.move_down(2));
+        assert!(!t.move_down(7));
+        assert_eq!(labels(&t.entries), ["T1", "T2", "T3"]);
+    }
+
+    #[test]
+    fn eight_templates_have_no_overflow() {
+        let t = named(MAX_TEMPLATE_CHIPS);
+        let (visible, overflow) = split_chips(&t.entries);
+        assert_eq!(visible.len(), 8);
+        assert!(overflow.is_empty());
+        assert!(t.overflow_choices().is_empty());
+    }
+
+    #[test]
+    fn ten_templates_overflow_holds_nine_and_ten_in_order() {
+        let t = named(10);
+        let (visible, overflow) = split_chips(&t.entries);
+        assert_eq!(labels(visible), ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"]);
+        assert_eq!(labels(overflow), ["T9", "T10"]);
+        let choices = t.overflow_choices();
+        assert_eq!(choices.iter().map(|c| c.idx).collect::<Vec<_>>(), [8, 9]);
+        assert_eq!(choices[1].to_string(), "T10");
     }
 }
