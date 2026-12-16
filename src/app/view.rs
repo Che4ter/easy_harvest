@@ -1,4 +1,4 @@
-use super::*;
+use super::{ACCENT, BACKGROUND, Color, DANGER, EasyHarvest, Element, FONT_MEDIUM, FONT_REGULAR, Local, Message, NavMsg, Page, SURFACE, SURFACE_RAISED, Space, TEXT_MUTED, TeamMsg, UnsubmittedMsg, UpdateState, WARNING, billable_view, button, container, day_view, project_tracking_view, row, settings_view, stats_view, team_view, text, vacation_view, window};
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use iced::widget::column;
 
@@ -22,8 +22,7 @@ impl EasyHarvest {
 
         if let Some(id) = self.impersonating {
             let name = self.team_settings.member(id)
-                .map(|m| m.display_name.clone())
-                .unwrap_or_else(|| "member".to_string());
+                .map_or_else(|| "member".to_string(), |m| m.display_name.clone());
             col = col.push(impersonation_banner(&name));
         }
 
@@ -149,11 +148,11 @@ fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element
 }
 
 /// Full-width coloured bar: message on the left, buttons on the right.
-fn action_banner<'a>(
+fn action_banner(
     message: String,
     background: Color,
-    actions: Vec<Element<'a, Message>>,
-) -> Element<'a, Message> {
+    actions: Vec<Element<'_, Message>>,
+) -> Element<'_, Message> {
     let mut content = row![
         text(message).font(FONT_REGULAR).size(13).color(Color::WHITE),
         Space::new().width(iced::Length::Fill),

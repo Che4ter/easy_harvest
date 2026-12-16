@@ -1,13 +1,13 @@
 use std::time::{Duration, Instant};
 
-use super::*;
+use super::{EasyHarvest, Local, Message, NavMsg, Page, Task};
 use crate::unsubmitted::{submission_cutoff, unsubmitted_weeks, week_url, normalize_web_address, UnsubmittedWeek};
 
 /// Minimum gap between non-forced checks (window re-opened from the tray).
 /// Widget id of the Settings web-address field, focused by the banner button.
 pub const WEB_ADDRESS_INPUT_ID: &str = "web_address_input";
 
-pub(super) const CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
+pub(super) const CHECK_INTERVAL: Duration = Duration::from_mins(5);
 
 #[derive(Debug, Clone)]
 pub enum UnsubmittedMsg {
@@ -81,7 +81,7 @@ impl EasyHarvest {
                 if self.settings.harvest_web_address.is_none()
                     && let Some(addr) = normalize_web_address(&base_uri)
                 {
-                    self.settings_form.web_address_input = addr.clone();
+                    self.settings_form.web_address_input.clone_from(&addr);
                     self.settings.harvest_web_address = Some(addr);
                     if let Err(e) = self.settings.save() {
                         eprintln!("Failed to save Harvest web address: {e}");

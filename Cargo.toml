@@ -3,6 +3,7 @@ name = "easy_harvest"
 version = "1.12.0"
 edition = "2024"
 rust-version = "1.100"
+publish = false
 repository = "https://github.com/Che4ter/easy_harvest"
 
 [lib]
@@ -58,6 +59,89 @@ gtk = "0.19"
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.56"
 windows-sys = { version = "0.101", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[lints.rust]
+# Microsoft Rust Guidelines, M-STATIC-VERIFICATION (2026-11-30). Decisions: docs/decisions/0002-lint-profile.md
+ambiguous_negative_literals = "warn"
+missing_debug_implementations = "allow" # TEMP
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unused_lifetimes = "warn"
+
+[lints.clippy]
+# Groups from M-STATIC-VERIFICATION; nursery stays off.
+cargo = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+correctness = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+
+# Restriction and nursery lints from M-STATIC-VERIFICATION.
+allow_attributes_without_reason = "allow" # TEMP
+as_pointer_underscore = "warn"
+assertions_on_result_states = "warn"
+clone_on_ref_ptr = "warn"
+deref_by_slicing = "warn"
+disallowed_script_idents = "warn"
+empty_drop = "warn"
+empty_enum_variants_with_brackets = "warn"
+empty_structs_with_brackets = "warn"
+fn_to_numeric_cast_any = "warn"
+if_then_some_else_none = "warn"
+redundant_type_annotations = "warn"
+renamed_function_params = "warn"
+semicolon_outside_block = "warn"
+undocumented_unsafe_blocks = "allow" # TEMP
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+unneeded_field_pattern = "warn"
+unused_result_ok = "warn"
+too_long_first_doc_paragraph = "allow" # TEMP
+# May cause issues with structured logging otherwise (M-STATIC-VERIFICATION).
+literal_string_with_formatting_args = "allow"
+
+# Further restriction and nursery lints adopted by the rust stack research.
+dbg_macro = "warn"
+mem_forget = "warn"
+redundant_clone = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+# Dropped: noise for this application (reasons in ADR-0002).
+assert_is_empty = "allow"
+implicit_hasher = "allow"
+match_same_arms = "allow"
+multiple_crate_versions = "allow"
+must_use_candidate = "allow"
+
+# Rebuild themes: allowed until the theme's branch makes them clean (ADR-0002).
+cast_possible_truncation = "allow" # numerics
+cast_possible_wrap = "allow" # numerics
+cast_precision_loss = "allow" # numerics
+cast_sign_loss = "allow" # numerics
+float_cmp = "allow" # numerics
+missing_errors_doc = "allow" # docs
+missing_panics_doc = "allow" # panics
+needless_pass_by_value = "allow" # api-shape
+struct_excessive_bools = "allow" # structure
+too_many_lines = "allow" # structure
+
+# TEMP (fixed by hand in the next commits)
+doc_markdown = "allow"
+ignore_without_reason = "allow"
+format_collect = "allow"
+format_push_string = "allow"
+similar_names = "allow"
+used_underscore_binding = "allow"
+items_after_statements = "allow"
+many_single_char_names = "allow"
+borrow_as_ptr = "allow"
+
+[lints.cargo]
+unused_dependencies = "warn"
 
 [package.metadata.bundle]
 name = "Easy Harvest"

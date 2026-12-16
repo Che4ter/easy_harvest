@@ -185,7 +185,7 @@ fn wizard_profile(state: &EasyHarvest) -> Element<'_, Message> {
             .parse()
             .unwrap_or(state.settings.total_weekly_hours);
         let full_time = if pct > 0.0 { hrs / pct * 100.0 } else { state.settings.total_weekly_hours };
-        format!("h/week  ({:.1}h full-time)", full_time)
+        format!("h/week  ({full_time:.1}h full-time)")
     };
 
     let card = container(
@@ -491,9 +491,9 @@ fn holidays_section(state: &EasyHarvest) -> Element<'_, Message> {
             );
             let credit = h.credit_hours(epd);
             let credit_str = if h.half_day {
-                format!("½ day  ({:.1}h)", credit)
+                format!("½ day  ({credit:.1}h)")
             } else {
-                format!("1 day  ({:.1}h)", credit)
+                format!("1 day  ({credit:.1}h)")
             };
             row![
                 text(date_str)
@@ -596,8 +596,7 @@ fn holiday_tasks_section(state: &EasyHarvest) -> Element<'_, Message> {
         .map(|&id| {
             let name = tasks.iter()
                 .find(|(tid, ..)| *tid == id)
-                .map(|(_, n, _)| n.clone())
-                .unwrap_or_else(|| format!("#{id}"));
+                .map_or_else(|| format!("#{id}"), |(_, n, _)| n.clone());
             container(
                 row![
                     text(name).font(FONT_MEDIUM).size(12).color(TEXT_PRIMARY).width(Length::Fill),
@@ -628,7 +627,9 @@ fn holiday_tasks_section(state: &EasyHarvest) -> Element<'_, Message> {
 
     // Dropdown suggestions when query is non-empty
     let query = state.settings_form.holiday_task_query.to_lowercase();
-    let suggestions_el: Element<Message> = if !query.is_empty() {
+    let suggestions_el: Element<Message> = if query.is_empty() {
+        Space::new().into()
+    } else {
         let items: Vec<Element<Message>> = tasks
             .iter()
             .filter(|(id, name, _)| {
@@ -662,8 +663,6 @@ fn holiday_tasks_section(state: &EasyHarvest) -> Element<'_, Message> {
                 .width(Length::Fill)
                 .into()
         }
-    } else {
-        Space::new().into()
     };
 
     container(
@@ -909,7 +908,9 @@ fn roster_picker_el(state: &EasyHarvest) -> Element<'_, Message> {
     };
 
     let query = state.team.directory_query.trim().to_lowercase();
-    let suggestions_el: Element<Message> = if !query.is_empty() {
+    let suggestions_el: Element<Message> = if query.is_empty() {
+        Space::new().into()
+    } else {
         let existing_ids: std::collections::HashSet<i64> =
             state.team_settings.members.iter().map(|m| m.harvest_user_id).collect();
         let items: Vec<Element<Message>> = state
@@ -953,8 +954,6 @@ fn roster_picker_el(state: &EasyHarvest) -> Element<'_, Message> {
                 .width(Length::Fill)
                 .into()
         }
-    } else {
-        Space::new().into()
     };
 
     column![search_row, status_el, suggestions_el].spacing(4).into()
@@ -979,7 +978,7 @@ fn team_member_settings_card<'a>(
     .align_y(Alignment::Center);
 
     let fwd_display = state.team.first_work_day_inputs.get(&id).cloned().unwrap_or_else(|| {
-        member.first_work_day.map(|d| d.format("%d.%m.%Y").to_string()).unwrap_or_default()
+        member.first_work_day.map_or_default(|d| d.format("%d.%m.%Y").to_string())
     });
     let fwd_row = row![
         field_label("First work day"),
@@ -1385,7 +1384,9 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
         .take(6)
         .collect();
 
-    let project_suggestions: Element<Message> = if !suggestions.is_empty() {
+    let project_suggestions: Element<Message> = if suggestions.is_empty() {
+        Space::new().into()
+    } else {
         let items: Vec<Element<Message>> = suggestions
             .iter()
             .map(|(idx, opt)| {
@@ -1408,8 +1409,6 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
             .style(dropdown_container_style)
             .width(Length::Fill)
             .into()
-    } else {
-        Space::new().into()
     };
 
     let error: Element<Message> = if let Some(err) = &state.template_form.error {

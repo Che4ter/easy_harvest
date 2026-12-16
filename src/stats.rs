@@ -87,7 +87,7 @@ pub fn period_stats(
 
     let in_range: Vec<&TimeEntry> = entries
         .iter()
-        .filter(|e| parse_date(&e.spent_date).map(|d| d >= from && d <= to).unwrap_or(false))
+        .filter(|e| parse_date(&e.spent_date).is_ok_and(|d| d >= from && d <= to))
         .collect();
 
     let total_hours: f64 = in_range.iter().map(|e| e.hours).sum();
@@ -105,7 +105,7 @@ pub fn period_stats(
         .sum();
 
     let expected_hours =
-        (working_days_expected as f64 * expected_hours_per_day - holiday_credit).max(0.0);
+        (f64::from(working_days_expected) * expected_hours_per_day - holiday_credit).max(0.0);
 
     let distinct_dates: HashSet<&str> = in_range.iter().map(|e| e.spent_date.as_str()).collect();
     let days_with_entries = distinct_dates.len() as u32;
@@ -132,8 +132,7 @@ pub fn holiday_stats(
         .iter()
         .filter(|e| {
             let in_year = parse_date(&e.spent_date)
-                .map(|d| d.year() == year)
-                .unwrap_or(false);
+                .is_ok_and(|d| d.year() == year);
             in_year && holiday_task_ids.contains(&e.task.id)
         })
         .map(|e| e.hours)
@@ -278,7 +277,7 @@ pub fn working_days_in_range(from: NaiveDate, to: NaiveDate) -> u32 {
 
 /// Monday of the ISO week containing `date`.
 pub fn week_start(date: NaiveDate) -> NaiveDate {
-    date - Duration::days(date.weekday().num_days_from_monday() as i64)
+    date - Duration::days(i64::from(date.weekday().num_days_from_monday()))
 }
 
 /// Monday and Sunday (inclusive) of the week containing `date`.
@@ -319,7 +318,7 @@ fn parse_date(s: &str) -> Result<NaiveDate, chrono::ParseError> {
 mod tests {
     use super::*;
     use chrono::Weekday;
-    use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
+    use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 
     fn entry(date: &str, hours: f64, task_id: i64, locked: bool) -> TimeEntry {
         TimeEntry {
@@ -942,8 +941,8 @@ mod tests {
             start,
             NaiveDate::from_ymd_opt(2025, 6, 30).unwrap(),
         );
-        assert!(summaries[5].expected_hours < full_june_days as f64 * 8.0);
-        assert!((summaries[5].expected_hours - partial_june_days as f64 * 8.0).abs() < 1e-9);
+        assert!(summaries[5].expected_hours < f64::from(full_june_days) * 8.0);
+        assert!((summaries[5].expected_hours - f64::from(partial_june_days) * 8.0).abs() < 1e-9);
         // July onwards: full month expected hours
         assert!(summaries[6].expected_hours > 0.0);
     }

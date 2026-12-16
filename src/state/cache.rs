@@ -105,7 +105,7 @@ impl UserDirectoryCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harvest::models::{ClientRef, ProjectAssignment, ProjectRef, ProjectTaskAssignment, TaskRef};
+    use crate::harvest::models::{ClientRef, ProjectRef, ProjectTaskAssignment, TaskRef};
 
     fn dummy_assignments() -> Vec<ProjectAssignment> {
         vec![ProjectAssignment {
@@ -162,7 +162,7 @@ mod tests {
             first_name: "Ada".into(),
             last_name: "Lovelace".into(),
             email: "ada@example.com".into(),
-            weekly_capacity: Some(144000),
+            weekly_capacity: Some(144_000),
             is_admin: false,
             is_active: true,
         }]

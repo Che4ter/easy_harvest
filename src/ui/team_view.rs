@@ -84,7 +84,7 @@ fn member_card<'a>(
             } else {
                 let balance = s.year_balance.as_ref();
                 let holidays = s.holiday_stats.as_ref();
-                let total_balance = balance.map(|b| b.total_balance).unwrap_or(0.0);
+                let total_balance = balance.map_or(0.0, |b| b.total_balance);
                 let ot_color = if total_balance >= 0.0 { SUCCESS } else { DANGER };
                 row![
                     stat_chip(
@@ -95,13 +95,13 @@ fn member_card<'a>(
                     ),
                     stat_chip(
                         "Vacation taken",
-                        format!("{:.1}d", holidays.map(|h| h.days_taken).unwrap_or(0.0)),
+                        format!("{:.1}d", holidays.map_or(0.0, |h| h.days_taken)),
                         String::new(),
                         TEXT_PRIMARY,
                     ),
                     stat_chip(
                         "Vacation remaining",
-                        format!("{:.1}d", holidays.map(|h| h.days_remaining).unwrap_or(0.0)),
+                        format!("{:.1}d", holidays.map_or(0.0, |h| h.days_remaining)),
                         String::new(),
                         TEXT_PRIMARY,
                     ),

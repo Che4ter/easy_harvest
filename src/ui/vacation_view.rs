@@ -106,11 +106,11 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let rem_color = if days_remaining <= 5.0 { DANGER } else { SUCCESS };
 
     let summary_row = row![
-        stat_chip("Used",      format!("{:.2}", used_days),      format!("({:.2}h)", used_days      * expected_per_day), ACCENT),
+        stat_chip("Used",      format!("{used_days:.2}"),      format!("({:.2}h)", used_days      * expected_per_day), ACCENT),
         Space::new().width(8).height(8),
-        stat_chip("Planned",   format!("{:.2}", booked_days),    format!("({:.2}h)", booked_days    * expected_per_day), PLANNED_COLOR),
+        stat_chip("Planned",   format!("{booked_days:.2}"),    format!("({:.2}h)", booked_days    * expected_per_day), PLANNED_COLOR),
         Space::new().width(8).height(8),
-        stat_chip("Remaining", format!("{:.2}", days_remaining), format!("({:.2}h)", days_remaining * expected_per_day), rem_color),
+        stat_chip("Remaining", format!("{days_remaining:.2}"), format!("({:.2}h)", days_remaining * expected_per_day), rem_color),
     ];
 
     // Add form
@@ -131,8 +131,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             .iter()
             .map(|e| {
                 let is_future = NaiveDate::parse_from_str(&e.spent_date, "%Y-%m-%d")
-                    .map(|d| d > today)
-                    .unwrap_or(false);
+                    .is_ok_and(|d| d > today);
                 vacation_row(e, expected_per_day, is_future, impersonating)
             })
             .collect();
@@ -144,7 +143,13 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             year_row,
             summary_row,
             {
-                let caption_text = if carryover_days != 0.0 {
+                let caption_text = if carryover_days == 0.0 {
+                    format!(
+                        "{:.2} days total entitlement  ({:.2}h)",
+                        total_days,
+                        total_days * expected_per_day,
+                    )
+                } else {
                     let base_days = total_days - carryover_days;
                     format!(
                         "{:.2}d base {}{:.2}d ({:.2}h) carried over from {} = {:.2} days  ({:.2}h)",
@@ -153,12 +158,6 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
                         carryover_days.abs(),
                         carryover_days.abs() * expected_per_day,
                         year - 1,
-                        total_days,
-                        total_days * expected_per_day,
-                    )
-                } else {
-                    format!(
-                        "{:.2} days total entitlement  ({:.2}h)",
                         total_days,
                         total_days * expected_per_day,
                     )
@@ -181,8 +180,8 @@ fn vacation_form_view<'a>(form: &VacationForm, expected_per_day: f64, state: &'a
     let half_h = expected_per_day / 2.0;
     let full_h = expected_per_day;
 
-    let full_label = format!("Full day  ({:.2}h)", full_h);
-    let half_label = format!("Half day  ({:.2}h)", half_h);
+    let full_label = format!("Full day  ({full_h:.2}h)");
+    let half_label = format!("Half day  ({half_h:.2}h)");
     let full_day = form.full_day;
 
     let full_btn = button(text(full_label).font(FONT_MEDIUM).size(12))
@@ -193,7 +192,7 @@ fn vacation_form_view<'a>(form: &VacationForm, expected_per_day: f64, state: &'a
         .on_press(Message::Vacation(VacationMsg::DayTypeFull));
     let half_btn = button(text(half_label).font(FONT_MEDIUM).size(12))
         .style(move |_, _: button::Status| {
-            if !full_day { toggle_active_style(6.0) } else { toggle_inactive_style(6.0) }
+            if full_day { toggle_inactive_style(6.0) } else { toggle_active_style(6.0) }
         })
         .padding([5, 14])
         .on_press(Message::Vacation(VacationMsg::DayTypeHalf));
@@ -315,8 +314,7 @@ fn vacation_row(
     impersonating: bool,
 ) -> Element<'_, Message> {
     let date_str = NaiveDate::parse_from_str(&entry.spent_date, "%Y-%m-%d")
-        .map(|d| format!("{:2} {}", d.day(), month_abbr(d.month())))
-        .unwrap_or_else(|_| entry.spent_date.clone());
+        .map_or_else(|_| entry.spent_date.clone(), |d| format!("{:2} {}", d.day(), month_abbr(d.month())));
 
     // M6-F4: guard against division by zero when expected_hours_per_day == 0.0
     // (e.g. work_percentage not yet configured).
@@ -332,10 +330,10 @@ fn vacation_row(
     let hours_color = if is_future { PLANNED_COLOR } else { ACCENT };
 
     let notes = entry.notes.clone().unwrap_or_default();
-    let notes_el: Element<'_, Message> = if !notes.is_empty() {
-        caption(notes).into()
-    } else {
+    let notes_el: Element<'_, Message> = if notes.is_empty() {
         Space::new().into()
+    } else {
+        caption(notes).into()
     };
 
     let delete_btn: Element<Message> = if is_future && !impersonating {

@@ -821,8 +821,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
     let editing_hours = form
         .editing_id
         .and_then(|id| state.entries.iter().find(|e| e.id == id))
-        .map(|e| e.hours)
-        .unwrap_or(0.0);
+        .map_or(0.0, |e| e.hours);
     // Target the work-day timer's clocked hours — matches EntryMsg::FillRemaining
     // so the button label reflects what pressing it does.
     let fill_remaining = state
@@ -1013,7 +1012,7 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
                         } else {
                             TEXT_PRIMARY
                         };
-                        let bg = if is_selected { Some(ACCENT) } else { None };
+                        let bg = is_selected.then_some(ACCENT);
                         let ring = is_today && !is_selected;
 
                         button(

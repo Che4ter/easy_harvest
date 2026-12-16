@@ -102,9 +102,9 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let pct_color = if billable_pct >= 0.8 { SUCCESS } else if billable_pct >= 0.5 { ACCENT } else { DANGER };
 
     let summary_row = row![
-        stat_chip("Billable",     format_hhmm(billable_hours),     format!("({:.1}h)", billable_hours),     ACCENT),
+        stat_chip("Billable",     format_hhmm(billable_hours),     format!("({billable_hours:.1}h)"),     ACCENT),
         Space::new().width(8).height(8),
-        stat_chip("Non-billable", format_hhmm(non_billable_hours), format!("({:.1}h)", non_billable_hours), TEXT_MUTED),
+        stat_chip("Non-billable", format_hhmm(non_billable_hours), format!("({non_billable_hours:.1}h)"), TEXT_MUTED),
         Space::new().width(8).height(8),
         pct_chip(billable_pct, pct_color),
     ];

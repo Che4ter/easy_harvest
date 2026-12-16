@@ -1,4 +1,4 @@
-use super::*;
+use super::{Datelike, EasyHarvest, HolidayStats, Local, Message, NaiveDate, Task, YearBalance};
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
 
@@ -112,8 +112,7 @@ impl EasyHarvest {
                         // into the lead's own settings.json.
                         let year = self.overtime_year;
                         let after_employment = self.settings.first_work_day
-                            .map(|d| year >= d.year())
-                            .unwrap_or(true);
+                            .is_none_or(|d| year >= d.year());
                         if self.impersonating.is_none()
                             && year < Local::now().naive_local().date().year()
                             && after_employment {

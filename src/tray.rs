@@ -271,7 +271,7 @@ impl subscription::Recipe for TrayRecipe {
             |state| async move {
                 match state {
                     TrayState::Bootstrap(phase, notify) => {
-                        let initial_phase = phase.lock().map(|p| *p).unwrap_or_default();
+                        let initial_phase = phase.lock().map_or_default(|p| *p);
                         match spawn_tray_thread(initial_phase) {
                             Ok((action_rx, cmd_tx)) => Some((
                                 Message::TrayReady,
@@ -304,15 +304,15 @@ impl subscription::Recipe for TrayRecipe {
                             // Wait for either a notify signal or a short timeout
                             // to check the action channel again.
                             tokio::select! {
-                                _ = notify.notified() => {
-                                    let new_phase = phase.lock().map(|p| *p).unwrap_or_default();
+                                () = notify.notified() => {
+                                    let new_phase = phase.lock().map_or_default(|p| *p);
                                     let _ = cmd_tx.send(TrayCommand::UpdatePhase(new_phase));
                                     return Some((
                                         Message::TrayMenuRefreshed,
                                         TrayState::Active { action_rx, cmd_tx, notify, phase },
                                     ));
                                 }
-                                _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
+                                () = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
                                     // Loop back to check action_rx again.
                                 }
                             }

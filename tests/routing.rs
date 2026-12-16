@@ -61,14 +61,12 @@ fn test_message_routing_exhaustiveness() {
     let mut unhandled: Vec<_> = variants.iter().filter(|v| !handled_variants.contains(*v)).collect();
     unhandled.sort(); // For deterministic output
 
-    if !unhandled.is_empty() {
-        panic!(
-            "FLAT ENUM ROUTING SAFETY VIOLATION:\n\
-            The following `Message` variants are defined but not explicitly handled in any sub-router:\n\
-            {:#?}\n\
-            \n\
-            Did you add a new Message variant but forget to match it in the app module?",
-            unhandled
-        );
-    }
+    assert!(
+        unhandled.is_empty(),
+        "FLAT ENUM ROUTING SAFETY VIOLATION:\n\
+        The following `Message` variants are defined but not explicitly handled in any sub-router:\n\
+        {unhandled:#?}\n\
+        \n\
+        Did you add a new Message variant but forget to match it in the app module?"
+    );
 }

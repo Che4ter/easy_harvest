@@ -19,7 +19,7 @@ pub struct OvertimeAdjustmentStore {
 
 impl OvertimeAdjustmentStore {
     pub fn adjustments_for(&self, year: i32) -> &[OvertimeAdjustment] {
-        self.years.get(&year).map(|v| v.as_slice()).unwrap_or(&[])
+        self.years.get(&year).map_or(&[], Vec::as_slice)
     }
 
     pub fn adjustments_for_mut(&mut self, year: i32) -> &mut Vec<OvertimeAdjustment> {

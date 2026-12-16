@@ -1,7 +1,7 @@
 use reqwest::Client;
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, USER_AGENT};
 
-use super::models::*;
+use super::models::{Company, CreateTimeEntry, ProjectAssignment, ProjectAssignmentsResponse, ProjectBudgetReport, ProjectBudgetReportResponse, TaskAssignmentBudget, TaskAssignmentsResponse, TimeEntriesResponse, TimeEntry, UpdateTimeEntry, User, UsersResponse};
 
 #[derive(Debug, thiserror::Error)]
 pub enum HarvestError {

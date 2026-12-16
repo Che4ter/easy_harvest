@@ -1,4 +1,4 @@
-use super::*;
+use super::{Datelike, EasyHarvest, HolidayStats, Local, Message, NaiveDate, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page, Task, YearBalance};
 use crate::state::settings::YearCarryover;
 use crate::state::team::TeamMember;
 use std::collections::HashMap;
@@ -347,21 +347,17 @@ impl EasyHarvest {
                     self.team_settings
                         .member(id)
                         .and_then(|m| m.first_work_day)
-                        .map(|d| d.format("%d.%m.%Y").to_string())
-                        .unwrap_or_default()
+                        .map_or_default(|d| d.format("%d.%m.%Y").to_string())
                 });
                 let raw = raw.trim().to_string();
                 let parsed = if raw.is_empty() {
                     None
+                } else if let Ok(d) = NaiveDate::parse_from_str(&raw, "%d.%m.%Y") {
+                    Some(d)
                 } else {
-                    match NaiveDate::parse_from_str(&raw, "%d.%m.%Y") {
-                        Ok(d) => Some(d),
-                        Err(_) => {
-                            self.error_banner =
-                                Some("Invalid first work day — use DD.MM.YYYY.".into());
-                            return Task::none();
-                        }
-                    }
+                    self.error_banner =
+                        Some("Invalid first work day — use DD.MM.YYYY.".into());
+                    return Task::none();
                 };
                 let Some(member) = self.team_settings.member_mut(id) else { return Task::none(); };
                 let fwd_changed = member.first_work_day != parsed;
@@ -431,8 +427,7 @@ impl EasyHarvest {
                 let raw = self.team.work_percentage_inputs.get(&id).cloned().unwrap_or_else(|| {
                     self.team_settings
                         .member(id)
-                        .map(|m| format!("{:.0}", m.work_percentage * 100.0))
-                        .unwrap_or_default()
+                        .map_or_default(|m| format!("{:.0}", m.work_percentage * 100.0))
                 });
                 let percentage = match raw.trim().replace(',', ".").parse::<f64>() {
                     Ok(v) if v > 0.0 && v <= 100.0 => v / 100.0,
@@ -596,14 +591,13 @@ impl EasyHarvest {
             TeamMsg::AdjDelete(id, adj_id) => {
                 let current_year = Local::now().naive_local().date().year();
                 let removed: Vec<_> = self.team_settings.member(id)
-                    .map(|m| {
+                    .map_or_default(|m| {
                         m.overtime_adjustments.adjustments_for(current_year)
                             .iter()
                             .filter(|a| a.id == adj_id)
                             .cloned()
                             .collect()
-                    })
-                    .unwrap_or_default();
+                    });
                 if let Some(member) = self.team_settings.member_mut(id) {
                     member.overtime_adjustments.adjustments_for_mut(current_year).retain(|a| a.id != adj_id);
                 }

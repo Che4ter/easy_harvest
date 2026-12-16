@@ -113,7 +113,7 @@ pub fn compute_person_split(
         }
         let slot = per_user.entry(e.user.id).or_insert((None, 0.0));
         if slot.0.is_none() {
-            slot.0 = e.user.name.clone();
+            slot.0.clone_from(&e.user.name);
         }
         slot.1 += e.hours;
     }

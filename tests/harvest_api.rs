@@ -120,8 +120,7 @@ async fn test_today_entries() {
             e.task.name,
             e.hours,
             e.notes.as_deref().filter(|n| !n.is_empty())
-                .map(|n| format!(" | {n}"))
-                .unwrap_or_default(),
+                .map_or_default(|n| format!(" | {n}")),
         );
     }
 }
@@ -161,7 +160,7 @@ async fn test_create_update_delete_entry() {
         .create_time_entry(&CreateTimeEntry {
             project_id: pa.project.id,
             task_id: ta.task.id,
-            spent_date: test_date.to_string(),
+            spent_date: test_date.clone(),
             hours: Some(0.25),
             notes: Some("easy_harvest integration test — safe to delete".to_string()),
         })
@@ -336,7 +335,7 @@ async fn test_delete_nonexistent_entry_returns_api_error() {
     let result = client().delete_time_entry(1).await;
 
     assert!(
-        matches!(result, Err(HarvestError::Api { status: 404, .. }) | Err(HarvestError::Api { .. })),
+        matches!(result, Err(HarvestError::Api { status: 404, .. } | HarvestError::Api { .. })),
         "expected an API error for a nonexistent entry, got: {result:?}"
     );
 }

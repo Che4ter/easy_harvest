@@ -1,8 +1,8 @@
-use super::*;
+use super::{BillablePageState, BootstrapConfig, Datelike, EasyHarvest, Favorites, HarvestClient, Local, Message, NaiveDate, OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday, Settings, Task, Templates, VacationPageState, swiss_public_holidays};
 
 /// Format an f64 for display in numeric fields: one decimal, trailing zeros stripped.
 fn fmt_hours(v: f64) -> String {
-    let s = format!("{:.1}", v);
+    let s = format!("{v:.1}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
@@ -243,7 +243,7 @@ impl EasyHarvest {
                 self.team.r#gen = 0;
                 // Determine wizard step: skip data-folder step if bootstrap exists.
                 self.wizard_step =
-                    if BootstrapConfig::config_path().exists() { 1 } else { 0 };
+                    u8::from(BootstrapConfig::config_path().exists());
                 self.page = Page::Settings;
                 Task::none()
             }
@@ -300,7 +300,7 @@ impl EasyHarvest {
                 }
                 self.settings_form.connecting = true;
                 self.settings_form.error = None;
-                let client = match HarvestClient::new(token.clone(), account_id.clone()) {
+                let client = match HarvestClient::new(token, account_id) {
                     Ok(c) => c,
                     Err(e) => {
                         self.settings_form.connecting = false;
@@ -330,7 +330,7 @@ impl EasyHarvest {
                         if let Err(e) = Settings::save_token(&token, &self.settings.data_dir) {
                             self.error_banner = Some(format!("Failed to save token: {e}"));
                         }
-                        self.settings.account_id = account_id.clone();
+                        self.settings.account_id.clone_from(&account_id);
                         self.save_settings_or_warn();
                         let client = match HarvestClient::new(token, account_id) {
                             Ok(c) => c,
@@ -354,8 +354,7 @@ impl EasyHarvest {
                         self.settings_form.percentage_input = fmt_hours(pct);
                         self.settings_form.first_work_day_input = self.settings
                             .first_work_day
-                            .map(|d| d.format("%d.%m.%Y").to_string())
-                            .unwrap_or_default();
+                            .map_or_default(|d| d.format("%d.%m.%Y").to_string());
                         self.settings_form.holidays_input =
                             self.settings.total_holiday_days_per_year.to_string();
                         self.settings_form.wizard_hours_manual = false;
@@ -391,44 +390,35 @@ impl EasyHarvest {
             }
 
             SettingsMsg::WizardProfileContinue => {
-                let pensum = match self.settings_form.percentage_input
+                let Some(pensum) = self.settings_form.percentage_input
                     .replace(',', ".")
                     .parse::<f64>()
                     .ok()
                     .filter(|&v| v > 0.0 && v <= 100.0)
-                {
-                    Some(v) => v,
-                    None => {
-                        self.settings_form.profile_error =
-                            Some("Pensum must be between 1 and 100.".into());
-                        return Task::none();
-                    }
+                else {
+                    self.settings_form.profile_error =
+                        Some("Pensum must be between 1 and 100.".into());
+                    return Task::none();
                 };
-                let eff_hours = match self.settings_form.weekly_hours_input
+                let Some(eff_hours) = self.settings_form.weekly_hours_input
                     .replace(',', ".")
                     .parse::<f64>()
                     .ok()
                     .filter(|&v| v > 0.0 && v <= 168.0)
-                {
-                    Some(v) => v,
-                    None => {
-                        self.settings_form.profile_error =
-                            Some("Weekly hours must be a positive number.".into());
-                        return Task::none();
-                    }
+                else {
+                    self.settings_form.profile_error =
+                        Some("Weekly hours must be a positive number.".into());
+                    return Task::none();
                 };
                 let raw_fwd = self.settings_form.first_work_day_input.trim().to_string();
                 let first_work_day = if raw_fwd.is_empty() {
                     None
+                } else if let Ok(d) = chrono::NaiveDate::parse_from_str(&raw_fwd, "%d.%m.%Y") {
+                    Some(d)
                 } else {
-                    match chrono::NaiveDate::parse_from_str(&raw_fwd, "%d.%m.%Y") {
-                        Ok(d) => Some(d),
-                        Err(_) => {
-                            self.settings_form.profile_error =
-                                Some("Invalid first work day — use DD.MM.YYYY.".into());
-                            return Task::none();
-                        }
-                    }
+                    self.settings_form.profile_error =
+                        Some("Invalid first work day — use DD.MM.YYYY.".into());
+                    return Task::none();
                 };
                 let work_percentage = pensum / 100.0;
                 let total_weekly_hours = eff_hours / work_percentage;
@@ -438,18 +428,15 @@ impl EasyHarvest {
                     ));
                     return Task::none();
                 }
-                let holidays: u32 = match self.settings_form.holidays_input
+                let Some(holidays) = self.settings_form.holidays_input
                     .trim()
                     .parse::<u32>()
                     .ok()
                     .filter(|&v| v <= 365)
-                {
-                    Some(h) => h,
-                    None => {
-                        self.settings_form.profile_error =
-                            Some("Vacation days must be a whole number (0–365).".into());
-                        return Task::none();
-                    }
+                else {
+                    self.settings_form.profile_error =
+                        Some("Vacation days must be a whole number (0–365).".into());
+                    return Task::none();
                 };
                 let fwd_changed = self.settings.first_work_day != first_work_day;
                 self.settings.total_weekly_hours = total_weekly_hours;
@@ -464,8 +451,7 @@ impl EasyHarvest {
                 self.settings_form.percentage_input = fmt_hours(pensum);
                 self.settings_form.first_work_day_input = self.settings
                     .first_work_day
-                    .map(|d| d.format("%d.%m.%Y").to_string())
-                    .unwrap_or_default();
+                    .map_or_default(|d| d.format("%d.%m.%Y").to_string());
                 if let Err(e) = self.settings.save() {
                     self.settings_form.profile_error = Some(format!("Save failed: {e}"));
                     return Task::none();
@@ -652,7 +638,7 @@ impl EasyHarvest {
                         if let std::collections::hash_map::Entry::Vacant(e) =
                             self.settings.carryover.entry(next)
                         {
-                            e.insert(Default::default());
+                            e.insert(crate::state::settings::YearCarryover::default());
                             self.save_settings_or_warn();
                         }
                     }
@@ -876,7 +862,7 @@ impl EasyHarvest {
                     ));
                 }
                 // Move to new data dir
-                self.settings.data_dir = new_dir.clone();
+                self.settings.data_dir.clone_from(&new_dir);
                 self.save_settings_or_warn();
                 self.work_day_store = crate::state::persistence::WorkDayStore::load(
                     &new_dir,

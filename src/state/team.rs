@@ -47,7 +47,7 @@ impl TeamMember {
     }
 
     pub fn overtime_carryover_for(&self, year: i32) -> f64 {
-        self.carryover.get(&year).map(|c| c.overtime_hours).unwrap_or(0.0)
+        self.carryover.get(&year).map_or(0.0, |c| c.overtime_hours)
     }
 
     /// True when no carryover entry exists for `year` — callers use this to

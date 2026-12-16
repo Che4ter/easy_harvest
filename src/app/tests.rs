@@ -1,9 +1,9 @@
 use super::*;
 use super::tasks::{build_vacation_entries, compute_budget_summaries, dedup_entries_by_id};
-use super::project_tracking::SplitState;
-use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
+use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 use crate::state::settings::YearCarryover;
-use crate::stats::{HolidayStats, PeriodStats, YearBalance};
+use crate::state::project_budgets::BudgetScope;
+use crate::stats::PeriodStats;
 
 #[test]
 fn build_vacation_entries_skips_weekends() {
@@ -29,7 +29,7 @@ fn build_vacation_entries_rejects_cross_year() {
     let dec = NaiveDate::from_ymd_opt(2025, 12, 30).unwrap();
     let jan = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
     let result = build_vacation_entries(dec, jan, 2025, 8.0, 1, 1);
-    assert!(result.is_err());
+    result.unwrap_err();
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn build_vacation_entries_rejects_weekend_only_range() {
     let sat = NaiveDate::from_ymd_opt(2025, 6, 7).unwrap();
     let sun = NaiveDate::from_ymd_opt(2025, 6, 8).unwrap();
     let result = build_vacation_entries(sat, sun, 2025, 8.0, 1, 1);
-    assert!(result.is_err());
+    result.unwrap_err();
 }
 
 // ── validate_profile tests ──────────────────────────────────────────────────
@@ -105,7 +105,7 @@ fn validate_profile_bad_date() {
 fn validate_profile_max_weekly_hours() {
     // 168h/week is the maximum valid value (24h × 7 days).
     let f = profile_form("168", "100", "0", "");
-    assert!(f.validate_profile().is_ok());
+    f.validate_profile().unwrap();
     // One over the limit must be rejected.
     let f = profile_form("168.01", "100", "0", "");
     assert!(f.validate_profile().is_err());
@@ -150,8 +150,8 @@ fn validate_carryover_bad_hours() {
 #[test]
 fn validate_carryover_year_boundaries() {
     // 2000 and 2100 are both within the valid range.
-    assert!(carryover_form("2000", "0", "0").validate_carryover().is_ok());
-    assert!(carryover_form("2100", "0", "0").validate_carryover().is_ok());
+    carryover_form("2000", "0", "0").validate_carryover().unwrap();
+    carryover_form("2100", "0", "0").validate_carryover().unwrap();
     // One outside each boundary must be rejected.
     assert!(carryover_form("1999", "0", "0").validate_carryover().is_err());
     assert!(carryover_form("2101", "0", "0").validate_carryover().is_err());
@@ -192,7 +192,7 @@ fn budget_summary_single_budget() {
         budget_hours: 100.0,
         project_ids: vec![10],
         task_ids: vec![],
-        scope: Default::default(),
+        scope: BudgetScope::default(),
     }];
     let entries = vec![
         make_entry(1, 10, 1, 5.0, false),
@@ -215,7 +215,7 @@ fn budget_summary_no_matching_entries() {
         budget_hours: 50.0,
         project_ids: vec![99],
         task_ids: vec![],
-        scope: Default::default(),
+        scope: BudgetScope::default(),
     }];
     let entries = vec![make_entry(1, 10, 1, 5.0, false)];
     let summaries = compute_budget_summaries(&budgets, &entries, Some(1));
@@ -234,7 +234,7 @@ fn budget_summary_task_id_filtering() {
         budget_hours: 100.0,
         project_ids: vec![10],
         task_ids: vec![1], // only task 1
-        scope: Default::default(),
+        scope: BudgetScope::default(),
     }];
     let entries = vec![
         make_entry(1, 10, 1, 5.0, false), // matches
@@ -252,11 +252,11 @@ fn budget_summary_multiple_budgets() {
     let budgets = vec![
         ProjectBudget {
             id: 1, name: "A".into(), budget_hours: 100.0,
-            project_ids: vec![10], task_ids: vec![],  scope: Default::default(),
+            project_ids: vec![10], task_ids: vec![],  scope: BudgetScope::default(),
         },
         ProjectBudget {
             id: 2, name: "B".into(), budget_hours: 50.0,
-            project_ids: vec![20], task_ids: vec![],  scope: Default::default(),
+            project_ids: vec![20], task_ids: vec![],  scope: BudgetScope::default(),
         },
     ];
     let entries = vec![
@@ -283,7 +283,7 @@ fn budget_summary_running_timer_uses_hours_field() {
         name: "Test Project".into(),
         project_ids: vec![10],
         task_ids: vec![],
-        scope: Default::default(),
+        scope: BudgetScope::default(),
         budget_hours: 100.0,
     };
 
@@ -311,7 +311,7 @@ fn adj_form_validate_year_boundary_dates() {
         reason_input: "Test".into(),
         ..Default::default()
     };
-    assert!(jan1.validate(2025).is_ok());
+    jan1.validate(2025).unwrap();
 
     let dec31 = OvertimeAdjustmentForm {
         date_input: "31.12.2025".into(),
@@ -319,12 +319,10 @@ fn adj_form_validate_year_boundary_dates() {
         reason_input: "Test".into(),
         ..Default::default()
     };
-    assert!(dec31.validate(2025).is_ok());
+    dec31.validate(2025).unwrap();
 }
 
 // ── BudgetForm::validate tests ─────────────────────────────────────────────
-
-use super::project_tracking::BudgetForm;
 
 #[test]
 fn budget_form_validate_valid() {
@@ -404,8 +402,6 @@ fn budget_form_validate_preserves_editing_id() {
 
 // ── OvertimeAdjustmentForm::validate tests ─────────────────────────────────
 
-use super::stats::OvertimeAdjustmentForm;
-
 #[test]
 fn adj_form_validate_valid() {
     let form = OvertimeAdjustmentForm {
@@ -428,7 +424,7 @@ fn adj_form_validate_iso_date() {
         reason_input: "Bonus".into(),
         ..Default::default()
     };
-    assert!(form.validate(2025).is_ok());
+    form.validate(2025).unwrap();
 }
 
 #[test]
@@ -1270,9 +1266,7 @@ fn test_instance_has_empty_team_roster() {
 
 // ── Task 4: TeamMsg / update_team ─────────────────────────────────────────────
 
-use crate::app::TeamMsg;
 use crate::state::team::TeamMember;
-use crate::state::overtime_adjustments::OvertimeAdjustmentStore;
 
 fn team_member(id: i64, name: &str) -> TeamMember {
     TeamMember {
@@ -2348,7 +2342,7 @@ fn dispatch_page_load_team_does_not_panic_without_client() {
     // stuck on "Loading…" forever with no fetch task ever able to clear the
     // flag. That no-op (and not panicking) is the observable effect we pin here.
     let _ = app.dispatch_page_load(&Page::Team);
-    assert!(!app.team.stats.get(&1).map(|s| s.loading).unwrap_or(false));
+    assert!(!app.team.stats.get(&1).is_some_and(|s| s.loading));
 }
 
 #[test]
@@ -2370,7 +2364,7 @@ fn dummy_directory_user(id: i64, first: &str, last: &str) -> crate::harvest::mod
         first_name: first.into(),
         last_name: last.into(),
         email: format!("{first}.{last}@example.com").to_lowercase(),
-        weekly_capacity: Some(144000),
+        weekly_capacity: Some(144_000),
         is_admin: false,
         is_active: true,
     }
@@ -2804,7 +2798,7 @@ fn entry_hours_keeps_typed_time_when_starting_a_timer() {
     use super::entries::entry_hours;
     assert_eq!(entry_hours("", true), Ok(None), "blank: timer starts at zero");
     assert_eq!(entry_hours("2:30", true), Ok(Some(2.5)), "typed: timer continues from it");
-    assert!(entry_hours("abc", true).is_err());
+    entry_hours("abc", true).unwrap_err();
     assert_eq!(entry_hours("1.5", false), Ok(Some(1.5)));
     assert_eq!(entry_hours("", false), Err("Enter a valid number of hours"));
 }
@@ -2954,7 +2948,7 @@ fn managed_loaded_computes_budgets_and_marks_splits_loading() {
             budget_hours: 10.0,
             project_ids: vec![1],
             task_ids: vec![],
-            scope: Default::default(),
+            scope: BudgetScope::default(),
         },
     );
     let assignment = ProjectAssignment {
@@ -3319,7 +3313,7 @@ fn drag_drop_keeps_positions_of_unloaded_cards() {
 
 /// Seeds loaded manual-budget entries and a summary on the Projects page.
 fn seed_project_tracking_entries(app: &mut EasyHarvest) {
-    use crate::state::project_budgets::{BudgetScope, ProjectBudget};
+    use crate::state::project_budgets::ProjectBudget;
 
     let year = app.project_tracking.year;
     *app.project_tracking.budgets.budgets_for_mut(year) = vec![ProjectBudget {

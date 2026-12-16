@@ -40,7 +40,7 @@ impl Default for ProjectBudgetStore {
 
 impl ProjectBudgetStore {
     pub fn budgets_for(&self, year: i32) -> &[ProjectBudget] {
-        self.years.get(&year).map(|v| v.as_slice()).unwrap_or(&[])
+        self.years.get(&year).map_or(&[], Vec::as_slice)
     }
 
     pub fn budgets_for_mut(&mut self, year: i32) -> &mut Vec<ProjectBudget> {

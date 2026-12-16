@@ -115,9 +115,8 @@ impl WorkDay {
     /// so the break does not inflate the count.  Returns zero if the day has
     /// not started yet.
     pub fn worked_duration(&self, now: NaiveTime) -> Duration {
-        let start = match self.start_time {
-            Some(t) => t,
-            None => return Duration::zero(),
+        let Some(start) = self.start_time else {
+            return Duration::zero();
         };
 
         // Choose the reference upper bound.

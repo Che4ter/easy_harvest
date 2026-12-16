@@ -157,8 +157,7 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
     let mut running = state
         .year_balance
         .as_ref()
-        .map(|b| b.carryover_hours + b.manual_adjustments_hours)
-        .unwrap_or(0.0);
+        .map_or(0.0, |b| b.carryover_hours + b.manual_adjustments_hours);
     let rows: Vec<Element<Message>> = months
         .iter()
         .filter(|m| m.month <= max_month && (m.total_hours > 0.0 || m.expected_hours > 0.0))
@@ -179,7 +178,7 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
                     .font(FONT_REGULAR).size(13).color(TEXT_MUTED).width(Length::Fill),
                 text(format!("{delta_sign}{:.2}h", m.balance_hours))
                     .font(FONT_REGULAR).size(13).color(delta_color).width(72),
-                text(format!("{status_sign}{:.2}h", running))
+                text(format!("{status_sign}{running:.2}h"))
                     .font(FONT_SEMIBOLD).size(13).color(status_color).width(80),
             ]
             .spacing(8)
@@ -268,8 +267,7 @@ fn adjustment_row(adj: &crate::state::overtime_adjustments::OvertimeAdjustment, 
 
     // Format date for display: YYYY-MM-DD → DD.MM.YYYY
     let display_date = chrono::NaiveDate::parse_from_str(&adj.date, "%Y-%m-%d")
-        .map(|d| d.format("%d.%m.%Y").to_string())
-        .unwrap_or_else(|_| adj.date.clone());
+        .map_or_else(|_| adj.date.clone(), |d| d.format("%d.%m.%Y").to_string());
 
     let id = adj.id;
     container(

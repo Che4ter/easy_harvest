@@ -177,7 +177,7 @@ impl Favorites {
 mod tests {
     use super::*;
     use crate::harvest::models::{
-        ClientRef, ProjectAssignment, ProjectRef, ProjectTaskAssignment, TaskRef,
+        ClientRef, ProjectRef, ProjectTaskAssignment, TaskRef,
     };
 
     fn make_assignments() -> Vec<ProjectAssignment> {
@@ -283,7 +283,7 @@ mod tests {
         // All use_count=0 and none pinned → alphabetical by search_text
         let texts: Vec<&str> = opts.iter().map(|o| o.search_text.as_str()).collect();
         let mut sorted = texts.clone();
-        sorted.sort();
+        sorted.sort_unstable();
         assert_eq!(texts, sorted);
     }
 

@@ -1,4 +1,4 @@
-use super::*;
+use super::{BillableMsg, BillableSummary, CurrentUserInfo, Datelike, EasyHarvest, EntryMsg, Local, Message, NaiveDate, ProjectCache, SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg, VacationSummary, WorkDayStore, swiss_public_holidays, year_to_date_balance};
 use crate::state::project_budgets::BudgetScope;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
@@ -64,10 +64,10 @@ impl EasyHarvest {
 
                 // Skip drafts and pre-releases (belt-and-suspenders on top of
                 // what the /releases/latest endpoint already enforces).
-                if json.get("draft").and_then(|v| v.as_bool()).unwrap_or(false) {
+                if json.get("draft").and_then(serde_json::Value::as_bool).unwrap_or(false) {
                     return None;
                 }
-                if json.get("prerelease").and_then(|v| v.as_bool()).unwrap_or(false) {
+                if json.get("prerelease").and_then(serde_json::Value::as_bool).unwrap_or(false) {
                     return None;
                 }
 
@@ -601,8 +601,7 @@ impl EasyHarvest {
         let total_days = total_holiday_days;
         let days_remaining = total_days - used_days - booked_days;
         let carryover_days = carryover
-            .map(|c| if expected_per_day > 0.0 { c.holiday_hours / expected_per_day } else { 0.0 })
-            .unwrap_or(0.0);
+            .map_or(0.0, |c| if expected_per_day > 0.0 { c.holiday_hours / expected_per_day } else { 0.0 });
 
         self.vacation.summary = Some(VacationSummary {
             used_days, booked_days, days_remaining, total_days, carryover_days,
@@ -756,7 +755,7 @@ impl EasyHarvest {
         let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(3));
         Task::batch(self.project_tracking.managed.iter().map(|m| {
             let client = client.clone();
-            let permits = permits.clone();
+            let permits = std::sync::Arc::clone(&permits);
             let project_id = m.project_id;
             let by_task = m.budget_by == "task";
             let from = m.is_monthly.then(|| month_start.clone());

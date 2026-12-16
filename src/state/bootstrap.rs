@@ -11,7 +11,7 @@ pub fn default_data_dir() -> PathBuf {
     if cfg!(target_os = "windows")
         && let Some(home) = dirs::home_dir() {
             let onedrive = home.join("OneDrive").join("EasyHarvest");
-            if onedrive.parent().is_some_and(|p| p.exists()) {
+            if onedrive.parent().is_some_and(std::path::Path::exists) {
                 return onedrive;
             }
         }

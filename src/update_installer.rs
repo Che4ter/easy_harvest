@@ -50,7 +50,7 @@ pub fn find_update_assets(assets: &[Value]) -> Option<UpdateAssets> {
 pub fn verify_checksum(bytes: &[u8], expected_hex: &str) -> bool {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(bytes);
-    let actual = digest.iter().map(|b| format!("{:02x}", b)).collect::<String>();
+    let actual = digest.iter().map(|b| format!("{b:02x}")).collect::<String>();
     actual.eq_ignore_ascii_case(expected_hex.trim())
 }
 
@@ -189,7 +189,7 @@ mod tests {
         use sha2::{Digest, Sha256};
         let bytes = b"hello world";
         let digest = Sha256::digest(bytes);
-        let expected = digest.iter().map(|b| format!("{:02x}", b)).collect::<String>();
+        let expected = digest.iter().map(|b| format!("{b:02x}")).collect::<String>();
         assert!(verify_checksum(bytes, &expected));
     }
 
@@ -198,8 +198,8 @@ mod tests {
         use sha2::{Digest, Sha256};
         let bytes = b"hello world";
         let digest = Sha256::digest(bytes);
-        let hex = digest.iter().map(|b| format!("{:02X}", b)).collect::<String>();
-        let expected_upper_with_newline = format!("{}\n", hex);
+        let hex = digest.iter().map(|b| format!("{b:02X}")).collect::<String>();
+        let expected_upper_with_newline = format!("{hex}\n");
         assert!(verify_checksum(bytes, &expected_upper_with_newline));
     }
 

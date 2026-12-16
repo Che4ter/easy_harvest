@@ -1,4 +1,4 @@
-use super::*;
+use super::{CreateTimeEntry, EasyHarvest, Local, Message, ProjectAssignment, Task, TimeEntry, UpdateTimeEntry};
 
 // ── Entry form ──────────────────────────────────────────────────────────────
 
@@ -185,7 +185,7 @@ impl EasyHarvest {
                 if let Some(form) = &mut self.entry_form {
                     let options = self.cached_project_options.clone();
                     if let Some(opt) = options.get(idx) {
-                        form.project_query = opt.search_text.clone();
+                        form.project_query.clone_from(&opt.search_text);
                         form.selected_project_idx = Some(idx);
                         // M4-F2: also store the stable key so Submit can re-resolve
                         // after an assignments refresh invalidates the index.
@@ -302,7 +302,7 @@ impl EasyHarvest {
                         client
                             .delete_time_entry(id)
                             .await
-                            .map(|_| id)
+                            .map(|()| id)
                             .map_err(|e| e.to_string())
                     },
                     |result| Message::Entry(Box::new(EntryMsg::Deleted(result))),
@@ -402,8 +402,7 @@ impl EasyHarvest {
                     .as_ref()
                     .and_then(|f| f.editing_id)
                     .and_then(|id| self.entries.iter().find(|e| e.id == id))
-                    .map(|e| e.hours)
-                    .unwrap_or(0.0);
+                    .map_or(0.0, |e| e.hours);
                 // Target the work-day timer's clocked hours, not the expected
                 // daily-hours setting — bookings should end up matching what
                 // the timer actually recorded, whether that's under or over
@@ -440,8 +439,8 @@ impl EasyHarvest {
                     // M4-F2: store stable key alongside the index.
                     form.selected_project_key = Some((opt.project_id, opt.task_id));
                 }
-                form.hours_input = tpl.hours.clone();
-                form.notes_input = tpl.notes.clone();
+                form.hours_input.clone_from(&tpl.hours);
+                form.notes_input = tpl.notes;
                 Task::none()
             }
         }

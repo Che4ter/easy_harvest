@@ -1,4 +1,4 @@
-use super::*;
+use super::{Datelike, EasyHarvest, InstallError, Local, Message, NaiveDate, Page, SettingsMsg, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings};
 
 // ── Date picker state ───────────────────────────────────────────────────────
 
@@ -219,7 +219,7 @@ impl EasyHarvest {
                             };
                             return Task::none();
                         }
-                        self.update_state = UpdateState::Installing { assets: assets.clone() };
+                        self.update_state = UpdateState::Installing { assets };
                         Task::perform(
                             async move {
                                 tokio::task::spawn_blocking(move || {
@@ -370,8 +370,7 @@ impl EasyHarvest {
                     self.settings_form.percentage_input = format!("{:.1}", self.settings.work_percentage * 100.0);
                     self.settings_form.holidays_input = self.settings.total_holiday_days_per_year.to_string();
                     self.settings_form.first_work_day_input = self.settings.first_work_day
-                        .map(|d| d.format("%d.%m.%Y").to_string())
-                        .unwrap_or_default();
+                        .map_or_default(|d| d.format("%d.%m.%Y").to_string());
                     self.settings_form.profile_saved = false;
                     self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
                     self.settings_form.data_dir_saved = false;

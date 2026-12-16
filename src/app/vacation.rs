@@ -1,4 +1,4 @@
-use super::*;
+use super::{EasyHarvest, Message, NaiveDate, Task, TimeEntry};
 use super::tasks::build_vacation_entries;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
@@ -216,42 +216,39 @@ impl EasyHarvest {
                     form.to_input.clone()
                 };
                 let to = parse(&to_str);
-                match (from, to) {
-                    (Some(from), Some(to)) => {
-                        let full_day = form.full_day;
-                        let hours_full = self.settings.expected_hours_per_day();
-                        let hours = if full_day { hours_full } else { hours_full / 2.0 };
-                        // find project_id + task_id from assignments
-                        let Some(task_id) = form.selected_task_id else {
-                            form.error = Some("Please select a holiday task.".into());
-                            return Task::none();
-                        };
-                        // M5-F1: when a holiday task is assigned to more than one
-                        // project, prefer the non-billable one via the extracted
-                        // helper so the selection logic is unit-testable.
-                        let project_id = select_holiday_project_id(&self.assignments, task_id);
-                        let Some(project_id) = project_id else {
-                            form.error = Some("Could not find project for holiday task. Try syncing assignments.".into());
-                            return Task::none();
-                        };
-                        match build_vacation_entries(from, to, self.vacation.year, hours, project_id, task_id) {
-                            Ok(entries_to_create) => {
-                                form.submitting = true;
-                                form.error = None;
-                                self.submit_vacation_task(entries_to_create)
-                            }
-                            Err(e) => {
-                                form.error = Some(e);
-                                Task::none()
-                            }
+                if let (Some(from), Some(to)) = (from, to) {
+                    let full_day = form.full_day;
+                    let hours_full = self.settings.expected_hours_per_day();
+                    let hours = if full_day { hours_full } else { hours_full / 2.0 };
+                    // find project_id + task_id from assignments
+                    let Some(task_id) = form.selected_task_id else {
+                        form.error = Some("Please select a holiday task.".into());
+                        return Task::none();
+                    };
+                    // M5-F1: when a holiday task is assigned to more than one
+                    // project, prefer the non-billable one via the extracted
+                    // helper so the selection logic is unit-testable.
+                    let project_id = select_holiday_project_id(&self.assignments, task_id);
+                    let Some(project_id) = project_id else {
+                        form.error = Some("Could not find project for holiday task. Try syncing assignments.".into());
+                        return Task::none();
+                    };
+                    match build_vacation_entries(from, to, self.vacation.year, hours, project_id, task_id) {
+                        Ok(entries_to_create) => {
+                            form.submitting = true;
+                            form.error = None;
+                            self.submit_vacation_task(entries_to_create)
+                        }
+                        Err(e) => {
+                            form.error = Some(e);
+                            Task::none()
                         }
                     }
-                    _ => {
-                        if let Some(f) = &mut self.vacation.form {
-                            f.error = Some("Enter valid dates in DD.MM.YYYY format. From must be \u{2264} To.".into());
-                        }
-                        Task::none()
+                } else {
+                    if let Some(f) = &mut self.vacation.form {
+                        f.error = Some("Enter valid dates in DD.MM.YYYY format. From must be \u{2264} To.".into());
                     }
+                    Task::none()
                 }
             }
 
@@ -271,7 +268,7 @@ impl EasyHarvest {
                         // contain these same server-created entries, and applying
                         // them again would duplicate them in the UI.
                         let current_year = self.vacation.year;
-                        let year_prefix = format!("{}-", current_year);
+                        let year_prefix = format!("{current_year}-");
                         let existing_ids: std::collections::HashSet<i64> =
                             self.vacation.entries.iter().map(|e| e.id).collect();
                         let matching: Vec<_> = new_entries
@@ -302,7 +299,7 @@ impl EasyHarvest {
                 Task::perform(
                     async move {
                         client.delete_time_entry(id).await
-                            .map(|_| id)
+                            .map(|()| id)
                             .map_err(|e| e.to_string())
                     },
                     |result| Message::Vacation(VacationMsg::EntryDeleted(result)),

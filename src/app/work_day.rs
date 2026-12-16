@@ -1,4 +1,4 @@
-use super::*;
+use super::{EasyHarvest, Local, Message, Task, UnsubmittedMsg};
 
 // ── Work Day edit state ─────────────────────────────────────────────────────
 
@@ -117,14 +117,12 @@ impl EasyHarvest {
             WorkDayMsg::EditStart => {
                 let day = self.work_day_store.get_or_default(self.current_date);
                 self.work_day_edit.start_input = day.start_time
-                    .map(|t| t.format("%H:%M").to_string())
-                    .unwrap_or_default();
+                    .map_or_default(|t| t.format("%H:%M").to_string());
                 self.work_day_edit.end_input = day.end_time
-                    .map(|t| t.format("%H:%M").to_string())
-                    .unwrap_or_default();
+                    .map_or_default(|t| t.format("%H:%M").to_string());
                 self.work_day_edit.break_inputs = day.breaks.iter().map(|b| (
                     b.start.format("%H:%M").to_string(),
-                    b.end.map(|t| t.format("%H:%M").to_string()).unwrap_or_default(),
+                    b.end.map_or_default(|t| t.format("%H:%M").to_string()),
                 )).collect();
                 self.work_day_edit.edit_mode = true;
                 Task::none()
@@ -177,22 +175,22 @@ impl EasyHarvest {
                 let mut day = self.work_day_store.get_or_default(self.current_date);
                 let mut errors: Vec<&str> = Vec::new();
 
-                if !self.work_day_edit.start_input.is_empty() {
+                if self.work_day_edit.start_input.is_empty() {
+                    day.start_time = None;
+                } else {
                     match NaiveTime::parse_from_str(&self.work_day_edit.start_input, "%H:%M") {
                         Ok(t) => day.start_time = Some(t),
                         Err(_) => errors.push("Invalid start time"),
                     }
-                } else {
-                    day.start_time = None;
                 }
 
-                if !self.work_day_edit.end_input.is_empty() {
+                if self.work_day_edit.end_input.is_empty() {
+                    day.end_time = None;
+                } else {
                     match NaiveTime::parse_from_str(&self.work_day_edit.end_input, "%H:%M") {
                         Ok(t) => day.end_time = Some(t),
                         Err(_) => errors.push("Invalid end time"),
                     }
-                } else {
-                    day.end_time = None;
                 }
 
                 if !errors.is_empty() {
@@ -209,17 +207,17 @@ impl EasyHarvest {
 
                 let mut break_errors = false;
                 let breaks: Vec<_> = self.work_day_edit.break_inputs.iter().filter_map(|(s, e)| {
-                    let start = match NaiveTime::parse_from_str(s, "%H:%M") {
-                        Ok(t) => t,
-                        Err(_) => { break_errors = true; return None; }
+                    let Ok(start) = NaiveTime::parse_from_str(s, "%H:%M") else {
+                        break_errors = true;
+                        return None;
                     };
                     let end = if e.is_empty() {
                         None
+                    } else if let Ok(t) = NaiveTime::parse_from_str(e, "%H:%M") {
+                        Some(t)
                     } else {
-                        match NaiveTime::parse_from_str(e, "%H:%M") {
-                            Ok(t) => Some(t),
-                            Err(_) => { break_errors = true; return None; }
-                        }
+                        break_errors = true;
+                        return None;
                     };
                     if let Some(nd) = end {
                         // Zero-duration break (start == end): silently drop rather than error.

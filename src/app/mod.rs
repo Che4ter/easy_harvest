@@ -477,8 +477,7 @@ impl EasyHarvest {
         let init_pct = format!("{:.1}", settings.work_percentage * 100.0);
         let init_holidays = settings.total_holiday_days_per_year.to_string();
         let init_first_work_day = settings.first_work_day
-            .map(|d| d.format("%d.%m.%Y").to_string())
-            .unwrap_or_default();
+            .map_or_default(|d| d.format("%d.%m.%Y").to_string());
         let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
 
         #[cfg(not(target_os = "macos"))]
@@ -539,7 +538,7 @@ impl EasyHarvest {
             tray_available: cfg!(not(target_os = "macos")),
             window_visible: true,
             // Skip the data-folder step if the user has already configured it.
-            wizard_step: if BootstrapConfig::config_path().exists() { 1 } else { 0 },
+            wizard_step: u8::from(BootstrapConfig::config_path().exists()),
             overtime_year: today.year(),
             overtime_adjustments,
             overtime_adj_form: None,

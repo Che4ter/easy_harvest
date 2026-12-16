@@ -215,16 +215,16 @@ pub fn effective_holiday_days(
             let days_worked = (year_end.signed_duration_since(fwd).num_days() + 1)
                 .min(days_in_year)
                 .max(0);
-            total_holiday_days_per_year as f64
+            f64::from(total_holiday_days_per_year)
                 * days_worked as f64
                 / days_in_year as f64
         } else {
-            total_holiday_days_per_year as f64
+            f64::from(total_holiday_days_per_year)
         }
     } else {
-        total_holiday_days_per_year as f64
+        f64::from(total_holiday_days_per_year)
     };
-    base + carryover.get(&year).map(|c| {
+    base + carryover.get(&year).map_or(0.0, |c| {
         if c.holiday_hours == 0.0 && c.legacy_holiday_days > 0.0 {
             c.legacy_holiday_days
         } else if expected_hours_per_day > 0.0 {
@@ -232,7 +232,7 @@ pub fn effective_holiday_days(
         } else {
             0.0
         }
-    }).unwrap_or(0.0)
+    })
 }
 
 impl Settings {
@@ -264,7 +264,7 @@ impl Settings {
 
     /// Overtime carryover hours for the given year (0.0 if not set).
     pub fn overtime_carryover_for(&self, year: i32) -> f64 {
-        self.carryover.get(&year).map(|c| c.overtime_hours).unwrap_or(0.0)
+        self.carryover.get(&year).map_or(0.0, |c| c.overtime_hours)
     }
 
     /// Check that numeric fields are within sane bounds.
@@ -698,7 +698,7 @@ mod tests {
     #[test]
     fn test_validate_ok() {
         let s = Settings::default();
-        assert!(s.validate().is_ok());
+        s.validate().unwrap();
     }
 
     #[test]

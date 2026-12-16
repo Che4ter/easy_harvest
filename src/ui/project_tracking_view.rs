@@ -507,7 +507,9 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a crate::app::BudgetForm) -> 
         .map(|(i, a)| (i, a.project.name.as_str(), a.client.name.as_str()))
         .collect();
 
-    let suggestion_list: Element<Message> = if !suggestions.is_empty() {
+    let suggestion_list: Element<Message> = if suggestions.is_empty() {
+        Space::new().into()
+    } else {
         let items: Vec<Element<Message>> = suggestions
             .iter()
             .map(|&(idx, proj, client)| {
@@ -528,8 +530,6 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a crate::app::BudgetForm) -> 
             .style(dropdown_container_style)
             .width(Length::Fill)
             .into()
-    } else {
-        Space::new().into()
     };
 
     // Selected project chips

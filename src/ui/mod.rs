@@ -77,10 +77,10 @@ pub fn parse_hours(s: &str) -> Option<f64> {
             return None;
         }
         let v = h + m / 60.0;
-        return if v > 0.0 { Some(v) } else { None };
+        return (v > 0.0).then_some(v);
     }
     let v: f64 = s.parse().ok()?;
-    if v > 0.0 { Some(v) } else { None }
+    (v > 0.0).then_some(v)
 }
 
 // ── Shared style functions ────────────────────────────────────────────────────
@@ -203,7 +203,7 @@ pub fn progress_bar(
 ) -> Element<'static, Message> {
     let fill_portions = (pct * 1000.0) as u16;
     let empty_portions = 1000u16.saturating_sub(fill_portions);
-    let radius = (height as f32 / 2.0).into();
+    let radius = (f32::from(height) / 2.0).into();
 
     let fill: Element<Message> = if fill_portions > 0 {
         container(Space::new())
@@ -213,7 +213,7 @@ pub fn progress_bar(
                 ..Default::default()
             })
             .width(Length::FillPortion(fill_portions))
-            .height(height as f32)
+            .height(f32::from(height))
             .into()
     } else {
         Space::new().width(Length::FillPortion(1)).height(Length::FillPortion(1)).into()
@@ -227,7 +227,7 @@ pub fn progress_bar(
                 ..Default::default()
             })
             .width(Length::FillPortion(empty_portions))
-            .height(height as f32)
+            .height(f32::from(height))
             .into()
     } else {
         Space::new().width(Length::FillPortion(1)).height(Length::FillPortion(1)).into()
@@ -236,7 +236,7 @@ pub fn progress_bar(
     container(row![fill, empty].spacing(0))
         .style(move |_| bar_track_style(radius))
         .width(Length::Fill)
-        .height(height as f32)
+        .height(f32::from(height))
         .into()
 }
 
@@ -261,7 +261,7 @@ pub fn stacked_progress_bar(
     segments: &[(f32, Color)],
     height: u16,
 ) -> Element<'static, Message> {
-    let r = height as f32 / 2.0;
+    let r = f32::from(height) / 2.0;
     let mut used: u16 = 0;
     let mut parts: Vec<(u16, Color)> = Vec::with_capacity(segments.len());
     for &(fraction, color) in segments {
@@ -291,19 +291,19 @@ pub fn stacked_progress_bar(
                     ..Default::default()
                 })
                 .width(Length::FillPortion(portions))
-                .height(height as f32)
+                .height(f32::from(height))
                 .into()
         })
         .collect();
     let empty_portions = 1000 - used;
     if empty_portions > 0 {
-        cells.push(Space::new().width(Length::FillPortion(empty_portions)).height(height as f32).into());
+        cells.push(Space::new().width(Length::FillPortion(empty_portions)).height(f32::from(height)).into());
     }
 
     container(iced::widget::Row::with_children(cells).spacing(0))
         .style(move |_| bar_track_style(r.into()))
         .width(Length::Fill)
-        .height(height as f32)
+        .height(f32::from(height))
         .into()
 }
 
@@ -353,7 +353,7 @@ pub fn progress_bar_with_marker(
             ..Default::default()
         })
         .width(2)
-        .height(height as f32)
+        .height(f32::from(height))
         .into();
 
     let overlay: Element<Message> = row![
@@ -615,12 +615,12 @@ pub fn list_row_style(_: &iced::Theme) -> container::Style {
 // ── Shared widget builders ───────────────────────────────────────────────────
 
 /// A compact stats chip with a coloured value, subtitle, and muted label.
-pub fn stat_chip<'a>(
-    label: &'a str,
+pub fn stat_chip(
+    label: &str,
     value: String,
     subtitle: String,
     color: Color,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     container(
         column![
             text(value).font(FONT_SEMIBOLD).size(20).color(color),

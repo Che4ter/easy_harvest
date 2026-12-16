@@ -1,4 +1,4 @@
-use super::*;
+use super::{EasyHarvest, Message, ProjectTrackingMsg, Subscription, WorkDayMsg, keyboard, window};
 
 // ── Subscription ──────────────────────────────────────────────────────────────
 
@@ -41,7 +41,10 @@ impl EasyHarvest {
                 rescaled,
                 drag,
                 close,
-                crate::tray::tray_subscription(self.tray_phase.clone(), self.tray_update_notify.clone()),
+                crate::tray::tray_subscription(
+                    std::sync::Arc::clone(&self.tray_phase),
+                    std::sync::Arc::clone(&self.tray_update_notify),
+                ),
             ])
         }
         #[cfg(target_os = "macos")]
