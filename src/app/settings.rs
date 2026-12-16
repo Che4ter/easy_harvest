@@ -1,8 +1,12 @@
-use super::*;
+use super::{
+    BillablePageState, BootstrapConfig, Datelike, EasyHarvest, Favorites, HarvestClient, Local,
+    Message, NaiveDate, OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday,
+    Settings, Task, Templates, VacationPageState, swiss_public_holidays,
+};
 
 /// Format an f64 for display in numeric fields: one decimal, trailing zeros stripped.
 fn fmt_hours(v: f64) -> String {
-    let s = format!("{:.1}", v);
+    let s = format!("{v:.1}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
@@ -33,7 +37,7 @@ pub struct SettingsFormState {
     pub data_dir_saved: bool,
     /// Text field for `Settings::harvest_web_address`.
     pub web_address_input: String,
-    /// Cached deduped task list for holiday_tasks_section: (task_id, task_name, context).
+    /// Cached deduped task list for `holiday_tasks_section`: (`task_id`, `task_name`, context).
     pub cached_task_list: Vec<(i64, String, String)>,
     /// True once the user has manually edited the weekly hours field in the wizard,
     /// preventing pensum changes from overwriting it.
@@ -50,16 +54,24 @@ impl SettingsFormState {
     }
 
     pub fn validate_profile(&self) -> Result<ValidatedProfile, String> {
-        let weekly_hours: f64 = self.weekly_hours_input.replace(',', ".").parse()
+        let weekly_hours: f64 = self
+            .weekly_hours_input
+            .replace(',', ".")
+            .parse()
             .ok()
             .filter(|&v: &f64| v > 0.0 && v <= 168.0)
             .ok_or_else(|| "Invalid weekly hours (must be 1\u{2013}168)".to_string())?;
-        let percentage: f64 = self.percentage_input.replace(',', ".").parse::<f64>()
+        let percentage: f64 = self
+            .percentage_input
+            .replace(',', ".")
+            .parse::<f64>()
             .ok()
             .filter(|&v| v > 0.0 && v <= 100.0)
             .map(|v| v / 100.0)
             .ok_or_else(|| "Invalid percentage (1\u{2013}100)".to_string())?;
-        let holidays: u32 = self.holidays_input.parse::<u32>()
+        let holidays: u32 = self
+            .holidays_input
+            .parse::<u32>()
             .ok()
             .filter(|&v| v <= 365)
             .ok_or_else(|| "Invalid holiday days".to_string())?;
@@ -67,33 +79,52 @@ impl SettingsFormState {
         let first_work_day = if raw.is_empty() {
             None
         } else {
-            Some(NaiveDate::parse_from_str(raw, "%d.%m.%Y")
-                .map_err(|_| "Invalid first work day \u{2014} use DD.MM.YYYY".to_string())?)
+            Some(
+                NaiveDate::parse_from_str(raw, "%d.%m.%Y")
+                    .map_err(|_| "Invalid first work day \u{2014} use DD.MM.YYYY".to_string())?,
+            )
         };
-        Ok(ValidatedProfile { weekly_hours, percentage, holidays, first_work_day })
+        Ok(ValidatedProfile {
+            weekly_hours,
+            percentage,
+            holidays,
+            first_work_day,
+        })
     }
 
     pub fn validate_carryover(&self) -> Result<ValidatedCarryover, String> {
-        let year: i32 = self.carryover_year_input.trim().parse()
+        let year: i32 = self
+            .carryover_year_input
+            .trim()
+            .parse()
             .ok()
             .filter(|y: &i32| (2000..=2100).contains(y))
             .ok_or_else(|| "Invalid year (2000\u{2013}2100)".to_string())?;
         // M2-F3: reject non-finite values (NaN / Infinity) — they would silently
         // corrupt carryover calculations downstream.
-        let holiday_hours: f64 = self.carryover_holiday_input.replace(',', ".")
+        let holiday_hours: f64 = self
+            .carryover_holiday_input
+            .replace(',', ".")
             .parse::<f64>()
             .ok()
             .filter(|v| v.is_finite())
             .ok_or_else(|| "Invalid vacation hours".to_string())?;
-        let overtime_hours: f64 = self.carryover_overtime_input.replace(',', ".")
+        let overtime_hours: f64 = self
+            .carryover_overtime_input
+            .replace(',', ".")
             .parse::<f64>()
             .ok()
             .filter(|v| v.is_finite())
             .ok_or_else(|| "Invalid overtime hours".to_string())?;
-        Ok(ValidatedCarryover { year, holiday_hours, overtime_hours })
+        Ok(ValidatedCarryover {
+            year,
+            holiday_hours,
+            overtime_hours,
+        })
     }
 }
 
+#[derive(Debug)]
 pub struct ValidatedProfile {
     pub weekly_hours: f64,
     pub percentage: f64,
@@ -101,6 +132,7 @@ pub struct ValidatedProfile {
     pub first_work_day: Option<NaiveDate>,
 }
 
+#[derive(Debug)]
 pub struct ValidatedCarryover {
     pub year: i32,
     pub holiday_hours: f64,
@@ -174,8 +206,12 @@ pub enum SettingsMsg {
     /// `carryover_sync_gen` the chain was launched with so a response from a
     /// chain superseded by a newer `CarryoverReset` can be discarded instead
     /// of reinserting stale data.
-    CarryoverSyncLoaded(u64, i32, Result<(crate::stats::YearBalance, crate::stats::HolidayStats), String>),
-    /// Clear all auto-computed carryover entries, re-seed, and re-run CarryoverSyncStart.
+    CarryoverSyncLoaded(
+        u64,
+        i32,
+        Result<(crate::stats::YearBalance, crate::stats::HolidayStats), String>,
+    ),
+    /// Clear all auto-computed carryover entries, re-seed, and re-run `CarryoverSyncStart`.
     CarryoverReset,
 
     /// Toggle Team Lead Mode — shows/hides the Team tab and Team management
@@ -223,7 +259,8 @@ impl EasyHarvest {
                 let cur_year = chrono::Local::now().naive_local().year();
                 self.vacation = VacationPageState::new(cur_year);
                 self.billable = BillablePageState::new(cur_year);
-                self.project_tracking = ProjectTrackingPageState::new(&self.settings.data_dir, cur_year);
+                self.project_tracking =
+                    ProjectTrackingPageState::new(&self.settings.data_dir, cur_year);
                 self.template_form = TemplateFormState::default();
                 self.year_balance = None;
                 self.holiday_stats = None;
@@ -242,8 +279,7 @@ impl EasyHarvest {
                 self.project_tracking_gen = 0;
                 self.team.r#gen = 0;
                 // Determine wizard step: skip data-folder step if bootstrap exists.
-                self.wizard_step =
-                    if BootstrapConfig::config_path().exists() { 1 } else { 0 };
+                self.wizard_step = u8::from(BootstrapConfig::config_path().exists());
                 self.page = Page::Settings;
                 Task::none()
             }
@@ -251,7 +287,11 @@ impl EasyHarvest {
             SettingsMsg::WizardNext => {
                 // Save the chosen data folder and advance to credentials step.
                 let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
-                if let Err(e) = (BootstrapConfig { data_dir: new_dir.clone() }).save() {
+                if let Err(e) = (BootstrapConfig {
+                    data_dir: new_dir.clone(),
+                })
+                .save()
+                {
                     self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
                 }
                 if new_dir != self.settings.data_dir {
@@ -269,14 +309,16 @@ impl EasyHarvest {
                     self.page = Page::Day;
                 } else {
                     self.wizard_step = 0;
-                    self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
+                    self.settings_form.data_dir_input =
+                        self.settings.data_dir.display().to_string();
                 }
                 Task::none()
             }
 
             SettingsMsg::WizardUseDefault => {
-                self.settings_form.data_dir_input =
-                    crate::state::bootstrap::default_data_dir().display().to_string();
+                self.settings_form.data_dir_input = crate::state::bootstrap::default_data_dir()
+                    .display()
+                    .to_string();
                 Task::done(Message::Settings(SettingsMsg::WizardNext))
             }
 
@@ -294,17 +336,17 @@ impl EasyHarvest {
                 let token = self.settings_form.token_input.trim().to_string();
                 let account_id = self.settings_form.account_input.trim().to_string();
                 if token.is_empty() || account_id.is_empty() {
-                    self.settings_form.error =
-                        Some("Token and Account ID are required".into());
+                    self.settings_form.error = Some("Token and Account ID are required".into());
                     return Task::none();
                 }
                 self.settings_form.connecting = true;
                 self.settings_form.error = None;
-                let client = match HarvestClient::new(token.clone(), account_id.clone()) {
+                let client = match HarvestClient::new(token, account_id) {
                     Ok(c) => c,
                     Err(e) => {
                         self.settings_form.connecting = false;
-                        self.settings_form.error = Some(format!("Failed to create HTTP client: {e}"));
+                        self.settings_form.error =
+                            Some(format!("Failed to create HTTP client: {e}"));
                         return Task::none();
                     }
                 };
@@ -325,12 +367,11 @@ impl EasyHarvest {
                 match result {
                     Ok(_) => {
                         let token = self.settings_form.token_input.trim().to_string();
-                        let account_id =
-                            self.settings_form.account_input.trim().to_string();
+                        let account_id = self.settings_form.account_input.trim().to_string();
                         if let Err(e) = Settings::save_token(&token, &self.settings.data_dir) {
                             self.error_banner = Some(format!("Failed to save token: {e}"));
                         }
-                        self.settings.account_id = account_id.clone();
+                        self.settings.account_id.clone_from(&account_id);
                         self.save_settings_or_warn();
                         let client = match HarvestClient::new(token, account_id) {
                             Ok(c) => c,
@@ -352,10 +393,10 @@ impl EasyHarvest {
                         let pct = self.settings.work_percentage * 100.0;
                         self.settings_form.weekly_hours_input = fmt_hours(eff);
                         self.settings_form.percentage_input = fmt_hours(pct);
-                        self.settings_form.first_work_day_input = self.settings
+                        self.settings_form.first_work_day_input = self
+                            .settings
                             .first_work_day
-                            .map(|d| d.format("%d.%m.%Y").to_string())
-                            .unwrap_or_default();
+                            .map_or_default(|d| d.format("%d.%m.%Y").to_string());
                         self.settings_form.holidays_input =
                             self.settings.total_holiday_days_per_year.to_string();
                         self.settings_form.wizard_hours_manual = false;
@@ -373,10 +414,10 @@ impl EasyHarvest {
             SettingsMsg::WizardPensumChanged(v) => {
                 if !self.settings_form.wizard_hours_manual
                     && let Ok(pct) = v.replace(',', ".").parse::<f64>()
-                    && pct > 0.0 {
+                    && pct > 0.0
+                {
                     let full_time = self.settings.total_weekly_hours;
-                    self.settings_form.weekly_hours_input =
-                        fmt_hours(full_time * pct / 100.0);
+                    self.settings_form.weekly_hours_input = fmt_hours(full_time * pct / 100.0);
                 }
                 self.settings_form.percentage_input = v;
                 self.settings_form.profile_error = None;
@@ -391,44 +432,39 @@ impl EasyHarvest {
             }
 
             SettingsMsg::WizardProfileContinue => {
-                let pensum = match self.settings_form.percentage_input
+                let Some(pensum) = self
+                    .settings_form
+                    .percentage_input
                     .replace(',', ".")
                     .parse::<f64>()
                     .ok()
                     .filter(|&v| v > 0.0 && v <= 100.0)
-                {
-                    Some(v) => v,
-                    None => {
-                        self.settings_form.profile_error =
-                            Some("Pensum must be between 1 and 100.".into());
-                        return Task::none();
-                    }
+                else {
+                    self.settings_form.profile_error =
+                        Some("Pensum must be between 1 and 100.".into());
+                    return Task::none();
                 };
-                let eff_hours = match self.settings_form.weekly_hours_input
+                let Some(eff_hours) = self
+                    .settings_form
+                    .weekly_hours_input
                     .replace(',', ".")
                     .parse::<f64>()
                     .ok()
                     .filter(|&v| v > 0.0 && v <= 168.0)
-                {
-                    Some(v) => v,
-                    None => {
-                        self.settings_form.profile_error =
-                            Some("Weekly hours must be a positive number.".into());
-                        return Task::none();
-                    }
+                else {
+                    self.settings_form.profile_error =
+                        Some("Weekly hours must be a positive number.".into());
+                    return Task::none();
                 };
                 let raw_fwd = self.settings_form.first_work_day_input.trim().to_string();
                 let first_work_day = if raw_fwd.is_empty() {
                     None
+                } else if let Ok(d) = chrono::NaiveDate::parse_from_str(&raw_fwd, "%d.%m.%Y") {
+                    Some(d)
                 } else {
-                    match chrono::NaiveDate::parse_from_str(&raw_fwd, "%d.%m.%Y") {
-                        Ok(d) => Some(d),
-                        Err(_) => {
-                            self.settings_form.profile_error =
-                                Some("Invalid first work day — use DD.MM.YYYY.".into());
-                            return Task::none();
-                        }
-                    }
+                    self.settings_form.profile_error =
+                        Some("Invalid first work day — use DD.MM.YYYY.".into());
+                    return Task::none();
                 };
                 let work_percentage = pensum / 100.0;
                 let total_weekly_hours = eff_hours / work_percentage;
@@ -438,34 +474,35 @@ impl EasyHarvest {
                     ));
                     return Task::none();
                 }
-                let holidays: u32 = match self.settings_form.holidays_input
+                let Some(holidays) = self
+                    .settings_form
+                    .holidays_input
                     .trim()
                     .parse::<u32>()
                     .ok()
                     .filter(|&v| v <= 365)
-                {
-                    Some(h) => h,
-                    None => {
-                        self.settings_form.profile_error =
-                            Some("Vacation days must be a whole number (0–365).".into());
-                        return Task::none();
-                    }
+                else {
+                    self.settings_form.profile_error =
+                        Some("Vacation days must be a whole number (0–365).".into());
+                    return Task::none();
                 };
                 let fwd_changed = self.settings.first_work_day != first_work_day;
                 self.settings.total_weekly_hours = total_weekly_hours;
                 self.settings.work_percentage = work_percentage;
                 self.settings.first_work_day = first_work_day;
                 self.settings.total_holiday_days_per_year = holidays;
-                let web_address = crate::unsubmitted::normalize_web_address(&self.settings_form.web_address_input);
+                let web_address = crate::unsubmitted::normalize_web_address(
+                    &self.settings_form.web_address_input,
+                );
                 self.settings_form.web_address_input = web_address.clone().unwrap_or_default();
                 self.settings.harvest_web_address = web_address;
                 // Sync form inputs so the Settings page shows the correct values.
                 self.settings_form.weekly_hours_input = fmt_hours(total_weekly_hours);
                 self.settings_form.percentage_input = fmt_hours(pensum);
-                self.settings_form.first_work_day_input = self.settings
+                self.settings_form.first_work_day_input = self
+                    .settings
                     .first_work_day
-                    .map(|d| d.format("%d.%m.%Y").to_string())
-                    .unwrap_or_default();
+                    .map_or_default(|d| d.format("%d.%m.%Y").to_string());
                 if let Err(e) = self.settings.save() {
                     self.settings_form.profile_error = Some(format!("Save failed: {e}"));
                     return Task::none();
@@ -544,14 +581,17 @@ impl EasyHarvest {
                     return Task::none();
                 }
                 self.settings_form.carryover_overwrite_confirm = None;
-                self.settings.carryover.insert(validated.year, crate::state::settings::YearCarryover {
-                    holiday_hours: validated.holiday_hours,
-                    overtime_hours: validated.overtime_hours,
-                    legacy_holiday_days: 0.0,
-                    // Mark as user-defined so CarryoverReset preserves it and
-                    // CarryoverSyncLoaded does not overwrite it.
-                    is_user_defined: true,
-                });
+                self.settings.carryover.insert(
+                    validated.year,
+                    crate::state::settings::YearCarryover {
+                        holiday_hours: validated.holiday_hours,
+                        overtime_hours: validated.overtime_hours,
+                        legacy_holiday_days: 0.0,
+                        // Mark as user-defined so CarryoverReset preserves it and
+                        // CarryoverSyncLoaded does not overwrite it.
+                        is_user_defined: true,
+                    },
+                );
                 match self.settings.save() {
                     Ok(()) => {
                         self.settings_form.carryover_year_input.clear();
@@ -560,7 +600,9 @@ impl EasyHarvest {
                         self.settings_form.carryover_error = None;
                         self.recompute_vacation_summary();
                     }
-                    Err(e) => self.settings_form.carryover_error = Some(format!("Save failed: {e}")),
+                    Err(e) => {
+                        self.settings_form.carryover_error = Some(format!("Save failed: {e}"));
+                    }
                 }
                 Task::none()
             }
@@ -586,9 +628,7 @@ impl EasyHarvest {
                 // known starting point — but only if it doesn't already exist as
                 // a user-defined entry.
                 if let Some(fwd) = self.settings.first_work_day {
-                    self.settings.carryover
-                        .entry(fwd.year())
-                        .or_default();
+                    self.settings.carryover.entry(fwd.year()).or_default();
                 }
                 self.save_settings_or_warn();
                 self.recompute_vacation_summary();
@@ -607,9 +647,11 @@ impl EasyHarvest {
                 // Years must be loaded sequentially: carryover[N] depends on the
                 // computed result of year N-1.  Fire only the first missing year;
                 // CarryoverSyncLoaded will chain to the next one when it arrives.
-                if let Some(first_missing) =
-                    crate::stats::first_missing_carryover_year(&self.settings.carryover, start, current_year)
-                {
+                if let Some(first_missing) = crate::stats::first_missing_carryover_year(
+                    &self.settings.carryover,
+                    start,
+                    current_year,
+                ) {
                     self.load_carryover_sync_task(first_missing, self.carryover_sync_gen)
                 } else {
                     Task::none()
@@ -626,7 +668,9 @@ impl EasyHarvest {
                     Ok((balance, holidays)) => {
                         // M1-F2/M2-F4: skip overwrite when the user has manually
                         // defined a carryover for `next` — preserve their value.
-                        let user_defined = self.settings.carryover
+                        let user_defined = self
+                            .settings
+                            .carryover
                             .get(&next)
                             .is_some_and(|c| c.is_user_defined);
                         if !user_defined {
@@ -652,7 +696,7 @@ impl EasyHarvest {
                         if let std::collections::hash_map::Entry::Vacant(e) =
                             self.settings.carryover.entry(next)
                         {
-                            e.insert(Default::default());
+                            e.insert(crate::state::settings::YearCarryover::default());
                             self.save_settings_or_warn();
                         }
                     }
@@ -727,14 +771,16 @@ impl EasyHarvest {
                 // panics for very early years (e.g. year 0 in Easter algorithm).
                 if self.settings_form.holiday_view_year > 2000 {
                     self.settings_form.holiday_view_year -= 1;
-                    self.settings_form.cached_holidays = swiss_public_holidays(self.settings_form.holiday_view_year);
+                    self.settings_form.cached_holidays =
+                        swiss_public_holidays(self.settings_form.holiday_view_year);
                 }
                 Task::none()
             }
 
             SettingsMsg::HolidayViewYearNext => {
                 self.settings_form.holiday_view_year += 1;
-                self.settings_form.cached_holidays = swiss_public_holidays(self.settings_form.holiday_view_year);
+                self.settings_form.cached_holidays =
+                    swiss_public_holidays(self.settings_form.holiday_view_year);
                 Task::none()
             }
 
@@ -858,14 +904,19 @@ impl EasyHarvest {
                     return Task::none();
                 }
                 // Write bootstrap pointer
-                if let Err(e) = (BootstrapConfig { data_dir: new_dir.clone() }).save() {
+                if let Err(e) = (BootstrapConfig {
+                    data_dir: new_dir.clone(),
+                })
+                .save()
+                {
                     self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
                 }
                 // Copy token to new location.
                 if let Some(token) = Settings::load_token(&self.settings.data_dir)
-                    && let Err(e) = Settings::save_token(&token, &new_dir) {
-                        self.error_banner = Some(format!("Failed to copy token: {e}"));
-                    }
+                    && let Err(e) = Settings::save_token(&token, &new_dir)
+                {
+                    self.error_banner = Some(format!("Failed to copy token: {e}"));
+                }
                 // Copy all other data files so the folder change is non-destructive.
                 let old_dir = self.settings.data_dir.clone();
                 let migrate_errors = migrate_data_files(&old_dir, &new_dir);
@@ -876,7 +927,7 @@ impl EasyHarvest {
                     ));
                 }
                 // Move to new data dir
-                self.settings.data_dir = new_dir.clone();
+                self.settings.data_dir.clone_from(&new_dir);
                 self.save_settings_or_warn();
                 self.work_day_store = crate::state::persistence::WorkDayStore::load(
                     &new_dir,
@@ -891,7 +942,8 @@ impl EasyHarvest {
                 self.entries.clear();
                 self.vacation = VacationPageState::new(self.current_date.year());
                 self.billable = BillablePageState::new(self.current_date.year());
-                self.project_tracking = ProjectTrackingPageState::new(&new_dir, self.current_date.year());
+                self.project_tracking =
+                    ProjectTrackingPageState::new(&new_dir, self.current_date.year());
                 self.year_balance = None;
                 self.holiday_stats = None;
                 self.overtime_adjustments = OvertimeAdjustmentStore::load(&new_dir);
@@ -902,10 +954,7 @@ impl EasyHarvest {
                     self.loading = true;
                     self.entries_gen += 1;
                     self.assignments_gen += 1;
-                    Task::batch([
-                        self.load_entries_task(),
-                        self.load_assignments_task(),
-                    ])
+                    Task::batch([self.load_entries_task(), self.load_assignments_task()])
                 } else {
                     Task::none()
                 }
@@ -949,7 +998,9 @@ impl EasyHarvest {
             }
 
             SettingsMsg::SaveWebAddress => {
-                let addr = crate::unsubmitted::normalize_web_address(&self.settings_form.web_address_input);
+                let addr = crate::unsubmitted::normalize_web_address(
+                    &self.settings_form.web_address_input,
+                );
                 self.settings_form.web_address_input = addr.clone().unwrap_or_default();
                 self.settings.harvest_web_address = addr;
                 self.save_settings_or_warn();
@@ -968,10 +1019,7 @@ impl EasyHarvest {
 ///
 /// Returns a list of human-readable error strings for any file that could not
 /// be copied so the caller can surface them to the user.
-fn migrate_data_files(
-    old_dir: &std::path::Path,
-    new_dir: &std::path::Path,
-) -> Vec<String> {
+fn migrate_data_files(old_dir: &std::path::Path, new_dir: &std::path::Path) -> Vec<String> {
     let mut errors: Vec<String> = Vec::new();
 
     // Ensure the destination exists before attempting any copies.
@@ -990,9 +1038,10 @@ fn migrate_data_files(
     for name in &files {
         let src = old_dir.join(name);
         if src.exists()
-            && let Err(e) = std::fs::copy(&src, new_dir.join(name)) {
-                errors.push(format!("{name}: {e}"));
-            }
+            && let Err(e) = std::fs::copy(&src, new_dir.join(name))
+        {
+            errors.push(format!("{name}: {e}"));
+        }
     }
 
     // Copy the work_days/ directory recursively.
@@ -1006,9 +1055,10 @@ fn migrate_data_files(
                 let src_file = entry.path();
                 if src_file.is_file()
                     && let Some(name) = src_file.file_name()
-                    && let Err(e) = std::fs::copy(&src_file, dst_wd.join(name)) {
-                        errors.push(format!("work_days/{}: {e}", name.to_string_lossy()));
-                    }
+                    && let Err(e) = std::fs::copy(&src_file, dst_wd.join(name))
+                {
+                    errors.push(format!("work_days/{}: {e}", name.to_string_lossy()));
+                }
             }
         }
     }
@@ -1019,17 +1069,18 @@ fn migrate_data_files(
     if src_cache.is_dir() {
         let dst_cache = new_dir.join("cache");
         if std::fs::create_dir_all(&dst_cache).is_ok()
-            && let Ok(entries) = std::fs::read_dir(&src_cache) {
-                for entry in entries.flatten() {
-                    let src_file = entry.path();
-                    if src_file.is_file()
-                        && let Some(name) = src_file.file_name() {
-                            let _ = std::fs::copy(&src_file, dst_cache.join(name));
-                        }
+            && let Ok(entries) = std::fs::read_dir(&src_cache)
+        {
+            for entry in entries.flatten() {
+                let src_file = entry.path();
+                if src_file.is_file()
+                    && let Some(name) = src_file.file_name()
+                {
+                    let _ = std::fs::copy(&src_file, dst_cache.join(name));
                 }
             }
+        }
     }
 
     errors
 }
-

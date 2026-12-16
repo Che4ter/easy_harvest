@@ -1,12 +1,14 @@
 use chrono::{Datelike, Local};
-use iced::widget::{column, container, row, scrollable, text, Space};
+use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
+use super::{
+    PAGE_PADDING, SECTION_GAP, caption, card_style, outline_btn_sm, section_heading, stat_chip,
+};
 use crate::app::{
-    EasyHarvest, Message, TeamMsg, DANGER, FONT_REGULAR, FONT_SEMIBOLD, SUCCESS, TEXT_PRIMARY,
+    DANGER, EasyHarvest, FONT_REGULAR, FONT_SEMIBOLD, Message, SUCCESS, TEXT_PRIMARY, TeamMsg,
     WARNING,
 };
-use super::{caption, card_style, outline_btn_sm, section_heading, stat_chip, PAGE_PADDING, SECTION_GAP};
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = Local::now().naive_local().date().year();
@@ -56,7 +58,7 @@ fn member_card<'a>(
     member: &'a crate::state::team::TeamMember,
     year: i32,
 ) -> Element<'a, Message> {
-    let stats = state.team.stats.get(&member.harvest_user_id);
+    let member_stats = state.team.stats.get(&member.harvest_user_id);
 
     let warn: Element<Message> = if member.missing_carryover_for(year) {
         text("⚠").size(14).color(WARNING).into()
@@ -75,17 +77,25 @@ fn member_card<'a>(
     .spacing(6)
     .align_y(Alignment::Center);
 
-    let body: Element<Message> = match stats {
+    let body: Element<Message> = match member_stats {
         None => caption("Not loaded yet — press Refresh.").into(),
         Some(s) if s.loading => caption("Loading…").into(),
         Some(s) => {
             if let Some(err) = &s.error {
-                text(err.clone()).font(FONT_REGULAR).size(12).color(DANGER).into()
+                text(err.clone())
+                    .font(FONT_REGULAR)
+                    .size(12)
+                    .color(DANGER)
+                    .into()
             } else {
                 let balance = s.year_balance.as_ref();
                 let holidays = s.holiday_stats.as_ref();
-                let total_balance = balance.map(|b| b.total_balance).unwrap_or(0.0);
-                let ot_color = if total_balance >= 0.0 { SUCCESS } else { DANGER };
+                let total_balance = balance.map_or(0.0, |b| b.total_balance);
+                let ot_color = if total_balance >= 0.0 {
+                    SUCCESS
+                } else {
+                    DANGER
+                };
                 row![
                     stat_chip(
                         "Overtime",
@@ -95,13 +105,13 @@ fn member_card<'a>(
                     ),
                     stat_chip(
                         "Vacation taken",
-                        format!("{:.1}d", holidays.map(|h| h.days_taken).unwrap_or(0.0)),
+                        format!("{:.1}d", holidays.map_or(0.0, |h| h.days_taken)),
                         String::new(),
                         TEXT_PRIMARY,
                     ),
                     stat_chip(
                         "Vacation remaining",
-                        format!("{:.1}d", holidays.map(|h| h.days_remaining).unwrap_or(0.0)),
+                        format!("{:.1}d", holidays.map_or(0.0, |h| h.days_remaining)),
                         String::new(),
                         TEXT_PRIMARY,
                     ),
@@ -112,11 +122,12 @@ fn member_card<'a>(
         }
     };
 
-    let impersonate_btn = outline_btn_sm("Impersonate")
-        .on_press(Message::Team(TeamMsg::ImpersonationStart(member.harvest_user_id)));
+    let impersonate_btn = outline_btn_sm("Impersonate").on_press(Message::Team(
+        TeamMsg::ImpersonationStart(member.harvest_user_id),
+    ));
 
-    let actions_row = row![Space::new().width(Length::Fill), impersonate_btn]
-        .align_y(Alignment::Center);
+    let actions_row =
+        row![Space::new().width(Length::Fill), impersonate_btn].align_y(Alignment::Center);
 
     container(column![name_row, body, actions_row].spacing(10))
         .style(card_style)

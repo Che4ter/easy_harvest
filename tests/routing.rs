@@ -16,16 +16,26 @@ fn test_message_routing_exhaustiveness() {
     ];
 
     // 1. Extract the `Message` enum block to find all variants
-    let enum_start = mod_src.find("pub enum Message {").expect("Could not find Message enum");
+    let enum_start = mod_src
+        .find("pub enum Message {")
+        .expect("Could not find Message enum");
     let enum_block = &mod_src[enum_start..];
-    let enum_end = enum_block.find("\n}\n").expect("Could not find end of Message enum");
+    let enum_end = enum_block
+        .find("\n}\n")
+        .expect("Could not find end of Message enum");
     let enum_body = &enum_block[..enum_end];
 
     let mut variants = std::collections::HashSet::new();
     for line in enum_body.lines() {
         let trimmed = line.trim();
         // Skip comments, decorators, and empty lines
-        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("pub enum") || trimmed.starts_with('#') {
+        if trimmed.is_empty()
+            || trimmed.starts_with("//")
+            || trimmed.starts_with("pub enum")
+            || trimmed.starts_with('#')
+            // Fields and the closing brace of a multi-line struct variant.
+            || !trimmed.starts_with(|c: char| c.is_ascii_uppercase())
+        {
             continue;
         }
 
@@ -58,17 +68,18 @@ fn test_message_routing_exhaustiveness() {
     }
 
     // 3. Verify completeness
-    let mut unhandled: Vec<_> = variants.iter().filter(|v| !handled_variants.contains(*v)).collect();
+    let mut unhandled: Vec<_> = variants
+        .iter()
+        .filter(|v| !handled_variants.contains(*v))
+        .collect();
     unhandled.sort(); // For deterministic output
 
-    if !unhandled.is_empty() {
-        panic!(
-            "FLAT ENUM ROUTING SAFETY VIOLATION:\n\
-            The following `Message` variants are defined but not explicitly handled in any sub-router:\n\
-            {:#?}\n\
-            \n\
-            Did you add a new Message variant but forget to match it in the app module?",
-            unhandled
-        );
-    }
+    assert!(
+        unhandled.is_empty(),
+        "FLAT ENUM ROUTING SAFETY VIOLATION:\n\
+        The following `Message` variants are defined but not explicitly handled in any sub-router:\n\
+        {unhandled:#?}\n\
+        \n\
+        Did you add a new Message variant but forget to match it in the app module?"
+    );
 }

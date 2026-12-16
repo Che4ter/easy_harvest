@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Read-only everywhere; no job needs more.
+permissions:
+  contents: read
+
+# A newer push to the same ref supersedes the run in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (fmt, clippy, probe, test, hook test)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+        with:
+          # Pinned; bump deliberately with rust-version in Cargo.toml.
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ci-${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ci-${{ runner.os }}-cargo-
+
+      - name: Install Linux system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libdbus-1-dev
+
+      # Same steps as scripts/quality-gate.sh, minus the Windows clippy line (the
+      # `windows` job lints that target natively) and minus cargo-deny (job `deny`).
+      - name: cargo fmt --check
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Disallowed paths in clippy.toml resolve
+        run: scripts/check-disallowed.sh
+
+      - name: cargo test
+        run: cargo test --locked
+
+      - name: clippy-feedback hook test
+        run: scripts/test-clippy-feedback.sh
+
+  windows:
+    name: Windows (clippy, test)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+        with:
+          # Pinned; bump deliberately with rust-version in Cargo.toml.
+          toolchain: 1.100.1
+          components: clippy
+
+      - name: Cache Cargo registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ci-${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ci-${{ runner.os }}-cargo-
+
+      - name: cargo clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        run: cargo test --locked
+
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+
+  docs:
+    name: Docs check (buenzli)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    env:
+      # Released binary of github.com/Che4ter/agent-buenzli, pinned by version and SHA-256
+      # (the digest GitHub shows for the release asset, 2026-12-16).
+      BUENZLI_VERSION: v0.5.0
+      BUENZLI_SHA256: 8c429bdea4ee63f008e7a1b87ded108e6a3cc4ac8460f513e55f8eaef40a9cc1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download buenzli and verify its checksum
+        run: |
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/buenzli" \
+            "https://github.com/Che4ter/agent-buenzli/releases/download/${BUENZLI_VERSION}/buenzli-linux-amd64"
+          echo "${BUENZLI_SHA256}  $RUNNER_TEMP/buenzli" | sha256sum --check -
+          chmod +x "$RUNNER_TEMP/buenzli"
+
+      - name: buenzli docs check
+        run: '"$RUNNER_TEMP/buenzli" docs check --root .'

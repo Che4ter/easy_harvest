@@ -1,0 +1,28 @@
+{
+  "extraKnownMarketplaces": {
+    "agent-buenzli": {
+      "source": {
+        "source": "git",
+        "url": "https://github.com/Che4ter/agent-buenzli.git"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "agent-buenzli@agent-buenzli": true,
+    "rust-analyzer-lsp@claude-plugins-official": true
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/clippy-feedback.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

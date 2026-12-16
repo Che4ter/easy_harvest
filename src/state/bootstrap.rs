@@ -9,12 +9,13 @@ use serde::{Deserialize, Serialize};
 /// platform we fall back to the OS data directory.
 pub fn default_data_dir() -> PathBuf {
     if cfg!(target_os = "windows")
-        && let Some(home) = dirs::home_dir() {
-            let onedrive = home.join("OneDrive").join("EasyHarvest");
-            if onedrive.parent().is_some_and(|p| p.exists()) {
-                return onedrive;
-            }
+        && let Some(home) = dirs::home_dir()
+    {
+        let onedrive = home.join("OneDrive").join("EasyHarvest");
+        if onedrive.parent().is_some_and(std::path::Path::exists) {
+            return onedrive;
         }
+    }
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("easy_harvest")
@@ -44,7 +45,9 @@ impl BootstrapConfig {
     /// does not exist or cannot be parsed.
     pub fn load() -> Self {
         let path = Self::config_path();
-        super::io::load_json(&path).unwrap_or_else(|| Self { data_dir: default_data_dir() })
+        super::io::load_json(&path).unwrap_or_else(|| Self {
+            data_dir: default_data_dir(),
+        })
     }
 
     pub fn save(&self) -> Result<(), std::io::Error> {
@@ -52,8 +55,7 @@ impl BootstrapConfig {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let json = serde_json::to_string_pretty(self)
-            .map_err(std::io::Error::other)?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         super::io::atomic_write(&path, &json)
     }
 }

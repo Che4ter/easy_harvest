@@ -1,7 +1,11 @@
 use reqwest::Client;
-use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, USER_AGENT};
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT};
 
-use super::models::*;
+use super::models::{
+    Company, CreateTimeEntry, ProjectAssignment, ProjectAssignmentsResponse, ProjectBudgetReport,
+    ProjectBudgetReportResponse, TaskAssignmentBudget, TaskAssignmentsResponse,
+    TimeEntriesResponse, TimeEntry, UpdateTimeEntry, User, UsersResponse,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum HarvestError {
@@ -24,6 +28,13 @@ pub struct HarvestClient {
     http: Client,
 }
 
+/// Prints no fields: the HTTP client's default headers carry the API token.
+impl std::fmt::Debug for HarvestClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HarvestClient").finish_non_exhaustive()
+    }
+}
+
 impl HarvestClient {
     /// Create a new `HarvestClient`.
     ///
@@ -35,10 +46,7 @@ impl HarvestClient {
             AUTHORIZATION,
             HeaderValue::from_str(&format!("Bearer {token}"))?,
         );
-        headers.insert(
-            "Harvest-Account-Id",
-            HeaderValue::from_str(&account_id)?,
-        );
+        headers.insert("Harvest-Account-Id", HeaderValue::from_str(&account_id)?);
         headers.insert(
             USER_AGENT,
             HeaderValue::from_static(concat!("EasyHarvest/", env!("CARGO_PKG_VERSION"))),
@@ -167,7 +175,9 @@ impl HarvestClient {
         to: &str,
     ) -> Result<Vec<TimeEntry>, HarvestError> {
         paginate_all(|page| async move {
-            let resp = self.list_time_entries(user_id, Some(from), Some(to), None, None, Some(page)).await?;
+            let resp = self
+                .list_time_entries(user_id, Some(from), Some(to), None, None, Some(page))
+                .await?;
             Ok((resp.time_entries, resp.total_pages))
         })
         .await
@@ -198,7 +208,14 @@ impl HarvestClient {
     ) -> Result<Vec<TimeEntry>, HarvestError> {
         paginate_all(|page| async move {
             let resp = self
-                .list_time_entries(Some(user_id), None, Some(to), Some("unsubmitted"), None, Some(page))
+                .list_time_entries(
+                    Some(user_id),
+                    None,
+                    Some(to),
+                    Some("unsubmitted"),
+                    None,
+                    Some(page),
+                )
                 .await?;
             Ok((resp.time_entries, resp.total_pages))
         })
@@ -245,7 +262,10 @@ impl HarvestClient {
     pub async fn restart_timer(&self, id: i64) -> Result<TimeEntry, HarvestError> {
         let resp = self
             .send_with_retry(|| {
-                self.request(reqwest::Method::PATCH, &format!("/time_entries/{id}/restart"))
+                self.request(
+                    reqwest::Method::PATCH,
+                    &format!("/time_entries/{id}/restart"),
+                )
             })
             .await?;
         Ok(resp.json().await?)
@@ -279,8 +299,7 @@ impl HarvestClient {
     ) -> Result<ProjectAssignmentsResponse, HarvestError> {
         let resp = self
             .send_with_retry(|| {
-                let mut req =
-                    self.request(reqwest::Method::GET, "/users/me/project_assignments");
+                let mut req = self.request(reqwest::Method::GET, "/users/me/project_assignments");
                 if let Some(page) = page {
                     req = req.query(&[("page", &page.to_string())]);
                 }
@@ -358,7 +377,9 @@ impl HarvestClient {
         project_id: i64,
     ) -> Result<Vec<TaskAssignmentBudget>, HarvestError> {
         paginate_all(|page| async move {
-            let resp = self.list_project_task_assignments(project_id, Some(page)).await?;
+            let resp = self
+                .list_project_task_assignments(project_id, Some(page))
+                .await?;
             Ok((resp.task_assignments, resp.total_pages))
         })
         .await
@@ -436,16 +457,22 @@ mod tests {
     fn harvest_client_new_rejects_non_ascii_token() {
         // NUL byte (0x00) is < 32 and is rejected by HeaderValue::from_str.
         let result = HarvestClient::new("token\x00value".to_string(), "123456".to_string());
-        assert!(result.is_err(), "token containing a control character must return Err(InvalidHeader)");
+        assert!(
+            result.is_err(),
+            "token containing a control character must return Err(InvalidHeader)"
+        );
     }
 
     /// M3-F2: Invalid characters in the account ID must return Err instead of panicking.
     ///
-    /// Uses a newline (0x0A) which is < 32 and is explicitly rejected by HeaderValue.
+    /// Uses a newline (0x0A) which is < 32 and is explicitly rejected by `HeaderValue`.
     #[test]
     fn harvest_client_new_rejects_non_ascii_account_id() {
         // Newline (0x0A) is < 32 and is rejected by HeaderValue::from_str.
         let result = HarvestClient::new("valid_token".to_string(), "12345\n6789".to_string());
-        assert!(result.is_err(), "account_id containing a newline must return Err(InvalidHeader)");
+        assert!(
+            result.is_err(),
+            "account_id containing a newline must return Err(InvalidHeader)"
+        );
     }
 }

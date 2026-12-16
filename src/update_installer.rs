@@ -19,7 +19,9 @@ fn platform_asset_name() -> Option<&'static str> {
 }
 
 fn matching_asset<'a>(assets: &'a [Value], name: &str) -> Option<&'a Value> {
-    assets.iter().find(|a| a.get("name").and_then(Value::as_str) == Some(name))
+    assets
+        .iter()
+        .find(|a| a.get("name").and_then(Value::as_str) == Some(name))
 }
 
 /// Matches a release's `assets[]` JSON against an explicit binary name,
@@ -34,8 +36,15 @@ fn matching_asset<'a>(assets: &'a [Value], name: &str) -> Option<&'a Value> {
 fn find_update_assets_for(assets: &[Value], binary_name: &str) -> Option<UpdateAssets> {
     let asset = matching_asset(assets, binary_name)?;
     let binary_url = asset.get("browser_download_url")?.as_str()?.to_owned();
-    let expected_sha256 = asset.get("digest")?.as_str()?.strip_prefix("sha256:")?.to_owned();
-    Some(UpdateAssets { binary_url, expected_sha256 })
+    let expected_sha256 = asset
+        .get("digest")?
+        .as_str()?
+        .strip_prefix("sha256:")?
+        .to_owned();
+    Some(UpdateAssets {
+        binary_url,
+        expected_sha256,
+    })
 }
 
 /// Find this platform's binary in a release's `assets[]` array. Returns
@@ -49,9 +58,14 @@ pub fn find_update_assets(assets: &[Value]) -> Option<UpdateAssets> {
 
 pub fn verify_checksum(bytes: &[u8], expected_hex: &str) -> bool {
     use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
     let digest = Sha256::digest(bytes);
-    let actual = digest.iter().map(|b| format!("{:02x}", b)).collect::<String>();
-    actual.eq_ignore_ascii_case(expected_hex.trim())
+    let actual = digest
+        .iter()
+        .try_fold(String::with_capacity(64), |mut hex, b| {
+            write!(hex, "{b:02x}").map(|()| hex)
+        });
+    actual.is_ok_and(|actual| actual.eq_ignore_ascii_case(expected_hex.trim()))
 }
 
 // ── Download ──────────────────────────────────────────────────────────────────
@@ -63,7 +77,10 @@ async fn http_get(url: &str, timeout_secs: u64) -> Result<reqwest::Response, Str
         .map_err(|e| e.to_string())?;
     let resp = client
         .get(url)
-        .header("User-Agent", concat!("easy-harvest/", env!("CARGO_PKG_VERSION")))
+        .header(
+            "User-Agent",
+            concat!("easy-harvest/", env!("CARGO_PKG_VERSION")),
+        )
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -75,32 +92,38 @@ async fn http_get(url: &str, timeout_secs: u64) -> Result<reqwest::Response, Str
 
 pub async fn download_bytes(url: &str) -> Result<Vec<u8>, String> {
     let resp = http_get(url, 300).await?;
-    resp.bytes().await.map(|b| b.to_vec()).map_err(|e| e.to_string())
+    resp.bytes()
+        .await
+        .map(|b| b.to_vec())
+        .map_err(|e| e.to_string())
 }
 
 // ── Install + relaunch ───────────────────────────────────────────────────────
 
-/// Distinguishes failures before the binary was replaced (safe to retry the
-/// whole download) from failures after it was already replaced (retrying a
-/// download would be pointless — the new binary is already in place).
+/// Distinguishes failures before the binary was replaced from failures after.
+///
+/// Before the replace it is safe to retry the whole download; after it,
+/// retrying a download would be pointless — the new binary is already in place.
 #[derive(Debug, Clone)]
 pub enum InstallError {
     ReplaceFailed(String),
     RelaunchFailed(String),
 }
 
-/// Write `bytes` to a temp file next to the running executable, swap it into
-/// place via `self_replace`, then spawn a new process from the (now-updated)
+/// Install `bytes` as the running executable and relaunch it.
+///
+/// Writes `bytes` to a temp file next to the running executable, swaps it into
+/// place via `self_replace`, then spawns a new process from the (now-updated)
 /// executable path. `self_replace` preserves the running exe's permission
 /// bits onto the replacement itself, so no manual chmod is needed here; it
 /// also copies from (rather than consumes) the temp file, so it must be
 /// cleaned up here regardless of whether the replace succeeded.
 pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
-    let current_exe = std::env::current_exe()
-        .map_err(|e| InstallError::ReplaceFailed(e.to_string()))?;
-    let dir = current_exe
-        .parent()
-        .ok_or_else(|| InstallError::ReplaceFailed("executable has no parent directory".to_string()))?;
+    let current_exe =
+        std::env::current_exe().map_err(|e| InstallError::ReplaceFailed(e.to_string()))?;
+    let dir = current_exe.parent().ok_or_else(|| {
+        InstallError::ReplaceFailed("executable has no parent directory".to_string())
+    })?;
     let tmp_path = dir.join(format!(".easy_harvest-update-{}.tmp", std::process::id()));
 
     std::fs::write(&tmp_path, bytes).map_err(|e| InstallError::ReplaceFailed(e.to_string()))?;
@@ -122,6 +145,10 @@ pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// SHA-256 of `b"hello world"`, lower-case hex.
+    const HELLO_WORLD_SHA256: &str =
+        "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
 
     fn sample_assets() -> Vec<Value> {
         vec![
@@ -161,7 +188,10 @@ mod tests {
             "name": "easy_harvest-linux-x86_64",
             "browser_download_url": "https://example.com/linux-bin"
         })];
-        assert_eq!(find_update_assets_for(&assets, "easy_harvest-linux-x86_64"), None);
+        assert_eq!(
+            find_update_assets_for(&assets, "easy_harvest-linux-x86_64"),
+            None
+        );
     }
 
     #[test]
@@ -171,7 +201,10 @@ mod tests {
             "browser_download_url": "https://example.com/linux-bin",
             "digest": "md5:aaaa"
         })];
-        assert_eq!(find_update_assets_for(&assets, "easy_harvest-linux-x86_64"), None);
+        assert_eq!(
+            find_update_assets_for(&assets, "easy_harvest-linux-x86_64"),
+            None
+        );
     }
 
     #[test]
@@ -181,25 +214,24 @@ mod tests {
             "browser_download_url": "https://example.com/other",
             "digest": "sha256:aaaa"
         })];
-        assert_eq!(find_update_assets_for(&assets, "easy_harvest-linux-x86_64"), None);
+        assert_eq!(
+            find_update_assets_for(&assets, "easy_harvest-linux-x86_64"),
+            None
+        );
     }
 
     #[test]
     fn verify_checksum_accepts_matching_hash() {
-        use sha2::{Digest, Sha256};
         let bytes = b"hello world";
-        let digest = Sha256::digest(bytes);
-        let expected = digest.iter().map(|b| format!("{:02x}", b)).collect::<String>();
-        assert!(verify_checksum(bytes, &expected));
+        let expected = HELLO_WORLD_SHA256;
+        assert!(verify_checksum(bytes, expected));
     }
 
     #[test]
     fn verify_checksum_is_case_insensitive_and_trims_whitespace() {
-        use sha2::{Digest, Sha256};
         let bytes = b"hello world";
-        let digest = Sha256::digest(bytes);
-        let hex = digest.iter().map(|b| format!("{:02X}", b)).collect::<String>();
-        let expected_upper_with_newline = format!("{}\n", hex);
+        let hex = HELLO_WORLD_SHA256.to_uppercase();
+        let expected_upper_with_newline = format!("{hex}\n");
         assert!(verify_checksum(bytes, &expected_upper_with_newline));
     }
 

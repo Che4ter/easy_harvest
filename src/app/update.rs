@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Datelike, EasyHarvest, InstallError, Local, Message, NaiveDate, Page, SettingsMsg, Task,
+    TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
+};
 
 // ── Date picker state ───────────────────────────────────────────────────────
 
@@ -194,11 +197,15 @@ impl EasyHarvest {
 
             Message::StartUpdate => {
                 let assets = match &self.update_state {
-                    UpdateState::Available { assets: Some(a), .. } => a.clone(),
+                    UpdateState::Available {
+                        assets: Some(a), ..
+                    } => a.clone(),
                     UpdateState::Failed { assets, .. } => assets.clone(),
                     _ => return Task::none(),
                 };
-                self.update_state = UpdateState::Downloading { assets: assets.clone() };
+                self.update_state = UpdateState::Downloading {
+                    assets: assets.clone(),
+                };
                 Task::perform(
                     async move { crate::update_installer::download_bytes(&assets.binary_url).await },
                     Message::UpdateDownloaded,
@@ -212,14 +219,17 @@ impl EasyHarvest {
                 };
                 match result {
                     Ok(bytes) => {
-                        if !crate::update_installer::verify_checksum(&bytes, &assets.expected_sha256) {
+                        if !crate::update_installer::verify_checksum(
+                            &bytes,
+                            &assets.expected_sha256,
+                        ) {
                             self.update_state = UpdateState::Failed {
                                 reason: "Downloaded update failed verification — try again or download manually".into(),
                                 assets,
                             };
                             return Task::none();
                         }
-                        self.update_state = UpdateState::Installing { assets: assets.clone() };
+                        self.update_state = UpdateState::Installing { assets };
                         Task::perform(
                             async move {
                                 tokio::task::spawn_blocking(move || {
@@ -232,7 +242,9 @@ impl EasyHarvest {
                                     // happened, so treat it as the retryable case (safe
                                     // default: self_replace + our own file swap are both
                                     // effectively idempotent to redo).
-                                    Err(crate::update_installer::InstallError::ReplaceFailed(e.to_string()))
+                                    Err(crate::update_installer::InstallError::ReplaceFailed(
+                                        e.to_string(),
+                                    ))
                                 })
                             },
                             Message::UpdateInstalled,
@@ -278,10 +290,7 @@ impl EasyHarvest {
                 self.loading = true;
                 self.entries_gen += 1;
                 self.assignments_gen += 1;
-                Task::batch([
-                    self.load_entries_task(),
-                    self.load_assignments_task(),
-                ])
+                Task::batch([self.load_entries_task(), self.load_assignments_task()])
             }
             Page::Stats => {
                 self.loading = true;
@@ -366,14 +375,19 @@ impl EasyHarvest {
                 self.project_tracking.drag = None;
                 let task = if page == Page::Settings {
                     // Refresh profile inputs from current settings
-                    self.settings_form.weekly_hours_input = self.settings.total_weekly_hours.to_string();
-                    self.settings_form.percentage_input = format!("{:.1}", self.settings.work_percentage * 100.0);
-                    self.settings_form.holidays_input = self.settings.total_holiday_days_per_year.to_string();
-                    self.settings_form.first_work_day_input = self.settings.first_work_day
-                        .map(|d| d.format("%d.%m.%Y").to_string())
-                        .unwrap_or_default();
+                    self.settings_form.weekly_hours_input =
+                        self.settings.total_weekly_hours.to_string();
+                    self.settings_form.percentage_input =
+                        format!("{:.1}", self.settings.work_percentage * 100.0);
+                    self.settings_form.holidays_input =
+                        self.settings.total_holiday_days_per_year.to_string();
+                    self.settings_form.first_work_day_input = self
+                        .settings
+                        .first_work_day
+                        .map_or_default(|d| d.format("%d.%m.%Y").to_string());
                     self.settings_form.profile_saved = false;
-                    self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
+                    self.settings_form.data_dir_input =
+                        self.settings.data_dir.display().to_string();
                     self.settings_form.data_dir_saved = false;
                     self.update_team(TeamMsg::DirectoryEnsureLoaded)
                 } else if self.client.is_some() && self.harvest_user_id.is_none() {
@@ -440,7 +454,8 @@ impl EasyHarvest {
                 self.date_picker.month = if d.month() == 1 {
                     NaiveDate::from_ymd_opt(d.year() - 1, 12, 1).expect("valid backward date")
                 } else {
-                    NaiveDate::from_ymd_opt(d.year(), d.month() - 1, 1).expect("valid backward date")
+                    NaiveDate::from_ymd_opt(d.year(), d.month() - 1, 1)
+                        .expect("valid backward date")
                 };
                 Task::none()
             }

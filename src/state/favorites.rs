@@ -61,7 +61,9 @@ impl ProjectOption {
         if query.trim().is_empty() {
             return true;
         }
-        query.split_whitespace().all(|token| self.search_text_lower.contains(&*token.to_lowercase()))
+        query
+            .split_whitespace()
+            .all(|token| self.search_text_lower.contains(&*token.to_lowercase()))
     }
 }
 
@@ -163,8 +165,7 @@ impl Favorites {
 
     pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
         std::fs::create_dir_all(data_dir)?;
-        let json = serde_json::to_string_pretty(self)
-            .map_err(std::io::Error::other)?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         super::io::atomic_write(&data_dir.join("favorites.json"), &json)
     }
 }
@@ -176,29 +177,40 @@ impl Favorites {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harvest::models::{
-        ClientRef, ProjectAssignment, ProjectRef, ProjectTaskAssignment, TaskRef,
-    };
+    use crate::harvest::models::{ClientRef, ProjectRef, ProjectTaskAssignment, TaskRef};
 
     fn make_assignments() -> Vec<ProjectAssignment> {
         vec![
             ProjectAssignment {
                 id: 1,
-                project: ProjectRef { id: 10, name: "Website".into(), code: None },
-                client: ClientRef { id: 1, name: "Acme".into() },
+                project: ProjectRef {
+                    id: 10,
+                    name: "Website".into(),
+                    code: None,
+                },
+                client: ClientRef {
+                    id: 1,
+                    name: "Acme".into(),
+                },
                 is_active: true,
                 is_project_manager: false,
                 budget: None,
                 task_assignments: vec![
                     ProjectTaskAssignment {
                         id: 100,
-                        task: TaskRef { id: 200, name: "Backend".into() },
+                        task: TaskRef {
+                            id: 200,
+                            name: "Backend".into(),
+                        },
                         is_active: true,
                         billable: Some(true),
                     },
                     ProjectTaskAssignment {
                         id: 101,
-                        task: TaskRef { id: 201, name: "Frontend".into() },
+                        task: TaskRef {
+                            id: 201,
+                            name: "Frontend".into(),
+                        },
                         is_active: true,
                         billable: Some(true),
                     },
@@ -206,14 +218,24 @@ mod tests {
             },
             ProjectAssignment {
                 id: 2,
-                project: ProjectRef { id: 11, name: "App".into(), code: None },
-                client: ClientRef { id: 2, name: "Beta Corp".into() },
+                project: ProjectRef {
+                    id: 11,
+                    name: "App".into(),
+                    code: None,
+                },
+                client: ClientRef {
+                    id: 2,
+                    name: "Beta Corp".into(),
+                },
                 is_active: true,
                 is_project_manager: false,
                 budget: None,
                 task_assignments: vec![ProjectTaskAssignment {
                     id: 102,
-                    task: TaskRef { id: 202, name: "Dev".into() },
+                    task: TaskRef {
+                        id: 202,
+                        name: "Dev".into(),
+                    },
                     is_active: true,
                     billable: Some(true),
                 }],
@@ -283,7 +305,7 @@ mod tests {
         // All use_count=0 and none pinned → alphabetical by search_text
         let texts: Vec<&str> = opts.iter().map(|o| o.search_text.as_str()).collect();
         let mut sorted = texts.clone();
-        sorted.sort();
+        sorted.sort_unstable();
         assert_eq!(texts, sorted);
     }
 
@@ -354,7 +376,10 @@ mod tests {
             opts.iter().all(|o| o.task_name != "Frontend"),
             "inactive task assignment must be excluded"
         );
-        assert!(opts.iter().any(|o| o.task_name == "Backend"), "active task must still appear");
+        assert!(
+            opts.iter().any(|o| o.task_name == "Backend"),
+            "active task must still appear"
+        );
     }
 
     #[test]

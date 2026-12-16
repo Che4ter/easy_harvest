@@ -6,15 +6,23 @@ pub mod stats_view;
 pub mod team_view;
 pub mod vacation_view;
 
-use iced::widget::{button, column, container, row, stack, text, text_input, Space};
+use iced::widget::{Space, button, column, container, row, stack, text, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 
-use crate::app::{Message, ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, SURFACE, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY};
+use crate::app::{
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Message, SURFACE, SURFACE_HOVER,
+    SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY,
+};
 
 // ── Layout constants ────────────────────────────────────────────────────────
 
 /// Standard page padding: 12px on top/left/right, 0 on bottom (scrollable handles bottom).
-pub const PAGE_PADDING: Padding = Padding { top: 12.0, right: 12.0, bottom: 0.0, left: 12.0 };
+pub const PAGE_PADDING: Padding = Padding {
+    top: 12.0,
+    right: 12.0,
+    bottom: 0.0,
+    left: 12.0,
+};
 /// Standard section gap between major content blocks.
 pub const SECTION_GAP: f32 = 12.0;
 /// Standard gap between list rows.
@@ -52,9 +60,18 @@ pub fn month_name(m: u32) -> &'static str {
 
 pub fn month_abbr(m: u32) -> &'static str {
     match m {
-        1 => "Jan", 2 => "Feb", 3 => "Mar", 4 => "Apr",
-        5 => "May", 6 => "Jun", 7 => "Jul", 8 => "Aug",
-        9 => "Sep", 10 => "Oct", 11 => "Nov", _ => "Dec",
+        1 => "Jan",
+        2 => "Feb",
+        3 => "Mar",
+        4 => "Apr",
+        5 => "May",
+        6 => "Jun",
+        7 => "Jul",
+        8 => "Aug",
+        9 => "Sep",
+        10 => "Oct",
+        11 => "Nov",
+        _ => "Dec",
     }
 }
 
@@ -77,10 +94,10 @@ pub fn parse_hours(s: &str) -> Option<f64> {
             return None;
         }
         let v = h + m / 60.0;
-        return if v > 0.0 { Some(v) } else { None };
+        return (v > 0.0).then_some(v);
     }
     let v: f64 = s.parse().ok()?;
-    if v > 0.0 { Some(v) } else { None }
+    (v > 0.0).then_some(v)
 }
 
 // ── Shared style functions ────────────────────────────────────────────────────
@@ -91,26 +108,33 @@ pub fn with_alpha(c: Color, a: f32) -> Color {
 }
 
 pub fn field_label(label: &str) -> Element<'_, Message> {
-    text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED).into()
+    text(label)
+        .font(FONT_MEDIUM)
+        .size(12)
+        .color(TEXT_MUTED)
+        .into()
 }
 
 pub fn caption(content: impl std::fmt::Display) -> iced::widget::Text<'static> {
-    text(content.to_string()).font(FONT_REGULAR).size(12).color(TEXT_MUTED)
+    text(content.to_string())
+        .font(FONT_REGULAR)
+        .size(12)
+        .color(TEXT_MUTED)
 }
 
 /// Standard `SURFACE_RAISED` container background with the given corner radius.
 pub fn raised_container_style(radius: f32) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
-        border: Border { radius: radius.into(), ..Default::default() },
+        border: Border {
+            radius: radius.into(),
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
 
-pub fn input_style(
-    theme: &iced::Theme,
-    status: text_input::Status,
-) -> text_input::Style {
+pub fn input_style(theme: &iced::Theme, status: text_input::Status) -> text_input::Style {
     let palette = theme.extended_palette();
     let base = text_input::default(theme, status);
     text_input::Style {
@@ -131,10 +155,7 @@ pub fn input_style(
     }
 }
 
-pub fn accent_btn_style(
-    _: &iced::Theme,
-    status: button::Status,
-) -> button::Style {
+pub fn accent_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     let alpha = match status {
         button::Status::Hovered => 0.85,
         button::Status::Pressed => 0.7,
@@ -153,10 +174,7 @@ pub fn accent_btn_style(
 
 // ── Shared widgets ────────────────────────────────────────────────────────────
 
-pub fn ghost_btn_style(
-    _: &iced::Theme,
-    status: button::Status,
-) -> button::Style {
+pub fn ghost_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     button::Style {
         background: Some(iced::Background::Color(match status {
             button::Status::Hovered => Color {
@@ -168,7 +186,10 @@ pub fn ghost_btn_style(
             _ => Color::TRANSPARENT,
         })),
         text_color: TEXT_MUTED,
-        border: Border { radius: 6.0.into(), ..Default::default() },
+        border: Border {
+            radius: 6.0.into(),
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
@@ -186,7 +207,11 @@ pub fn plain_btn_style(_: &iced::Theme, _: button::Status) -> button::Style {
 fn bar_track_style(radius: iced::border::Radius) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
-        border: Border { color: with_alpha(TEXT_MUTED, 0.35), width: 1.0, radius },
+        border: Border {
+            color: with_alpha(TEXT_MUTED, 0.35),
+            width: 1.0,
+            radius,
+        },
         ..Default::default()
     }
 }
@@ -196,72 +221,102 @@ fn bar_track_style(radius: iced::border::Radius) -> container::Style {
 /// `pct` — fill fraction in `[0.0, 1.0]`.
 /// `bar_color` — colour of the filled segment.
 /// `height` — track height in logical pixels.
-pub fn progress_bar(
-    pct: f32,
-    bar_color: Color,
-    height: u16,
-) -> Element<'static, Message> {
+pub fn progress_bar(pct: f32, bar_color: Color, height: u16) -> Element<'static, Message> {
     let fill_portions = (pct * 1000.0) as u16;
     let empty_portions = 1000u16.saturating_sub(fill_portions);
-    let radius = (height as f32 / 2.0).into();
+    let radius = (f32::from(height) / 2.0).into();
 
     let fill: Element<Message> = if fill_portions > 0 {
         container(Space::new())
             .style(move |_: &iced::Theme| container::Style {
                 background: Some(iced::Background::Color(bar_color)),
-                border: Border { radius, ..Default::default() },
+                border: Border {
+                    radius,
+                    ..Default::default()
+                },
                 ..Default::default()
             })
             .width(Length::FillPortion(fill_portions))
-            .height(height as f32)
+            .height(f32::from(height))
             .into()
     } else {
-        Space::new().width(Length::FillPortion(1)).height(Length::FillPortion(1)).into()
+        Space::new()
+            .width(Length::FillPortion(1))
+            .height(Length::FillPortion(1))
+            .into()
     };
 
     let empty: Element<Message> = if empty_portions > 0 {
         container(Space::new())
             .style(move |_: &iced::Theme| container::Style {
                 background: Some(iced::Background::Color(SURFACE_RAISED)),
-                border: Border { radius, ..Default::default() },
+                border: Border {
+                    radius,
+                    ..Default::default()
+                },
                 ..Default::default()
             })
             .width(Length::FillPortion(empty_portions))
-            .height(height as f32)
+            .height(f32::from(height))
             .into()
     } else {
-        Space::new().width(Length::FillPortion(1)).height(Length::FillPortion(1)).into()
+        Space::new()
+            .width(Length::FillPortion(1))
+            .height(Length::FillPortion(1))
+            .into()
     };
 
     container(row![fill, empty].spacing(0))
         .style(move |_| bar_track_style(radius))
         .width(Length::Fill)
-        .height(height as f32)
+        .height(f32::from(height))
         .into()
 }
 
 /// Per-person segment colours of stacked budget bars, in segment order.
 /// Chosen to read on the dark surfaces and stay distinct from `DANGER`.
 pub const SPLIT_PALETTE: [Color; 4] = [
-    Color { r: 0.376, g: 0.647, b: 0.980, a: 1.0 }, // sky blue
-    Color { r: 0.655, g: 0.545, b: 0.980, a: 1.0 }, // violet
-    Color { r: 0.176, g: 0.831, b: 0.749, a: 1.0 }, // teal
-    Color { r: 0.984, g: 0.749, b: 0.141, a: 1.0 }, // amber
+    Color {
+        r: 0.376,
+        g: 0.647,
+        b: 0.980,
+        a: 1.0,
+    }, // sky blue
+    Color {
+        r: 0.655,
+        g: 0.545,
+        b: 0.980,
+        a: 1.0,
+    }, // violet
+    Color {
+        r: 0.176,
+        g: 0.831,
+        b: 0.749,
+        a: 1.0,
+    }, // teal
+    Color {
+        r: 0.984,
+        g: 0.749,
+        b: 0.141,
+        a: 1.0,
+    }, // amber
 ];
 
 /// Colour of the aggregated "Others" segment — muted grey.
-pub const OTHERS_COLOR: Color = Color { r: 0.420, g: 0.447, b: 0.525, a: 1.0 };
+pub const OTHERS_COLOR: Color = Color {
+    r: 0.420,
+    g: 0.447,
+    b: 0.525,
+    a: 1.0,
+};
 
 /// A progress bar made of several coloured segments laid out left to right.
 ///
 /// `segments` — `(fraction of the whole bar, colour)`; fractions are clamped
 /// so they sum to at most 1. The remaining track uses the same empty style as
 /// [`progress_bar`].
-pub fn stacked_progress_bar(
-    segments: &[(f32, Color)],
-    height: u16,
-) -> Element<'static, Message> {
-    let r = height as f32 / 2.0;
+pub fn stacked_progress_bar(segments: &[(f32, Color)], height: u16) -> Element<'static, Message> {
+    let r = f32::from(height) / 2.0;
     let mut used: u16 = 0;
     let mut parts: Vec<(u16, Color)> = Vec::with_capacity(segments.len());
     for &(fraction, color) in segments {
@@ -287,23 +342,31 @@ pub fn stacked_progress_bar(
             container(Space::new())
                 .style(move |_: &iced::Theme| container::Style {
                     background: Some(iced::Background::Color(color)),
-                    border: Border { radius, ..Default::default() },
+                    border: Border {
+                        radius,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 })
                 .width(Length::FillPortion(portions))
-                .height(height as f32)
+                .height(f32::from(height))
                 .into()
         })
         .collect();
     let empty_portions = 1000 - used;
     if empty_portions > 0 {
-        cells.push(Space::new().width(Length::FillPortion(empty_portions)).height(height as f32).into());
+        cells.push(
+            Space::new()
+                .width(Length::FillPortion(empty_portions))
+                .height(f32::from(height))
+                .into(),
+        );
     }
 
     container(iced::widget::Row::with_children(cells).spacing(0))
         .style(move |_| bar_track_style(r.into()))
         .width(Length::Fill)
-        .height(height as f32)
+        .height(f32::from(height))
         .into()
 }
 
@@ -344,16 +407,21 @@ pub fn progress_bar_with_marker(
     // Split the overlay row into left-space / 2px-tick / right-space using
     // FillPortion.  The 2 px tick is fixed-width, so the portions distribute
     // the remaining width — good enough for a visual indicator.
-    let left_p  = (marker_pct * 1000.0) as u16;
+    let left_p = (marker_pct * 1000.0) as u16;
     let right_p = 1000u16.saturating_sub(left_p);
 
     let tick: Element<Message> = container(Space::new())
         .style(|_: &iced::Theme| container::Style {
-            background: Some(iced::Background::Color(Color { r: 1.0, g: 1.0, b: 1.0, a: 0.45 })),
+            background: Some(iced::Background::Color(Color {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 0.45,
+            })),
             ..Default::default()
         })
         .width(2)
-        .height(height as f32)
+        .height(f32::from(height))
         .into();
 
     let overlay: Element<Message> = row![
@@ -378,7 +446,10 @@ pub fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
                 button::Status::Hovered => DANGER,
                 _ => TEXT_MUTED,
             },
-            border: Border { radius: 4.0.into(), ..Default::default() },
+            border: Border {
+                radius: 4.0.into(),
+                ..Default::default()
+            },
             ..Default::default()
         })
         .padding([2, 7])
@@ -386,10 +457,7 @@ pub fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
         .into()
 }
 
-pub fn suggestion_btn_style(
-    _: &iced::Theme,
-    status: button::Status,
-) -> button::Style {
+pub fn suggestion_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     let bg = match status {
         button::Status::Hovered => SURFACE_HOVER,
         _ => Color::TRANSPARENT,
@@ -411,7 +479,12 @@ pub fn outline_btn_style(_: &iced::Theme, status: button::Status) -> button::Sty
     let hovered = matches!(status, button::Status::Hovered);
     button::Style {
         background: Some(iced::Background::Color(if hovered {
-            Color { r: SURFACE_RAISED.r + 0.03, g: SURFACE_RAISED.g + 0.03, b: SURFACE_RAISED.b + 0.03, a: 1.0 }
+            Color {
+                r: SURFACE_RAISED.r + 0.03,
+                g: SURFACE_RAISED.g + 0.03,
+                b: SURFACE_RAISED.b + 0.03,
+                a: 1.0,
+            }
         } else {
             Color::TRANSPARENT
         })),
@@ -425,10 +498,7 @@ pub fn outline_btn_style(_: &iced::Theme, status: button::Status) -> button::Sty
     }
 }
 
-pub fn danger_btn_style(
-    _: &iced::Theme,
-    status: button::Status,
-) -> button::Style {
+pub fn danger_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     let alpha = match status {
         button::Status::Hovered => 0.85,
         button::Status::Pressed => 0.7,
@@ -437,7 +507,10 @@ pub fn danger_btn_style(
     button::Style {
         background: Some(iced::Background::Color(with_alpha(DANGER, alpha))),
         text_color: Color::WHITE,
-        border: Border { radius: 6.0.into(), ..Default::default() },
+        border: Border {
+            radius: 6.0.into(),
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
@@ -446,7 +519,10 @@ pub fn toggle_active_style(radius: f32) -> button::Style {
     button::Style {
         background: Some(iced::Background::Color(ACCENT)),
         text_color: Color::WHITE,
-        border: Border { radius: radius.into(), ..Default::default() },
+        border: Border {
+            radius: radius.into(),
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
@@ -455,72 +531,79 @@ pub fn toggle_inactive_style(radius: f32) -> button::Style {
     button::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
         text_color: TEXT_MUTED,
-        border: Border { radius: radius.into(), ..Default::default() },
+        border: Border {
+            radius: radius.into(),
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
 
 // ── Button factories ─────────────────────────────────────────────────────────
 
-/// Regular primary — FONT_SEMIBOLD 13, white on accent, padding [8, 18].
+/// Regular primary — `FONT_SEMIBOLD` 13, white on accent, padding [8, 18].
 pub fn primary_btn(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_SEMIBOLD).size(13).color(Color::WHITE))
         .style(accent_btn_style)
         .padding([8, 18])
 }
 
-/// Large primary — FONT_SEMIBOLD 14, white on accent, padding [10, 20].
+/// Large primary — `FONT_SEMIBOLD` 14, white on accent, padding [10, 20].
 pub fn primary_btn_lg(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_SEMIBOLD).size(14).color(Color::WHITE))
         .style(accent_btn_style)
         .padding([10, 20])
 }
 
-/// Compact ghost — FONT_MEDIUM 12, custom color, transparent bg, padding [3, 8].
+/// Compact ghost — `FONT_MEDIUM` 12, custom color, transparent bg, padding [3, 8].
 pub fn compact_ghost_btn(label: &str, color: Color) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(12).color(color))
         .style(ghost_btn_style)
         .padding([3, 8])
 }
 
-/// Large ghost — FONT_MEDIUM 14, TEXT_MUTED, padding [10, 16].
+/// Large ghost — `FONT_MEDIUM` 14, `TEXT_MUTED`, padding [10, 16].
 pub fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(14).color(TEXT_MUTED))
         .style(ghost_btn_style)
         .padding([10, 16])
 }
 
-/// Navigation arrow — FONT_MEDIUM 14, TEXT_MUTED, ghost bg, padding [4, 10].
+/// Navigation arrow — `FONT_MEDIUM` 14, `TEXT_MUTED`, ghost bg, padding [4, 10].
 pub fn nav_arrow_btn(glyph: &str) -> button::Button<'_, Message> {
     button(text(glyph).font(FONT_MEDIUM).size(14).color(TEXT_MUTED))
         .style(ghost_btn_style)
         .padding([4, 10])
 }
 
-/// Refresh button — FONT_MEDIUM 13, TEXT_MUTED, ghost bg, padding [4, 10].
+/// Refresh button — `FONT_MEDIUM` 13, `TEXT_MUTED`, ghost bg, padding [4, 10].
 pub fn refresh_btn(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
         .style(ghost_btn_style)
         .padding([4, 10])
 }
 
-/// Outline button — FONT_MEDIUM 13, TEXT_MUTED, bordered, padding [9, 16].
+/// Outline button — `FONT_MEDIUM` 13, `TEXT_MUTED`, bordered, padding [9, 16].
 pub fn outline_btn(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
         .style(outline_btn_style)
         .padding([9, 16])
 }
 
-/// Compact outline button — FONT_MEDIUM 12, TEXT_MUTED, bordered, padding [8, 12].
+/// Compact outline button — `FONT_MEDIUM` 12, `TEXT_MUTED`, bordered, padding [8, 12].
 pub fn outline_btn_sm(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED))
         .style(outline_btn_style)
         .padding([8, 12])
 }
 
-/// Section heading — FONT_SEMIBOLD 14, TEXT_PRIMARY.
+/// Section heading — `FONT_SEMIBOLD` 14, `TEXT_PRIMARY`.
 pub fn section_heading(title: &str) -> Element<'_, Message> {
-    text(title).font(FONT_SEMIBOLD).size(14).color(TEXT_PRIMARY).into()
+    text(title)
+        .font(FONT_SEMIBOLD)
+        .size(14)
+        .color(TEXT_PRIMARY)
+        .into()
 }
 
 /// Suggestion dropdown container style — SURFACE bg, 8px radius, 1px border.
@@ -529,14 +612,19 @@ pub fn dropdown_container_style(_: &iced::Theme) -> container::Style {
         background: Some(iced::Background::Color(crate::app::SURFACE)),
         border: Border {
             radius: 8.0.into(),
-            color: Color { r: 0.165, g: 0.180, b: 0.231, a: 1.0 },
+            color: Color {
+                r: 0.165,
+                g: 0.180,
+                b: 0.231,
+                a: 1.0,
+            },
             width: 1.0,
         },
         ..Default::default()
     }
 }
 
-/// Card container style — SURFACE_RAISED bg, rounded, with subtle shadow.
+/// Card container style — `SURFACE_RAISED` bg, rounded, with subtle shadow.
 pub fn card_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
@@ -545,7 +633,12 @@ pub fn card_style(_: &iced::Theme) -> container::Style {
             ..Default::default()
         },
         shadow: iced::Shadow {
-            color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.20 },
+            color: Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.20,
+            },
             offset: iced::Vector::new(0.0, 2.0),
             blur_radius: 8.0,
         },
@@ -563,7 +656,12 @@ pub fn card_style_bordered(border_color: Color) -> container::Style {
             radius: 10.0.into(),
         },
         shadow: iced::Shadow {
-            color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.20 },
+            color: Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.20,
+            },
             offset: iced::Vector::new(0.0, 2.0),
             blur_radius: 8.0,
         },
@@ -584,7 +682,7 @@ pub fn accent_chip_style(bg_alpha: f32, border_alpha: f32) -> container::Style {
     }
 }
 
-/// Flat SURFACE strip with a subtle SURFACE_RAISED border — used for day-view
+/// Flat `SURFACE` strip with a subtle `SURFACE_RAISED` border — used for day-view
 /// progress/work-day panels.
 pub fn strip_style(_: &iced::Theme) -> container::Style {
     container::Style {
@@ -598,13 +696,21 @@ pub fn strip_style(_: &iced::Theme) -> container::Style {
     }
 }
 
-/// List row container style — SURFACE_RAISED bg, 8px radius, subtle shadow.
+/// List row container style — `SURFACE_RAISED` bg, 8px radius, subtle shadow.
 pub fn list_row_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
-        border: Border { radius: 8.0.into(), ..Default::default() },
+        border: Border {
+            radius: 8.0.into(),
+            ..Default::default()
+        },
         shadow: iced::Shadow {
-            color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.18 },
+            color: Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.18,
+            },
             offset: iced::Vector::new(0.0, 1.0),
             blur_radius: 4.0,
         },
@@ -615,12 +721,12 @@ pub fn list_row_style(_: &iced::Theme) -> container::Style {
 // ── Shared widget builders ───────────────────────────────────────────────────
 
 /// A compact stats chip with a coloured value, subtitle, and muted label.
-pub fn stat_chip<'a>(
-    label: &'a str,
+pub fn stat_chip(
+    label: &str,
     value: String,
     subtitle: String,
     color: Color,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     container(
         column![
             text(value).font(FONT_SEMIBOLD).size(20).color(color),
@@ -750,9 +856,9 @@ mod tests {
 
     #[test]
     fn fmt_hm_negative() {
-        assert_eq!(fmt_hm(-2.5),  "-2:30");
+        assert_eq!(fmt_hm(-2.5), "-2:30");
         assert_eq!(fmt_hm(-0.25), "-0:15");
-        assert_eq!(fmt_hm(-8.0),  "-8:00");
+        assert_eq!(fmt_hm(-8.0), "-8:00");
     }
 
     #[test]

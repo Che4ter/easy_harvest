@@ -1,0 +1,4 @@
+clippy::many_single_char_names 1
+clippy::too_many_arguments 2
+dead_code 2
+unsafe_code 1

@@ -51,8 +51,7 @@ impl ProjectCache {
     pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
         let dir = data_dir.join("cache");
         std::fs::create_dir_all(&dir)?;
-        let json = serde_json::to_string_pretty(self)
-            .map_err(std::io::Error::other)?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         super::io::atomic_write(&dir.join("project_assignments.json"), &json)
     }
 }
@@ -92,8 +91,7 @@ impl UserDirectoryCache {
     pub fn save(&self, data_dir: &Path) -> Result<(), std::io::Error> {
         let dir = data_dir.join("cache");
         std::fs::create_dir_all(&dir)?;
-        let json = serde_json::to_string_pretty(self)
-            .map_err(std::io::Error::other)?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         super::io::atomic_write(&dir.join("company_users.json"), &json)
     }
 }
@@ -105,19 +103,29 @@ impl UserDirectoryCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harvest::models::{ClientRef, ProjectAssignment, ProjectRef, ProjectTaskAssignment, TaskRef};
+    use crate::harvest::models::{ClientRef, ProjectRef, ProjectTaskAssignment, TaskRef};
 
     fn dummy_assignments() -> Vec<ProjectAssignment> {
         vec![ProjectAssignment {
             id: 1,
-            project: ProjectRef { id: 10, name: "Alpha".into(), code: None },
-            client: ClientRef { id: 20, name: "Acme".into() },
+            project: ProjectRef {
+                id: 10,
+                name: "Alpha".into(),
+                code: None,
+            },
+            client: ClientRef {
+                id: 20,
+                name: "Acme".into(),
+            },
             is_active: true,
             is_project_manager: false,
             budget: None,
             task_assignments: vec![ProjectTaskAssignment {
                 id: 100,
-                task: TaskRef { id: 200, name: "Dev".into() },
+                task: TaskRef {
+                    id: 200,
+                    name: "Dev".into(),
+                },
                 is_active: true,
                 billable: Some(true),
             }],
@@ -162,7 +170,7 @@ mod tests {
             first_name: "Ada".into(),
             last_name: "Lovelace".into(),
             email: "ada@example.com".into(),
-            weekly_capacity: Some(144000),
+            weekly_capacity: Some(144_000),
             is_admin: false,
             is_active: true,
         }]

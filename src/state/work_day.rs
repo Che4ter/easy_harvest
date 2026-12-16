@@ -51,9 +51,10 @@ impl WorkDay {
             return WorkPhase::Ended;
         }
         if let Some(last) = self.breaks.last()
-            && last.end.is_none() {
-                return WorkPhase::OnBreak;
-            }
+            && last.end.is_none()
+        {
+            return WorkPhase::OnBreak;
+        }
         WorkPhase::Working
     }
 
@@ -68,23 +69,28 @@ impl WorkDay {
 
     /// Begin a new break.  Multiple breaks are tracked independently.
     pub fn start_break(&mut self, time: NaiveTime) {
-        self.breaks.push(Break { start: time, end: None });
+        self.breaks.push(Break {
+            start: time,
+            end: None,
+        });
     }
 
     /// End the current (last) open break.
     pub fn end_break(&mut self, time: NaiveTime) {
         if let Some(last) = self.breaks.last_mut()
-            && last.end.is_none() {
-                last.end = Some(time);
-            }
+            && last.end.is_none()
+        {
+            last.end = Some(time);
+        }
     }
 
     /// End the work day.  Automatically closes an open break.
     pub fn end(&mut self, time: NaiveTime) {
         if let Some(last) = self.breaks.last_mut()
-            && last.end.is_none() {
-                last.end = Some(time);
-            }
+            && last.end.is_none()
+        {
+            last.end = Some(time);
+        }
         self.end_time = Some(time);
     }
 
@@ -115,9 +121,8 @@ impl WorkDay {
     /// so the break does not inflate the count.  Returns zero if the day has
     /// not started yet.
     pub fn worked_duration(&self, now: NaiveTime) -> Duration {
-        let start = match self.start_time {
-            Some(t) => t,
-            None => return Duration::zero(),
+        let Some(start) = self.start_time else {
+            return Duration::zero();
         };
 
         // Choose the reference upper bound.
@@ -126,11 +131,7 @@ impl WorkDay {
             None => {
                 // If currently on break, cap at that break's start.
                 if let Some(last) = self.breaks.last() {
-                    if last.end.is_none() {
-                        last.start
-                    } else {
-                        now
-                    }
+                    if last.end.is_none() { last.start } else { now }
                 } else {
                     now
                 }

@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Datelike, EasyHarvest, HolidayStats, Local, Message, NaiveDate, OvertimeAdjustmentForm,
+    OvertimeAdjustmentStore, Page, Task, YearBalance,
+};
 use crate::state::settings::YearCarryover;
 use crate::state::team::TeamMember;
 use std::collections::HashMap;
@@ -139,9 +142,16 @@ impl EasyHarvest {
         if !self.settings.team_lead_mode {
             return Task::none();
         }
-        let ids: Vec<i64> = self.team_settings.members.iter().map(|m| m.harvest_user_id).collect();
+        let ids: Vec<i64> = self
+            .team_settings
+            .members
+            .iter()
+            .map(|m| m.harvest_user_id)
+            .collect();
         Task::batch(
-            ids.into_iter().map(|id| self.update_team(TeamMsg::CarryoverSyncStart(id))).collect::<Vec<_>>()
+            ids.into_iter()
+                .map(|id| self.update_team(TeamMsg::CarryoverSyncStart(id)))
+                .collect::<Vec<_>>(),
         )
     }
 
@@ -157,7 +167,12 @@ impl EasyHarvest {
         if !self.settings.team_lead_mode {
             return Task::none();
         }
-        let ids: Vec<i64> = self.team_settings.members.iter().map(|m| m.harvest_user_id).collect();
+        let ids: Vec<i64> = self
+            .team_settings
+            .members
+            .iter()
+            .map(|m| m.harvest_user_id)
+            .collect();
         for &id in &ids {
             if let Some(member) = self.team_settings.member_mut(id) {
                 member.carryover.retain(|_, v| v.is_user_defined);
@@ -169,7 +184,9 @@ impl EasyHarvest {
         }
         self.save_team_or_warn();
         Task::batch(
-            ids.into_iter().map(|id| self.update_team(TeamMsg::CarryoverSyncStart(id))).collect::<Vec<_>>()
+            ids.into_iter()
+                .map(|id| self.update_team(TeamMsg::CarryoverSyncStart(id)))
+                .collect::<Vec<_>>(),
         )
     }
 
@@ -181,16 +198,25 @@ impl EasyHarvest {
                 }
                 self.team.r#gen += 1;
                 for member in &self.team_settings.members {
-                    self.team.stats.entry(member.harvest_user_id).or_default().loading = true;
+                    self.team
+                        .stats
+                        .entry(member.harvest_user_id)
+                        .or_default()
+                        .loading = true;
                 }
                 let members: Vec<TeamMember> = self.team_settings.members.clone();
                 Task::batch(
-                    members.iter().map(|m| self.load_team_member_stats_task(m)).collect::<Vec<_>>()
+                    members
+                        .iter()
+                        .map(|m| self.load_team_member_stats_task(m))
+                        .collect::<Vec<_>>(),
                 )
             }
 
             TeamMsg::MemberStatsLoaded(r#gen, user_id, result) => {
-                if r#gen != self.team.r#gen { return Task::none(); }
+                if r#gen != self.team.r#gen {
+                    return Task::none();
+                }
                 let entry = self.team.stats.entry(user_id).or_default();
                 entry.loading = false;
                 match result {
@@ -247,7 +273,9 @@ impl EasyHarvest {
                     overtime_adjustments: OvertimeAdjustmentStore::default(),
                 });
                 if let Err(e) = self.team_settings.save(&self.settings.data_dir) {
-                    self.team_settings.members.retain(|m| m.harvest_user_id != harvest_user_id);
+                    self.team_settings
+                        .members
+                        .retain(|m| m.harvest_user_id != harvest_user_id);
                     self.error_banner = Some(format!("Failed to save team roster: {e}"));
                     return Task::none();
                 }
@@ -260,7 +288,9 @@ impl EasyHarvest {
             }
 
             TeamMsg::RemoveMember(id) => {
-                self.team_settings.members.retain(|m| m.harvest_user_id != id);
+                self.team_settings
+                    .members
+                    .retain(|m| m.harvest_user_id != id);
                 self.team.stats.remove(&id);
                 self.team.adjustment_forms.remove(&id);
                 self.team.first_work_day_inputs.remove(&id);
@@ -343,27 +373,29 @@ impl EasyHarvest {
                 // Falls back to the member's stored value (formatted the same way the
                 // field displays it) when nothing was typed, so clicking Save without
                 // editing the field doesn't wipe an already-set first work day.
-                let raw = self.team.first_work_day_inputs.get(&id).cloned().unwrap_or_else(|| {
-                    self.team_settings
-                        .member(id)
-                        .and_then(|m| m.first_work_day)
-                        .map(|d| d.format("%d.%m.%Y").to_string())
-                        .unwrap_or_default()
-                });
+                let raw = self
+                    .team
+                    .first_work_day_inputs
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        self.team_settings
+                            .member(id)
+                            .and_then(|m| m.first_work_day)
+                            .map_or_default(|d| d.format("%d.%m.%Y").to_string())
+                    });
                 let raw = raw.trim().to_string();
                 let parsed = if raw.is_empty() {
                     None
+                } else if let Ok(d) = NaiveDate::parse_from_str(&raw, "%d.%m.%Y") {
+                    Some(d)
                 } else {
-                    match NaiveDate::parse_from_str(&raw, "%d.%m.%Y") {
-                        Ok(d) => Some(d),
-                        Err(_) => {
-                            self.error_banner =
-                                Some("Invalid first work day — use DD.MM.YYYY.".into());
-                            return Task::none();
-                        }
-                    }
+                    self.error_banner = Some("Invalid first work day — use DD.MM.YYYY.".into());
+                    return Task::none();
                 };
-                let Some(member) = self.team_settings.member_mut(id) else { return Task::none(); };
+                let Some(member) = self.team_settings.member_mut(id) else {
+                    return Task::none();
+                };
                 let fwd_changed = member.first_work_day != parsed;
                 member.first_work_day = parsed;
                 if fwd_changed {
@@ -412,8 +444,7 @@ impl EasyHarvest {
                     // No entries yet — expected for a brand-new hire, not an error.
                     Ok(None) => Task::none(),
                     Err(e) => {
-                        self.error_banner =
-                            Some(format!("Auto-detect first work day failed: {e}"));
+                        self.error_banner = Some(format!("Auto-detect first work day failed: {e}"));
                         Task::none()
                     }
                 }
@@ -428,12 +459,16 @@ impl EasyHarvest {
                 // Same fallback as FirstWorkDaySave: use the member's stored value
                 // when nothing was typed, so an untouched field can't be blanked
                 // into a parse error or an unintended overwrite.
-                let raw = self.team.work_percentage_inputs.get(&id).cloned().unwrap_or_else(|| {
-                    self.team_settings
-                        .member(id)
-                        .map(|m| format!("{:.0}", m.work_percentage * 100.0))
-                        .unwrap_or_default()
-                });
+                let raw = self
+                    .team
+                    .work_percentage_inputs
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        self.team_settings
+                            .member(id)
+                            .map_or_default(|m| format!("{:.0}", m.work_percentage * 100.0))
+                    });
                 let percentage = match raw.trim().replace(',', ".").parse::<f64>() {
                     Ok(v) if v > 0.0 && v <= 100.0 => v / 100.0,
                     _ => {
@@ -441,7 +476,9 @@ impl EasyHarvest {
                         return Task::none();
                     }
                 };
-                let Some(member) = self.team_settings.member_mut(id) else { return Task::none(); };
+                let Some(member) = self.team_settings.member_mut(id) else {
+                    return Task::none();
+                };
                 member.work_percentage = percentage;
                 self.save_team_or_warn();
                 self.team.work_percentage_inputs.remove(&id);
@@ -470,12 +507,22 @@ impl EasyHarvest {
 
             TeamMsg::CarryoverSyncStart(id) => {
                 let current_year = Local::now().naive_local().date().year();
-                let Some(member) = self.team_settings.member(id) else { return Task::none(); };
-                let Some(fwd) = member.first_work_day else { return Task::none(); };
+                let Some(member) = self.team_settings.member(id) else {
+                    return Task::none();
+                };
+                let Some(fwd) = member.first_work_day else {
+                    return Task::none();
+                };
                 let start = fwd.year();
                 let r#gen = *self.team.carryover_sync_gen.entry(id).or_default();
-                match crate::stats::first_missing_carryover_year(&member.carryover, start, current_year) {
-                    Some(first_missing) => self.load_team_carryover_sync_task(member, first_missing, r#gen),
+                match crate::stats::first_missing_carryover_year(
+                    &member.carryover,
+                    start,
+                    current_year,
+                ) {
+                    Some(first_missing) => {
+                        self.load_team_carryover_sync_task(member, first_missing, r#gen)
+                    }
                     None => Task::none(),
                 }
             }
@@ -490,15 +537,20 @@ impl EasyHarvest {
                 if let Some(member) = self.team_settings.member_mut(id) {
                     match result {
                         Ok((balance, holidays)) => {
-                            let user_defined =
-                                member.carryover.get(&next).is_some_and(|c| c.is_user_defined);
+                            let user_defined = member
+                                .carryover
+                                .get(&next)
+                                .is_some_and(|c| c.is_user_defined);
                             if !user_defined {
                                 let epd = member.expected_hours_per_day(lead_weekly_hours);
-                                member.carryover.insert(next, YearCarryover {
-                                    overtime_hours: balance.total_balance,
-                                    holiday_hours: holidays.days_remaining * epd,
-                                    ..Default::default()
-                                });
+                                member.carryover.insert(
+                                    next,
+                                    YearCarryover {
+                                        overtime_hours: balance.total_balance,
+                                        holiday_hours: holidays.days_remaining * epd,
+                                        ..Default::default()
+                                    },
+                                );
                             }
                         }
                         Err(_) => {
@@ -517,8 +569,12 @@ impl EasyHarvest {
                 let current_year = Local::now().naive_local().date().year();
                 let chain_finished = self.team_settings.member(id).is_some_and(|m| {
                     m.first_work_day.is_some_and(|fwd| {
-                        crate::stats::first_missing_carryover_year(&m.carryover, fwd.year(), current_year)
-                            .is_none()
+                        crate::stats::first_missing_carryover_year(
+                            &m.carryover,
+                            fwd.year(),
+                            current_year,
+                        )
+                        .is_none()
                     })
                 });
                 if chain_finished {
@@ -533,7 +589,9 @@ impl EasyHarvest {
             }
 
             TeamMsg::AdjShowForm(id) => {
-                self.team.adjustment_forms.insert(id, OvertimeAdjustmentForm::default());
+                self.team
+                    .adjustment_forms
+                    .insert(id, OvertimeAdjustmentForm::default());
                 Task::none()
             }
 
@@ -543,27 +601,40 @@ impl EasyHarvest {
             }
 
             TeamMsg::AdjDateChanged(id, v) => {
-                if let Some(f) = self.team.adjustment_forms.get_mut(&id) { f.date_input = v; f.error = None; }
+                if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
+                    f.date_input = v;
+                    f.error = None;
+                }
                 Task::none()
             }
 
             TeamMsg::AdjHoursChanged(id, v) => {
-                if let Some(f) = self.team.adjustment_forms.get_mut(&id) { f.hours_input = v; f.error = None; }
+                if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
+                    f.hours_input = v;
+                    f.error = None;
+                }
                 Task::none()
             }
 
             TeamMsg::AdjReasonChanged(id, v) => {
-                if let Some(f) = self.team.adjustment_forms.get_mut(&id) { f.reason_input = v; f.error = None; }
+                if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
+                    f.reason_input = v;
+                    f.error = None;
+                }
                 Task::none()
             }
 
             TeamMsg::AdjSubmit(id) => {
                 let current_year = Local::now().naive_local().date().year();
-                let Some(form) = self.team.adjustment_forms.get(&id).cloned() else { return Task::none(); };
+                let Some(form) = self.team.adjustment_forms.get(&id).cloned() else {
+                    return Task::none();
+                };
                 let validated = match form.validate(current_year) {
                     Ok(v) => v,
                     Err(e) => {
-                        if let Some(f) = self.team.adjustment_forms.get_mut(&id) { f.error = Some(e); }
+                        if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
+                            f.error = Some(e);
+                        }
                         return Task::none();
                     }
                 };
@@ -571,20 +642,24 @@ impl EasyHarvest {
                 if let Some(member) = self.team_settings.member_mut(id) {
                     let adj_id = member.overtime_adjustments.next_id;
                     member.overtime_adjustments.next_id += 1;
-                    member.overtime_adjustments.adjustments_for_mut(adj_year).push(
-                        crate::state::overtime_adjustments::OvertimeAdjustment {
+                    member
+                        .overtime_adjustments
+                        .adjustments_for_mut(adj_year)
+                        .push(crate::state::overtime_adjustments::OvertimeAdjustment {
                             id: adj_id,
                             date: validated.date.format("%Y-%m-%d").to_string(),
                             hours: validated.hours,
                             reason: validated.reason,
-                        }
-                    );
+                        });
                     if !self.save_team_or_warn() {
                         // Roll back so displayed data matches disk, and leave the
                         // form open so the lead can retry instead of it silently
                         // closing on a failed save.
                         if let Some(member) = self.team_settings.member_mut(id) {
-                            member.overtime_adjustments.adjustments_for_mut(adj_year).retain(|a| a.id != adj_id);
+                            member
+                                .overtime_adjustments
+                                .adjustments_for_mut(adj_year)
+                                .retain(|a| a.id != adj_id);
                         }
                         return Task::none();
                     }
@@ -595,22 +670,27 @@ impl EasyHarvest {
 
             TeamMsg::AdjDelete(id, adj_id) => {
                 let current_year = Local::now().naive_local().date().year();
-                let removed: Vec<_> = self.team_settings.member(id)
-                    .map(|m| {
-                        m.overtime_adjustments.adjustments_for(current_year)
-                            .iter()
-                            .filter(|a| a.id == adj_id)
-                            .cloned()
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let removed: Vec<_> = self.team_settings.member(id).map_or_default(|m| {
+                    m.overtime_adjustments
+                        .adjustments_for(current_year)
+                        .iter()
+                        .filter(|a| a.id == adj_id)
+                        .cloned()
+                        .collect()
+                });
                 if let Some(member) = self.team_settings.member_mut(id) {
-                    member.overtime_adjustments.adjustments_for_mut(current_year).retain(|a| a.id != adj_id);
+                    member
+                        .overtime_adjustments
+                        .adjustments_for_mut(current_year)
+                        .retain(|a| a.id != adj_id);
                 }
                 if !self.save_team_or_warn() {
                     // Roll back so displayed data matches disk.
                     if let Some(member) = self.team_settings.member_mut(id) {
-                        member.overtime_adjustments.adjustments_for_mut(current_year).extend(removed);
+                        member
+                            .overtime_adjustments
+                            .adjustments_for_mut(current_year)
+                            .extend(removed);
                     }
                     return Task::none();
                 }
@@ -624,7 +704,8 @@ impl EasyHarvest {
                 if !self.team.directory.is_empty() {
                     return Task::none();
                 }
-                if let Some(cache) = crate::state::cache::UserDirectoryCache::load(&self.settings.data_dir)
+                if let Some(cache) =
+                    crate::state::cache::UserDirectoryCache::load(&self.settings.data_dir)
                     && cache.is_valid()
                 {
                     self.team.directory = cache.users;
@@ -654,7 +735,8 @@ impl EasyHarvest {
                         self.team.directory_error = None;
                         let cache = crate::state::cache::UserDirectoryCache::new(users.clone());
                         if let Err(e) = cache.save(&self.settings.data_dir) {
-                            self.error_banner = Some(format!("Failed to cache user directory: {e}"));
+                            self.error_banner =
+                                Some(format!("Failed to cache user directory: {e}"));
                         }
                         self.team.directory = users;
                     }
@@ -670,7 +752,8 @@ impl EasyHarvest {
 
             TeamMsg::DirectoryPick(id) => {
                 if let Some(user) = self.team.directory.iter().find(|u| u.id == id) {
-                    self.team.add_form.name_input = format!("{} {}", user.first_name, user.last_name);
+                    self.team.add_form.name_input =
+                        format!("{} {}", user.first_name, user.last_name);
                     self.team.add_form.id_input = user.id.to_string();
                     self.team.add_form.error = None;
                 }

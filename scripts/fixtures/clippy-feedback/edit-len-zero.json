@@ -1,0 +1,31 @@
+{
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "@FILE@",
+    "old_string": "    if v.is_empty() {",
+    "new_string": "    if v.len() == 0 {",
+    "replace_all": false
+  },
+  "tool_response": {
+    "filePath": "@FILE@",
+    "structuredPatch": [
+      {
+        "oldStart": 2,
+        "oldLines": 7,
+        "newStart": 2,
+        "newLines": 7,
+        "lines": [
+          " ",
+          " /// Returns the first value, or 0 for an empty slice.",
+          " pub fn first_or_zero(v: &[u32]) -> u32 {",
+          "-    if v.is_empty() {",
+          "+    if v.len() == 0 {",
+          "         return 0;",
+          "     }",
+          "     v[0]"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+> **Status (2026-12-16):** current — runtime view of startup, booking time and self-update in easy_harvest 1.12.0 (arc42 chapter 6).
+
+# Runtime view
+
+The app follows iced's model: `EasyHarvest::update(Message)` changes state and
+returns a `Task`; async work (HTTP, file reads) runs inside `Task::perform` and
+comes back as a `Message`; `view` renders state.
+
+## Startup
+
+1. `main` installs the icon and calls `app::run()`, which starts `iced::daemon`.
+2. `EasyHarvest::new` loads bootstrap config, settings, the current month's work
+   days, favorites, templates and the other stores from the data directory, and
+   reads the API token from the OS keyring.
+3. With a token and an account id it builds a `HarvestClient` and opens the day
+   page; otherwise it opens settings. It opens the window and starts the
+   background tasks (fetching the user, entries, project assignments and the
+   update check).
+
+## Booking time (new entry)
+
+1. The user fills the entry form (`EntryForm`: project query, hours, notes) and
+   submits: `EntryMsg::Submit` runs `submit_entry`.
+2. `submit_entry` validates the form, marks it `submitting` (so the button is
+   disabled), records the project/task use in favorites and saves them.
+3. It starts a task that calls `HarvestClient::create_time_entry`; when the user
+   typed hours and asked for a running timer it then calls `restart_timer`.
+4. The result returns as `EntryMsg::Created`. On success the handler updates the
+   budget figures, clears other running flags when the new entry runs, appends
+   the entry if it belongs to the displayed day and closes the form. On error
+   it clears `submitting` and shows the message. While impersonating, the
+   response is ignored.
+
+Editing an entry takes the same path through `update_time_entry` and
+`EntryMsg::Updated`.
+
+## Self-update
+
+1. At startup `check_for_update_task` asks the GitHub releases API for the
+   latest release and compares its tag with the running version. Errors are
+   ignored; a newer stable release gives `UpdateState::Available`.
+2. The user chooses "Update now" (`Message::StartUpdate`): state `Downloading`,
+   `update_installer::download_bytes` fetches the platform asset.
+3. `Message::UpdateDownloaded` checks the bytes against the release's SHA-256
+   digest. A mismatch ends in `UpdateState::Failed`; a match moves to
+   `Installing`.
+4. `install_and_relaunch` writes a temporary file next to the executable,
+   swaps it in with `self_replace` and starts the new process; on success the
+   app exits (`UpdateInstalled(Ok)`). A failure before the swap returns to a
+   retryable `Failed` state.
+   If the swap succeeded but the new process does not start
+   (`InstallError::RelaunchFailed`), the state is
+   `UpdateState::InstalledNeedsManualRestart`: the new binary is already in
+   place, so there is no retry-download button and the user restarts the app
+   by hand (`src/app/update.rs`).

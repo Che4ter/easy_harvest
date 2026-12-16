@@ -75,7 +75,10 @@ pub fn managed_hour_budgets(
 /// positive `budget` of their own (e.g. a yearly education allowance).
 /// Projects in `exclude` (already shown as managed cards) are skipped. Spent
 /// starts at 0 and is filled in from the user's own entries.
-pub fn personal_hour_budgets(assignments: &[ProjectAssignment], exclude: &[i64]) -> Vec<ManagedBudget> {
+pub fn personal_hour_budgets(
+    assignments: &[ProjectAssignment],
+    exclude: &[i64],
+) -> Vec<ManagedBudget> {
     assignments
         .iter()
         .filter(|a| a.is_active && !a.is_project_manager && !exclude.contains(&a.project.id))
@@ -113,13 +116,15 @@ pub fn compute_person_split(
         }
         let slot = per_user.entry(e.user.id).or_insert((None, 0.0));
         if slot.0.is_none() {
-            slot.0 = e.user.name.clone();
+            slot.0.clone_from(&e.user.name);
         }
         slot.1 += e.hours;
     }
 
-    let mut users: Vec<(i64, Option<String>, f64)> =
-        per_user.into_iter().map(|(id, (n, h))| (id, n, h)).collect();
+    let mut users: Vec<(i64, Option<String>, f64)> = per_user
+        .into_iter()
+        .map(|(id, (n, h))| (id, n, h))
+        .collect();
     let by_hours = |a: &(i64, Option<String>, f64), b: &(i64, Option<String>, f64)| {
         b.2.total_cmp(&a.2).then(a.0.cmp(&b.0))
     };
@@ -153,7 +158,11 @@ pub fn compute_person_split(
         .collect();
     let others_hours: f64 = others.iter().map(|u| u.2).sum();
     if others_hours > 0.0 {
-        segments.push(Segment { user_id: None, label: "Others".to_string(), hours: others_hours });
+        segments.push(Segment {
+            user_id: None,
+            label: "Others".to_string(),
+            hours: others_hours,
+        });
     }
 
     let mut approximate = false;
@@ -166,7 +175,10 @@ pub fn compute_person_split(
         }
         approximate = t > 0.0 && (raw - t).abs() / t > 0.05;
     }
-    PersonSplit { segments, approximate }
+    PersonSplit {
+        segments,
+        approximate,
+    }
 }
 
 #[cfg(test)]
@@ -177,8 +189,15 @@ mod tests {
     fn assignment(project_id: i64, manager: bool) -> ProjectAssignment {
         ProjectAssignment {
             id: project_id,
-            project: ProjectRef { id: project_id, name: format!("P{project_id}"), code: None },
-            client: ClientRef { id: 1, name: "Fallback".into() },
+            project: ProjectRef {
+                id: project_id,
+                name: format!("P{project_id}"),
+                code: None,
+            },
+            client: ClientRef {
+                id: 1,
+                name: "Fallback".into(),
+            },
             is_active: true,
             is_project_manager: manager,
             budget: None,
@@ -214,10 +233,23 @@ mod tests {
             approval_status: None,
             billable: false,
             timer_started_at: None,
-            project: ProjectRef { id: 1, name: "P".into(), code: None },
-            task: TaskRef { id: task_id, name: "T".into() },
-            client: ClientRef { id: 1, name: "C".into() },
-            user: UserRef { id: user_id, name: Some(format!("U{user_id}")) },
+            project: ProjectRef {
+                id: 1,
+                name: "P".into(),
+                code: None,
+            },
+            task: TaskRef {
+                id: task_id,
+                name: "T".into(),
+            },
+            client: ClientRef {
+                id: 1,
+                name: "C".into(),
+            },
+            user: UserRef {
+                id: user_id,
+                name: Some(format!("U{user_id}")),
+            },
             created_at: String::new(),
             updated_at: String::new(),
         }
@@ -233,7 +265,11 @@ mod tests {
 
     #[test]
     fn filters_to_managed_hour_budgets() {
-        let assignments = vec![assignment(1, true), assignment(2, true), assignment(3, false)];
+        let assignments = vec![
+            assignment(1, true),
+            assignment(2, true),
+            assignment(3, false),
+        ];
         let reports = vec![
             report(1, "project", Some(100.0)),
             report(2, "project_cost", Some(100.0)),
@@ -285,7 +321,12 @@ mod tests {
     fn split_current_user_always_named() {
         let split = compute_person_split(&six_users(), None, None, Some(6), 4);
         assert_eq!(split.segments.len(), 5);
-        assert!(split.segments.iter().any(|s| s.user_id == Some(6) && s.label == "You"));
+        assert!(
+            split
+                .segments
+                .iter()
+                .any(|s| s.user_id == Some(6) && s.label == "You")
+        );
         let others = split.segments.last().unwrap();
         assert_eq!(others.user_id, None);
         assert_eq!(others.hours, 7.0 + 6.0); // displaced user 4 plus user 5
