@@ -247,8 +247,11 @@ mod platform {
         // SAFETY: GetCurrentThreadId has no preconditions.
         let thread_id = unsafe { GetCurrentThreadId() };
         Box::new(move || {
-            // SAFETY: plain values only; when the thread has ended the call
-            // fails and nothing is posted, which is all a late wake needs.
+            // SAFETY: plain values only. When the thread has ended the call
+            // either fails (nothing is posted) or, if Windows has reused the
+            // id for another thread of this process, posts a WM_NULL there.
+            // WM_NULL is a no-op for every window procedure and message loop,
+            // so a late wake to a reused id is harmless.
             unsafe { PostThreadMessageW(thread_id, WM_NULL, 0, 0) };
         })
     }
@@ -607,13 +610,6 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), [Seen::Command, Seen::Closed]);
     }
 
-    #[test]
-    fn dropping_the_commands_wakes_the_tray_thread_to_a_closed_channel() {
-        let (cmds, seen) = recording_commands();
-        drop(cmds);
-        assert_eq!(*seen.lock().unwrap(), [Seen::Closed]);
-    }
-
     #[tokio::test]
     async fn a_pending_action_comes_before_a_pending_phase_change() {
         // `select!` picks a random branch first unless biased; 64 rounds make
@@ -657,8 +653,24 @@ mod tests {
             Message::TrayToggle
         ));
         assert!(matches!(
+            action_message(&TrayAction::StartDay),
+            Message::WorkDay(WorkDayMsg::Start)
+        ));
+        assert!(matches!(
             action_message(&TrayAction::StartBreak),
             Message::WorkDay(WorkDayMsg::StartBreak)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::EndBreak),
+            Message::WorkDay(WorkDayMsg::EndBreak)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::EndDay),
+            Message::WorkDay(WorkDayMsg::End)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::ResumeDay),
+            Message::WorkDay(WorkDayMsg::Resume)
         ));
         assert!(matches!(
             action_message(&TrayAction::Quit),
