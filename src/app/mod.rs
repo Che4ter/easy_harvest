@@ -332,16 +332,14 @@ impl Clock {
         }
     }
 
-    /// The current instant as local wall-clock time. The system clock uses the
-    /// system time zone; a fixed clock reads at UTC+0, so tests do not depend
-    /// on the machine's zone.
+    /// `instant` (read from this clock) as local wall-clock time. The system
+    /// clock uses the system time zone; a fixed clock reads at UTC+0, so tests
+    /// do not depend on the machine's zone.
     #[must_use]
-    pub fn local_now(&self) -> LocalDateTime {
+    pub fn local_at(&self, instant: Timestamp) -> LocalDateTime {
         match self {
-            Self::System => self.now().to_local(),
-            Self::Fixed(instant) => instant
-                .to_local_at_offset(0)
-                .unwrap_or_else(|| instant.to_local()),
+            Self::System => instant.to_local(),
+            Self::Fixed(_) => instant.to_utc(),
         }
     }
 }
@@ -603,7 +601,7 @@ impl EasyHarvest {
     /// Re-read the clock; called at the top of every `update`.
     pub(super) fn refresh_now(&mut self) {
         self.now_stamp = self.clock.now();
-        self.now = self.clock.local_now();
+        self.now = self.clock.local_at(self.now_stamp);
     }
 
     pub(crate) fn new() -> (Self, Task<Message>) {
@@ -614,7 +612,7 @@ impl EasyHarvest {
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         let clock = Clock::System;
         let now_stamp = clock.now();
-        let now = clock.local_now();
+        let now = clock.local_at(now_stamp);
         let today = now.date();
         let StartupStores {
             settings,
@@ -821,12 +819,13 @@ impl EasyHarvest {
         let overtime_adjustments = OvertimeAdjustmentStore::load(data_dir).0;
         let team_settings = crate::state::team::TeamSettings::load(data_dir).0;
         // 2025-01-15 12:00:00 UTC.
-        let clock = Clock::Fixed(Timestamp::from_unix_seconds(1_736_942_400).unwrap());
+        let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
+        let clock = Clock::Fixed(now_stamp);
         let mut state = Self {
             page: Page::Day,
             clock,
-            now: clock.local_now(),
-            now_stamp: clock.now(),
+            now: clock.local_at(now_stamp),
+            now_stamp,
             settings,
             client: None,
             credentials: Box::new(crate::state::token::fake::MemoryStore::default()),

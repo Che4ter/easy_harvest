@@ -1445,13 +1445,9 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     // comfortably larger than the ~1h17m worked so far.
     assert!((app.settings.expected_hours_per_day() - 8.2).abs() < 1e-9);
 
+    // The test clock reads 12:00, so 77 minutes earlier is the same day.
     let now = app.now.time();
-    // Subtracting 77 minutes near local midnight would cross into the
-    // previous day; clamp to midnight instead, and compute the expected
-    // worked duration the same way, so the assertion stays exact no matter
-    // what time of day the suite runs.
-    let midnight = crate::time::Time::new(0, 0, 0).unwrap();
-    let start = now.minus_minutes(77).unwrap_or(midnight);
+    let start = now.minus_minutes(77).unwrap();
     // Round the same way production does (seconds/3600 hours, then *60
     // rounded) rather than truncating, so this matches exactly.
     let worked_secs = start.duration_until(now).seconds();
@@ -4766,11 +4762,14 @@ fn day_rolls_over_on_first_message_after_midnight() {
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
     let day = app.now.date();
     assert_eq!(day, crate::time::Date::new(2025, 1, 14).unwrap());
+    let selected = app.current_date;
 
     app.clock = clock_at(BEFORE_MIDNIGHT + 2);
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
     assert_eq!(app.now.date(), day.add_days(1).unwrap());
     assert_eq!(app.now_stamp, app.clock.now());
+    // The selected date is the user's; the rollover does not move it.
+    assert_eq!(app.current_date, selected);
 }
 
 #[test]

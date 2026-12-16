@@ -62,7 +62,8 @@ module, with the current time passed in. Accepted by the owner on 2026-12-16.
   there are two variants and tests need only a fixed value.
 * `now` is derived in the facade from a `Timestamp` with the system zone
   (`Timestamp::to_local`); tests use a fixed offset
-  (`Timestamp::to_local_at_offset`).
+  (`Timestamp::to_local_at_offset`). A fixed clock reads at UTC+0 so tests do
+  not depend on the machine's zone.
 * `EasyHarvest.current_date` stays the selected date; the reads that set it
   take `self.now`.
 * `now` is refreshed at the top of `EasyHarvest::update` and on the existing
@@ -88,7 +89,10 @@ default features (version 1.0.x) include `tz-system`, which reads the system
 zone through the Windows API, and `tzdb-bundle-platform`, which bundles a zone
 database on Windows only. Task 24 pins the feature set, keeps these two and
 adds `serde`. The owner's manual test on Windows (Task 45) verifies the local
-date.
+date. As built (Task 24): jiff 1.0.3 with `std`, `tz-system`, `tz-fat`,
+`tzdb-bundle-platform`, `tzdb-zoneinfo` and `perf-inline` (the defaults
+without `tzdb-concatenated`, which serves Android only); no `serde` feature,
+because the facade writes and reads the persisted text itself.
 
 ### Consequences
 

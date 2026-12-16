@@ -1,40 +1,38 @@
 //! The time facade (ADR-0005): `Date`, `Time`, `Timestamp`, `LocalDateTime`
 //! and `Weekday`, plus checked calendar-date construction.
 //!
-//! The time library stays inside this module: no public signature names it,
-//! so a library swap changes this file only. Every helper returns `None` for
-//! an impossible value instead of panicking, so callers decide what an empty
-//! range means for them. Serde output is the persisted format of the existing
-//! files (`tests/persisted_format.rs`).
+//! The time library (jiff) stays inside this module: no public signature
+//! names it, so a library swap changes this file only. Every helper returns
+//! `None` for an impossible value instead of panicking, so callers decide what
+//! an empty range means for them. Serde output is the persisted format of the
+//! existing files (`tests/persisted_format.rs`); the parsers and the serde
+//! text are written here, so they keep the behaviour the files and the forms
+//! had under chrono.
 
 use std::fmt;
 
-use chrono::{
-    DateTime, Datelike, Duration as ChronoDuration, FixedOffset, Local, NaiveDate, NaiveDateTime,
-    NaiveTime, Utc,
-};
-use serde::{Deserialize, Serialize};
+use jiff::SignedDuration;
+use jiff::civil;
+use jiff::tz::{Offset, TimeZone};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 /// A calendar date. Serialises as `"YYYY-MM-DD"`, also as a map key.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Date(NaiveDate);
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Date(civil::Date);
 
 /// A wall-clock time of day. Serialises as `"HH:MM:SS"` (a fraction only when
 /// the time has one).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Time(NaiveTime);
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Time(civil::Time);
 
 /// An instant in UTC. Serialises as RFC 3339 with a `Z` suffix and the
 /// sub-second digits in groups of three (`"2026-03-02T08:15:31.500Z"`).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Timestamp(DateTime<Utc>);
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Timestamp(jiff::Timestamp);
 
 /// A date and a time of day on the local wall clock. Not persisted.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LocalDateTime(NaiveDateTime);
+pub struct LocalDateTime(civil::DateTime);
 
 /// A span of whole seconds. Not persisted. Each span is truncated to whole
 /// seconds before summing.
@@ -63,6 +61,8 @@ pub enum Weekday {
 const MONTH_ABBREV: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
+
+const SECONDS_PER_DAY: i64 = 86_400;
 
 impl Weekday {
     /// The English name (`Monday` .. `Sunday`).
@@ -139,103 +139,156 @@ impl std::ops::Sub for Duration {
 }
 
 impl Date {
-    /// `None` for an impossible date.
+    /// `None` for an impossible date or a year outside -9999..=9999.
     #[must_use]
     pub fn new(year: i32, month: u32, day: u32) -> Option<Self> {
-        NaiveDate::from_ymd_opt(year, month, day).map(Self)
+        civil::Date::new(
+            i16::try_from(year).ok()?,
+            i8::try_from(month).ok()?,
+            i8::try_from(day).ok()?,
+        )
+        .ok()
+        .map(Self)
     }
 
     /// The calendar year.
     #[must_use]
     pub fn year(self) -> i32 {
-        self.0.year()
+        i32::from(self.0.year())
     }
 
     /// 1..=12.
     #[must_use]
     pub fn month(self) -> u32 {
-        self.0.month()
+        u32::from(self.0.month().unsigned_abs())
     }
 
     /// 1..=31.
     #[must_use]
     pub fn day(self) -> u32 {
-        self.0.day()
+        u32::from(self.0.day().unsigned_abs())
     }
 
     /// The day of the week.
     #[must_use]
     pub fn weekday(self) -> Weekday {
         match self.0.weekday() {
-            chrono::Weekday::Mon => Weekday::Monday,
-            chrono::Weekday::Tue => Weekday::Tuesday,
-            chrono::Weekday::Wed => Weekday::Wednesday,
-            chrono::Weekday::Thu => Weekday::Thursday,
-            chrono::Weekday::Fri => Weekday::Friday,
-            chrono::Weekday::Sat => Weekday::Saturday,
-            chrono::Weekday::Sun => Weekday::Sunday,
+            civil::Weekday::Monday => Weekday::Monday,
+            civil::Weekday::Tuesday => Weekday::Tuesday,
+            civil::Weekday::Wednesday => Weekday::Wednesday,
+            civil::Weekday::Thursday => Weekday::Thursday,
+            civil::Weekday::Friday => Weekday::Friday,
+            civil::Weekday::Saturday => Weekday::Saturday,
+            civil::Weekday::Sunday => Weekday::Sunday,
         }
     }
 
     /// The ISO 8601 week-numbering year and week number (1..=53).
     #[must_use]
     pub fn iso_week(self) -> (i32, u32) {
-        let week = self.0.iso_week();
-        (week.year(), week.week())
+        let week = self.0.iso_week_date();
+        (
+            i32::from(week.year()),
+            u32::from(week.week().unsigned_abs()),
+        )
     }
 
     /// `days` later (earlier when negative); `None` outside the supported range.
     #[must_use]
     pub fn add_days(self, days: i64) -> Option<Self> {
+        let seconds = days.checked_mul(SECONDS_PER_DAY)?;
         self.0
-            .checked_add_signed(ChronoDuration::try_days(days)?)
+            .checked_add(SignedDuration::from_secs(seconds))
+            .ok()
             .map(Self)
     }
 
     /// Whole days from `self` to `other`; negative when `other` is earlier.
     #[must_use]
     pub fn days_until(self, other: Self) -> i64 {
-        other.0.signed_duration_since(self.0).num_days()
+        self.0.duration_until(other.0).as_secs() / SECONDS_PER_DAY
     }
 
     /// `YYYY-MM-DD`.
     #[must_use]
     pub fn iso(self) -> String {
-        self.0.format("%Y-%m-%d").to_string()
+        self.to_string()
     }
 
     /// `DD.MM.YYYY`.
     #[must_use]
     pub fn swiss(self) -> String {
-        self.0.format("%d.%m.%Y").to_string()
+        format!(
+            "{:02}.{:02}.{}",
+            self.0.day(),
+            self.0.month(),
+            Year(self.0.year())
+        )
     }
 
     /// `YYYY/MM/DD`.
     #[must_use]
     pub fn slash(self) -> String {
-        self.0.format("%Y/%m/%d").to_string()
+        format!(
+            "{}/{:02}/{:02}",
+            Year(self.0.year()),
+            self.0.month(),
+            self.0.day()
+        )
     }
 
     /// English three-letter month name (`Jan` .. `Dec`).
     #[must_use]
     pub fn month_abbrev(self) -> &'static str {
-        usize::try_from(self.0.month0())
-            .ok()
+        usize::from(self.0.month().unsigned_abs())
+            .checked_sub(1)
             .and_then(|index| MONTH_ABBREV.get(index))
             .copied()
             .unwrap_or_default()
     }
 
-    /// Parses `YYYY-MM-DD` (single-digit month and day accepted).
+    /// Parses `YYYY-MM-DD` (single-digit month and day accepted; chrono's
+    /// `%Y-%m-%d`).
     #[must_use]
     pub fn parse_iso(s: &str) -> Option<Self> {
-        NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().map(Self)
+        let mut scan = Scan(s);
+        let year = scan.year()?;
+        scan.literal("-")?;
+        let month = scan.number(2)?;
+        scan.literal("-")?;
+        let day = scan.number(2)?;
+        scan.end()?;
+        date_from_fields(year, month, day)
     }
 
-    /// Parses `DD.MM.YYYY` (single-digit day and month accepted).
+    /// Parses `DD.MM.YYYY` (single-digit day and month accepted; chrono's
+    /// `%d.%m.%Y`).
     #[must_use]
     pub fn parse_swiss(s: &str) -> Option<Self> {
-        NaiveDate::parse_from_str(s, "%d.%m.%Y").ok().map(Self)
+        let mut scan = Scan(s);
+        let day = scan.number(2)?;
+        scan.literal(".")?;
+        let month = scan.number(2)?;
+        scan.literal(".")?;
+        let year = scan.year()?;
+        scan.end()?;
+        date_from_fields(year, month, day)
+    }
+
+    /// The serde reading of a date: chrono's `NaiveDate::from_str`, which also
+    /// allows whitespace around the separators and at the end.
+    fn parse_serde(s: &str) -> Option<Self> {
+        let mut scan = Scan(s);
+        let year = scan.year()?;
+        scan.space();
+        scan.literal("-")?;
+        let month = scan.number(2)?;
+        scan.space();
+        scan.literal("-")?;
+        let day = scan.number(2)?;
+        scan.space();
+        scan.end()?;
+        date_from_fields(year, month, day)
     }
 
     /// First day of the given month; `None` for a month outside 1..=12 or a
@@ -260,7 +313,11 @@ impl Date {
     /// Last day of the given month.
     #[must_use]
     pub fn month_end(year: i32, month: u32) -> Option<Self> {
-        Self::next_month_start(year, month)?.0.pred_opt().map(Self)
+        Self::next_month_start(year, month)?
+            .0
+            .yesterday()
+            .ok()
+            .map(Self)
     }
 
     /// 1 January and 31 December of `year`.
@@ -273,9 +330,9 @@ impl Date {
     #[must_use]
     pub fn shift_month(self, delta: i32) -> Option<Self> {
         // Months since year 0, so the arithmetic is one checked sum.
-        let index = i64::from(self.0.year())
+        let index = i64::from(self.year())
             .checked_mul(12)?
-            .checked_add(i64::from(self.0.month0()))?
+            .checked_add(i64::from(self.month()) - 1)?
             .checked_add(i64::from(delta))?;
         let year = i32::try_from(index.div_euclid(12)).ok()?;
         let month = u32::try_from(index.rem_euclid(12)).ok()? + 1;
@@ -288,42 +345,80 @@ impl Time {
     /// is earlier.
     #[must_use]
     pub fn duration_until(self, other: Self) -> Duration {
-        Duration(other.0.signed_duration_since(self.0).num_seconds())
+        Duration(self.0.duration_until(other.0).as_secs())
     }
 
     /// `None` for an impossible time.
     #[must_use]
     pub fn new(hour: u32, minute: u32, second: u32) -> Option<Self> {
-        NaiveTime::from_hms_opt(hour, minute, second).map(Self)
+        civil::Time::new(
+            i8::try_from(hour).ok()?,
+            i8::try_from(minute).ok()?,
+            i8::try_from(second).ok()?,
+            0,
+        )
+        .ok()
+        .map(Self)
     }
 
     /// `minutes` earlier on the same day; `None` when that crosses midnight.
     #[cfg(test)]
     #[must_use]
     pub(crate) fn minus_minutes(self, minutes: i64) -> Option<Self> {
-        let (time, wrapped) = self
-            .0
-            .overflowing_sub_signed(ChronoDuration::try_minutes(minutes)?);
-        (wrapped == 0).then_some(Self(time))
+        let seconds = minutes.checked_mul(60)?;
+        self.0
+            .checked_sub(SignedDuration::from_secs(seconds))
+            .ok()
+            .map(Self)
     }
 
     /// `HH:MM`.
     #[must_use]
     pub fn hh_mm(self) -> String {
-        self.0.format("%H:%M").to_string()
+        format!("{:02}:{:02}", self.0.hour(), self.0.minute())
     }
 
-    /// Parses `H:MM`/`HH:MM` (single-digit fields accepted, seconds zero).
+    /// Parses `H:MM`/`HH:MM` (single-digit fields accepted, seconds zero;
+    /// chrono's `%H:%M`).
     #[must_use]
     pub fn parse_hh_mm(s: &str) -> Option<Self> {
-        NaiveTime::parse_from_str(s, "%H:%M").ok().map(Self)
+        let mut scan = Scan(s);
+        let hour = scan.number(2)?;
+        scan.literal(":")?;
+        let minute = scan.number(2)?;
+        scan.end()?;
+        time_from_fields(hour, minute, 0, 0)
+    }
+
+    /// The serde reading of a time: chrono's `NaiveTime::from_str`, which
+    /// makes the seconds optional and allows whitespace around the separators
+    /// and at the end.
+    fn parse_serde(s: &str) -> Option<Self> {
+        let mut scan = Scan(s);
+        let hour = scan.number(2)?;
+        scan.space();
+        scan.literal(":")?;
+        let minute = scan.number(2)?;
+        // Seconds are optional: on a mismatch the text after the minutes is
+        // left to the end check, as in chrono.
+        let mut with_seconds = scan;
+        let (second, nanosecond) = match with_seconds.seconds_and_fraction() {
+            Some(fields) => {
+                scan = with_seconds;
+                fields
+            }
+            None => (0, 0),
+        };
+        scan.space();
+        scan.end()?;
+        time_from_fields(hour, minute, second, nanosecond)
     }
 
     /// Whole minutes from `self` to `other`, truncated toward zero; negative
     /// when `other` is earlier.
     #[must_use]
     pub fn minutes_until(self, other: Self) -> i64 {
-        other.0.signed_duration_since(self.0).num_minutes()
+        self.0.duration_until(other.0).as_secs() / 60
     }
 }
 
@@ -331,30 +426,71 @@ impl Timestamp {
     /// Seconds since 1970-01-01T00:00:00Z; `None` outside the supported range.
     #[must_use]
     pub fn from_unix_seconds(seconds: i64) -> Option<Self> {
-        DateTime::from_timestamp(seconds, 0).map(Self)
+        jiff::Timestamp::from_second(seconds).ok().map(Self)
     }
 
     /// Whole seconds from `earlier` to `self`, truncated toward zero.
     #[must_use]
     pub fn seconds_since(self, earlier: Self) -> i64 {
-        self.0.signed_duration_since(earlier.0).num_seconds()
+        self.0.duration_since(earlier.0).as_secs()
     }
 
     /// The local wall-clock time of this instant in the system time zone.
     #[must_use]
     pub fn to_local(self) -> LocalDateTime {
-        LocalDateTime(self.0.with_timezone(&Local).naive_local())
+        LocalDateTime(TimeZone::system().to_datetime(self.0))
+    }
+
+    /// The wall-clock time in UTC.
+    #[must_use]
+    pub fn to_utc(self) -> LocalDateTime {
+        LocalDateTime(Offset::UTC.to_datetime(self.0))
     }
 
     /// The wall-clock time at a fixed UTC offset (seconds east of UTC), for
     /// tests; `None` for an offset of a day or more.
     #[must_use]
     pub fn to_local_at_offset(self, offset_seconds: i32) -> Option<LocalDateTime> {
-        if offset_seconds.unsigned_abs() >= 86_400 {
+        if i64::from(offset_seconds).abs() >= SECONDS_PER_DAY {
             return None;
         }
-        let zone = FixedOffset::east_opt(offset_seconds)?;
-        Some(LocalDateTime(self.0.with_timezone(&zone).naive_local()))
+        let offset = Offset::from_seconds(offset_seconds).ok()?;
+        Some(LocalDateTime(offset.to_datetime(self.0)))
+    }
+
+    /// The serde reading of an instant: chrono's relaxed RFC 3339 (a `T`,
+    /// `t` or space between date and time, unpadded fields, whitespace
+    /// between the parts, `Z`, `UTC` or a numeric offset with or without a
+    /// colon, trailing whitespace).
+    fn parse_serde(s: &str) -> Option<Self> {
+        let mut scan = Scan(s);
+        let year = scan.year()?;
+        scan.space();
+        scan.literal("-")?;
+        let month = scan.number(2)?;
+        scan.space();
+        scan.literal("-")?;
+        let day = scan.number(2)?;
+        let date = date_from_fields(year, month, day)?;
+        scan.date_time_separator()?;
+        let hour = scan.number(2)?;
+        scan.space();
+        scan.literal(":")?;
+        let minute = scan.number(2)?;
+        let (second, nanosecond) = scan.seconds_and_fraction()?;
+        let time = time_from_fields(hour, minute, second, nanosecond)?;
+        scan.space();
+        let offset_seconds = scan.utc_offset()?;
+        scan.space();
+        scan.end()?;
+        if i64::from(offset_seconds).abs() >= SECONDS_PER_DAY {
+            return None;
+        }
+        Offset::from_seconds(offset_seconds)
+            .ok()?
+            .to_timestamp(date.0.to_datetime(time.0))
+            .ok()
+            .map(Self)
     }
 }
 
@@ -366,14 +502,14 @@ impl Timestamp {
     reason = "the one place that reads the system clock (ADR-0005)"
 )]
 pub fn system_now() -> Timestamp {
-    Timestamp(Utc::now())
+    Timestamp(jiff::Timestamp::now())
 }
 
 impl LocalDateTime {
     /// The given date at the given time of day.
     #[must_use]
     pub fn new(date: Date, time: Time) -> Self {
-        Self(date.0.and_time(time.0))
+        Self(date.0.to_datetime(time.0))
     }
 
     /// The date part.
@@ -389,39 +525,312 @@ impl LocalDateTime {
     }
 }
 
-impl fmt::Debug for Date {
+/// A date from parsed fields, with chrono's range checks (month 1..=12,
+/// day 1..=31, then a real calendar date).
+fn date_from_fields(year: i64, month: i64, day: i64) -> Option<Date> {
+    Date::new(
+        i32::try_from(year).ok()?,
+        u32::try_from(month).ok()?,
+        u32::try_from(day).ok()?,
+    )
+}
+
+/// A time from parsed fields. chrono read a second of 60 as a leap second;
+/// jiff has none, so such a time is rejected.
+fn time_from_fields(hour: i64, minute: i64, second: i64, nanosecond: i32) -> Option<Time> {
+    civil::Time::new(
+        i8::try_from(hour).ok()?,
+        i8::try_from(minute).ok()?,
+        i8::try_from(second).ok()?,
+        nanosecond,
+    )
+    .ok()
+    .map(Time)
+}
+
+/// A cursor with the scanning rules of chrono's `parse_from_str`: a numeric
+/// field skips leading whitespace and reads one digit up to its width, a
+/// literal matches exactly, and the input must be used up.
+#[derive(Clone, Copy)]
+struct Scan<'a>(&'a str);
+
+impl Scan<'_> {
+    /// Skips whitespace (chrono's `Space` item).
+    fn space(&mut self) {
+        self.0 = self.0.trim_start();
+    }
+
+    fn literal(&mut self, literal: &str) -> Option<()> {
+        self.0 = self.0.strip_prefix(literal)?;
+        Some(())
+    }
+
+    /// `Some` when nothing is left.
+    fn end(self) -> Option<()> {
+        self.0.is_empty().then_some(())
+    }
+
+    /// One to `max_digits` ASCII digits, no whitespace skipped.
+    fn digits(&mut self, max_digits: usize) -> Option<i64> {
+        let len = self
+            .0
+            .bytes()
+            .take(max_digits)
+            .take_while(u8::is_ascii_digit)
+            .count();
+        let (digits, rest) = self.0.split_at_checked(len)?;
+        if digits.is_empty() {
+            return None;
+        }
+        let value = digits.bytes().try_fold(0_i64, |value, digit| {
+            value
+                .checked_mul(10)?
+                .checked_add(i64::from(digit.wrapping_sub(b'0')))
+        })?;
+        self.0 = rest;
+        Some(value)
+    }
+
+    /// An unsigned field of up to `max_digits` digits after optional
+    /// whitespace (`%m`, `%d`, `%H`, `%M`, `%S`).
+    fn number(&mut self, max_digits: usize) -> Option<i64> {
+        self.space();
+        self.digits(max_digits)
+    }
+
+    /// `%Y`: up to four digits, or any number of digits after a sign.
+    fn year(&mut self) -> Option<i64> {
+        self.space();
+        if let Some(rest) = self.0.strip_prefix('-') {
+            self.0 = rest;
+            self.digits(usize::MAX)?.checked_neg()
+        } else if let Some(rest) = self.0.strip_prefix('+') {
+            self.0 = rest;
+            self.digits(usize::MAX)
+        } else {
+            self.digits(4)
+        }
+    }
+
+    /// `:SS` with an optional `.fraction` (chrono's `%.f`: one to nine
+    /// digits, further digits skipped), then whitespace.
+    fn seconds_and_fraction(&mut self) -> Option<(i64, i32)> {
+        self.space();
+        self.literal(":")?;
+        let second = self.number(2)?;
+        let mut nanosecond = 0;
+        if let Some(rest) = self.0.strip_prefix('.') {
+            self.0 = rest;
+            let before = self.0.len();
+            let value = self.digits(9)?;
+            let used = u32::try_from(before - self.0.len()).ok()?;
+            let scaled = value.checked_mul(10_i64.checked_pow(9_u32.checked_sub(used)?)?)?;
+            nanosecond = i32::try_from(scaled).ok()?;
+            self.0 = self.0.trim_start_matches(|c: char| c.is_ascii_digit());
+        }
+        self.space();
+        Some((second, nanosecond))
+    }
+
+    /// `T`, `t` or one space between the date and the time.
+    fn date_time_separator(&mut self) -> Option<()> {
+        self.0 = self.0.strip_prefix(['T', 't', ' '])?;
+        Some(())
+    }
+
+    /// `UTC` (any case), `Z`, `z` or `±HH[:]MM` (the colon may be missing or
+    /// repeated, whitespace allowed in its place; `−` U+2212 counts as minus).
+    fn utc_offset(&mut self) -> Option<i32> {
+        if let Some(prefix) = self.0.get(..3)
+            && prefix.eq_ignore_ascii_case("UTC")
+        {
+            self.0 = self.0.get(3..)?;
+            return Some(0);
+        }
+        if let Some(rest) = self.0.strip_prefix(['Z', 'z']) {
+            self.0 = rest;
+            return Some(0);
+        }
+        let negative = if let Some(rest) = self.0.strip_prefix('+') {
+            self.0 = rest;
+            false
+        } else {
+            self.0 = self.0.strip_prefix(['-', '\u{2212}'])?;
+            true
+        };
+        let hours = self.two_digits()?;
+        self.0 = self
+            .0
+            .trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+        let minutes = self.two_digits()?;
+        if minutes > 59 {
+            return None;
+        }
+        let seconds = hours * 3600 + minutes * 60;
+        Some(if negative { -seconds } else { seconds })
+    }
+
+    /// Exactly two ASCII digits.
+    fn two_digits(&mut self) -> Option<i32> {
+        let (digits, rest) = self.0.split_at_checked(2)?;
+        if !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        self.0 = rest;
+        digits.parse().ok()
+    }
+}
+
+/// chrono's year: four digits in 0..=9999, otherwise with a sign (`-0001`).
+struct Year(i16);
+
+impl fmt::Display for Year {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.0, f)
+        if (0..=9999).contains(&self.0) {
+            write!(f, "{:04}", self.0)
+        } else {
+            write!(f, "{:+05}", self.0)
+        }
+    }
+}
+
+/// The sub-second digits in groups of three, nothing when zero (chrono's
+/// `AutoSi`).
+struct Fraction(i32);
+
+impl fmt::Display for Fraction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let nanos = self.0;
+        if nanos == 0 {
+            Ok(())
+        } else if nanos % 1_000_000 == 0 {
+            write!(f, ".{:03}", nanos / 1_000_000)
+        } else if nanos % 1_000 == 0 {
+            write!(f, ".{:06}", nanos / 1_000)
+        } else {
+            write!(f, ".{nanos:09}")
+        }
     }
 }
 
 impl fmt::Display for Date {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+        write!(
+            f,
+            "{}-{:02}-{:02}",
+            Year(self.0.year()),
+            self.0.month(),
+            self.0.day()
+        )
     }
 }
 
-impl fmt::Debug for Time {
+impl fmt::Debug for Date {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.0, f)
+        fmt::Display::fmt(self, f)
     }
 }
 
 impl fmt::Display for Time {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+        write!(
+            f,
+            "{:02}:{:02}:{:02}{}",
+            self.0.hour(),
+            self.0.minute(),
+            self.0.second(),
+            Fraction(self.0.subsec_nanosecond())
+        )
     }
 }
 
-impl fmt::Debug for Timestamp {
+impl fmt::Debug for Time {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.0, f)
+        fmt::Display::fmt(self, f)
     }
 }
 
 impl fmt::Debug for LocalDateTime {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.0, f)
+        write!(f, "{}T{}", self.date(), self.time())
+    }
+}
+
+/// RFC 3339 in UTC with a `Z` suffix, the serde text of a [`Timestamp`].
+struct Rfc3339(Timestamp);
+
+impl fmt::Display for Rfc3339 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}Z", self.0.to_utc())
+    }
+}
+
+impl fmt::Debug for Timestamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&Rfc3339(*self), f)
+    }
+}
+
+impl Serialize for Date {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl Serialize for Time {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl Serialize for Timestamp {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&Rfc3339(*self))
+    }
+}
+
+/// Reads a string with one of the facade's serde parsers.
+struct TextVisitor<T> {
+    parse: fn(&str) -> Option<T>,
+    expecting: &'static str,
+}
+
+impl<T> de::Visitor<'_> for TextVisitor<T> {
+    type Value = T;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.expecting)
+    }
+
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<T, E> {
+        (self.parse)(v).ok_or_else(|| E::invalid_value(de::Unexpected::Str(v), &self))
+    }
+}
+
+impl<'de> Deserialize<'de> for Date {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_str(TextVisitor {
+            parse: Self::parse_serde,
+            expecting: "a date as YYYY-MM-DD",
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for Time {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_str(TextVisitor {
+            parse: Self::parse_serde,
+            expecting: "a time as HH:MM:SS",
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for Timestamp {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_str(TextVisitor {
+            parse: Self::parse_serde,
+            expecting: "an RFC 3339 timestamp",
+        })
     }
 }
 
@@ -435,7 +844,7 @@ mod tests {
         assert_eq!(d(2026, 1, 1).shift_month(-1), Some(d(2025, 12, 1)));
         assert_eq!(d(2026, 5, 1).shift_month(0), Some(d(2026, 5, 1)));
         assert_eq!(d(2026, 5, 1).shift_month(-17), Some(d(2024, 12, 1)));
-        assert_eq!(Date(NaiveDate::MAX).shift_month(12), None);
+        assert_eq!(Date(civil::Date::MAX).shift_month(12), None);
     }
 
     #[test]
@@ -673,6 +1082,65 @@ mod tests {
             let stamp: Timestamp = serde_json::from_str(input).expect("timestamp");
             assert_eq!(serde_json::to_string(&stamp).expect("ser"), output);
         }
+    }
+
+    /// serde reads the shapes chrono's `FromStr` read (checked against
+    /// chrono 0.4.46 before the swap); a leap second is the one exception.
+    #[test]
+    fn serde_reads_what_chrono_read() {
+        let time = |s: &str| serde_json::from_str::<Time>(s).ok();
+        assert_eq!(time(r#""08:03""#), Time::new(8, 3, 0));
+        assert_eq!(time(r#"" 08 : 03 : 27 ""#), Time::new(8, 3, 27));
+        assert_eq!(time(r#""08:03:27 x""#), None);
+        assert_eq!(time(r#""23:59:60""#), None);
+        let fraction = time(r#""08:03:27.5""#).expect("fraction");
+        assert_eq!(
+            serde_json::to_string(&fraction).expect("ser"),
+            r#""08:03:27.500""#
+        );
+
+        let date = |s: &str| serde_json::from_str::<Date>(s).ok();
+        assert_eq!(date(r#"" 2026 - 3 - 2 ""#), Some(d(2026, 3, 2)));
+        assert_eq!(date(r#""2026-02-30""#), None);
+
+        let stamp = |s: &str| {
+            serde_json::from_str::<Timestamp>(s)
+                .ok()
+                .map(|t| serde_json::to_string(&t).expect("ser"))
+        };
+        let utc = Some(r#""2026-03-02T08:15:31Z""#.to_owned());
+        assert_eq!(stamp(r#""2026-03-02 09:15:31+01:00""#), utc);
+        assert_eq!(stamp(r#""2026-03-02T09:15:31 +0100""#), utc);
+        assert_eq!(stamp(r#""2026-03-02t08:15:31 utc ""#), utc);
+        assert_eq!(stamp(r#""2026-03-02T03:15:31−05:00""#), utc);
+        assert_eq!(
+            stamp(r#""2026-03-02T08:15:31.1234567891z""#),
+            Some(r#""2026-03-02T08:15:31.123456789Z""#.to_owned())
+        );
+        assert_eq!(stamp(r#""2026-03-02T08:15:31""#), None);
+        assert_eq!(stamp(r#""2026-03-02T08:15:31+24:00""#), None);
+        assert_eq!(stamp(r#""2026-03-02T08:15:31+01:60""#), None);
+    }
+
+    #[test]
+    fn timestamp_debug_and_utc_view() {
+        let stamp: Timestamp =
+            serde_json::from_str(r#""2026-03-02T08:15:30.120Z""#).expect("timestamp");
+        assert_eq!(format!("{stamp:?}"), "2026-03-02T08:15:30.120Z");
+        let utc = stamp.to_utc();
+        assert_eq!(format!("{utc:?}"), "2026-03-02T08:15:30.120");
+        assert_eq!(Some(utc), stamp.to_local_at_offset(0));
+        assert_eq!(utc.date(), d(2026, 3, 2));
+    }
+
+    #[test]
+    fn years_outside_four_digits_format_with_a_sign() {
+        assert_eq!(d(26, 2, 1).iso(), "0026-02-01");
+        assert_eq!(d(-1, 2, 1).swiss(), "01.02.-0001");
+        assert_eq!(d(-1, 2, 1).slash(), "-0001/02/01");
+        assert_eq!(Date::parse_iso("-0001-02-01"), Some(d(-1, 2, 1)));
+        assert_eq!(Date::parse_iso("+2026-02-01"), Some(d(2026, 2, 1)));
+        assert_eq!(Date::parse_iso("+12026-02-01"), None);
     }
 
     #[test]

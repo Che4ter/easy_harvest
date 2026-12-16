@@ -41,6 +41,12 @@ fn local_now() {
 fn utc_now() {
     let _ = chrono::Utc::now();
 }
+fn jiff_timestamp_now() {
+    let _ = jiff::Timestamp::now();
+}
+fn jiff_zoned_now() {
+    let _ = jiff::ZonedDateTime::now();
+}
 fn system_time_now() {
     let _ = std::time::SystemTime::now();
 }

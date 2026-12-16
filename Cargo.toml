@@ -24,7 +24,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # Date/Time
-chrono = { version = "0.4", features = ["serde"] }
+# Behind the facade `crate::time` only (ADR-0005). Defaults minus `tzdb-concatenated`
+# (Android only); no `serde` feature: the facade writes and reads its own text.
+jiff = { version = "1.0.3", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-bundle-platform", "tzdb-zoneinfo", "perf-inline"] }
 thiserror = "2"
 
 # Credentials — v4 auto-selects the OS backend; no feature flags needed

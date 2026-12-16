@@ -36,5 +36,7 @@ disallowed-methods = [
     # The clock is read once, in `time::system_now`; everything else is passed the time (ADR-0005).
     { path = "chrono::Local::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`time::system_now()` at the one read, otherwise a `now`/`today` parameter" },
     { path = "chrono::Utc::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`time::system_now()` at the one read, otherwise a `now`/`today` parameter" },
+    { path = "jiff::Timestamp::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`time::system_now()` at the one read, otherwise a `now`/`today` parameter" },
+    { path = "jiff::ZonedDateTime::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`time::system_now()` at the one read, otherwise a `now`/`today` parameter" },
     { path = "std::time::SystemTime::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`time::system_now()` at the one read, otherwise a `now`/`today` parameter" },
 ]
