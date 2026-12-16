@@ -12,6 +12,17 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-16-rust-quality-design.md` (§6.6 rebuild rules, §7 phasing). Work list: `docs/decisions/0002-lint-profile.md` (theme table, decision rows, Amendments 1 and 2). Format and conventions: `docs/superpowers/plans/2026-12-16-rust-quality-foundation.md`. Open questions carried over: `docs/quality/checkpoint-1.md`.
 
+## Owner decisions (2026-12-16)
+
+Binding for every task below; they close the plan's open questions.
+
+1. **History:** no rewrite of `rebuild/rust-quality`. Task 44 scrubs the private path and branch name from the files at HEAD only; older commits keep them. Precondition for the first push: the token-storage fix is on `main` (done, `main` 1054fa5).
+2. **Logging (ADR-0004):** option (c) `tracing`, with a file writer in the local data directory (never the synced folder); no token, password or request/response body is ever logged. Task 16 applies it. In the same task: no type that holds the API token (the settings form state and the settings messages included) derives `Debug` without redacting it; a Disconnect failure is shown in the persistent token notice, not the transient banner.
+3. **Exceptions:** accepted as proposed — `drag_event` (`needless_pass_by_value`, signature fixed by iced), the `TimeEntry` booleans (mirror the Harvest API), deliberate discards — each with a reason and a budget line. `float_cmp` sites use `to_bits()`. After clock injection "today" changes on the first message after midnight; accepted (the work-day timer ticks every second).
+4. **Workflow:** theme branches are pushed by the owner after Task 44's scrub so CI runs on Linux and Windows; the per-page UI restructure is out of scope for plan 2 (own plan later); after the split the core crates take the library profile (`missing_docs`, no panics in public functions) and the app crate keeps the application profile; fix the plan numbering in `docs/roadmap.md` as part of Task 43.
+5. **chrono:** replaced by jiff (Tasks 17–24), golden tests first.
+6. **Self-update signing:** not planned — accepted risk (no signing key; GitHub account protected by a passkey).
+
 ## Global Constraints
 
 - One theme per short branch `rebuild/<theme>` off `rebuild/rust-quality`; the owner reviews and merges each branch. Never push, never merge into `main`, never merge a theme branch yourself.
@@ -147,7 +158,7 @@ Today: `cast_possible_truncation` 22, `cast_sign_loss` 9, `cast_precision_loss` 
 
 ### Task 8: Merge `main` into `rebuild/rust-quality` (owner) and make it clean
 
-**Precondition:** both bug-fix branches (tray thread, token storage) are merged into `main` by the owner. Tasks 9–46 wait for this task; Tasks 1–7 do not.
+**Precondition:** both bug-fix branches (tray thread, token storage) and the template-chips change are merged into `main` by the owner (done: `main` 1054fa5, pushed 2026-12-16). Tasks 9–46 wait for this task; Tasks 1–7 do not.
 
 - [ ] **Step 1 (owner):** `git merge main` on `rebuild/rust-quality`, signed by the owner. Conflicts in docs or lint config are resolved toward the integration branch; conflicts in code toward the fix.
 - [ ] **Step 2:** On branch `rebuild/post-merge` off the merge: run the gate. The fix commits were written against `main`'s default clippy, so the profile may warn on them; fix those warnings without changing the fix's behaviour (its regression tests stay green and unchanged). No new `#[expect]`.
