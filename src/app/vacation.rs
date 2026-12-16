@@ -278,7 +278,7 @@ impl EasyHarvest {
                             self.submit_vacation_task(entries_to_create)
                         }
                         Err(e) => {
-                            form.error = Some(e);
+                            form.error = Some(e.to_string());
                             Task::none()
                         }
                     }
@@ -351,7 +351,7 @@ impl EasyHarvest {
                             .delete_time_entry(id)
                             .await
                             .map(|()| id)
-                            .map_err(|e| e.to_string())
+                            .map_err(|e| super::report(&e))
                     },
                     |result| Message::Vacation(VacationMsg::EntryDeleted(result)),
                 )

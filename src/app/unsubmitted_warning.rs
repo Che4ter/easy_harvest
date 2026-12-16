@@ -69,7 +69,7 @@ impl EasyHarvest {
                             .list_unsubmitted_time_entries(user_id, &to)
                             .await
                             .map(|entries| unsubmitted_weeks(&entries, today))
-                            .map_err(|e| e.to_string())
+                            .map_err(|e| super::report(&e))
                     },
                     |r| Message::Unsubmitted(UnsubmittedMsg::Loaded(r)),
                 )
@@ -133,7 +133,7 @@ impl EasyHarvest {
                     .get_company()
                     .await
                     .map(|c| c.base_uri)
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| super::report(&e))
             },
             |r| Message::Unsubmitted(UnsubmittedMsg::CompanyLoaded(r)),
         )

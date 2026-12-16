@@ -21,6 +21,24 @@ use crate::ui::{
 };
 use crate::update_installer::{InstallError, UpdateAssets};
 
+/// Log an error and return the text to show the user.
+///
+/// Logs with `%e` only: `Display` already holds the cause, so the source chain
+/// would write it twice. A `StoreError` adds the file it was working on as the
+/// `path` field, which `Display` leaves out. Never pass a value that holds a
+/// secret or a response body.
+pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
+    let path = e
+        .downcast_ref::<crate::state::StoreError>()
+        .and_then(crate::state::StoreError::path);
+    if let Some(path) = path {
+        tracing::warn!(error = %e, path = %path.display(), "operation failed");
+    } else {
+        tracing::warn!(error = %e, "operation failed");
+    }
+    e.to_string()
+}
+
 mod billable;
 mod budget_split;
 mod entries;

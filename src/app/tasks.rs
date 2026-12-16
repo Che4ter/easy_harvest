@@ -41,10 +41,11 @@ pub(super) async fn book_all_or_undo(
                         undone = false;
                     }
                 }
+                let text = super::report(&e);
                 return Err(if undone {
-                    e.to_string()
+                    text
                 } else {
-                    format!("{e} — some days could not be removed again; check Harvest.")
+                    format!("{text} — some days could not be removed again; check Harvest.")
                 });
             }
         }
@@ -145,7 +146,7 @@ impl EasyHarvest {
                         id: u.id,
                         is_admin: u.is_admin,
                     })
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| super::report(&e))
             },
             Message::CurrentUserLoaded,
         )
@@ -163,7 +164,7 @@ impl EasyHarvest {
                 client
                     .list_all_time_entries(user_id, &date, &date)
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| super::report(&e))
             },
             move |result| Message::Entry(Box::new(EntryMsg::Loaded(r#gen, result))),
         )
@@ -195,7 +196,7 @@ impl EasyHarvest {
                 let assignments = client
                     .list_all_my_project_assignments()
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| super::report(&e))?;
                 // Best-effort cache write: a failure only costs a reload next time.
                 if let Err(e) = ProjectCache::new(assignments.clone()).save(&data_dir) {
                     tracing::warn!(error = %e, "could not save the project cache");
@@ -257,7 +258,7 @@ impl EasyHarvest {
                 let all_entries = client
                     .list_all_time_entries(user_id, &from, &to)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| super::report(&e))?;
 
                 // Use first_work_day as effective start when it falls in the target year so
                 // expected hours are not inflated by months the user wasn't employed yet.
@@ -316,7 +317,7 @@ impl EasyHarvest {
                 let all_entries = client
                     .list_all_time_entries(user_id, &from, &to)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| super::report(&e))?;
 
                 let effective_start = first_work_day.filter(|d| d.year() == year);
                 let (balance, holidays) = year_balance_and_holidays(
@@ -370,7 +371,7 @@ impl EasyHarvest {
                 let all_entries = client
                     .list_all_time_entries(Some(user_id), &from, &to)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| super::report(&e))?;
                 let effective_start = first_work_day.filter(|d| d.year() == year);
                 Ok(year_balance_and_holidays(
                     &all_entries,
@@ -421,7 +422,7 @@ impl EasyHarvest {
                 let all_entries = client
                     .list_all_time_entries(Some(user_id), &from, &to)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| super::report(&e))?;
                 let effective_start = first_work_day.filter(|d| d.year() == year);
                 Ok(year_balance_and_holidays(
                     &all_entries,
@@ -448,7 +449,7 @@ impl EasyHarvest {
             return Task::none();
         };
         Task::perform(
-            async move { client.list_all_users().await.map_err(|e| e.to_string()) },
+            async move { client.list_all_users().await.map_err(|e| super::report(&e)) },
             |result| Message::Team(TeamMsg::DirectoryLoaded(result)),
         )
     }
@@ -471,7 +472,7 @@ impl EasyHarvest {
                 let entries = client
                     .list_all_time_entries(Some(user_id), "2000-01-01", &today)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| super::report(&e))?;
                 Ok(entries
                     .iter()
                     .filter_map(|e| NaiveDate::parse_from_str(&e.spent_date, "%Y-%m-%d").ok())
@@ -497,7 +498,7 @@ impl EasyHarvest {
                 client
                     .list_all_time_entries(user_id, &from, &to)
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| super::report(&e))
             },
             move |result| Message::Vacation(VacationMsg::EntriesLoaded(r#gen, result)),
         )
@@ -531,7 +532,7 @@ impl EasyHarvest {
                 client
                     .list_all_time_entries(user_id, &from, &to)
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| super::report(&e))
             },
             move |result| Message::Billable(BillableMsg::EntriesLoaded(r#gen, result)),
         )
@@ -779,12 +780,12 @@ impl EasyHarvest {
                 let mut all_entries = client
                     .list_all_time_entries(user_id, &from, &to)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| super::report(&e))?;
                 for member_id in member_ids {
                     let theirs = client
                         .list_all_time_entries(Some(member_id), &from, &to)
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| super::report(&e))?;
                     all_entries.extend(theirs);
                 }
                 let filtered: Vec<_> = dedup_entries_by_id(all_entries)
@@ -824,7 +825,7 @@ impl EasyHarvest {
                 match fetched {
                     Ok(data) => Ok(Some(data)),
                     Err(HarvestError::Api { status: 403, .. }) => Ok(None),
-                    Err(e) => Err(e.to_string()),
+                    Err(e) => Err(super::report(&e)),
                 }
             },
             move |result| {
@@ -858,12 +859,12 @@ impl EasyHarvest {
             let personal = m.personal;
             Task::perform(
                 async move {
-                    let _permit = permits.acquire().await.map_err(|e| e.to_string())?;
+                    let _permit = permits.acquire().await.map_err(|e| super::report(&e))?;
                     let counted_tasks: Option<std::collections::HashSet<i64>> = if by_task {
                         let tas = client
                             .list_all_project_task_assignments(project_id)
                             .await
-                            .map_err(|e| e.to_string())?;
+                            .map_err(|e| super::report(&e))?;
                         Some(
                             tas.into_iter()
                                 .filter(|t| t.budget.is_some())
@@ -876,7 +877,7 @@ impl EasyHarvest {
                     let mut entries = client
                         .list_all_project_time_entries(project_id, from.as_deref())
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| super::report(&e))?;
                     if personal {
                         // Only the user's own hours count against a personal
                         // budget; there is no Harvest total to scale to.
@@ -992,6 +993,17 @@ pub(super) fn compute_budget_summaries(
 
 // ── Vacation entry builder (pure, testable) ─────────────────────────────────
 
+/// Why a vacation booking range was rejected. `Display` is the text the form shows.
+#[derive(Debug, thiserror::Error)]
+pub enum VacationEntriesError {
+    #[error("Dates must be in the year {vacation_year}.")]
+    WrongYear { vacation_year: i32 },
+    #[error("From date must be before or equal to To date.")]
+    FromAfterTo,
+    #[error("No workdays in selected range (weekends and holidays excluded).")]
+    NoWorkdays,
+}
+
 pub(super) fn build_vacation_entries(
     from: NaiveDate,
     to: NaiveDate,
@@ -999,14 +1011,14 @@ pub(super) fn build_vacation_entries(
     hours: f64,
     project_id: i64,
     task_id: i64,
-) -> Result<Vec<crate::harvest::models::CreateTimeEntry>, String> {
+) -> Result<Vec<crate::harvest::models::CreateTimeEntry>, VacationEntriesError> {
     use chrono::Weekday;
 
     if from.year() != vacation_year || to.year() != vacation_year {
-        return Err(format!("Dates must be in the year {vacation_year}."));
+        return Err(VacationEntriesError::WrongYear { vacation_year });
     }
     if from > to {
-        return Err("From date must be before or equal to To date.".into());
+        return Err(VacationEntriesError::FromAfterTo);
     }
 
     let holidays = swiss_public_holidays(from.year());
@@ -1027,7 +1039,7 @@ pub(super) fn build_vacation_entries(
         d += chrono::Duration::days(1);
     }
     if entries.is_empty() {
-        return Err("No workdays in selected range (weekends and holidays excluded).".into());
+        return Err(VacationEntriesError::NoWorkdays);
     }
     Ok(entries)
 }

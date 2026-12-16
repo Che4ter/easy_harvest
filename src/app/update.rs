@@ -220,7 +220,7 @@ impl EasyHarvest {
                     async move {
                         crate::update_installer::download_bytes(&assets.binary_url)
                             .await
-                            .map_err(|e| e.to_string())
+                            .map_err(|e| super::report(&e))
                     },
                     Message::UpdateDownloaded,
                 )
@@ -257,7 +257,7 @@ impl EasyHarvest {
                                     // default: self_replace + our own file swap are both
                                     // effectively idempotent to redo).
                                     Err(crate::update_installer::InstallError::ReplaceFailed(
-                                        e.to_string(),
+                                        super::report(&e),
                                     ))
                                 })
                             },

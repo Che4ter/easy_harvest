@@ -37,16 +37,27 @@ pub struct ValidatedBudget {
     pub editing_id: Option<u64>,
 }
 
+/// Why a budget form was rejected. `Display` is the text the form shows.
+#[derive(Debug, thiserror::Error)]
+pub enum BudgetError {
+    #[error("Name is required.")]
+    Name,
+    #[error("Enter a valid positive number for budget hours.")]
+    Hours,
+    #[error("Select at least one project.")]
+    NoProject,
+}
+
 impl BudgetForm {
     /// Check the form and return the validated budget.
     ///
     /// # Errors
     ///
     /// - A message if the name is empty, the budget hours are not a positive finite number (a comma is accepted as decimal separator), or no project is selected.
-    pub fn validate(&self) -> Result<ValidatedBudget, String> {
+    pub fn validate(&self) -> Result<ValidatedBudget, BudgetError> {
         let name = self.name_input.trim().to_string();
         if name.is_empty() {
-            return Err("Name is required.".into());
+            return Err(BudgetError::Name);
         }
         let budget_hours: f64 = self
             .budget_hours_input
@@ -56,9 +67,9 @@ impl BudgetForm {
             // M5-F2: also exclude non-finite values (Infinity, NaN) — they pass the
             // `v > 0.0` check but corrupt budget-remaining calculations downstream.
             .filter(|&v: &f64| v.is_finite() && v > 0.0)
-            .ok_or_else(|| "Enter a valid positive number for budget hours.".to_string())?;
+            .ok_or(BudgetError::Hours)?;
         if self.selected_projects.is_empty() {
-            return Err("Select at least one project.".into());
+            return Err(BudgetError::NoProject);
         }
         let project_ids = self
             .selected_projects
@@ -545,7 +556,7 @@ impl EasyHarvest {
                     Ok(v) => v,
                     Err(e) => {
                         if let Some(f) = &mut self.project_tracking.form {
-                            f.error = Some(e);
+                            f.error = Some(e.to_string());
                         }
                         return Task::none();
                     }

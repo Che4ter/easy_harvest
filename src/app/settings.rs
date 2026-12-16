@@ -45,6 +45,30 @@ pub struct SettingsFormState {
     pub wizard_hours_manual: bool,
 }
 
+/// Why the profile inputs were rejected. `Display` is the text the form shows.
+#[derive(Debug, thiserror::Error)]
+pub enum ProfileError {
+    #[error("Invalid weekly hours (must be 1\u{2013}168)")]
+    WeeklyHours,
+    #[error("Invalid percentage (1\u{2013}100)")]
+    Percentage,
+    #[error("Invalid holiday days")]
+    Holidays,
+    #[error("Invalid first work day \u{2014} use DD.MM.YYYY")]
+    FirstWorkDay(#[source] chrono::ParseError),
+}
+
+/// Why the carryover inputs were rejected. `Display` is the text the form shows.
+#[derive(Debug, thiserror::Error)]
+pub enum CarryoverError {
+    #[error("Invalid year (2000\u{2013}2100)")]
+    Year,
+    #[error("Invalid vacation hours")]
+    HolidayHours,
+    #[error("Invalid overtime hours")]
+    OvertimeHours,
+}
+
 impl SettingsFormState {
     pub fn new(year: i32) -> Self {
         Self {
@@ -59,14 +83,14 @@ impl SettingsFormState {
     /// # Errors
     ///
     /// - A message if the weekly hours are not a number above 0 up to 168, the percentage is not above 0 up to 100, the holiday days are not a whole number up to 365, or the first work day is not empty and not a `DD.MM.YYYY` date.
-    pub fn validate_profile(&self) -> Result<ValidatedProfile, String> {
+    pub fn validate_profile(&self) -> Result<ValidatedProfile, ProfileError> {
         let weekly_hours: f64 = self
             .weekly_hours_input
             .replace(',', ".")
             .parse()
             .ok()
             .filter(|&v: &f64| v > 0.0 && v <= 168.0)
-            .ok_or_else(|| "Invalid weekly hours (must be 1\u{2013}168)".to_string())?;
+            .ok_or(ProfileError::WeeklyHours)?;
         let percentage: f64 = self
             .percentage_input
             .replace(',', ".")
@@ -74,21 +98,18 @@ impl SettingsFormState {
             .ok()
             .filter(|&v| v > 0.0 && v <= 100.0)
             .map(|v| v / 100.0)
-            .ok_or_else(|| "Invalid percentage (1\u{2013}100)".to_string())?;
+            .ok_or(ProfileError::Percentage)?;
         let holidays: u32 = self
             .holidays_input
             .parse::<u32>()
             .ok()
             .filter(|&v| v <= 365)
-            .ok_or_else(|| "Invalid holiday days".to_string())?;
+            .ok_or(ProfileError::Holidays)?;
         let raw = self.first_work_day_input.trim();
         let first_work_day = if raw.is_empty() {
             None
         } else {
-            Some(
-                NaiveDate::parse_from_str(raw, "%d.%m.%Y")
-                    .map_err(|_| "Invalid first work day \u{2014} use DD.MM.YYYY".to_string())?,
-            )
+            Some(NaiveDate::parse_from_str(raw, "%d.%m.%Y").map_err(ProfileError::FirstWorkDay)?)
         };
         Ok(ValidatedProfile {
             weekly_hours,
@@ -103,14 +124,14 @@ impl SettingsFormState {
     /// # Errors
     ///
     /// - A message if the year is not a whole number from 2000 to 2100, or the vacation or overtime hours are not finite numbers.
-    pub fn validate_carryover(&self) -> Result<ValidatedCarryover, String> {
+    pub fn validate_carryover(&self) -> Result<ValidatedCarryover, CarryoverError> {
         let year: i32 = self
             .carryover_year_input
             .trim()
             .parse()
             .ok()
             .filter(|y: &i32| (2000..=2100).contains(y))
-            .ok_or_else(|| "Invalid year (2000\u{2013}2100)".to_string())?;
+            .ok_or(CarryoverError::Year)?;
         // M2-F3: reject non-finite values (NaN / Infinity) — they would silently
         // corrupt carryover calculations downstream.
         let holiday_hours: f64 = self
@@ -119,14 +140,14 @@ impl SettingsFormState {
             .parse::<f64>()
             .ok()
             .filter(|v| v.is_finite())
-            .ok_or_else(|| "Invalid vacation hours".to_string())?;
+            .ok_or(CarryoverError::HolidayHours)?;
         let overtime_hours: f64 = self
             .carryover_overtime_input
             .replace(',', ".")
             .parse::<f64>()
             .ok()
             .filter(|v| v.is_finite())
-            .ok_or_else(|| "Invalid overtime hours".to_string())?;
+            .ok_or(CarryoverError::OvertimeHours)?;
         Ok(ValidatedCarryover {
             year,
             holiday_hours,
@@ -321,7 +342,7 @@ impl EasyHarvest {
                 self.set_templates(Templates::default());
                 self.cached_project_options = Vec::new();
                 self.team.stats.clear();
-                self.error_banner = clear_result.err().map(|e| e.to_string());
+                self.error_banner = clear_result.err().map(|e| super::report(&e));
                 if let Some(banner) =
                     crate::state::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>())
                 {
@@ -413,7 +434,7 @@ impl EasyHarvest {
                             .get_current_user()
                             .await
                             .map(|u| format!("{} {}", u.first_name, u.last_name))
-                            .map_err(|e| e.to_string())
+                            .map_err(|e| super::report(&e))
                     },
                     |result| Message::Settings(SettingsMsg::Connected(result)),
                 )
@@ -430,7 +451,7 @@ impl EasyHarvest {
                         self.token_notice =
                             token::save(&*self.credentials, &token, &self.settings.data_dir)
                                 .err()
-                                .map(|e| e.to_string());
+                                .map(|e| super::report(&e));
                         self.settings.account_id.clone_from(&account_id);
                         self.save_settings_or_warn();
                         let client = match HarvestClient::new(&token, &account_id) {
@@ -624,7 +645,7 @@ impl EasyHarvest {
                 let validated = match self.settings_form.validate_carryover() {
                     Ok(v) => v,
                     Err(e) => {
-                        self.settings_form.carryover_error = Some(e);
+                        self.settings_form.carryover_error = Some(e.to_string());
                         return Task::none();
                     }
                 };
@@ -769,7 +790,7 @@ impl EasyHarvest {
                 let profile = match self.settings_form.validate_profile() {
                     Ok(p) => p,
                     Err(e) => {
-                        self.settings_form.profile_error = Some(e);
+                        self.settings_form.profile_error = Some(e.to_string());
                         return Task::none();
                     }
                 };
@@ -1168,12 +1189,13 @@ fn migrate_data_files(
 /// failed directory step.
 fn migration_error_text(new_dir: &std::path::Path, e: &crate::state::StoreError) -> String {
     use crate::state::StoreError;
+    let text = super::report(e);
     match e {
         StoreError::Write { path, .. } if path == new_dir => {
-            format!("create destination directory: {e}")
+            format!("create destination directory: {text}")
         }
         StoreError::Write { path, .. } if *path == new_dir.join("work_days") => {
-            format!("work_days/ (mkdir): {e}")
+            format!("work_days/ (mkdir): {text}")
         }
         StoreError::Copy { to, .. } => {
             let rel = to.strip_prefix(new_dir).unwrap_or(to);
@@ -1181,11 +1203,11 @@ fn migration_error_text(new_dir: &std::path::Path, e: &crate::state::StoreError)
                 .components()
                 .map(|c| c.as_os_str().to_string_lossy().into_owned())
                 .collect();
-            format!("{}: {e}", name.join("/"))
+            format!("{}: {text}", name.join("/"))
         }
         // Unreachable by construction: `migrate_data_files` only produces the
         // `Write` and `Copy` cases above.
-        _ => e.to_string(),
+        _ => text,
     }
 }
 

@@ -633,7 +633,7 @@ impl EasyHarvest {
                     Ok(v) => v,
                     Err(e) => {
                         if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
-                            f.error = Some(e);
+                            f.error = Some(e.to_string());
                         }
                         return Task::none();
                     }

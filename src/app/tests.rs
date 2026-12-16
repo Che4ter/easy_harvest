@@ -4550,3 +4550,130 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
         ))
     );
 }
+
+// ── validation error texts (ADR-0004: Display equals the old string) ───────
+
+#[test]
+fn profile_error_texts_are_unchanged() {
+    let text = |w: &str, p: &str, h: &str, f: &str| {
+        profile_form(w, p, h, f)
+            .validate_profile()
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        text("0", "80", "25", ""),
+        "Invalid weekly hours (must be 1\u{2013}168)"
+    );
+    assert_eq!(
+        text("41", "0", "25", ""),
+        "Invalid percentage (1\u{2013}100)"
+    );
+    assert_eq!(text("41", "80", "400", ""), "Invalid holiday days");
+    assert_eq!(
+        text("41", "80", "25", "nope"),
+        "Invalid first work day \u{2014} use DD.MM.YYYY"
+    );
+}
+
+#[test]
+fn profile_first_work_day_error_keeps_its_cause() {
+    let e = profile_form("41", "80", "25", "nope")
+        .validate_profile()
+        .unwrap_err();
+    assert!(std::error::Error::source(&e).is_some());
+}
+
+#[test]
+fn carryover_error_texts_are_unchanged() {
+    let text = |y: &str, h: &str, o: &str| {
+        carryover_form(y, h, o)
+            .validate_carryover()
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(text("1999", "1", "1"), "Invalid year (2000\u{2013}2100)");
+    assert_eq!(text("2025", "x", "1"), "Invalid vacation hours");
+    assert_eq!(text("2025", "1", "x"), "Invalid overtime hours");
+}
+
+#[test]
+fn adjustment_error_texts_are_unchanged() {
+    let text = |d: &str, h: &str, r: &str| {
+        OvertimeAdjustmentForm {
+            date_input: d.into(),
+            hours_input: h.into(),
+            reason_input: r.into(),
+            ..Default::default()
+        }
+        .validate(2025)
+        .unwrap_err()
+        .to_string()
+    };
+    assert_eq!(text("x", "1", "r"), "Enter a valid date (DD.MM.YYYY).");
+    assert_eq!(text("01.01.2024", "1", "r"), "Date must be in year 2025.");
+    assert_eq!(
+        text("01.01.2025", "0", "r"),
+        "Enter a non-zero number of hours (negative to subtract)."
+    );
+    assert_eq!(
+        text("01.01.2025", "1", " "),
+        "Enter a reason for the adjustment."
+    );
+}
+
+#[test]
+fn budget_error_texts_are_unchanged() {
+    let text = |n: &str, h: &str, sel: bool| {
+        BudgetForm {
+            name_input: n.into(),
+            budget_hours_input: h.into(),
+            selected_projects: if sel {
+                vec![(1, "P".into(), "C".into())]
+            } else {
+                vec![]
+            },
+            ..Default::default()
+        }
+        .validate()
+        .unwrap_err()
+        .to_string()
+    };
+    assert_eq!(text("", "1", true), "Name is required.");
+    assert_eq!(
+        text("n", "0", true),
+        "Enter a valid positive number for budget hours."
+    );
+    assert_eq!(text("n", "1", false), "Select at least one project.");
+}
+
+#[test]
+fn vacation_entries_error_texts_are_unchanged() {
+    let d = |y, m, day| NaiveDate::from_ymd_opt(y, m, day).unwrap();
+    let text = |from, to| {
+        build_vacation_entries(from, to, 2025, 8.0, 1, 1)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        text(d(2025, 12, 30), d(2026, 1, 2)),
+        "Dates must be in the year 2025."
+    );
+    assert_eq!(
+        text(d(2025, 6, 9), d(2025, 6, 6)),
+        "From date must be before or equal to To date."
+    );
+    assert_eq!(
+        text(d(2025, 6, 7), d(2025, 6, 8)),
+        "No workdays in selected range (weekends and holidays excluded)."
+    );
+}
+
+#[test]
+fn report_returns_the_display_text_without_the_path() {
+    let e = crate::state::StoreError::Write {
+        path: std::path::PathBuf::from("/some/secret-dir/file.json"),
+        source: std::io::Error::other("disk full"),
+    };
+    assert_eq!(super::report(&e), "disk full");
+}
