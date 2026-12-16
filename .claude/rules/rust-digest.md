@@ -10,6 +10,6 @@ paths:
 3. A secret lives in a redacting newtype, never reaches a log, error text or URL, and a file holding one is created with mode 0600. (RSSEC-01, RSSEC-02, RSSEC-04)
 4. HTTP clients come from `reqwest::Client::builder()` with timeouts and `https_only(true)`; TLS verification is never switched off. (RSSEC-09, RSSEC-10, RSSEC-11)
 5. Views are pure; network, keyring and multi-file I/O run in a `Task`, and blocking calls inside a future go through `spawn_blocking`. (RSUI-01, RSUI-08, RSUI-09)
-6. Persisted data is written through the atomic-write helper and stays readable by older and newer app versions. (RSSEC-17, RSSEC-18, RSSEC-19)
+6. Persisted data is written to a temp file in the same directory, synced and renamed over the target, and stays readable by older and newer app versions. (RSSEC-17, RSSEC-18, RSSEC-19)
 7. A test fails when its behaviour is reverted; disk tests run in a `tempfile::tempdir()`. (RSTEST-01, RSTEST-02)
 8. Detail: `rust-code.md` (all Rust), `rust-errors.md` and `rust-security.md` (I/O modules), `rust-ui.md` (iced layer and threads), `rust-tests.md`, `rust-deps.md` (manifests, CI), `rust-design.md` (specs and plans).

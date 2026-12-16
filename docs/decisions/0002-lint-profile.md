@@ -230,6 +230,11 @@ it, so the entry fired 18 times in `tests/harvest_api.rs`, and clippy cannot
 exempt macro-generated test code from a `disallowed-methods` entry. The two
 paths above cover the calls app code would make.
 
+Not listed: `reqwest::Client::default`. It builds the same timeout-less
+client as `Client::new`, but it is a `Default` trait method, and clippy
+0.1.100 does not resolve the path (`does not refer to a reachable
+function`, checked with the probe). Review covers it (rule RSSEC-09).
+
 No `disallowed-types` entry and no threshold change: the research found no
 type to ban crate-wide, and the clippy defaults for `too-many-lines-threshold`
 and `too-many-arguments-threshold` stay.
@@ -257,6 +262,7 @@ such bans (a per-crate file replaces the root one; shared keys are copied).
 | `clippy::disallowed_methods`: `std::thread::sleep` | style (config) | 2 (count) | rebuild theme `async` | both in the tray thread's polling loop; the theme replaces the loop with a blocking channel, then bans the call |
 | `clippy::too_many_arguments` | complexity | 2 (`#[expect]`) | rebuild theme `structure` | `year_balance_and_holidays` (`src/app/tasks.rs`) and `year_to_date_balance` (`src/stats.rs`) take a parameter struct; the lint is on, the theme removes the two `#[expect]` |
 | `dead_code` | rustc | 2 (`#[expect]`) | rebuild theme `structure` | the two unused fields of `LegacyProjectBudget` (`src/state/project_budgets.rs`) are deleted; serde ignores unknown fields there (no `deny_unknown_fields`), so old files still load |
+| `clippy::mod_module_files` | restriction | 4 (`mod.rs` files: `src/app`, `src/harvest`, `src/state`, `src/ui`) | rebuild theme `structure` | one layout per crate, `foo.rs` plus `foo/` (rule RSDESIGN-16); the theme renames the four files at the crate split, then switches the lint on |
 
 `(count)`: call sites counted with `rg` on 2026-12-16, not clippy findings;
 "non-test" excludes `tests/`, `*/tests.rs` and `#[cfg(test)]` items.

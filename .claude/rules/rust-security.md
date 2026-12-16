@@ -37,7 +37,7 @@ paths:
 
 ## Files and the OS
 
-- **RSSEC-17** Persist user data and settings only through the atomic-write helper (temp file, `sync_all`, `rename`), never with `fs::write` onto the live file. *(review: does a save write the target file in place?)*
+- **RSSEC-17** Persist user data and settings by writing a temp file in the same directory, calling `sync_all`, then `rename` over the target (a project helper may wrap this); never `fs::write` onto the live file. *(review: does a save write the target file in place?)*
 - **RSSEC-18** A field added to a persisted struct carries `#[serde(default)]`. *(test: fixture files in the previous format still load)*
 - **RSSEC-19** No persisted struct uses `#[serde(deny_unknown_fields)]`. *(review: would an older app version reject a newer file?)*
 - **RSSEC-20** Quote or escape every path embedded in a command line that the OS or a shell will parse. *(test: the command-line builder keeps a path with spaces and quotes as one argument)*

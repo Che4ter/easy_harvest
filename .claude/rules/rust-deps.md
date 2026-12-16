@@ -11,7 +11,7 @@ paths:
 
 - **RSDEP-01** Lint levels are set once in `[lints.rust]`, `[lints.clippy]` and `[lints.cargo]`, groups at `priority = -1`; a lint enters only in the commit that makes it clean. *(review: does the change add a lint that warns today?)*
 - **RSDEP-02** The warning gate is `-D warnings` on the command line of CI and the local gate script, for the Linux and the Windows target. *(review: does every clippy run in CI cover both targets with -D warnings?)*
-- **RSDEP-03** Never allow cargo's `unused_dependencies`, and keep `rust-version` set. *(check: cargo::unused_dependencies)*
+- **RSDEP-03** Never allow cargo's `unused_dependencies`. *(check: cargo::unused_dependencies)*
 - **RSDEP-04** Every `disallowed-methods` entry in `clippy.toml` has a `reason`, and a `replacement` where one exists. *(review: does the new entry tell the reader what to do instead?)*
 - **RSDEP-05** The commit that adds a direct dependency says its purpose, its maintainer and why std or an existing dependency does not do. *(review: is the new dependency justified in the commit message?)*
 - **RSDEP-06** Every advisory `ignore` in `deny.toml` has an id and a reason, and `cargo deny check` runs in CI. *(planned check: cargo deny check)*
@@ -20,7 +20,9 @@ paths:
 - **RSDEP-09** Every `cargo build`, `test`, `clippy` and `bundle` step in CI runs with `--locked`. *(planned check: a test over .github/workflows)*
 - **RSDEP-10** `[profile.dev]` and `[profile.test]` do not override `debug-assertions` or `overflow-checks`. *(review: does a dev or test profile switch off a runtime check?)*
 - **RSDEP-11** Keep the default `panic = "unwind"` in every profile. *(review: does a profile set panic = "abort"?)*
-- **RSDEP-12** CI runs `cargo fmt --check`, and the crate uses the latest edition. *(planned check: cargo fmt --check)*
+- **RSDEP-12** CI runs `cargo fmt --check`. *(planned check: cargo fmt --check)*
 - **RSDEP-13** Every `actions/checkout` step sets `persist-credentials: false`. *(planned check: zizmor artipacked)*
 - **RSDEP-14** A workflow grants `contents: read` at the top level, and a job asks only for the write scopes its own steps use. *(planned check: zizmor excessive-permissions)*
 - **RSDEP-15** Every workspace member sets `[lints] workspace = true`. *(check: cargo::missing_lints_inheritance)*
+- **RSDEP-16** Every package sets `rust-version`. *(review: does each `[package]` declare rust-version?)*
+- **RSDEP-17** Every package uses the latest stable edition. *(review: is the edition older than the latest stable one?)*

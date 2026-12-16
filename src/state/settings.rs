@@ -255,7 +255,8 @@ fn default_holiday_days() -> u32 {
 /// Effective vacation-day entitlement for `year`.
 ///
 /// Base days per year, prorated by `first_work_day` when employment started
-/// mid-year, plus carryover from the previous year. Shared by `Settings::effective_holiday_days_for` and
+/// mid-year, plus carryover from the previous year. Shared by
+/// `Settings::effective_holiday_days_for` and
 /// `TeamMember::effective_holiday_days_for` (src/state/team.rs) so the two
 /// never drift into separately-maintained copies of the same formula.
 pub fn effective_holiday_days(

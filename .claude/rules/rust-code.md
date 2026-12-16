@@ -13,10 +13,11 @@ paths:
 - **RS-06** A parameter the function does not consume is borrowed (`&str`, `&[T]`, `&Path`), and no `.clone()` is added only to satisfy the borrow checker. *(planned check: clippy::needless_pass_by_value (theme api-shape))*
 - **RS-07** Import named items, not globs, outside test modules. *(check: clippy::wildcard_imports)*
 - **RS-08** Use a concrete type until a second implementation exists; for a test double prefer an enum variant, then a narrow trait, and `dyn Trait` last. *(review: is there a second implementation that justifies the trait or generic?)*
-- **RS-09** Paths are `PathBuf`/`&Path` and dates, times and durations are `chrono` or `std::time` types, never `String`. *(review: does a field or parameter hold a path or date as a string?)*
+- **RS-09** Paths are `PathBuf` or `&Path`, never `String`. *(review: does a field or parameter hold a path as a string?)*
 - **RS-10** A newtype with an invariant has a fallible constructor (`TryFrom` or `new -> Result`) and no infallible `From`. *(review: can the newtype be built without its check?)*
-- **RS-11** Use an enum instead of a `bool` parameter when the meaning is not obvious at the call site. *(check: clippy::fn_params_excessive_bools)*
+- **RS-11** Use an enum instead of a `bool` parameter when the meaning is not obvious at the call site. *(review: does a call site pass a bare `true` or `false`? `clippy::fn_params_excessive_bools` fires only above 3 bools)*
 - **RS-12** No `Manager`, `Service` or `Factory` in type names. *(review: does the type name say what it holds or does?)*
 - **RS-13** A timeout, retry count, limit or threshold is a named `const` whose comment says why the value was chosen. *(review: is there an unexplained number in production code?)*
 - **RS-14** Logic that needs the current date or time takes it as a parameter; only `update`, `Task` futures and subscriptions read the clock. *(planned check: clippy::disallowed_methods on the clock reads (theme clock))*
 - **RS-15** Split a long function by step instead of adding `#[expect(clippy::too_many_lines)]`. *(planned check: clippy::too_many_lines (theme structure))*
+- **RS-16** Dates, times and durations are `chrono` or `std::time` types, never `String`. *(review: does a field or parameter hold a date or time as a string?)*
