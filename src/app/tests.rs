@@ -4398,18 +4398,88 @@ fn month_change_to_missing_month_sets_no_banner() {
     assert_eq!(app.error_banner, None);
 }
 
+const CORRUPT_PREFIX: &str = "Some saved data could not be read and was reset. Backups: ";
+
 #[test]
-fn two_corrupt_stores_make_one_banner_listing_both() {
+fn month_change_appends_the_corrupt_banner_to_an_existing_one() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("favorites.json"), b"not json").unwrap();
-    std::fs::write(dir.path().join("templates.json"), b"not json").unwrap();
-    let mut corrupt = Vec::new();
-    corrupt.extend(crate::state::favorites::Favorites::load(dir.path()).1);
-    corrupt.extend(crate::state::templates::Templates::load(dir.path()).1);
-    let banner = crate::state::io::corrupt_banner(&corrupt).unwrap();
-    assert!(banner.starts_with("Some saved data could not be read and was reset. Backups: "));
-    assert!(banner.contains("favorites.json.corrupt, "));
-    assert!(banner.ends_with("templates.json.corrupt"));
+    write_corrupt_month(dir.path(), "2025-02.json");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.error_banner = Some("earlier".to_owned());
+    app.current_date = NaiveDate::from_ymd_opt(2025, 2, 3).unwrap();
+    app.maybe_reload_work_day_store();
+    let banner = app.error_banner.unwrap();
+    assert!(
+        banner.starts_with(&format!("earlier\n{CORRUPT_PREFIX}")),
+        "{banner}"
+    );
+}
+
+#[test]
+fn data_folder_change_with_corrupt_file_sets_the_banner() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    std::fs::write(new.path().join("favorites.json"), b"not json").unwrap();
+    let mut app = EasyHarvest::test_instance(old.path());
+    app.reload_stores_from(new.path());
+    assert_eq!(
+        app.error_banner,
+        Some(format!(
+            "{CORRUPT_PREFIX}{}",
+            new.path().join("favorites.json.corrupt").display()
+        ))
+    );
+}
+
+#[test]
+fn data_folder_change_appends_the_corrupt_banner_after_a_migration_banner() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    std::fs::write(new.path().join("templates.json"), b"not json").unwrap();
+    let mut app = EasyHarvest::test_instance(old.path());
+    app.error_banner = Some("Data folder migration: x".to_owned());
+    app.reload_stores_from(new.path());
+    assert_eq!(
+        app.error_banner,
+        Some(format!(
+            "Data folder migration: x\n{CORRUPT_PREFIX}{}",
+            new.path().join("templates.json.corrupt").display()
+        ))
+    );
+}
+
+#[test]
+fn data_folder_change_with_clean_files_leaves_the_banner_alone() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(old.path());
+    app.error_banner = Some("keep".to_owned());
+    app.reload_stores_from(new.path());
+    assert_eq!(app.error_banner.as_deref(), Some("keep"));
+}
+
+#[test]
+fn disconnect_reports_a_corrupt_budgets_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.credentials = Box::new(crate::state::token::fake::MemoryStore::with_token("t"));
+    drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    let banner = app.error_banner.unwrap();
+    assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
+    assert!(banner.contains("project_budgets.json.corrupt"), "{banner}");
+}
+
+#[test]
+fn disconnect_appends_the_corrupt_banner_to_the_removal_error() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.credentials = Box::new(crate::state::token::fake::MemoryStore::broken());
+    drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    let banner = app.error_banner.unwrap();
+    assert!(banner.contains("could not be removed"), "{banner}");
+    assert!(banner.contains(&format!("\n{CORRUPT_PREFIX}")), "{banner}");
 }
 
 fn startup(dir: &std::path::Path) -> StartupStores {

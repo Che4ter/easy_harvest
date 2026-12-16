@@ -104,17 +104,18 @@ JSON is backed up to `<file>.json.corrupt` and the load falls back to defaults
 
 * `state::io` gets `enum Loaded<T> { Missing, Found(T), Corrupt(CorruptFile) }`
   (new), where `CorruptFile { file: PathBuf, backup: Option<PathBuf> }` has
-  `backup: None` when the backup copy failed. `load_json_checked` returns `Result<Loaded<T>, StoreError>`;
-  `load_json` returns `Loaded<T>` and, as today, treats a read error as
-  `Missing` after logging it at `warn` with the path field. A corrupt file is
-  logged at `warn` with the path field as well.
+  `backup: None` when the backup copy failed. `load_json_checked` returns
+  `Result<Loaded<T>, StoreError>`; `load_json` returns `Loaded<T>` and, as
+  today, treats a read error as `Missing` after logging it at `warn` with the
+  path field. A corrupt file is logged at `warn` with the path field as well;
+  the log carries the parser's message (persisted files hold no secrets).
 * The store `load` functions that read through them return
-  `(Self, Option<CorruptFile>)`, the second value reporting a corrupt
-  file and its backup, if any: `BootstrapConfig::load`, `Settings::load`, `WorkDayStore::load`,
-  `Favorites::load`, `Templates::load`, `TeamSettings::load`,
-  `OvertimeAdjustmentStore::load` and `ProjectBudgetStore::load` (its legacy
-  format goes through `load_json`). `ProjectTrackingPageState::new` passes the
-  budgets' backup path on in the same shape.
+  `(Self, Option<CorruptFile>)`, the second value reporting a corrupt file and
+  its backup, if any: `BootstrapConfig::load`, `Settings::load`,
+  `WorkDayStore::load`, `Favorites::load`, `Templates::load`,
+  `TeamSettings::load`, `OvertimeAdjustmentStore::load` and
+  `ProjectBudgetStore::load` (its legacy format goes through `load_json`).
+  `ProjectTrackingPageState::new` passes the `CorruptFile` report on.
 * `ProjectCache::load` and `UserDirectoryCache::load` keep `Option<Self>`: a
   corrupt cache is backed up and logged at `warn` but not shown, because the
   next API call downloads it again. `ProjectTrackingLayout::load` and the first
@@ -190,16 +191,18 @@ Rules:
   `API error ({status})`, so a body never reaches a banner, a `Debug` print or
   the log (decision C, a named user-visible change).
 * A persisted file that `load_json` or `load_json_checked` finds corrupt is
-  backed up to `<file>.json.corrupt`, the load falls back to defaults, the event
-  is logged at `warn`, and the app shows it once in `error_banner` (decision D,
-  a named new user-visible report). `EasyHarvest::new` collects the corrupt-file reports
-  of all its loads and sets one banner: `Some saved data could not be read and
-  was reset. Backups: <path1>, <path2>`, where a file whose backup copy failed
-  is listed as `<file> (no backup)` so the banner never names a missing file. A later load that the app keeps (the
-  month change in `maybe_reload_work_day_store`, the data-folder change) sets
-  the same banner for its own paths. A load that is only read and dropped
-  (`sync_tray_phase`) does not report: the file stays as it is, so the next
-  kept load reports it.
+  backed up to `<file>.json.corrupt`, the load falls back to defaults, the
+  event is logged at `warn`, and the app shows it once in `error_banner`
+  (decision D, a named new user-visible report). `EasyHarvest::new` collects
+  the corrupt-file reports of all its loads and sets one banner: `Some saved
+  data could not be read and was reset. Backups: <path1>, <path2>`, where a
+  file whose backup copy failed is listed as `<file> (no backup)` so the banner
+  never names a missing file. Every later load that the app keeps (the month
+  change in `maybe_reload_work_day_store`, the data-folder change, the reload
+  on Disconnect) reports the same way for its own paths. A corrupt-file banner
+  is appended, after a newline, to an existing banner and never replaces it. A
+  load that is only read and dropped (`sync_tray_phase`) does not report: the
+  file stays as it is, so the next kept load reports it.
 * When a vacation booking fails part-way, the bookings already created are
   deleted again. If they are all deleted, the form's error text stays the
   booking error as today; if a deletion fails, it reads `{e} — some days could

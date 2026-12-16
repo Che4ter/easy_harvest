@@ -560,7 +560,7 @@ impl EasyHarvest {
             if let Some(banner) =
                 crate::state::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>())
             {
-                self.error_banner = Some(banner);
+                super::append_banner(&mut self.error_banner, banner);
             }
         }
     }

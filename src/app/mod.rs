@@ -488,6 +488,14 @@ struct StartupStores {
     banner: Option<String>,
 }
 
+/// Add `banner` to the error banner on a new line, keeping what is there.
+pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
+    *slot = Some(match slot.take() {
+        Some(earlier) => format!("{earlier}\n{banner}"),
+        None => banner,
+    });
+}
+
 /// Load every start-up store below the bootstrap's data directory.
 /// `bootstrap_corrupt` is the report of the bootstrap load, which happens
 /// before this (it reads the OS config directory, not the data directory).
