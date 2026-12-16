@@ -139,7 +139,10 @@ easy_harvest, about 1.2 GB.
 * The hook only acts on files under `CLAUDE_PROJECT_DIR` (or the working
   directory) whose cargo workspace root is that directory. Any other `.rs`
   file is ignored without running clippy, so build scripts of a foreign crate
-  never run.
+  never run. Run from a subdirectory without `CLAUDE_PROJECT_DIR`, the hook
+  falls back to `$PWD` as the project; the workspace root is then the
+  repository root, not that directory, so the hook fails closed and reports
+  no findings.
 
 ### Confirmation
 

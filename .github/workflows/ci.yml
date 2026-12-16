@@ -58,6 +58,14 @@ jobs:
       - name: clippy-feedback hook test
         run: scripts/test-clippy-feedback.sh
 
+      - name: check-disallowed extraction test
+        run: scripts/test-check-disallowed.sh
+
+      # shellcheck-py 0.11.0.1 (ShellCheck 0.11.0) was published to PyPI on 2025-08-09 (same
+      # version as the gate step in scripts/quality-gate.sh).
+      - name: shellcheck
+        run: pipx run --spec shellcheck-py==0.11.0.1 shellcheck scripts/*.sh .claude/hooks/clippy-feedback.sh
+
       # cargo-shear 1.14.1 was published to crates.io on 2026-11-13 (same version as the gate).
       - name: Install cargo-shear
         run: cargo install cargo-shear --version 1.14.1 --locked
@@ -108,10 +116,13 @@ jobs:
         with:
           command: check
 
-      # The probe crate has its own lockfile; cargo-deny finds deny.toml in the parent directory.
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      # The probe crate has its own lockfile; cargo-deny finds deny.toml in the repo root (the
+      # working directory). `arguments` replaces the action's default `--all-features`, as in the gate.
+      - name: cargo-deny (scripts/clippy-probe lockfile)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           manifest-path: scripts/clippy-probe/Cargo.toml
+          arguments: --config deny.toml
           command: check
 
   docs:
