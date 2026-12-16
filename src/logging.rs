@@ -80,13 +80,36 @@ pub fn log_dir() -> Option<PathBuf> {
 
 /// Whether `log_dir` is `data_dir` or lies under it.
 ///
-/// Compares the paths as given and with symlinks resolved where the path exists.
+/// Compares the paths as given and with symlinks resolved. A path that does
+/// not exist yet (the log folder on first run) is resolved through its nearest
+/// existing ancestor. On Windows the comparison ignores case.
 #[must_use]
 pub fn is_inside(log_dir: &Path, data_dir: &Path) -> bool {
     fn resolved(path: &Path) -> PathBuf {
-        path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+        let mut rest = Vec::new();
+        let mut head = path;
+        loop {
+            if let Ok(real) = head.canonicalize() {
+                return rest.iter().rev().fold(real, |acc, c| acc.join(c));
+            }
+            match (head.parent(), head.file_name()) {
+                (Some(parent), Some(name)) => {
+                    rest.push(name.to_os_string());
+                    head = parent;
+                }
+                _ => return path.to_path_buf(),
+            }
+        }
     }
-    log_dir.starts_with(data_dir) || resolved(log_dir).starts_with(resolved(data_dir))
+    fn folded(path: PathBuf) -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(path.to_string_lossy().to_ascii_lowercase())
+        } else {
+            path
+        }
+    }
+    folded(log_dir.to_path_buf()).starts_with(folded(data_dir.to_path_buf()))
+        || folded(resolved(log_dir)).starts_with(folded(resolved(data_dir)))
 }
 
 /// A writer factory that drops everything once its switch is turned off.
@@ -154,8 +177,12 @@ impl Logging {
     /// panics: without a file the app runs without a log.
     #[must_use]
     pub fn start(data_dir: &Path) -> Self {
+        Self::start_in(log_dir(), data_dir)
+    }
+
+    /// [`Self::start`] with the log directory given.
+    fn start_in(dir: Option<PathBuf>, data_dir: &Path) -> Self {
         let on = Arc::new(AtomicBool::new(false));
-        let dir = log_dir();
         let inside_data_dir = dir.as_deref().is_some_and(|d| is_inside(d, data_dir));
         if let Some(dir) = dir.as_deref().filter(|_| !inside_data_dir)
             && install(dir, Arc::clone(&on))
@@ -193,8 +220,8 @@ fn install(dir: &Path, on: Arc<AtomicBool>) -> bool {
     else {
         return false;
     };
-    // A blocking writer loses nothing at exit; the mutex serialises lines.
-    let writer = Switchable::new(std::sync::Mutex::new(appender), on);
+    // A blocking writer loses nothing at exit.
+    let writer = Switchable::new(appender, on);
     let layer = fmt::layer()
         .with_writer(writer)
         .with_ansi(false)
@@ -326,6 +353,36 @@ mod tests {
         assert!(!is_inside(Path::new("/data"), data));
         // A sibling that only shares a name prefix is not inside.
         assert!(!is_inside(Path::new("/data/sync2/logs"), data));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_inside_resolves_a_symlinked_parent_of_a_missing_log_dir() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let data = tmp.path().join("data");
+        std::fs::create_dir(&data).expect("mkdir");
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&data, &link).expect("symlink");
+        // The log folder does not exist yet, as on first run.
+        assert!(is_inside(&link.join("logs").join("x"), &data));
+        assert!(!is_inside(&tmp.path().join("other").join("logs"), &data));
+    }
+
+    #[test]
+    fn start_inside_the_data_dir_does_not_install_and_gives_the_notice() {
+        let mut logging = Logging::start_in(p!("/data/sync/logs"), Path::new("/data/sync"));
+        assert!(!logging.on.load(Ordering::Relaxed));
+        assert_eq!(
+            logging.check_data_dir(Path::new("/elsewhere")),
+            Some(LOGGING_OFF_NOTICE)
+        );
+    }
+
+    #[test]
+    fn start_without_a_log_dir_does_not_install_and_gives_no_notice() {
+        let mut logging = Logging::start_in(None, Path::new("/data/sync"));
+        assert!(!logging.on.load(Ordering::Relaxed));
+        assert_eq!(logging.check_data_dir(Path::new("/data/sync")), None);
     }
 
     #[test]

@@ -580,7 +580,7 @@ impl EasyHarvest {
         let startup_banner =
             join_notices(startup_banner, logging.check_data_dir(&settings.data_dir));
         #[cfg(debug_assertions)]
-        tracing::debug!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
+        tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
         let credentials: Box<dyn crate::state::token::CredentialStore> =
             Box::new(crate::state::token::OsKeyring);
@@ -588,7 +588,7 @@ impl EasyHarvest {
         // `apply_token_load` (with no token the Settings page opens).
         let loaded_token = crate::state::token::load(&*credentials, &settings.data_dir);
         #[cfg(debug_assertions)]
-        tracing::debug!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
+        tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
         let init_data_dir = settings.data_dir.display().to_string();
         let init_weekly = settings.total_weekly_hours.to_string();
@@ -699,7 +699,7 @@ impl EasyHarvest {
         };
 
         #[cfg(debug_assertions)]
-        tracing::debug!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
+        tracing::info!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
 
         (state, task)
     }
