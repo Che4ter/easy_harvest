@@ -148,8 +148,8 @@ lints are on only where named below. `literal_string_with_formatting_args` is
 | `clippy::string_slice` | restriction | 7 (run) | rebuild theme `panics` | 2 outside tests |
 | `clippy::let_underscore_must_use` | restriction | 178 (run) | rebuild theme `errors` | each non-test site needs a decision on the discarded result |
 | `clippy::let_underscore_untyped` | restriction | 179 (run) | drop | adds little once `let_underscore_must_use` is on |
-| `clippy::print_stdout` | restriction | 38 (run) | rebuild theme `errors` | needs a logging decision first |
-| `clippy::print_stderr` | restriction | 14 (run) | rebuild theme `errors` | as `print_stdout` |
+| `clippy::print_stdout` | restriction | 38 (run) | rebuild theme `errors` (done) | all in tests, which `allow-print-in-tests` covers |
+| `clippy::print_stderr` | restriction | 14 (run) | rebuild theme `errors` (done) | the non-test sites log through `tracing` (ADR-0004) |
 | `unreachable_pub` | rustc | 12 (run) | rebuild theme `structure` | narrow `lib.rs` exports first |
 | `clippy::allow_attributes` | restriction | 4 (run) | now (deny) | same 4 sites as above |
 | `unsafe_code` | rustc | 1 (run) | now | one `#[expect]` on the Windows tray message pump |
@@ -332,7 +332,9 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `panics` | `clippy::indexing_slicing` | 5 | 0 | d1ad600 |
 | `panics` | `clippy::missing_panics_doc` | 6 | 0 | d1ad600 |
 | `errors` | `clippy::let_underscore_must_use` | 21 Linux / 19 Windows → 0 | +15 | this commit |
-| `errors` | `clippy::map_err_ignore` | 2 Linux / 2 Windows → 0 | 0 | this commit |
+| `errors` | `clippy::map_err_ignore` | 2 Linux / 2 Windows → 0 | 0 | f55b746 |
+| `errors` | `clippy::print_stderr` | 8 Linux / 8 Windows → 0 | 0 | this commit |
+| `errors` | `clippy::print_stdout` | 0 Linux / 0 Windows → 0 | 0 | this commit |
 
 `ci-hardening`, unused dependencies: cargo-machete 0.10.1 (published 2026-11-16) and
 cargo-shear 1.14.1 (published 2026-11-13) both report nothing on the current tree, so neither
