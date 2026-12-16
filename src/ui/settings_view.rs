@@ -1,5 +1,8 @@
 use crate::secret::ApiToken;
-use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
+use crate::state::settings::YearCarryover;
+use crate::state::team::TeamMember;
+use crate::time::Date;
+use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use super::{
@@ -10,7 +13,7 @@ use super::{
 };
 use crate::app::{
     ACCENT, DANGER, EasyHarvest, EntryMsg, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Message,
-    SUCCESS, SURFACE, SettingsMsg, TEXT_MUTED, TEXT_PRIMARY, TeamMsg,
+    OvertimeAdjustmentForm, SUCCESS, SURFACE, SettingsMsg, TEXT_MUTED, TEXT_PRIMARY, TeamMsg,
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -184,28 +187,6 @@ fn wizard_profile(state: &EasyHarvest) -> Element<'_, Message> {
         Space::new().into()
     };
 
-    // Label showing derived full-time hours next to the weekly-hours input.
-    let eff_label = {
-        let pct: f64 = state
-            .settings_form
-            .percentage_input
-            .replace(',', ".")
-            .parse()
-            .unwrap_or(100.0);
-        let hrs: f64 = state
-            .settings_form
-            .weekly_hours_input
-            .replace(',', ".")
-            .parse()
-            .unwrap_or(state.settings.total_weekly_hours);
-        let full_time = if pct > 0.0 {
-            hrs / pct * 100.0
-        } else {
-            state.settings.total_weekly_hours
-        };
-        format!("h/week  ({full_time:.1}h full-time)")
-    };
-
     let card = container(
         column![
             text("Set up your work profile")
@@ -216,110 +197,11 @@ fn wizard_profile(state: &EasyHarvest) -> Element<'_, Message> {
                 .font(FONT_REGULAR)
                 .size(12)
                 .color(TEXT_MUTED),
-            // Pensum row
-            row![
-                text("Pensum")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED)
-                    .width(Length::Fill),
-                text_input("100", &state.settings_form.percentage_input)
-                    .on_input(|v| Message::Settings(SettingsMsg::WizardPensumChanged(v)))
-                    .size(13)
-                    .padding([7, 8])
-                    .align_x(iced::alignment::Horizontal::Right)
-                    .style(input_style)
-                    .width(72),
-                Space::new().width(8).height(8),
-                text("%")
-                    .font(FONT_REGULAR)
-                    .size(12)
-                    .color(TEXT_MUTED)
-                    .width(84),
-            ]
-            .align_y(Alignment::Center),
-            // Weekly hours row (auto-filled from pensum, overridable)
-            row![
-                text("Weekly hours")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED)
-                    .width(Length::Fill),
-                text_input("41", &state.settings_form.weekly_hours_input)
-                    .on_input(|v| Message::Settings(SettingsMsg::WizardWeeklyHoursChanged(v)))
-                    .size(13)
-                    .padding([7, 8])
-                    .align_x(iced::alignment::Horizontal::Right)
-                    .style(input_style)
-                    .width(72),
-                Space::new().width(8).height(8),
-                text(eff_label)
-                    .font(FONT_REGULAR)
-                    .size(12)
-                    .color(TEXT_MUTED)
-                    .width(Length::Fill),
-            ]
-            .align_y(Alignment::Center),
-            // Vacation days row
-            row![
-                text("Vacation days / year")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED)
-                    .width(Length::Fill),
-                text_input("25", &state.settings_form.holidays_input)
-                    .on_input(|v| Message::Settings(SettingsMsg::HolidaysChanged(v)))
-                    .size(13)
-                    .padding([7, 8])
-                    .align_x(iced::alignment::Horizontal::Right)
-                    .style(input_style)
-                    .width(72),
-                Space::new().width(92),
-            ]
-            .align_y(Alignment::Center),
-            // First work day row
-            row![
-                column![
-                    text("First work day")
-                        .font(FONT_REGULAR)
-                        .size(13)
-                        .color(TEXT_MUTED),
-                    text("DD.MM.YYYY — leave blank if the date doesn't matter.")
-                        .font(FONT_REGULAR)
-                        .size(11)
-                        .color(TEXT_MUTED),
-                ]
-                .spacing(1)
-                .width(Length::Fill),
-                text_input("DD.MM.YYYY", &state.settings_form.first_work_day_input)
-                    .on_input(|v| Message::Settings(SettingsMsg::FirstWorkDayChanged(v)))
-                    .size(13)
-                    .padding([7, 8])
-                    .style(input_style)
-                    .width(100),
-                Space::new().width(92),
-            ]
-            .align_y(Alignment::Center),
-            // Harvest web address row (target of the banner's "Open in Harvest")
-            column![
-                text("Harvest web address")
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(TEXT_MUTED),
-                text("Optional — lets the unsubmitted-weeks banner open your timesheet.")
-                    .font(FONT_REGULAR)
-                    .size(11)
-                    .color(TEXT_MUTED),
-                text_input(
-                    "yourcompany.harvestapp.com",
-                    &state.settings_form.web_address_input
-                )
-                .on_input(|v| Message::Settings(SettingsMsg::WebAddressChanged(v)))
-                .size(13)
-                .padding([7, 8])
-                .style(input_style),
-            ]
-            .spacing(3),
+            wizard_pensum_row(state),
+            wizard_weekly_hours_row(state),
+            wizard_vacation_row(state),
+            wizard_first_work_day_row(state),
+            wizard_web_address_field(state),
             error_el,
             row![
                 outline_btn("Skip for now").on_press(Message::Settings(SettingsMsg::WizardBack)),
@@ -336,6 +218,152 @@ fn wizard_profile(state: &EasyHarvest) -> Element<'_, Message> {
     .max_width(420);
 
     container(card).center(Length::Fill).into()
+}
+
+/// Wizard step 2: the Pensum percentage input row.
+fn wizard_pensum_row(state: &EasyHarvest) -> Element<'_, Message> {
+    row![
+        text("Pensum")
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_MUTED)
+            .width(Length::Fill),
+        text_input("100", &state.settings_form.percentage_input)
+            .on_input(|v| Message::Settings(SettingsMsg::WizardPensumChanged(v)))
+            .size(13)
+            .padding([7, 8])
+            .align_x(iced::alignment::Horizontal::Right)
+            .style(input_style)
+            .width(72),
+        Space::new().width(8).height(8),
+        text("%")
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+            .width(84),
+    ]
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// Wizard step 2: the weekly-hours input row, with the derived full-time label.
+fn wizard_weekly_hours_row(state: &EasyHarvest) -> Element<'_, Message> {
+    row![
+        text("Weekly hours")
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_MUTED)
+            .width(Length::Fill),
+        text_input("41", &state.settings_form.weekly_hours_input)
+            .on_input(|v| Message::Settings(SettingsMsg::WizardWeeklyHoursChanged(v)))
+            .size(13)
+            .padding([7, 8])
+            .align_x(iced::alignment::Horizontal::Right)
+            .style(input_style)
+            .width(72),
+        Space::new().width(8).height(8),
+        text(full_time_label(state))
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+            .width(Length::Fill),
+    ]
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// Wizard step 2: the vacation-days-per-year input row.
+fn wizard_vacation_row(state: &EasyHarvest) -> Element<'_, Message> {
+    row![
+        text("Vacation days / year")
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_MUTED)
+            .width(Length::Fill),
+        text_input("25", &state.settings_form.holidays_input)
+            .on_input(|v| Message::Settings(SettingsMsg::HolidaysChanged(v)))
+            .size(13)
+            .padding([7, 8])
+            .align_x(iced::alignment::Horizontal::Right)
+            .style(input_style)
+            .width(72),
+        Space::new().width(92),
+    ]
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// Wizard step 2: the first-work-day input row.
+fn wizard_first_work_day_row(state: &EasyHarvest) -> Element<'_, Message> {
+    row![
+        column![
+            text("First work day")
+                .font(FONT_REGULAR)
+                .size(13)
+                .color(TEXT_MUTED),
+            text("DD.MM.YYYY — leave blank if the date doesn't matter.")
+                .font(FONT_REGULAR)
+                .size(11)
+                .color(TEXT_MUTED),
+        ]
+        .spacing(1)
+        .width(Length::Fill),
+        text_input("DD.MM.YYYY", &state.settings_form.first_work_day_input)
+            .on_input(|v| Message::Settings(SettingsMsg::FirstWorkDayChanged(v)))
+            .size(13)
+            .padding([7, 8])
+            .style(input_style)
+            .width(100),
+        Space::new().width(92),
+    ]
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// Wizard step 2: the optional Harvest web address field.
+fn wizard_web_address_field(state: &EasyHarvest) -> Element<'_, Message> {
+    column![
+        text("Harvest web address")
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_MUTED),
+        text("Optional — lets the unsubmitted-weeks banner open your timesheet.")
+            .font(FONT_REGULAR)
+            .size(11)
+            .color(TEXT_MUTED),
+        text_input(
+            "yourcompany.harvestapp.com",
+            &state.settings_form.web_address_input
+        )
+        .on_input(|v| Message::Settings(SettingsMsg::WebAddressChanged(v)))
+        .size(13)
+        .padding([7, 8])
+        .style(input_style),
+    ]
+    .spacing(3)
+    .into()
+}
+
+/// Label showing the derived full-time hours next to the weekly-hours input.
+fn full_time_label(state: &EasyHarvest) -> String {
+    let pct: f64 = state
+        .settings_form
+        .percentage_input
+        .replace(',', ".")
+        .parse()
+        .unwrap_or(100.0);
+    let hrs: f64 = state
+        .settings_form
+        .weekly_hours_input
+        .replace(',', ".")
+        .parse()
+        .unwrap_or(state.settings.total_weekly_hours);
+    let full_time = if pct > 0.0 {
+        hrs / pct * 100.0
+    } else {
+        state.settings.total_weekly_hours
+    };
+    format!("h/week  ({full_time:.1}h full-time)")
 }
 
 // ── Work Profile section ──────────────────────────────────────────────────────
@@ -653,10 +681,37 @@ fn holiday_tasks_section(state: &EasyHarvest) -> Element<'_, Message> {
         .into();
     }
 
+    // Search input
+    let search_input = text_input(
+        "Search tasks to add…",
+        &state.settings_form.holiday_task_query,
+    )
+    .on_input(|v| Message::Settings(SettingsMsg::HolidayTaskQueryChanged(v)))
+    .size(13)
+    .padding([8, 10])
+    .style(input_style);
+
+    container(
+        column![
+            section_heading("Holiday Tasks"),
+            caption("Tasks that count as vacation time in the Vacation tab and overtime balance."),
+            holiday_task_chips(state),
+            search_input,
+            holiday_task_suggestions(state),
+        ]
+        .spacing(SECTION_GAP),
+    )
+    .style(card_style)
+    .padding(12)
+    .width(Length::Fill)
+    .into()
+}
+
+/// Holiday Tasks card: the selected tasks as removable chips, or a hint when none are selected.
+fn holiday_task_chips(state: &EasyHarvest) -> Element<'_, Message> {
     // Use cached deduped task list
     let tasks = &state.settings_form.cached_task_list;
 
-    // Selected task chips with × to remove
     let chips: Vec<Element<Message>> = state
         .settings
         .holiday_task_ids
@@ -684,7 +739,7 @@ fn holiday_tasks_section(state: &EasyHarvest) -> Element<'_, Message> {
         })
         .collect();
 
-    let chips_el: Element<Message> = if chips.is_empty() {
+    if chips.is_empty() {
         text("No tasks selected — search below to add one.")
             .font(FONT_REGULAR)
             .size(12)
@@ -692,21 +747,14 @@ fn holiday_tasks_section(state: &EasyHarvest) -> Element<'_, Message> {
             .into()
     } else {
         column(chips).spacing(3).into()
-    };
+    }
+}
 
-    // Search input
-    let search_input = text_input(
-        "Search tasks to add…",
-        &state.settings_form.holiday_task_query,
-    )
-    .on_input(|v| Message::Settings(SettingsMsg::HolidayTaskQueryChanged(v)))
-    .size(13)
-    .padding([8, 10])
-    .style(input_style);
-
-    // Dropdown suggestions when query is non-empty
+/// Holiday Tasks card: the dropdown of tasks matching the search query, empty while the query is.
+fn holiday_task_suggestions(state: &EasyHarvest) -> Element<'_, Message> {
+    let tasks = &state.settings_form.cached_task_list;
     let query = state.settings_form.holiday_task_query.to_lowercase();
-    let suggestions_el: Element<Message> = if query.is_empty() {
+    if query.is_empty() {
         Space::new().into()
     } else {
         let items: Vec<Element<Message>> = tasks
@@ -748,22 +796,7 @@ fn holiday_tasks_section(state: &EasyHarvest) -> Element<'_, Message> {
                 .width(Length::Fill)
                 .into()
         }
-    };
-
-    container(
-        column![
-            section_heading("Holiday Tasks"),
-            caption("Tasks that count as vacation time in the Vacation tab and overtime balance."),
-            chips_el,
-            search_input,
-            suggestions_el,
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
-    .into()
+    }
 }
 
 // ── Data directory section ────────────────────────────────────────────────────
@@ -1007,7 +1040,14 @@ fn roster_picker_el(state: &EasyHarvest) -> Element<'_, Message> {
     .spacing(8)
     .align_y(Alignment::Center);
 
-    let status_el: Element<Message> = if let Some(err) = &state.team.directory_error {
+    column![search_row, roster_status(state), roster_suggestions(state)]
+        .spacing(4)
+        .into()
+}
+
+/// Roster picker: the status line for a failed, loading or empty team directory.
+fn roster_status(state: &EasyHarvest) -> Element<'_, Message> {
+    if let Some(err) = &state.team.directory_error {
         text(format!("Could not load directory: {err}"))
             .font(FONT_REGULAR)
             .size(12)
@@ -1027,10 +1067,13 @@ fn roster_picker_el(state: &EasyHarvest) -> Element<'_, Message> {
             .into()
     } else {
         Space::new().into()
-    };
+    }
+}
 
+/// Roster picker: the dropdown of active directory users matching the query who are not on the team yet.
+fn roster_suggestions(state: &EasyHarvest) -> Element<'_, Message> {
     let query = state.team.directory_query.trim().to_lowercase();
-    let suggestions_el: Element<Message> = if query.is_empty() {
+    if query.is_empty() {
         Space::new().into()
     } else {
         let existing_ids: std::collections::HashSet<i64> = state
@@ -1085,21 +1128,59 @@ fn roster_picker_el(state: &EasyHarvest) -> Element<'_, Message> {
                 .width(Length::Fill)
                 .into()
         }
-    };
-
-    column![search_row, status_el, suggestions_el]
-        .spacing(4)
-        .into()
+    }
 }
 
 fn team_member_settings_card<'a>(
     state: &'a EasyHarvest,
-    member: &'a crate::state::team::TeamMember,
+    member: &'a TeamMember,
 ) -> Element<'a, Message> {
     let id = member.harvest_user_id;
     let year = state.now.date().year();
 
-    let header = row![
+    let recalc_btn =
+        outline_btn_sm("↺ Recalculate All").on_press(Message::Team(TeamMsg::CarryoverReset(id)));
+
+    let adj_toggle = if state.team.adjustment_forms.contains_key(&id) {
+        outline_btn_sm("Cancel").on_press(Message::Team(TeamMsg::AdjHideForm(id)))
+    } else {
+        outline_btn_sm("+ Add Adjustment").on_press(Message::Team(TeamMsg::AdjShowForm(id)))
+    };
+
+    let mut body = column![
+        member_header(member, id),
+        member_work_percentage_row(state, member, id),
+        member_first_work_day_row(state, member, id),
+        caption("Carryover"),
+        member_carryover_list(member, id),
+        row![Space::new().width(Length::Fill), recalc_btn],
+        caption(format!("Manual overtime adjustments ({year})")),
+        member_adjustment_list(member, year, id),
+        row![Space::new().width(Length::Fill), adj_toggle],
+    ]
+    .spacing(8);
+
+    if let Some(form) = state.team.adjustment_forms.get(&id) {
+        body = body.push(member_adjustment_form(form, id));
+    }
+
+    container(body)
+        .style(|_| container::Style {
+            background: Some(iced::Background::Color(SURFACE)),
+            border: iced::Border {
+                radius: 8.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .padding(10)
+        .width(Length::Fill)
+        .into()
+}
+
+/// Team member card: the name row with the remove button.
+fn member_header(member: &TeamMember, id: i64) -> Row<'_, Message> {
+    row![
         text(format!("{}  ·  #{id}", member.display_name))
             .font(FONT_SEMIBOLD)
             .size(14)
@@ -1108,19 +1189,22 @@ fn team_member_settings_card<'a>(
         delete_chip_btn(Message::Team(TeamMsg::RemoveMember(id))),
     ]
     .spacing(8)
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)
+}
 
+/// Team member card: the first-work-day input row.
+fn member_first_work_day_row<'a>(
+    state: &'a EasyHarvest,
+    member: &'a TeamMember,
+    id: i64,
+) -> Row<'a, Message> {
     let fwd_display = state
         .team
         .first_work_day_inputs
         .get(&id)
         .cloned()
-        .unwrap_or_else(|| {
-            member
-                .first_work_day
-                .map_or_default(crate::time::Date::swiss)
-        });
-    let fwd_row = row![
+        .unwrap_or_else(|| member.first_work_day.map_or_default(Date::swiss));
+    row![
         field_label("First work day"),
         text_input("DD.MM.YYYY", &fwd_display)
             .on_input(move |v| Message::Team(TeamMsg::FirstWorkDayInputChanged(id, v)))
@@ -1130,15 +1214,22 @@ fn team_member_settings_card<'a>(
             .width(Length::Fixed(120.0)),
     ]
     .spacing(8)
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)
+}
 
+/// Team member card: the work-percentage input row with its save button.
+fn member_work_percentage_row<'a>(
+    state: &'a EasyHarvest,
+    member: &'a TeamMember,
+    id: i64,
+) -> Row<'a, Message> {
     let wp_display = state
         .team
         .work_percentage_inputs
         .get(&id)
         .cloned()
         .unwrap_or_else(|| format!("{:.0}", member.work_percentage * 100.0));
-    let wp_row = row![
+    row![
         field_label("Work %"),
         text_input("100", &wp_display)
             .on_input(move |v| Message::Team(TeamMsg::WorkPercentageInputChanged(id, v)))
@@ -1150,10 +1241,13 @@ fn team_member_settings_card<'a>(
         outline_btn_sm("Save").on_press(Message::Team(TeamMsg::MemberSave(id))),
     ]
     .spacing(8)
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)
+}
 
+/// Team member card: the carryover rows, or a hint when there are none.
+fn member_carryover_list(member: &TeamMember, id: i64) -> Element<'_, Message> {
     let carryover_rows: Vec<Element<Message>> = {
-        let mut entries: Vec<(i32, &crate::state::settings::YearCarryover)> =
+        let mut entries: Vec<(i32, &YearCarryover)> =
             member.carryover.iter().map(|(y, c)| (*y, c)).collect();
         entries.sort_by_key(|b| std::cmp::Reverse(b.0));
         entries
@@ -1184,7 +1278,7 @@ fn team_member_settings_card<'a>(
             .collect()
     };
 
-    let carryover_list: Element<Message> = if carryover_rows.is_empty() {
+    if carryover_rows.is_empty() {
         text("No carryover entries yet.")
             .font(FONT_REGULAR)
             .size(12)
@@ -1192,11 +1286,11 @@ fn team_member_settings_card<'a>(
             .into()
     } else {
         column(carryover_rows).spacing(LIST_ROW_SPACING).into()
-    };
+    }
+}
 
-    let recalc_btn =
-        outline_btn_sm("↺ Recalculate All").on_press(Message::Team(TeamMsg::CarryoverReset(id)));
-
+/// Team member card: the manual overtime adjustments of the year, or a hint when there are none.
+fn member_adjustment_list(member: &TeamMember, year: i32, id: i64) -> Element<'_, Message> {
     let adjustments = member.overtime_adjustments.adjustments_for(year);
     let adj_rows: Vec<Element<Message>> = adjustments
         .iter()
@@ -1220,7 +1314,7 @@ fn team_member_settings_card<'a>(
         })
         .collect();
 
-    let adj_list: Element<Message> = if adj_rows.is_empty() {
+    if adj_rows.is_empty() {
         text("No manual adjustments.")
             .font(FONT_REGULAR)
             .size(12)
@@ -1228,80 +1322,48 @@ fn team_member_settings_card<'a>(
             .into()
     } else {
         column(adj_rows).spacing(LIST_ROW_SPACING).into()
-    };
-
-    let adj_toggle = if state.team.adjustment_forms.contains_key(&id) {
-        outline_btn_sm("Cancel").on_press(Message::Team(TeamMsg::AdjHideForm(id)))
-    } else {
-        outline_btn_sm("+ Add Adjustment").on_press(Message::Team(TeamMsg::AdjShowForm(id)))
-    };
-
-    let mut body = column![
-        header,
-        wp_row,
-        fwd_row,
-        caption("Carryover"),
-        carryover_list,
-        row![Space::new().width(Length::Fill), recalc_btn],
-        caption(format!("Manual overtime adjustments ({year})")),
-        adj_list,
-        row![Space::new().width(Length::Fill), adj_toggle],
-    ]
-    .spacing(8);
-
-    if let Some(form) = state.team.adjustment_forms.get(&id) {
-        let err: Element<Message> = if let Some(e) = &form.error {
-            text(e.clone())
-                .font(FONT_REGULAR)
-                .size(12)
-                .color(DANGER)
-                .into()
-        } else {
-            Space::new().into()
-        };
-        body = body.push(
-            column![
-                row![
-                    text_input("DD.MM.YYYY", &form.date_input)
-                        .on_input(move |v| Message::Team(TeamMsg::AdjDateChanged(id, v)))
-                        .size(13)
-                        .padding([6, 10])
-                        .style(input_style)
-                        .width(Length::FillPortion(1)),
-                    text_input("Hours (+/-)", &form.hours_input)
-                        .on_input(move |v| Message::Team(TeamMsg::AdjHoursChanged(id, v)))
-                        .size(13)
-                        .padding([6, 10])
-                        .style(input_style)
-                        .width(Length::FillPortion(1)),
-                    text_input("Reason", &form.reason_input)
-                        .on_input(move |v| Message::Team(TeamMsg::AdjReasonChanged(id, v)))
-                        .size(13)
-                        .padding([6, 10])
-                        .style(input_style)
-                        .width(Length::FillPortion(2)),
-                    outline_btn_sm("Save").on_press(Message::Team(TeamMsg::AdjSubmit(id))),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-                err,
-            ]
-            .spacing(4),
-        );
     }
+}
 
-    container(body)
-        .style(|_| container::Style {
-            background: Some(iced::Background::Color(SURFACE)),
-            border: iced::Border {
-                radius: 8.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        })
-        .padding(10)
-        .width(Length::Fill)
-        .into()
+/// Team member card: the inline add-adjustment form with its error line.
+fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_, Message> {
+    let err: Element<Message> = if let Some(e) = &form.error {
+        text(e.clone())
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(DANGER)
+            .into()
+    } else {
+        Space::new().into()
+    };
+    column![
+        row![
+            text_input("DD.MM.YYYY", &form.date_input)
+                .on_input(move |v| Message::Team(TeamMsg::AdjDateChanged(id, v)))
+                .size(13)
+                .padding([6, 10])
+                .style(input_style)
+                .width(Length::FillPortion(1)),
+            text_input("Hours (+/-)", &form.hours_input)
+                .on_input(move |v| Message::Team(TeamMsg::AdjHoursChanged(id, v)))
+                .size(13)
+                .padding([6, 10])
+                .style(input_style)
+                .width(Length::FillPortion(1)),
+            text_input("Reason", &form.reason_input)
+                .on_input(move |v| Message::Team(TeamMsg::AdjReasonChanged(id, v)))
+                .size(13)
+                .padding([6, 10])
+                .style(input_style)
+                .width(Length::FillPortion(2)),
+            outline_btn_sm("Save").on_press(Message::Team(TeamMsg::AdjSubmit(id))),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+        err,
+    ]
+    .spacing(4)
+    .into()
 }
 
 // ── Autostart section ─────────────────────────────────────────────────────────
