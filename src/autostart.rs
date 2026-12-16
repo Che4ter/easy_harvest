@@ -54,8 +54,9 @@ mod platform {
     pub fn enable() -> Result<(), String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let path = desktop_path();
-        std::fs::create_dir_all(path.parent().expect("desktop path always has a parent"))
-            .map_err(|e| e.to_string())?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
         let content = format!(
             "[Desktop Entry]\n\
              Type=Application\n\

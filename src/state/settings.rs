@@ -234,19 +234,16 @@ pub fn effective_holiday_days(
     {
         return 0.0;
     }
-    let base = if let Some(fwd) = first_work_day {
-        if fwd.year() == year {
-            let year_start = NaiveDate::from_ymd_opt(year, 1, 1).unwrap();
-            let year_end = NaiveDate::from_ymd_opt(year, 12, 31).unwrap();
-            let days_in_year = year_end.signed_duration_since(year_start).num_days() + 1;
-            let days_worked = (year_end.signed_duration_since(fwd).num_days() + 1)
-                .min(days_in_year)
-                .max(0);
-            f64::from(total_holiday_days_per_year) * days_as_f64(days_worked)
-                / days_as_f64(days_in_year)
-        } else {
-            f64::from(total_holiday_days_per_year)
-        }
+    let base = if let Some(fwd) = first_work_day
+        && fwd.year() == year
+        && let Some((year_start, year_end)) = crate::time::year_bounds(year)
+    {
+        let days_in_year = year_end.signed_duration_since(year_start).num_days() + 1;
+        let days_worked = (year_end.signed_duration_since(fwd).num_days() + 1)
+            .min(days_in_year)
+            .max(0);
+        f64::from(total_holiday_days_per_year) * days_as_f64(days_worked)
+            / days_as_f64(days_in_year)
     } else {
         f64::from(total_holiday_days_per_year)
     };

@@ -86,7 +86,9 @@ impl WorkDayStore {
             )));
         }
         let path = Self::path(data_dir, self.year, self.month);
-        std::fs::create_dir_all(path.parent().expect("path has parent"))?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         let json = serde_json::to_string_pretty(&self.days).map_err(std::io::Error::other)?;
         super::io::atomic_write(&path, &json)
     }
