@@ -8,10 +8,16 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same ref supersedes the run in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   linux:
     name: Linux (fmt, clippy, probe, test)
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +57,7 @@ jobs:
   windows:
     name: Windows (clippy, test)
     runs-on: windows-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +86,7 @@ jobs:
   deny:
     name: cargo-deny
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +99,7 @@ jobs:
   docs:
     name: Docs check (buenzli)
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     env:
       # Released binary of github.com/Che4ter/agent-buenzli, pinned by version and SHA-256
       # (the digest GitHub shows for the release asset, 2026-12-16).
