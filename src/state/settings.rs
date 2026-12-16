@@ -762,6 +762,41 @@ mod tests {
         }
     }
 
+    /// Renders Easter and the holiday list for 1900-2200 in the fixture's format.
+    fn render_swiss_holidays_1900_to_2200() -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for year in 1900..=2200 {
+            let easter = easter_sunday(year).unwrap();
+            writeln!(out, "easter {year} {easter}").unwrap();
+            for h in swiss_public_holidays(year) {
+                writeln!(out, "{year} {} {} {}", h.date, h.name, h.half_day).unwrap();
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn swiss_holidays_unchanged_1900_to_2200() {
+        // The fixture was captured from the implementation before the checked
+        // date construction rewrite (commit 81ea66d).
+        let expected = include_str!("../../tests/fixtures/swiss_holidays_1900_2200.txt");
+        assert!(
+            render_swiss_holidays_1900_to_2200() == expected,
+            "holiday output differs from tests/fixtures/swiss_holidays_1900_2200.txt"
+        );
+    }
+
+    #[test]
+    fn easter_sunday_none_outside_chrono_range() {
+        assert_eq!(easter_sunday(i32::MAX), None);
+        assert_eq!(easter_sunday(i32::MIN), None);
+        assert!(swiss_public_holidays(i32::MAX).is_empty());
+        assert!(swiss_public_holidays(i32::MIN).is_empty());
+        assert!(easter_sunday(1900).is_some());
+        assert!(easter_sunday(2200).is_some());
+    }
+
     #[test]
     fn test_swiss_public_holidays_structural_invariants() {
         use chrono::Duration;
