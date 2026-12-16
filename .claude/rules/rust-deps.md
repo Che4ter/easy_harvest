@@ -21,9 +21,9 @@ paths:
 - **RSDEP-10** `[profile.dev]` and `[profile.test]` do not override `debug-assertions` or `overflow-checks`. *(review: does a dev or test profile switch off a runtime check?)*
 - **RSDEP-11** Keep the default `panic = "unwind"` in every profile. *(review: does a profile set panic = "abort"?)*
 - **RSDEP-12** CI runs `cargo fmt --check`. *(check: `cargo fmt --check`, CI job `linux` and `scripts/quality-gate.sh`)*
-- **RSDEP-13** Every `actions/checkout` step sets `persist-credentials: false`. *(planned check: zizmor artipacked (theme ci-hardening))*
-- **RSDEP-14** A workflow grants `contents: read` at the top level. *(planned check: zizmor excessive-permissions (theme ci-hardening))*
-- **RSDEP-18** A job asks only for the write scopes its own steps use. *(planned check: zizmor excessive-permissions (theme ci-hardening))*
+- **RSDEP-13** Every `actions/checkout` step sets `persist-credentials: false`. *(check: zizmor artipacked, CI job zizmor and scripts/quality-gate.sh)*
+- **RSDEP-14** A workflow grants `contents: read` at the top level. *(check: zizmor excessive-permissions, CI job zizmor and scripts/quality-gate.sh)*
+- **RSDEP-18** A job asks only for the write scopes its own steps use. *(check: zizmor excessive-permissions, CI job zizmor and scripts/quality-gate.sh)*
 - **RSDEP-15** Every workspace member sets `[lints] workspace = true`. *(planned check: cargo::missing_lints_inheritance (theme structure, after the crate split))*
 - **RSDEP-16** Every package sets `rust-version`. *(review: does each `[package]` declare rust-version?)*
 - **RSDEP-17** Every package uses the latest stable edition. *(review: is the edition older than the latest stable one?)*

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The local quality gate; CI runs the same steps (.github/workflows/ci.yml). Stops at the first failure.
 # Needs: rustfmt, clippy, jq (hook test), the x86_64-pc-windows-gnu target (+ mingw linker), cargo-deny
-#   (cargo install --locked cargo-deny@0.22.3).
+#   (cargo install --locked cargo-deny@0.22.3), uvx (optional; the zizmor step is skipped without it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,5 +27,13 @@ scripts/test-clippy-feedback.sh
 
 step "cargo deny check"
 cargo deny check
+
+# Pinned like the CI job `zizmor`; 1.33.1 was published to PyPI on 2026-11-22.
+step "zizmor .github/workflows"
+if command -v uvx >/dev/null 2>&1; then
+    uvx zizmor@1.33.1 .github/workflows
+else
+    echo "skipped: uvx missing"
+fi
 
 printf '\nquality gate: all steps passed\n'

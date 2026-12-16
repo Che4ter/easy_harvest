@@ -42,7 +42,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libdbus-1-dev
 
       # Same steps as scripts/quality-gate.sh, minus the Windows clippy line (the
-      # `windows` job lints that target natively) and minus cargo-deny (job `deny`).
+      # `windows` job lints that target natively), minus cargo-deny (job `deny`) and minus zizmor (job `zizmor`).
       - name: cargo fmt --check
         run: cargo fmt --check
 
@@ -125,3 +125,17 @@ jobs:
 
       - name: buenzli docs check
         run: '"$RUNNER_TEMP/buenzli" docs check --root .'
+
+  zizmor:
+    name: zizmor (workflow audit)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same version as the gate step in scripts/quality-gate.sh. 1.33.1 was published to PyPI
+      # on 2026-11-22. Runs offline (no token), so audits that need the GitHub API are skipped.
+      - name: zizmor
+        run: pipx run zizmor==1.33.1 --format=github .github/workflows
