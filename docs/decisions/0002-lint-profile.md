@@ -335,7 +335,7 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `errors` | `clippy::map_err_ignore` | 2 Linux / 2 Windows → 0 | 0 | f55b746 |
 | `errors` | `clippy::print_stderr` | 8 Linux / 8 Windows → 0 | 0 | 5b545c2 |
 | `errors` | `clippy::print_stdout` | 0 Linux / 0 Windows → 0 | 0 | 5b545c2 |
-| `clock` | `clippy::disallowed_methods` (`chrono::Local::now`, `chrono::Utc::now`, `std::time::SystemTime::now`) | 43 non-test calls → 1 | +1 | this commit |
+| `clock` | `clippy::disallowed_methods` (`chrono::Local::now`, `chrono::Utc::now`, `std::time::SystemTime::now`) | 43 non-test calls → 1 | +1 | 0739f7b |
 
 `ci-hardening`, unused dependencies: cargo-machete 0.10.1 (published 2026-11-16) and
 cargo-shear 1.14.1 (published 2026-11-13) both report nothing on the current tree, so neither
