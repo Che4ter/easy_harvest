@@ -54,6 +54,18 @@ fn client_builder() -> reqwest::ClientBuilder {
         .https_only(true)
 }
 
+/// The longest wait on a 429 `Retry-After` before the next try. The value comes from the
+/// server, so it is capped: a huge one would otherwise keep the request (and the view
+/// waiting on it) stalled without bound. Harvest counts its rate limit per 15 s window, so a
+/// minute covers every honest value.
+const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
+
+/// The wait before retrying after a 429 that asked for `retry_after_secs`, at most
+/// [`MAX_RETRY_WAIT`].
+fn retry_wait(retry_after_secs: u64) -> Duration {
+    Duration::from_secs(retry_after_secs).min(MAX_RETRY_WAIT)
+}
+
 /// The `Authorization` header, marked sensitive so `Debug` output omits it.
 fn authorization_header(token: &ApiToken) -> Result<HeaderValue, HarvestError> {
     let mut value = HeaderValue::from_str(&format!("Bearer {}", token.expose()))?;
@@ -149,7 +161,8 @@ impl HarvestClient {
     }
 
     /// Send a request with automatic retry on 429 (rate limit).
-    /// Retries up to 3 times with exponential backoff.
+    /// Retries up to 3 times, each after the server's `Retry-After` (5 s without one), at
+    /// most [`MAX_RETRY_WAIT`].
     async fn send_with_retry(
         &self,
         build: impl Fn() -> reqwest::RequestBuilder,
@@ -161,7 +174,7 @@ impl HarvestClient {
                 Ok(resp) => return Ok(resp),
                 // Sleep and retry only when retries remain.
                 Err(HarvestError::RateLimited { retry_after_secs }) if attempt < MAX_RETRIES => {
-                    tokio::time::sleep(std::time::Duration::from_secs(retry_after_secs)).await;
+                    tokio::time::sleep(retry_wait(retry_after_secs)).await;
                 }
                 // On the final attempt the guard above is false, so RateLimited
                 // falls here and is returned as-is — the loop always exits via
@@ -654,6 +667,15 @@ mod tests {
             Err(HarvestError::Http(e)) => assert!(e.is_builder(), "{e:?}"),
             other => panic!("expected the scheme to be refused, got {other:?}"),
         }
+    }
+
+    /// RSSEC-12: the server cannot make the client wait longer than the cap.
+    #[test]
+    fn retry_wait_is_capped() {
+        assert_eq!(retry_wait(5), Duration::from_secs(5));
+        assert_eq!(retry_wait(60), MAX_RETRY_WAIT);
+        assert_eq!(retry_wait(61), MAX_RETRY_WAIT);
+        assert_eq!(retry_wait(u64::MAX), MAX_RETRY_WAIT);
     }
 
     #[test]
