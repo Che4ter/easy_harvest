@@ -11,5 +11,6 @@ One record per decision, `NNNN-<slug>.md`, in the MADR 4.0.0 form. Numbers are u
 | [ADR-0003](0003-agent-lint-feedback.md) | Clippy findings reach the coding agent through a PostToolUse hook | process | proposed | 2026-12-16 |
 | [ADR-0004](0004-error-handling.md) | Error handling per layer | quality | accepted | 2026-12-16 |
 | [ADR-0005](0005-time-handling.md) | Time handling: jiff behind a facade, injected clock | architecture | accepted | 2026-12-16 |
+| [ADR-0006](0006-crate-structure.md) | Crate structure: five library crates and the app package | architecture | accepted | 2026-12-17 |
 
 **Category legend**: `architecture`, `security`, `testing`, `process`, `data`, `ops`, `quality`.
