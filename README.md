@@ -98,6 +98,17 @@ The first run shows a wizard to set the data folder and connect to Harvest (Pers
 
 > **Windows SmartScreen:** Because the binary is not code-signed, Windows may show a "Windows protected your PC" warning on first launch. Click **More info → Run anyway** to proceed. This is expected for unsigned open-source apps.
 
+## Releasing
+
+A release is a pushed tag; nothing else is edited by hand.
+
+- **Stable:** `git tag v1.13.0 && git push origin v1.13.0`
+- **Test version (beta):** `git tag v1.13.0-beta.1 && git push origin v1.13.0-beta.1`; the next one is `-beta.2`.
+
+The release workflow accepts only `vMAJOR.MINOR.PATCH` and `vMAJOR.MINOR.PATCH-beta.N` (N ≥ 1, no leading zeros) and fails on any other tag. It writes the tag's version into `Cargo.toml` and `Cargo.lock` of its own checkout before building (the version in the repository is not bumped), publishes a beta as a GitHub pre-release, and, when a stable `vX.Y.Z` is published, deletes every pre-release of `X.Y.Z` or lower.
+
+The app offers a beta only to users who turned on **Settings → Receive test versions**; everyone else is offered stable releases only. A beta user is moved to the next higher stable release (for `1.13.0-beta.2` that is `1.13.0`); there are no downgrades.
+
 ## Data
 
 All state (settings, favorites, work day records, templates, overtime adjustments, project budgets) is stored as JSON in the data folder you choose during setup. Pointing this at a OneDrive or Dropbox folder syncs everything across devices.
