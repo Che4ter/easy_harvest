@@ -2,13 +2,11 @@ use iced::widget::{Space, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    PAGE_PADDING, SECTION_GAP, card_style, field_label, input_style, nav_arrow_btn, outline_btn_sm,
-    primary_btn, refresh_btn, section_heading,
+    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING, SECTION_GAP, SUCCESS, TEXT_MUTED,
+    TEXT_PRIMARY, card_style, field_label, input_style, nav_arrow_btn, outline_btn_sm, primary_btn,
+    refresh_btn, section_heading,
 };
-use crate::app::{
-    DANGER, EasyHarvest, FONT_REGULAR, FONT_SEMIBOLD, Message, OvertimeAdjustmentForm, SUCCESS,
-    StatsMsg, TEXT_MUTED, TEXT_PRIMARY,
-};
+use crate::app::{EasyHarvest, Message, OvertimeAdjustmentForm, StatsMsg};
 use crate::state::overtime_adjustments::OvertimeAdjustment;
 use crate::stats::MonthSummary;
 use crate::time::Date;

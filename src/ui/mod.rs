@@ -4,15 +4,18 @@ pub mod project_tracking_view;
 pub mod settings_view;
 pub mod stats_view;
 pub mod team_view;
+mod theme;
 pub mod vacation_view;
+
+pub use theme::{
+    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, SUCCESS, SURFACE,
+    SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING,
+};
 
 use iced::widget::{Space, button, column, container, row, stack, text, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 
-use crate::app::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Message, SURFACE, SURFACE_HOVER,
-    SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY,
-};
+use crate::app::Message;
 
 // ── Layout constants ────────────────────────────────────────────────────────
 
@@ -138,7 +141,7 @@ pub fn input_style(theme: &iced::Theme, status: text_input::Status) -> text_inpu
     let palette = theme.extended_palette();
     let base = text_input::default(theme, status);
     text_input::Style {
-        background: iced::Background::Color(crate::app::BACKGROUND),
+        background: iced::Background::Color(BACKGROUND),
         border: Border {
             color: if matches!(status, text_input::Status::Focused { .. }) {
                 ACCENT
@@ -618,7 +621,7 @@ pub fn section_heading(title: &str) -> Element<'_, Message> {
 /// Suggestion dropdown container style — SURFACE bg, 8px radius, 1px border.
 pub fn dropdown_container_style(_: &iced::Theme) -> container::Style {
     container::Style {
-        background: Some(iced::Background::Color(crate::app::SURFACE)),
+        background: Some(iced::Background::Color(SURFACE)),
         border: Border {
             radius: 8.0.into(),
             color: Color {

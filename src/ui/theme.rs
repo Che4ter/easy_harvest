@@ -1,0 +1,102 @@
+//! The app's fonts and colour palette, shared by every view and the iced theme.
+
+use iced::font::Family;
+use iced::{Color, Font};
+
+// ── Fonts ────────────────────────────────────────────────────────────────────
+
+pub const FONT_REGULAR: Font = Font {
+    family: Family::Name("Inter"),
+    weight: iced::font::Weight::Normal,
+    stretch: iced::font::Stretch::Normal,
+    style: iced::font::Style::Normal,
+};
+
+pub const FONT_MEDIUM: Font = Font {
+    family: Family::Name("Inter"),
+    weight: iced::font::Weight::Medium,
+    stretch: iced::font::Stretch::Normal,
+    style: iced::font::Style::Normal,
+};
+
+pub const FONT_SEMIBOLD: Font = Font {
+    family: Family::Name("Inter"),
+    weight: iced::font::Weight::Semibold,
+    stretch: iced::font::Stretch::Normal,
+    style: iced::font::Style::Normal,
+};
+
+// ── Palette ──────────────────────────────────────────────────────────────────
+
+/// Harvest orange accent used throughout the UI.
+pub const ACCENT: Color = Color {
+    r: 1.0,
+    g: 0.49,
+    b: 0.0,
+    a: 1.0,
+};
+
+pub const SURFACE: Color = Color {
+    r: 0.122,
+    g: 0.133,
+    b: 0.173,
+    a: 1.0,
+};
+
+pub const SURFACE_RAISED: Color = Color {
+    r: 0.165,
+    g: 0.180,
+    b: 0.231,
+    a: 1.0,
+};
+
+pub const SURFACE_HOVER: Color = Color {
+    r: 0.200,
+    g: 0.215,
+    b: 0.270,
+    a: 1.0,
+};
+
+pub const TEXT_PRIMARY: Color = Color {
+    r: 0.886,
+    g: 0.898,
+    b: 0.933,
+    a: 1.0,
+};
+
+pub const TEXT_MUTED: Color = Color {
+    r: 0.529,
+    g: 0.557,
+    b: 0.647,
+    a: 1.0,
+};
+
+pub const SUCCESS: Color = Color {
+    r: 0.369,
+    g: 0.820,
+    b: 0.545,
+    a: 1.0,
+};
+
+pub const DANGER: Color = Color {
+    r: 0.957,
+    g: 0.357,
+    b: 0.412,
+    a: 1.0,
+};
+
+/// Amber warning — used for "almost there" progress states.
+pub const WARNING: Color = Color {
+    r: 0.961,
+    g: 0.620,
+    b: 0.043,
+    a: 1.0,
+};
+
+/// Root background — the darkest layer behind all content.
+pub const BACKGROUND: Color = Color {
+    r: 0.100,
+    g: 0.110,
+    b: 0.145,
+    a: 1.0,
+};

@@ -2,14 +2,12 @@ use iced::widget::{Row, Space, button, column, container, row, scrollable, text,
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    LIST_ROW_SPACING, PAGE_PADDING, SECTION_GAP, caption, delete_chip_btn, input_style,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING,
+    SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, delete_chip_btn, input_style,
     list_row_style, month_abbr, nav_arrow_btn, primary_btn, refresh_btn, stat_chip,
     toggle_active_style, toggle_inactive_style,
 };
-use crate::app::{
-    ACCENT, DANGER, EasyHarvest, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Message, SUCCESS,
-    TEXT_MUTED, TEXT_PRIMARY, VacationForm, VacationMsg,
-};
+use crate::app::{EasyHarvest, Message, VacationForm, VacationMsg};
 use crate::harvest::models::TimeEntry;
 use crate::time::Date;
 

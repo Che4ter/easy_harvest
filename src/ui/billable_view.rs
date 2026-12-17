@@ -2,14 +2,12 @@ use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    LIST_ROW_SPACING, PAGE_PADDING, SECTION_GAP, caption, format_hhmm, list_row_style,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING,
+    SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, format_hhmm, list_row_style,
     nav_arrow_btn, progress_bar, raised_container_style, refresh_btn, stat_chip,
     toggle_active_style, toggle_inactive_style,
 };
-use crate::app::{
-    ACCENT, BillableMsg, BillableSummary, DANGER, EasyHarvest, FONT_MEDIUM, FONT_REGULAR,
-    FONT_SEMIBOLD, Message, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
-};
+use crate::app::{BillableMsg, BillableSummary, EasyHarvest, Message};
 
 /// Month abbreviations for the month selector.
 const MONTHS: [&str; 12] = [
