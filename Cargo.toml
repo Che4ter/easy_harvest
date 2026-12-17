@@ -179,7 +179,7 @@ rfd = { workspace = true }
 
 # Open URLs in the default browser
 open = { workspace = true }
-sha2 = "0.11.1"
+sha2 = { workspace = true }
 self-replace = { workspace = true }
 
 # Structured log events, the file subscriber and the daily rolling file writer (ADR-0004)

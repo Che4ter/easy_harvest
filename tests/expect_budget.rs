@@ -1,8 +1,10 @@
 //! Ratchet on `#[expect(...)]` exemptions.
 //!
-//! Every `#[expect(lint, reason = "...")]` in `src/`, `tests/` and `build.rs` is counted per
+//! Every `#[expect(lint, reason = "...")]` in `src/`, `tests/`, `benches/` and `build.rs` is counted per
 //! lint and compared with `expect-budget.txt` (`<lint path> <max count>`, sorted). A lint over
 //! its budget fails the test; so does a lint under it, so the budget only ever goes down.
+
+mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -211,18 +213,13 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The files whose `#[expect]` attributes count against the budget: every `.rs` under `src/`
-/// and `tests/`, and `build.rs` if the package has one; the same for each `crates/*/`.
+/// The files whose `#[expect]` attributes count against the budget: every `.rs` under `src/`,
+/// `tests/` and `benches/`, and `build.rs` if the package has one; the same for each `crates/*/`.
 fn budget_sources(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    let mut packages = vec![root.to_path_buf()];
-    if let Ok(crates) = fs::read_dir(root.join("crates")) {
-        let mut members: Vec<PathBuf> = crates.filter_map(|e| e.ok().map(|e| e.path())).collect();
-        members.sort();
-        packages.extend(members.into_iter().filter(|m| m.is_dir()));
-    }
+    let packages = common::package_dirs(root);
     for package in packages {
-        for sub in ["src", "tests"] {
+        for sub in ["src", "tests", "benches"] {
             if package.join(sub).is_dir() {
                 rust_files(&package.join(sub), &mut files);
             }
@@ -395,13 +392,20 @@ fn sources_without_build_script() {
 #[test]
 fn sources_walk_crates() {
     let dir = tempfile::tempdir().unwrap();
-    for sub in ["src", "tests", "crates/a/src", "crates/a/tests"] {
+    for sub in [
+        "src",
+        "tests",
+        "crates/a/src",
+        "crates/a/tests",
+        "crates/a/benches",
+    ] {
         fs::create_dir_all(dir.path().join(sub)).unwrap();
     }
     for file in [
         "src/lib.rs",
         "crates/a/src/lib.rs",
         "crates/a/tests/it.rs",
+        "crates/a/benches/b.rs",
         "crates/a/build.rs",
     ] {
         fs::write(dir.path().join(file), "").unwrap();
@@ -412,6 +416,7 @@ fn sources_walk_crates() {
             dir.path().join("src/lib.rs"),
             dir.path().join("crates/a/src/lib.rs"),
             dir.path().join("crates/a/tests/it.rs"),
+            dir.path().join("crates/a/benches/b.rs"),
             dir.path().join("crates/a/build.rs"),
         ]
     );

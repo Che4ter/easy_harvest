@@ -21,6 +21,8 @@
 //!
 //! Lines are counted as `wc -l` does, blanks included.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -188,12 +190,9 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// walked.
 fn budget_sources(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    let mut source_dirs = vec![root.join("src")];
-    if let Ok(crates) = fs::read_dir(root.join("crates")) {
-        let mut members: Vec<PathBuf> = crates.filter_map(|e| e.ok().map(|e| e.path())).collect();
-        members.sort();
-        source_dirs.extend(members.into_iter().map(|m| m.join("src")));
-    }
+    let source_dirs = common::package_dirs(root)
+        .into_iter()
+        .map(|p| p.join("src"));
     for dir in source_dirs {
         if dir.is_dir() {
             rust_files(&dir, &mut files);
