@@ -414,11 +414,9 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     }
     store!(team, "team_settings.json");
     if src.join("project_tracking_layout.json").exists() {
-        easy_harvest_store::project_tracking_layout::save(
-            &easy_harvest_store::project_tracking_layout::load(src),
-            out,
-        )
-        .unwrap();
+        let (layout, backup) = easy_harvest_store::project_tracking_layout::load(src);
+        note_corrupt("project_tracking_layout.json", backup.is_some(), &mut bad);
+        easy_harvest_store::project_tracking_layout::save(&layout, out).unwrap();
     }
     if src.join("settings.json").exists() {
         let (mut settings, backup) = easy_harvest_store::settings::load(src);

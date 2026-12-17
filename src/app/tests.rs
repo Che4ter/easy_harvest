@@ -3642,6 +3642,7 @@ fn hide_card_persists() {
     assert!(dir.path().join("project_tracking_layout.json").exists());
     assert!(
         easy_harvest_store::project_tracking_layout::load(dir.path())
+            .0
             .is_hidden(CardKey::Harvest(1))
     );
 
@@ -3650,6 +3651,7 @@ fn hide_card_persists() {
     assert!(!app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
     assert!(
         !easy_harvest_store::project_tracking_layout::load(dir.path())
+            .0
             .is_hidden(CardKey::Harvest(1))
     );
 }
@@ -3702,7 +3704,9 @@ fn drag_drop_reorders_and_saves() {
     assert!(app.project_tracking.drag.is_none());
     assert_eq!(visible_and_hidden_cards(&app.project_tracking).0, expected);
     assert_eq!(
-        easy_harvest_store::project_tracking_layout::load(dir.path()).order,
+        easy_harvest_store::project_tracking_layout::load(dir.path())
+            .0
+            .order,
         expected
     );
     assert_eq!(app.error_banner, None);
@@ -3840,7 +3844,9 @@ fn drag_drop_keeps_positions_of_unloaded_cards() {
     let expected = vec![M(7), H(3), H(1), H(99), H(2)];
     assert_eq!(app.project_tracking.layout.order, expected);
     assert_eq!(
-        easy_harvest_store::project_tracking_layout::load(dir.path()).order,
+        easy_harvest_store::project_tracking_layout::load(dir.path())
+            .0
+            .order,
         expected
     );
 }
@@ -4511,6 +4517,38 @@ fn disconnect_with_a_failing_settings_save_shows_the_save_error() {
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.error_banner.unwrap();
     assert!(banner.contains("Failed to save settings"), "{banner}");
+}
+
+#[test]
+fn startup_reports_a_corrupt_project_tracking_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("project_tracking_layout.json"), b"not json").unwrap();
+    let banner = startup(dir.path()).banner.unwrap();
+    assert!(
+        banner.contains("project_tracking_layout.json.corrupt"),
+        "{banner}"
+    );
+    assert!(
+        dir.path()
+            .join("project_tracking_layout.json.corrupt")
+            .exists()
+    );
+}
+
+#[test]
+fn disconnect_reports_a_corrupt_project_tracking_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("project_tracking_layout.json"), b"not json").unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::with_token(
+        "t",
+    ));
+    drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    let banner = app.error_banner.unwrap();
+    assert!(
+        banner.contains("project_tracking_layout.json.corrupt"),
+        "{banner}"
+    );
 }
 
 #[test]

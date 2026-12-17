@@ -9,8 +9,13 @@ const FILE_NAME: &str = "project_tracking_layout.json";
 
 /// Load the layout from `project_tracking_layout.json` in `data_dir`, or the default when the
 /// file is missing or cannot be parsed.
-pub fn load(data_dir: &Path) -> ProjectTrackingLayout {
-    super::io::try_load_json::<ProjectTrackingLayout>(&data_dir.join(FILE_NAME)).unwrap_or_default()
+///
+/// The second value is the corrupt-file report when the file was corrupt; the
+/// file is then backed up to `project_tracking_layout.json.corrupt`.
+pub fn load(data_dir: &Path) -> (ProjectTrackingLayout, Option<super::io::CorruptFile>) {
+    let (layout, corrupt) =
+        super::io::load_json::<ProjectTrackingLayout>(&data_dir.join(FILE_NAME)).into_parts();
+    (layout.unwrap_or_default(), corrupt)
 }
 
 /// Persist the layout to `project_tracking_layout.json` in `data_dir`.
@@ -38,13 +43,28 @@ mod tests {
             hidden: vec![H(1)],
         };
         save(&layout, dir.path()).unwrap();
-        assert_eq!(load(dir.path()), layout);
+        assert_eq!(load(dir.path()).0, layout);
     }
 
     #[test]
-    fn corrupt_file_loads_default() {
+    fn corrupt_file_loads_default_with_backup_and_report() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(FILE_NAME), "{not json").unwrap();
-        assert_eq!(load(dir.path()), ProjectTrackingLayout::default());
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, "{not json").unwrap();
+        let (layout, report) = load(dir.path());
+        assert_eq!(layout, ProjectTrackingLayout::default());
+        let backup = path.with_extension("json.corrupt");
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), "{not json");
+        let report = report.unwrap();
+        assert_eq!(report.file, path);
+        assert_eq!(report.backup, Some(backup));
+    }
+
+    #[test]
+    fn missing_file_loads_default_without_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let (layout, report) = load(dir.path());
+        assert_eq!(layout, ProjectTrackingLayout::default());
+        assert!(report.is_none());
     }
 }

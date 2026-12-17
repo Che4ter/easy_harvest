@@ -30,6 +30,7 @@ pub fn migrate_data_files(old_dir: &Path, new_dir: &Path) -> Vec<StoreError> {
         "overtime_adjustments.json",
         "project_budgets.json",
         "team_settings.json",
+        "project_tracking_layout.json",
     ];
     for name in &files {
         let src = old_dir.join(name);
@@ -94,4 +95,23 @@ pub fn migrate_data_files(old_dir: &Path, new_dir: &Path) -> Vec<StoreError> {
     }
 
     errors
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_the_project_tracking_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("old");
+        let new = tmp.path().join("new");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("project_tracking_layout.json"), "{\"order\":[]}").unwrap();
+        assert!(migrate_data_files(&old, &new).is_empty());
+        assert_eq!(
+            std::fs::read_to_string(new.join("project_tracking_layout.json")).unwrap(),
+            "{\"order\":[]}"
+        );
+    }
 }
