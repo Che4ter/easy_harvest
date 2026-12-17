@@ -19,4 +19,3 @@ when it is important.
 | Item | Status | What |
 |---|---|---|
 | Overtime page loads at once | planned | Load the current year's statistics in the background after login and keep every loaded year in memory; the page shows the kept numbers at once and refreshes them in the background. The cache is dropped on a change of the viewed member or the data folder. No disk cache: it would add a file per machine and keep time entries on disk for a gain only on the first visit after start. |
-| One number format | open: owner decision | Hours appear as h:mm (day, billable), with two decimals (overtime, vacation) and with one decimal (team, carryover in settings). Proposal: h:mm for booked time, two decimals for overtime and vacation balances. |
