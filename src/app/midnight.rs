@@ -1,0 +1,193 @@
+//! The midnight split in the app (midnight-split spec, "When the split
+//! runs"): at startup, before the first frame.
+
+use std::collections::BTreeSet;
+
+use super::append_banner;
+use easy_harvest_core::state::midnight_split::{SplitOutcome, latest_open_before, split_open_day};
+use easy_harvest_core::state::settings::Settings;
+use easy_harvest_core::state::work_day::WorkDay;
+use easy_harvest_core::time::{Date, Timestamp, Zone};
+use easy_harvest_store::StoreError;
+use easy_harvest_store::io::CorruptFile;
+use easy_harvest_store::persistence::WorkDayStore;
+
+#[cfg(test)]
+mod tests;
+
+/// What a split attempt did.
+pub(super) enum SplitRun {
+    /// An edit is open on a date the split would write; nothing was written.
+    Blocked,
+    /// The split ran (or found nothing to do); the banner text, if any.
+    Ran(Option<String>),
+}
+
+/// The split at startup, before the first frame: [`split`] with no edit
+/// open, so the startup banner lists a corrupt month file once; returns the
+/// rest of its banner.
+///
+/// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
+/// precedent `sync_tray_phase`.
+pub(super) fn split_at_startup(
+    settings: &mut Settings,
+    work_day_store: &mut WorkDayStore,
+    now: Timestamp,
+    zone: &Zone,
+    corrupt: &mut Vec<CorruptFile>,
+) -> Option<String> {
+    match split(settings, work_day_store, now, zone, None, corrupt) {
+        SplitRun::Ran(banner) => banner,
+        SplitRun::Blocked => None,
+    }
+}
+
+/// Split the latest open record dated before today at every midnight up to
+/// `now`, reading today's and the previous month's file fresh from disk.
+///
+/// Records the first day of splitting in `settings` (and saves them) the
+/// first time it runs. An open record dated before that day gets a banner
+/// asking the user to correct it; older month files are not read. When
+/// `edit_date` lies between the open record's date and today, nothing is
+/// written and the result is [`SplitRun::Blocked`]. When a month file that
+/// could hold the open record or would receive a day is unreadable, nothing
+/// is written and the save error is the banner. A saved month replaces
+/// `in_memory` when that holds the same month. A corrupt month file it reads
+/// is added to `corrupt` unless that names it already.
+///
+/// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
+/// precedent `sync_tray_phase`.
+fn split(
+    settings: &mut Settings,
+    in_memory: &mut WorkDayStore,
+    now: Timestamp,
+    zone: &Zone,
+    edit_date: Option<Date>,
+    corrupt: &mut Vec<CorruptFile>,
+) -> SplitRun {
+    let today = zone.local(now).date();
+    let mut banner = None;
+    if settings.mark_split_since(today)
+        && let Err(e) = easy_harvest_store::settings::save(settings)
+    {
+        append_banner(&mut banner, format!("Failed to save settings: {e}"));
+    }
+    let stores = load_fresh(&settings.data_dir, today, corrupt);
+    let Some(open) = latest_open_before(stores.iter().flat_map(WorkDayStore::all_days), today)
+    else {
+        // An unreadable month may hide an open record.
+        if let Some(unread) = stores.iter().find(|s| !s.is_loaded()) {
+            append_banner(&mut banner, not_loaded(unread));
+        }
+        return SplitRun::Ran(banner);
+    };
+    let open = open.clone();
+    if edit_date.is_some_and(|date| (open.date..=today).contains(&date)) {
+        return SplitRun::Blocked;
+    }
+    let Some(split_since) = settings.midnight_split_since else {
+        return SplitRun::Ran(banner);
+    };
+    let occupied: BTreeSet<Date> = stores
+        .iter()
+        .flat_map(WorkDayStore::all_days)
+        .filter(|day| day.start_time.is_some() && day.date > open.date && day.date <= today)
+        .map(|day| day.date)
+        .collect();
+    match split_open_day(&open, now, zone, split_since, &occupied) {
+        SplitOutcome::NothingOpen => {}
+        SplitOutcome::NeedsCorrection { date } => append_banner(
+            &mut banner,
+            format!(
+                "The work day of {} was never ended. Correct it in edit mode.",
+                date.swiss()
+            ),
+        ),
+        SplitOutcome::Split {
+            days,
+            stopped_before,
+        } => {
+            let written = write_split(&days, stores, &settings.data_dir, in_memory, &mut banner);
+            if written && stopped_before.is_some() {
+                append_banner(
+                    &mut banner,
+                    format!(
+                        "The running work day of {} was ended at midnight: a later day already has a record.",
+                        open.date.swiss()
+                    ),
+                );
+            }
+        }
+    }
+    SplitRun::Ran(banner)
+}
+
+/// The previous month's and today's month store, read from disk; a corrupt
+/// file is added to `corrupt` unless it is there already.
+fn load_fresh(
+    data_dir: &std::path::Path,
+    today: Date,
+    corrupt: &mut Vec<CorruptFile>,
+) -> Vec<WorkDayStore> {
+    [today.shift_month(-1), Some(today)]
+        .into_iter()
+        .flatten()
+        .map(|month| {
+            let (store, found) = WorkDayStore::load(data_dir, month.year(), month.month());
+            if let Some(file) = found
+                && !corrupt.iter().any(|known| known.file == file.file)
+            {
+                corrupt.push(file);
+            }
+            store
+        })
+        .collect()
+}
+
+/// The save error a month that could not be read gives.
+fn not_loaded(store: &WorkDayStore) -> String {
+    let e = StoreError::NotLoaded {
+        year: store.year,
+        month: store.month,
+    };
+    format!("Failed to save work day: {e}")
+}
+
+fn holds(store: &WorkDayStore, date: Date) -> bool {
+    store.year == date.year() && store.month == date.month()
+}
+
+/// Write each day into the store of its month and save every changed store;
+/// a saved store replaces `in_memory` when that holds the same month. Writes
+/// nothing when a receiving month could not be read. Returns whether every
+/// changed month was saved.
+fn write_split(
+    days: &[WorkDay],
+    stores: Vec<WorkDayStore>,
+    data_dir: &std::path::Path,
+    in_memory: &mut WorkDayStore,
+    banner: &mut Option<String>,
+) -> bool {
+    let receives = |store: &WorkDayStore| days.iter().any(|day| holds(store, day.date));
+    if let Some(unread) = stores.iter().find(|s| receives(s) && !s.is_loaded()) {
+        append_banner(banner, not_loaded(unread));
+        return false;
+    }
+    let mut written = true;
+    for mut store in stores.into_iter().filter(|s| receives(s)) {
+        let (year, month) = (store.year, store.month);
+        for day in days
+            .iter()
+            .filter(|day| day.date.year() == year && day.date.month() == month)
+        {
+            store.set(day.clone());
+        }
+        if let Err(e) = store.save(data_dir) {
+            append_banner(banner, format!("Failed to save work day: {e}"));
+            written = false;
+        } else if store.year == in_memory.year && store.month == in_memory.month {
+            *in_memory = store;
+        }
+    }
+    written
+}

@@ -44,6 +44,7 @@ mod assignments;
 mod billable;
 mod clock;
 mod entries;
+mod midnight;
 mod project_tracking;
 mod settings;
 mod stats;
@@ -463,22 +464,25 @@ pub(crate) fn append_corrupt_banner(
     }
 }
 
-/// Load every start-up store below the bootstrap's data directory.
+/// Load every start-up store below the bootstrap's data directory, then run
+/// the midnight split on the loaded work days at `now` in `zone`.
 /// `bootstrap_corrupt` is the report of the bootstrap load, which happens
 /// before this (it reads the OS config directory, not the data directory).
 /// `autostart_enabled` is the OS autostart state the settings page shows.
 fn load_startup_stores(
     bootstrap: &BootstrapConfig,
     bootstrap_corrupt: Option<easy_harvest_store::io::CorruptFile>,
-    today: Date,
+    (now, zone): (Timestamp, &Zone),
     autostart_enabled: bool,
 ) -> StartupStores {
+    let today = zone.local(now).date();
     let mut corrupt = Vec::new();
     corrupt.extend(bootstrap_corrupt);
     let (mut settings, c) = easy_harvest_store::settings::load(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
     corrupt.extend(c);
-    let (work_day_store, c) = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
+    let (mut work_day_store, c) =
+        WorkDayStore::load(&settings.data_dir, today.year(), today.month());
     corrupt.extend(c);
     let (favorites, c) = easy_harvest_store::favorites::load(&settings.data_dir);
     corrupt.extend(c);
@@ -492,6 +496,12 @@ fn load_startup_stores(
     corrupt.extend(c);
     let (team_settings, c) = easy_harvest_store::team::load(&settings.data_dir);
     corrupt.extend(c);
+    let split =
+        midnight::split_at_startup(&mut settings, &mut work_day_store, now, zone, &mut corrupt);
+    let mut banner = easy_harvest_store::io::corrupt_banner(&corrupt);
+    if let Some(split) = split {
+        append_banner(&mut banner, split);
+    }
     StartupStores {
         settings,
         work_day_store,
@@ -500,8 +510,23 @@ fn load_startup_stores(
         project_tracking,
         overtime_adjustments,
         team_settings,
-        banner: easy_harvest_store::io::corrupt_banner(&corrupt),
+        banner,
     }
+}
+
+/// The OS credential store and the token loaded from it. Migrates a legacy
+/// plaintext token file; the load is applied by `apply_token_load` (with no
+/// token the Settings page opens).
+fn load_credentials(
+    data_dir: &std::path::Path,
+) -> (
+    Box<dyn easy_harvest_store::token::CredentialStore>,
+    easy_harvest_store::token::TokenLoad,
+) {
+    let credentials: Box<dyn easy_harvest_store::token::CredentialStore> =
+        Box::new(easy_harvest_store::token::OsKeyring);
+    let loaded = easy_harvest_store::token::load(&*credentials, data_dir);
+    (credentials, loaded)
 }
 
 /// The start-up banner: the corrupt-file report and the logging notice, if any.
@@ -552,6 +577,7 @@ impl EasyHarvest {
         let clock = Clock::System;
         let (now_stamp, zone, now) = clock.read();
         let today = now.date();
+        let at = (now_stamp, &zone);
         let StartupStores {
             settings,
             work_day_store,
@@ -561,17 +587,13 @@ impl EasyHarvest {
             overtime_adjustments,
             team_settings,
             banner: startup_banner,
-        } = load_startup_stores(&bootstrap, boot_corrupt, today, autostart::is_enabled());
+        } = load_startup_stores(&bootstrap, boot_corrupt, at, autostart::is_enabled());
         let startup_banner =
             join_notices(startup_banner, logging.check_data_dir(&settings.data_dir));
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
-        let credentials: Box<dyn easy_harvest_store::token::CredentialStore> =
-            Box::new(easy_harvest_store::token::OsKeyring);
-        // Migrates a legacy plaintext token file; applied below by
-        // `apply_token_load` (with no token the Settings page opens).
-        let loaded_token = easy_harvest_store::token::load(&*credentials, &settings.data_dir);
+        let (credentials, loaded_token) = load_credentials(&settings.data_dir);
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 

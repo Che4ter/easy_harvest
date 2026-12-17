@@ -4692,8 +4692,8 @@ fn startup(dir: &std::path::Path) -> StartupStores {
     let bootstrap = BootstrapConfig {
         data_dir: dir.to_path_buf(),
     };
-    let today = Date::new(2026, 4, 10).unwrap();
-    load_startup_stores(&bootstrap, None, today, false)
+    let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
+    load_startup_stores(&bootstrap, None, (now, &Zone::utc()), false)
 }
 
 #[test]
@@ -4709,8 +4709,8 @@ fn startup_settings_show_the_os_autostart_state() {
         let bootstrap = BootstrapConfig {
             data_dir: dir.path().to_path_buf(),
         };
-        let today = Date::new(2026, 4, 10).unwrap();
-        let stores = load_startup_stores(&bootstrap, None, today, autostart_enabled);
+        let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
+        let stores = load_startup_stores(&bootstrap, None, (now, &Zone::utc()), autostart_enabled);
         assert_eq!(stores.settings.autostart, autostart_enabled);
     }
 }
@@ -4765,8 +4765,8 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
     let bootstrap = BootstrapConfig {
         data_dir: dir.path().to_path_buf(),
     };
-    let today = Date::new(2026, 4, 10).unwrap();
-    let banner = load_startup_stores(&bootstrap, Some(report), today, false).banner;
+    let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
+    let banner = load_startup_stores(&bootstrap, Some(report), (now, &Zone::utc()), false).banner;
     assert_eq!(
         banner,
         Some(format!(
