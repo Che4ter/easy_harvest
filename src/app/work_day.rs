@@ -137,15 +137,20 @@ impl EasyHarvest {
 
     /// Clears the end time, records the gap as a break, saves the day and syncs the tray.
     fn on_resume(&mut self) -> Task<Message> {
+        let (zone, now_stamp) = (self.zone.clone(), self.now_stamp);
         self.change_today(|day, now, offset| {
-            // Record the gap as a break only when the stored end time is
-            // genuinely in the past — a manually entered future end time
-            // would produce an inverted break (start > end).
-            if let Some(Stamp {
-                value: DayEnd::At(ended_at),
-                offset: ended_offset,
-            }) = day.end_stamp()
-                && ended_at < now
+            // Record the gap as a break only when the stored end is genuinely
+            // in the past, compared as instants — a manually entered future
+            // end time would produce an inverted break (start > end).
+            if let Some(
+                ended @ Stamp {
+                    value: DayEnd::At(ended_at),
+                    offset: ended_offset,
+                },
+            ) = day.end_stamp()
+                && ended
+                    .instant(day.date, &zone)
+                    .is_some_and(|at| at < now_stamp)
             {
                 let resumed_at = Stamp::new(DayEnd::At(now), Some(offset));
                 day.breaks.push(Break::new(

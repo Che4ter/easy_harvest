@@ -1214,6 +1214,47 @@ fn work_day_edit_save_drops_stale_offsets_and_flag() {
     assert_eq!(saved.breaks[0].start_offset, None);
 }
 
+/// `Resume` compares instants: an end recorded in the first pass of the
+/// repeated October hour is in the past during the second pass, though its
+/// wall time is later.
+#[test]
+fn work_day_resume_compares_instants_in_the_repeated_hour() {
+    use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
+    use easy_harvest_core::time::{Time, UtcOffset};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let oct25 = Date::new(2026, 10, 25).unwrap();
+    let zone = Zone::named("Europe/Zurich").unwrap();
+    // 02:10 +01:00, the second pass through 02:10.
+    let now = zone
+        .instant(
+            oct25,
+            Time::new(2, 10, 0).unwrap(),
+            UtcOffset::from_seconds(3600),
+        )
+        .unwrap();
+    app.clock = super::Clock::FixedIn(now, zone);
+    app.current_date = oct25;
+    drop(app.refresh_now());
+    let summer = UtcOffset::from_seconds(2 * 3600);
+    let mut day = WorkDay::new(oct25);
+    day.set_start(Some(Stamp::new(Time::new(1, 0, 0).unwrap(), summer)));
+    day.set_end(Some(Stamp::new(
+        DayEnd::At(Time::new(2, 30, 0).unwrap()),
+        summer,
+    )));
+    let (mut store, _) = easy_harvest_store::persistence::WorkDayStore::load(dir.path(), 2026, 10);
+    store.set(day);
+    app.work_day_store = store;
+
+    drop(app.update(Message::WorkDay(WorkDayMsg::Resume)));
+
+    let resumed = app.work_day_store.get_or_default(oct25);
+    assert_eq!(resumed.end_stamp(), None);
+    assert_eq!(resumed.breaks.len(), 1, "the gap is recorded as a break");
+    assert_eq!(resumed.breaks[0].start_offset, summer);
+}
+
 // ── PageChanged clears date_picker.open ───────────────────────────────
 
 /// Navigating to any page must close the date-picker popup so it does
