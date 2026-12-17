@@ -1,8 +1,9 @@
+use iced::alignment::Horizontal;
 use iced::widget::{Space, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING, SECTION_GAP, SUCCESS, TEXT_MUTED,
+    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_MUTED,
     TEXT_PRIMARY, card_style, field_label, input_style, nav_arrow_btn, outline_btn_sm, primary_btn,
     refresh_btn, section_heading,
 };
@@ -64,7 +65,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     .align_y(Alignment::Center);
 
     container(column![heading, content].spacing(SECTION_GAP))
-        .padding(PAGE_PADDING)
+        .padding(PAGE_PADDING_END)
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
@@ -202,22 +203,26 @@ fn breakdown_header<'a>() -> Element<'a, Message> {
             .font(FONT_REGULAR)
             .size(12)
             .color(TEXT_MUTED)
-            .width(Length::Fill),
+            .width(Length::Fill)
+            .align_x(Horizontal::Right),
         text("Expected")
             .font(FONT_REGULAR)
             .size(12)
             .color(TEXT_MUTED)
-            .width(Length::Fill),
+            .width(Length::Fill)
+            .align_x(Horizontal::Right),
         text("Month Δ")
             .font(FONT_REGULAR)
             .size(12)
             .color(TEXT_MUTED)
-            .width(72),
+            .width(72)
+            .align_x(Horizontal::Right),
         text("Status")
             .font(FONT_REGULAR)
             .size(12)
             .color(TEXT_MUTED)
-            .width(80),
+            .width(80)
+            .align_x(Horizontal::Right),
     ]
     .spacing(8)
     .align_y(Alignment::Center)
@@ -245,22 +250,26 @@ fn breakdown_row<'a>(m: &MonthSummary, running: f64) -> Element<'a, Message> {
             .font(FONT_REGULAR)
             .size(13)
             .color(TEXT_PRIMARY)
-            .width(Length::Fill),
+            .width(Length::Fill)
+            .align_x(Horizontal::Right),
         text(format!("{:.2}h", m.expected_hours))
             .font(FONT_REGULAR)
             .size(13)
             .color(TEXT_MUTED)
-            .width(Length::Fill),
+            .width(Length::Fill)
+            .align_x(Horizontal::Right),
         text(format!("{delta_sign}{:.2}h", m.balance_hours))
             .font(FONT_REGULAR)
             .size(13)
             .color(delta_color)
-            .width(72),
+            .width(72)
+            .align_x(Horizontal::Right),
         text(format!("{status_sign}{running:.2}h"))
             .font(FONT_SEMIBOLD)
             .size(13)
             .color(status_color)
-            .width(80),
+            .width(80)
+            .align_x(Horizontal::Right),
     ]
     .spacing(8)
     .align_y(Alignment::Center)
@@ -340,7 +349,8 @@ fn adjustment_row(adj: &OvertimeAdjustment, impersonating: bool) -> Element<'_, 
                 .font(FONT_SEMIBOLD)
                 .size(13)
                 .color(color)
-                .width(70),
+                .width(80)
+                .align_x(Horizontal::Right),
             text(adj.reason.clone())
                 .font(FONT_REGULAR)
                 .size(13)
