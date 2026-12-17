@@ -25,7 +25,7 @@ paths:
 - **RSDESIGN-10** `lib.rs` exports `pub` only what `main.rs` and `tests/` use; everything else is `pub(crate)`. *(check: unreachable_pub)*
 - **RSDESIGN-11** A stateful type with an invariant keeps its fields private behind methods; plain data types may keep `pub` fields. *(review: can a caller break the invariant by writing a field?)*
 - **RSDESIGN-12** Public function signatures take and return plain types, not `Rc`, `Arc` or `Box`, unless shared ownership is the point. *(review: does the wrapper leak an ownership choice?)*
-- **RSDESIGN-13** A crate that reads `env!("CARGO_PKG_VERSION")` inherits `version.workspace = true` or gets the value from the app crate. *(test: the client's User-Agent contains the app version)*
+- **RSDESIGN-13** A crate that reads `env!("CARGO_PKG_VERSION")` inherits `version.workspace = true` or gets the value from the app crate. *(test: `user_agent_carries_app_version` in `tests/harvest_user_agent.rs`)*
 - **RSDESIGN-14** Crates live flat in `crates/<crate_name>/`, internal ones `publish = false`. *(review: does the layout nest crates?)*
 - **RSDESIGN-15** `(policy)` A non-test source file stays under 800 lines and is split by topic, never into a `utils` module. *(check: tests/file_size.rs)*
 - **RSDESIGN-16** `(policy)` One module layout per crate: `foo.rs` plus `foo/`, not `foo/mod.rs`, from the crate split on. *(planned check: clippy::mod_module_files (theme structure))*

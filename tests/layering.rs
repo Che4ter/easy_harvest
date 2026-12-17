@@ -36,9 +36,9 @@ enum Group {
 /// everything below it. The crate root (`lib.rs`, `main.rs`) is root.
 const ROWS: &[(&str, Group)] = &[
     ("easy_harvest_core", Group::Core),
-    // `harvest/mod.rs`, until the module is gone.
-    ("harvest", Group::Core),
-    ("harvest::client", Group::Harvest),
+    ("easy_harvest_harvest", Group::Harvest),
+    // `harvest/mod.rs` holds the shims of `models` (core) and `client` (harvest crate), until the module is gone.
+    ("harvest", Group::Harvest),
     ("store", Group::Store),
     ("autostart", Group::Platform),
     ("tray", Group::Platform),
@@ -52,10 +52,12 @@ const ROWS: &[(&str, Group)] = &[
 const NO_ICED: &[&str] = &["tray"];
 
 /// Re-exports across groups: a path starting with the first names the item at the second.
-/// Today the shims of the modules that moved to `easy_harvest_core` (ADR-0006);
+/// Today the shims of the modules that moved to `easy_harvest_core` and `easy_harvest_harvest`
+/// (ADR-0006);
 /// `store::StoreError` re-exports within its own group.
 const REEXPORTS: &[(&str, &str)] = &[
     ("app::budget_split", "easy_harvest_core::budget_split"),
+    ("harvest::client", "easy_harvest_harvest::client"),
     ("harvest::models", "easy_harvest_core::models"),
     ("holidays", "easy_harvest_core::holidays"),
     ("secret", "easy_harvest_core::secret"),
@@ -66,7 +68,7 @@ const REEXPORTS: &[(&str, &str)] = &[
 ];
 
 /// The library crates, named by absolute path.
-const CRATES: &[&str] = &["easy_harvest_core"];
+const CRATES: &[&str] = &["easy_harvest_core", "easy_harvest_harvest"];
 
 /// Whether a file of group `from` may name group `to`. A group may always name itself.
 fn may_name(from: Group, to: Group) -> bool {
@@ -636,10 +638,12 @@ fn super_in_an_inline_module_names_the_enclosing_file() {
 
 #[test]
 fn super_super_climbs_one_module_per_super() {
-    let ok = "mod a {\n    mod b {\n        use super::super::Foo;\n    }\n}\n";
-    assert!(planted("src/harvest/mod.rs", ok).is_empty());
-    let bad = "mod a {\n    mod b {\n        use super::super::client::HarvestClient;\n    }\n}\n";
-    assert_eq!(planted("src/harvest/mod.rs", bad).len(), 1);
+    // In `tray` (platform) with two inline modules: two `super`s name `tray` itself, three
+    // reach the crate root.
+    let ok = "mod a {\n    mod b {\n        use super::super::app::Foo;\n    }\n}\n";
+    assert!(planted("src/tray.rs", ok).is_empty());
+    let bad = "mod a {\n    mod b {\n        use super::super::super::app::Message;\n    }\n}\n";
+    assert_eq!(planted("src/tray.rs", bad).len(), 1);
 }
 
 #[test]
@@ -671,8 +675,8 @@ fn a_reexport_counts_as_the_item_it_names() {
     assert_eq!(group_with(&path, &reexports), Some(Group::Store));
 }
 
-/// No core file may name the store, by `crate::` path and by `super::` path. The core files
-/// left under `src/` are `harvest/mod.rs`; the moved ones are held by cargo.
+/// No core or harvest file may name the store, by `crate::` path and by `super::` path. The core files
+/// left under `src/` are `harvest/mod.rs` (a harvest group file now); the moved ones are held by cargo.
 #[test]
 fn core_naming_store_fails() {
     let paths = [

@@ -4844,3 +4844,28 @@ async fn the_project_cache_round_trips_through_the_blocking_pool() {
     assert_eq!(loaded.fetched_at, fetched_at);
     assert!(loaded.assignments.is_empty());
 }
+
+/// Call-site guard (RSUI-09): `load_assignments_task` reads a fresh cache through the blocking
+/// pool, so the future is pending on its first poll. Read inline, it would finish at once.
+#[tokio::test]
+async fn assignments_task_reads_the_cache_off_the_runtime() {
+    use std::task::{Context, Waker};
+
+    let dir = tempfile::tempdir().unwrap();
+    let now = crate::time::Timestamp::from_unix_seconds(1_750_000_000).unwrap();
+    crate::store::cache::save_projects(&ProjectCache::new(Vec::new(), now), dir.path()).unwrap();
+    let client = crate::harvest::client::HarvestClient::new(&ApiToken::new("t"), "1").unwrap();
+
+    let mut task = std::pin::pin!(super::assignments::from_cache_or_api(
+        client,
+        dir.path().to_path_buf(),
+        now,
+        false
+    ));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(
+        task.as_mut().poll(&mut cx).is_pending(),
+        "the cache read must wait on the blocking pool"
+    );
+    assert!(task.await.unwrap().is_empty());
+}

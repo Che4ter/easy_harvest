@@ -217,21 +217,7 @@ impl EasyHarvest {
         let assignments_gen = self.assignments_gen;
         let now = self.now_stamp;
         Task::perform(
-            async move {
-                // Try cache first (24-hour TTL), unless the user explicitly requested a sync.
-                if !force
-                    && let Some(cache) = load_project_cache(data_dir.clone()).await
-                    && cache.is_valid(now)
-                {
-                    return Ok(cache.assignments);
-                }
-                let assignments = client
-                    .list_all_my_project_assignments()
-                    .await
-                    .map_err(|e| super::report(&e))?;
-                save_project_cache(ProjectCache::new(assignments.clone(), now), data_dir).await;
-                Ok(assignments)
-            },
+            super::assignments::from_cache_or_api(client, data_dir, now, force),
             // M4-F3: pass the generation counter so stale responses are discarded.
             move |result| {
                 Message::Entry(Box::new(EntryMsg::AssignmentsLoaded(

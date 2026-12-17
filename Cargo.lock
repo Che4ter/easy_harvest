@@ -1126,6 +1126,7 @@ version = "1.12.0"
 dependencies = [
  "dirs",
  "easy_harvest_core",
+ "easy_harvest_harvest",
  "gtk",
  "iced",
  "keyring",
@@ -1155,6 +1156,16 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "easy_harvest_harvest"
+version = "1.12.0"
+dependencies = [
+ "easy_harvest_core",
+ "reqwest",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

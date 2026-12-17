@@ -39,6 +39,7 @@ pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
     e.to_string()
 }
 
+mod assignments;
 mod billable;
 // Shim: the budget split moved to `easy_harvest_core::budget_split` (ADR-0006).
 use easy_harvest_core::budget_split;

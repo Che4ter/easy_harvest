@@ -1,13 +1,12 @@
 use reqwest::Client;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT};
 
-use crate::secret::ApiToken;
-
-use super::models::{
+use easy_harvest_core::models::{
     Company, CreateTimeEntry, ProjectAssignment, ProjectAssignmentsResponse, ProjectBudgetReport,
     ProjectBudgetReportResponse, TaskAssignmentBudget, TaskAssignmentsResponse,
     TimeEntriesResponse, TimeEntry, UpdateTimeEntry, User, UsersResponse,
 };
+use easy_harvest_core::secret::ApiToken;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HarvestError {
@@ -74,8 +73,8 @@ impl HarvestClient {
     }
 
     /// Point the client at a local stub server instead of Harvest.
-    #[cfg(test)]
-    pub(crate) fn with_base_url(mut self, base_url: &str) -> Self {
+    #[must_use]
+    pub fn with_base_url(mut self, base_url: &str) -> Self {
         base_url.clone_into(&mut self.base_url);
         self
     }
