@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{EasyHarvest, WorkDayEditState, append_banner};
+use super::{EasyHarvest, Message, NavMsg, WorkDayEditState, append_banner};
 use easy_harvest_core::state::midnight_split::{SplitOutcome, latest_open_before, split_open_day};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::work_day::WorkDay;
@@ -12,6 +12,7 @@ use easy_harvest_core::time::{Date, Timestamp, Zone};
 use easy_harvest_store::StoreError;
 use easy_harvest_store::io::CorruptFile;
 use easy_harvest_store::persistence::WorkDayStore;
+use iced::Task;
 
 #[cfg(test)]
 mod tests;
@@ -265,14 +266,15 @@ impl EasyHarvest {
     ///
     /// Synchronous in `update`: named exception to RSUI-08 (midnight-split
     /// spec), precedent `sync_tray_phase`.
-    pub(super) fn on_clock_read(&mut self) {
+    pub(super) fn on_clock_read(&mut self) -> Task<Message> {
         let today = self.now.date();
         let previous = std::mem::replace(&mut self.midnight.last_seen, today);
-        if today > previous {
+        let moved_forward = today > previous;
+        if moved_forward {
             self.midnight.pending = true;
         }
         if !self.midnight.pending {
-            return;
+            return Task::none();
         }
         let edit_date = self.work_day_edit.edit_mode.then_some(self.current_date);
         let run = split_open_days(
@@ -289,6 +291,29 @@ impl EasyHarvest {
             }
             #[cfg(not(target_os = "macos"))]
             self.sync_tray_phase();
+        }
+        if moved_forward {
+            self.follow_midnight(previous)
+        } else {
+            Task::none()
+        }
+    }
+
+    /// The day view moves to today when it showed the date before the change,
+    /// no work-day edit or entry form is open, and the date really moved
+    /// forward. A view on another date stays, and a later change does not
+    /// catch up.
+    ///
+    /// Synchronous in `update`: named exception to RSUI-08 (midnight-split
+    /// spec), precedent `sync_tray_phase`.
+    fn follow_midnight(&mut self, previous: Date) -> Task<Message> {
+        if self.current_date == previous
+            && !self.work_day_edit.edit_mode
+            && self.entry_form.is_none()
+        {
+            self.update_navigation(NavMsg::DateToday)
+        } else {
+            Task::none()
         }
     }
 

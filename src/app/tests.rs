@@ -5034,24 +5034,18 @@ fn system_clock_reads_the_system_zone() {
 }
 
 #[test]
-fn day_rolls_over_on_first_message_after_midnight() {
+fn view_follows_midnight_when_showing_today() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
+    let jan14 = Date::new(2025, 1, 14).unwrap();
     app.clock = clock_at(BEFORE_MIDNIGHT);
+    app.current_date = jan14;
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
-    let day = app.now.date();
-    assert_eq!(
-        day,
-        easy_harvest_core::time::Date::new(2025, 1, 14).unwrap()
-    );
-    let selected = app.current_date;
-
+    let generation = app.entries_gen;
     app.clock = clock_at(BEFORE_MIDNIGHT + 2);
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
-    assert_eq!(app.now.date(), day.add_days(1).unwrap());
-    assert_eq!(app.now_stamp, app.clock.now());
-    // The selected date is the user's; the rollover does not move it.
-    assert_eq!(app.current_date, selected);
+    assert_eq!(app.current_date, jan14.add_days(1).unwrap());
+    assert_eq!(app.entries_gen, generation + 1);
 }
 
 #[test]

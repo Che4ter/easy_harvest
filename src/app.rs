@@ -581,10 +581,11 @@ fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState 
 }
 
 impl EasyHarvest {
-    /// Re-read the clock; called at the top of every `update`.
-    pub(super) fn refresh_now(&mut self) {
+    /// Re-read the clock; called at the top of every `update`. The task moves
+    /// the day view when midnight passed while it showed the previous day.
+    pub(super) fn refresh_now(&mut self) -> Task<Message> {
         (self.now_stamp, self.zone, self.now) = self.clock.read();
-        self.on_clock_read();
+        self.on_clock_read()
     }
 
     pub(crate) fn new() -> (Self, Task<Message>) {

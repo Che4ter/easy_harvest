@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::{Clock, Message, WorkDayMsg};
+use crate::app::{Clock, WorkDayMsg};
 use easy_harvest_core::state::work_day::{DayEnd, WorkPhase};
 use easy_harvest_core::time::{Time, UtcOffset};
 use std::path::Path;
@@ -648,4 +648,64 @@ fn startup_stores_are_split_before_the_first_frame() {
     let jan15 = stores.work_day_store.get(d(2025, 1, 15)).unwrap();
     assert_eq!(jan15.start_time, Some(t(0, 0)));
     assert_eq!(stores.banner, None);
+}
+
+/// The app on `shown`, its clock at `before`, after one tick there.
+fn shown_on(dir: &Path, shown: Date, before: Clock) -> EasyHarvest {
+    let mut app = EasyHarvest::test_instance(dir);
+    app.current_date = shown;
+    app.clock = before;
+    app.work_day_store = WorkDayStore::load(dir, shown.year(), shown.month()).0;
+    tick(&mut app);
+    app
+}
+
+#[test]
+fn view_follow_loads_the_new_month() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = shown_on(dir.path(), d(2025, 1, 31), at_utc(d(2025, 1, 31), 23, 0));
+    app.clock = at_utc(d(2025, 2, 1), 0, 30);
+    tick(&mut app);
+    assert_eq!(app.current_date, d(2025, 2, 1));
+    assert_eq!(app.work_day_store.month, 2);
+}
+
+#[test]
+fn view_stays_when_showing_another_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = shown_on(dir.path(), d(2025, 1, 10), at_utc(d(2025, 1, 14), 23, 0));
+    app.clock = at_utc(d(2025, 1, 15), 0, 30);
+    tick(&mut app);
+    assert_eq!(app.current_date, d(2025, 1, 10));
+}
+
+#[test]
+fn view_stays_while_an_edit_or_entry_form_is_open() {
+    let jan14 = d(2025, 1, 14);
+    for edit in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = shown_on(dir.path(), jan14, at_utc(jan14, 23, 0));
+        if edit {
+            app.work_day_edit.edit_mode = true;
+        } else {
+            app.entry_form = Some(crate::app::EntryForm::new());
+        }
+        app.clock = at_utc(d(2025, 1, 15), 0, 30);
+        tick(&mut app);
+        assert_eq!(app.current_date, jan14);
+        app.work_day_edit.edit_mode = false;
+        app.entry_form = None;
+        app.clock = at_utc(d(2025, 1, 15), 0, 40);
+        tick(&mut app);
+        assert_eq!(app.current_date, jan14);
+    }
+}
+
+#[test]
+fn backward_date_change_does_not_move_the_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = shown_on(dir.path(), d(2025, 1, 15), at_utc(d(2025, 1, 15), 1, 0));
+    app.clock = at_utc(d(2025, 1, 14), 23, 0);
+    tick(&mut app);
+    assert_eq!(app.current_date, d(2025, 1, 15));
 }
