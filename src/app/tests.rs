@@ -4450,6 +4450,20 @@ fn data_folder_change_with_corrupt_file_sets_the_banner() {
 }
 
 #[test]
+fn data_folder_change_reports_a_corrupt_project_tracking_layout() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    std::fs::write(new.path().join("project_tracking_layout.json"), b"not json").unwrap();
+    let mut app = EasyHarvest::test_instance(old.path());
+    app.reload_stores_from(new.path());
+    let banner = app.error_banner.unwrap();
+    assert!(
+        banner.contains("project_tracking_layout.json.corrupt"),
+        "{banner}"
+    );
+}
+
+#[test]
 fn data_folder_change_appends_the_corrupt_banner_after_a_migration_banner() {
     let old = tempfile::tempdir().unwrap();
     let new = tempfile::tempdir().unwrap();

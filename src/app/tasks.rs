@@ -506,11 +506,7 @@ impl EasyHarvest {
         if self.work_day_store.year != y || self.work_day_store.month != m {
             let (store, corrupt) = WorkDayStore::load(&self.settings.data_dir, y, m);
             self.work_day_store = store;
-            if let Some(banner) =
-                easy_harvest_store::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>())
-            {
-                super::append_banner(&mut self.error_banner, banner);
-            }
+            super::append_corrupt_banner(&mut self.error_banner, corrupt);
         }
     }
 
