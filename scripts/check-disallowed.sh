@@ -67,18 +67,48 @@ extract_paths() {
     }
 }
 
-# check_superset <base> <file>: every key line of <base> other than a disallowed-* array appears
-# verbatim in <file>, and every banned path of <base> is banned in <file>. Prints what is missing
-# on stderr and returns 1.
+# settings <clippy.toml>: one normalised line per top-level setting other than a disallowed-*
+# array, `key=value` with the whitespace outside strings and the comments removed, sorted. A
+# setting that spans lines (an array of strings) is one line, so every line of it is compared.
+settings() {
+    awk '
+        {
+            line = $0; out = ""; instr = 0
+            for (i = 1; i <= length(line); i++) {
+                c = substr(line, i, 1)
+                if (instr) { out = out c; if (c == q) instr = 0; continue }
+                if (c == "#") break
+                if (c == "\"" || c == sq) { q = c; instr = 1; out = out c; continue }
+                if (c ~ /[[:space:]]/) continue
+                if (c == "[" || c == "{") depth++
+                else if (c == "]" || c == "}") {
+                    depth--
+                    # Trailing comma, also when it ended the previous line.
+                    if (substr(out, length(out)) == "," ) out = substr(out, 1, length(out) - 1)
+                    else if (out == "" && substr(entry, length(entry)) == ",") entry = substr(entry, 1, length(entry) - 1)
+                }
+                out = out c
+            }
+            if (!open) {
+                if (out !~ /^[a-z][a-z0-9-]*=/) { depth = 0; next }
+                skip = (out ~ /^disallowed-(methods|types)=/)
+                entry = ""
+                open = 1
+            }
+            if (!skip) entry = entry out
+            if (depth <= 0) { open = 0; depth = 0; if (!skip) print entry }
+        }' sq="'" "$1" | LC_ALL=C sort -u
+}
+
+# check_superset <base> <file>: every setting of <base> other than a disallowed-* array appears
+# in <file> (compared as a whole, over all its lines), and every banned path of <base> is banned
+# in <file>. Prints what is missing on stderr and returns 1.
 check_superset() {
-    local base=$1 file=$2 base_paths file_paths missing key missing_keys=""
+    local base=$1 file=$2 base_paths file_paths missing missing_keys
     base_paths=$(extract_paths "$base") || return 1
     file_paths=$(extract_paths "$file") || return 1
     missing=$(LC_ALL=C comm -23 <(echo "$base_paths") <(echo "$file_paths"))
-    while IFS= read -r key; do
-        [[ -z $key ]] && continue
-        grep -Fxq -- "$key" "$file" || missing_keys+="$key"$'\n'
-    done < <(grep -E '^[a-z][a-z0-9-]*[[:space:]]*=' "$base" | grep -vE '^disallowed-(methods|types)[[:space:]]*=' || true)
+    missing_keys=$(LC_ALL=C comm -23 <(settings "$base") <(settings "$file"))
     if [[ -n $missing || -n $missing_keys ]]; then
         echo "check-disallowed: $file does not repeat everything of $base (it replaces that file):" >&2
         local line
@@ -117,7 +147,9 @@ conf=${1:-$ROOT/clippy.toml}
     echo "check-disallowed: $conf is not a clippy.toml" >&2
     exit 2
 }
+# Absolute before the `cd`: a relative argument names a file of the caller's directory.
 conf_dir=$(cd "$(dirname "$conf")" && pwd)
+conf=$conf_dir/clippy.toml
 cd "$ROOT"
 if [[ $conf_dir != "$ROOT" ]]; then
     check_superset clippy.toml "$conf"

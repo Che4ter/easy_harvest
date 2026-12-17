@@ -63,6 +63,8 @@ disallowed-methods = [
     { path = "std::fs::remove_file", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },
     { path = "std::fs::rename", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },
     { path = "std::fs::set_permissions", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },
+    { path = "std::fs::set_times", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },
+    { path = "std::fs::set_times_nofollow", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },
     { path = "std::fs::soft_link", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },
     { path = "std::fs::symlink_metadata", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },
     { path = "std::fs::write", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },

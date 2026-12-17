@@ -3,7 +3,9 @@
 //! Modules already moved to a crate are checked by cargo; their old paths stay as shims
 //! (`pub use easy_harvest_core::time;` in `lib.rs`), and a path through a shim counts as the
 //! group of the crate module it names (`REEXPORTS`, which must list every shim). A path naming
-//! `easy_harvest_core::` directly is checked the same way.
+//! `easy_harvest_core::` directly (also `::easy_harvest_core::`) is checked the same way. An
+//! alias of the crate itself (`use easy_harvest_core as x;`, `extern crate … as x;`) would hide
+//! its paths from this check, so it fails.
 //!
 //! Every `.rs` file under `src/` belongs to the group of its module path; the most specific
 //! row of `ROWS` wins. Every `crate::`, `super::` and `self::` path in code (`use` lines,
@@ -299,6 +301,24 @@ fn module_of(rel: &str) -> Vec<String> {
     parts
 }
 
+/// Keywords after which a `::` starts a path instead of continuing one.
+const KEYWORDS_BEFORE_PATH: &[&str] = &[
+    "use", "as", "impl", "for", "dyn", "in", "where", "return", "else", "match", "mut", "ref",
+];
+
+/// Whether the identifier at `i` is a later segment of a longer path (`x::i`, or `$i`), as
+/// opposed to the start of one. A leading `::` (`::easy_harvest_core::time`) starts a path.
+fn follows_path_segment(toks: &[Tok], i: usize) -> bool {
+    match i.checked_sub(1).map(|p| &toks[p]) {
+        Some(Tok::Other('$')) => true,
+        Some(Tok::PathSep) => matches!(
+            i.checked_sub(2).map(|p| &toks[p]),
+            Some(Tok::Ident(prev)) if !KEYWORDS_BEFORE_PATH.contains(&prev.as_str())
+        ),
+        _ => false,
+    }
+}
+
 /// Every path in `src` naming a group `rel` may not use, as messages.
 fn check(rel: &str, src: &str) -> Vec<String> {
     let file_module = module_of(rel);
@@ -343,13 +363,19 @@ fn check(rel: &str, src: &str) -> Vec<String> {
                 problems.push(format!("{rel}: names iced, which {rel} may not"));
             }
             Tok::Ident(head)
+                if CRATES.contains(&head.as_str())
+                    && matches!(toks.get(i + 1), Some(Tok::Ident(kw)) if kw == "as")
+                    && !follows_path_segment(&toks, i) =>
+            {
+                problems.push(format!(
+                    "{rel}: aliases {head}, which hides its paths from this check"
+                ));
+            }
+            Tok::Ident(head)
                 if (matches!(head.as_str(), "crate" | "super" | "self")
                     || CRATES.contains(&head.as_str()))
                     && toks.get(i + 1) == Some(&Tok::PathSep)
-                    && !matches!(
-                        i.checked_sub(1).map(|p| &toks[p]),
-                        Some(Tok::PathSep | Tok::Other('$'))
-                    ) =>
+                    && !follows_path_segment(&toks, i) =>
             {
                 let current: Vec<String> = file_module
                     .iter()
@@ -532,6 +558,31 @@ fn a_path_into_the_core_crate_is_checked() {
     assert!(planted("src/app/mod.rs", src).is_empty());
     let nested = "fn f() { x::easy_harvest_core::time::Date::MIN; }";
     assert!(planted("src/update_installer.rs", nested).is_empty());
+}
+
+#[test]
+fn a_leading_double_colon_path_into_the_core_crate_is_checked() {
+    let src = "fn f() { ::easy_harvest_core::time::Date::MIN; }";
+    assert_eq!(planted("src/update_installer.rs", src).len(), 1);
+    assert!(planted("src/store/io.rs", src).is_empty());
+    let grouped = "use ::easy_harvest_core::{time::Date, models::TimeEntry};";
+    assert_eq!(planted("src/update_installer.rs", grouped).len(), 2);
+}
+
+#[test]
+fn an_alias_of_the_core_crate_fails() {
+    for src in [
+        "use easy_harvest_core as core_crate;",
+        "extern crate easy_harvest_core as core_crate;",
+        "use ::easy_harvest_core as core_crate;",
+        "use {easy_harvest_core as core_crate, std::fmt};",
+    ] {
+        assert_eq!(planted("src/store/io.rs", src).len(), 1, "{src}");
+    }
+    // An alias of an item below the crate is a path the check reads.
+    let item = "use easy_harvest_core::time as t;";
+    assert!(planted("src/store/io.rs", item).is_empty());
+    assert_eq!(planted("src/update_installer.rs", item).len(), 1);
 }
 
 #[test]

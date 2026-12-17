@@ -1052,10 +1052,11 @@ mod tests {
         // The last in-range instant does not saturate.
         let edge = jiff::Timestamp::MAX.as_second().unsigned_abs();
         let last = std::time::UNIX_EPOCH + std::time::Duration::from_secs(edge);
-        assert_eq!(
-            Timestamp::from_system_time(last).0.as_second(),
-            jiff::Timestamp::MAX.as_second()
-        );
+        let exact = jiff::Timestamp::from_second(jiff::Timestamp::MAX.as_second())
+            .expect("the last second is in range");
+        // Saturating would give `MAX` (999_999_999 ns), not the whole second asked for.
+        assert_ne!(exact, jiff::Timestamp::MAX);
+        assert_eq!(Timestamp::from_system_time(last), Timestamp(exact));
     }
 
     #[test]

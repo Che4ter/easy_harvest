@@ -1,0 +1,11 @@
+# Changes a continuation line of the multi-line setting.
+allow-unwrap-in-tests = true
+doc-valid-idents = [
+    "OneDrive",
+    "Teams",
+    "..",
+]
+disallowed-methods = [
+    { path = "a::b", reason = "r" },
+    { reason = "r", path = "c::d" },
+]

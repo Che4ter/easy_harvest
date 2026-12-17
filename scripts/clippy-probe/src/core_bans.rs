@@ -20,6 +20,8 @@ fn fs_functions(p: &Path) {
     let _ = std::fs::remove_file(p);
     let _ = std::fs::rename(p, p);
     let _ = std::fs::set_permissions(p, std::fs::metadata(p).unwrap().permissions());
+    let _ = std::fs::set_times(p, std::fs::FileTimes::new());
+    let _ = std::fs::set_times_nofollow(p, std::fs::FileTimes::new());
     #[allow(deprecated)]
     let _ = std::fs::soft_link(p, p);
     let _ = std::fs::symlink_metadata(p);
