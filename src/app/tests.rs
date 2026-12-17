@@ -4466,7 +4466,26 @@ fn startup(dir: &std::path::Path) -> StartupStores {
         data_dir: dir.to_path_buf(),
     };
     let today = Date::new(2026, 4, 10).unwrap();
-    load_startup_stores(&bootstrap, None, today)
+    load_startup_stores(&bootstrap, None, today, false)
+}
+
+#[test]
+fn startup_settings_show_the_os_autostart_state() {
+    for autostart_enabled in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut saved = Settings {
+            data_dir: dir.path().to_path_buf(),
+            ..Default::default()
+        };
+        saved.autostart = !autostart_enabled;
+        saved.save().unwrap();
+        let bootstrap = BootstrapConfig {
+            data_dir: dir.path().to_path_buf(),
+        };
+        let today = Date::new(2026, 4, 10).unwrap();
+        let stores = load_startup_stores(&bootstrap, None, today, autostart_enabled);
+        assert_eq!(stores.settings.autostart, autostart_enabled);
+    }
 }
 
 #[test]
@@ -4520,7 +4539,7 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
         data_dir: dir.path().to_path_buf(),
     };
     let today = Date::new(2026, 4, 10).unwrap();
-    let banner = load_startup_stores(&bootstrap, Some(report), today).banner;
+    let banner = load_startup_stores(&bootstrap, Some(report), today, false).banner;
     assert_eq!(
         banner,
         Some(format!(

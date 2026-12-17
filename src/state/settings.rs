@@ -68,7 +68,8 @@ pub struct Settings {
     pub harvest_web_address: Option<String>,
 
     /// Whether the app is registered to launch at login.
-    /// Synced with the OS autostart state on every load — not persisted to JSON.
+    /// Runtime-only: `load()` leaves it `false`; the app sets it from the OS
+    /// autostart state at start-up. Not persisted to JSON.
     #[serde(skip)]
     pub autostart: bool,
 }
@@ -186,7 +187,6 @@ impl Settings {
             settings.work_percentage = default_work_percentage();
         }
         settings.data_dir = data_dir.to_path_buf();
-        settings.autostart = crate::autostart::is_enabled();
         // Seed year-0 carryover (both 0) so the auto-compute chain has a known
         // starting point.  Only inserted when first_work_day is configured and
         // no entry exists yet — never overwrites a user-defined value.

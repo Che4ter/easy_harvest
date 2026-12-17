@@ -1,6 +1,7 @@
 use iced::widget::{Space, button, container, row, text};
 use iced::{self, Color, Element, Subscription, Task, Theme, font, keyboard, window};
 
+use crate::autostart;
 use crate::harvest::client::HarvestClient;
 use crate::harvest::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, UpdateTimeEntry};
 use crate::state::bootstrap::BootstrapConfig;
@@ -465,14 +466,17 @@ pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
 /// Load every start-up store below the bootstrap's data directory.
 /// `bootstrap_corrupt` is the report of the bootstrap load, which happens
 /// before this (it reads the OS config directory, not the data directory).
+/// `autostart_enabled` is the OS autostart state the settings page shows.
 fn load_startup_stores(
     bootstrap: &BootstrapConfig,
     bootstrap_corrupt: Option<crate::state::io::CorruptFile>,
     today: Date,
+    autostart_enabled: bool,
 ) -> StartupStores {
     let mut corrupt = Vec::new();
     corrupt.extend(bootstrap_corrupt);
-    let (settings, c) = Settings::load(&bootstrap.data_dir);
+    let (mut settings, c) = Settings::load(&bootstrap.data_dir);
+    settings.autostart = autostart_enabled;
     corrupt.extend(c);
     let (work_day_store, c) = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
     corrupt.extend(c);
@@ -541,7 +545,7 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
 
-        let (bootstrap, bootstrap_corrupt) = BootstrapConfig::load();
+        let (bootstrap, boot_corrupt) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         let clock = Clock::System;
         let now_stamp = clock.now();
@@ -556,7 +560,7 @@ impl EasyHarvest {
             overtime_adjustments,
             team_settings,
             banner: startup_banner,
-        } = load_startup_stores(&bootstrap, bootstrap_corrupt, today);
+        } = load_startup_stores(&bootstrap, boot_corrupt, today, autostart::is_enabled());
         let startup_banner =
             join_notices(startup_banner, logging.check_data_dir(&settings.data_dir));
         #[cfg(debug_assertions)]
