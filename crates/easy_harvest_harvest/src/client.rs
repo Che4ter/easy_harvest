@@ -149,7 +149,7 @@ impl HarvestClient {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(5);
             return Err(HarvestError::RateLimited {
-                retry_after_secs: retry_after,
+                retry_after_secs: retry_wait(retry_after).as_secs(),
             });
         }
         if !status.is_success() {
@@ -174,7 +174,7 @@ impl HarvestClient {
                 Ok(resp) => return Ok(resp),
                 // Sleep and retry only when retries remain.
                 Err(HarvestError::RateLimited { retry_after_secs }) if attempt < MAX_RETRIES => {
-                    tokio::time::sleep(retry_wait(retry_after_secs)).await;
+                    tokio::time::sleep(Duration::from_secs(retry_after_secs)).await;
                 }
                 // On the final attempt the guard above is false, so RateLimited
                 // falls here and is returned as-is — the loop always exits via
@@ -666,6 +666,36 @@ mod tests {
         match client.get_current_user().await {
             Err(HarvestError::Http(e)) => assert!(e.is_builder(), "{e:?}"),
             other => panic!("expected the scheme to be refused, got {other:?}"),
+        }
+    }
+
+    /// RSSEC-12: a huge `Retry-After` reaches the retry loop already capped, so no sleep can
+    /// exceed the cap. The stub answers one 429; nothing sleeps.
+    #[tokio::test]
+    async fn check_response_caps_a_huge_retry_after() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 1024];
+                drop(stream.read(&mut buf));
+                drop(stream.write_all(
+                    b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 4294967295\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                ));
+            }
+        });
+        let client = HarvestClient::for_stub(&ApiToken::new("tok"), "1", &url).unwrap();
+        let response = client
+            .request(reqwest::Method::GET, "/users/me")
+            .send()
+            .await
+            .unwrap();
+        match HarvestClient::check_response(response) {
+            Err(HarvestError::RateLimited { retry_after_secs }) => {
+                assert_eq!(retry_after_secs, MAX_RETRY_WAIT.as_secs());
+            }
+            other => panic!("expected RateLimited, got {other:?}"),
         }
     }
 
