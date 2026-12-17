@@ -255,7 +255,9 @@ which instant it was. A full instant beside it could disagree with it.
   dated before today. Search today's month file and the previous month's file
   (the store not currently in memory is loaded for this). A record open
   longer than that (laptop off for over a month) is out of scope: it is
-  left as is, and a banner tells the user to correct it. *(Builder's call:
+  left as is. *(Amended 2026-12-17, owner: no banner for it — the app does
+  not read older month files, so it cannot see such a record; it stays
+  visible in its own month and counts only to its own 24:00.)* *(Builder's call:
   how far back to look is fixed by this rule; the banner text is free.)*
 - **Only records from this version's time are split.** An open record dated
   before `midnight_split_since` (see Persisted format) — a day someone
@@ -410,8 +412,8 @@ which instant it was. A full instant beside it could disagree with it.
   "correct it" banner.
 - Existing later records are never overwritten; the continuation stops at the
   first one and does not reach today (banner instead).
-- Look-back limited to the previous month file; older open records get a
-  banner instead of a split.
+- Look-back limited to the previous month file; older open records are left
+  as is, without a banner (owner, 2026-12-17).
 - An unsplit open record dated before today counts to its own 24:00.
 - Work-day transitions always write today's month file, whatever month the
   view shows.
