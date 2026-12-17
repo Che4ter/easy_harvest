@@ -119,6 +119,8 @@ expect_used = "warn"
 indexing_slicing = "warn"
 let_underscore_must_use = "warn"
 mem_forget = "warn"
+# One module layout per crate, `foo.rs` plus `foo/` (RSDESIGN-16, ADR-0006).
+mod_module_files = "warn"
 multiple_unsafe_ops_per_block = "warn"
 panic = "warn"
 print_stderr = "warn"

@@ -1,7 +1,7 @@
 #[test]
 fn test_message_routing_exhaustiveness() {
     // Read the app module source files (split from the former monolithic app.rs)
-    let mod_src = include_str!("../src/app/mod.rs");
+    let mod_src = include_str!("../src/app.rs");
 
     // Handler files — each contains a single update_* method
     let handler_sources: &[&str] = &[

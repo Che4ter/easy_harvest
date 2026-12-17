@@ -410,7 +410,7 @@ fn window_settings() -> window::Settings {
 
 fn window_icon() -> Option<window::Icon> {
     // RGBA8 128×128 — crisp on 2× Retina; the OS downscales for standard DPI.
-    const DATA: &[u8] = include_bytes!("../../assets/window_64.rgba8");
+    const DATA: &[u8] = include_bytes!("../assets/window_64.rgba8");
     window::icon::from_rgba(DATA.to_vec(), 128, 128).ok()
 }
 
@@ -434,8 +434,8 @@ pub fn run() -> iced::Result {
     iced::daemon(EasyHarvest::new, EasyHarvest::update, EasyHarvest::view)
         .title(window_title)
         .theme(window_theme)
-        .font(include_bytes!("../../assets/fonts/Inter-Regular.ttf").as_slice())
-        .font(include_bytes!("../../assets/fonts/Inter-Medium.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/Inter-Regular.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/Inter-Medium.ttf").as_slice())
         .subscription(EasyHarvest::subscription)
         .run()
 }

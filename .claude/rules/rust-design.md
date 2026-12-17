@@ -28,5 +28,5 @@ paths:
 - **RSDESIGN-13** A crate that reads `env!("CARGO_PKG_VERSION")` inherits `version.workspace = true` or gets the value from the app crate. *(test: `user_agent_carries_app_version` in `tests/harvest_user_agent.rs`)*
 - **RSDESIGN-14** Crates live flat in `crates/<crate_name>/`, internal ones `publish = false`. *(review: does the layout nest crates?)*
 - **RSDESIGN-15** `(policy)` A non-test source file stays under 800 lines and is split by topic, never into a `utils` module. *(check: tests/file_size.rs)*
-- **RSDESIGN-16** `(policy)` One module layout per crate: `foo.rs` plus `foo/`, not `foo/mod.rs`, from the crate split on. *(planned check: clippy::mod_module_files (theme structure))*
+- **RSDESIGN-16** `(policy)` One module layout per crate: `foo.rs` plus `foo/`, not `foo/mod.rs`. The shared helpers of the integration tests stay in `tests/common/mod.rs`, cargo's layout for a file below `tests/` that is not a test target of its own; the lint does not flag it. *(check: clippy::mod_module_files)*
 - **RSDESIGN-17** `docs/architecture/` holds a codemap of crates, modules and key types by name, and the architecture invariants as absence rules, each with its check. *(review: does the change break or add an invariant without updating the codemap?)*
