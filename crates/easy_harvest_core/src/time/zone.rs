@@ -16,8 +16,11 @@ use super::{Date, LocalDateTime, SECONDS_PER_DAY, Time, Timestamp};
 #[derive(Clone, Debug)]
 pub struct Zone(TimeZone);
 
-/// A fixed offset from UTC of less than a day. Displays and serialises as
-/// `±HH:MM`.
+/// A fixed offset from UTC of less than a day.
+///
+/// Displays and serialises as `±HH:MM`, which covers every present-day offset; an offset with leftover
+/// seconds (historic local mean time, e.g. Zurich in 1874) adds `:SS`, so
+/// the text always round-trips to the same offset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UtcOffset(Offset);
 
@@ -107,34 +110,53 @@ impl UtcOffset {
         self.0.seconds()
     }
 
-    /// Exactly `[+-]HH:MM` with HH at most 23 and MM at most 59.
+    /// Exactly `[+-]HH:MM`, or `[+-]HH:MM:SS` with SS from 01 to 59, with HH at
+    /// most 23 and MM at most 59: the text [`Display`](fmt::Display) produces.
     fn parse(s: &str) -> Option<Self> {
-        let bytes = s.as_bytes();
-        let [sign, h1, h2, b':', m1, m2] = *bytes else {
-            return None;
+        let (sign, h1, h2, m1, m2, seconds) = match *s.as_bytes() {
+            [sign, h1, h2, b':', m1, m2] => (sign, h1, h2, m1, m2, 0),
+            // The long form exists only for leftover seconds, so `:00` is not valid.
+            [sign, h1, h2, b':', m1, m2, b':', s1, s2] => (
+                sign,
+                h1,
+                h2,
+                m1,
+                m2,
+                two_digits(s1, s2).filter(|&n| n != 0)?,
+            ),
+            _ => return None,
         };
         let negative = match sign {
             b'+' => false,
             b'-' => true,
             _ => return None,
         };
-        let digit = |b: u8| b.is_ascii_digit().then(|| i32::from(b - b'0'));
-        let hours = digit(h1)? * 10 + digit(h2)?;
-        let minutes = digit(m1)? * 10 + digit(m2)?;
-        if hours > 23 || minutes > 59 {
+        let hours = two_digits(h1, h2)?;
+        let minutes = two_digits(m1, m2)?;
+        if hours > 23 || minutes > 59 || seconds > 59 {
             return None;
         }
-        let seconds = hours * 3600 + minutes * 60;
-        Self::from_seconds(if negative { -seconds } else { seconds })
+        let total = hours * 3600 + minutes * 60 + seconds;
+        Self::from_seconds(if negative { -total } else { total })
     }
+}
+
+fn two_digits(tens: u8, ones: u8) -> Option<i32> {
+    let digit = |b: u8| b.is_ascii_digit().then(|| i32::from(b - b'0'));
+    Some(digit(tens)? * 10 + digit(ones)?)
 }
 
 impl fmt::Display for UtcOffset {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let seconds = self.seconds();
         let sign = if seconds < 0 { '-' } else { '+' };
-        let minutes = seconds.abs() / 60;
-        write!(f, "{sign}{:02}:{:02}", minutes / 60, minutes % 60)
+        let total = seconds.abs();
+        let (hours, minutes, rest) = (total / 3600, total / 60 % 60, total % 60);
+        write!(f, "{sign}{hours:02}:{minutes:02}")?;
+        if rest != 0 {
+            write!(f, ":{rest:02}")?;
+        }
+        Ok(())
     }
 }
 
@@ -155,6 +177,13 @@ impl<'de> Deserialize<'de> for UtcOffset {
 
 #[cfg(test)]
 mod tests {
+    //! Named zones resolve through jiff's global database: the system tzdata on
+    //! Linux, where `tzdb-bundle-platform` bundles nothing, and the bundled copy
+    //! only where no system database exists. jiff 1.1 offers no runtime switch
+    //! to the bundled copy (`TimeZoneDatabase::bundled` is empty without
+    //! `tzdb-bundle-always`, a feature change this crate does not make), so
+    //! these tests depend on the host tzdata. They only use long-stable rules
+    //! (Zurich since 1996, Toronto 1919), which every tzdata release carries.
     use super::*;
 
     fn zurich() -> Zone {
@@ -169,16 +198,73 @@ mod tests {
 
     #[test]
     fn utc_offset_text_round_trips() {
-        for s in ["+01:00", "+02:00", "-05:30", "+00:00"] {
+        for s in [
+            "+01:00",
+            "+02:00",
+            "-05:30",
+            "+00:00",
+            "-00:30",
+            "+23:59",
+            "-23:59",
+            "+00:34:08",
+            "-00:34:08",
+        ] {
             let o: UtcOffset = serde_json::from_str(&format!("\"{s}\"")).unwrap();
             assert_eq!(serde_json::to_string(&o).unwrap(), format!("\"{s}\""));
         }
-        for bad in ["+1:00", "01:00", "+24:00", "+01:60", "+0100", ""] {
+        for bad in [
+            "+1:00",
+            "01:00",
+            "+24:00",
+            "+01:60",
+            "+0100",
+            "",
+            " +01:00",
+            "+01:00 ",
+            "Z",
+            "+0a:00",
+            "+01:00:00",
+            "+01:00:60",
+            "+01:00:1",
+            "+01:00:0a",
+        ] {
             assert!(
                 serde_json::from_str::<UtcOffset>(&format!("\"{bad}\"")).is_err(),
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn utc_offset_keeps_seconds_and_text_of_real_offsets() {
+        let lmt = UtcOffset::from_seconds(34 * 60 + 8).unwrap();
+        assert_eq!(lmt.to_string(), "+00:34:08");
+        assert_eq!(
+            UtcOffset::from_seconds(-3601).unwrap().to_string(),
+            "-01:00:01"
+        );
+        assert_eq!(UtcOffset::from_seconds(3600).unwrap().to_string(), "+01:00");
+        assert_eq!(
+            UtcOffset::from_seconds(-1800).unwrap().to_string(),
+            "-00:30"
+        );
+        // Zurich in 1874 ran on local mean time, with seconds in its offset.
+        let early = Timestamp::from_unix_seconds(-3_000_000_000).unwrap();
+        let offset = zurich().offset_at(early);
+        assert_eq!(offset.seconds(), 29 * 60 + 46);
+        let text = serde_json::to_string(&offset).unwrap();
+        assert_eq!(serde_json::from_str::<UtcOffset>(&text).unwrap(), offset);
+    }
+
+    #[test]
+    fn instant_out_of_range_is_none() {
+        let last_day = d(9999, 12, 31);
+        assert_eq!(zurich().instant(last_day, t(23, 0), None), None);
+        assert_eq!(
+            Zone::utc().instant(last_day, t(23, 0), UtcOffset::from_seconds(0)),
+            None
+        );
+        assert!(zurich().instant(d(2026, 7, 1), t(9, 0), None).is_some());
     }
 
     #[test]
@@ -238,13 +324,17 @@ mod tests {
 
     #[test]
     fn start_of_day_where_a_switch_skips_midnight() {
-        // America/Havana: 2025-03-09 00:00 -> 01:00.
-        let z = Zone::named("America/Havana").unwrap();
-        let start = z.start_of_day(d(2025, 3, 9)).unwrap();
-        assert_eq!(z.local(start).time(), t(1, 0));
+        // America/Toronto 1919-03-31: the clocks jump 23:30 -> 00:30, so midnight
+        // does not exist and the day starts at 00:30 EDT = 04:30 UTC. Resolving
+        // midnight with `compatible` instead would shift it by the whole gap, to
+        // 01:00 EDT = 05:00 UTC.
+        let z = Zone::named("America/Toronto").unwrap();
+        let start = z.start_of_day(d(1919, 3, 31)).unwrap();
+        assert_eq!(start, Timestamp::from_unix_seconds(-1_601_753_400).unwrap());
+        assert_eq!(z.local(start).time(), t(0, 30));
         assert_eq!(
-            z.local(z.start_of_day(d(2025, 3, 10)).unwrap()).time(),
-            t(0, 0)
+            z.start_of_day(d(1919, 4, 1)).map(|s| z.local(s).time()),
+            Some(t(0, 0))
         );
     }
 
