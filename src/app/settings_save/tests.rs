@@ -113,6 +113,23 @@ fn missing_and_corrupt_settings_save_as_before() {
     }
 }
 
+/// A settings save that fails while writes are allowed adds its error to the
+/// banner and keeps what it already showed.
+#[test]
+fn a_failed_settings_save_is_added_to_the_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    assert_eq!(app.settings_writes, SettingsWrites::Allowed);
+    std::fs::create_dir(dir.path().join("settings.json")).unwrap();
+    app.error_banner = Some("earlier".into());
+    send(&mut app, SettingsMsg::TeamLeadModeToggle);
+    let banner = app.error_banner.clone().unwrap();
+    assert!(
+        banner.starts_with("earlier\nFailed to save settings: "),
+        "{banner}"
+    );
+}
+
 /// Points the child of [`data_folder_change_writes_nothing`] at its folders.
 #[cfg(target_os = "linux")]
 const CHILD_DIR: &str = "EASY_HARVEST_TEST_CHILD_DATA_DIR";

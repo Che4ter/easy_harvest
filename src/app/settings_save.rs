@@ -87,10 +87,13 @@ impl EasyHarvest {
         }
     }
 
-    /// [`Self::save_settings`]; a write error replaces the error banner.
+    /// [`Self::save_settings`]; a write error is added to the error banner.
     pub(super) fn save_settings_or_warn(&mut self) {
         if let Err(SettingsSaveError::Store(e)) = self.save_settings() {
-            self.error_banner = Some(format!("Failed to save settings: {e}"));
+            append_banner(
+                &mut self.error_banner,
+                format!("Failed to save settings: {e}"),
+            );
         }
     }
 }
