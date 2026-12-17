@@ -212,6 +212,10 @@ winresource = { workspace = true }
 [dev-dependencies]
 # The in-memory credential store; also enables core's test-only `Default` for `Settings`.
 easy_harvest_store = { workspace = true, features = ["test-utils"] }
+# The Harvest client for a plain-HTTP stub server.
+easy_harvest_harvest = { workspace = true, features = ["test-utils"] }
+# The update download and release check against a plain-HTTP stub server on 127.0.0.1.
+easy_harvest_update = { workspace = true, features = ["test-utils"] }
 # The live keyring check in tests/harvest_api.rs.
 keyring = { workspace = true }
 tempfile = { workspace = true }

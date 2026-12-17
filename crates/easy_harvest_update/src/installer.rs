@@ -98,9 +98,7 @@ async fn http_get(
     timeout_secs: u64,
     app_version: &str,
 ) -> Result<reqwest::Response, UpdateError> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(timeout_secs))
-        .build()
+    let client = crate::http_client(std::time::Duration::from_secs(timeout_secs), url)
         .map_err(UpdateError::Client)?;
     let resp = client
         .get(url)

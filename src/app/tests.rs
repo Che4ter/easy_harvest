@@ -4349,9 +4349,12 @@ async fn a_panicking_install_task_becomes_a_retryable_error() {
 
 #[tokio::test]
 async fn vacation_rollback_reports_booking_error_when_undone() {
-    let client = easy_harvest_harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
-        .unwrap()
-        .with_base_url(&stub_harvest(200));
+    let client = easy_harvest_harvest::client::HarvestClient::for_stub(
+        &ApiToken::new("t"),
+        "1",
+        &stub_harvest(200),
+    )
+    .unwrap();
     let err = book_all_or_undo(&client, two_vacation_entries())
         .await
         .unwrap_err();
@@ -4361,9 +4364,12 @@ async fn vacation_rollback_reports_booking_error_when_undone() {
 
 #[tokio::test]
 async fn vacation_rollback_reports_partial_undo() {
-    let client = easy_harvest_harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
-        .unwrap()
-        .with_base_url(&stub_harvest(500));
+    let client = easy_harvest_harvest::client::HarvestClient::for_stub(
+        &ApiToken::new("t"),
+        "1",
+        &stub_harvest(500),
+    )
+    .unwrap();
     let err = book_all_or_undo(&client, two_vacation_entries())
         .await
         .unwrap_err();
@@ -4971,4 +4977,43 @@ async fn installer_agent_carries_the_app_version() {
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the stub received no request within 10 s");
     assert!(head.lines().any(|l| l == app_user_agent_line()), "{head}");
+}
+
+/// A server on 127.0.0.1 that answers every request with `200` and `body`, reached through
+/// `http://localhost`, which the test-only plain-HTTP exception does not cover.
+fn localhost_stub(body: &'static str) -> String {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://localhost:{}", listener.local_addr().unwrap().port());
+    // Detached: it ends with the test process.
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            drop(write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            ));
+        }
+    });
+    url
+}
+
+/// RSSEC-10: the update download refuses a plain-HTTP URL before connecting.
+#[tokio::test]
+async fn update_download_rejects_plain_http() {
+    let url = localhost_stub("bytes");
+    match super::tasks::download_update(&url).await {
+        Err(easy_harvest_update::installer::UpdateError::Request(e)) => {
+            assert!(e.is_builder(), "{e:?}");
+        }
+        other => panic!("expected the scheme to be refused, got {other:?}"),
+    }
+}
+
+/// RSSEC-10: the release check refuses a plain-HTTP URL, so a newer release there is not seen.
+#[tokio::test]
+async fn release_check_rejects_plain_http() {
+    let url = localhost_stub(r#"{"tag_name":"v999.0.0","assets":[]}"#);
+    assert_eq!(super::tasks::newer_release_at(&url).await, None);
 }

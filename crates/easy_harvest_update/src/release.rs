@@ -44,10 +44,7 @@ pub fn latest_release_url(repository: &str) -> Option<String> {
 /// the `User-Agent` also names. Returns `Some((tag, assets))`, `None` otherwise: all network
 /// and parse errors are swallowed.
 pub async fn newer_release(url: &str, app_version: &str) -> Option<(String, Option<UpdateAssets>)> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .ok()?;
+    let client = crate::http_client(std::time::Duration::from_secs(10), url).ok()?;
     let resp = client
         .get(url)
         .header("User-Agent", crate::user_agent(app_version))

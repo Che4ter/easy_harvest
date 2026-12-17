@@ -46,9 +46,7 @@ fn one_shot_stub(body: &'static str) -> std::io::Result<(String, mpsc::Receiver<
 #[tokio::test]
 async fn user_agent_carries_app_version() {
     let (url, head) = one_shot_stub(r#"{"full_name":"Acme"}"#).unwrap();
-    let client = HarvestClient::new(&ApiToken::new("tok"), "1")
-        .unwrap()
-        .with_base_url(&url);
+    let client = HarvestClient::for_stub(&ApiToken::new("tok"), "1", &url).unwrap();
     drop(client.get_company().await);
     let head = head.recv().unwrap().to_lowercase();
     let want = format!("user-agent: easyharvest/{}", env!("CARGO_PKG_VERSION"));
