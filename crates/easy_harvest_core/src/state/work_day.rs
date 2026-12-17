@@ -7,7 +7,7 @@ use crate::time::{Date, Duration, Time};
 ///
 /// Negative and NaN inputs give 0; inputs above `u32::MAX` minutes (including
 /// infinity) saturate.
-pub(crate) fn hours_to_minutes(hours: f64) -> u32 {
+pub fn hours_to_minutes(hours: f64) -> u32 {
     // `Duration` is the std route from a non-negative `f64` to an integer
     // without an `as` cast; it rejects NaN, which maps to 0 here.
     let minutes = (hours * 60.0).round().clamp(0.0, f64::from(u32::MAX));

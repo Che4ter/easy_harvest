@@ -1,5 +1,10 @@
 //! Layer check (RSDESIGN-02) until the crate split makes cargo enforce it.
 //!
+//! Modules already moved to a crate are checked by cargo; their old paths stay as shims
+//! (`pub use easy_harvest_core::time;` in `lib.rs`), and a path through a shim counts as the
+//! group of the crate module it names (`REEXPORTS`, which must list every shim). A path naming
+//! `easy_harvest_core::` directly is checked the same way.
+//!
 //! Every `.rs` file under `src/` belongs to the group of its module path; the most specific
 //! row of `ROWS` wins. Every `crate::`, `super::` and `self::` path in code (`use` lines,
 //! grouped `use crate::{...}` and inline paths) must name a group the file's group may use.
@@ -28,16 +33,9 @@ enum Group {
 /// Module path → group. The longest matching row wins; a row matches the module and
 /// everything below it. The crate root (`lib.rs`, `main.rs`) is root.
 const ROWS: &[(&str, Group)] = &[
-    ("time", Group::Core),
-    ("secret", Group::Core),
-    ("holidays", Group::Core),
+    ("easy_harvest_core", Group::Core),
     // `harvest/mod.rs`, until the module is gone.
     ("harvest", Group::Core),
-    ("harvest::models", Group::Core),
-    ("stats", Group::Core),
-    ("unsubmitted", Group::Core),
-    ("app::budget_split", Group::Core),
-    ("state", Group::Core),
     ("harvest::client", Group::Harvest),
     ("store", Group::Store),
     ("autostart", Group::Platform),
@@ -52,8 +50,21 @@ const ROWS: &[(&str, Group)] = &[
 const NO_ICED: &[&str] = &["tray"];
 
 /// Re-exports across groups: a path starting with the first names the item at the second.
-/// None today; `store::StoreError` re-exports within its own group.
-const REEXPORTS: &[(&str, &str)] = &[];
+/// Today the shims of the modules that moved to `easy_harvest_core` (ADR-0006);
+/// `store::StoreError` re-exports within its own group.
+const REEXPORTS: &[(&str, &str)] = &[
+    ("app::budget_split", "easy_harvest_core::budget_split"),
+    ("harvest::models", "easy_harvest_core::models"),
+    ("holidays", "easy_harvest_core::holidays"),
+    ("secret", "easy_harvest_core::secret"),
+    ("state", "easy_harvest_core::state"),
+    ("stats", "easy_harvest_core::stats"),
+    ("time", "easy_harvest_core::time"),
+    ("unsubmitted", "easy_harvest_core::unsubmitted"),
+];
+
+/// The library crates, named by absolute path.
+const CRATES: &[&str] = &["easy_harvest_core"];
 
 /// Whether a file of group `from` may name group `to`. A group may always name itself.
 fn may_name(from: Group, to: Group) -> bool {
@@ -225,13 +236,14 @@ fn parse_tree(toks: &[Tok], mut i: usize) -> (Vec<Vec<String>>, usize) {
     }
 }
 
-/// The module path a `crate`/`super`/`self` path names, or `None` if it climbs above the
-/// crate root.
+/// The module path a `crate`/`super`/`self` path (or an absolute `CRATES` path) names, or `None`
+/// if it climbs above the crate root.
 fn resolve(current: &[String], raw: &[String]) -> Option<Vec<String>> {
     let mut out = match raw.first().map(String::as_str) {
         Some("crate") => Vec::new(),
         Some("self") => current.to_vec(),
         Some("super") => current.split_last()?.1.to_vec(),
+        Some(krate) if CRATES.contains(&krate) => vec![krate.to_owned()],
         _ => return None,
     };
     let mut rest = raw.iter().skip(1).peekable();
@@ -331,7 +343,8 @@ fn check(rel: &str, src: &str) -> Vec<String> {
                 problems.push(format!("{rel}: names iced, which {rel} may not"));
             }
             Tok::Ident(head)
-                if matches!(head.as_str(), "crate" | "super" | "self")
+                if (matches!(head.as_str(), "crate" | "super" | "self")
+                    || CRATES.contains(&head.as_str()))
                     && toks.get(i + 1) == Some(&Tok::PathSep)
                     && !matches!(
                         i.checked_sub(1).map(|p| &toks[p]),
@@ -386,21 +399,94 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-#[test]
-fn dependencies_point_one_way() {
+/// Every `.rs` file under `src/`: its path relative to the package root, and its text.
+fn source_files() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     rust_files(&root.join("src"), &mut files);
+    files
+        .iter()
+        .map(|file| {
+            let rel: Vec<String> = file
+                .strip_prefix(root)
+                .expect("file below the package root")
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            let rel = rel.join("/");
+            let src = fs::read_to_string(file).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"));
+            (rel, src)
+        })
+        .collect()
+}
+
+/// The shims of a file: each `use <crate>::<module>;` or `use <crate>::<module> as <name>;`
+/// (also `pub use`), as (path in this package, path in the crate).
+fn shims(rel: &str, src: &str) -> Vec<(String, String)> {
+    let module = module_of(rel);
+    let toks = tokens(src);
+    let mut out = Vec::new();
+    for (i, tok) in toks.iter().enumerate() {
+        let (Tok::Ident(kw), Some(Tok::Ident(krate)), Some(Tok::PathSep), Some(Tok::Ident(item))) =
+            (tok, toks.get(i + 1), toks.get(i + 2), toks.get(i + 3))
+        else {
+            continue;
+        };
+        if kw != "use" || !CRATES.contains(&krate.as_str()) {
+            continue;
+        }
+        let name = match (toks.get(i + 4), toks.get(i + 5), toks.get(i + 6)) {
+            (Some(Tok::Other(';')), _, _) => item,
+            (Some(Tok::Ident(as_kw)), Some(Tok::Ident(alias)), Some(Tok::Other(';')))
+                if as_kw == "as" =>
+            {
+                alias
+            }
+            _ => continue,
+        };
+        let local: Vec<String> = module.iter().chain([name]).cloned().collect();
+        out.push((local.join("::"), format!("{krate}::{item}")));
+    }
+    out
+}
+
+#[test]
+fn reexports_list_every_shim() {
+    let mut found: Vec<(String, String)> = source_files()
+        .iter()
+        .flat_map(|(rel, src)| shims(rel, src))
+        .collect();
+    found.sort();
+    let mut listed: Vec<(String, String)> = REEXPORTS
+        .iter()
+        .map(|&(from, to)| (from.to_owned(), to.to_owned()))
+        .collect();
+    listed.sort();
+    assert_eq!(found, listed);
+}
+
+#[test]
+fn shims_are_found_with_and_without_alias() {
+    let src = "pub use easy_harvest_core::time;\nuse easy_harvest_core::models as m;\nuse easy_harvest_core::time::Date;\n";
+    assert_eq!(
+        shims("src/harvest/mod.rs", src),
+        [
+            (
+                "harvest::time".to_owned(),
+                "easy_harvest_core::time".to_owned()
+            ),
+            (
+                "harvest::m".to_owned(),
+                "easy_harvest_core::models".to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn dependencies_point_one_way() {
     let mut problems = Vec::new();
-    for file in &files {
-        let rel: Vec<String> = file
-            .strip_prefix(root)
-            .expect("file below the package root")
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            .collect();
-        let rel = rel.join("/");
-        let src = fs::read_to_string(file).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"));
+    for (rel, src) in source_files() {
         problems.extend(check(&rel, &src));
     }
     assert!(
@@ -417,9 +503,35 @@ fn planted(rel: &str, src: &str) -> Vec<String> {
 #[test]
 fn core_naming_platform_fails() {
     assert_eq!(
-        planted("src/stats.rs", "fn f() { crate::autostart::is_enabled(); }").len(),
+        planted(
+            "src/harvest/mod.rs",
+            "fn f() { crate::autostart::is_enabled(); }"
+        )
+        .len(),
         1
     );
+}
+
+#[test]
+fn a_path_through_a_shim_counts_as_core() {
+    let src = "use crate::harvest::models::TimeEntry;\nfn f() { crate::time::Date::MIN; }";
+    assert_eq!(planted("src/update_installer.rs", src).len(), 2);
+    assert!(planted("src/harvest/client.rs", src).is_empty());
+    // `app::budget_split` is a shim inside the root's `app`: through it, core; beside it, root.
+    let shim = "fn f() { crate::app::budget_split::compute_person_split(); }";
+    assert!(planted("src/harvest/client.rs", shim).is_empty());
+    let root = "fn f() { crate::app::tasks::compute_budget_summaries(); }";
+    assert_eq!(planted("src/harvest/client.rs", root).len(), 1);
+}
+
+#[test]
+fn a_path_into_the_core_crate_is_checked() {
+    let src = "use easy_harvest_core::{time::Date, models::TimeEntry};";
+    assert_eq!(planted("src/update_installer.rs", src).len(), 2);
+    assert!(planted("src/store/io.rs", src).is_empty());
+    assert!(planted("src/app/mod.rs", src).is_empty());
+    let nested = "fn f() { x::easy_harvest_core::time::Date::MIN; }";
+    assert!(planted("src/update_installer.rs", nested).is_empty());
 }
 
 #[test]
@@ -474,9 +586,9 @@ fn super_in_an_inline_module_names_the_enclosing_file() {
 #[test]
 fn super_super_climbs_one_module_per_super() {
     let ok = "mod a {\n    mod b {\n        use super::super::Foo;\n    }\n}\n";
-    assert!(planted("src/harvest/models.rs", ok).is_empty());
-    let bad = "mod tests {\n    use super::super::client::HarvestClient;\n}\n";
-    assert_eq!(planted("src/harvest/models.rs", bad).len(), 1);
+    assert!(planted("src/harvest/mod.rs", ok).is_empty());
+    let bad = "mod a {\n    mod b {\n        use super::super::client::HarvestClient;\n    }\n}\n";
+    assert_eq!(planted("src/harvest/mod.rs", bad).len(), 1);
 }
 
 #[test]
@@ -484,57 +596,43 @@ fn an_inline_module_ends_at_its_closing_brace() {
     let src = "mod tests {\n    fn f() {}\n}\nuse self::x::Y;\n";
     assert!(planted("src/update_installer.rs", src).is_empty());
     let src = "mod tests {\n    fn f() {}\n}\nfn g() { super::autostart::enable(); }\n";
-    assert_eq!(planted("src/stats.rs", src).len(), 1);
+    assert_eq!(planted("src/harvest/mod.rs", src).len(), 1);
 }
 
 #[test]
 fn grouped_use_checks_every_leaf() {
     let src = "use crate::{time::Date, autostart::{self, enable as on}, secret::ApiToken};";
-    assert_eq!(planted("src/stats.rs", src).len(), 2);
+    assert_eq!(planted("src/harvest/mod.rs", src).len(), 2);
 }
 
 #[test]
 fn comments_and_strings_are_not_code() {
     let src = "// crate::autostart::enable\n/* crate::autostart */\nconst S: &str = \"crate::autostart::x\";\nconst C: char = '{';\n";
-    assert!(planted("src/stats.rs", src).is_empty());
+    assert!(planted("src/harvest/mod.rs", src).is_empty());
 }
 
 #[test]
 fn a_reexport_counts_as_the_item_it_names() {
     let path: Vec<String> = ["state", "Thing"].map(String::from).to_vec();
-    assert_eq!(group_with(&path, &[]), Some(Group::Core));
+    assert_eq!(group_with(&path, &[]), None);
+    assert_eq!(group_of(&path), Some(Group::Core));
     let reexports = [("state::Thing", "store::error::Thing")];
     assert_eq!(group_with(&path, &reexports), Some(Group::Store));
 }
 
-/// No core file may name the store: every former store-with-I/O fails on `store::io` and
-/// `store::StoreError`, by `crate::` path and by `super::` path.
+/// No core file may name the store, by `crate::` path and by `super::` path. The core files
+/// left under `src/` are `harvest/mod.rs`; the moved ones are held by cargo.
 #[test]
-fn core_state_naming_store_fails() {
-    let stores = [
-        "cache",
-        "favorites",
-        "overtime_adjustments",
-        "project_budgets",
-        "project_tracking_layout",
-        "settings",
-        "team",
-        "templates",
-        "work_day",
-    ];
+fn core_naming_store_fails() {
     let paths = [
         "use crate::store::io::load_json;",
         "fn f() -> Result<(), crate::store::StoreError> { Ok(()) }",
-        "use super::super::store::io::CorruptFile;",
-        "fn f() -> Result<(), super::super::store::StoreError> { Ok(()) }",
+        "mod tests {\n    use super::super::store::io::CorruptFile;\n}\n",
+        "mod t {\n    fn f() -> Result<(), super::super::store::StoreError> { Ok(()) }\n}\n",
     ];
-    for store in stores {
-        let rel = format!("src/state/{store}.rs");
-        for src in paths {
-            assert_eq!(planted(&rel, src).len(), 1, "{rel}: {src}");
-        }
+    for src in paths {
+        assert_eq!(planted("src/harvest/mod.rs", src).len(), 1, "{src}");
     }
-    assert_eq!(planted("src/state/mod.rs", paths[0]).len(), 1);
     assert_eq!(planted("src/tray.rs", "use crate::app::Message;").len(), 1);
     assert_eq!(
         planted("src/autostart.rs", "use crate::app::Message;").len(),

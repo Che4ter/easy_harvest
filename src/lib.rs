@@ -1,15 +1,17 @@
 pub mod app;
 pub mod autostart;
 pub mod harvest;
-pub mod holidays;
 pub mod logging;
-pub mod secret;
-pub mod state;
-pub mod stats;
 pub mod store;
-pub mod time;
 #[cfg(not(target_os = "macos"))]
 pub mod tray;
 pub mod ui;
-pub mod unsubmitted;
 pub mod update_installer;
+
+// Paths of the modules that moved to `easy_harvest_core`, until the shims go (ADR-0006).
+pub use easy_harvest_core::holidays;
+pub use easy_harvest_core::secret;
+pub use easy_harvest_core::state;
+pub use easy_harvest_core::stats;
+pub use easy_harvest_core::time;
+pub use easy_harvest_core::unsubmitted;

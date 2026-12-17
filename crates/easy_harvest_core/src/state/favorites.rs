@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::harvest::models::ProjectAssignment;
+use crate::models::ProjectAssignment;
 
 // ---------------------------------------------------------------------------
 // Stored data
@@ -164,7 +164,7 @@ impl Favorites {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harvest::models::{ClientRef, ProjectRef, ProjectTaskAssignment, TaskRef};
+    use crate::models::{ClientRef, ProjectRef, ProjectTaskAssignment, TaskRef};
 
     fn make_assignments() -> Vec<ProjectAssignment> {
         vec![

@@ -1,4 +1,4 @@
-> **Status (2026-12-17):** current — building blocks of easy_harvest 1.12.0 under `src/` (arc42 chapter 5): codemap, target crates of ADR-0006 (proposed), architecture invariants with their checks.
+> **Status (2026-12-17):** current — building blocks of easy_harvest 1.12.0 under `src/` and `crates/` (arc42 chapter 5): codemap, target crates of ADR-0006, architecture invariants with their checks.
 
 # Building blocks
 
@@ -14,24 +14,27 @@ main.rs  ->  app (iced daemon: state, Message, update, view, subscription)
 
 ## Codemap
 
-One Cargo package today. The last column is the crate each module moves to
-under [ADR-0006](../decisions/0006-crate-structure.md) (proposed; the move is
+A workspace: the root package and, under `crates/`, `easy_harvest_core`. The
+modules marked "core (moved)" live in `crates/easy_harvest_core/src/` and keep
+their old paths through `pub use` shims in the root (`harvest::models` is core's
+`models`, `app::budget_split` core's `budget_split`). The last column is the
+crate each module moves to under [ADR-0006](../decisions/0006-crate-structure.md) (the move is
 described in the [crate-split spec](../superpowers/specs/2026-12-17-crate-split-design.md)).
 
 | Module | Role | Key types and functions | Target crate |
 |---|---|---|---|
 | `main.rs` | installs the icon, refreshes the Windows autostart path, calls `app::run()` | `main` | root |
 | `lib.rs` | declares the modules; `tray` is compiled everywhere except macOS | | root |
-| `app` | the iced application. `mod.rs`: state, `Message`, `run()` (`iced::daemon`), `Clock`, `report`. `update.rs` dispatches to one file per area: `entries`, `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `budget_split`, `team`, `unsubmitted_warning`, `tasks` (startup and background tasks, update check), `subscription` (timers, window and tray events), `view`; `tests` | `EasyHarvest`, `Message`, `Page`, `Clock`, `UpdateState`, `run` | root; `budget_split` (`ManagedBudget`, `PersonSplit`, `Segment`) to core; the update check to update |
+| `app` | the iced application. `mod.rs`: state, `Message`, `run()` (`iced::daemon`), `Clock`, `report`. `update.rs` dispatches to one file per area: `entries`, `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `budget_split`, `team`, `unsubmitted_warning`, `tasks` (startup and background tasks, update check), `subscription` (timers, window and tray events), `view`; `tests` | `EasyHarvest`, `Message`, `Page`, `Clock`, `system_now` (the one clock read), `UpdateState`, `run` | root; `budget_split` (`ManagedBudget`, `PersonSplit`, `Segment`) core (moved); the update check to update |
 | `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`), shared helpers in `mod.rs`, fonts and palette in `theme` (re-exported from `ui`) | `format_hhmm`, `parse_hours`, `month_abbr` | root |
-| `state` | persisted data: `settings`, `work_day`, `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`; data and pure methods only (the legacy budget format converts in `LegacyProjectBudgets::into_store`), no file I/O | `Settings` (`new`, `normalized`), `WorkDay`, `WorkPhase`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings` | core |
+| `state` | persisted data: `settings`, `work_day`, `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`; data and pure methods only (the legacy budget format converts in `LegacyProjectBudgets::into_store`), no file I/O | `Settings` (`new`, `normalized`), `WorkDay`, `WorkPhase`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings` | core (moved) |
 | `store` | file I/O: `settings` (`load`, `save`, `defaults`), `favorites`, `templates`, `team`, `overtime_adjustments` (each `load`, `save`), `cache` (`load_projects`, `save_projects`, `load_user_directory`, `save_user_directory`), `project_budgets` (`load` also reads the legacy format), `project_tracking_layout`, `migrate` (copies the data files when the data folder changes), `persistence` (work days per month), `io` (atomic write, tolerant load), `error`, `bootstrap` (data-folder location), `token` (API token in the OS keyring) | `WorkDayStore`, `StoreError`, `CorruptFile`, `BootstrapConfig`, `CredentialStore`, `TokenStoreError` | store; `WorkDayStore` moves whole (it guards against saving over a month it could not read) |
-| `harvest` | `client.rs`: async wrapper over reqwest for the Harvest v2 API; `models.rs`: serde types | `HarvestClient`, `HarvestError`, `TimeEntry`, `User`, `ProjectAssignment` | client to harvest, models to core |
-| `stats` | pure statistics over entries: periods, holidays, year to date, month and day summaries | `PeriodStats`, `HolidayStats`, `YearBalance`, `YearBalanceInput` | core |
-| `holidays` | Swiss public holidays (Easter computus), the year carryover and the vacation entitlement | `PublicHoliday`, `swiss_public_holidays`, `YearCarryover`, `effective_holiday_days` | core |
-| `unsubmitted` | pure detection of past weeks with unsubmitted time | `UnsubmittedWeek`, `banner_text` | core |
-| `time` | the facade over jiff ([ADR-0005](../decisions/0005-time-handling.md)); `system_now` is the one clock read | `Date`, `Time`, `Timestamp`, `LocalDateTime`, `Weekday`, `Duration`, `system_now` | core; `system_now` to root |
-| `secret` | the API token newtype that redacts itself ([ADR-0004](../decisions/0004-error-handling.md)) | `ApiToken` | core |
+| `harvest` | `client.rs`: async wrapper over reqwest for the Harvest v2 API; `models.rs`: serde types | `HarvestClient`, `HarvestError`, `TimeEntry`, `User`, `ProjectAssignment` | client to harvest; models core (moved) |
+| `stats` | pure statistics over entries: periods, holidays, year to date, month and day summaries | `PeriodStats`, `HolidayStats`, `YearBalance`, `YearBalanceInput` | core (moved) |
+| `holidays` | Swiss public holidays (Easter computus), the year carryover and the vacation entitlement | `PublicHoliday`, `swiss_public_holidays`, `YearCarryover`, `effective_holiday_days` | core (moved) |
+| `unsubmitted` | pure detection of past weeks with unsubmitted time | `UnsubmittedWeek`, `banner_text` | core (moved) |
+| `time` | the facade over jiff ([ADR-0005](../decisions/0005-time-handling.md)); `time/scan.rs` holds the text scanner of its parsers; no clock read (`app::system_now` converts with `Timestamp::from_system_time`) | `Date`, `Time`, `Timestamp`, `LocalDateTime`, `Weekday`, `Duration` | core (moved) |
+| `secret` | the API token newtype that redacts itself ([ADR-0004](../decisions/0004-error-handling.md)) | `ApiToken` | core (moved) |
 | `logging` | log folder, file subscriber, the switch that turns logging off | `log_dir`, `Switchable`, `Gated` | root |
 | `update_installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`self_replace`) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` | update |
 | `tray` | system tray icon and menu | `Tray`, `TrayEvent`, `TrayAction`, `TrayError` | platform; the iced subscription that maps `TrayEvent` to `Message` lives in `app::subscription` |
@@ -44,7 +47,7 @@ adds the check; until then the rule is a review question.
 
 | Invariant | Check |
 |---|---|
-| No module reads the system clock except `time::system_now` | `clippy::disallowed_methods` (`jiff::Timestamp::now`, `jiff::ZonedDateTime::now`, `std::time::SystemTime::now`) |
+| No module reads the system clock except `app::system_now` | `clippy::disallowed_methods` (`jiff::Timestamp::now`, `jiff::ZonedDateTime::now`, `std::time::SystemTime::now`) |
 | No module names `jiff` except `time` | review; after the split cargo for every crate but core (only core lists jiff) |
 | No thread sleeps, no `block_on` on the runtime | `clippy::disallowed_methods` |
 | No reqwest client without timeouts, no TLS verification off | `clippy::disallowed_methods` |

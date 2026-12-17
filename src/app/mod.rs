@@ -40,7 +40,8 @@ pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
 }
 
 mod billable;
-mod budget_split;
+// Shim: the budget split moved to `easy_harvest_core::budget_split` (ADR-0006).
+use easy_harvest_core::budget_split;
 mod entries;
 mod project_tracking;
 mod settings;
@@ -231,7 +232,7 @@ impl Clock {
     #[must_use]
     pub fn now(&self) -> Timestamp {
         match self {
-            Self::System => crate::time::system_now(),
+            Self::System => system_now(),
             Self::Fixed(instant) => *instant,
         }
     }
@@ -246,6 +247,17 @@ impl Clock {
             Self::Fixed(_) => instant.to_utc(),
         }
     }
+}
+
+/// The current instant: the one clock read of the program (ADR-0005). Local
+/// values come from [`Timestamp::to_local`].
+#[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the one place that reads the system clock (ADR-0005)"
+)]
+pub fn system_now() -> Timestamp {
+    Timestamp::from_system_time(std::time::SystemTime::now())
 }
 
 /// Whether the main window is shown and whether a tray icon can bring it back.

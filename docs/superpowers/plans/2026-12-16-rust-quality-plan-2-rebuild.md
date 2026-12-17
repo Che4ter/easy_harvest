@@ -466,7 +466,7 @@ Today: 21 sites on Linux, 19 on Windows (measured after Task 8; `src/tray.rs` 14
 
 ### Task 40: Extract `easy_harvest_store`
 
-> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 7, 9, 19, 20 — `WorkDayStore` is not split, `StoreError` only moves (no signature change, no new variant), the in-memory credential store sits behind feature `test-support` (which enables core's), and "passes unchanged" means fixture bytes and assertions, not imports.
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 7, 9, 19, 20 — `WorkDayStore` is not split, `StoreError` only moves (no signature change, no new variant), the in-memory credential store sits behind feature `test-utils` (which enables core's), and "passes unchanged" means fixture bytes and assertions, not imports.
 
 **Files:** Create `crates/easy_harvest_store/`; move the file-I/O halves, caches, bootstrap, token storage; move `tests/persisted_format.rs` and its fixtures into the crate (fixture bytes unchanged: ~~`git diff -M` shows renames only~~).
 

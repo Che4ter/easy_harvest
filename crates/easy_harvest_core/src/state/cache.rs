@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::harvest::models::{ProjectAssignment, User};
+use crate::models::{ProjectAssignment, User};
 use crate::time::Timestamp;
 
 /// Cache entries older than this many seconds are stale.
@@ -80,7 +80,7 @@ impl UserDirectoryCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harvest::models::{ClientRef, ProjectRef, ProjectTaskAssignment, TaskRef};
+    use crate::models::{ClientRef, ProjectRef, ProjectTaskAssignment, TaskRef};
 
     fn dummy_assignments() -> Vec<ProjectAssignment> {
         vec![ProjectAssignment {

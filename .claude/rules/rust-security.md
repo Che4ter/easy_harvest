@@ -1,7 +1,7 @@
 ---
 paths:
   - "src/harvest/**"
-  - "src/state/**"
+  - "src/store/**"
   - "src/autostart.rs"
   - "src/tray.rs"
   - "src/update_installer.rs"

@@ -365,9 +365,8 @@ impl Time {
     }
 
     /// `minutes` earlier on the same day; `None` when that crosses midnight.
-    #[cfg(test)]
     #[must_use]
-    pub(crate) fn minus_minutes(self, minutes: i64) -> Option<Self> {
+    pub fn minus_minutes(self, minutes: i64) -> Option<Self> {
         let seconds = minutes.checked_mul(60)?;
         self.0
             .checked_sub(SignedDuration::from_secs(seconds))
@@ -426,6 +425,23 @@ impl Time {
 }
 
 impl Timestamp {
+    /// The instant of a `SystemTime`. The clock read itself is the app's (ADR-0005); this
+    /// conversion is pure. A `SystemTime` outside the supported range (before the year -9999
+    /// or after 9999) saturates to the nearest end of the range.
+    #[must_use]
+    pub fn from_system_time(time: std::time::SystemTime) -> Self {
+        jiff::Timestamp::try_from(time).map_or_else(
+            |_| {
+                if time < std::time::UNIX_EPOCH {
+                    Self(jiff::Timestamp::MIN)
+                } else {
+                    Self(jiff::Timestamp::MAX)
+                }
+            },
+            Self,
+        )
+    }
+
     /// Seconds since 1970-01-01T00:00:00Z; `None` outside the supported range.
     #[must_use]
     pub fn from_unix_seconds(seconds: i64) -> Option<Self> {
@@ -495,17 +511,6 @@ impl Timestamp {
             .ok()
             .map(Self)
     }
-}
-
-/// The current instant: the one clock read of the program (ADR-0005). Local
-/// values come from [`Timestamp::to_local`].
-#[must_use]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the one place that reads the system clock (ADR-0005)"
-)]
-pub fn system_now() -> Timestamp {
-    Timestamp(jiff::Timestamp::now())
 }
 
 impl LocalDateTime {
@@ -911,8 +916,6 @@ mod tests {
         assert_eq!(later.to_local_at_offset(i32::MIN), None);
         let local = LocalDateTime::new(d(2026, 3, 2), t(8, 15));
         assert_eq!((local.date(), local.time()), (d(2026, 3, 2), t(8, 15)));
-        // The system zone is unknown here: the local date is within a day of UTC.
-        assert!(epoch.to_local().date().days_until(d(1970, 1, 1)).abs() <= 1);
     }
 
     /// The facade writes exactly the strings of the persisted fixtures.
@@ -1018,12 +1021,41 @@ mod tests {
     }
 
     #[test]
-    fn system_now_lies_between_two_reads() {
-        let before = system_now();
-        let got = system_now();
-        let after = system_now();
-        assert!(before <= got && got <= after);
-        assert!(got.seconds_since(Timestamp::from_unix_seconds(0).expect("epoch")) > 1_700_000_000);
+    fn from_system_time_keeps_an_instant_in_range() {
+        let at = |secs| std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+        let epoch = Timestamp::from_unix_seconds(0).expect("epoch");
+        assert_eq!(Timestamp::from_system_time(std::time::UNIX_EPOCH), epoch);
+        let later = Timestamp::from_system_time(at(1_767_225_600));
+        assert_eq!(later.seconds_since(epoch), 1_767_225_600);
+        let before = std::time::UNIX_EPOCH - std::time::Duration::from_hours(24);
+        assert_eq!(
+            Timestamp::from_system_time(before).seconds_since(epoch),
+            -86_400
+        );
+    }
+
+    /// Intended behaviour change 1 (ADR-0005): out of range saturates instead of panicking.
+    #[test]
+    fn from_system_time_saturates_outside_the_range() {
+        // 12000 years: beyond jiff's years -9999 and 9999, within every platform's `SystemTime`.
+        let far = std::time::Duration::from_hours(12_000 * 365 * 24);
+        let max = Timestamp(jiff::Timestamp::MAX);
+        let min = Timestamp(jiff::Timestamp::MIN);
+        let late = std::time::UNIX_EPOCH
+            .checked_add(far)
+            .expect("platform range");
+        assert_eq!(Timestamp::from_system_time(late), max);
+        let early = std::time::UNIX_EPOCH
+            .checked_sub(far)
+            .expect("platform range");
+        assert_eq!(Timestamp::from_system_time(early), min);
+        // The last in-range instant does not saturate.
+        let edge = jiff::Timestamp::MAX.as_second().unsigned_abs();
+        let last = std::time::UNIX_EPOCH + std::time::Duration::from_secs(edge);
+        assert_eq!(
+            Timestamp::from_system_time(last).0.as_second(),
+            jiff::Timestamp::MAX.as_second()
+        );
     }
 
     #[test]

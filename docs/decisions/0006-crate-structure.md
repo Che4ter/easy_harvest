@@ -130,10 +130,10 @@ Further decisions:
 * **Test helpers.** An item that is `#[cfg(test)]` today and is used by the
   app's tests becomes reachable without a blanket `pub`:
   `HarvestClient::with_base_url` becomes `pub` (RSDESIGN-08 wants it);
-  `LocalDateTime::minus_minutes` becomes `pub`; the in-memory credential store
-  sits behind a store-crate feature `test-support` that only the root's
+  `Time::minus_minutes` becomes `pub`; the in-memory credential store
+  sits behind a store-crate feature `test-utils` that only the root's
   `[dev-dependencies]` turn on. `Settings`' `Default` (empty `data_dir`) is
-  ungated until Task 38, then sits behind core's feature `test-support`,
+  ungated until Task 38, then sits behind core's feature `test-utils`,
   which the root's `[dev-dependencies]` enable until Task 40, the store's
   `[dev-dependencies]` enable, and the store's feature enables from Task 40. In production
   `Settings` is built by
@@ -188,6 +188,14 @@ on Linux and Windows before the final pull request.
 
 Revisit if a feature routinely needs changes in three or more crates, or if
 the build time of the workspace grows past the single package's.
+
+## Note (2026-12-17, plan 2 Task 38)
+
+The test-only features of core and the store are named `test-utils`, not
+`test-support` as first written: `clippy::redundant_feature_names` (lint group
+`cargo`, on for the workspace) rejects the `-support` suffix. The occurrences
+above and in the spec are updated. The test helper that becomes `pub` is
+`Time::minus_minutes` (first written as `LocalDateTime::minus_minutes`).
 
 ## More Information
 

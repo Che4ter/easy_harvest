@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
-use crate::harvest::models::TimeEntry;
 use crate::holidays::PublicHoliday;
+use crate::models::TimeEntry;
 use crate::time::Date;
 
 // ---------------------------------------------------------------------------
@@ -368,7 +368,7 @@ fn parse_date(s: &str) -> Option<Date> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
+    use crate::models::{ClientRef, ProjectRef, TaskRef, UserRef};
     use crate::time::Weekday;
 
     fn entry(date: &str, hours: f64, task_id: i64, locked: bool) -> TimeEntry {

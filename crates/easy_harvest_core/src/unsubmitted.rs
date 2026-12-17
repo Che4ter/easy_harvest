@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::harvest::models::TimeEntry;
+use crate::models::TimeEntry;
 use crate::time::Date;
 
 /// Weeks named in the banner before the rest collapse into "+N more".
@@ -149,7 +149,7 @@ pub fn normalize_web_address(input: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
+    use crate::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 
     fn d(y: i32, m: u32, day: u32) -> Date {
         Date::new(y, m, day).unwrap()

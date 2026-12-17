@@ -17,7 +17,7 @@ use easy_harvest::time::Date;
 
 /// Today's date on the local wall clock (live tests need the real day).
 fn today() -> Date {
-    easy_harvest::time::system_now().to_local().date()
+    easy_harvest::app::system_now().to_local().date()
 }
 
 /// Returns a Monday at least 30 days in the future, safe to use as a test date.

@@ -4749,6 +4749,26 @@ fn clock_at(seconds: i64) -> super::Clock {
 }
 
 #[test]
+fn system_now_lies_between_two_reads() {
+    let before = super::system_now();
+    let got = super::system_now();
+    let after = super::system_now();
+    assert!(before <= got && got <= after);
+    assert!(got.seconds_since(Timestamp::from_unix_seconds(0).expect("epoch")) > 1_700_000_000);
+}
+
+/// The system clock reads local values in the system zone (the one test of `to_local`).
+#[test]
+fn system_clock_reads_the_system_zone() {
+    let epoch = Timestamp::from_unix_seconds(0).expect("epoch");
+    let local = super::Clock::System.local_at(epoch);
+    // The system zone is unknown here: the local date is within a day of UTC.
+    let day = crate::time::Date::new(1970, 1, 1).expect("date");
+    assert!(local.date().days_until(day).abs() <= 1);
+    assert_eq!(epoch.to_local(), local);
+}
+
+#[test]
 fn day_rolls_over_on_first_message_after_midnight() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
