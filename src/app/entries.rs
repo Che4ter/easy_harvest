@@ -506,11 +506,10 @@ impl EasyHarvest {
         // daily-hours setting — bookings should end up matching what
         // the timer actually recorded, whether that's under or over
         // the configured daily target.
-        let now = self.now.time();
         let remaining = self
             .work_day_store
             .get_or_default(self.current_date)
-            .unbooked_hours(booked - editing_hours, now);
+            .unbooked_hours(booked - editing_hours, self.now_stamp, &self.zone);
         let total_mins = easy_harvest_core::state::work_day::hours_to_minutes(remaining);
         let h = total_mins / 60;
         let m = total_mins % 60;

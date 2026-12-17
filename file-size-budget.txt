@@ -3,5 +3,5 @@ src/app/project_tracking.rs 860
 src/app/settings.rs 1269
 src/app/tasks.rs 1068
 src/app/team.rs 843
-src/ui/day_view.rs 1381
+src/ui/day_view.rs 1377
 src/ui/settings_view.rs 1833

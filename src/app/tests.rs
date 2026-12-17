@@ -1135,6 +1135,21 @@ fn work_day_break_outside_envelope_rejected() {
 
 // ── Work-day transitions and edits keep offsets and the 24:00 flag right ──
 
+/// `Start` records the clock zone's offset beside the start time.
+#[test]
+fn work_day_start_records_the_offset() {
+    use easy_harvest_core::state::work_day::Stamp;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    drop(app.update_work_day(WorkDayMsg::Start));
+    let day = app.work_day_store.get_or_default(app.now.date());
+    let offset = app.zone.offset_at(app.now_stamp);
+    assert_eq!(
+        day.start_stamp(),
+        Some(Stamp::new(app.now.time(), Some(offset)))
+    );
+}
+
 /// `Resume` after a 24:00 end clears the end with its flag and records no
 /// gap break; after an earlier end the gap break keeps the end's offset.
 #[test]
@@ -1468,7 +1483,7 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     ));
 
     let mut work_day = easy_harvest_core::state::work_day::WorkDay::new(app.current_date);
-    work_day.start(start);
+    work_day.start(start, app.zone.offset_at(app.now_stamp));
     app.work_day_store.set(work_day);
 
     app.entry_form = Some(EntryForm::new());

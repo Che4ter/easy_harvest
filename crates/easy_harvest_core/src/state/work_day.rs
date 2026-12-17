@@ -116,6 +116,15 @@ fn end_stamp(
     })
 }
 
+/// The span between two instants; zero when either is unknown or the span
+/// runs backwards.
+fn span(from: Option<Timestamp>, to: Option<Timestamp>) -> Duration {
+    match (from, to) {
+        (Some(from), Some(to)) if to > from => Duration::from_seconds(to.seconds_since(from)),
+        _ => Duration::ZERO,
+    }
+}
+
 /// A single break period within a work day.
 ///
 /// Write the end through [`Break::set_end`], which keeps `ends_at_midnight`
@@ -162,6 +171,17 @@ impl Break {
     /// Set or clear the end with its offset and 24:00 flag.
     pub fn set_end(&mut self, end: Option<Stamp<DayEnd>>) {
         (self.end, self.end_offset, self.ends_at_midnight) = end_fields(end);
+    }
+
+    /// The break's length on `date`; zero while open or when it runs
+    /// backwards.
+    fn duration(&self, date: Date, zone: &Zone) -> Duration {
+        self.end_stamp().map_or(Duration::ZERO, |end| {
+            span(
+                self.start_stamp().instant(date, zone),
+                end.instant(date, zone),
+            )
+        })
     }
 }
 
@@ -255,27 +275,33 @@ impl WorkDay {
     // -----------------------------------------------------------------------
 
     /// Begin the work day.
-    pub fn start(&mut self, time: Time) {
-        self.set_start(Some(Stamp::new(time, None)));
+    pub fn start(&mut self, time: Time, offset: UtcOffset) {
+        self.set_start(Some(Stamp::new(time, Some(offset))));
     }
 
     /// Begin a new break.  Multiple breaks are tracked independently.
-    pub fn start_break(&mut self, time: Time) {
-        self.breaks.push(Break::new(Stamp::new(time, None), None));
+    pub fn start_break(&mut self, time: Time, offset: UtcOffset) {
+        self.breaks
+            .push(Break::new(Stamp::new(time, Some(offset)), None));
     }
 
     /// End the current (last) open break.
-    pub fn end_break(&mut self, time: Time) {
+    pub fn end_break(&mut self, time: Time, offset: UtcOffset) {
         if let Some(last) = self.breaks.last_mut()
             && last.end.is_none()
         {
-            last.set_end(Some(Stamp::new(DayEnd::At(time), None)));
+            last.set_end(Some(Stamp::new(DayEnd::At(time), Some(offset))));
         }
     }
 
     /// End the work day.  Automatically closes an open break.
-    pub fn end(&mut self, time: Time) {
-        let stamp = Some(Stamp::new(DayEnd::At(time), None));
+    pub fn end(&mut self, time: Time, offset: UtcOffset) {
+        self.end_at(DayEnd::At(time), offset);
+    }
+
+    /// End the work day at `end`, closing an open break at the same end.
+    pub fn end_at(&mut self, end: DayEnd, offset: UtcOffset) {
+        let stamp = Some(Stamp::new(end, Some(offset)));
         if let Some(last) = self.breaks.last_mut()
             && last.end.is_none()
         {
@@ -288,67 +314,53 @@ impl WorkDay {
     // Duration helpers
     // -----------------------------------------------------------------------
 
-    /// Total duration of all completed breaks.
-    pub fn break_duration(&self) -> Duration {
+    /// Total duration of all completed breaks, as elapsed time between their
+    /// instants; offset-less times resolve in `zone`.
+    pub fn break_duration(&self, zone: &Zone) -> Duration {
         self.breaks
             .iter()
-            .filter_map(|b| {
-                b.end.map(|e| {
-                    if e > b.start {
-                        b.start.duration_until(e)
-                    } else {
-                        Duration::ZERO
-                    }
-                })
-            })
+            .map(|b| b.duration(self.date, zone))
             .fold(Duration::ZERO, |acc, d| acc + d)
     }
 
-    /// Net worked duration, excluding all breaks, up to `now` (or `end_time`
-    /// if set).
+    /// Net worked duration, excluding all breaks, as elapsed time between
+    /// instants; offset-less times resolve in `zone`.
     ///
-    /// While on break, time stops accumulating at the current break's start
-    /// so the break does not inflate the count.  Returns zero if the day has
-    /// not started yet.
-    pub fn worked_duration(&self, now: Time) -> Duration {
-        let Some(start) = self.start_time else {
+    /// Counts up to the end, else the start of an open break (so the break
+    /// does not inflate the count), else `now` — except that an open record
+    /// dated before `now`'s date in `zone` counts up to its own 24:00. Returns
+    /// zero if the day has not started yet.
+    pub fn worked_duration(&self, now: Timestamp, zone: &Zone) -> Duration {
+        let Some(start) = self.start_stamp() else {
             return Duration::ZERO;
         };
-
-        // Choose the reference upper bound.
-        let upper = match self.end_time {
-            Some(t) => t,
-            None => {
-                // If currently on break, cap at that break's start.
-                if let Some(last) = self.breaks.last() {
-                    if last.end.is_none() { last.start } else { now }
-                } else {
-                    now
-                }
-            }
-        };
-
-        let gross = if upper > start {
-            start.duration_until(upper)
+        let upper = if let Some(end) = self.end_stamp() {
+            end.instant(self.date, zone)
+        } else if let Some(open) = self.breaks.last().filter(|b| b.end.is_none()) {
+            open.start_stamp().instant(self.date, zone)
+        } else if self.date < zone.local(now).date() {
+            self.date
+                .add_days(1)
+                .and_then(|next| zone.start_of_day(next))
         } else {
-            Duration::ZERO
+            Some(now)
         };
-
-        (gross - self.break_duration()).max(Duration::ZERO)
+        let gross = span(start.instant(self.date, zone), upper);
+        (gross - self.break_duration(zone)).max(Duration::ZERO)
     }
 
     /// Worked hours as a decimal fraction.
-    pub fn worked_hours(&self, now: Time) -> f64 {
-        // A work day lasts at most 86 400 s, far inside `i32`; the saturating
-        // fallback only exists to avoid a cast.
-        let secs = i32::try_from(self.worked_duration(now).seconds()).unwrap_or(i32::MAX);
+    pub fn worked_hours(&self, now: Timestamp, zone: &Zone) -> f64 {
+        // A work day lasts at most 90 000 s (a 25 h day), far inside `i32`;
+        // the saturating fallback only exists to avoid a cast.
+        let secs = i32::try_from(self.worked_duration(now, zone).seconds()).unwrap_or(i32::MAX);
         f64::from(secs) / 3600.0
     }
 
     /// Hours worked but not yet logged in Harvest (`worked − booked`).
     /// Returns 0.0 when the day is over-logged.
-    pub fn unbooked_hours(&self, booked_hours: f64, now: Time) -> f64 {
-        (self.worked_hours(now) - booked_hours).max(0.0)
+    pub fn unbooked_hours(&self, booked_hours: f64, now: Timestamp, zone: &Zone) -> f64 {
+        (self.worked_hours(now, zone) - booked_hours).max(0.0)
     }
 }
 
@@ -372,8 +384,17 @@ mod tests {
         Date::new(y, m, day).unwrap()
     }
 
+    fn utc() -> Zone {
+        Zone::utc()
+    }
+
     fn zurich() -> Zone {
         Zone::named("Europe/Zurich").unwrap()
+    }
+
+    /// The instant of a wall time in `zone` (no time in these tests is skipped).
+    fn ts(zone: &Zone, date: Date, h: u32, m: u32) -> Timestamp {
+        zone.instant(date, t(h, m), None).unwrap()
     }
 
     fn off(h: i32) -> UtcOffset {
@@ -412,34 +433,34 @@ mod tests {
     #[test]
     fn test_phase_working_after_start() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
+        day.start(t(9, 0), off(0));
         assert_eq!(day.phase(), WorkPhase::Working);
     }
 
     #[test]
     fn test_phase_on_break() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        day.start_break(t(12, 0));
+        day.start(t(9, 0), off(0));
+        day.start_break(t(12, 0), off(0));
         assert_eq!(day.phase(), WorkPhase::OnBreak);
     }
 
     #[test]
     fn test_phase_working_after_break() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        day.start_break(t(12, 0));
-        day.end_break(t(13, 0));
+        day.start(t(9, 0), off(0));
+        day.start_break(t(12, 0), off(0));
+        day.end_break(t(13, 0), off(0));
         assert_eq!(day.phase(), WorkPhase::Working);
     }
 
     #[test]
     fn test_phase_ended() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        day.start_break(t(12, 0));
-        day.end_break(t(13, 0));
-        day.end(t(17, 0));
+        day.start(t(9, 0), off(0));
+        day.start_break(t(12, 0), off(0));
+        day.end_break(t(13, 0), off(0));
+        day.end(t(17, 0), off(0));
         assert_eq!(day.phase(), WorkPhase::Ended);
     }
 
@@ -448,41 +469,44 @@ mod tests {
     #[test]
     fn test_worked_not_started() {
         let day = WorkDay::new(date());
-        assert_eq!(day.worked_duration(t(10, 0)), Duration::ZERO);
+        assert_eq!(
+            day.worked_duration(ts(&utc(), date(), 10, 0), &utc()),
+            Duration::ZERO
+        );
     }
 
     #[test]
     fn test_worked_no_break() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        assert_eq!(day.worked_hours(t(11, 0)), 2.0);
+        day.start(t(9, 0), off(0));
+        assert_eq!(day.worked_hours(ts(&utc(), date(), 11, 0), &utc()), 2.0);
     }
 
     #[test]
     fn test_worked_with_completed_break() {
         // Start 9, break 12–13, end 17 → 8h gross − 1h break = 7h
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        day.start_break(t(12, 0));
-        day.end_break(t(13, 0));
-        day.end(t(17, 0));
-        assert_eq!(day.worked_hours(t(17, 0)), 7.0);
+        day.start(t(9, 0), off(0));
+        day.start_break(t(12, 0), off(0));
+        day.end_break(t(13, 0), off(0));
+        day.end(t(17, 0), off(0));
+        assert_eq!(day.worked_hours(ts(&utc(), date(), 17, 0), &utc()), 7.0);
     }
 
     #[test]
     fn test_worked_during_active_break() {
         // Start 9, break starts 12, now 13 (still on break) → should count only 3h
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        day.start_break(t(12, 0));
-        assert_eq!(day.worked_hours(t(13, 0)), 3.0);
+        day.start(t(9, 0), off(0));
+        day.start_break(t(12, 0), off(0));
+        assert_eq!(day.worked_hours(ts(&utc(), date(), 13, 0), &utc()), 3.0);
     }
 
     #[test]
     fn test_worked_partial_day_no_end() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        assert!((day.worked_hours(t(14, 30)) - 5.5).abs() < 1e-9);
+        day.start(t(9, 0), off(0));
+        assert!((day.worked_hours(ts(&utc(), date(), 14, 30), &utc()) - 5.5).abs() < 1e-9);
     }
 
     // --- multiple breaks ---
@@ -492,13 +516,13 @@ mod tests {
         // Start 8, coffee 10:00-10:15, lunch 12:00-13:00, end 17:00
         // Gross = 9h, breaks = 0:15 + 1:00 = 1:15h → worked = 7:45 = 7.75h
         let mut day = WorkDay::new(date());
-        day.start(t(8, 0));
-        day.start_break(t(10, 0));
-        day.end_break(t(10, 15));
-        day.start_break(t(12, 0));
-        day.end_break(t(13, 0));
-        day.end(t(17, 0));
-        assert_eq!(day.worked_hours(t(17, 0)), 7.75);
+        day.start(t(8, 0), off(0));
+        day.start_break(t(10, 0), off(0));
+        day.end_break(t(10, 15), off(0));
+        day.start_break(t(12, 0), off(0));
+        day.end_break(t(13, 0), off(0));
+        day.end(t(17, 0), off(0));
+        assert_eq!(day.worked_hours(ts(&utc(), date(), 17, 0), &utc()), 7.75);
         assert_eq!(day.breaks.len(), 2);
     }
 
@@ -507,28 +531,28 @@ mod tests {
         // Start 8, three 15-min breaks, end 17
         // Gross = 9h, breaks = 3×15m = 45m → worked = 8:15 = 8.25h
         let mut day = WorkDay::new(date());
-        day.start(t(8, 0));
-        day.start_break(t(10, 0));
-        day.end_break(t(10, 15));
-        day.start_break(t(12, 0));
-        day.end_break(t(12, 15));
-        day.start_break(t(15, 0));
-        day.end_break(t(15, 15));
-        day.end(t(17, 0));
-        assert_eq!(day.worked_hours(t(17, 0)), 8.25);
+        day.start(t(8, 0), off(0));
+        day.start_break(t(10, 0), off(0));
+        day.end_break(t(10, 15), off(0));
+        day.start_break(t(12, 0), off(0));
+        day.end_break(t(12, 15), off(0));
+        day.start_break(t(15, 0), off(0));
+        day.end_break(t(15, 15), off(0));
+        day.end(t(17, 0), off(0));
+        assert_eq!(day.worked_hours(ts(&utc(), date(), 17, 0), &utc()), 8.25);
     }
 
     #[test]
     fn test_end_auto_closes_open_break() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        day.start_break(t(16, 0));
+        day.start(t(9, 0), off(0));
+        day.start_break(t(16, 0), off(0));
         // Don't call end_break — end() should close it
-        day.end(t(17, 0));
+        day.end(t(17, 0), off(0));
         assert_eq!(day.phase(), WorkPhase::Ended);
         assert_eq!(day.breaks[0].end, Some(t(17, 0)));
         // Gross 8h, break 1h → 7h worked
-        assert_eq!(day.worked_hours(t(17, 0)), 7.0);
+        assert_eq!(day.worked_hours(ts(&utc(), date(), 17, 0), &utc()), 7.0);
     }
 
     #[test]
@@ -536,12 +560,12 @@ mod tests {
         // Start 8, break1 10-10:15, break2 starts 12 (still open), now 13
         // Worked = (12:00 - 8:00) - 15min = 3:45 = 3.75h
         let mut day = WorkDay::new(date());
-        day.start(t(8, 0));
-        day.start_break(t(10, 0));
-        day.end_break(t(10, 15));
-        day.start_break(t(12, 0));
+        day.start(t(8, 0), off(0));
+        day.start_break(t(10, 0), off(0));
+        day.end_break(t(10, 15), off(0));
+        day.start_break(t(12, 0), off(0));
         assert_eq!(day.phase(), WorkPhase::OnBreak);
-        assert_eq!(day.worked_hours(t(13, 0)), 3.75);
+        assert_eq!(day.worked_hours(ts(&utc(), date(), 13, 0), &utc()), 3.75);
     }
 
     // --- unbooked_hours ---
@@ -549,23 +573,32 @@ mod tests {
     #[test]
     fn test_unbooked_positive() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        day.end(t(17, 0));
-        assert_eq!(day.unbooked_hours(6.0, t(17, 0)), 2.0);
+        day.start(t(9, 0), off(0));
+        day.end(t(17, 0), off(0));
+        assert_eq!(
+            day.unbooked_hours(6.0, ts(&utc(), date(), 17, 0), &utc()),
+            2.0
+        );
     }
 
     #[test]
     fn test_unbooked_zero_when_over_logged() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        day.end(t(17, 0));
-        assert_eq!(day.unbooked_hours(9.0, t(17, 0)), 0.0);
+        day.start(t(9, 0), off(0));
+        day.end(t(17, 0), off(0));
+        assert_eq!(
+            day.unbooked_hours(9.0, ts(&utc(), date(), 17, 0), &utc()),
+            0.0
+        );
     }
 
     #[test]
     fn test_unbooked_not_started() {
         let day = WorkDay::new(date());
-        assert_eq!(day.unbooked_hours(0.0, t(9, 0)), 0.0);
+        assert_eq!(
+            day.unbooked_hours(0.0, ts(&utc(), date(), 9, 0), &utc()),
+            0.0
+        );
     }
 
     // --- break_duration ---
@@ -573,32 +606,128 @@ mod tests {
     #[test]
     fn test_break_duration_incomplete() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        day.start_break(t(12, 0));
-        assert_eq!(day.break_duration(), Duration::ZERO);
+        day.start(t(9, 0), off(0));
+        day.start_break(t(12, 0), off(0));
+        assert_eq!(day.break_duration(&utc()), Duration::ZERO);
     }
 
     #[test]
     fn test_break_duration_complete() {
         let mut day = WorkDay::new(date());
-        day.start(t(9, 0));
-        day.start_break(t(12, 0));
-        day.end_break(t(13, 30));
-        assert_eq!(day.break_duration(), Duration::from_minutes(90));
+        day.start(t(9, 0), off(0));
+        day.start_break(t(12, 0), off(0));
+        day.end_break(t(13, 30), off(0));
+        assert_eq!(day.break_duration(&utc()), Duration::from_minutes(90));
     }
 
     #[test]
     fn test_break_duration_multiple() {
         let mut day = WorkDay::new(date());
-        day.start(t(8, 0));
-        day.start_break(t(10, 0));
-        day.end_break(t(10, 15)); // 15 min
-        day.start_break(t(12, 0));
-        day.end_break(t(13, 0)); // 60 min
-        assert_eq!(day.break_duration(), Duration::from_minutes(75));
+        day.start(t(8, 0), off(0));
+        day.start_break(t(10, 0), off(0));
+        day.end_break(t(10, 15), off(0)); // 15 min
+        day.start_break(t(12, 0), off(0));
+        day.end_break(t(13, 0), off(0)); // 60 min
+        assert_eq!(day.break_duration(&utc()), Duration::from_minutes(75));
     }
 
-    // --- stamps, offsets and 24:00 ---
+    // --- instants, offsets and 24:00 ---
+
+    #[test]
+    fn open_record_before_today_counts_to_its_own_midnight() {
+        let mut day = WorkDay::new(d(2025, 1, 14));
+        day.start(t(21, 0), off(0));
+        let three_days_later = ts(&utc(), d(2025, 1, 17), 10, 0);
+        assert_eq!(day.worked_hours(three_days_later, &utc()), 3.0);
+    }
+
+    #[test]
+    fn open_record_dated_today_counts_to_now() {
+        let mut day = WorkDay::new(date());
+        day.start(t(9, 0), off(0));
+        assert_eq!(day.worked_hours(ts(&utc(), date(), 11, 0), &utc()), 2.0);
+    }
+
+    #[test]
+    fn open_break_before_today_still_caps_at_the_break_start() {
+        let mut day = WorkDay::new(d(2025, 1, 14));
+        day.start(t(9, 0), off(0));
+        day.start_break(t(12, 0), off(0));
+        let later = ts(&utc(), d(2025, 1, 17), 10, 0);
+        assert_eq!(day.worked_hours(later, &utc()), 3.0);
+    }
+
+    #[test]
+    fn october_day_lasts_25_hours() {
+        let mut day = WorkDay::new(d(2026, 10, 25));
+        day.start(t(0, 0), off(2));
+        day.end_at(DayEnd::Midnight, off(1));
+        assert_eq!(
+            day.worked_duration(ts(&zurich(), d(2026, 10, 26), 12, 0), &zurich())
+                .seconds(),
+            90_000
+        );
+    }
+
+    #[test]
+    fn march_day_lasts_23_hours() {
+        let mut day = WorkDay::new(d(2026, 3, 29));
+        day.start(t(0, 0), off(1));
+        day.end_at(DayEnd::Midnight, off(2));
+        assert_eq!(
+            day.worked_duration(ts(&zurich(), d(2026, 3, 30), 12, 0), &zurich())
+                .seconds(),
+            82_800
+        );
+    }
+
+    #[test]
+    fn break_across_the_october_switch_counts_real_time() {
+        // 01:30 +02:00 to 02:30 +01:00 is two hours, not one.
+        let mut day = WorkDay::new(d(2026, 10, 25));
+        day.start(t(0, 0), off(2));
+        day.start_break(t(1, 30), off(2));
+        day.end_break(t(2, 30), off(1));
+        assert_eq!(day.break_duration(&zurich()).seconds(), 7200);
+    }
+
+    #[test]
+    fn offsetless_legacy_record_on_the_october_night() {
+        // Older version: 00:00–04:00 with no offsets → 00:00 +02:00 to 04:00 +01:00 = 5 h.
+        let day: WorkDay = serde_json::from_str(
+            r#"{"date":"2026-10-25","start_time":"00:00:00","breaks":[],"end_time":"04:00:00"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            day.worked_hours(ts(&zurich(), d(2026, 10, 25), 12, 0), &zurich()),
+            5.0
+        );
+    }
+
+    #[test]
+    fn offsetless_legacy_time_in_the_skipped_march_hour() {
+        // 02:30 reads as 03:30 CEST: 00:00 +01:00 → 03:30 +02:00 = 2 h 30.
+        let day: WorkDay = serde_json::from_str(
+            r#"{"date":"2026-03-29","start_time":"00:00:00","breaks":[],"end_time":"02:30:00"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            day.worked_hours(ts(&zurich(), d(2026, 3, 29), 12, 0), &zurich()),
+            2.5
+        );
+    }
+
+    #[test]
+    fn recorded_offsets_survive_a_zone_change() {
+        // Recorded in Zurich in October; read on a machine in UTC: same 7 h 30.
+        let mut day = WorkDay::new(d(2026, 10, 26));
+        day.start(t(9, 0), off(1));
+        day.end(t(16, 30), off(1));
+        assert_eq!(
+            day.worked_hours(ts(&utc(), d(2026, 10, 27), 0, 0), &utc()),
+            7.5
+        );
+    }
 
     #[test]
     fn flag_wins_over_the_stored_end() {
@@ -675,6 +804,36 @@ mod tests {
     }
 
     #[test]
+    fn transitions_record_their_offsets() {
+        let mut day = WorkDay::new(date());
+        day.start(t(9, 0), off(2));
+        day.start_break(t(12, 0), off(2));
+        day.end_break(t(13, 0), off(2));
+        day.end(t(17, 0), off(2));
+        assert_eq!(day.start_offset, Some(off(2)));
+        assert_eq!(
+            (day.breaks[0].start_offset, day.breaks[0].end_offset),
+            (Some(off(2)), Some(off(2)))
+        );
+        assert_eq!(
+            day.end_stamp(),
+            Some(Stamp::new(DayEnd::At(t(17, 0)), Some(off(2))))
+        );
+    }
+
+    #[test]
+    fn end_at_midnight_closes_the_open_break() {
+        let mut day = WorkDay::new(date());
+        day.start(t(20, 0), off(2));
+        day.start_break(t(23, 0), off(2));
+        day.end_at(DayEnd::Midnight, off(2));
+        let midnight = Some(Stamp::new(DayEnd::Midnight, Some(off(2))));
+        assert_eq!(day.breaks[0].end_stamp(), midnight);
+        assert_eq!(day.end_stamp(), midnight);
+        assert_eq!(day.phase(), WorkPhase::Ended);
+    }
+
+    #[test]
     fn midnight_instant_is_the_next_day_start() {
         let z = zurich();
         let end = Stamp::new(DayEnd::Midnight, Some(off(1)));
@@ -710,5 +869,20 @@ mod tests {
             !json.contains("offset") && !json.contains("ends_at_midnight"),
             "{json}"
         );
+    }
+
+    #[test]
+    fn new_fields_serialise_in_order() {
+        let mut day = WorkDay::new(date());
+        day.start(t(22, 0), off(2));
+        day.start_break(t(23, 0), off(2));
+        day.end_at(DayEnd::Midnight, off(2));
+        let json = serde_json::to_string(&day).unwrap();
+        assert_eq!(
+            json,
+            r#"{"date":"2026-04-10","start_time":"22:00:00","start_offset":"+02:00","breaks":[{"start":"23:00:00","start_offset":"+02:00","end":"23:59:59","end_offset":"+02:00","ends_at_midnight":true}],"end_time":"23:59:59","end_offset":"+02:00","ends_at_midnight":true}"#
+        );
+        let back: WorkDay = serde_json::from_str(&json).unwrap();
+        assert_eq!(serde_json::to_string(&back).unwrap(), json);
     }
 }

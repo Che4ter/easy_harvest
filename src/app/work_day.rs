@@ -47,7 +47,7 @@ impl EasyHarvest {
             WorkDayMsg::Start => {
                 let now = self.now;
                 let mut day = self.work_day_store.get_or_default(now.date());
-                day.start(now.time());
+                day.start(now.time(), self.zone.offset_at(self.now_stamp));
                 self.work_day_store.set(day);
                 self.save_work_day();
                 #[cfg(not(target_os = "macos"))]
@@ -58,7 +58,7 @@ impl EasyHarvest {
             WorkDayMsg::StartBreak => {
                 let now = self.now;
                 let mut day = self.work_day_store.get_or_default(now.date());
-                day.start_break(now.time());
+                day.start_break(now.time(), self.zone.offset_at(self.now_stamp));
                 self.work_day_store.set(day);
                 self.save_work_day();
                 #[cfg(not(target_os = "macos"))]
@@ -69,7 +69,7 @@ impl EasyHarvest {
             WorkDayMsg::EndBreak => {
                 let now = self.now;
                 let mut day = self.work_day_store.get_or_default(now.date());
-                day.end_break(now.time());
+                day.end_break(now.time(), self.zone.offset_at(self.now_stamp));
                 self.work_day_store.set(day);
                 self.save_work_day();
                 #[cfg(not(target_os = "macos"))]
@@ -80,7 +80,7 @@ impl EasyHarvest {
             WorkDayMsg::End => {
                 let now = self.now;
                 let mut day = self.work_day_store.get_or_default(now.date());
-                day.end(now.time());
+                day.end(now.time(), self.zone.offset_at(self.now_stamp));
                 self.work_day_store.set(day);
                 self.save_work_day();
                 #[cfg(not(target_os = "macos"))]

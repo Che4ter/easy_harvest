@@ -16,7 +16,7 @@ use easy_harvest_core::time::Date;
 /// ```ignore
 /// let mut store = WorkDayStore::load(&data_dir, 2026, 4);
 /// let mut today = store.get_or_default(date);
-/// today.start(now);
+/// today.start(now.time(), zone.offset_at(now_stamp));
 /// store.set(today);
 /// store.save(&data_dir)?;
 /// ```
@@ -126,7 +126,7 @@ impl WorkDayStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use easy_harvest_core::time::Time;
+    use easy_harvest_core::time::{Time, UtcOffset};
 
     fn date(d: u32) -> Date {
         Date::new(2026, 4, d).unwrap()
@@ -134,6 +134,10 @@ mod tests {
 
     fn t(h: u32, m: u32) -> Time {
         Time::new(h, m, 0).unwrap()
+    }
+
+    fn utc() -> UtcOffset {
+        UtcOffset::from_seconds(0).unwrap()
     }
 
     #[test]
@@ -148,7 +152,7 @@ mod tests {
     fn test_set_and_get() {
         let mut store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4).0;
         let mut day = store.get_or_default(date(10));
-        day.start(t(9, 0));
+        day.start(t(9, 0), utc());
         store.set(day);
 
         let retrieved = store.get(date(10)).unwrap();
@@ -159,11 +163,11 @@ mod tests {
     fn test_set_overwrites_existing() {
         let mut store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4).0;
         let mut day = store.get_or_default(date(10));
-        day.start(t(9, 0));
+        day.start(t(9, 0), utc());
         store.set(day);
 
         let mut updated = store.get_or_default(date(10));
-        updated.end(t(17, 0));
+        updated.end(t(17, 0), utc());
         store.set(updated);
 
         let final_day = store.get(date(10)).unwrap();
@@ -176,12 +180,12 @@ mod tests {
         let mut store = WorkDayStore::load(dir.path(), 2026, 4).0;
 
         let mut day1 = store.get_or_default(date(7));
-        day1.start(t(9, 0));
-        day1.end(t(17, 0));
+        day1.start(t(9, 0), utc());
+        day1.end(t(17, 0), utc());
         store.set(day1);
 
         let mut day2 = store.get_or_default(date(8));
-        day2.start(t(8, 30));
+        day2.start(t(8, 30), utc());
         store.set(day2);
 
         store.save(dir.path()).expect("save failed");
