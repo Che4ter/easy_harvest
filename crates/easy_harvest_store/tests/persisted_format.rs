@@ -23,10 +23,11 @@
 //!   ascending order and a file with several keys is byte-stable. The fixtures hold two keys
 //!   per map.
 
-// Clippy's `allow-*-in-tests` (clippy.toml) counts a whole integration-test file as test code only
-// when its path, as cargo passes it from the workspace root, starts with `tests/`; a member's
-// `crates/<name>/tests/` does not, so its helper functions would be linted as non-test code.
-// The crate-level `cfg(test)`, always true for an integration test, marks the file as test code.
+// In our measurements clippy's `allow-*-in-tests` (clippy.toml) counted this whole file as test
+// code at the root's `tests/` but not at `crates/<name>/tests/`, where its helper functions were
+// linted as non-test code. We inferred a path-prefix rule from that experiment; clippy's source
+// was not checked. The crate-level `cfg(test)`, always true for an integration test, marks the
+// file as test code either way.
 #![cfg(test)]
 
 use std::fs;
