@@ -1,6 +1,6 @@
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, Message, ProjectCache,
-    SettingsMsg, StatsMsg, Task, TeamMsg, UpdateAssets, VacationMsg, VacationSummary, WorkDayStore,
+    SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg, VacationSummary, WorkDayStore,
 };
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
@@ -11,15 +11,10 @@ use easy_harvest_update::installer::UpdateError;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
 
-/// The app's version and repository URL, passed to the update crate, which reads no `env!`.
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The app's version, passed to the update crate, which reads no `env!`.
+pub(super) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Derived from `repository` in Cargo.toml.
-const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
-
-/// The release check against `url`, as this app's version.
-pub(super) async fn newer_release_at(url: &str) -> Option<(String, Option<UpdateAssets>)> {
-    easy_harvest_update::release::newer_release(url, APP_VERSION).await
-}
+pub(super) const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// Downloads the update binary at `url`, at most `size` bytes, as this app's version.
 pub(super) async fn download_update(url: &str, size: Option<u64>) -> Result<Vec<u8>, UpdateError> {
@@ -88,19 +83,6 @@ pub(super) async fn book_all_or_undo(
 }
 
 impl EasyHarvest {
-    /// Check GitHub releases for a newer version. Fires once on startup and
-    /// resolves to `Some((tag, assets))` when a newer stable release is available, or
-    /// `None` otherwise. Silently swallows all network/parse errors.
-    pub(super) fn check_for_update_task() -> Task<Message> {
-        Task::perform(
-            async {
-                let url = easy_harvest_update::release::latest_release_url(REPOSITORY)?;
-                newer_release_at(&url).await
-            },
-            Message::UpdateCheckResult,
-        )
-    }
-
     /// Fetch the current user's Harvest ID and store it in `harvest_user_id`.
     /// This must be resolved before any time-entry listing task so that
     /// manager-role accounts do not receive other users' entries.

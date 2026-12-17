@@ -1,29 +1,100 @@
-//! The release check: is a newer stable release on GitHub, and where is its binary?
+//! The release check: is a newer release (stable, or on the test channel also beta) on GitHub, and where is its binary?
 
 use serde_json::Value;
 
 use crate::installer::{UpdateAssets, find_update_assets};
 
-/// Parse a strict `vMAJOR.MINOR.PATCH` semver tag.
-/// Returns `None` for anything with pre-release suffixes (e.g. `v1.6.0-beta.1`)
-/// so that pre-release tags never trigger the update banner.
-fn parse_semver(v: &str) -> Option<(u32, u32, u32)> {
-    let v = v.trim_start_matches('v');
-    // Reject anything with a pre-release or build-metadata suffix.
-    if v.contains('-') || v.contains('+') {
-        return None;
-    }
-    let mut parts = v.splitn(3, '.');
-    let major: u32 = parts.next()?.parse().ok()?;
-    let minor: u32 = parts.next()?.parse().ok()?;
-    let patch: u32 = parts.next()?.parse().ok()?; // patch is required
-    Some((major, minor, patch))
+/// A parsed `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-beta.N` version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Version {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+    /// `N` of a `-beta.N` test version; `None` for a stable version.
+    pub beta: Option<u32>,
 }
 
-/// The GitHub API URL of the latest release of `repository` (the app's repository URL,
-/// `https://github.com/owner/repo` with or without `.git`), or `None` when it names no
-/// `owner/repo`.
-pub fn latest_release_url(repository: &str) -> Option<String> {
+impl Ord for Version {
+    /// `(major, minor, patch)` first; a beta orders below its stable version, betas by `N`.
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let core = |v: &Self| (v.major, v.minor, v.patch);
+        core(self)
+            .cmp(&core(other))
+            .then_with(|| match (self.beta, other.beta) {
+                (Some(a), Some(b)) => a.cmp(&b),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            })
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// A canonical decimal: ASCII digits only, no leading zero.
+fn canonical_number(s: &str) -> Option<u32> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) || (s.len() > 1 && s.starts_with('0'))
+    {
+        return None;
+    }
+    s.parse().ok()
+}
+
+/// Parse `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-beta.N` (N a canonical decimal >= 1;
+/// the `v` is optional). Everything else, build metadata included, is `None`, so such tags
+/// never trigger the update banner.
+fn parse_semver(v: &str) -> Option<Version> {
+    let v = v.strip_prefix('v').unwrap_or(v);
+    let (core, beta) = match v.split_once('-') {
+        Some((core, suffix)) => {
+            let n = canonical_number(suffix.strip_prefix("beta.")?).filter(|&n| n >= 1)?;
+            (core, Some(n))
+        }
+        None => (v, None),
+    };
+    let mut parts = core.split('.');
+    let major = canonical_number(parts.next()?)?;
+    let minor = canonical_number(parts.next()?)?;
+    let patch = canonical_number(parts.next()?)?; // patch is required
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(Version {
+        major,
+        minor,
+        patch,
+        beta,
+    })
+}
+
+/// Which releases an update check offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// Stable releases only.
+    Stable,
+    /// Stable and `-beta.N` releases.
+    Test,
+}
+
+impl Channel {
+    /// The channel for the "receive test versions" setting.
+    pub const fn from_setting(receive_test_versions: bool) -> Self {
+        if receive_test_versions {
+            Self::Test
+        } else {
+            Self::Stable
+        }
+    }
+}
+
+/// The GitHub API URL to check for releases of `repository` (the app's repository URL,
+/// `https://github.com/owner/repo` with or without `.git`) on `channel`, or `None` when it
+/// names no `owner/repo`.
+pub fn release_url(repository: &str, channel: Channel) -> Option<String> {
     // Turn "https://github.com/owner/repo" or
     // "https://github.com/owner/repo.git" → "owner/repo"
     let slug = repository
@@ -33,17 +104,35 @@ pub fn latest_release_url(repository: &str) -> Option<String> {
     if slug.is_empty() || !slug.contains('/') || slug.starts_with('/') {
         return None;
     }
-    Some(format!(
-        "https://api.github.com/repos/{slug}/releases/latest"
-    ))
+    Some(match channel {
+        Channel::Stable => format!("https://api.github.com/repos/{slug}/releases/latest"),
+        Channel::Test => format!("https://api.github.com/repos/{slug}/releases?per_page=30"),
+    })
 }
 
-/// The latest release at `url`, if it is a stable release newer than `app_version`.
+/// The release object's version, unless it is a draft or its tag is not a supported one.
+fn release_version(release: &Value) -> Option<Version> {
+    if release
+        .get("draft")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    parse_semver(release.get("tag_name")?.as_str()?)
+}
+
+/// The release at `url` on `channel`, if it is strictly newer than `app_version`.
 ///
-/// `url` comes from [`latest_release_url`]; `app_version` is the running app's version, which
-/// the `User-Agent` also names. Returns `Some((tag, assets))`, `None` otherwise: all network
-/// and parse errors are swallowed.
-pub async fn newer_release(url: &str, app_version: &str) -> Option<(String, Option<UpdateAssets>)> {
+/// `url` comes from [`release_url`]; `app_version` is the running app's version, which the
+/// `User-Agent` also names. `Stable` reads one release object and never offers a beta; `Test`
+/// reads a list and offers the highest release, stable or beta. Returns `Some((tag, assets))`,
+/// `None` otherwise: all network and parse errors are swallowed.
+pub async fn newer_release(
+    url: &str,
+    app_version: &str,
+    channel: Channel,
+) -> Option<(String, Option<UpdateAssets>)> {
     let client = crate::http_client(std::time::Duration::from_secs(10), url).ok()?;
     let resp = client
         .get(url)
@@ -58,44 +147,53 @@ pub async fn newer_release(url: &str, app_version: &str) -> Option<(String, Opti
     }
 
     let json: Value = resp.json().await.ok()?;
-
-    // Skip drafts and pre-releases (belt-and-suspenders on top of
-    // what the /releases/latest endpoint already enforces).
-    if json.get("draft").and_then(Value::as_bool).unwrap_or(false) {
-        return None;
-    }
-    if json
-        .get("prerelease")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        return None;
-    }
-
-    let tag = json.get("tag_name")?.as_str()?;
     let current = parse_semver(app_version)?;
-    let latest = parse_semver(tag)?;
+
+    let (release, latest) = match channel {
+        Channel::Stable => {
+            if json
+                .get("prerelease")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                return None;
+            }
+            let version = release_version(&json).filter(|v| v.beta.is_none())?;
+            (&json, version)
+        }
+        Channel::Test => json
+            .as_array()?
+            .iter()
+            .filter_map(|r| Some((r, release_version(r)?)))
+            .max_by_key(|&(_, version)| version)?,
+    };
 
     if latest <= current {
         return None;
     }
 
-    let assets = json
+    let assets = release
         .get("assets")
         .and_then(|v| v.as_array())
         .and_then(|arr| find_update_assets(arr));
 
-    Some((tag.to_owned(), assets))
+    Some((release.get("tag_name")?.as_str()?.to_owned(), assets))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_semver;
+    use super::{Channel, Version, parse_semver, release_url};
 
     #[test]
     fn a_stable_tag_parses_with_or_without_the_v() {
-        assert_eq!(parse_semver("v1.6.2"), Some((1, 6, 2)));
-        assert_eq!(parse_semver("1.6.2"), Some((1, 6, 2)));
+        let stable = Some(Version {
+            major: 1,
+            minor: 6,
+            patch: 2,
+            beta: None,
+        });
+        assert_eq!(parse_semver("v1.6.2"), stable);
+        assert_eq!(parse_semver("1.6.2"), stable);
     }
 
     #[test]
@@ -115,8 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn pre_release_and_build_tags_are_rejected() {
-        assert_eq!(parse_semver("v1.6.0-beta.1"), None);
+    fn unsupported_pre_release_and_build_tags_are_rejected() {
         assert_eq!(parse_semver("v1.6.0-rc1"), None);
         assert_eq!(parse_semver("v1.6.0+build.5"), None);
     }
@@ -124,9 +221,79 @@ mod tests {
     #[test]
     fn malformed_tags_are_rejected() {
         for tag in [
-            "", "v", "latest", "v1", "v1.6", "v1.6.", "v1..2", "v1.6.x", "v1.6.2.3", "v-1.6.2",
+            "",
+            "v",
+            "latest",
+            "v1",
+            "v1.6",
+            "v1.6.",
+            "v1..2",
+            "v1.6.x",
+            "v1.6.2.3",
+            "v-1.6.2",
+            "v1.06.0",
+            "v01.6.0",
+            "v1.6.00",
+            "v1.+2.3",
+            "v+1.2.3",
+            "v1.2.03",
+            "v1.2.3-beta.01",
         ] {
             assert_eq!(parse_semver(tag), None, "{tag:?}");
         }
+    }
+
+    #[test]
+    fn beta_versions_order_below_their_stable_version() {
+        let v = |s| parse_semver(s).unwrap();
+        assert!(v("1.13.0-beta.1") < v("1.13.0-beta.2"));
+        assert!(
+            v("1.13.0-beta.2") < v("1.13.0-beta.10"),
+            "numeric, not text"
+        );
+        assert!(v("1.13.0-beta.2") < v("1.13.0"));
+        assert!(v("1.12.9") < v("1.13.0-beta.1"));
+        assert!(v("1.13.0-beta.1") < v("1.14.0-beta.1"));
+    }
+
+    #[test]
+    fn only_beta_n_with_canonical_n_of_at_least_one_is_a_test_tag() {
+        assert_eq!(parse_semver("v1.13.0-beta.1").unwrap().beta, Some(1));
+        for tag in [
+            "v1.13.0-bta.1",
+            "v1.13.0-rc1",
+            "v1.13.0-beta.0",
+            "v1.13.0-beta.01",
+            "v1.13.0-beta",
+            "v1.13.0-beta.",
+            "v1.13.0-beta.1.2",
+            "v1.13.0-beta.x",
+            "v1.13.0-Beta.1",
+            "v1.13.0-beta.1+meta",
+            "v1.13.0-beta.-1",
+            "v1.13.0-beta.+1",
+        ] {
+            assert_eq!(parse_semver(tag), None, "{tag:?}");
+        }
+    }
+
+    #[test]
+    fn release_url_depends_on_the_channel() {
+        let repo = "https://github.com/acme/app.git";
+        assert_eq!(
+            release_url(repo, Channel::Stable).as_deref(),
+            Some("https://api.github.com/repos/acme/app/releases/latest")
+        );
+        assert_eq!(
+            release_url(repo, Channel::Test).as_deref(),
+            Some("https://api.github.com/repos/acme/app/releases?per_page=30")
+        );
+        assert_eq!(release_url("nonsense", Channel::Test), None);
+    }
+
+    #[test]
+    fn the_setting_selects_the_channel() {
+        assert_eq!(Channel::from_setting(false), Channel::Stable);
+        assert_eq!(Channel::from_setting(true), Channel::Test);
     }
 }

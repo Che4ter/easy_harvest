@@ -29,8 +29,8 @@ Every module with submodules is `foo.rs` plus `foo/`.
 |---|---|---|
 | `main.rs` | installs the icon, refreshes the Windows autostart path, calls `app::run()` | `main` |
 | `lib.rs` | declares `app`, `logging` and `ui` | |
-| `app` | the iced application. `app.rs`: state, `Message`, `run()` (`iced::daemon`), `Clock`, `report`. `update.rs` dispatches to one file per area: `entries`, `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `team`, `unsubmitted_warning`, `tasks` (startup and background tasks; passes the app's version and repository URL to the update crate), `subscription` (timers, window and tray events; maps `TrayEvent` to `Message`), `view`; `tests` | `EasyHarvest`, `Message`, `Page`, `Clock`, `system_now` (the one clock read), `UpdateState`, `run` |
-| `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`), shared helpers in `ui.rs`, fonts and palette in `theme` (re-exported from `ui`) | `format_hhmm`, `parse_hours`, `month_abbr` |
+| `app` | the iced application. `app.rs`: state, `Message`, `run()` (`iced::daemon`), `Clock`, `report`. `update.rs` dispatches to one file per area: `entries`, `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `team`, `unsubmitted_warning`, `tasks` (startup and background tasks), `update_check` (the release check: passes the app's version, repository URL and channel to the update crate, re-checks when the setting toggles, drops a result from a channel the setting has left), `subscription` (timers, window and tray events; maps `TrayEvent` to `Message`), `view`; `tests` | `EasyHarvest`, `Message`, `Page`, `Clock`, `system_now` (the one clock read), `UpdateState`, `run` |
+| `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`, `update_channel_view`: the settings section for the update channel), shared helpers in `ui.rs`, fonts and palette in `theme` (re-exported from `ui`) | `format_hhmm`, `parse_hours`, `month_abbr` |
 | `logging` | log folder, file subscriber, the switch that turns logging off | `log_dir`, `Switchable`, `Gated` |
 
 ### `easy_harvest_core` (depends on serde and jiff only)
@@ -44,7 +44,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `stats` | pure statistics over entries: periods, holidays, year to date, month and day summaries | `PeriodStats`, `HolidayStats`, `YearBalance`, `YearBalanceInput` |
 | `unsubmitted` | pure detection of past weeks with unsubmitted time | `UnsubmittedWeek`, `banner_text` |
 | `budget_split` | budget hours per project and per person | `ManagedBudget`, `PersonSplit`, `Segment`, `compute_person_split` |
-| `state` | persisted data: `settings`, `work_day`, `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`; data and pure methods only (the legacy budget format converts in `LegacyProjectBudgets::into_store`), no file I/O | `Settings` (`new`, `normalized`), `WorkDay`, `WorkPhase`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings` |
+| `state` | persisted data: `settings`, `work_day`, `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`; data and pure methods only (the legacy budget format converts in `LegacyProjectBudgets::into_store`), no file I/O | `Settings` (`new`, `normalized`), `WorkDay`, `WorkPhase`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings`, `UpdateChannel` (the `update_channel` setting: `Stable` by default, `Test` for beta releases; it is written to `settings.json` only when `Test`) |
 
 ### `easy_harvest_harvest` (depends on core)
 
@@ -74,7 +74,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | Module | Role | Key types and functions |
 |---|---|---|
 | `installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`self_replace`) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` |
-| `release` | checks GitHub for a newer stable release (`parse_semver`); the crate reads no `env!`, the app passes its version and repository URL | `latest_release_url`, `newer_release` |
+| `release` | checks GitHub for a newer release on a channel: `Stable` reads `/releases/latest` and never offers a pre-release; `Test` reads the release list and offers the highest `vX.Y.Z` or `vX.Y.Z-beta.N` tag. `Version` orders a beta below its own stable release. The crate reads no `env!`; the app passes its version and repository URL | `Version` (`parse_semver`), `Channel`, `release_url`, `newer_release` |
 
 ## Invariants
 
@@ -108,6 +108,8 @@ Unit tests sit beside the code (`src/app/tests.rs` is the largest).
 `crates/easy_harvest_store/tests/persisted_format.rs` holds the persisted files byte for byte;
 `crates/easy_harvest_harvest/tests/stub_server.rs` runs the client against a local stub server;
 `crates/easy_harvest_update/tests/no_env.rs` checks that the update crate reads no `env!`;
+`crates/easy_harvest_update/tests/channel_selection.rs` runs `newer_release` against a local server for both channels;
+`tests/prune_prereleases.rs` and `tests/apply_release_version.rs` run `scripts/prune-prereleases.sh` (which betas a stable release deletes) and `scripts/apply-release-version.sh` (the release tag becomes the built version);
 `tests/harvest_api.rs` runs against the live API (ignored by default);
 `tests/harvest_user_agent.rs` checks that the Harvest client sends the app version;
 `tests/routing.rs`, `tests/workflows.rs`, `tests/expect_budget.rs` and
