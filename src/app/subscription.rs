@@ -7,7 +7,7 @@ use tokio::sync::Notify;
 #[cfg(not(target_os = "macos"))]
 use crate::state::work_day::WorkPhase;
 #[cfg(not(target_os = "macos"))]
-use crate::tray::{Tray, TrayAction, TrayEvent};
+use crate::tray::{Tray, TrayAction, TrayError, TrayEvent};
 
 use super::{EasyHarvest, Message, ProjectTrackingMsg, Subscription, WorkDayMsg, keyboard, window};
 
@@ -105,6 +105,30 @@ fn action_message(action: &TrayAction) -> Message {
     }
 }
 
+/// The message for a finished tray start, and the tray when it runs.
+#[cfg(not(target_os = "macos"))]
+fn start_outcome<T>(result: Result<T, TrayError>) -> (Message, Option<T>) {
+    match result {
+        Ok(tray) => (Message::TrayReady, Some(tray)),
+        Err(e) => {
+            tracing::warn!(error = %e, "tray spawn failed");
+            (Message::TrayUnavailable, None)
+        }
+    }
+}
+
+/// The message for a tray event; a phase change runs `refresh` first.
+#[cfg(not(target_os = "macos"))]
+fn event_message(event: TrayEvent, refresh: impl FnOnce()) -> Message {
+    match event {
+        TrayEvent::Action(action) => action_message(&action),
+        TrayEvent::PhaseChanged => {
+            refresh();
+            Message::TrayMenuRefreshed
+        }
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 enum TrayState {
     Bootstrap(Arc<Mutex<WorkPhase>>, Arc<Notify>),
@@ -143,34 +167,27 @@ impl iced::advanced::subscription::Recipe for TrayRecipe {
                 match state {
                     TrayState::Bootstrap(phase, notify) => {
                         let initial_phase = phase.lock().map_or_default(|p| *p);
-                        match Tray::start(initial_phase).await {
-                            Ok(tray) => Some((
-                                Message::TrayReady,
-                                TrayState::Active {
-                                    tray,
-                                    notify,
-                                    phase,
-                                },
-                            )),
-                            Err(e) => {
-                                tracing::warn!(error = %e, "tray spawn failed");
-                                Some((Message::TrayUnavailable, TrayState::Failed))
-                            }
-                        }
+                        let (msg, tray) = start_outcome(Tray::start(initial_phase).await);
+                        let next = match tray {
+                            Some(tray) => TrayState::Active {
+                                tray,
+                                notify,
+                                phase,
+                            },
+                            None => TrayState::Failed,
+                        };
+                        Some((msg, next))
                     }
                     TrayState::Active {
                         mut tray,
                         notify,
                         phase,
                     } => {
-                        let msg = match tray.next_event(&notify).await {
-                            TrayEvent::Action(action) => action_message(&action),
-                            TrayEvent::PhaseChanged => {
-                                let new_phase = phase.lock().map_or_default(|p| *p);
-                                tray.set_phase(new_phase);
-                                Message::TrayMenuRefreshed
-                            }
-                        };
+                        let event = tray.next_event(&notify).await;
+                        let msg = event_message(event, || {
+                            let new_phase = phase.lock().map_or_default(|p| *p);
+                            tray.set_phase(new_phase);
+                        });
                         Some((
                             msg,
                             TrayState::Active {
@@ -232,5 +249,36 @@ mod tests {
             action_message(&TrayAction::Quit),
             Message::QuitApp
         ));
+    }
+
+    #[test]
+    fn a_started_tray_is_ready() {
+        let (msg, tray) = start_outcome(Ok(7));
+        assert!(matches!(msg, Message::TrayReady));
+        assert_eq!(tray, Some(7));
+    }
+
+    #[test]
+    fn a_failed_start_is_unavailable() {
+        let failure = TrayError::ThreadSpawn(std::io::Error::other("no thread"));
+        let (msg, tray) = start_outcome::<u8>(Err(failure));
+        assert!(matches!(msg, Message::TrayUnavailable));
+        assert_eq!(tray, None);
+    }
+
+    #[test]
+    fn a_phase_change_refreshes_the_menu_once() {
+        let mut refreshed = 0;
+        let msg = event_message(TrayEvent::PhaseChanged, || refreshed += 1);
+        assert!(matches!(msg, Message::TrayMenuRefreshed));
+        assert_eq!(refreshed, 1);
+    }
+
+    #[test]
+    fn an_action_maps_without_refreshing() {
+        let mut refreshed = 0;
+        let msg = event_message(TrayEvent::Action(TrayAction::Quit), || refreshed += 1);
+        assert!(matches!(msg, Message::QuitApp));
+        assert_eq!(refreshed, 0);
     }
 }

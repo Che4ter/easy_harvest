@@ -55,6 +55,9 @@ const ROWS: &[(&str, Group)] = &[
     ("logging", Group::Root),
 ];
 
+/// Module paths whose files may not name `iced` (the platform crate has no iced dependency).
+const NO_ICED: &[&str] = &["tray"];
+
 /// Re-exports: a path starting with the first names the item at the second.
 const REEXPORTS: &[(&str, &str)] = &[("state::StoreError", "state::error::StoreError")];
 
@@ -347,6 +350,17 @@ fn check(rel: &str, src: &str, used: &mut BTreeSet<usize>) -> Vec<String> {
                 }
             }
             Tok::Ident(head)
+                if head == "iced"
+                    && NO_ICED.iter().any(|m| starts_with(&file_module, m))
+                    && toks.get(i + 1) == Some(&Tok::PathSep)
+                    && !matches!(
+                        i.checked_sub(1).map(|p| &toks[p]),
+                        Some(Tok::PathSep | Tok::Other('$'))
+                    ) =>
+            {
+                problems.push(format!("{rel}: names iced, which {rel} may not"));
+            }
+            Tok::Ident(head)
                 if matches!(head.as_str(), "crate" | "super" | "self")
                     && toks.get(i + 1) == Some(&Tok::PathSep)
                     && !matches!(
@@ -554,4 +568,12 @@ fn allowances_admit_only_their_edge() {
         planted("src/stats.rs", "use crate::state::io::load_json;").len(),
         1
     );
+}
+
+#[test]
+fn tray_naming_iced_fails() {
+    assert_eq!(planted("src/tray.rs", "use iced::Subscription;").len(), 1);
+    assert_eq!(planted("src/tray.rs", "fn f() { iced::exit(); }").len(), 1);
+    assert!(planted("src/tray.rs", "// iced::Subscription\nfn iced_x() {}").is_empty());
+    assert!(planted("src/app/subscription.rs", "use iced::Subscription;").is_empty());
 }

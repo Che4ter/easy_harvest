@@ -180,8 +180,9 @@ file or path that matches no row fails the test.
 | update | `update_installer` | none |
 | root | `app`, `app::*`, `ui`, `ui::*`, `logging`, `lib.rs`, `main.rs` | all |
 
-Transitional allowances, each listed in the test and removed by the named task:
-`tray` → root (`app::Message`) until Task 34; core `state::*` → store
+Transitional allowances, each listed in the test and removed by the named task
+(`tray` → root (`app::Message`) was removed by Task 34; the test now also
+forbids `iced` paths in `tray`): core `state::*` → store
 `state::{io, bootstrap}` and `state::StoreError`, by `crate::` or
 `super::` path, until Task 36 (for each module when its I/O half leaves). The test has one case per group that a planted bad path fails.
 At Task 33 it fails on `state::settings` → `autostart` (an inline path) and
@@ -233,7 +234,7 @@ This spec is binding where the plan says otherwise; the plan lines below are voi
 
 1. Task 33 Step 1: the test checks every `crate::`, `super::` and `self::` path in code (the last two resolved against the enclosing module, counting inline `mod` blocks; bare relative paths are not checked), not only `use` lines; the edge it fails on today, `state::settings` → `autostart`, is an inline path. A re-export counts as the group of the item it names; a file or path that matches no row fails the test; `harvest` (`mod.rs`) is core until the module is gone.
 2. Task 33 Step 1: the test does not fail on `ui` → `app`: app and ui are one group (root). The theme move stays, unenforced.
-3. Task 33: the test carries transitional allowances (`tray` → `app` until Task 34; core `state::*` → `state::{io, bootstrap}` and `state::StoreError`, by `crate::` or `super::` path, until Task 36); without them it cannot pass after Task 33.
+3. Task 33: the test carries transitional allowances (core `state::*` → `state::{io, bootstrap}` and `state::StoreError`, by `crate::` or `super::` path, until Task 36; the `tray` → `app` allowance was removed by Task 34); without them it cannot pass after Task 33.
 4. Task 33: the new module is `holidays` and also takes `effective_holiday_days`; the `include_str!` path of the holiday fixture follows.
 5. Task 34: no `TrayEvent` with one variant per tray `Message`. `TrayAction` stays; `tray` exports `Tray` (`start`, `next_event`, `set_phase`) and `TrayEvent { Action(TrayAction), PhaseChanged }`. The iced `Recipe`, its state machine, the ready/unavailable/menu-refreshed messages and the action mapping move to `app::subscription`, so `tray` names no iced (the platform crate has no iced and no `futures` dependency).
 6. Tasks 35, 36: load/save move to a new module `src/store/` (created as `src/store.rs` + `src/store/`) as free functions `store::<name>::load`/`save`, with `state::{io, error, bootstrap, token}`; core's `Settings` gets `Settings::new(data_dir)` and a `Default` that stays ungated until Task 38 and is test-only (`cfg(any(test, feature = "test-support"))`) from Task 38 on, and `store::settings::defaults()` supplies today's default data folder; the post-load normalisation becomes the pure `Settings::normalized`; unit tests that touch files move with the I/O half.
