@@ -364,7 +364,7 @@ impl Tray {
     /// - [`TrayError::Icon`] if the embedded icon pixels are rejected.
     /// - [`TrayError::Build`] if the platform refuses to create the tray icon.
     /// - [`TrayError::ThreadSpawn`] if the tray thread cannot be spawned.
-    /// - [`TrayError::InitTimedOut`] if the thread does not report back within [`TRAY_INIT_TIMEOUT`], or ends before it does.
+    /// - [`TrayError::InitTimedOut`] if the thread does not report back within `TRAY_INIT_TIMEOUT` (5 seconds), or ends before it does.
     pub async fn start(initial_phase: WorkPhase) -> Result<Self, TrayError> {
         let (action_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<TrayCommand>();
