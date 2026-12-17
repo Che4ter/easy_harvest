@@ -487,9 +487,9 @@ fn load_startup_stores(
     let (project_tracking, c) =
         ProjectTrackingPageState::new(&settings.data_dir, today.year(), today);
     corrupt.extend(c);
-    let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(&settings.data_dir);
+    let (overtime_adjustments, c) = crate::store::overtime_adjustments::load(&settings.data_dir);
     corrupt.extend(c);
-    let (team_settings, c) = crate::state::team::TeamSettings::load(&settings.data_dir);
+    let (team_settings, c) = crate::store::team::load(&settings.data_dir);
     corrupt.extend(c);
     StartupStores {
         settings,
@@ -744,8 +744,8 @@ impl EasyHarvest {
             ..Default::default()
         };
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
-        let overtime_adjustments = OvertimeAdjustmentStore::load(data_dir).0;
-        let team_settings = crate::state::team::TeamSettings::load(data_dir).0;
+        let overtime_adjustments = crate::store::overtime_adjustments::load(data_dir).0;
+        let team_settings = crate::store::team::load(data_dir).0;
         // 2025-01-15 12:00:00 UTC.
         let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
         let clock = Clock::Fixed(now_stamp);

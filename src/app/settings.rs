@@ -1,6 +1,6 @@
 use super::{
-    BillablePageState, BootstrapConfig, EasyHarvest, HarvestClient, Message,
-    OvertimeAdjustmentStore, Page, ProjectTrackingPageState, Task, Templates, VacationPageState,
+    BillablePageState, BootstrapConfig, EasyHarvest, HarvestClient, Message, Page,
+    ProjectTrackingPageState, Task, Templates, VacationPageState,
 };
 use crate::holidays::{PublicHoliday, swiss_public_holidays};
 use crate::secret::ApiToken;
@@ -319,11 +319,11 @@ impl EasyHarvest {
         corrupt.extend(c);
         self.year_balance = None;
         self.holiday_stats = None;
-        let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(dir);
+        let (overtime_adjustments, c) = store::overtime_adjustments::load(dir);
         self.overtime_adjustments = overtime_adjustments;
         corrupt.extend(c);
         self.overtime_adj_form = None;
-        let (team_settings, c) = crate::state::team::TeamSettings::load(dir);
+        let (team_settings, c) = store::team::load(dir);
         self.team_settings = team_settings;
         corrupt.extend(c);
         if let Some(banner) = crate::store::io::corrupt_banner(&corrupt) {

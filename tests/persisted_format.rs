@@ -317,20 +317,20 @@ fn generate_persisted_fixtures() {
 
     store::favorites::save(&from_json::<Favorites>(FAVORITES), &dir).unwrap();
     store::templates::save(&from_json::<Templates>(TEMPLATES), &dir).unwrap();
-    from_json::<OvertimeAdjustmentStore>(OVERTIME_ADJUSTMENTS)
-        .save(&dir)
-        .unwrap();
+    store::overtime_adjustments::save(
+        &from_json::<OvertimeAdjustmentStore>(OVERTIME_ADJUSTMENTS),
+        &dir,
+    )
+    .unwrap();
     from_json::<ProjectBudgetStore>(PROJECT_BUDGETS)
         .save(&dir)
         .unwrap();
     from_json::<ProjectTrackingLayout>(TRACKING_LAYOUT)
         .save(&dir)
         .unwrap();
-    from_json::<TeamSettings>(TEAM).save(&dir).unwrap();
-    from_json::<ProjectCache>(PROJECT_CACHE).save(&dir).unwrap();
-    from_json::<UserDirectoryCache>(USER_CACHE)
-        .save(&dir)
-        .unwrap();
+    store::team::save(&from_json::<TeamSettings>(TEAM), &dir).unwrap();
+    store::cache::save_projects(&from_json::<ProjectCache>(PROJECT_CACHE), &dir).unwrap();
+    store::cache::save_user_directory(&from_json::<UserDirectoryCache>(USER_CACHE), &dir).unwrap();
 
     // `BootstrapConfig::save` writes to a fixed path in the OS config directory, so the file
     // is produced the way `save` does it: pretty JSON of the value.
@@ -390,22 +390,14 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     }
     store!(favorites, "favorites.json");
     store!(templates, "templates.json");
-    if src.join("overtime_adjustments.json").exists() {
-        let (value, backup) = OvertimeAdjustmentStore::load(src);
-        note_corrupt("overtime_adjustments.json", backup.is_some(), &mut bad);
-        value.save(out).unwrap();
-    }
+    store!(overtime_adjustments, "overtime_adjustments.json");
     if src.join("project_budgets.json").exists() {
         let today = easy_harvest::time::Date::new(2026, 12, 31).unwrap();
         let (value, backup) = ProjectBudgetStore::load(src, today);
         note_corrupt("project_budgets.json", backup.is_some(), &mut bad);
         value.save(out).unwrap();
     }
-    if src.join("team_settings.json").exists() {
-        let (value, backup) = TeamSettings::load(src);
-        note_corrupt("team_settings.json", backup.is_some(), &mut bad);
-        value.save(out).unwrap();
-    }
+    store!(team, "team_settings.json");
     if src.join("project_tracking_layout.json").exists() {
         ProjectTrackingLayout::load(src).save(out).unwrap();
     }
@@ -416,14 +408,14 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
         store::settings::save(&settings).unwrap();
     }
     if src.join("cache/project_assignments.json").exists() {
-        match ProjectCache::load(src) {
-            Some(cache) => cache.save(out).unwrap(),
+        match store::cache::load_projects(src) {
+            Some(cache) => store::cache::save_projects(&cache, out).unwrap(),
             None => bad.push("cache/project_assignments.json (unreadable)".to_owned()),
         }
     }
     if src.join("cache/company_users.json").exists() {
-        match UserDirectoryCache::load(src) {
-            Some(cache) => cache.save(out).unwrap(),
+        match store::cache::load_user_directory(src) {
+            Some(cache) => store::cache::save_user_directory(&cache, out).unwrap(),
             None => bad.push("cache/company_users.json (unreadable)".to_owned()),
         }
     }

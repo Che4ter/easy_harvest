@@ -3,7 +3,8 @@ use super::{
     Task, YearBalance,
 };
 use crate::holidays::YearCarryover;
-use crate::state::team::TeamMember;
+use crate::state::{cache::UserDirectoryCache, team::TeamMember};
+use crate::store;
 use crate::time::Date;
 use std::collections::{BTreeMap, HashMap};
 
@@ -126,7 +127,7 @@ impl EasyHarvest {
     /// back an in-memory change on failure (rather than leave displayed data
     /// diverged from disk) can check it.
     fn save_team_or_warn(&mut self) -> bool {
-        match self.team_settings.save(&self.settings.data_dir) {
+        match store::team::save(&self.team_settings, &self.settings.data_dir) {
             Ok(()) => true,
             Err(e) => {
                 self.error_banner = Some(format!("Failed to save team settings: {e}"));
@@ -356,7 +357,7 @@ impl EasyHarvest {
             carryover: BTreeMap::new(),
             overtime_adjustments: OvertimeAdjustmentStore::default(),
         });
-        if let Err(e) = self.team_settings.save(&self.settings.data_dir) {
+        if let Err(e) = store::team::save(&self.team_settings, &self.settings.data_dir) {
             self.team_settings
                 .members
                 .retain(|m| m.harvest_user_id != harvest_user_id);
@@ -786,7 +787,7 @@ impl EasyHarvest {
         if !self.team.directory.is_empty() {
             return Task::none();
         }
-        if let Some(cache) = crate::state::cache::UserDirectoryCache::load(&self.settings.data_dir)
+        if let Some(cache) = store::cache::load_user_directory(&self.settings.data_dir)
             && cache.is_valid(self.now_stamp)
         {
             self.team.directory = cache.users;
@@ -819,9 +820,8 @@ impl EasyHarvest {
         match result {
             Ok(users) => {
                 self.team.directory_error = None;
-                let cache =
-                    crate::state::cache::UserDirectoryCache::new(users.clone(), self.now_stamp);
-                if let Err(e) = cache.save(&self.settings.data_dir) {
+                let cache = UserDirectoryCache::new(users.clone(), self.now_stamp);
+                if let Err(e) = store::cache::save_user_directory(&cache, &self.settings.data_dir) {
                     self.error_banner = Some(format!("Failed to cache user directory: {e}"));
                 }
                 self.team.directory = users;

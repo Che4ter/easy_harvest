@@ -285,7 +285,10 @@ impl EasyHarvest {
                 reason: validated.reason,
             },
         );
-        if let Err(e) = self.overtime_adjustments.save(&self.settings.data_dir) {
+        if let Err(e) = crate::store::overtime_adjustments::save(
+            &self.overtime_adjustments,
+            &self.settings.data_dir,
+        ) {
             // Roll back the in-memory change so displayed data matches disk,
             // and leave the form open so the user can retry.
             self.overtime_adjustments
@@ -317,7 +320,10 @@ impl EasyHarvest {
         self.overtime_adjustments
             .adjustments_for_mut(year)
             .retain(|a| a.id != id);
-        if let Err(e) = self.overtime_adjustments.save(&self.settings.data_dir) {
+        if let Err(e) = crate::store::overtime_adjustments::save(
+            &self.overtime_adjustments,
+            &self.settings.data_dir,
+        ) {
             // Roll back so displayed data matches disk.
             self.overtime_adjustments
                 .adjustments_for_mut(year)

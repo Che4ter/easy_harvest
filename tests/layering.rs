@@ -79,13 +79,7 @@ struct Allowance {
 
 /// The core stores that still do their own I/O; each leaves when its I/O half moves to
 /// `src/store/`.
-const STORES_WITH_IO: &[&str] = &[
-    "state::cache",
-    "state::overtime_adjustments",
-    "state::project_budgets",
-    "state::project_tracking_layout",
-    "state::team",
-];
+const STORES_WITH_IO: &[&str] = &["state::project_budgets", "state::project_tracking_layout"];
 
 const ALLOWANCES: &[Allowance] = &[
     Allowance {
@@ -564,7 +558,7 @@ fn a_reexport_counts_as_the_item_it_names() {
 fn allowances_admit_only_their_edge() {
     let mut used = BTreeSet::new();
     let src = "use crate::store::io::load_json;";
-    assert!(check("src/state/cache.rs", src, &mut used).is_empty());
+    assert!(check("src/state/project_budgets.rs", src, &mut used).is_empty());
     assert!(used.contains(&0));
     assert_eq!(planted("src/state/settings.rs", src).len(), 1);
     assert_eq!(planted("src/tray.rs", "use crate::app::Message;").len(), 1);
@@ -572,7 +566,7 @@ fn allowances_admit_only_their_edge() {
         planted("src/autostart.rs", "use crate::app::Message;").len(),
         1
     );
-    assert!(planted("src/state/cache.rs", src).is_empty());
+    assert!(planted("src/state/project_budgets.rs", src).is_empty());
     assert_eq!(
         planted("src/stats.rs", "use crate::store::io::load_json;").len(),
         1

@@ -36,7 +36,7 @@ pub(super) async fn on_blocking_pool<T: Send + 'static>(
 /// Reads the project cache off the runtime. A failed read and a failed join
 /// both count as no cache: the assignments are then fetched from Harvest.
 pub(super) async fn load_project_cache(data_dir: std::path::PathBuf) -> Option<ProjectCache> {
-    on_blocking_pool(move || ProjectCache::load(&data_dir))
+    on_blocking_pool(move || crate::store::cache::load_projects(&data_dir))
         .await
         .unwrap_or_else(|e| {
             tracing::warn!(error = %e, "could not read the project cache");
@@ -47,7 +47,7 @@ pub(super) async fn load_project_cache(data_dir: std::path::PathBuf) -> Option<P
 /// Writes the project cache off the runtime. Best effort: a failure only
 /// costs a reload next time, so it is logged and dropped.
 pub(super) async fn save_project_cache(cache: ProjectCache, data_dir: std::path::PathBuf) {
-    match on_blocking_pool(move || cache.save(&data_dir)).await {
+    match on_blocking_pool(move || crate::store::cache::save_projects(&cache, &data_dir)).await {
         Ok(Ok(())) => {}
         Ok(Err(e)) => tracing::warn!(error = %e, "could not save the project cache"),
         Err(e) => tracing::warn!(error = %e, "could not save the project cache"),

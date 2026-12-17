@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use serde::{Deserialize, Serialize};
 
 use crate::harvest::models::{ProjectAssignment, User};
@@ -19,11 +17,11 @@ fn is_fresh(fetched_at: Timestamp, now: Timestamp) -> bool {
 /// # Typical usage
 ///
 /// ```ignore
-/// let assignments = match ProjectCache::load(&data_dir) {
+/// let assignments = match store::cache::load_projects(&data_dir) {
 ///     Some(c) if c.is_valid(now) => c.assignments,
 ///     _ => {
 ///         let fresh = client.list_all_my_project_assignments().await?;
-///         ProjectCache::new(fresh.clone(), now).save(&data_dir).ok();
+///         store::cache::save_projects(&ProjectCache::new(fresh.clone(), now), &data_dir).ok();
 ///         fresh
 ///     }
 /// };
@@ -46,25 +44,6 @@ impl ProjectCache {
     /// Returns `true` if the cache is younger than 24 hours at `now`.
     pub fn is_valid(&self, now: Timestamp) -> bool {
         is_fresh(self.fetched_at, now)
-    }
-
-    /// Load from disk.  Returns `None` if the file is missing or cannot be parsed.
-    pub fn load(data_dir: &Path) -> Option<Self> {
-        let path = data_dir.join("cache").join("project_assignments.json");
-        crate::store::io::load_json(&path).into_parts().0
-    }
-
-    /// Persist to `<data_dir>/cache/project_assignments.json`.
-    ///
-    /// # Errors
-    ///
-    /// - Returns [`crate::store::StoreError::Write`] from creating the directory or the atomic write of the file, or [`crate::store::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), crate::store::StoreError> {
-        let dir = data_dir.join("cache");
-        crate::store::io::create_dir(&dir)?;
-        let path = dir.join("project_assignments.json");
-        let json = crate::store::io::to_json(&path, self)?;
-        crate::store::io::atomic_write(&path, &json)
     }
 }
 
@@ -91,25 +70,6 @@ impl UserDirectoryCache {
     /// Returns `true` if the cache is younger than 24 hours at `now`.
     pub fn is_valid(&self, now: Timestamp) -> bool {
         is_fresh(self.fetched_at, now)
-    }
-
-    /// Load from disk.  Returns `None` if the file is missing or cannot be parsed.
-    pub fn load(data_dir: &Path) -> Option<Self> {
-        let path = data_dir.join("cache").join("company_users.json");
-        crate::store::io::load_json(&path).into_parts().0
-    }
-
-    /// Persist to `<data_dir>/cache/company_users.json`.
-    ///
-    /// # Errors
-    ///
-    /// - Returns [`crate::store::StoreError::Write`] from creating the directory or the atomic write of the file, or [`crate::store::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), crate::store::StoreError> {
-        let dir = data_dir.join("cache");
-        crate::store::io::create_dir(&dir)?;
-        let path = dir.join("company_users.json");
-        let json = crate::store::io::to_json(&path, self)?;
-        crate::store::io::atomic_write(&path, &json)
     }
 }
 
@@ -173,24 +133,6 @@ mod tests {
         assert!(!cache.is_valid(at(1_000_000)));
     }
 
-    #[test]
-    fn test_save_and_load_roundtrip() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let cache = ProjectCache::new(dummy_assignments(), at(1_000_000));
-        cache.save(dir.path()).expect("save failed");
-
-        let loaded = ProjectCache::load(dir.path()).expect("load returned None");
-        assert_eq!(loaded.assignments.len(), 1);
-        assert_eq!(loaded.assignments[0].project.name, "Alpha");
-        assert!(loaded.is_valid(at(1_000_000)));
-    }
-
-    #[test]
-    fn test_load_returns_none_for_missing_file() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        assert!(ProjectCache::load(dir.path()).is_none());
-    }
-
     fn dummy_users() -> Vec<User> {
         vec![User {
             id: 1,
@@ -221,23 +163,5 @@ mod tests {
     fn test_stale_user_directory_cache_is_invalid() {
         let cache = UserDirectoryCache::new(dummy_users(), at(0));
         assert!(!cache.is_valid(at(2_000_000)));
-    }
-
-    #[test]
-    fn test_user_directory_cache_save_and_load_roundtrip() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let cache = UserDirectoryCache::new(dummy_users(), at(2_000_000));
-        cache.save(dir.path()).expect("save failed");
-
-        let loaded = UserDirectoryCache::load(dir.path()).expect("load returned None");
-        assert_eq!(loaded.users.len(), 1);
-        assert_eq!(loaded.users[0].email, "ada@example.com");
-        assert!(loaded.is_valid(at(2_000_000)));
-    }
-
-    #[test]
-    fn test_user_directory_cache_load_returns_none_for_missing_file() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        assert!(UserDirectoryCache::load(dir.path()).is_none());
     }
 }

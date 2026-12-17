@@ -1497,7 +1497,7 @@ fn add_member_succeeds_and_persists() {
     // lead's own current percentage.
     assert_eq!(app.team_settings.members[0].work_percentage, 1.0);
 
-    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
+    let reloaded = crate::store::team::load(dir.path()).0;
     assert_eq!(reloaded.members.len(), 1, "AddMember must persist to disk");
 }
 
@@ -1518,7 +1518,7 @@ fn remove_member_clears_stats_and_forms() {
     assert!(app.team_settings.members.is_empty());
     assert!(!app.team.stats.contains_key(&7));
     assert!(!app.team.adjustment_forms.contains_key(&7));
-    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
+    let reloaded = crate::store::team::load(dir.path()).0;
     assert!(
         reloaded.members.is_empty(),
         "RemoveMember must persist to disk"
@@ -1535,7 +1535,7 @@ fn work_percentage_save_parses_and_persists_valid_input() {
 
     assert_eq!(app.team_settings.member(7).unwrap().work_percentage, 0.5);
     assert!(!app.team.work_percentage_inputs.contains_key(&7));
-    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
+    let reloaded = crate::store::team::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().work_percentage, 0.5);
 }
 
@@ -1575,7 +1575,7 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
             .carryover
             .contains_key(&2026)
     );
-    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
+    let reloaded = crate::store::team::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
 }
 
@@ -2663,7 +2663,10 @@ fn adj_delete_rolls_back_on_save_failure() {
     app.team_settings.members.push(m);
     // Save the initial state successfully first, then block the data dir so
     // only the delete's save fails.
-    drop(app.team_settings.save(&app.settings.data_dir));
+    drop(crate::store::team::save(
+        &app.team_settings,
+        &app.settings.data_dir,
+    ));
     let blocked = dir.path().join("blocked");
     std::fs::write(&blocked, b"not a directory").unwrap();
     app.settings.data_dir = blocked;
@@ -2739,9 +2742,11 @@ fn directory_ensure_loaded_reads_valid_cache_without_a_client() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.harvest_user_is_admin = true;
     let users = vec![dummy_directory_user(1, "Ada", "Lovelace")];
-    crate::state::cache::UserDirectoryCache::new(users, app.now_stamp)
-        .save(dir.path())
-        .expect("cache save");
+    crate::store::cache::save_user_directory(
+        &crate::state::cache::UserDirectoryCache::new(users, app.now_stamp),
+        dir.path(),
+    )
+    .expect("cache save");
 
     // client is None in test_instance — a cache hit must serve without one,
     // proving DirectoryEnsureLoaded checks the cache before the client guard
