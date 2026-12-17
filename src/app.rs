@@ -63,6 +63,7 @@ mod vacation;
 mod view;
 mod work_day;
 mod work_day_edit;
+mod work_day_save;
 
 pub use billable::BillableMsg;
 pub use billable::{BillablePageState, BillableSummary};

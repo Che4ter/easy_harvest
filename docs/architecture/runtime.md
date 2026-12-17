@@ -6,7 +6,9 @@ The app follows iced's model: `EasyHarvest::update(Message)` changes state and
 returns a `Task`; async work (HTTP, file reads) runs inside `Task::perform` and
 comes back as a `Message`; `view` renders state. Named exceptions run
 synchronously in `update`: the midnight split, the work-day transition's read
-and save of today's month, and `sync_tray_phase`.
+and save of today's month, the fresh read of the shown month before a work-day
+save (`app::work_day_save`, which puts back only the changed days so another
+machine's change to another day stays), and `sync_tray_phase`.
 
 ## Startup
 

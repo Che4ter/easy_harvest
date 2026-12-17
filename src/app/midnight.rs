@@ -4,12 +4,12 @@
 
 use std::collections::BTreeSet;
 
+use super::work_day_save::{not_loaded, save_failed};
 use super::{EasyHarvest, Message, NavMsg, WorkDayEditState, append_banner};
 use easy_harvest_core::state::midnight_split::{SplitOutcome, latest_open_before, split_open_day};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::work_day::WorkDay;
 use easy_harvest_core::time::{Date, Timestamp, Zone};
-use easy_harvest_store::StoreError;
 use easy_harvest_store::io::CorruptFile;
 use easy_harvest_store::persistence::WorkDayStore;
 use iced::Task;
@@ -222,15 +222,6 @@ fn load_fresh(
         .collect()
 }
 
-/// The save error a month that could not be read gives.
-fn not_loaded(store: &WorkDayStore) -> String {
-    let e = StoreError::NotLoaded {
-        year: store.year,
-        month: store.month,
-    };
-    format!("Failed to save work day: {e}")
-}
-
 fn holds(store: &WorkDayStore, date: Date) -> bool {
     store.year == date.year() && store.month == date.month()
 }
@@ -269,7 +260,7 @@ fn write_split(
                 true
             }
             Err(e) => {
-                append_banner(banner, format!("Failed to save work day: {e}"));
+                append_banner(banner, save_failed(&e));
                 written = false;
                 false
             }
