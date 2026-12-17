@@ -16,7 +16,7 @@ use easy_harvest_core::time::Date;
 /// ```ignore
 /// let mut store = WorkDayStore::load(&data_dir, 2026, 4);
 /// let mut today = store.get_or_default(date);
-/// today.start(now);
+/// today.start(now.time(), zone.offset_at(now_stamp));
 /// store.set(today);
 /// store.save(&data_dir)?;
 /// ```
@@ -31,6 +31,9 @@ pub struct WorkDayStore {
     /// a transient read glitch can never silently overwrite this month's
     /// real data with an empty store.
     load_failed: bool,
+    /// Set when the last load found the file and parsed it (not missing,
+    /// not corrupt, not unreadable).
+    from_file: bool,
 }
 
 impl WorkDayStore {
@@ -50,14 +53,15 @@ impl WorkDayStore {
     /// The second value is the corrupt-file report when the file was corrupt.
     pub fn load(data_dir: &Path, year: i32, month: u32) -> (Self, Option<super::io::CorruptFile>) {
         let path = Self::path(data_dir, year, month);
-        let (days, load_failed, backup) = match super::io::load_json_checked(&path) {
+        let (days, load_failed, backup, from_file) = match super::io::load_json_checked(&path) {
             Ok(loaded) => {
                 let (days, backup) = loaded.into_parts();
-                (days.unwrap_or_default(), false, backup)
+                let from_file = days.is_some();
+                (days.unwrap_or_default(), false, backup, from_file)
             }
             Err(e) => {
                 tracing::warn!(path = %path.display(), error = %e, "failed to read file, refusing to save this month until it can be read again");
-                (BTreeMap::new(), true, None)
+                (BTreeMap::new(), true, None, false)
             }
         };
         let store = Self {
@@ -65,6 +69,7 @@ impl WorkDayStore {
             month,
             days,
             load_failed,
+            from_file,
         };
         (store, backup)
     }
@@ -93,6 +98,20 @@ impl WorkDayStore {
         }
         let json = super::io::to_json(&path, &self.days)?;
         super::io::atomic_write(&path, &json)
+    }
+
+    /// Whether the load read the file (or found none); `false` when the
+    /// file could not be read, and [`Self::save`] then refuses to write.
+    #[must_use]
+    pub fn is_loaded(&self) -> bool {
+        !self.load_failed
+    }
+
+    /// Whether the load found the month's file and parsed it; `false` for a
+    /// missing, corrupt or unreadable file, whose store holds no days.
+    #[must_use]
+    pub fn was_read(&self) -> bool {
+        self.from_file
     }
 
     /// Return the record for `date`, or `None` if no entry exists yet.
@@ -126,7 +145,7 @@ impl WorkDayStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use easy_harvest_core::time::Time;
+    use easy_harvest_core::time::{Time, UtcOffset};
 
     fn date(d: u32) -> Date {
         Date::new(2026, 4, d).unwrap()
@@ -134,6 +153,10 @@ mod tests {
 
     fn t(h: u32, m: u32) -> Time {
         Time::new(h, m, 0).unwrap()
+    }
+
+    fn utc() -> UtcOffset {
+        UtcOffset::from_seconds(0).unwrap()
     }
 
     #[test]
@@ -148,7 +171,7 @@ mod tests {
     fn test_set_and_get() {
         let mut store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4).0;
         let mut day = store.get_or_default(date(10));
-        day.start(t(9, 0));
+        day.start(t(9, 0), utc());
         store.set(day);
 
         let retrieved = store.get(date(10)).unwrap();
@@ -159,11 +182,11 @@ mod tests {
     fn test_set_overwrites_existing() {
         let mut store = WorkDayStore::load(std::path::Path::new("/nonexistent"), 2026, 4).0;
         let mut day = store.get_or_default(date(10));
-        day.start(t(9, 0));
+        day.start(t(9, 0), utc());
         store.set(day);
 
         let mut updated = store.get_or_default(date(10));
-        updated.end(t(17, 0));
+        updated.end(t(17, 0), utc());
         store.set(updated);
 
         let final_day = store.get(date(10)).unwrap();
@@ -176,12 +199,12 @@ mod tests {
         let mut store = WorkDayStore::load(dir.path(), 2026, 4).0;
 
         let mut day1 = store.get_or_default(date(7));
-        day1.start(t(9, 0));
-        day1.end(t(17, 0));
+        day1.start(t(9, 0), utc());
+        day1.end(t(17, 0), utc());
         store.set(day1);
 
         let mut day2 = store.get_or_default(date(8));
-        day2.start(t(8, 30));
+        day2.start(t(8, 30), utc());
         store.set(day2);
 
         store.save(dir.path()).expect("save failed");
@@ -214,6 +237,8 @@ mod tests {
         std::fs::create_dir_all(&file).unwrap();
         let (store, backup) = WorkDayStore::load(dir.path(), 2026, 4);
         assert_eq!(backup, None);
+        assert!(!store.is_loaded());
+        assert!(WorkDayStore::load(dir.path(), 2026, 5).0.is_loaded());
         let err = store.save(dir.path()).unwrap_err();
         assert!(matches!(
             err,

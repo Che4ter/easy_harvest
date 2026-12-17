@@ -1,5 +1,6 @@
 use super::{
-    CreateTimeEntry, EasyHarvest, Message, ProjectAssignment, Task, TimeEntry, UpdateTimeEntry,
+    CreateTimeEntry, EasyHarvest, Message, ProjectAssignment, RunningSince, Task, TimeEntry,
+    UpdateTimeEntry,
 };
 
 // ── Entry form ──────────────────────────────────────────────────────────────
@@ -89,6 +90,8 @@ pub(super) fn entry_hours(input: &str, start_timer: bool) -> Result<Option<f64>,
 #[derive(Debug, Clone)]
 pub enum EntryMsg {
     Loaded(u64, Result<Vec<TimeEntry>, String>),
+    /// The running-timer lookup for today's view.
+    RunningLoaded(u64, Result<Option<RunningSince>, String>),
     AssignmentsLoaded(u64, Result<Vec<ProjectAssignment>, String>),
     SyncAssignments,
     ShowForm,
@@ -124,6 +127,7 @@ impl EasyHarvest {
         match msg {
             EntryMsg::Loaded(r#gen, result) => self.on_entries_loaded(r#gen, result),
 
+            EntryMsg::RunningLoaded(r#gen, result) => self.on_running_loaded(r#gen, result),
             EntryMsg::AssignmentsLoaded(r#gen, result) => self.on_assignments_loaded(r#gen, result),
 
             EntryMsg::SyncAssignments => {
@@ -192,19 +196,9 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            EntryMsg::FocusHours => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
-                iced::widget::operation::focus(iced::widget::Id::new("form_hours"))
-            }
+            EntryMsg::FocusHours => self.on_focus("form_hours"),
 
-            EntryMsg::FocusNotes => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
-                iced::widget::operation::focus(iced::widget::Id::new("form_notes"))
-            }
+            EntryMsg::FocusNotes => self.on_focus("form_notes"),
 
             EntryMsg::Submit => self.submit_entry(false),
 
@@ -260,9 +254,24 @@ impl EasyHarvest {
         self.pending_delete = None;
         match result {
             Ok(entries) => self.entries = entries,
-            Err(e) => self.error_banner = Some(e),
+            Err(e) => {
+                self.error_banner = Some(e);
+                return Task::none();
+            }
         }
+        if self.current_date == self.now.date() {
+            return self.load_running_entry_task();
+        }
+        self.running_since = None;
         Task::none()
+    }
+
+    /// Focuses the form field `id`; read-only while impersonating.
+    fn on_focus(&self, id: &'static str) -> Task<Message> {
+        if self.impersonating.is_some() {
+            return Task::none();
+        }
+        iced::widget::operation::focus(iced::widget::Id::new(id))
     }
 
     /// Discards stale responses and rebuilds the project options and task list.
@@ -506,11 +515,10 @@ impl EasyHarvest {
         // daily-hours setting — bookings should end up matching what
         // the timer actually recorded, whether that's under or over
         // the configured daily target.
-        let now = self.now.time();
         let remaining = self
             .work_day_store
             .get_or_default(self.current_date)
-            .unbooked_hours(booked - editing_hours, now);
+            .unbooked_hours(booked - editing_hours, self.now_stamp, &self.zone);
         let total_mins = easy_harvest_core::state::work_day::hours_to_minutes(remaining);
         let h = total_mins / 60;
         let m = total_mins % 60;

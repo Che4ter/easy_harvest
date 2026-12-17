@@ -4,6 +4,8 @@
 //! `generate_persisted_fixtures` and are never regenerated: they prove that a later change to
 //! a time library, a serde attribute or a store leaves the bytes on disk identical, because the
 //! files sync over OneDrive between machines on different app versions.
+//! `work_days/2026-10.json` (a split day, a split break, offsets across the October DST night)
+//! was written once by `generate_split_fixture` in the commit that added it.
 //!
 //! All values are synthetic. The API token lives in the OS keyring, never in a file, so no
 //! fixture holds one.
@@ -42,7 +44,8 @@ use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest_core::state::settings::{Settings, UpdateChannel};
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::state::templates::Templates;
-use easy_harvest_core::time::Date;
+use easy_harvest_core::state::work_day::DayEnd;
+use easy_harvest_core::time::{Date, Time, Zone};
 use easy_harvest_store::bootstrap::BootstrapConfig;
 use easy_harvest_store::persistence::WorkDayStore;
 use serde::de::DeserializeOwned;
@@ -96,6 +99,7 @@ fn sample_settings(data_dir: &Path) -> Settings {
         admin_hint_dismissed: true,
         harvest_web_address: Some("https://example.harvestapp.com".to_owned()),
         update_channel: UpdateChannel::Stable,
+        midnight_split_since: None,
         ..Settings::default()
     };
     settings.carryover.insert(
@@ -141,6 +145,19 @@ const WORK_DAYS_2026_03: &str = r#"{
     "breaks": [],
     "end_time": null
   }
+}"#;
+
+/// Split days: 24 October ends at 24:00 with a break running into midnight, 25 October
+/// continues from 00:00 across the October DST night (+02:00 to +01:00).
+const WORK_DAYS_2026_10: &str = r#"{
+  "2026-10-24": {"date":"2026-10-24","start_time":"22:00:00","start_offset":"+02:00",
+    "breaks":[{"start":"23:30:00","start_offset":"+02:00","end":"23:59:59","end_offset":"+02:00","ends_at_midnight":true}],
+    "end_time":"23:59:59","end_offset":"+02:00","ends_at_midnight":true},
+  "2026-10-25": {"date":"2026-10-25","start_time":"00:00:00","start_offset":"+02:00",
+    "breaks":[{"start":"00:00:00","start_offset":"+02:00","end":"00:15:00","end_offset":"+02:00"}],
+    "end_time":"04:00:00","end_offset":"+01:00"},
+  "2026-10-26": {"date":"2026-10-26","start_time":"09:00:00","start_offset":"+01:00","breaks":[],
+    "end_time":"17:00:00","end_offset":"+01:00"}
 }"#;
 
 const FAVORITES: &str = r#"{
@@ -362,6 +379,19 @@ fn generate_persisted_fixtures() {
     fs::write(legacy.join("project_budgets.json"), LEGACY_PROJECT_BUDGETS).unwrap();
 }
 
+#[test]
+#[ignore = "writes the split fixture; run once, never again (its bytes are the contract)"]
+fn generate_split_fixture() {
+    let dir = fixture_dir();
+    let mut work_days = WorkDayStore::load(&dir, 2026, 10).0;
+    let days: std::collections::BTreeMap<Date, easy_harvest_core::state::work_day::WorkDay> =
+        from_json(WORK_DAYS_2026_10);
+    for day in days.into_values() {
+        work_days.set(day);
+    }
+    work_days.save(&dir).unwrap();
+}
+
 // ---------------------------------------------------------------------------
 // Round trip
 // ---------------------------------------------------------------------------
@@ -515,6 +545,7 @@ fn persisted_files_round_trip_byte_identical() {
         ]
     );
     assert!(out.path().join("work_days/2026-03.json").exists());
+    assert!(out.path().join("work_days/2026-10.json").exists());
     assert!(out.path().join("cache/project_assignments.json").exists());
     assert!(out.path().join("cache/company_users.json").exists());
 }
@@ -638,6 +669,113 @@ fn work_day_fixture_keeps_seconds_and_open_break() {
     assert_eq!(day.start_time.unwrap().to_string(), "08:03:27");
     assert_eq!(day.breaks.len(), 2);
     assert!(day.breaks[1].end.is_none());
+}
+
+#[test]
+fn split_fixture_reads_flags_and_offsets() {
+    let (store, backup) = WorkDayStore::load(&fixture_dir(), 2026, 10);
+    assert!(backup.is_none());
+    let zurich = Zone::named("Europe/Zurich").unwrap();
+    let later = zurich
+        .instant(
+            Date::new(2026, 11, 1).unwrap(),
+            Time::new(12, 0, 0).unwrap(),
+            None,
+        )
+        .unwrap();
+    let day = |d| store.get(Date::new(2026, 10, d).unwrap()).unwrap();
+    assert_eq!(day(24).day_end(), Some(DayEnd::Midnight));
+    assert_eq!(
+        day(24).breaks[0].end_stamp().unwrap().value,
+        DayEnd::Midnight
+    );
+    assert_eq!(day(24).worked_hours(later, &zurich), 1.5);
+    // 00:00 at +02:00 to 04:00 at +01:00 is 5 h, less a 15 min break.
+    assert_eq!(day(25).worked_hours(later, &zurich), 4.75);
+    assert_eq!(day(26).worked_hours(later, &zurich), 8.0);
+}
+
+/// An app version from before the split reads the split month: every day and break has an
+/// end (a split day ends at 23:59:59), and writing it back drops the new fields cleanly.
+#[test]
+fn older_version_reads_split_fixture_as_ended_days() {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct OldBreak {
+        start: Time,
+        end: Option<Time>,
+    }
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct OldWorkDay {
+        date: Date,
+        start_time: Option<Time>,
+        breaks: Vec<OldBreak>,
+        end_time: Option<Time>,
+    }
+    let text = fs::read_to_string(fixture_dir().join("work_days/2026-10.json")).unwrap();
+    let old: std::collections::BTreeMap<Date, OldWorkDay> = serde_json::from_str(&text).unwrap();
+    assert_eq!(old.len(), 3);
+    assert!(
+        old.values()
+            .all(|d| d.end_time.is_some() && d.breaks.iter().all(|b| b.end.is_some()))
+    );
+    assert_eq!(
+        old[&Date::new(2026, 10, 24).unwrap()]
+            .end_time
+            .unwrap()
+            .to_string(),
+        "23:59:59"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("work_days")).unwrap();
+    fs::write(
+        dir.path().join("work_days/2026-10.json"),
+        serde_json::to_string_pretty(&old).unwrap(),
+    )
+    .unwrap();
+    let (store, backup) = WorkDayStore::load(dir.path(), 2026, 10);
+    assert!(backup.is_none());
+    let d24 = store.get(Date::new(2026, 10, 24).unwrap()).unwrap();
+    assert_eq!(d24.day_end(), Some(DayEnd::At(Time::LAST_SECOND)));
+    assert_eq!(store.all_days().count(), 3);
+    for (date, was) in &old {
+        let day = store.get(*date).unwrap();
+        assert_eq!(day.start_time, was.start_time, "{date}");
+        assert_eq!(day.end_time, was.end_time, "{date}");
+        assert!(
+            day.start_offset.is_none() && day.end_offset.is_none(),
+            "{date}"
+        );
+        assert!(!day.ends_at_midnight, "{date}");
+        assert_eq!(day.breaks.len(), was.breaks.len(), "{date}");
+        for (b, ob) in day.breaks.iter().zip(&was.breaks) {
+            assert_eq!(b.start, ob.start, "{date}");
+            assert_eq!(b.end, ob.end, "{date}");
+            assert!(b.start_offset.is_none() && b.end_offset.is_none(), "{date}");
+            assert!(!b.ends_at_midnight, "{date}");
+        }
+    }
+}
+
+#[test]
+fn midnight_split_since_round_trips_and_is_absent_when_unset() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = sample_settings(dir.path());
+    settings.midnight_split_since = Date::new(2026, 12, 17);
+    easy_harvest_store::settings::save(&settings).unwrap();
+    let text = fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(
+        text.contains(r#""midnight_split_since": "2026-12-17""#),
+        "{text}"
+    );
+    let (loaded, backup) = easy_harvest_store::settings::load(dir.path());
+    assert!(backup.is_none());
+    assert_eq!(loaded.midnight_split_since, Date::new(2026, 12, 17));
+
+    let unset = tempfile::tempdir().unwrap();
+    easy_harvest_store::settings::save(&sample_settings(unset.path())).unwrap();
+    let text = fs::read_to_string(unset.path().join("settings.json")).unwrap();
+    assert!(!text.contains("midnight_split_since"), "{text}");
 }
 
 #[test]

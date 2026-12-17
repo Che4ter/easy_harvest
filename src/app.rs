@@ -14,11 +14,12 @@ use easy_harvest_core::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use easy_harvest_core::state::work_day::WorkPhase;
 use easy_harvest_core::stats::{HolidayStats, YearBalance};
-use easy_harvest_core::time::{Date, LocalDateTime, Timestamp};
+use easy_harvest_core::time::{Date, LocalDateTime, Timestamp, Zone};
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_platform::autostart;
 use easy_harvest_store::bootstrap::BootstrapConfig;
 use easy_harvest_store::persistence::WorkDayStore;
+use easy_harvest_store::settings::SettingsFile;
 use easy_harvest_update::installer::{InstallError, UpdateAssets};
 use easy_harvest_update::release::Channel;
 
@@ -42,11 +43,16 @@ pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
 
 mod assignments;
 mod billable;
+mod clock;
 mod entries;
+mod midnight;
 mod project_tracking;
+mod running_timer;
 mod settings;
 mod stats;
 mod subscription;
+
+pub use clock::{Clock, system_now};
 mod tasks;
 mod team;
 mod unsubmitted_warning;
@@ -55,17 +61,20 @@ mod update_check;
 mod vacation;
 mod view;
 mod work_day;
+mod work_day_edit;
 
 pub use billable::BillableMsg;
 pub use billable::{BillablePageState, BillableSummary};
 pub use entries::EntryForm;
 pub use entries::EntryMsg;
 pub(crate) use entries::template_choice_message;
+pub use midnight::MidnightState;
 pub use project_tracking::ProjectTrackingMsg;
 pub use project_tracking::{
     BudgetForm, BudgetSummary, DragState, ProjectTrackingPageState, SplitState,
 };
 pub(crate) use project_tracking::{budget_preview, managed_card_title, visible_and_hidden_cards};
+pub use running_timer::RunningSince;
 pub use settings::SettingsMsg;
 pub use settings::{
     SavedNotices, SettingsFormState, TemplateFormState, ValidatedCarryover, ValidatedProfile,
@@ -78,8 +87,8 @@ pub use update::DatePickerState;
 pub use update::NavMsg;
 pub use vacation::VacationMsg;
 pub use vacation::{VacationForm, VacationPageState, VacationSummary};
-pub use work_day::WorkDayEditState;
 pub use work_day::WorkDayMsg;
+pub use work_day_edit::WorkDayEditState;
 
 #[cfg(test)]
 mod tests;
@@ -133,7 +142,7 @@ pub enum UpdateState {
 //   VacationForm etc.  → vacation.rs
 //   BillablePageState  → billable.rs
 //   SettingsFormState   → settings.rs
-//   WorkDayEditState   → work_day.rs
+//   WorkDayEditState   → work_day_edit.rs
 //   DatePickerState    → update.rs
 
 // ── Message ───────────────────────────────────────────────────────────────────
@@ -220,47 +229,6 @@ pub struct CurrentUserInfo {
 
 // ── App state ─────────────────────────────────────────────────────────────────
 
-/// Where the app reads the current instant from (ADR-0005): the system clock,
-/// or a fixed instant for tests. A plain enum, not a trait object.
-#[derive(Debug, Clone, Copy)]
-pub enum Clock {
-    System,
-    Fixed(Timestamp),
-}
-
-impl Clock {
-    /// The current instant on this clock.
-    #[must_use]
-    pub fn now(&self) -> Timestamp {
-        match self {
-            Self::System => system_now(),
-            Self::Fixed(instant) => *instant,
-        }
-    }
-
-    /// `instant` (read from this clock) as local wall-clock time. The system
-    /// clock uses the system time zone; a fixed clock reads at UTC+0, so tests
-    /// do not depend on the machine's zone.
-    #[must_use]
-    pub fn local_at(&self, instant: Timestamp) -> LocalDateTime {
-        match self {
-            Self::System => instant.to_local(),
-            Self::Fixed(_) => instant.to_utc(),
-        }
-    }
-}
-
-/// The current instant: the one clock read of the program (ADR-0005). Local
-/// values come from [`Timestamp::to_local`].
-#[must_use]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the one place that reads the system clock (ADR-0005)"
-)]
-pub fn system_now() -> Timestamp {
-    Timestamp::from_system_time(std::time::SystemTime::now())
-}
-
 /// Whether the main window is shown and whether a tray icon can bring it back.
 #[derive(Debug, Clone, Copy)]
 pub struct WindowState {
@@ -279,6 +247,8 @@ pub struct EasyHarvest {
     pub now: LocalDateTime,
     /// The current instant as of the current message (cache stamps and TTLs).
     pub now_stamp: Timestamp,
+    /// The clock's time zone as of the current message; durations and offsets use it.
+    pub zone: Zone,
     pub settings: Settings,
     pub client: Option<HarvestClient>,
     /// Where the Harvest API token is persisted (the OS credential store).
@@ -314,6 +284,8 @@ pub struct EasyHarvest {
 
     // Generation counters — prevent stale async results from overwriting fresh data
     pub entries_gen: u64,
+    /// A Harvest timer running since an earlier day, shown on today's view.
+    pub running_since: Option<RunningSince>,
     pub assignments_gen: u64,
     pub vacation_gen: u64,
     pub billable_gen: u64,
@@ -337,6 +309,8 @@ pub struct EasyHarvest {
     pub settings_form: SettingsFormState,
     pub template_form: TemplateFormState,
     pub work_day_edit: WorkDayEditState,
+    /// Last-seen date and whether a midnight split is pending.
+    pub midnight: MidnightState,
     pub vacation: VacationPageState,
     pub billable: BillablePageState,
     pub project_tracking: ProjectTrackingPageState,
@@ -499,22 +473,42 @@ pub(crate) fn append_corrupt_banner(
     }
 }
 
-/// Load every start-up store below the bootstrap's data directory.
+/// Load every start-up store below the bootstrap's data directory, record
+/// today as the first day of splitting, then run the midnight split on the
+/// loaded work days at `now` in `zone`. The first day of splitting is saved
+/// only when `settings.json` was read; a missing file gets it with the
+/// wizard's save, and an unreadable or corrupt file is never written here.
 /// `bootstrap_corrupt` is the report of the bootstrap load, which happens
 /// before this (it reads the OS config directory, not the data directory).
 /// `autostart_enabled` is the OS autostart state the settings page shows.
 fn load_startup_stores(
     bootstrap: &BootstrapConfig,
     bootstrap_corrupt: Option<easy_harvest_store::io::CorruptFile>,
-    today: Date,
+    (now, zone): (Timestamp, &Zone),
     autostart_enabled: bool,
 ) -> StartupStores {
+    let today = zone.local(now).date();
     let mut corrupt = Vec::new();
     corrupt.extend(bootstrap_corrupt);
-    let (mut settings, c) = easy_harvest_store::settings::load(&bootstrap.data_dir);
+    let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
-    corrupt.extend(c);
-    let (work_day_store, c) = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
+    let found = matches!(file, SettingsFile::Found);
+    let mut notices = None;
+    match file {
+        SettingsFile::Found | SettingsFile::Missing => {}
+        SettingsFile::Corrupt(c) => corrupt.push(c),
+        SettingsFile::Unreadable(e) => {
+            append_banner(&mut notices, format!("Failed to read settings: {e}"));
+        }
+    }
+    if settings.mark_split_since(today)
+        && found
+        && let Err(e) = easy_harvest_store::settings::save(&settings)
+    {
+        append_banner(&mut notices, format!("Failed to save settings: {e}"));
+    }
+    let (mut work_day_store, c) =
+        WorkDayStore::load(&settings.data_dir, today.year(), today.month());
     corrupt.extend(c);
     let (favorites, c) = easy_harvest_store::favorites::load(&settings.data_dir);
     corrupt.extend(c);
@@ -528,6 +522,11 @@ fn load_startup_stores(
     corrupt.extend(c);
     let (team_settings, c) = easy_harvest_store::team::load(&settings.data_dir);
     corrupt.extend(c);
+    let split = midnight::split_at_startup(&settings, &mut work_day_store, now, zone, &mut corrupt);
+    let mut banner = easy_harvest_store::io::corrupt_banner(&corrupt);
+    for notice in [notices, split].into_iter().flatten() {
+        append_banner(&mut banner, notice);
+    }
     StartupStores {
         settings,
         work_day_store,
@@ -536,8 +535,23 @@ fn load_startup_stores(
         project_tracking,
         overtime_adjustments,
         team_settings,
-        banner: easy_harvest_store::io::corrupt_banner(&corrupt),
+        banner,
     }
+}
+
+/// The OS credential store and the token loaded from it. Migrates a legacy
+/// plaintext token file; the load is applied by `apply_token_load` (with no
+/// token the Settings page opens).
+fn load_credentials(
+    data_dir: &std::path::Path,
+) -> (
+    Box<dyn easy_harvest_store::token::CredentialStore>,
+    easy_harvest_store::token::TokenLoad,
+) {
+    let credentials: Box<dyn easy_harvest_store::token::CredentialStore> =
+        Box::new(easy_harvest_store::token::OsKeyring);
+    let loaded = easy_harvest_store::token::load(&*credentials, data_dir);
+    (credentials, loaded)
 }
 
 /// The start-up banner: the corrupt-file report and the logging notice, if any.
@@ -572,24 +586,23 @@ fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState 
 }
 
 impl EasyHarvest {
-    /// Re-read the clock; called at the top of every `update`.
-    pub(super) fn refresh_now(&mut self) {
-        self.now_stamp = self.clock.now();
-        self.now = self.clock.local_at(self.now_stamp);
+    /// Re-read the clock; called at the top of every `update`. The task moves
+    /// the day view when midnight passed while it showed the previous day.
+    pub(super) fn refresh_now(&mut self) -> Task<Message> {
+        (self.now_stamp, self.zone, self.now) = self.clock.read();
+        self.on_clock_read()
     }
 
     pub(crate) fn new() -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
-
         let (bootstrap, boot_corrupt) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         // After logging starts, so a failed refresh reaches the log.
         refresh_autostart_entry();
-        let clock = Clock::System;
-        let now_stamp = clock.now();
-        let now = clock.local_at(now_stamp);
+        let (now_stamp, zone, now) = Clock::System.read();
         let today = now.date();
+        let at = (now_stamp, &zone);
         let StartupStores {
             settings,
             work_day_store,
@@ -599,17 +612,13 @@ impl EasyHarvest {
             overtime_adjustments,
             team_settings,
             banner: startup_banner,
-        } = load_startup_stores(&bootstrap, boot_corrupt, today, autostart::is_enabled());
+        } = load_startup_stores(&bootstrap, boot_corrupt, at, autostart::is_enabled());
         let startup_banner =
             join_notices(startup_banner, logging.check_data_dir(&settings.data_dir));
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
-        let credentials: Box<dyn easy_harvest_store::token::CredentialStore> =
-            Box::new(easy_harvest_store::token::OsKeyring);
-        // Migrates a legacy plaintext token file; applied below by
-        // `apply_token_load` (with no token the Settings page opens).
-        let loaded_token = easy_harvest_store::token::load(&*credentials, &settings.data_dir);
+        let (credentials, loaded_token) = load_credentials(&settings.data_dir);
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
@@ -620,9 +629,10 @@ impl EasyHarvest {
 
         let mut state = Self {
             page: Page::Settings,
-            clock,
+            clock: Clock::System,
             now,
             now_stamp,
+            zone,
             settings,
             client: None,
             credentials,
@@ -643,6 +653,7 @@ impl EasyHarvest {
             token_notice: None,
             impersonating: None,
             entries_gen: 0,
+            running_since: None,
             assignments_gen: 0,
             vacation_gen: 0,
             billable_gen: 0,
@@ -653,6 +664,7 @@ impl EasyHarvest {
             settings_form,
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
+            midnight: MidnightState::new(today),
             vacation: VacationPageState::new(today.year()),
             date_picker: DatePickerState::new(today),
             billable: BillablePageState::new(today.year()),
@@ -782,6 +794,7 @@ impl EasyHarvest {
         let today = Date::new(2025, 1, 15).unwrap();
         let settings = Settings {
             data_dir: data_dir.to_path_buf(),
+            midnight_split_since: Date::new(2025, 1, 1),
             ..Default::default()
         };
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
@@ -790,11 +803,13 @@ impl EasyHarvest {
         // 2025-01-15 12:00:00 UTC.
         let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
         let clock = Clock::Fixed(now_stamp);
+        let zone = clock.zone();
         let mut state = Self {
             page: Page::Day,
+            now: zone.local(now_stamp),
             clock,
-            now: clock.local_at(now_stamp),
             now_stamp,
+            zone,
             settings,
             client: None,
             credentials: Box::new(easy_harvest_store::token::fake::MemoryStore::default()),
@@ -815,6 +830,7 @@ impl EasyHarvest {
             token_notice: None,
             impersonating: None,
             entries_gen: 0,
+            running_since: None,
             assignments_gen: 0,
             vacation_gen: 0,
             billable_gen: 0,
@@ -825,6 +841,7 @@ impl EasyHarvest {
             settings_form: SettingsFormState::new(today.year()),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
+            midnight: MidnightState::new(today),
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
             project_tracking: ProjectTrackingPageState::new(data_dir, today.year(), today).0,

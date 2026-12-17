@@ -35,8 +35,8 @@ pub enum NavMsg {
 
 impl EasyHarvest {
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
-        self.refresh_now();
-        match message {
+        let midnight = self.refresh_now();
+        let task = match message {
             // ── Navigation / Date ──
             Message::Nav(msg) => self.update_navigation(msg),
 
@@ -154,7 +154,7 @@ impl EasyHarvest {
                 // Installing state so "Update now" can retry the download.
                 let assets = match &self.update_state {
                     UpdateState::Installing { assets } => assets.clone(),
-                    _ => return Task::none(),
+                    _ => return midnight,
                 };
                 self.update_state = UpdateState::Failed { reason, assets };
                 Task::none()
@@ -165,7 +165,8 @@ impl EasyHarvest {
                 self.update_state = UpdateState::InstalledNeedsManualRestart(reason);
                 Task::none()
             }
-        }
+        };
+        Task::batch([midnight, task])
     }
 
     /// Stores the user and starts the page load plus the background carryover sync, unsubmitted check, company and budget loads.
@@ -421,7 +422,7 @@ impl EasyHarvest {
         task
     }
 
-    fn update_navigation(&mut self, msg: NavMsg) -> Task<Message> {
+    pub(super) fn update_navigation(&mut self, msg: NavMsg) -> Task<Message> {
         match msg {
             NavMsg::PageChanged(page) => self.on_page_changed(page),
 

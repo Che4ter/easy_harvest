@@ -9,8 +9,8 @@ use crate::app::{
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::state::favorites::ProjectOption;
 use easy_harvest_core::state::templates::split_chips;
-use easy_harvest_core::state::work_day::{WorkDay, WorkPhase};
-use easy_harvest_core::time::{Date, Weekday};
+use easy_harvest_core::state::work_day::{DayEnd, WorkDay, WorkPhase};
+use easy_harvest_core::time::{Date, Weekday, Zone};
 
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SUCCESS, SURFACE,
@@ -43,6 +43,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         col = col.push(hours_summary(state));
         col = col.push(work_day_strip(state));
     }
+    col = col.push(super::running_notice::view(state));
 
     if state.date_picker.open {
         col = col.push(date_picker_view(state));
@@ -163,9 +164,8 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     let expected = state.cached_expected_hours;
 
     // Drive the bar off the work day tracker so it reflects actual time at desk.
-    let now = state.now;
     let work_day = state.work_day_store.get_or_default(state.current_date);
-    let worked_h = work_day.worked_hours(now.time());
+    let worked_h = work_day.worked_hours(state.now_stamp, &state.zone);
     let phase = work_day.phase();
 
     // How many worked hours have not yet been entered in Harvest.
@@ -288,8 +288,6 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
         .height(8)
         .into();
 
-    // Time label removed — the hours_summary bar above already shows the worked time.
-
     // ── Build the strip content depending on edit mode ────────────────────────
 
     // Edit mode works for both today and past days.
@@ -297,7 +295,7 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
 
     let controls = work_day_controls(phase, is_today, in_edit);
 
-    let timeline = timeline_summary(&work_day);
+    let timeline = timeline_summary(&work_day, &state.zone);
 
     let edit_btn = work_day_edit_button(in_edit, phase);
 
@@ -378,15 +376,12 @@ fn work_day_controls<'a>(phase: WorkPhase, is_today: bool, in_edit: bool) -> Ele
 }
 
 /// Builds the "start to end, break" summary shown in display mode.
-fn timeline_summary<'a>(work_day: &WorkDay) -> Element<'a, Message> {
+fn timeline_summary<'a>(work_day: &WorkDay, zone: &Zone) -> Element<'a, Message> {
     match work_day.start_time {
         None => Space::new().into(),
         Some(start) => {
-            let end_part = match work_day.end_time {
-                Some(e) => e.hh_mm(),
-                None => "…".into(),
-            };
-            let break_mins = work_day.break_duration().minutes();
+            let end_part = work_day.day_end().map_or("…".into(), DayEnd::hh_mm);
+            let break_mins = work_day.break_duration(zone).minutes();
             let break_part = if break_mins > 0 {
                 format!("  ·  {}:{:02} break", break_mins / 60, break_mins % 60)
             } else {
@@ -446,7 +441,7 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
     // Start row
     let start_row: Element<Message> = row![
         label_col("Start"),
-        text_input("HH:MM", &state.work_day_edit.start_input)
+        text_input("HH:MM", &state.work_day_edit.start.input)
             .on_input(|v| Message::WorkDay(WorkDayMsg::StartInputChanged(v)))
             .size(12)
             .padding([3, 6])
@@ -460,12 +455,12 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
     // Break rows
     let mut rows: Vec<Element<Message>> = vec![start_row];
 
-    for (idx, (b_start, b_end)) in state.work_day_edit.break_inputs.iter().enumerate() {
+    for (idx, b) in state.work_day_edit.breaks.iter().enumerate() {
         let label = format!("Break {}", idx + 1);
         let del_btn = super::delete_chip_btn(Message::WorkDay(WorkDayMsg::BreakDelete(idx)));
 
-        let bs = b_start.clone();
-        let be = b_end.clone();
+        let bs = b.start.input.clone();
+        let be = b.end.input.clone();
         let row_el: Element<Message> = row![
             label_col(&label),
             text_input("HH:MM", &bs)
@@ -492,7 +487,7 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
     // End row
     let end_row: Element<Message> = row![
         label_col("End"),
-        text_input("HH:MM", &state.work_day_edit.end_input)
+        text_input("HH:MM", &state.work_day_edit.end.input)
             .on_input(|v| Message::WorkDay(WorkDayMsg::EndInputChanged(v)))
             .size(12)
             .padding([3, 6])
@@ -1064,7 +1059,7 @@ fn hours_label<'a>(state: &EasyHarvest, form: &EntryForm) -> Element<'a, Message
     let fill_remaining = state
         .work_day_store
         .get_or_default(state.current_date)
-        .unbooked_hours(booked_total - editing_hours, state.now.time());
+        .unbooked_hours(booked_total - editing_hours, state.now_stamp, &state.zone);
 
     if fill_remaining > 0.01 {
         let fill_btn: Element<Message> = button(

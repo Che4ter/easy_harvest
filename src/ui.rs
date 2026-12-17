@@ -1,6 +1,7 @@
 pub mod billable_view;
 pub mod day_view;
 pub mod project_tracking_view;
+mod running_notice;
 pub mod settings_view;
 pub mod stats_view;
 pub mod team_view;

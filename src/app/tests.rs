@@ -2,6 +2,7 @@ use super::tasks::{
     book_all_or_undo, build_vacation_entries, compute_budget_summaries, dedup_entries_by_id,
     load_project_cache, on_blocking_pool, save_project_cache,
 };
+use super::work_day_edit::{BreakFields, EditField};
 use super::*;
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit};
 use easy_harvest_core::holidays::YearCarryover;
@@ -1121,9 +1122,12 @@ fn work_day_break_outside_envelope_rejected() {
     let mut app = EasyHarvest::test_instance(dir.path());
 
     // Set up edit inputs: work day 09:00–17:00, break at 07:00 (before start).
-    app.work_day_edit.start_input = "09:00".into();
-    app.work_day_edit.end_input = "17:00".into();
-    app.work_day_edit.break_inputs = vec![("07:00".into(), "08:00".into())];
+    app.work_day_edit.start = EditField::typed("09:00");
+    app.work_day_edit.end = EditField::typed("17:00");
+    app.work_day_edit.breaks = vec![BreakFields {
+        start: EditField::typed("07:00"),
+        end: EditField::typed("08:00"),
+    }];
 
     drop(app.update_work_day(WorkDayMsg::EditSave));
 
@@ -1131,6 +1135,142 @@ fn work_day_break_outside_envelope_rejected() {
         app.error_banner.is_some(),
         "EditSave must set error_banner when a break starts before the work day start_time"
     );
+}
+
+// ── Work-day transitions and edits keep offsets and the 24:00 flag right ──
+
+/// `Start` records the clock zone's offset beside the start time.
+#[test]
+fn work_day_start_records_the_offset() {
+    use easy_harvest_core::state::work_day::Stamp;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    drop(app.update_work_day(WorkDayMsg::Start));
+    let day = app.work_day_store.get_or_default(app.now.date());
+    let offset = app.zone.offset_at(app.now_stamp);
+    assert_eq!(
+        day.start_stamp(),
+        Some(Stamp::new(app.now.time(), Some(offset)))
+    );
+}
+
+/// `Resume` after a 24:00 end clears the end with its flag and records no
+/// gap break; after an earlier end the gap break keeps the end's offset.
+#[test]
+fn work_day_resume_clears_the_midnight_flag() {
+    use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
+    use easy_harvest_core::time::Time;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let offset = Some(app.zone.offset_at(app.now_stamp));
+    let mut day = WorkDay::new(app.now.date());
+    day.set_start(Some(Stamp::new(Time::new(9, 0, 0).unwrap(), offset)));
+    day.set_end(Some(Stamp::new(DayEnd::Midnight, offset)));
+    app.work_day_store.set(day.clone());
+
+    drop(app.update_work_day(WorkDayMsg::Resume));
+    let resumed = app.work_day_store.get_or_default(app.now.date());
+    assert_eq!(resumed.end_stamp(), None);
+    assert!(!resumed.ends_at_midnight);
+    assert!(resumed.breaks.is_empty());
+
+    let ended_at = Time::new(10, 0, 0).unwrap();
+    day.set_end(Some(Stamp::new(DayEnd::At(ended_at), offset)));
+    app.work_day_store.set(day);
+    drop(app.update_work_day(WorkDayMsg::Resume));
+    let resumed = app.work_day_store.get_or_default(app.now.date());
+    assert_eq!(resumed.breaks.len(), 1);
+    assert_eq!(
+        resumed.breaks[0].start_stamp(),
+        Stamp::new(ended_at, offset)
+    );
+    assert_eq!(
+        resumed.breaks[0].end_stamp(),
+        Some(Stamp::new(DayEnd::At(app.now.time()), offset))
+    );
+}
+
+/// `EditSave` keeps an unchanged start as stored; a changed 24:00 end and a
+/// new break get the zone's offset, and the end loses the 24:00 flag.
+#[test]
+fn work_day_edit_save_keeps_unchanged_fields_and_resolves_typed_ones() {
+    use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
+    use easy_harvest_core::time::{Time, UtcOffset};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let stored = UtcOffset::from_seconds(5 * 3600);
+    let mut day = WorkDay::new(app.current_date);
+    day.set_start(Some(Stamp::new(Time::new(9, 0, 7).unwrap(), stored)));
+    day.set_end(Some(Stamp::new(DayEnd::Midnight, stored)));
+    app.work_day_store.set(day.clone());
+
+    for msg in [
+        WorkDayMsg::EditStart,
+        WorkDayMsg::EndInputChanged("17:00".into()),
+        WorkDayMsg::BreakAdd,
+        WorkDayMsg::BreakStartChanged(0, "12:00".into()),
+        WorkDayMsg::BreakEndChanged(0, "13:00".into()),
+        WorkDayMsg::EditSave,
+    ] {
+        drop(app.update_work_day(msg));
+    }
+
+    let saved = app.work_day_store.get_or_default(app.current_date);
+    assert!(!app.work_day_edit.edit_mode);
+    assert_eq!(saved.start_stamp(), day.start_stamp());
+    let typed_offset = app
+        .zone
+        .offset_of_wall_time(app.current_date, Time::new(17, 0, 0).unwrap());
+    assert_eq!(
+        saved.end_stamp(),
+        Some(Stamp::new(
+            DayEnd::At(Time::new(17, 0, 0).unwrap()),
+            typed_offset
+        ))
+    );
+    assert!(!saved.ends_at_midnight);
+    assert_eq!(saved.breaks[0].start_offset, typed_offset);
+}
+
+/// `Resume` compares instants: an end recorded in the first pass of the
+/// repeated October hour is in the past during the second pass, though its
+/// wall time is later.
+#[test]
+fn work_day_resume_compares_instants_in_the_repeated_hour() {
+    use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
+    use easy_harvest_core::time::{Time, UtcOffset};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let oct25 = Date::new(2026, 10, 25).unwrap();
+    let zone = Zone::named("Europe/Zurich").unwrap();
+    // 02:10 +01:00, the second pass through 02:10.
+    let now = zone
+        .instant(
+            oct25,
+            Time::new(2, 10, 0).unwrap(),
+            UtcOffset::from_seconds(3600),
+        )
+        .unwrap();
+    app.clock = super::Clock::FixedIn(now, zone);
+    app.current_date = oct25;
+    drop(app.refresh_now());
+    let summer = UtcOffset::from_seconds(2 * 3600);
+    let mut day = WorkDay::new(oct25);
+    day.set_start(Some(Stamp::new(Time::new(1, 0, 0).unwrap(), summer)));
+    day.set_end(Some(Stamp::new(
+        DayEnd::At(Time::new(2, 30, 0).unwrap()),
+        summer,
+    )));
+    let (mut store, _) = easy_harvest_store::persistence::WorkDayStore::load(dir.path(), 2026, 10);
+    store.set(day);
+    app.work_day_store = store;
+
+    drop(app.update(Message::WorkDay(WorkDayMsg::Resume)));
+
+    let resumed = app.work_day_store.get_or_default(oct25);
+    assert_eq!(resumed.end_stamp(), None);
+    assert_eq!(resumed.breaks.len(), 1, "the gap is recorded as a break");
+    assert_eq!(resumed.breaks[0].start_offset, summer);
 }
 
 // ── PageChanged clears date_picker.open ───────────────────────────────
@@ -1160,7 +1300,7 @@ fn page_changed_clears_work_day_edit() {
     let mut app = EasyHarvest::test_instance(dir.path());
 
     app.work_day_edit.edit_mode = true;
-    app.work_day_edit.start_input = "08:00".into();
+    app.work_day_edit.start = EditField::typed("08:00");
 
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
 
@@ -1169,7 +1309,7 @@ fn page_changed_clears_work_day_edit() {
         "edit_mode must be cleared on PageChanged"
     );
     assert!(
-        app.work_day_edit.start_input.is_empty(),
+        app.work_day_edit.start.input.is_empty(),
         "start_input must be cleared on PageChanged"
     );
 }
@@ -1402,7 +1542,7 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     ));
 
     let mut work_day = easy_harvest_core::state::work_day::WorkDay::new(app.current_date);
-    work_day.start(start);
+    work_day.start(start, app.zone.offset_at(app.now_stamp));
     app.work_day_store.set(work_day);
 
     app.entry_form = Some(EntryForm::new());
@@ -4611,8 +4751,8 @@ fn startup(dir: &std::path::Path) -> StartupStores {
     let bootstrap = BootstrapConfig {
         data_dir: dir.to_path_buf(),
     };
-    let today = Date::new(2026, 4, 10).unwrap();
-    load_startup_stores(&bootstrap, None, today, false)
+    let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
+    load_startup_stores(&bootstrap, None, (now, &Zone::utc()), false)
 }
 
 #[test]
@@ -4628,8 +4768,8 @@ fn startup_settings_show_the_os_autostart_state() {
         let bootstrap = BootstrapConfig {
             data_dir: dir.path().to_path_buf(),
         };
-        let today = Date::new(2026, 4, 10).unwrap();
-        let stores = load_startup_stores(&bootstrap, None, today, autostart_enabled);
+        let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
+        let stores = load_startup_stores(&bootstrap, None, (now, &Zone::utc()), autostart_enabled);
         assert_eq!(stores.settings.autostart, autostart_enabled);
     }
 }
@@ -4684,8 +4824,8 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
     let bootstrap = BootstrapConfig {
         data_dir: dir.path().to_path_buf(),
     };
-    let today = Date::new(2026, 4, 10).unwrap();
-    let banner = load_startup_stores(&bootstrap, Some(report), today, false).banner;
+    let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
+    let banner = load_startup_stores(&bootstrap, Some(report), (now, &Zone::utc()), false).banner;
     assert_eq!(
         banner,
         Some(format!(
@@ -4863,6 +5003,75 @@ fn clock_at(seconds: i64) -> super::Clock {
     super::Clock::Fixed(easy_harvest_core::time::Timestamp::from_unix_seconds(seconds).unwrap())
 }
 
+/// A fixed clock at `date` `h:m` (wall clock) in Europe/Zurich.
+fn zurich_clock(date: Date, h: u32, m: u32) -> super::Clock {
+    let zone = Zone::named("Europe/Zurich").unwrap();
+    let at = zone
+        .instant(
+            date,
+            easy_harvest_core::time::Time::new(h, m, 0).unwrap(),
+            None,
+        )
+        .unwrap();
+    super::Clock::FixedIn(at, zone)
+}
+
+#[test]
+fn fixed_in_clock_reads_its_zone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.clock = zurich_clock(Date::new(2026, 7, 1).unwrap(), 9, 0);
+    drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+    assert_eq!(
+        app.now.time(),
+        easy_harvest_core::time::Time::new(9, 0, 0).unwrap()
+    );
+    assert_eq!(app.zone.offset_at(app.now_stamp).seconds(), 7200);
+}
+
+/// Names the child process's system zone for [`fixed_clock_zone_is_utc_child`].
+const CHILD_TZ: &str = "EASY_HARVEST_TEST_CHILD_TZ";
+
+/// The child half of [`fixed_clock_zone_is_utc`]: it runs with `TZ=Europe/Zurich`, so a
+/// fixed clock that took the system zone would read +01:00 at the epoch.
+#[test]
+#[ignore = "child process of fixed_clock_zone_is_utc"]
+fn fixed_clock_zone_is_utc_child() {
+    // Run by hand with `--ignored` and no parent: nothing to do.
+    if std::env::var_os(CHILD_TZ).is_none() {
+        return;
+    }
+    let epoch = Timestamp::from_unix_seconds(0).unwrap();
+    // The system zone took effect, so the assertion below can tell the zones apart.
+    assert_eq!(Zone::system().offset_at(epoch).seconds(), 3600);
+    assert_eq!(
+        clock_at(BEFORE_MIDNIGHT).zone().offset_at(epoch).seconds(),
+        0
+    );
+}
+
+#[test]
+fn fixed_clock_zone_is_utc() {
+    // CI runs in UTC, where the system zone and UTC agree: the check runs in a child
+    // process whose system zone is Europe/Zurich.
+    let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            "--exact",
+            "app::tests::fixed_clock_zone_is_utc_child",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("TZ", "Europe/Zurich")
+        .env(CHILD_TZ, "1")
+        .output()
+        .expect("run the child test");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
+}
+
 #[test]
 fn system_now_lies_between_two_reads() {
     let before = super::system_now();
@@ -4876,7 +5085,7 @@ fn system_now_lies_between_two_reads() {
 #[test]
 fn system_clock_reads_the_system_zone() {
     let epoch = Timestamp::from_unix_seconds(0).expect("epoch");
-    let local = super::Clock::System.local_at(epoch);
+    let local = super::Clock::System.zone().local(epoch);
     // The system zone is unknown here: the local date is within a day of UTC.
     let day = easy_harvest_core::time::Date::new(1970, 1, 1).expect("date");
     assert!(local.date().days_until(day).abs() <= 1);
@@ -4884,24 +5093,18 @@ fn system_clock_reads_the_system_zone() {
 }
 
 #[test]
-fn day_rolls_over_on_first_message_after_midnight() {
+fn view_follows_midnight_when_showing_today() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
+    let jan14 = Date::new(2025, 1, 14).unwrap();
     app.clock = clock_at(BEFORE_MIDNIGHT);
+    app.current_date = jan14;
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
-    let day = app.now.date();
-    assert_eq!(
-        day,
-        easy_harvest_core::time::Date::new(2025, 1, 14).unwrap()
-    );
-    let selected = app.current_date;
-
+    let generation = app.entries_gen;
     app.clock = clock_at(BEFORE_MIDNIGHT + 2);
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
-    assert_eq!(app.now.date(), day.add_days(1).unwrap());
-    assert_eq!(app.now_stamp, app.clock.now());
-    // The selected date is the user's; the rollover does not move it.
-    assert_eq!(app.current_date, selected);
+    assert_eq!(app.current_date, jan14.add_days(1).unwrap());
+    assert_eq!(app.entries_gen, generation + 1);
 }
 
 #[test]
@@ -4920,22 +5123,26 @@ fn hidden_window_shown_after_midnight_shows_new_day() {
     assert_eq!(app.now.date(), day.add_days(1).unwrap());
 }
 
-/// Today's behaviour, unchanged: the work-day record is keyed by the day it
-/// started on and stays running after midnight; a tick does not touch it.
+/// A work day running at midnight ends at 24:00 and continues on the new day.
 #[test]
-fn timer_running_across_midnight_keeps_its_start_day() {
+fn timer_running_across_midnight_continues_on_the_new_day() {
+    use easy_harvest_core::state::work_day::{DayEnd, WorkPhase};
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
+    let start_day = Date::new(2025, 1, 14).unwrap();
+    app.current_date = start_day;
     app.clock = clock_at(BEFORE_MIDNIGHT);
     drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
-    let start_day = app.now.date();
 
     app.clock = clock_at(BEFORE_MIDNIGHT + 2);
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
-    let started = app.work_day_store.get_or_default(start_day);
-    assert!(started.start_time.is_some() && started.end_time.is_none());
-    let next = app.work_day_store.get_or_default(app.now.date());
-    assert!(next.start_time.is_none());
+    let store = WorkDayStore::load(dir.path(), 2025, 1).0;
+    assert_eq!(
+        store.get(start_day).unwrap().day_end(),
+        Some(DayEnd::Midnight)
+    );
+    let next = store.get(start_day.add_days(1).unwrap()).unwrap();
+    assert_eq!(next.phase(), WorkPhase::Working);
 }
 
 #[tokio::test]
@@ -5317,4 +5524,157 @@ fn turning_the_setting_off_withdraws_a_failed_beta_install() {
     };
     drop(app.update(Message::TestVersionsToggled(false)));
     assert!(matches!(app.update_state, UpdateState::Idle));
+}
+
+#[test]
+fn tray_end_on_1_dec_writes_the_december_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let (nov30, dec1) = (
+        Date::new(2026, 11, 30).unwrap(),
+        Date::new(2026, 12, 1).unwrap(),
+    );
+    app.clock = zurich_clock(dec1, 8, 0);
+    app.current_date = nov30;
+    app.maybe_reload_work_day_store();
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    let nov_file = dir.path().join("work_days/2026-11.json");
+    let before = std::fs::read(&nov_file).ok();
+    app.clock = zurich_clock(dec1, 17, 0);
+    drop(app.update(Message::WorkDay(WorkDayMsg::End)));
+    let dec = WorkDayStore::load(dir.path(), 2026, 12).0;
+    assert_eq!(
+        dec.get(dec1).unwrap().day_end(),
+        Some(easy_harvest_core::state::work_day::DayEnd::At(
+            easy_harvest_core::time::Time::new(17, 0, 0).unwrap()
+        ))
+    );
+    assert_eq!(std::fs::read(&nov_file).ok(), before);
+    // The view's November store is not touched.
+    assert!(app.work_day_store.get(dec1).is_none());
+}
+
+#[test]
+fn transitions_record_the_clock_offset() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let july1 = Date::new(2026, 7, 1).unwrap();
+    app.clock = zurich_clock(july1, 9, 0);
+    // The view shows another month, so the day is read from and written to the file.
+    app.current_date = Date::new(2026, 5, 10).unwrap();
+    app.maybe_reload_work_day_store();
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    let july = WorkDayStore::load(dir.path(), 2026, 7).0;
+    let day = july.get(july1).unwrap();
+    assert_eq!(
+        day.start_offset
+            .map(easy_harvest_core::time::UtcOffset::seconds),
+        Some(7200)
+    );
+}
+
+#[test]
+fn resume_clears_the_midnight_flag() {
+    use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
+    use easy_harvest_core::time::Time;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let july1 = Date::new(2026, 7, 1).unwrap();
+    app.clock = zurich_clock(july1, 9, 0);
+    let offset = Some(app.clock.zone().offset_at(app.clock.read().0));
+    let mut stored = WorkDayStore::load(dir.path(), 2026, 7).0;
+    let mut day = WorkDay::new(july1);
+    day.set_start(Some(Stamp::new(Time::new(0, 0, 0).unwrap(), offset)));
+    day.set_end(Some(Stamp::new(DayEnd::Midnight, offset)));
+    stored.set(day);
+    stored.save(dir.path()).unwrap();
+    app.current_date = Date::new(2026, 5, 10).unwrap();
+    app.maybe_reload_work_day_store();
+
+    drop(app.update(Message::WorkDay(WorkDayMsg::Resume)));
+    let july = WorkDayStore::load(dir.path(), 2026, 7).0;
+    let day = july.get(july1).unwrap();
+    assert_eq!(day.end_time, None);
+    assert_eq!(day.end_offset, None);
+    assert!(!day.ends_at_midnight);
+}
+
+/// Today's month file cannot be read: a transition writes nothing, says why,
+/// and keeps the banner that was already showing.
+#[test]
+fn transition_refuses_to_write_an_unreadable_month() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.current_date = Date::new(2024, 12, 10).unwrap();
+    app.maybe_reload_work_day_store();
+    let work_days = dir.path().join("work_days");
+    std::fs::create_dir_all(work_days.join("2025-01.json")).unwrap();
+    app.error_banner = Some("earlier notice".into());
+
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+
+    let banner = app.error_banner.clone().unwrap();
+    assert!(banner.contains("earlier notice"), "{banner}");
+    assert!(
+        banner.contains("Failed to save work day: not saving 2025-01"),
+        "{banner}"
+    );
+    let names: Vec<_> = std::fs::read_dir(&work_days)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["2025-01.json"]);
+    assert!(work_days.join("2025-01.json").is_dir());
+}
+
+/// The view shows today's month: the transition changes the shown store and
+/// saves its file.
+#[test]
+fn transition_on_the_shown_month_updates_the_store_and_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let today = app.now.date();
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    let noon = easy_harvest_core::time::Time::new(12, 0, 0).unwrap();
+    assert_eq!(
+        app.work_day_store.get(today).unwrap().start_time,
+        Some(noon)
+    );
+    let file = WorkDayStore::load(dir.path(), 2025, 1).0;
+    assert_eq!(file.get(today).unwrap().start_time, Some(noon));
+}
+
+/// While the view shows another month, every transition (breaks included)
+/// lands in today's month file and the tray follows it.
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn tray_phase_follows_transitions_while_the_view_shows_another_month() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let today = app.now.date();
+    app.current_date = Date::new(2024, 12, 10).unwrap();
+    app.maybe_reload_work_day_store();
+    let phase = |app: &EasyHarvest| *app.tray_phase.lock().unwrap();
+
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    assert_eq!(phase(&app), WorkPhase::Working);
+    app.clock = clock_at(1_736_942_400 + 600);
+    drop(app.update(Message::WorkDay(WorkDayMsg::StartBreak)));
+    assert_eq!(phase(&app), WorkPhase::OnBreak);
+    app.clock = clock_at(1_736_942_400 + 1200);
+    drop(app.update(Message::WorkDay(WorkDayMsg::EndBreak)));
+    assert_eq!(phase(&app), WorkPhase::Working);
+
+    let file = WorkDayStore::load(dir.path(), 2025, 1).0;
+    let breaks = &file.get(today).unwrap().breaks;
+    assert_eq!(breaks.len(), 1);
+    assert_eq!(breaks[0].start.hh_mm(), "12:10");
+    assert_eq!(
+        breaks[0]
+            .end
+            .map(easy_harvest_core::time::Time::hh_mm)
+            .as_deref(),
+        Some("12:20")
+    );
+    assert!(app.work_day_store.get(today).is_none());
 }

@@ -1,16 +1,8 @@
-use super::{EasyHarvest, Message, Task, UnsubmittedMsg};
-use easy_harvest_core::time::Time;
-
-// ── Work Day edit state ─────────────────────────────────────────────────────
-
-#[derive(Debug, Clone, Default)]
-pub struct WorkDayEditState {
-    pub edit_mode: bool,
-    pub start_input: String,
-    pub end_input: String,
-    /// (`break_start_str`, `break_end_str`) per break in edit mode
-    pub break_inputs: Vec<(String, String)>,
-}
+use super::work_day_edit::{BreakFields, apply_edit};
+use super::{EasyHarvest, Message, Task, UnsubmittedMsg, WorkDayEditState};
+use easy_harvest_core::state::work_day::{Break, DayEnd, Stamp, WorkDay};
+use easy_harvest_core::time::{Time, UtcOffset};
+use easy_harvest_store::persistence::WorkDayStore;
 
 // ── Work Day messages ───────────────────────────────────────────────────────
 
@@ -34,56 +26,35 @@ pub enum WorkDayMsg {
 }
 
 impl EasyHarvest {
-    /// Save the work day store and surface any error via the error banner.
+    /// Save the work day store; a save error is added to the error banner.
     fn save_work_day(&mut self) {
         if let Err(e) = self.work_day_store.save(&self.settings.data_dir) {
-            self.error_banner = Some(format!("Failed to save work day: {e}"));
+            super::append_banner(
+                &mut self.error_banner,
+                format!("Failed to save work day: {e}"),
+            );
         }
     }
 
     pub(super) fn update_work_day(&mut self, msg: WorkDayMsg) -> Task<Message> {
         match msg {
             WorkDayMsg::Start => {
-                let now = self.now;
-                let mut day = self.work_day_store.get_or_default(now.date());
-                day.start(now.time());
-                self.work_day_store.set(day);
-                self.save_work_day();
-                #[cfg(not(target_os = "macos"))]
-                self.sync_tray_phase();
+                self.change_today(WorkDay::start);
                 Task::none()
             }
 
             WorkDayMsg::StartBreak => {
-                let now = self.now;
-                let mut day = self.work_day_store.get_or_default(now.date());
-                day.start_break(now.time());
-                self.work_day_store.set(day);
-                self.save_work_day();
-                #[cfg(not(target_os = "macos"))]
-                self.sync_tray_phase();
+                self.change_today(WorkDay::start_break);
                 Task::none()
             }
 
             WorkDayMsg::EndBreak => {
-                let now = self.now;
-                let mut day = self.work_day_store.get_or_default(now.date());
-                day.end_break(now.time());
-                self.work_day_store.set(day);
-                self.save_work_day();
-                #[cfg(not(target_os = "macos"))]
-                self.sync_tray_phase();
+                self.change_today(WorkDay::end_break);
                 Task::none()
             }
 
             WorkDayMsg::End => {
-                let now = self.now;
-                let mut day = self.work_day_store.get_or_default(now.date());
-                day.end(now.time());
-                self.work_day_store.set(day);
-                self.save_work_day();
-                #[cfg(not(target_os = "macos"))]
-                self.sync_tray_phase();
+                self.change_today(WorkDay::end);
                 Task::none()
             }
 
@@ -98,58 +69,48 @@ impl EasyHarvest {
 
             WorkDayMsg::EditStart => {
                 let day = self.work_day_store.get_or_default(self.current_date);
-                self.work_day_edit.start_input = day.start_time.map_or_default(Time::hh_mm);
-                self.work_day_edit.end_input = day.end_time.map_or_default(Time::hh_mm);
-                self.work_day_edit.break_inputs = day
-                    .breaks
-                    .iter()
-                    .map(|b| (b.start.hh_mm(), b.end.map_or_default(Time::hh_mm)))
-                    .collect();
-                self.work_day_edit.edit_mode = true;
+                self.work_day_edit = WorkDayEditState::open(&day);
                 Task::none()
             }
 
             WorkDayMsg::EditCancel => {
-                self.work_day_edit.edit_mode = false;
-                self.work_day_edit.break_inputs.clear();
+                self.work_day_edit = WorkDayEditState::default();
                 Task::none()
             }
 
             WorkDayMsg::StartInputChanged(v) => {
-                self.work_day_edit.start_input = v;
+                self.work_day_edit.start.input = v;
                 Task::none()
             }
 
             WorkDayMsg::EndInputChanged(v) => {
-                self.work_day_edit.end_input = v;
+                self.work_day_edit.end.input = v;
                 Task::none()
             }
 
             WorkDayMsg::BreakStartChanged(idx, v) => {
-                if let Some(b) = self.work_day_edit.break_inputs.get_mut(idx) {
-                    b.0 = v;
+                if let Some(b) = self.work_day_edit.breaks.get_mut(idx) {
+                    b.start.input = v;
                 }
                 Task::none()
             }
 
             WorkDayMsg::BreakEndChanged(idx, v) => {
-                if let Some(b) = self.work_day_edit.break_inputs.get_mut(idx) {
-                    b.1 = v;
+                if let Some(b) = self.work_day_edit.breaks.get_mut(idx) {
+                    b.end.input = v;
                 }
                 Task::none()
             }
 
             WorkDayMsg::BreakDelete(idx) => {
-                if idx < self.work_day_edit.break_inputs.len() {
-                    self.work_day_edit.break_inputs.remove(idx);
+                if idx < self.work_day_edit.breaks.len() {
+                    self.work_day_edit.breaks.remove(idx);
                 }
                 Task::none()
             }
 
             WorkDayMsg::BreakAdd => {
-                self.work_day_edit
-                    .break_inputs
-                    .push((String::new(), String::new()));
+                self.work_day_edit.breaks.push(BreakFields::default());
                 Task::none()
             }
 
@@ -159,128 +120,83 @@ impl EasyHarvest {
 
     /// Clears the end time, records the gap as a break, saves the day and syncs the tray.
     fn on_resume(&mut self) -> Task<Message> {
+        let (zone, now_stamp) = (self.zone.clone(), self.now_stamp);
+        self.change_today(|day, now, offset| {
+            // Record the gap as a break only when the stored end is genuinely
+            // in the past, compared as instants — a manually entered future
+            // end time would produce an inverted break (start > end).
+            if let Some(
+                ended @ Stamp {
+                    value: DayEnd::At(ended_at),
+                    offset: ended_offset,
+                },
+            ) = day.end_stamp()
+                && ended
+                    .instant(day.date, &zone)
+                    .is_some_and(|at| at < now_stamp)
+            {
+                let resumed_at = Stamp::new(DayEnd::At(now), Some(offset));
+                day.breaks.push(Break::new(
+                    Stamp::new(ended_at, ended_offset),
+                    Some(resumed_at),
+                ));
+            }
+            day.set_end(None);
+        });
+        Task::none()
+    }
+
+    /// Runs a pending midnight split, then applies a work-day transition to
+    /// today's record, whatever month the day view shows: the record is read
+    /// from `work_day_store` when it holds today's month, otherwise from
+    /// today's month file, and that month is saved. `work_day_store` changes
+    /// only when it holds today's month. A save error is added to the error
+    /// banner; the tray phase is synced afterwards.
+    ///
+    /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
+    /// precedent `sync_tray_phase`.
+    fn change_today(&mut self, change: impl FnOnce(&mut WorkDay, Time, UtcOffset)) {
+        self.split_before_transition();
         let now = self.now;
-        let mut day = self.work_day_store.get_or_default(now.date());
-        // Record the gap as a break only when the stored end time is
-        // genuinely in the past — a manually entered future end time
-        // would produce an inverted break (start > end).
-        if let Some(ended_at) = day.end_time
-            && ended_at < now.time()
-        {
-            day.breaks.push(easy_harvest_core::state::work_day::Break {
-                start: ended_at,
-                end: Some(now.time()),
-            });
+        let today = now.date();
+        let offset = self.zone.offset_at(self.now_stamp);
+        let shown =
+            self.work_day_store.year == today.year() && self.work_day_store.month == today.month();
+        let mut other = if shown {
+            None
+        } else {
+            let (store, corrupt) =
+                WorkDayStore::load(&self.settings.data_dir, today.year(), today.month());
+            super::append_corrupt_banner(&mut self.error_banner, corrupt);
+            Some(store)
+        };
+        let store = other.as_mut().unwrap_or(&mut self.work_day_store);
+        let mut day = store.get_or_default(today);
+        change(&mut day, now.time(), offset);
+        store.set(day);
+        if let Err(e) = store.save(&self.settings.data_dir) {
+            super::append_banner(
+                &mut self.error_banner,
+                format!("Failed to save work day: {e}"),
+            );
         }
-        day.end_time = None;
-        self.work_day_store.set(day);
-        self.save_work_day();
         #[cfg(not(target_os = "macos"))]
         self.sync_tray_phase();
-        Task::none()
     }
 
     /// Validates the edited times and breaks, saves the day, leaves edit mode and syncs the tray.
     fn on_edit_save(&mut self) -> Task<Message> {
-        let mut day = self.work_day_store.get_or_default(self.current_date);
-        let mut errors: Vec<&str> = Vec::new();
-
-        if self.work_day_edit.start_input.is_empty() {
-            day.start_time = None;
-        } else {
-            match Time::parse_hh_mm(&self.work_day_edit.start_input) {
-                Some(t) => day.start_time = Some(t),
-                None => errors.push("Invalid start time"),
+        let day = self.work_day_store.get_or_default(self.current_date);
+        match apply_edit(&self.work_day_edit, &day, &self.zone) {
+            Err(e) => self.error_banner = Some(e.to_string()),
+            Ok(day) => {
+                self.work_day_store.set(day);
+                self.save_work_day();
+                self.work_day_edit = WorkDayEditState::default();
+                #[cfg(not(target_os = "macos"))]
+                self.sync_tray_phase();
             }
         }
-
-        if self.work_day_edit.end_input.is_empty() {
-            day.end_time = None;
-        } else {
-            match Time::parse_hh_mm(&self.work_day_edit.end_input) {
-                Some(t) => day.end_time = Some(t),
-                None => errors.push("Invalid end time"),
-            }
-        }
-
-        if !errors.is_empty() {
-            self.error_banner = Some(errors.join(", ") + " (use HH:MM)");
-            return Task::none();
-        }
-
-        // Validate envelope: end must be after start when both are set.
-        if let (Some(s), Some(e)) = (day.start_time, day.end_time)
-            && e <= s
-        {
-            self.error_banner = Some("End time must be after start time".into());
-            return Task::none();
-        }
-
-        let mut break_errors = false;
-        let breaks: Vec<_> = self
-            .work_day_edit
-            .break_inputs
-            .iter()
-            .filter_map(|(s, e)| {
-                let Some(start) = Time::parse_hh_mm(s) else {
-                    break_errors = true;
-                    return None;
-                };
-                let end = if e.is_empty() {
-                    None
-                } else if let Some(t) = Time::parse_hh_mm(e) {
-                    Some(t)
-                } else {
-                    break_errors = true;
-                    return None;
-                };
-                if let Some(nd) = end {
-                    // Zero-duration break (start == end): silently drop rather than error.
-                    if start == nd {
-                        return None;
-                    }
-                    if start > nd {
-                        break_errors = true;
-                        return None;
-                    }
-                }
-                Some(easy_harvest_core::state::work_day::Break { start, end })
-            })
-            .collect();
-
-        if break_errors {
-            self.error_banner = Some("Invalid break times (use HH:MM, start < end)".into());
-            return Task::none();
-        }
-
-        // validate that every break falls within the work-day
-        // envelope [start_time, end_time].  Breaks outside the envelope
-        // would produce negative or nonsensical worked-hours values.
-        if let (Some(ws), Some(we)) = (day.start_time, day.end_time) {
-            for b in &breaks {
-                if b.start < ws || b.start >= we {
-                    self.error_banner =
-                        Some("Each break must start within the work day (start..end)".into());
-                    return Task::none();
-                }
-                if let Some(be) = b.end
-                    && be > we
-                {
-                    self.error_banner =
-                        Some("Break end time must not exceed the work day end time".into());
-                    return Task::none();
-                }
-            }
-        }
-
-        day.breaks = breaks;
-
-        self.work_day_store.set(day);
-        self.save_work_day();
-        self.work_day_edit.edit_mode = false;
-        self.work_day_edit.break_inputs.clear();
-        #[cfg(not(target_os = "macos"))]
-        self.sync_tray_phase();
         Task::none()
     }
 }

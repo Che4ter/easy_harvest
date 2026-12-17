@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::StoreError;
-use super::io::CorruptFile;
+use super::io::{CorruptFile, Loaded};
 use easy_harvest_core::state::settings::Settings;
 
 fn settings_path(data_dir: &Path) -> PathBuf {
@@ -16,16 +16,50 @@ pub fn defaults() -> Settings {
     Settings::new(super::bootstrap::default_data_dir())
 }
 
+/// How [`load_checked`] found `settings.json`.
+#[derive(Debug)]
+pub enum SettingsFile {
+    /// The file was read and parsed; the settings are its contents.
+    Found,
+    /// No file exists; the settings are the defaults.
+    Missing,
+    /// The file exists but is not valid JSON; the settings are the defaults.
+    Corrupt(CorruptFile),
+    /// The file exists but could not be read (for example a permission
+    /// problem or a sync lock); the settings are the defaults.
+    Unreadable(StoreError),
+}
+
 /// Load `settings.json` from `data_dir`, or the [`defaults`] in `data_dir` when the file is
-/// missing or corrupt. The result is [`Settings::normalized`] and names `data_dir`.
+/// missing, corrupt or unreadable. The result is [`Settings::normalized`] and names `data_dir`.
 ///
 /// The second value is the corrupt-file report when the file was corrupt.
 pub fn load(data_dir: &Path) -> (Settings, Option<CorruptFile>) {
+    let (settings, file) = load_checked(data_dir);
+    let backup = match file {
+        SettingsFile::Corrupt(backup) => Some(backup),
+        SettingsFile::Unreadable(e) => {
+            tracing::warn!(path = ?e.path(), error = %e, "failed to read file, treating as missing");
+            None
+        }
+        SettingsFile::Found | SettingsFile::Missing => None,
+    };
+    (settings, backup)
+}
+
+/// [`load`], also saying how the file was found, so a caller can tell a
+/// file it read from one it could not read before saving over it.
+pub fn load_checked(data_dir: &Path) -> (Settings, SettingsFile) {
     let path = settings_path(data_dir);
-    let (loaded, backup) = super::io::load_json::<Settings>(&path).into_parts();
+    let (loaded, file) = match super::io::load_json_checked::<Settings>(&path) {
+        Ok(Loaded::Found(settings)) => (Some(settings), SettingsFile::Found),
+        Ok(Loaded::Missing) => (None, SettingsFile::Missing),
+        Ok(Loaded::Corrupt(backup)) => (None, SettingsFile::Corrupt(backup)),
+        Err(e) => (None, SettingsFile::Unreadable(e)),
+    };
     let mut settings = loaded.unwrap_or_else(defaults);
     settings.data_dir = data_dir.to_path_buf();
-    (settings.normalized(), backup)
+    (settings.normalized(), file)
 }
 
 /// Persist the settings to `settings.json` in their data folder.
@@ -68,6 +102,25 @@ mod tests {
             serde_json::to_value(&loaded).unwrap(),
             serde_json::to_value(Settings::default()).unwrap()
         );
+    }
+
+    #[test]
+    fn load_checked_tells_found_missing_corrupt_and_unreadable_apart() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(matches!(load_checked(dir.path()).1, SettingsFile::Missing));
+        save(&Settings::new(dir.path().to_path_buf())).unwrap();
+        assert!(matches!(load_checked(dir.path()).1, SettingsFile::Found));
+        std::fs::write(dir.path().join("settings.json"), b"not json").unwrap();
+        assert!(matches!(
+            load_checked(dir.path()).1,
+            SettingsFile::Corrupt(_)
+        ));
+        std::fs::remove_file(dir.path().join("settings.json")).unwrap();
+        std::fs::create_dir(dir.path().join("settings.json")).unwrap();
+        let (settings, file) = load_checked(dir.path());
+        assert!(matches!(file, SettingsFile::Unreadable(_)), "{file:?}");
+        assert_eq!(settings.data_dir, dir.path());
+        assert_eq!(load(dir.path()).1, None);
     }
 
     #[test]

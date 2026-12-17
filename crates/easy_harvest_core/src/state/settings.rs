@@ -90,6 +90,12 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "UpdateChannel::is_stable")]
     pub update_channel: UpdateChannel,
 
+    /// The day the first version with the midnight split started; open records dated
+    /// before it are not split. Written once through [`Settings::mark_split_since`]; absent
+    /// from the file while unset, so files written before stay unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midnight_split_since: Option<Date>,
+
     /// Whether the app is registered to launch at login.
     /// Runtime-only: `store::settings::load` leaves it `false`; the app sets it from the OS
     /// autostart state at start-up. Not persisted to JSON.
@@ -177,8 +183,19 @@ impl Settings {
             admin_hint_dismissed: false,
             harvest_web_address: None,
             update_channel: UpdateChannel::Stable,
+            midnight_split_since: None,
             autostart: false,
         }
+    }
+
+    /// Records `today` as the day splitting began, unless a day is already recorded.
+    /// Returns whether the field changed (and the settings need saving).
+    pub fn mark_split_since(&mut self, today: Date) -> bool {
+        if self.midnight_split_since.is_some() {
+            return false;
+        }
+        self.midnight_split_since = Some(today);
+        true
     }
 
     /// The settings as the app uses them after loading.
@@ -582,6 +599,14 @@ mod tests {
         let s: Settings = serde_json::from_str(json).unwrap();
         assert_eq!(s.harvest_web_address, None);
         assert_eq!(Settings::default().harvest_web_address, None);
+    }
+
+    #[test]
+    fn mark_split_since_writes_once() {
+        let mut s = Settings::default();
+        assert!(s.mark_split_since(Date::new(2026, 12, 17).unwrap()));
+        assert!(!s.mark_split_since(Date::new(2026, 12, 18).unwrap()));
+        assert_eq!(s.midnight_split_since, Date::new(2026, 12, 17));
     }
 
     #[test]
