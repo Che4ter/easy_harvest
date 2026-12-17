@@ -141,10 +141,38 @@ jobs:
         with:
           files: ${{ matrix.asset }}
           # Tag suffix is the single source of truth: a tag containing '-'
-          # (e.g. v1.6.0-beta.1) is published as a prerelease. This mirrors the
-          # app's parse_semver, which ignores such tags, so CI and the in-app
-          # update check stay in lock-step.
+          # (e.g. v1.6.0-beta.1) is published as a prerelease. The app offers
+          # -beta.N tags only to users who turned on test versions; it never
+          # offers other pre-release tags.
           prerelease: ${{ contains(github.ref_name, '-') }}
           # Only the Linux job sets the release body; the other two jobs just
           # upload their assets to the same release without overwriting it.
           body_path: ${{ runner.os == 'Linux' && 'release-notes.md' || '' }}
+
+  # A stable release supersedes every beta up to its own version: delete those
+  # pre-releases and their tags. Betas of a later version are kept.
+  prune-prereleases:
+    name: Delete superseded pre-releases
+    needs: build
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      # Checked out only to read scripts/prune-prereleases.sh.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Delete superseded pre-releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STABLE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release list --limit 200 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | .tagName' \
+            | bash scripts/prune-prereleases.sh "$STABLE_TAG" \
+            | while IFS= read -r tag; do
+                gh release delete "$tag" --cleanup-tag --yes
+              done
