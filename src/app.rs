@@ -60,6 +60,7 @@ mod update_check;
 mod vacation;
 mod view;
 mod work_day;
+mod work_day_edit;
 
 pub use billable::BillableMsg;
 pub use billable::{BillablePageState, BillableSummary};
@@ -84,8 +85,8 @@ pub use update::DatePickerState;
 pub use update::NavMsg;
 pub use vacation::VacationMsg;
 pub use vacation::{VacationForm, VacationPageState, VacationSummary};
-pub use work_day::WorkDayEditState;
 pub use work_day::WorkDayMsg;
+pub use work_day_edit::WorkDayEditState;
 
 #[cfg(test)]
 mod tests;
@@ -139,7 +140,7 @@ pub enum UpdateState {
 //   VacationForm etc.  → vacation.rs
 //   BillablePageState  → billable.rs
 //   SettingsFormState   → settings.rs
-//   WorkDayEditState   → work_day.rs
+//   WorkDayEditState   → work_day_edit.rs
 //   DatePickerState    → update.rs
 
 // ── Message ───────────────────────────────────────────────────────────────────

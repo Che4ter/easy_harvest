@@ -442,7 +442,7 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
     // Start row
     let start_row: Element<Message> = row![
         label_col("Start"),
-        text_input("HH:MM", &state.work_day_edit.start_input)
+        text_input("HH:MM", &state.work_day_edit.start.input)
             .on_input(|v| Message::WorkDay(WorkDayMsg::StartInputChanged(v)))
             .size(12)
             .padding([3, 6])
@@ -456,12 +456,12 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
     // Break rows
     let mut rows: Vec<Element<Message>> = vec![start_row];
 
-    for (idx, (b_start, b_end)) in state.work_day_edit.break_inputs.iter().enumerate() {
+    for (idx, b) in state.work_day_edit.breaks.iter().enumerate() {
         let label = format!("Break {}", idx + 1);
         let del_btn = super::delete_chip_btn(Message::WorkDay(WorkDayMsg::BreakDelete(idx)));
 
-        let bs = b_start.clone();
-        let be = b_end.clone();
+        let bs = b.start.input.clone();
+        let be = b.end.input.clone();
         let row_el: Element<Message> = row![
             label_col(&label),
             text_input("HH:MM", &bs)
@@ -488,7 +488,7 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
     // End row
     let end_row: Element<Message> = row![
         label_col("End"),
-        text_input("HH:MM", &state.work_day_edit.end_input)
+        text_input("HH:MM", &state.work_day_edit.end.input)
             .on_input(|v| Message::WorkDay(WorkDayMsg::EndInputChanged(v)))
             .size(12)
             .padding([3, 6])

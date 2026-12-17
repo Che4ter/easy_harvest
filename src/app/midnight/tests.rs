@@ -709,3 +709,24 @@ fn backward_date_change_does_not_move_the_view() {
     tick(&mut app);
     assert_eq!(app.current_date, d(2025, 1, 15));
 }
+
+#[test]
+fn edit_save_in_the_missing_hour_shows_the_dst_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    let mar29 = d(2026, 3, 29);
+    let zone = Zone::named("Europe/Zurich").unwrap();
+    let at = zone.instant(mar29, t(10, 0), None).unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.clock = Clock::FixedIn(at, zone);
+    app.current_date = mar29;
+    send(&mut app, WorkDayMsg::EditStart);
+    send(&mut app, WorkDayMsg::StartInputChanged("02:30".into()));
+    send(&mut app, WorkDayMsg::EditSave);
+    assert!(banner(&app).contains("daylight saving"), "{}", banner(&app));
+    assert!(app.work_day_edit.edit_mode);
+    assert_eq!(app.work_day_store.get_or_default(mar29).start_time, None);
+    assert_eq!(
+        disk(dir.path(), mar29).get_or_default(mar29).start_time,
+        None
+    );
+}

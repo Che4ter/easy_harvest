@@ -2,6 +2,7 @@ use super::tasks::{
     book_all_or_undo, build_vacation_entries, compute_budget_summaries, dedup_entries_by_id,
     load_project_cache, on_blocking_pool, save_project_cache,
 };
+use super::work_day_edit::{BreakFields, EditField};
 use super::*;
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit};
 use easy_harvest_core::holidays::YearCarryover;
@@ -1121,9 +1122,12 @@ fn work_day_break_outside_envelope_rejected() {
     let mut app = EasyHarvest::test_instance(dir.path());
 
     // Set up edit inputs: work day 09:00–17:00, break at 07:00 (before start).
-    app.work_day_edit.start_input = "09:00".into();
-    app.work_day_edit.end_input = "17:00".into();
-    app.work_day_edit.break_inputs = vec![("07:00".into(), "08:00".into())];
+    app.work_day_edit.start = EditField::typed("09:00");
+    app.work_day_edit.end = EditField::typed("17:00");
+    app.work_day_edit.breaks = vec![BreakFields {
+        start: EditField::typed("07:00"),
+        end: EditField::typed("08:00"),
+    }];
 
     drop(app.update_work_day(WorkDayMsg::EditSave));
 
@@ -1186,32 +1190,46 @@ fn work_day_resume_clears_the_midnight_flag() {
     );
 }
 
-/// `EditSave` writes typed times without offsets and without the 24:00 flag.
+/// `EditSave` keeps an unchanged start as stored; a changed 24:00 end and a
+/// new break get the zone's offset, and the end loses the 24:00 flag.
 #[test]
-fn work_day_edit_save_drops_stale_offsets_and_flag() {
+fn work_day_edit_save_keeps_unchanged_fields_and_resolves_typed_ones() {
     use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
-    use easy_harvest_core::time::Time;
+    use easy_harvest_core::time::{Time, UtcOffset};
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    let offset = Some(app.zone.offset_at(app.now_stamp));
+    let stored = UtcOffset::from_seconds(5 * 3600);
     let mut day = WorkDay::new(app.current_date);
-    day.set_start(Some(Stamp::new(Time::new(9, 0, 0).unwrap(), offset)));
-    day.set_end(Some(Stamp::new(DayEnd::Midnight, offset)));
-    app.work_day_store.set(day);
+    day.set_start(Some(Stamp::new(Time::new(9, 0, 7).unwrap(), stored)));
+    day.set_end(Some(Stamp::new(DayEnd::Midnight, stored)));
+    app.work_day_store.set(day.clone());
 
-    app.work_day_edit.start_input = "09:00".into();
-    app.work_day_edit.end_input = "17:00".into();
-    app.work_day_edit.break_inputs = vec![("12:00".into(), "13:00".into())];
-    drop(app.update_work_day(WorkDayMsg::EditSave));
+    for msg in [
+        WorkDayMsg::EditStart,
+        WorkDayMsg::EndInputChanged("17:00".into()),
+        WorkDayMsg::BreakAdd,
+        WorkDayMsg::BreakStartChanged(0, "12:00".into()),
+        WorkDayMsg::BreakEndChanged(0, "13:00".into()),
+        WorkDayMsg::EditSave,
+    ] {
+        drop(app.update_work_day(msg));
+    }
 
     let saved = app.work_day_store.get_or_default(app.current_date);
-    assert_eq!(saved.start_offset, None);
+    assert!(!app.work_day_edit.edit_mode);
+    assert_eq!(saved.start_stamp(), day.start_stamp());
+    let typed_offset = app
+        .zone
+        .offset_of_wall_time(app.current_date, Time::new(17, 0, 0).unwrap());
     assert_eq!(
         saved.end_stamp(),
-        Some(Stamp::new(DayEnd::At(Time::new(17, 0, 0).unwrap()), None))
+        Some(Stamp::new(
+            DayEnd::At(Time::new(17, 0, 0).unwrap()),
+            typed_offset
+        ))
     );
     assert!(!saved.ends_at_midnight);
-    assert_eq!(saved.breaks[0].start_offset, None);
+    assert_eq!(saved.breaks[0].start_offset, typed_offset);
 }
 
 /// `Resume` compares instants: an end recorded in the first pass of the
@@ -1282,7 +1300,7 @@ fn page_changed_clears_work_day_edit() {
     let mut app = EasyHarvest::test_instance(dir.path());
 
     app.work_day_edit.edit_mode = true;
-    app.work_day_edit.start_input = "08:00".into();
+    app.work_day_edit.start = EditField::typed("08:00");
 
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
 
@@ -1291,7 +1309,7 @@ fn page_changed_clears_work_day_edit() {
         "edit_mode must be cleared on PageChanged"
     );
     assert!(
-        app.work_day_edit.start_input.is_empty(),
+        app.work_day_edit.start.input.is_empty(),
         "start_input must be cleared on PageChanged"
     );
 }

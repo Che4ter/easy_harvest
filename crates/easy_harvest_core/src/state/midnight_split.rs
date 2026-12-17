@@ -100,11 +100,14 @@ pub fn split_open_day(
     }
 }
 
-/// The offset at which 00:00 of the day after `date` is the first instant of
-/// that day in `zone`, so a 24:00 end stored with it resolves there. This is
-/// the offset in force at that instant, except where a switch skips local
-/// midnight: then it is the offset before the switch.
-fn midnight_offset(zone: &Zone, date: Date) -> Option<UtcOffset> {
+/// The offset to store beside a 24:00 end of `date` in `zone`.
+///
+/// At this offset 00:00 of the next day is that day's first instant, so the
+/// end resolves there. It is the offset in force at that instant, except
+/// where a switch skips local midnight: then it is the offset before the
+/// switch.
+#[must_use]
+pub fn midnight_offset(zone: &Zone, date: Date) -> Option<UtcOffset> {
     let next = date.add_days(1)?;
     let start = zone.start_of_day(next)?;
     let wall_as_utc = zone.instant(next, Time::new(0, 0, 0)?, UtcOffset::from_seconds(0))?;
