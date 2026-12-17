@@ -39,7 +39,7 @@ use easy_harvest_core::state::favorites::Favorites;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::project_budgets::ProjectBudgetStore;
 use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
-use easy_harvest_core::state::settings::Settings;
+use easy_harvest_core::state::settings::{Settings, UpdateChannel};
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::state::templates::Templates;
 use easy_harvest_core::time::Date;
@@ -95,6 +95,7 @@ fn sample_settings(data_dir: &Path) -> Settings {
         team_lead_mode: true,
         admin_hint_dismissed: true,
         harvest_web_address: Some("https://example.harvestapp.com".to_owned()),
+        update_channel: UpdateChannel::Stable,
         ..Settings::default()
     };
     settings.carryover.insert(
@@ -542,6 +543,38 @@ fn settings_written_by_this_version_loads_in_fixture_form() {
         loaded.carryover[&2026].holiday_hours.to_bits(),
         16.5f64.to_bits()
     );
+}
+
+#[test]
+fn settings_without_the_update_channel_field_round_trip_byte_identical() {
+    let first = tempfile::tempdir().unwrap();
+    easy_harvest_store::settings::save(&sample_settings(first.path())).unwrap();
+    let text = fs::read_to_string(first.path().join("settings.json")).unwrap();
+    assert!(!text.contains("update_channel"), "{text}");
+
+    let (loaded, backup) = easy_harvest_store::settings::load(first.path());
+    assert!(backup.is_none());
+    let second = tempfile::tempdir().unwrap();
+    let mut reloaded = loaded;
+    reloaded.data_dir = second.path().to_path_buf();
+    easy_harvest_store::settings::save(&reloaded).unwrap();
+    let again = fs::read_to_string(second.path().join("settings.json")).unwrap();
+    assert_eq!(text, again);
+}
+
+#[test]
+fn settings_with_the_test_channel_write_the_field_and_reload_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = sample_settings(dir.path());
+    settings.update_channel = UpdateChannel::Test;
+    easy_harvest_store::settings::save(&settings).unwrap();
+
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.path().join("settings.json")).unwrap()).unwrap();
+    assert_eq!(json["update_channel"], "test");
+    let (loaded, backup) = easy_harvest_store::settings::load(dir.path());
+    assert!(backup.is_none());
+    assert_eq!(loaded.update_channel, UpdateChannel::Test);
 }
 
 #[test]

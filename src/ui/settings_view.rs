@@ -5,6 +5,7 @@ use easy_harvest_core::time::Date;
 use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
+use super::update_channel_view;
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING,
     SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, caption, card_style,
@@ -67,8 +68,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     if !address_missing {
         sections = sections.push(unsubmitted_section(state));
     }
-    sections = sections.push(startup_section(state));
-    sections = sections.push(connection_section(state));
+    sections = sections.extend([startup_section(state), connection_section(state)]);
     let version_footer: Element<'_, Message> = container(caption(concat!(
         "Easy Harvest v",
         env!("CARGO_PKG_VERSION")
@@ -76,7 +76,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     .width(Length::Fill)
     .center_x(Length::Fill)
     .into();
-    sections = sections.push(version_footer);
+    sections = sections.extend([version_footer, update_channel_view::section(state)]);
 
     scrollable(sections.padding(PAGE_PADDING))
         .height(Length::Fill)

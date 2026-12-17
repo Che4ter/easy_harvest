@@ -9,7 +9,7 @@ use easy_harvest_core::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, U
 use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::favorites::{Favorites, ProjectOption};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest_core::state::settings::Settings;
+use easy_harvest_core::state::settings::{Settings, UpdateChannel};
 use easy_harvest_core::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use easy_harvest_core::state::work_day::WorkPhase;
@@ -20,6 +20,7 @@ use easy_harvest_platform::autostart;
 use easy_harvest_store::bootstrap::BootstrapConfig;
 use easy_harvest_store::persistence::WorkDayStore;
 use easy_harvest_update::installer::{InstallError, UpdateAssets};
+use easy_harvest_update::release::Channel;
 
 /// Log an error and return the text to show the user.
 ///
@@ -50,6 +51,7 @@ mod tasks;
 mod team;
 mod unsubmitted_warning;
 mod update;
+mod update_check;
 mod vacation;
 mod view;
 mod work_day;
@@ -191,7 +193,8 @@ pub enum Message {
 
     // Update check — Some((tag, assets)); assets is None on platforms
     // without a self-update binary (macOS).
-    UpdateCheckResult(Option<(String, Option<UpdateAssets>)>),
+    UpdateCheckResult(Channel, Option<(String, Option<UpdateAssets>)>),
+    TestVersionsToggled(bool),
     // Open the GitHub releases page in the default browser
     OpenReleases,
     // User clicked "Update now" (valid from Available or Failed states)
@@ -702,7 +705,9 @@ impl EasyHarvest {
         let (win_id, open_task) = window::open(window_settings());
         self.window_id = Some(win_id);
 
-        let update_task = EasyHarvest::check_for_update_task();
+        let update_task = EasyHarvest::check_for_update_task(Channel::from_setting(
+            self.settings.update_channel == UpdateChannel::Test,
+        ));
         if *initial_page == Page::Day {
             self.loading = true;
             Task::batch([

@@ -5043,7 +5043,7 @@ fn app_user_agent_line() -> String {
 #[tokio::test]
 async fn release_check_agent_carries_the_app_version() {
     let (url, head) = one_shot_stub(r#"{"tag_name":"v0.0.1","assets":[]}"#);
-    drop(super::tasks::newer_release_at(&url).await);
+    drop(super::update_check::newer_release_at(&url, Channel::Stable).await);
     let head = head
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the stub received no request within 10 s");
@@ -5099,7 +5099,10 @@ async fn update_download_rejects_plain_http() {
 #[tokio::test]
 async fn release_check_rejects_plain_http() {
     let url = localhost_stub(r#"{"tag_name":"v999.0.0","assets":[]}"#);
-    assert_eq!(super::tasks::newer_release_at(&url).await, None);
+    assert_eq!(
+        super::update_check::newer_release_at(&url, Channel::Stable).await,
+        None
+    );
 }
 
 /// A stub on 127.0.0.1 that answers one request with `200` and `body`, with or without a
@@ -5231,4 +5234,61 @@ async fn exact_size_download_passes() {
             "with_length {with_length}"
         );
     }
+}
+
+// ── Test channel ──────────────────────────────────────────────────────────────
+
+#[test]
+fn toggling_test_versions_saves_the_setting_and_starts_a_check() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let task = app.update(Message::TestVersionsToggled(true));
+    assert_eq!(app.settings.update_channel, UpdateChannel::Test);
+    assert!(task.units() > 0);
+    let saved = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(saved.contains("\"update_channel\": \"test\""), "{saved}");
+}
+
+#[test]
+fn toggling_test_versions_during_a_download_or_install_starts_no_check_and_keeps_the_state() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.update_state = UpdateState::Installing {
+        assets: UpdateAssets {
+            binary_url: "https://example.invalid/b".into(),
+            expected_sha256: "00".into(),
+            size: None,
+        },
+    };
+    let task = app.update(Message::TestVersionsToggled(true));
+    assert_eq!(task.units(), 0);
+    assert!(matches!(app.update_state, UpdateState::Installing { .. }));
+    assert_eq!(app.settings.update_channel, UpdateChannel::Test);
+    let saved = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(saved.contains("\"update_channel\": \"test\""), "{saved}");
+}
+
+#[test]
+fn a_check_result_from_the_old_channel_is_dropped() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.update_channel = UpdateChannel::Test;
+    drop(app.update(Message::UpdateCheckResult(
+        Channel::Stable,
+        Some(("v1.13.0".into(), None)),
+    )));
+    assert!(matches!(app.update_state, UpdateState::Idle));
+}
+
+#[test]
+fn turning_the_setting_off_clears_an_offered_beta_once_the_stable_check_reports_nothing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.update_channel = UpdateChannel::Stable;
+    app.update_state = UpdateState::Available {
+        tag: "v1.13.0-beta.2".into(),
+        assets: None,
+    };
+    drop(app.update(Message::UpdateCheckResult(Channel::Stable, None)));
+    assert!(matches!(app.update_state, UpdateState::Idle));
 }

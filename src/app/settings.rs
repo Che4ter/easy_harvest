@@ -282,7 +282,7 @@ pub enum SettingsMsg {
 
 impl EasyHarvest {
     /// Save settings and surface any error via the error banner.
-    fn save_settings_or_warn(&mut self) {
+    pub(super) fn save_settings_or_warn(&mut self) {
         if let Err(e) = store::settings::save(&self.settings) {
             self.error_banner = Some(format!("Failed to save settings: {e}"));
         }

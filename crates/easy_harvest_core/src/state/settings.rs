@@ -10,6 +10,24 @@ use crate::time::Date;
 // Settings
 // ---------------------------------------------------------------------------
 
+/// Which releases the update check offers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    /// Stable releases only.
+    #[default]
+    Stable,
+    /// Stable releases and test (`-beta.N`) versions.
+    Test,
+}
+
+impl UpdateChannel {
+    /// Whether this is the default channel (used to omit it from the saved file).
+    pub const fn is_stable(&self) -> bool {
+        matches!(self, Self::Stable)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     pub account_id: String,
@@ -66,6 +84,11 @@ pub struct Settings {
     /// user, or filled once from `GET /v2/company` for admins.
     #[serde(default)]
     pub harvest_web_address: Option<String>,
+
+    /// Which releases the update check offers.
+    /// Written only for `Test`, so files of users who never enabled it stay unchanged.
+    #[serde(default, skip_serializing_if = "UpdateChannel::is_stable")]
+    pub update_channel: UpdateChannel,
 
     /// Whether the app is registered to launch at login.
     /// Runtime-only: `store::settings::load` leaves it `false`; the app sets it from the OS
@@ -153,6 +176,7 @@ impl Settings {
             team_lead_mode: false,
             admin_hint_dismissed: false,
             harvest_web_address: None,
+            update_channel: UpdateChannel::Stable,
             autostart: false,
         }
     }
@@ -558,6 +582,11 @@ mod tests {
         let s: Settings = serde_json::from_str(json).unwrap();
         assert_eq!(s.harvest_web_address, None);
         assert_eq!(Settings::default().harvest_web_address, None);
+    }
+
+    #[test]
+    fn update_channel_defaults_to_stable() {
+        assert_eq!(Settings::default().update_channel, UpdateChannel::Stable);
     }
 
     #[test]

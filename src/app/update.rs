@@ -130,13 +130,11 @@ impl EasyHarvest {
                 }
             }
 
-            Message::UpdateCheckResult(result) => {
-                self.update_state = match result {
-                    Some((tag, assets)) => UpdateState::Available { tag, assets },
-                    None => UpdateState::Idle,
-                };
-                Task::none()
+            Message::UpdateCheckResult(channel, result) => {
+                self.on_update_check_result(channel, result)
             }
+
+            Message::TestVersionsToggled(on) => self.on_test_versions_toggled(on),
 
             Message::OpenReleases => {
                 let url = format!("{}/releases", env!("CARGO_PKG_REPOSITORY"));
