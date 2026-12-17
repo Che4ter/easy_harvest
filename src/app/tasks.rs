@@ -580,7 +580,7 @@ impl EasyHarvest {
             let (store, corrupt) = WorkDayStore::load(&self.settings.data_dir, y, m);
             self.work_day_store = store;
             if let Some(banner) =
-                crate::state::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>())
+                crate::store::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>())
             {
                 super::append_banner(&mut self.error_banner, banner);
             }

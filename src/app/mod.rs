@@ -4,16 +4,16 @@ use iced::{self, Color, Element, Subscription, Task, Theme, font, keyboard, wind
 use crate::autostart;
 use crate::harvest::client::HarvestClient;
 use crate::harvest::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, UpdateTimeEntry};
-use crate::state::bootstrap::BootstrapConfig;
 use crate::state::cache::ProjectCache;
 use crate::state::favorites::{Favorites, ProjectOption};
 use crate::state::overtime_adjustments::OvertimeAdjustmentStore;
-use crate::state::persistence::WorkDayStore;
 use crate::state::settings::Settings;
 use crate::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use crate::state::work_day::WorkPhase;
 use crate::stats::{HolidayStats, YearBalance};
+use crate::store::bootstrap::BootstrapConfig;
+use crate::store::persistence::WorkDayStore;
 use crate::time::{Date, LocalDateTime, Timestamp};
 use crate::ui::{
     ACCENT, BACKGROUND, DANGER, SUCCESS, TEXT_PRIMARY, billable_view, day_view,
@@ -29,8 +29,8 @@ use crate::update_installer::{InstallError, UpdateAssets};
 /// secret or a response body.
 pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
     let path = e
-        .downcast_ref::<crate::state::StoreError>()
-        .and_then(crate::state::StoreError::path);
+        .downcast_ref::<crate::store::StoreError>()
+        .and_then(crate::store::StoreError::path);
     if let Some(path) = path {
         tracing::error!(error = %e, path = %path.display(), "operation failed");
     } else {
@@ -269,7 +269,7 @@ pub struct EasyHarvest {
     pub settings: Settings,
     pub client: Option<HarvestClient>,
     /// Where the Harvest API token is persisted (the OS credential store).
-    pub credentials: Box<dyn crate::state::token::CredentialStore>,
+    pub credentials: Box<dyn crate::store::token::CredentialStore>,
     /// Harvest user-id of the authenticated account.
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
@@ -469,13 +469,13 @@ pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
 /// `autostart_enabled` is the OS autostart state the settings page shows.
 fn load_startup_stores(
     bootstrap: &BootstrapConfig,
-    bootstrap_corrupt: Option<crate::state::io::CorruptFile>,
+    bootstrap_corrupt: Option<crate::store::io::CorruptFile>,
     today: Date,
     autostart_enabled: bool,
 ) -> StartupStores {
     let mut corrupt = Vec::new();
     corrupt.extend(bootstrap_corrupt);
-    let (mut settings, c) = Settings::load(&bootstrap.data_dir);
+    let (mut settings, c) = crate::store::settings::load(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
     corrupt.extend(c);
     let (work_day_store, c) = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
@@ -499,7 +499,7 @@ fn load_startup_stores(
         project_tracking,
         overtime_adjustments,
         team_settings,
-        banner: crate::state::io::corrupt_banner(&corrupt),
+        banner: crate::store::io::corrupt_banner(&corrupt),
     }
 }
 
@@ -566,11 +566,11 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
-        let credentials: Box<dyn crate::state::token::CredentialStore> =
-            Box::new(crate::state::token::OsKeyring);
+        let credentials: Box<dyn crate::store::token::CredentialStore> =
+            Box::new(crate::store::token::OsKeyring);
         // Migrates a legacy plaintext token file; applied below by
         // `apply_token_load` (with no token the Settings page opens).
-        let loaded_token = crate::state::token::load(&*credentials, &settings.data_dir);
+        let loaded_token = crate::store::token::load(&*credentials, &settings.data_dir);
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
@@ -718,7 +718,7 @@ impl EasyHarvest {
 
     /// Apply the token loaded at startup: build the client, pick the first
     /// page and keep any storage problem as the token notice.
-    fn apply_token_load(&mut self, loaded: crate::state::token::TokenLoad) {
+    fn apply_token_load(&mut self, loaded: crate::store::token::TokenLoad) {
         self.token_notice = loaded.notice();
         self.client = loaded
             .token
@@ -756,7 +756,7 @@ impl EasyHarvest {
             now_stamp,
             settings,
             client: None,
-            credentials: Box::new(crate::state::token::fake::MemoryStore::default()),
+            credentials: Box::new(crate::store::token::fake::MemoryStore::default()),
             harvest_user_id: None,
             harvest_user_is_admin: false,
             assignments: Vec::new(),

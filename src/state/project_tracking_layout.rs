@@ -24,19 +24,19 @@ const FILE_NAME: &str = "project_tracking_layout.json";
 
 impl ProjectTrackingLayout {
     pub fn load(data_dir: &Path) -> Self {
-        super::io::try_load_json::<Self>(&data_dir.join(FILE_NAME)).unwrap_or_default()
+        crate::store::io::try_load_json::<Self>(&data_dir.join(FILE_NAME)).unwrap_or_default()
     }
 
     /// Persist the layout to `project_tracking_layout.json` in `data_dir`.
     ///
     /// # Errors
     ///
-    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
-        super::io::create_dir(data_dir)?;
+    /// - Returns [`crate::store::StoreError::Write`] from creating the directory or the atomic write of the file, or [`crate::store::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), crate::store::StoreError> {
+        crate::store::io::create_dir(data_dir)?;
         let path = data_dir.join(FILE_NAME);
-        let json = super::io::to_json(&path, self)?;
-        super::io::atomic_write(&path, &json)
+        let json = crate::store::io::to_json(&path, self)?;
+        crate::store::io::atomic_write(&path, &json)
     }
 
     /// Present keys in stored order, followed by the remaining present keys

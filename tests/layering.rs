@@ -41,12 +41,6 @@ const ROWS: &[(&str, Group)] = &[
     ("state", Group::Core),
     ("harvest::client", Group::Harvest),
     ("store", Group::Store),
-    // Until they move to `src/store/` (Tasks 35, 36).
-    ("state::io", Group::Store),
-    ("state::error", Group::Store),
-    ("state::bootstrap", Group::Store),
-    ("state::token", Group::Store),
-    ("state::persistence", Group::Store),
     ("autostart", Group::Platform),
     ("tray", Group::Platform),
     ("update_installer", Group::Update),
@@ -58,8 +52,9 @@ const ROWS: &[(&str, Group)] = &[
 /// Module paths whose files may not name `iced` (the platform crate has no iced dependency).
 const NO_ICED: &[&str] = &["tray"];
 
-/// Re-exports: a path starting with the first names the item at the second.
-const REEXPORTS: &[(&str, &str)] = &[("state::StoreError", "state::error::StoreError")];
+/// Re-exports across groups: a path starting with the first names the item at the second.
+/// None today; `store::StoreError` re-exports within its own group.
+const REEXPORTS: &[(&str, &str)] = &[];
 
 /// Whether a file of group `from` may name group `to`. A group may always name itself.
 fn may_name(from: Group, to: Group) -> bool {
@@ -72,30 +67,37 @@ fn may_name(from: Group, to: Group) -> bool {
         }
 }
 
-/// A transitional edge: a file at or below module `from` may name a path at or below `to`
-/// (the path as written, before re-exports are resolved) until task `until` removes it.
+/// A transitional edge: a file at or below one of the modules `from` may name a path at or
+/// below `to` (the path as written, before re-exports are resolved) until task `until`
+/// removes it.
 #[derive(Debug)]
 struct Allowance {
-    from: &'static str,
+    from: &'static [&'static str],
     to: &'static str,
     until: &'static str,
 }
 
+/// The core stores that still do their own I/O; each leaves when its I/O half moves to
+/// `src/store/`.
+const STORES_WITH_IO: &[&str] = &[
+    "state::cache",
+    "state::favorites",
+    "state::overtime_adjustments",
+    "state::project_budgets",
+    "state::project_tracking_layout",
+    "state::team",
+    "state::templates",
+];
+
 const ALLOWANCES: &[Allowance] = &[
-    // Core stores still do their own I/O; per module when its I/O half leaves.
     Allowance {
-        from: "state",
-        to: "state::io",
+        from: STORES_WITH_IO,
+        to: "store::io",
         until: "Task 36",
     },
     Allowance {
-        from: "state",
-        to: "state::bootstrap",
-        until: "Task 36",
-    },
-    Allowance {
-        from: "state",
-        to: "state::StoreError",
+        from: STORES_WITH_IO,
+        to: "store::StoreError",
         until: "Task 36",
     },
 ];
@@ -284,11 +286,16 @@ fn starts_with(path: &[String], prefix: &str) -> bool {
 
 /// The group a module path belongs to; `None` if no row matches.
 fn group_of(path: &[String]) -> Option<Group> {
+    group_with(path, REEXPORTS)
+}
+
+/// The group a module path belongs to, resolving `reexports` first.
+fn group_with(path: &[String], reexports: &[(&str, &str)]) -> Option<Group> {
     if path.is_empty() {
         return Some(Group::Root);
     }
     let mut path = path.to_vec();
-    for (from, to) in REEXPORTS {
+    for (from, to) in reexports {
         if starts_with(&path, from) {
             let tail = path.split_off(from.split("::").count());
             path = to.split("::").map(String::from).chain(tail).collect();
@@ -389,7 +396,8 @@ fn check(rel: &str, src: &str, used: &mut BTreeSet<usize>) -> Vec<String> {
                         continue;
                     }
                     let allowance = ALLOWANCES.iter().position(|a| {
-                        starts_with(&file_module, a.from) && starts_with(&path, a.to)
+                        a.from.iter().any(|m| starts_with(&file_module, m))
+                            && starts_with(&path, a.to)
                     });
                     if let Some(index) = allowance {
                         used.insert(index);
@@ -445,7 +453,7 @@ fn dependencies_point_one_way() {
     for (index, allowance) in ALLOWANCES.iter().enumerate() {
         if !used.contains(&index) {
             problems.push(format!(
-                "allowance {} -> {} (until {}) is no longer needed: remove it",
+                "allowance {:?} -> {} (until {}) is no longer needed: remove it",
                 allowance.from, allowance.to, allowance.until
             ));
         }
@@ -472,7 +480,7 @@ fn core_naming_platform_fails() {
 #[test]
 fn harvest_naming_store_fails() {
     assert_eq!(
-        planted("src/harvest/client.rs", "use crate::state::io::load_json;").len(),
+        planted("src/harvest/client.rs", "use crate::store::io::load_json;").len(),
         1
     );
 }
@@ -480,13 +488,13 @@ fn harvest_naming_store_fails() {
 #[test]
 fn store_naming_harvest_fails() {
     let src = "use crate::harvest::client::HarvestClient;";
-    assert_eq!(planted("src/state/io.rs", src).len(), 1);
+    assert_eq!(planted("src/store/io.rs", src).len(), 1);
 }
 
 #[test]
 fn platform_naming_store_fails() {
     assert_eq!(
-        planted("src/autostart.rs", "use crate::state::token::OsKeyring;").len(),
+        planted("src/autostart.rs", "use crate::store::token::OsKeyring;").len(),
         1
     );
 }
@@ -548,24 +556,27 @@ fn comments_and_strings_are_not_code() {
 
 #[test]
 fn a_reexport_counts_as_the_item_it_names() {
-    let src = "fn f() -> crate::state::StoreError { todo!() }";
-    assert_eq!(planted("src/harvest/client.rs", src).len(), 1);
-    assert!(planted("src/state/token.rs", src).is_empty());
+    let path: Vec<String> = ["state", "Thing"].map(String::from).to_vec();
+    assert_eq!(group_with(&path, &[]), Some(Group::Core));
+    let reexports = [("state::Thing", "store::error::Thing")];
+    assert_eq!(group_with(&path, &reexports), Some(Group::Store));
 }
 
 #[test]
 fn allowances_admit_only_their_edge() {
     let mut used = BTreeSet::new();
-    assert!(check("src/state/cache.rs", "use super::io::load_json;", &mut used).is_empty());
+    let src = "use crate::store::io::load_json;";
+    assert!(check("src/state/cache.rs", src, &mut used).is_empty());
     assert!(used.contains(&0));
+    assert_eq!(planted("src/state/settings.rs", src).len(), 1);
     assert_eq!(planted("src/tray.rs", "use crate::app::Message;").len(), 1);
     assert_eq!(
         planted("src/autostart.rs", "use crate::app::Message;").len(),
         1
     );
-    assert!(planted("src/state/cache.rs", "use super::io::load_json;").is_empty());
+    assert!(planted("src/state/cache.rs", src).is_empty());
     assert_eq!(
-        planted("src/stats.rs", "use crate::state::io::load_json;").len(),
+        planted("src/stats.rs", "use crate::store::io::load_json;").len(),
         1
     );
 }

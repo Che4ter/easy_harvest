@@ -641,7 +641,7 @@ fn settings_load_invalid_hours_preserves_account_id() {
     }"#;
     std::fs::write(dir.path().join("settings.json"), json).unwrap();
 
-    let loaded = Settings::load(dir.path()).0;
+    let loaded = crate::store::settings::load(dir.path()).0;
     // account_id must be preserved even though total_weekly_hours was invalid.
     assert_eq!(
         loaded.account_id, "preserve-me",
@@ -3889,8 +3889,8 @@ fn booking_moves_managed_totals() {
 
 mod token_storage {
     use super::*;
-    use crate::state::token::fake::MemoryStore;
-    use crate::state::token::legacy_file_path;
+    use crate::store::token::fake::MemoryStore;
+    use crate::store::token::legacy_file_path;
 
     fn connect(app: &mut EasyHarvest) {
         app.settings_form.token_input = ApiToken::new("secret-token");
@@ -4011,7 +4011,7 @@ mod token_storage {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
         app.settings.account_id = "12345".into();
-        let loaded = crate::state::token::load(&MemoryStore::broken(), dir.path());
+        let loaded = crate::store::token::load(&MemoryStore::broken(), dir.path());
 
         app.apply_token_load(loaded);
 
@@ -4028,7 +4028,7 @@ mod token_storage {
         app.page = Page::Settings;
         app.settings.account_id = "12345".into();
         let loaded =
-            crate::state::token::load(&MemoryStore::with_token("secret-token"), dir.path());
+            crate::store::token::load(&MemoryStore::with_token("secret-token"), dir.path());
 
         app.apply_token_load(loaded);
 
@@ -4418,7 +4418,7 @@ fn disconnect_reports_a_corrupt_budgets_file() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(crate::state::token::fake::MemoryStore::with_token("t"));
+    app.credentials = Box::new(crate::store::token::fake::MemoryStore::with_token("t"));
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.error_banner.unwrap();
     assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
@@ -4430,7 +4430,7 @@ fn disconnect_keeps_the_removal_error_out_of_the_corrupt_banner() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(crate::state::token::fake::MemoryStore::broken());
+    app.credentials = Box::new(crate::store::token::fake::MemoryStore::broken());
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.error_banner.unwrap();
     assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
@@ -4478,7 +4478,7 @@ fn startup_settings_show_the_os_autostart_state() {
             ..Default::default()
         };
         saved.autostart = !autostart_enabled;
-        saved.save().unwrap();
+        crate::store::settings::save(&saved).unwrap();
         let bootstrap = BootstrapConfig {
             data_dir: dir.path().to_path_buf(),
         };
@@ -4531,7 +4531,7 @@ fn startup_with_two_corrupt_files_gives_one_banner_listing_both() {
 #[test]
 fn startup_carries_the_bootstrap_report_into_the_banner() {
     let dir = tempfile::tempdir().unwrap();
-    let report = crate::state::io::CorruptFile {
+    let report = crate::store::io::CorruptFile {
         file: dir.path().join("bootstrap.json"),
         backup: None,
     };
@@ -4670,7 +4670,7 @@ fn vacation_entries_error_texts_are_unchanged() {
 
 #[test]
 fn report_returns_the_display_text_without_the_path() {
-    let e = crate::state::StoreError::Write {
+    let e = crate::store::StoreError::Write {
         path: std::path::PathBuf::from("/some/secret-dir/file.json"),
         source: std::io::Error::other("disk full"),
     };
@@ -4681,7 +4681,7 @@ use crate::logging::capture::capture_log;
 
 #[test]
 fn report_logs_a_store_error_at_error_level_with_the_path() {
-    let e = crate::state::StoreError::Write {
+    let e = crate::store::StoreError::Write {
         path: std::path::PathBuf::from("/some/dir/file.json"),
         source: std::io::Error::other("disk full"),
     };

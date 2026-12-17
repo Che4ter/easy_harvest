@@ -51,20 +51,20 @@ impl ProjectCache {
     /// Load from disk.  Returns `None` if the file is missing or cannot be parsed.
     pub fn load(data_dir: &Path) -> Option<Self> {
         let path = data_dir.join("cache").join("project_assignments.json");
-        super::io::load_json(&path).into_parts().0
+        crate::store::io::load_json(&path).into_parts().0
     }
 
     /// Persist to `<data_dir>/cache/project_assignments.json`.
     ///
     /// # Errors
     ///
-    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
+    /// - Returns [`crate::store::StoreError::Write`] from creating the directory or the atomic write of the file, or [`crate::store::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), crate::store::StoreError> {
         let dir = data_dir.join("cache");
-        super::io::create_dir(&dir)?;
+        crate::store::io::create_dir(&dir)?;
         let path = dir.join("project_assignments.json");
-        let json = super::io::to_json(&path, self)?;
-        super::io::atomic_write(&path, &json)
+        let json = crate::store::io::to_json(&path, self)?;
+        crate::store::io::atomic_write(&path, &json)
     }
 }
 
@@ -96,20 +96,20 @@ impl UserDirectoryCache {
     /// Load from disk.  Returns `None` if the file is missing or cannot be parsed.
     pub fn load(data_dir: &Path) -> Option<Self> {
         let path = data_dir.join("cache").join("company_users.json");
-        super::io::load_json(&path).into_parts().0
+        crate::store::io::load_json(&path).into_parts().0
     }
 
     /// Persist to `<data_dir>/cache/company_users.json`.
     ///
     /// # Errors
     ///
-    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
+    /// - Returns [`crate::store::StoreError::Write`] from creating the directory or the atomic write of the file, or [`crate::store::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), crate::store::StoreError> {
         let dir = data_dir.join("cache");
-        super::io::create_dir(&dir)?;
+        crate::store::io::create_dir(&dir)?;
         let path = dir.join("company_users.json");
-        let json = super::io::to_json(&path, self)?;
-        super::io::atomic_write(&path, &json)
+        let json = crate::store::io::to_json(&path, self)?;
+        crate::store::io::atomic_write(&path, &json)
     }
 }
 

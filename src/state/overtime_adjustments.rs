@@ -31,20 +31,20 @@ impl OvertimeAdjustmentStore {
     }
 
     /// The second value is the corrupt-file report when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
-        super::io::load_or_default(&data_dir.join("overtime_adjustments.json"))
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::store::io::CorruptFile>) {
+        crate::store::io::load_or_default(&data_dir.join("overtime_adjustments.json"))
     }
 
     /// Persist the adjustments to `overtime_adjustments.json` in `data_dir`.
     ///
     /// # Errors
     ///
-    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
-        super::io::create_dir(data_dir)?;
+    /// - Returns [`crate::store::StoreError::Write`] from creating the directory or the atomic write of the file, or [`crate::store::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), crate::store::StoreError> {
+        crate::store::io::create_dir(data_dir)?;
         let path = data_dir.join("overtime_adjustments.json");
-        let json = super::io::to_json(&path, self)?;
-        super::io::atomic_write(&path, &json)
+        let json = crate::store::io::to_json(&path, self)?;
+        crate::store::io::atomic_write(&path, &json)
     }
 }
 

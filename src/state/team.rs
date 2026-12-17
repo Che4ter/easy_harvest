@@ -68,20 +68,20 @@ impl TeamSettings {
     }
 
     /// The second value is the corrupt-file report when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
-        super::io::load_or_default(&Self::path(data_dir))
+    pub fn load(data_dir: &Path) -> (Self, Option<crate::store::io::CorruptFile>) {
+        crate::store::io::load_or_default(&Self::path(data_dir))
     }
 
     /// Persist the team settings in `data_dir`.
     ///
     /// # Errors
     ///
-    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
-        super::io::create_dir(data_dir)?;
+    /// - Returns [`crate::store::StoreError::Write`] from creating the directory or the atomic write of the file, or [`crate::store::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), crate::store::StoreError> {
+        crate::store::io::create_dir(data_dir)?;
         let path = Self::path(data_dir);
-        let json = super::io::to_json(&path, self)?;
-        super::io::atomic_write(&path, &json)
+        let json = crate::store::io::to_json(&path, self)?;
+        crate::store::io::atomic_write(&path, &json)
     }
 
     pub fn member(&self, harvest_user_id: i64) -> Option<&TeamMember> {

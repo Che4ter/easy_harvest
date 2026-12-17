@@ -52,14 +52,15 @@ impl ProjectBudgetStore {
     pub fn load(
         data_dir: &Path,
         today: crate::time::Date,
-    ) -> (Self, Option<crate::state::io::CorruptFile>) {
+    ) -> (Self, Option<crate::store::io::CorruptFile>) {
         let path = data_dir.join("project_budgets.json");
         // Try new year-keyed format first (silent failure — old format tried next).
-        if let Some(store) = super::io::try_load_json::<Self>(&path) {
+        if let Some(store) = crate::store::io::try_load_json::<Self>(&path) {
             return (store, None);
         }
         // Try migrating from the old flat format.
-        let (legacy, backup) = super::io::load_json::<LegacyProjectBudgets>(&path).into_parts();
+        let (legacy, backup) =
+            crate::store::io::load_json::<LegacyProjectBudgets>(&path).into_parts();
         if let Some(old) = legacy {
             let current_year = today.year();
             let budgets: Vec<ProjectBudget> = old
@@ -91,12 +92,12 @@ impl ProjectBudgetStore {
     ///
     /// # Errors
     ///
-    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
-        super::io::create_dir(data_dir)?;
+    /// - Returns [`crate::store::StoreError::Write`] from creating the directory or the atomic write of the file, or [`crate::store::StoreError::Serialize`] when the value cannot be turned into JSON.
+    pub fn save(&self, data_dir: &Path) -> Result<(), crate::store::StoreError> {
+        crate::store::io::create_dir(data_dir)?;
         let path = data_dir.join("project_budgets.json");
-        let json = super::io::to_json(&path, self)?;
-        super::io::atomic_write(&path, &json)
+        let json = crate::store::io::to_json(&path, self)?;
+        crate::store::io::atomic_write(&path, &json)
     }
 }
 
@@ -248,7 +249,7 @@ mod tests {
         assert!(store.budgets_for(2026).is_empty());
         assert_eq!(
             corrupt,
-            Some(crate::state::io::CorruptFile {
+            Some(crate::store::io::CorruptFile {
                 file,
                 backup: Some(dir.path().join("project_budgets.json.corrupt")),
             })

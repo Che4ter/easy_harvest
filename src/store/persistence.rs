@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, path::Path};
 
-use super::work_day::WorkDay;
+use crate::state::work_day::WorkDay;
 use crate::time::Date;
 
 /// Persistent store for all [`WorkDay`] records in one calendar month.
@@ -48,11 +48,7 @@ impl WorkDayStore {
     /// in-memory copy.
     ///
     /// The second value is the corrupt-file report when the file was corrupt.
-    pub fn load(
-        data_dir: &Path,
-        year: i32,
-        month: u32,
-    ) -> (Self, Option<crate::state::io::CorruptFile>) {
+    pub fn load(data_dir: &Path, year: i32, month: u32) -> (Self, Option<super::io::CorruptFile>) {
         let path = Self::path(data_dir, year, month);
         let (days, load_failed, backup) = match super::io::load_json_checked(&path) {
             Ok(loaded) => {
@@ -221,7 +217,7 @@ mod tests {
         let err = store.save(dir.path()).unwrap_err();
         assert!(matches!(
             err,
-            crate::state::StoreError::NotLoaded {
+            crate::store::StoreError::NotLoaded {
                 year: 2026,
                 month: 4
             }

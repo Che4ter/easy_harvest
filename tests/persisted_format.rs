@@ -14,7 +14,7 @@
 //!   never written (`skip_serializing`); covered by `legacy_holiday_days_is_read_and_dropped`.
 //!   The fixtures carry `holiday_hours` instead.
 //! - `Settings::data_dir` and `Settings::autostart` are runtime-only (`serde(skip)`).
-//! - `Settings::load` inserts a zeroed carryover entry for the year of `first_work_day` when
+//! - `store::settings::load` inserts a zeroed carryover entry for the year of `first_work_day` when
 //!   none exists; the fixture already holds one, so it is byte-stable.
 //! - A legacy `project_budgets.json` is rewritten in the year-keyed format, under the year
 //!   of the migration (current local year); its `start_date` and `created_at` are dropped.
@@ -27,16 +27,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use easy_harvest::holidays::YearCarryover;
-use easy_harvest::state::bootstrap::BootstrapConfig;
 use easy_harvest::state::cache::{ProjectCache, UserDirectoryCache};
 use easy_harvest::state::favorites::Favorites;
 use easy_harvest::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest::state::persistence::WorkDayStore;
 use easy_harvest::state::project_budgets::ProjectBudgetStore;
 use easy_harvest::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest::state::settings::Settings;
 use easy_harvest::state::team::TeamSettings;
 use easy_harvest::state::templates::Templates;
+use easy_harvest::store;
+use easy_harvest::store::bootstrap::BootstrapConfig;
+use easy_harvest::store::persistence::WorkDayStore;
 use easy_harvest::time::Date;
 use serde::de::DeserializeOwned;
 
@@ -304,7 +305,7 @@ fn generate_persisted_fixtures() {
     let dir = fixture_dir();
     fs::create_dir_all(&dir).unwrap();
 
-    sample_settings(&dir).save().unwrap();
+    store::settings::save(&sample_settings(&dir)).unwrap();
 
     let mut work_days = WorkDayStore::load(&dir, 2026, 3).0;
     let days: std::collections::BTreeMap<Date, easy_harvest::state::work_day::WorkDay> =
@@ -401,10 +402,10 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
         ProjectTrackingLayout::load(src).save(out).unwrap();
     }
     if src.join("settings.json").exists() {
-        let (mut settings, backup) = Settings::load(src);
+        let (mut settings, backup) = store::settings::load(src);
         note_corrupt("settings.json", backup.is_some(), &mut bad);
         settings.data_dir = out.to_path_buf();
-        settings.save().unwrap();
+        store::settings::save(&settings).unwrap();
     }
     if src.join("cache/project_assignments.json").exists() {
         match ProjectCache::load(src) {
@@ -511,12 +512,12 @@ fn bootstrap_round_trips_byte_identical() {
 #[test]
 fn settings_written_by_this_version_loads_in_fixture_form() {
     let dir = tempfile::tempdir().unwrap();
-    sample_settings(dir.path()).save().unwrap();
+    store::settings::save(&sample_settings(dir.path())).unwrap();
     let written = fs::read(dir.path().join("settings.json")).unwrap();
     let fixture = fs::read(fixture_dir().join("settings.json")).unwrap();
     assert_eq!(written, fixture);
 
-    let (loaded, backup) = Settings::load(&fixture_dir());
+    let (loaded, backup) = store::settings::load(&fixture_dir());
     assert!(backup.is_none());
     assert_eq!(loaded.account_id, "100001");
     assert_eq!(loaded.default_break_minutes, 45);
@@ -538,13 +539,13 @@ fn legacy_holiday_days_is_read_and_dropped() {
     )
     .unwrap();
 
-    let (settings, backup) = Settings::load(dir.path());
+    let (settings, backup) = store::settings::load(dir.path());
     assert!(backup.is_none());
     assert_eq!(
         settings.carryover[&2026].legacy_holiday_days.to_bits(),
         2.5f64.to_bits()
     );
-    settings.save().unwrap();
+    store::settings::save(&settings).unwrap();
     let rewritten = fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(!rewritten.contains("\"holiday_days\""));
 }
@@ -597,18 +598,18 @@ fn settings_without_optional_fields_round_trip() {
     settings.first_work_day = None;
     settings.harvest_web_address = None;
     settings.carryover.clear();
-    settings.save().unwrap();
+    store::settings::save(&settings).unwrap();
     let written = fs::read_to_string(first.path().join("settings.json")).unwrap();
     let json: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert!(json["first_work_day"].is_null());
     assert!(json["harvest_web_address"].is_null());
 
-    let (mut loaded, backup) = Settings::load(first.path());
+    let (mut loaded, backup) = store::settings::load(first.path());
     assert!(backup.is_none());
     assert_eq!(loaded.first_work_day, None);
     assert_eq!(loaded.harvest_web_address, None);
     loaded.data_dir = second.path().to_path_buf();
-    loaded.save().unwrap();
+    store::settings::save(&loaded).unwrap();
     assert_eq!(
         fs::read_to_string(second.path().join("settings.json")).unwrap(),
         written

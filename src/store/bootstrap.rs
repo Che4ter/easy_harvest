@@ -45,7 +45,7 @@ impl BootstrapConfig {
     /// does not exist or cannot be parsed.
     ///
     /// The second value is the corrupt-file report when the file was corrupt.
-    pub fn load() -> (Self, Option<crate::state::io::CorruptFile>) {
+    pub fn load() -> (Self, Option<super::io::CorruptFile>) {
         let path = Self::config_path();
         let (loaded, backup) = super::io::load_json::<Self>(&path).into_parts();
         let config = loaded.unwrap_or_else(|| Self {

@@ -195,7 +195,7 @@ impl EasyHarvest {
                                 ..Default::default()
                             },
                         );
-                        if let Err(e) = self.settings.save() {
+                        if let Err(e) = crate::store::settings::save(&self.settings) {
                             self.error_banner = Some(format!("Failed to save settings: {e}"));
                         }
                     }

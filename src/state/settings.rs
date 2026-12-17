@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -14,7 +14,7 @@ use crate::time::Date;
 pub struct Settings {
     pub account_id: String,
 
-    /// Runtime-only — always set by `load()`, never serialised.
+    /// Runtime-only — always set by `store::settings::load`, never serialised.
     #[serde(skip)]
     pub data_dir: PathBuf,
 
@@ -68,7 +68,7 @@ pub struct Settings {
     pub harvest_web_address: Option<String>,
 
     /// Whether the app is registered to launch at login.
-    /// Runtime-only: `load()` leaves it `false`; the app sets it from the OS
+    /// Runtime-only: `store::settings::load` leaves it `false`; the app sets it from the OS
     /// autostart state at start-up. Not persisted to JSON.
     #[serde(skip)]
     pub autostart: bool,
@@ -137,11 +137,12 @@ impl Settings {
     }
 }
 
-impl Default for Settings {
-    fn default() -> Self {
+impl Settings {
+    /// Settings stored in `data_dir`, every other field at its default.
+    pub fn new(data_dir: PathBuf) -> Self {
         Self {
             account_id: String::new(),
-            data_dir: default_data_dir(),
+            data_dir,
             total_weekly_hours: default_total_weekly_hours(),
             work_percentage: default_work_percentage(),
             default_break_minutes: 60,
@@ -155,44 +156,24 @@ impl Default for Settings {
             autostart: false,
         }
     }
-}
 
-fn default_data_dir() -> PathBuf {
-    crate::state::bootstrap::default_data_dir()
-}
-
-impl Settings {
-    pub fn settings_path(data_dir: &Path) -> PathBuf {
-        data_dir.join("settings.json")
-    }
-
+    /// The settings as the app uses them after loading.
     ///
-    /// The second value is the corrupt-file report when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
-        let path = Self::settings_path(data_dir);
-        // M2-F5: clamp individual invalid fields rather than discarding the entire
-        // settings struct on validation failure — all other fields (account_id,
-        // carryover, holiday_task_ids, etc.) are preserved.
-        let (loaded, backup) = super::io::load_json::<Self>(&path).into_parts();
-        let mut settings: Self = loaded.unwrap_or_else(|| Self {
-            data_dir: data_dir.to_path_buf(),
-            ..Default::default()
-        });
-        if settings.total_weekly_hours.is_nan()
-            || !(0.0..=168.0).contains(&settings.total_weekly_hours)
-        {
-            settings.total_weekly_hours = default_total_weekly_hours();
+    /// An out-of-range or NaN `total_weekly_hours` or `work_percentage` is reset to its
+    /// default; every other field is kept (M2-F5: clamp individual invalid fields rather
+    /// than discarding the whole struct). When `first_work_day` is set and its year has no
+    /// carryover entry, a zeroed one is inserted so the auto-compute chain has a known
+    /// starting point; a user-defined value is never overwritten.
+    #[must_use]
+    pub fn normalized(mut self) -> Self {
+        if self.total_weekly_hours.is_nan() || !(0.0..=168.0).contains(&self.total_weekly_hours) {
+            self.total_weekly_hours = default_total_weekly_hours();
         }
-        if settings.work_percentage.is_nan() || !(0.0..=1.0).contains(&settings.work_percentage) {
-            settings.work_percentage = default_work_percentage();
+        if self.work_percentage.is_nan() || !(0.0..=1.0).contains(&self.work_percentage) {
+            self.work_percentage = default_work_percentage();
         }
-        settings.data_dir = data_dir.to_path_buf();
-        // Seed year-0 carryover (both 0) so the auto-compute chain has a known
-        // starting point.  Only inserted when first_work_day is configured and
-        // no entry exists yet — never overwrites a user-defined value.
-        if let Some(fwd) = settings.first_work_day {
-            settings
-                .carryover
+        if let Some(fwd) = self.first_work_day {
+            self.carryover
                 .entry(fwd.year())
                 .or_insert_with(|| YearCarryover {
                     overtime_hours: 0.0,
@@ -200,19 +181,15 @@ impl Settings {
                     ..Default::default()
                 });
         }
-        (settings, backup)
+        self
     }
+}
 
-    /// Persist the settings to `settings.json` in the data directory.
-    ///
-    /// # Errors
-    ///
-    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self) -> Result<(), super::StoreError> {
-        super::io::create_dir(&self.data_dir)?;
-        let path = Self::settings_path(&self.data_dir);
-        let json = super::io::to_json(&path, self)?;
-        super::io::atomic_write(&path, &json)
+/// Every field at its default and an empty data folder. Production code names the folder:
+/// [`Settings::new`], or the store's defaults with the default data folder.
+impl Default for Settings {
+    fn default() -> Self {
+        Self::new(PathBuf::new())
     }
 }
 
@@ -359,57 +336,6 @@ mod tests {
             ..Default::default()
         };
         assert!(s.validate().is_err());
-    }
-
-    #[test]
-    fn test_save_load_roundtrip() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let mut carryover = std::collections::BTreeMap::new();
-        // 2 days at 80% (6.56 h/day) = 13.12 h
-        carryover.insert(
-            2026,
-            YearCarryover {
-                holiday_hours: 13.12,
-                overtime_hours: 5.5,
-                legacy_holiday_days: 0.0,
-                is_user_defined: false,
-            },
-        );
-        let settings = Settings {
-            account_id: "12345".into(),
-            data_dir: dir.path().to_path_buf(),
-            total_weekly_hours: 41.0,
-            work_percentage: 0.8,
-            carryover,
-            ..Default::default()
-        };
-        settings.save().expect("save failed");
-
-        let loaded = Settings::load(dir.path()).0;
-        assert_eq!(loaded.account_id, "12345");
-        assert_eq!(loaded.work_percentage, 0.8);
-        assert_eq!(loaded.overtime_carryover_for(2026), 5.5);
-        assert!((loaded.effective_holiday_days_for(2026) - 27.0).abs() < 1e-9);
-        assert_eq!(loaded.data_dir, dir.path());
-    }
-
-    #[test]
-    fn test_load_missing_new_fields() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::create_dir_all(dir.path()).unwrap();
-        let json = r#"{
-            "account_id": "999",
-            "default_break_minutes": 60,
-            "total_holiday_days_per_year": 25,
-            "holiday_task_ids": []
-        }"#;
-        std::fs::write(dir.path().join("settings.json"), json).unwrap();
-
-        let loaded = Settings::load(dir.path()).0;
-        assert_eq!(loaded.account_id, "999");
-        assert_eq!(loaded.total_weekly_hours, 41.0);
-        assert_eq!(loaded.work_percentage, 1.0);
-        assert!(loaded.carryover.is_empty());
     }
 
     #[test]
@@ -630,5 +556,67 @@ mod tests {
         let s: Settings = serde_json::from_str(json).unwrap();
         assert_eq!(s.harvest_web_address, None);
         assert_eq!(Settings::default().harvest_web_address, None);
+    }
+
+    #[test]
+    fn new_names_the_data_folder_and_defaults_the_rest() {
+        let s = Settings::new(PathBuf::from("some/folder"));
+        assert_eq!(s.data_dir, PathBuf::from("some/folder"));
+        assert_eq!(s.total_weekly_hours, 41.0);
+        assert_eq!(s.work_percentage, 1.0);
+        assert_eq!(s.default_break_minutes, 60);
+        assert_eq!(s.total_holiday_days_per_year, 25);
+        assert!(s.account_id.is_empty() && s.carryover.is_empty() && !s.autostart);
+    }
+
+    #[test]
+    fn normalized_resets_out_of_range_numbers_and_keeps_the_rest() {
+        let s = Settings {
+            account_id: "keep".into(),
+            total_weekly_hours: 200.0,
+            work_percentage: f64::NAN,
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!(s.account_id, "keep");
+        assert_eq!(s.total_weekly_hours, 41.0);
+        assert_eq!(s.work_percentage, 1.0);
+        let s = Settings {
+            total_weekly_hours: 20.0,
+            work_percentage: 0.5,
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!((s.total_weekly_hours, s.work_percentage), (20.0, 0.5));
+    }
+
+    #[test]
+    fn normalized_seeds_the_first_year_carryover_without_overwriting() {
+        let fwd = Date::new(2025, 7, 1).unwrap();
+        let s = Settings {
+            first_work_day: Some(fwd),
+            ..Default::default()
+        }
+        .normalized();
+        let seeded = s.carryover.get(&2025).expect("seeded entry");
+        assert_eq!((seeded.overtime_hours, seeded.holiday_hours), (0.0, 0.0));
+
+        let mut carryover = BTreeMap::new();
+        carryover.insert(
+            2025,
+            YearCarryover {
+                overtime_hours: 3.0,
+                is_user_defined: true,
+                ..Default::default()
+            },
+        );
+        let s = Settings {
+            first_work_day: Some(fwd),
+            carryover,
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!(s.overtime_carryover_for(2025), 3.0);
+        assert!(Settings::default().normalized().carryover.is_empty());
     }
 }
