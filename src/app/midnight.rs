@@ -1,9 +1,10 @@
 //! The midnight split in the app (midnight-split spec, "When the split
-//! runs"): at startup, before the first frame.
+//! runs"): on every clock read that moves the local date forward, at
+//! startup, and first on a work-day transition while a split is pending.
 
 use std::collections::BTreeSet;
 
-use super::append_banner;
+use super::{EasyHarvest, WorkDayEditState, append_banner};
 use easy_harvest_core::state::midnight_split::{SplitOutcome, latest_open_before, split_open_day};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::work_day::WorkDay;
@@ -15,12 +16,57 @@ use easy_harvest_store::persistence::WorkDayStore;
 #[cfg(test)]
 mod tests;
 
+/// When the app last read the clock, and whether a split is waiting for an
+/// edit to close.
+#[derive(Debug, Clone, Copy)]
+pub struct MidnightState {
+    /// The local date of the last clock read.
+    last_seen: Date,
+    /// The date moved forward but the split has not run yet.
+    pending: bool,
+}
+
+impl MidnightState {
+    /// The state at `today`, with nothing pending.
+    #[must_use]
+    pub fn new(today: Date) -> Self {
+        Self {
+            last_seen: today,
+            pending: false,
+        }
+    }
+}
+
 /// What a split attempt did.
 pub(super) enum SplitRun {
     /// An edit is open on a date the split would write; nothing was written.
     Blocked,
     /// The split ran (or found nothing to do); the banner text, if any.
     Ran(Option<String>),
+}
+
+/// [`split`] after a clock read or before a transition; a corrupt month file
+/// it reads comes first in the banner.
+///
+/// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
+/// precedent `sync_tray_phase`.
+pub(super) fn split_open_days(
+    settings: &mut Settings,
+    in_memory: &mut WorkDayStore,
+    now: Timestamp,
+    zone: &Zone,
+    edit_date: Option<Date>,
+) -> SplitRun {
+    let mut corrupt = Vec::new();
+    let SplitRun::Ran(banner) = split(settings, in_memory, now, zone, edit_date, &mut corrupt)
+    else {
+        return SplitRun::Blocked;
+    };
+    let mut all = easy_harvest_store::io::corrupt_banner(&corrupt);
+    if let Some(banner) = banner {
+        append_banner(&mut all, banner);
+    }
+    SplitRun::Ran(all)
 }
 
 /// The split at startup, before the first frame: [`split`] with no edit
@@ -190,4 +236,68 @@ fn write_split(
         }
     }
     written
+}
+
+impl EasyHarvest {
+    /// After each clock read: a forward date change makes the split pending,
+    /// and a pending split runs unless an edit is open on a date it would
+    /// write. A backward change only updates the last-seen date.
+    ///
+    /// Synchronous in `update`: named exception to RSUI-08 (midnight-split
+    /// spec), precedent `sync_tray_phase`.
+    pub(super) fn on_clock_read(&mut self) {
+        let today = self.now.date();
+        let previous = std::mem::replace(&mut self.midnight.last_seen, today);
+        if today > previous {
+            self.midnight.pending = true;
+        }
+        if !self.midnight.pending {
+            return;
+        }
+        let edit_date = self.work_day_edit.edit_mode.then_some(self.current_date);
+        let run = split_open_days(
+            &mut self.settings,
+            &mut self.work_day_store,
+            self.now_stamp,
+            &self.zone,
+            edit_date,
+        );
+        if let SplitRun::Ran(banner) = run {
+            self.midnight.pending = false;
+            if let Some(banner) = banner {
+                append_banner(&mut self.error_banner, banner);
+            }
+            #[cfg(not(target_os = "macos"))]
+            self.sync_tray_phase();
+        }
+    }
+
+    /// Before a work-day transition: a pending split closes the open edit
+    /// without saving it, then runs, so the transition acts on its result.
+    ///
+    /// Synchronous in `update`: named exception to RSUI-08 (midnight-split
+    /// spec), precedent `sync_tray_phase`.
+    pub(super) fn split_before_transition(&mut self) {
+        if !self.midnight.pending {
+            return;
+        }
+        if self.work_day_edit.edit_mode {
+            self.work_day_edit = WorkDayEditState::default();
+            append_banner(
+                &mut self.error_banner,
+                "Your unsaved work-day edit was discarded: the day was split at midnight.".into(),
+            );
+        }
+        let run = split_open_days(
+            &mut self.settings,
+            &mut self.work_day_store,
+            self.now_stamp,
+            &self.zone,
+            None,
+        );
+        self.midnight.pending = false;
+        if let SplitRun::Ran(Some(banner)) = run {
+            append_banner(&mut self.error_banner, banner);
+        }
+    }
 }

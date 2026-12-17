@@ -65,6 +65,7 @@ pub use billable::{BillablePageState, BillableSummary};
 pub use entries::EntryForm;
 pub use entries::EntryMsg;
 pub(crate) use entries::template_choice_message;
+pub use midnight::MidnightState;
 pub use project_tracking::ProjectTrackingMsg;
 pub use project_tracking::{
     BudgetForm, BudgetSummary, DragState, ProjectTrackingPageState, SplitState,
@@ -302,6 +303,8 @@ pub struct EasyHarvest {
     pub settings_form: SettingsFormState,
     pub template_form: TemplateFormState,
     pub work_day_edit: WorkDayEditState,
+    /// Last-seen date and whether a midnight split is pending.
+    pub midnight: MidnightState,
     pub vacation: VacationPageState,
     pub billable: BillablePageState,
     pub project_tracking: ProjectTrackingPageState,
@@ -564,6 +567,7 @@ impl EasyHarvest {
     /// Re-read the clock; called at the top of every `update`.
     pub(super) fn refresh_now(&mut self) {
         (self.now_stamp, self.zone, self.now) = self.clock.read();
+        self.on_clock_read();
     }
 
     pub(crate) fn new() -> (Self, Task<Message>) {
@@ -638,6 +642,7 @@ impl EasyHarvest {
             settings_form,
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
+            midnight: MidnightState::new(today),
             vacation: VacationPageState::new(today.year()),
             date_picker: DatePickerState::new(today),
             billable: BillablePageState::new(today.year()),
@@ -767,6 +772,7 @@ impl EasyHarvest {
         let today = Date::new(2025, 1, 15).unwrap();
         let settings = Settings {
             data_dir: data_dir.to_path_buf(),
+            midnight_split_since: Date::new(2025, 1, 1),
             ..Default::default()
         };
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
@@ -812,6 +818,7 @@ impl EasyHarvest {
             settings_form: SettingsFormState::new(today.year()),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
+            midnight: MidnightState::new(today),
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
             project_tracking: ProjectTrackingPageState::new(data_dir, today.year(), today).0,

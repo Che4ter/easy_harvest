@@ -5070,22 +5070,26 @@ fn hidden_window_shown_after_midnight_shows_new_day() {
     assert_eq!(app.now.date(), day.add_days(1).unwrap());
 }
 
-/// Today's behaviour, unchanged: the work-day record is keyed by the day it
-/// started on and stays running after midnight; a tick does not touch it.
+/// A work day running at midnight ends at 24:00 and continues on the new day.
 #[test]
-fn timer_running_across_midnight_keeps_its_start_day() {
+fn timer_running_across_midnight_continues_on_the_new_day() {
+    use easy_harvest_core::state::work_day::{DayEnd, WorkPhase};
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
+    let start_day = Date::new(2025, 1, 14).unwrap();
+    app.current_date = start_day;
     app.clock = clock_at(BEFORE_MIDNIGHT);
     drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
-    let start_day = app.now.date();
 
     app.clock = clock_at(BEFORE_MIDNIGHT + 2);
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
-    let started = app.work_day_store.get_or_default(start_day);
-    assert!(started.start_time.is_some() && started.end_time.is_none());
-    let next = app.work_day_store.get_or_default(app.now.date());
-    assert!(next.start_time.is_none());
+    let store = WorkDayStore::load(dir.path(), 2025, 1).0;
+    assert_eq!(
+        store.get(start_day).unwrap().day_end(),
+        Some(DayEnd::Midnight)
+    );
+    let next = store.get(start_day.add_days(1).unwrap()).unwrap();
+    assert_eq!(next.phase(), WorkPhase::Working);
 }
 
 #[tokio::test]

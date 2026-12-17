@@ -1,7 +1,15 @@
 use super::*;
+use crate::app::{Clock, Message, WorkDayMsg};
 use easy_harvest_core::state::work_day::{DayEnd, WorkPhase};
 use easy_harvest_core::time::{Time, UtcOffset};
 use std::path::Path;
+
+/// 2025-01-14 21:00 UTC.
+const JAN14_2100: i64 = 1_736_888_400;
+/// 2025-01-15 00:30 UTC.
+const JAN15_0030: i64 = 1_736_901_000;
+/// 2025-01-15 01:30 UTC.
+const JAN15_0130: i64 = 1_736_904_600;
 
 fn d(y: i32, m: u32, day: u32) -> Date {
     Date::new(y, m, day).unwrap()
@@ -11,13 +19,31 @@ fn t(h: u32, m: u32) -> Time {
     Time::new(h, m, 0).unwrap()
 }
 
+fn fixed(seconds: i64) -> Clock {
+    Clock::Fixed(Timestamp::from_unix_seconds(seconds).unwrap())
+}
+
 fn instant_utc(date: Date, h: u32, m: u32) -> Timestamp {
     Zone::utc().instant(date, t(h, m), None).unwrap()
 }
 
+fn at_utc(date: Date, h: u32, m: u32) -> Clock {
+    Clock::Fixed(instant_utc(date, h, m))
+}
+
+fn utc0() -> UtcOffset {
+    UtcOffset::from_seconds(0).unwrap()
+}
+
 fn open_at(date: Date, h: u32, m: u32) -> WorkDay {
     let mut day = WorkDay::new(date);
-    day.start(t(h, m), UtcOffset::from_seconds(0).unwrap());
+    day.start(t(h, m), utc0());
+    day
+}
+
+fn ended(date: Date, from: (u32, u32), to: (u32, u32)) -> WorkDay {
+    let mut day = open_at(date, from.0, from.1);
+    day.end(t(to.0, to.1), utc0());
     day
 }
 
@@ -31,6 +57,23 @@ fn write(dir: &Path, day: WorkDay) {
     store.save(dir).unwrap();
 }
 
+fn send(app: &mut EasyHarvest, msg: WorkDayMsg) {
+    drop(app.update(Message::WorkDay(msg)));
+}
+
+fn tick(app: &mut EasyHarvest) {
+    send(app, WorkDayMsg::Tick);
+}
+
+/// The app with a work day started at 21:00 on 14 Jan, shown on 14 Jan.
+fn started_jan14(dir: &Path) -> EasyHarvest {
+    let mut app = EasyHarvest::test_instance(dir);
+    app.clock = fixed(JAN14_2100);
+    app.current_date = d(2025, 1, 14);
+    send(&mut app, WorkDayMsg::Start);
+    app
+}
+
 fn hh_mm(day: &WorkDay) -> (Option<String>, Option<String>) {
     (
         day.start_time.map(Time::hh_mm),
@@ -40,6 +83,30 @@ fn hh_mm(day: &WorkDay) -> (Option<String>, Option<String>) {
 
 fn span(from: &str, to: &str) -> (Option<String>, Option<String>) {
     (Some(from.to_owned()), Some(to.to_owned()))
+}
+
+fn banner(app: &EasyHarvest) -> String {
+    app.error_banner.clone().unwrap_or_default()
+}
+
+#[test]
+fn tick_after_midnight_splits_the_running_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    app.clock = fixed(JAN15_0130);
+    send(&mut app, WorkDayMsg::End);
+
+    let now = app.now_stamp;
+    let store = disk(dir.path(), d(2025, 1, 1));
+    let jan14 = store.get(d(2025, 1, 14)).unwrap();
+    assert_eq!(hh_mm(jan14), span("21:00", "24:00"));
+    assert_eq!(jan14.worked_hours(now, &app.zone), 3.0);
+    let jan15 = store.get(d(2025, 1, 15)).unwrap();
+    assert_eq!(hh_mm(jan15), span("00:00", "01:30"));
+    assert_eq!(jan15.worked_hours(now, &app.zone), 1.5);
+    assert_eq!(app.error_banner, None);
 }
 
 #[test]
@@ -92,6 +159,299 @@ fn first_split_records_when_splitting_began() {
     assert_eq!(settings.midnight_split_since, Some(d(2025, 1, 13)));
     let saved = easy_harvest_store::settings::load(dir.path()).0;
     assert_eq!(saved.midnight_split_since, Some(d(2025, 1, 13)));
+}
+
+#[test]
+fn backward_date_change_neither_splits_nor_records_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let jan13 = d(2025, 1, 13);
+    write(dir.path(), open_at(jan13, 21, 0));
+    let mut app = EasyHarvest::test_instance(dir.path());
+    send(&mut app, WorkDayMsg::Start);
+    app.clock = at_utc(d(2025, 1, 14), 23, 0);
+    tick(&mut app);
+
+    let store = disk(dir.path(), jan13);
+    assert_eq!(store.get(jan13).unwrap().day_end(), None);
+    assert!(store.get(d(2025, 1, 14)).is_none());
+    let jan15 = store.get(d(2025, 1, 15)).unwrap();
+    assert_eq!(hh_mm(jan15), (Some("12:00".to_owned()), None));
+
+    // The backward change moved the last-seen date: the next forward change splits.
+    app.clock = at_utc(d(2025, 1, 15), 13, 0);
+    tick(&mut app);
+    let store = disk(dir.path(), jan13);
+    assert_eq!(store.get(jan13).unwrap().day_end(), Some(DayEnd::Midnight));
+    assert_eq!(
+        hh_mm(store.get(d(2025, 1, 14)).unwrap()),
+        span("00:00", "24:00")
+    );
+}
+
+#[test]
+fn split_waits_for_an_edit_of_an_affected_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    send(&mut app, WorkDayMsg::EditStart);
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    let store = disk(dir.path(), d(2025, 1, 14));
+    assert_eq!(store.get(d(2025, 1, 14)).unwrap().day_end(), None);
+    assert!(store.get(d(2025, 1, 15)).is_none());
+
+    send(&mut app, WorkDayMsg::EditCancel);
+    tick(&mut app);
+    let store = disk(dir.path(), d(2025, 1, 14));
+    assert_eq!(
+        store.get(d(2025, 1, 14)).unwrap().day_end(),
+        Some(DayEnd::Midnight)
+    );
+    assert_eq!(
+        store.get(d(2025, 1, 15)).unwrap().phase(),
+        WorkPhase::Working
+    );
+}
+
+#[test]
+fn edit_of_an_unaffected_date_does_not_delay_the_split() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    app.current_date = d(2025, 1, 10);
+    send(&mut app, WorkDayMsg::EditStart);
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    assert!(app.work_day_edit.edit_mode);
+    let store = disk(dir.path(), d(2025, 1, 14));
+    assert_eq!(
+        store.get(d(2025, 1, 14)).unwrap().day_end(),
+        Some(DayEnd::Midnight)
+    );
+    assert_eq!(
+        store.get(d(2025, 1, 15)).unwrap().phase(),
+        WorkPhase::Working
+    );
+}
+
+#[test]
+fn ending_yesterday_in_edit_leaves_nothing_to_split() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    send(&mut app, WorkDayMsg::EditStart);
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    send(&mut app, WorkDayMsg::EndInputChanged("23:00".into()));
+    send(&mut app, WorkDayMsg::EditSave);
+    tick(&mut app);
+
+    let store = disk(dir.path(), d(2025, 1, 14));
+    let jan14 = store.get(d(2025, 1, 14)).unwrap();
+    assert_eq!(jan14.day_end(), Some(DayEnd::At(t(23, 0))));
+    assert!(!jan14.ends_at_midnight);
+    assert!(store.get(d(2025, 1, 15)).is_none());
+    assert!(app.work_day_store.get(d(2025, 1, 15)).is_none());
+}
+
+#[test]
+fn tray_transition_while_pending_discards_the_edit_then_ends_today() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    send(&mut app, WorkDayMsg::EditStart);
+    send(&mut app, WorkDayMsg::StartInputChanged("20:00".into()));
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    app.clock = fixed(JAN15_0130);
+    send(&mut app, WorkDayMsg::End);
+
+    assert!(!app.work_day_edit.edit_mode);
+    assert!(banner(&app).contains("discarded"), "{}", banner(&app));
+    let store = disk(dir.path(), d(2025, 1, 14));
+    assert_eq!(
+        hh_mm(store.get(d(2025, 1, 14)).unwrap()),
+        span("21:00", "24:00")
+    );
+    assert_eq!(
+        hh_mm(store.get(d(2025, 1, 15)).unwrap()),
+        span("00:00", "01:30")
+    );
+}
+
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn tray_phase_follows_the_split() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    app.clock = at_utc(d(2025, 1, 14), 23, 30);
+    send(&mut app, WorkDayMsg::StartBreak);
+    *app.tray_phase.lock().unwrap() = WorkPhase::NotStarted;
+    app.clock = fixed(JAN15_0030);
+    // Any message reads the clock; this one does not sync the tray itself.
+    drop(app.update(Message::TabPressed { shift: false }));
+    assert_eq!(*app.tray_phase.lock().unwrap(), WorkPhase::OnBreak);
+}
+
+#[test]
+fn an_existing_later_record_stops_the_continuation() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), open_at(d(2025, 1, 12), 21, 0));
+    write(dir.path(), ended(d(2025, 1, 14), (8, 0), (17, 0)));
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.midnight = MidnightState::new(d(2025, 1, 14));
+    app.clock = at_utc(d(2025, 1, 15), 10, 0);
+    tick(&mut app);
+
+    let store = disk(dir.path(), d(2025, 1, 12));
+    assert_eq!(
+        hh_mm(store.get(d(2025, 1, 12)).unwrap()),
+        span("21:00", "24:00")
+    );
+    assert_eq!(
+        hh_mm(store.get(d(2025, 1, 13)).unwrap()),
+        span("00:00", "24:00")
+    );
+    let jan14 = store.get(d(2025, 1, 14)).unwrap();
+    assert_eq!(hh_mm(jan14), span("08:00", "17:00"));
+    assert!(!jan14.ends_at_midnight);
+    assert!(store.get(d(2025, 1, 15)).is_none());
+    let text = banner(&app);
+    assert!(
+        text.contains("12.01.2025") && text.contains("ended at midnight"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_later_record_without_a_start_does_not_stop_the_continuation() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), open_at(d(2025, 1, 12), 21, 0));
+    write(dir.path(), WorkDay::new(d(2025, 1, 13)));
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.midnight = MidnightState::new(d(2025, 1, 14));
+    tick(&mut app);
+
+    let store = disk(dir.path(), d(2025, 1, 12));
+    assert_eq!(
+        hh_mm(store.get(d(2025, 1, 13)).unwrap()),
+        span("00:00", "24:00")
+    );
+    assert_eq!(
+        hh_mm(store.get(d(2025, 1, 14)).unwrap()),
+        span("00:00", "24:00")
+    );
+    assert_eq!(
+        store.get(d(2025, 1, 15)).unwrap().phase(),
+        WorkPhase::Working
+    );
+    assert_eq!(app.error_banner, None);
+}
+
+#[test]
+fn open_day_before_split_since_gets_the_correction_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), open_at(d(2025, 1, 13), 21, 0));
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.midnight_split_since = Some(d(2025, 1, 14));
+    app.midnight = MidnightState::new(d(2025, 1, 14));
+    tick(&mut app);
+
+    let store = disk(dir.path(), d(2025, 1, 13));
+    assert_eq!(store.get(d(2025, 1, 13)).unwrap().day_end(), None);
+    assert!(store.get(d(2025, 1, 14)).is_none());
+    let text = banner(&app);
+    assert!(
+        text.contains("13.01.2025") && text.contains("never ended"),
+        "{text}"
+    );
+}
+
+#[test]
+fn split_reads_month_files_fresh_and_is_idempotent() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    // Another machine ended the day and synced the file.
+    write(dir.path(), ended(d(2025, 1, 14), (21, 0), (23, 0)));
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+
+    let file = dir.path().join("work_days/2025-01.json");
+    let store = disk(dir.path(), d(2025, 1, 14));
+    assert_eq!(
+        hh_mm(store.get(d(2025, 1, 14)).unwrap()),
+        span("21:00", "23:00")
+    );
+    assert!(store.get(d(2025, 1, 15)).is_none());
+    assert!(app.work_day_store.get(d(2025, 1, 15)).is_none());
+
+    let before = std::fs::read(&file).unwrap();
+    app.clock = at_utc(d(2025, 1, 16), 0, 30);
+    tick(&mut app);
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(app.error_banner, None);
+}
+
+#[test]
+fn a_second_forward_change_after_a_split_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    let file = dir.path().join("work_days/2025-01.json");
+    let before = std::fs::read(&file).unwrap();
+    // Not a forward change by itself: pretend another date was seen in between.
+    app.midnight = MidnightState::new(d(2025, 1, 14));
+    tick(&mut app);
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+}
+
+#[test]
+fn unreadable_month_file_blocks_the_split() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    let work_days = dir.path().join("work_days");
+    std::fs::remove_file(work_days.join("2025-01.json")).unwrap();
+    std::fs::create_dir(work_days.join("2025-01.json")).unwrap();
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+
+    assert!(
+        banner(&app).contains("Failed to save work day"),
+        "{}",
+        banner(&app)
+    );
+    let names: Vec<_> = std::fs::read_dir(&work_days)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["2025-01.json"]);
+}
+
+#[test]
+fn split_across_month_and_year_boundaries_writes_both_files() {
+    for (open, today) in [
+        (d(2026, 11, 30), d(2026, 12, 1)),
+        (d(2026, 12, 31), d(2027, 1, 1)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.clock = at_utc(open, 21, 0);
+        app.current_date = d(open.year(), open.month(), 15);
+        app.maybe_reload_work_day_store();
+        send(&mut app, WorkDayMsg::Start);
+        app.clock = at_utc(today, 0, 30);
+        tick(&mut app);
+
+        assert_eq!(
+            app.work_day_store.get(open).unwrap().day_end(),
+            Some(DayEnd::Midnight)
+        );
+        let today_record = disk(dir.path(), today);
+        let day = today_record.get(today).unwrap();
+        assert_eq!(day.start_time, Some(t(0, 0)));
+        assert_eq!(day.phase(), WorkPhase::Working);
+        assert_eq!(
+            disk(dir.path(), open).get(open).unwrap().day_end(),
+            Some(DayEnd::Midnight)
+        );
+    }
 }
 
 #[test]
