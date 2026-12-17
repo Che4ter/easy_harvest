@@ -440,6 +440,18 @@ pub fn run() -> iced::Result {
         .run()
 }
 
+/// Re-registers the autostart entry with the current executable path, so the registry key stays
+/// correct if the binary is ever renamed or moved.
+/// A no-op on other platforms.
+fn refresh_autostart_entry() {
+    #[cfg(target_os = "windows")]
+    if autostart::is_enabled()
+        && let Err(e) = autostart::enable()
+    {
+        tracing::warn!(error = %e, "could not refresh the autostart entry");
+    }
+}
+
 // ── Init ──────────────────────────────────────────────────────────────────────
 
 /// Prints only the current page: the full state is large and holds the
@@ -558,6 +570,8 @@ impl EasyHarvest {
 
         let (bootstrap, boot_corrupt) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
+        // After logging starts, so a failed refresh reaches the log.
+        refresh_autostart_entry();
         let clock = Clock::System;
         let now_stamp = clock.now();
         let now = clock.local_at(now_stamp);
