@@ -38,7 +38,7 @@ pub const FORM_FIELD_GAP: f32 = 4.0;
 /// Format decimal hours as `h:mm` (e.g. 6.6 → "6:36", -0.25 → "-0:15").
 pub fn fmt_hm(hours: f64) -> String {
     let sign = if hours < 0.0 { "-" } else { "" };
-    let total_mins = crate::state::work_day::hours_to_minutes(hours.abs());
+    let total_mins = easy_harvest_core::state::work_day::hours_to_minutes(hours.abs());
     let h = total_mins / 60;
     let m = total_mins % 60;
     format!("{sign}{h}:{m:02}")

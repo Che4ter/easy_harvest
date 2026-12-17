@@ -1,25 +1,25 @@
 use iced::widget::{Space, button, container, row, text};
 use iced::{self, Color, Element, Subscription, Task, Theme, font, keyboard, window};
 
-use crate::autostart;
-use crate::harvest::client::HarvestClient;
-use crate::harvest::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, UpdateTimeEntry};
-use crate::state::cache::ProjectCache;
-use crate::state::favorites::{Favorites, ProjectOption};
-use crate::state::overtime_adjustments::OvertimeAdjustmentStore;
-use crate::state::settings::Settings;
-use crate::state::templates::{TemplateChoice, Templates};
-#[cfg(not(target_os = "macos"))]
-use crate::state::work_day::WorkPhase;
-use crate::stats::{HolidayStats, YearBalance};
-use crate::store::bootstrap::BootstrapConfig;
-use crate::store::persistence::WorkDayStore;
-use crate::time::{Date, LocalDateTime, Timestamp};
 use crate::ui::{
     ACCENT, BACKGROUND, DANGER, SUCCESS, TEXT_PRIMARY, billable_view, day_view,
     project_tracking_view, settings_view, stats_view, team_view, vacation_view,
 };
-use crate::update_installer::{InstallError, UpdateAssets};
+use easy_harvest_core::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, UpdateTimeEntry};
+use easy_harvest_core::state::cache::ProjectCache;
+use easy_harvest_core::state::favorites::{Favorites, ProjectOption};
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
+use easy_harvest_core::state::settings::Settings;
+use easy_harvest_core::state::templates::{TemplateChoice, Templates};
+#[cfg(not(target_os = "macos"))]
+use easy_harvest_core::state::work_day::WorkPhase;
+use easy_harvest_core::stats::{HolidayStats, YearBalance};
+use easy_harvest_core::time::{Date, LocalDateTime, Timestamp};
+use easy_harvest_harvest::client::HarvestClient;
+use easy_harvest_platform::autostart;
+use easy_harvest_store::bootstrap::BootstrapConfig;
+use easy_harvest_store::persistence::WorkDayStore;
+use easy_harvest_update::installer::{InstallError, UpdateAssets};
 
 /// Log an error and return the text to show the user.
 ///
@@ -29,8 +29,8 @@ use crate::update_installer::{InstallError, UpdateAssets};
 /// secret or a response body.
 pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
     let path = e
-        .downcast_ref::<crate::store::StoreError>()
-        .and_then(crate::store::StoreError::path);
+        .downcast_ref::<easy_harvest_store::StoreError>()
+        .and_then(easy_harvest_store::StoreError::path);
     if let Some(path) = path {
         tracing::error!(error = %e, path = %path.display(), "operation failed");
     } else {
@@ -41,8 +41,6 @@ pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
 
 mod assignments;
 mod billable;
-// Shim: the budget split moved to `easy_harvest_core::budget_split` (ADR-0006).
-use easy_harvest_core::budget_split;
 mod entries;
 mod project_tracking;
 mod settings;
@@ -58,7 +56,6 @@ mod work_day;
 
 pub use billable::BillableMsg;
 pub use billable::{BillablePageState, BillableSummary};
-pub use budget_split::{ManagedBudget, PersonSplit, Segment};
 pub use entries::EntryForm;
 pub use entries::EntryMsg;
 pub(crate) use entries::template_choice_message;
@@ -282,7 +279,7 @@ pub struct EasyHarvest {
     pub settings: Settings,
     pub client: Option<HarvestClient>,
     /// Where the Harvest API token is persisted (the OS credential store).
-    pub credentials: Box<dyn crate::store::token::CredentialStore>,
+    pub credentials: Box<dyn easy_harvest_store::token::CredentialStore>,
     /// Harvest user-id of the authenticated account.
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
@@ -300,7 +297,7 @@ pub struct EasyHarvest {
     pub work_day_store: WorkDayStore,
     pub year_balance: Option<YearBalance>,
     pub holiday_stats: Option<HolidayStats>,
-    pub month_summaries: Option<Vec<crate::stats::MonthSummary>>,
+    pub month_summaries: Option<Vec<easy_harvest_core::stats::MonthSummary>>,
     pub loading: bool,
     pub error_banner: Option<String>,
     /// Token storage problem (e.g. the token is only held for this session).
@@ -340,7 +337,7 @@ pub struct EasyHarvest {
     pub vacation: VacationPageState,
     pub billable: BillablePageState,
     pub project_tracking: ProjectTrackingPageState,
-    pub team_settings: crate::state::team::TeamSettings,
+    pub team_settings: easy_harvest_core::state::team::TeamSettings,
     pub team: TeamPageState,
     pub date_picker: DatePickerState,
 
@@ -349,7 +346,7 @@ pub struct EasyHarvest {
     pub update_state: UpdateState,
 
     /// Past weeks with unsubmitted time, oldest first (last successful check).
-    pub unsubmitted_weeks: Vec<crate::unsubmitted::UnsubmittedWeek>,
+    pub unsubmitted_weeks: Vec<easy_harvest_core::unsubmitted::UnsubmittedWeek>,
     /// When the last check was started — throttles window-reopen checks.
     pub unsubmitted_checked_at: Option<std::time::Instant>,
     /// ✕ pressed this session; deliberately not persisted.
@@ -464,7 +461,7 @@ struct StartupStores {
     templates: Templates,
     project_tracking: ProjectTrackingPageState,
     overtime_adjustments: OvertimeAdjustmentStore,
-    team_settings: crate::state::team::TeamSettings,
+    team_settings: easy_harvest_core::state::team::TeamSettings,
     banner: Option<String>,
 }
 
@@ -482,27 +479,28 @@ pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
 /// `autostart_enabled` is the OS autostart state the settings page shows.
 fn load_startup_stores(
     bootstrap: &BootstrapConfig,
-    bootstrap_corrupt: Option<crate::store::io::CorruptFile>,
+    bootstrap_corrupt: Option<easy_harvest_store::io::CorruptFile>,
     today: Date,
     autostart_enabled: bool,
 ) -> StartupStores {
     let mut corrupt = Vec::new();
     corrupt.extend(bootstrap_corrupt);
-    let (mut settings, c) = crate::store::settings::load(&bootstrap.data_dir);
+    let (mut settings, c) = easy_harvest_store::settings::load(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
     corrupt.extend(c);
     let (work_day_store, c) = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
     corrupt.extend(c);
-    let (favorites, c) = crate::store::favorites::load(&settings.data_dir);
+    let (favorites, c) = easy_harvest_store::favorites::load(&settings.data_dir);
     corrupt.extend(c);
-    let (templates, c) = crate::store::templates::load(&settings.data_dir);
+    let (templates, c) = easy_harvest_store::templates::load(&settings.data_dir);
     corrupt.extend(c);
     let (project_tracking, c) =
         ProjectTrackingPageState::new(&settings.data_dir, today.year(), today);
     corrupt.extend(c);
-    let (overtime_adjustments, c) = crate::store::overtime_adjustments::load(&settings.data_dir);
+    let (overtime_adjustments, c) =
+        easy_harvest_store::overtime_adjustments::load(&settings.data_dir);
     corrupt.extend(c);
-    let (team_settings, c) = crate::store::team::load(&settings.data_dir);
+    let (team_settings, c) = easy_harvest_store::team::load(&settings.data_dir);
     corrupt.extend(c);
     StartupStores {
         settings,
@@ -512,7 +510,7 @@ fn load_startup_stores(
         project_tracking,
         overtime_adjustments,
         team_settings,
-        banner: crate::store::io::corrupt_banner(&corrupt),
+        banner: easy_harvest_store::io::corrupt_banner(&corrupt),
     }
 }
 
@@ -533,7 +531,7 @@ fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState 
     let init_holidays = settings.total_holiday_days_per_year.to_string();
     let init_first_work_day = settings
         .first_work_day
-        .map_or_default(crate::time::Date::swiss);
+        .map_or_default(easy_harvest_core::time::Date::swiss);
     let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
     SettingsFormState {
         weekly_hours_input: init_weekly,
@@ -579,11 +577,11 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
-        let credentials: Box<dyn crate::store::token::CredentialStore> =
-            Box::new(crate::store::token::OsKeyring);
+        let credentials: Box<dyn easy_harvest_store::token::CredentialStore> =
+            Box::new(easy_harvest_store::token::OsKeyring);
         // Migrates a legacy plaintext token file; applied below by
         // `apply_token_load` (with no token the Settings page opens).
-        let loaded_token = crate::store::token::load(&*credentials, &settings.data_dir);
+        let loaded_token = easy_harvest_store::token::load(&*credentials, &settings.data_dir);
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
@@ -712,7 +710,7 @@ impl EasyHarvest {
     /// `None` both when not impersonating and when `self.impersonating`
     /// points at an id no longer present in the roster (defensive; the
     /// Team tab only ever dispatches `ImpersonationStart` with a live id).
-    pub fn impersonated_member(&self) -> Option<&crate::state::team::TeamMember> {
+    pub fn impersonated_member(&self) -> Option<&easy_harvest_core::state::team::TeamMember> {
         self.impersonating
             .and_then(|id| self.team_settings.member(id))
     }
@@ -731,7 +729,7 @@ impl EasyHarvest {
 
     /// Apply the token loaded at startup: build the client, pick the first
     /// page and keep any storage problem as the token notice.
-    fn apply_token_load(&mut self, loaded: crate::store::token::TokenLoad) {
+    fn apply_token_load(&mut self, loaded: easy_harvest_store::token::TokenLoad) {
         self.token_notice = loaded.notice();
         self.client = loaded
             .token
@@ -757,8 +755,8 @@ impl EasyHarvest {
             ..Default::default()
         };
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
-        let overtime_adjustments = crate::store::overtime_adjustments::load(data_dir).0;
-        let team_settings = crate::store::team::load(data_dir).0;
+        let overtime_adjustments = easy_harvest_store::overtime_adjustments::load(data_dir).0;
+        let team_settings = easy_harvest_store::team::load(data_dir).0;
         // 2025-01-15 12:00:00 UTC.
         let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
         let clock = Clock::Fixed(now_stamp);
@@ -769,7 +767,7 @@ impl EasyHarvest {
             now_stamp,
             settings,
             client: None,
-            credentials: Box::new(crate::store::token::fake::MemoryStore::default()),
+            credentials: Box::new(easy_harvest_store::token::fake::MemoryStore::default()),
             harvest_user_id: None,
             harvest_user_is_admin: false,
             assignments: Vec::new(),

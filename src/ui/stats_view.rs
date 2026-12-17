@@ -7,9 +7,9 @@ use super::{
     refresh_btn, section_heading,
 };
 use crate::app::{EasyHarvest, Message, OvertimeAdjustmentForm, StatsMsg};
-use crate::state::overtime_adjustments::OvertimeAdjustment;
-use crate::stats::MonthSummary;
-use crate::time::Date;
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
+use easy_harvest_core::stats::MonthSummary;
+use easy_harvest_core::time::Date;
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.overtime_year;

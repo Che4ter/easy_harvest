@@ -3,11 +3,12 @@ use super::tasks::{
     load_project_cache, on_blocking_pool, save_project_cache,
 };
 use super::*;
-use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
-use crate::holidays::YearCarryover;
-use crate::secret::ApiToken;
-use crate::state::project_budgets::BudgetScope;
-use crate::stats::PeriodStats;
+use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit};
+use easy_harvest_core::holidays::YearCarryover;
+use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, UserRef};
+use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::state::project_budgets::BudgetScope;
+use easy_harvest_core::stats::PeriodStats;
 
 #[test]
 fn build_vacation_entries_skips_weekends() {
@@ -65,7 +66,7 @@ fn validate_profile_valid() {
     assert_eq!(p.holidays, 25);
     assert_eq!(
         p.first_work_day,
-        Some(crate::time::Date::new(2025, 6, 1).unwrap())
+        Some(easy_harvest_core::time::Date::new(2025, 6, 1).unwrap())
     );
 }
 
@@ -241,7 +242,7 @@ fn make_entry(id: i64, project_id: i64, task_id: i64, hours: f64, billable: bool
 
 #[test]
 fn budget_summary_single_budget() {
-    use crate::state::project_budgets::ProjectBudget;
+    use easy_harvest_core::state::project_budgets::ProjectBudget;
 
     let budgets = vec![ProjectBudget {
         id: 1,
@@ -264,7 +265,7 @@ fn budget_summary_single_budget() {
 
 #[test]
 fn budget_summary_no_matching_entries() {
-    use crate::state::project_budgets::ProjectBudget;
+    use easy_harvest_core::state::project_budgets::ProjectBudget;
 
     let budgets = vec![ProjectBudget {
         id: 1,
@@ -283,7 +284,7 @@ fn budget_summary_no_matching_entries() {
 
 #[test]
 fn budget_summary_task_id_filtering() {
-    use crate::state::project_budgets::ProjectBudget;
+    use easy_harvest_core::state::project_budgets::ProjectBudget;
 
     let budgets = vec![ProjectBudget {
         id: 1,
@@ -304,7 +305,7 @@ fn budget_summary_task_id_filtering() {
 
 #[test]
 fn budget_summary_multiple_budgets() {
-    use crate::state::project_budgets::ProjectBudget;
+    use easy_harvest_core::state::project_budgets::ProjectBudget;
 
     let budgets = vec![
         ProjectBudget {
@@ -341,7 +342,7 @@ fn budget_summary_running_timer_uses_hours_field() {
     // compute_budget_summaries uses e.hours unconditionally — this test documents
     // and locks that semantic. If the intent ever changes to exclude in-progress
     // timer time, update this test and the implementation together.
-    use crate::state::project_budgets::ProjectBudget;
+    use easy_harvest_core::state::project_budgets::ProjectBudget;
 
     let budget = ProjectBudget {
         id: 1,
@@ -604,10 +605,10 @@ fn budget_form_validate_rejects_infinity() {
 
 #[test]
 fn effective_holiday_days_before_employment_returns_zero() {
-    use crate::state::settings::Settings;
+    use easy_harvest_core::state::settings::Settings;
     let s = Settings {
         total_holiday_days_per_year: 25,
-        first_work_day: Some(crate::time::Date::new(2025, 6, 1).unwrap()),
+        first_work_day: Some(easy_harvest_core::time::Date::new(2025, 6, 1).unwrap()),
         ..Default::default()
     };
     // 2024 is entirely before employment started — must be 0.
@@ -641,7 +642,7 @@ fn settings_load_invalid_hours_preserves_account_id() {
     }"#;
     std::fs::write(dir.path().join("settings.json"), json).unwrap();
 
-    let loaded = crate::store::settings::load(dir.path()).0;
+    let loaded = easy_harvest_store::settings::load(dir.path()).0;
     // account_id must be preserved even though total_weekly_hours was invalid.
     assert_eq!(
         loaded.account_id, "preserve-me",
@@ -694,7 +695,7 @@ fn zero_holiday_stats() -> HolidayStats {
 fn carryover_reset_preserves_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(easy_harvest_core::time::Date::new(2025, 1, 1).unwrap());
 
     // A manually entered carryover — must survive Reset.
     app.settings.carryover.insert(
@@ -739,7 +740,7 @@ fn carryover_reset_preserves_user_defined() {
 fn carryover_sync_loaded_skips_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(easy_harvest_core::time::Date::new(2025, 1, 1).unwrap());
 
     // Suppose the user manually entered carryover for 2026.
     app.settings.carryover.insert(
@@ -782,7 +783,7 @@ fn carryover_sync_loaded_skips_user_defined() {
 fn carryover_sync_loaded_err_inserts_tombstone() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(easy_harvest_core::time::Date::new(2025, 1, 1).unwrap());
 
     // No carryover for 2026 yet.
     assert!(!app.settings.carryover.contains_key(&2026));
@@ -813,7 +814,7 @@ fn carryover_sync_loaded_err_inserts_tombstone() {
 fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(easy_harvest_core::time::Date::new(2025, 1, 1).unwrap());
 
     // User manually set carryover for 2026 before sync ran.
     app.settings.carryover.insert(
@@ -853,7 +854,7 @@ fn holiday_assignment(
     task_id: i64,
     billable: bool,
 ) -> ProjectAssignment {
-    use crate::harvest::models::ProjectTaskAssignment;
+    use easy_harvest_core::models::ProjectTaskAssignment;
     ProjectAssignment {
         id: assignment_id,
         project: ProjectRef {
@@ -1075,7 +1076,7 @@ fn timer_started_clears_other_running_entries() {
 /// silently discarded without overwriting self.assignments.
 #[test]
 fn assignments_loaded_discards_stale_generation() {
-    use crate::harvest::models::ProjectAssignment;
+    use easy_harvest_core::models::ProjectAssignment;
 
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
@@ -1240,7 +1241,7 @@ fn wizard_back_from_step2_navigates_to_day() {
 /// interspersed, clicking on an active one still selects the correct project.
 #[test]
 fn project_tracking_project_selected_correct_with_inactive_interspersed() {
-    use crate::harvest::models::ProjectAssignment;
+    use easy_harvest_core::models::ProjectAssignment;
 
     let dir = tempfile::TempDir::new().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
@@ -1396,9 +1397,11 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     // rounded) rather than truncating, so this matches exactly.
     let worked_secs = start.duration_until(now).seconds();
     let worked_hours = f64::from(i32::try_from(worked_secs).unwrap()) / 3600.0;
-    let worked_mins = i64::from(crate::state::work_day::hours_to_minutes(worked_hours));
+    let worked_mins = i64::from(easy_harvest_core::state::work_day::hours_to_minutes(
+        worked_hours,
+    ));
 
-    let mut work_day = crate::state::work_day::WorkDay::new(app.current_date);
+    let mut work_day = easy_harvest_core::state::work_day::WorkDay::new(app.current_date);
     work_day.start(start);
     app.work_day_store.set(work_day);
 
@@ -1434,7 +1437,7 @@ fn test_instance_has_empty_team_roster() {
 
 // ── Task 4: TeamMsg / update_team ─────────────────────────────────────────────
 
-use crate::state::team::TeamMember;
+use easy_harvest_core::state::team::TeamMember;
 
 fn team_member(id: i64, name: &str) -> TeamMember {
     TeamMember {
@@ -1497,7 +1500,7 @@ fn add_member_succeeds_and_persists() {
     // lead's own current percentage.
     assert_eq!(app.team_settings.members[0].work_percentage, 1.0);
 
-    let reloaded = crate::store::team::load(dir.path()).0;
+    let reloaded = easy_harvest_store::team::load(dir.path()).0;
     assert_eq!(reloaded.members.len(), 1, "AddMember must persist to disk");
 }
 
@@ -1518,7 +1521,7 @@ fn remove_member_clears_stats_and_forms() {
     assert!(app.team_settings.members.is_empty());
     assert!(!app.team.stats.contains_key(&7));
     assert!(!app.team.adjustment_forms.contains_key(&7));
-    let reloaded = crate::store::team::load(dir.path()).0;
+    let reloaded = easy_harvest_store::team::load(dir.path()).0;
     assert!(
         reloaded.members.is_empty(),
         "RemoveMember must persist to disk"
@@ -1535,7 +1538,7 @@ fn work_percentage_save_parses_and_persists_valid_input() {
 
     assert_eq!(app.team_settings.member(7).unwrap().work_percentage, 0.5);
     assert!(!app.team.work_percentage_inputs.contains_key(&7));
-    let reloaded = crate::store::team::load(dir.path()).0;
+    let reloaded = easy_harvest_store::team::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().work_percentage, 0.5);
 }
 
@@ -1575,7 +1578,7 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
             .carryover
             .contains_key(&2026)
     );
-    let reloaded = crate::store::team::load(dir.path()).0;
+    let reloaded = easy_harvest_store::team::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
 }
 
@@ -2139,7 +2142,7 @@ fn stats_adj_delete_no_ops_while_impersonating() {
     let id = app.overtime_adjustments.next_id;
     app.overtime_adjustments.next_id += 1;
     app.overtime_adjustments.adjustments_for_mut(year).push(
-        crate::state::overtime_adjustments::OvertimeAdjustment {
+        easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment {
             id,
             date: format!("{year}-06-01"),
             hours: 2.0,
@@ -2204,7 +2207,7 @@ fn carryover_delete_removes_entry() {
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
     m.carryover
-        .insert(2026, crate::holidays::YearCarryover::default());
+        .insert(2026, easy_harvest_core::holidays::YearCarryover::default());
     app.team_settings.members.push(m);
 
     drop(app.update_team(TeamMsg::CarryoverDelete(3, 2026)));
@@ -2227,11 +2230,11 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(crate::time::Date::new(2020, 1, 1).unwrap());
+    m.first_work_day = Some(easy_harvest_core::time::Date::new(2020, 1, 1).unwrap());
     // Stale auto-computed entries from the original (wrong) first_work_day.
     m.carryover.insert(
         2021,
-        crate::holidays::YearCarryover {
+        easy_harvest_core::holidays::YearCarryover {
             overtime_hours: 5.0,
             ..Default::default()
         },
@@ -2239,7 +2242,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     // A manually entered value — must survive the correction.
     m.carryover.insert(
         2022,
-        crate::holidays::YearCarryover {
+        easy_harvest_core::holidays::YearCarryover {
             overtime_hours: 99.0,
             is_user_defined: true,
             ..Default::default()
@@ -2255,7 +2258,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(
         member.first_work_day,
-        Some(crate::time::Date::new(2018, 1, 1).unwrap())
+        Some(easy_harvest_core::time::Date::new(2018, 1, 1).unwrap())
     );
     assert!(
         !member.carryover.contains_key(&2021),
@@ -2273,11 +2276,11 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(crate::time::Date::new(2020, 1, 1).unwrap());
+    m.first_work_day = Some(easy_harvest_core::time::Date::new(2020, 1, 1).unwrap());
     // Stale auto-computed entries from the original (wrong) first_work_day.
     m.carryover.insert(
         2021,
-        crate::holidays::YearCarryover {
+        easy_harvest_core::holidays::YearCarryover {
             overtime_hours: 5.0,
             ..Default::default()
         },
@@ -2285,7 +2288,7 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     // A manually entered value — must survive the correction.
     m.carryover.insert(
         2022,
-        crate::holidays::YearCarryover {
+        easy_harvest_core::holidays::YearCarryover {
             overtime_hours: 99.0,
             is_user_defined: true,
             ..Default::default()
@@ -2301,7 +2304,7 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(
         member.first_work_day,
-        Some(crate::time::Date::new(2018, 1, 1).unwrap())
+        Some(easy_harvest_core::time::Date::new(2018, 1, 1).unwrap())
     );
     assert!(
         !member.carryover.contains_key(&2021),
@@ -2319,10 +2322,10 @@ fn carryover_sync_loaded_preserves_user_defined_entry() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
+    m.first_work_day = Some(easy_harvest_core::time::Date::new(2025, 1, 1).unwrap());
     m.carryover.insert(
         2026,
-        crate::holidays::YearCarryover {
+        easy_harvest_core::holidays::YearCarryover {
             holiday_hours: 12.0,
             overtime_hours: -2.0,
             is_user_defined: true,
@@ -2336,8 +2339,8 @@ fn carryover_sync_loaded_preserves_user_defined_entry() {
         0,
         2025,
         Ok((
-            crate::stats::YearBalance {
-                period: crate::stats::PeriodStats {
+            easy_harvest_core::stats::YearBalance {
+                period: easy_harvest_core::stats::PeriodStats {
                     total_hours: 0.0,
                     expected_hours: 0.0,
                     balance_hours: 0.0,
@@ -2348,7 +2351,7 @@ fn carryover_sync_loaded_preserves_user_defined_entry() {
                 manual_adjustments_hours: 0.0,
                 total_balance: 999.0,
             },
-            crate::stats::HolidayStats {
+            easy_harvest_core::stats::HolidayStats {
                 days_taken: 0.0,
                 days_remaining: 0.0,
                 total_days: 0.0,
@@ -2374,12 +2377,12 @@ fn carryover_sync_chains_across_multiple_years() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(crate::time::Date::new(2023, 1, 1).unwrap());
+    m.first_work_day = Some(easy_harvest_core::time::Date::new(2023, 1, 1).unwrap());
     app.team_settings.members.push(m);
 
     let current_year = 2026;
-    let balance_for = |total_balance: f64| crate::stats::YearBalance {
-        period: crate::stats::PeriodStats {
+    let balance_for = |total_balance: f64| easy_harvest_core::stats::YearBalance {
+        period: easy_harvest_core::stats::PeriodStats {
             total_hours: 0.0,
             expected_hours: 0.0,
             balance_hours: 0.0,
@@ -2390,7 +2393,7 @@ fn carryover_sync_chains_across_multiple_years() {
         manual_adjustments_hours: 0.0,
         total_balance,
     };
-    let holidays_for = |days_remaining: f64| crate::stats::HolidayStats {
+    let holidays_for = |days_remaining: f64| easy_harvest_core::stats::HolidayStats {
         days_taken: 0.0,
         days_remaining,
         total_days: 25.0,
@@ -2399,7 +2402,11 @@ fn carryover_sync_chains_across_multiple_years() {
     // Before any sync, the whole 2023..2026 range is a gap; 2023 is earliest.
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(
-        crate::stats::first_missing_carryover_year(&member.carryover, 2023, current_year),
+        easy_harvest_core::stats::first_missing_carryover_year(
+            &member.carryover,
+            2023,
+            current_year
+        ),
         Some(2023)
     );
 
@@ -2413,7 +2420,11 @@ fn carryover_sync_chains_across_multiple_years() {
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(member.carryover[&2024].overtime_hours, 10.0);
     assert_eq!(
-        crate::stats::first_missing_carryover_year(&member.carryover, 2023, current_year),
+        easy_harvest_core::stats::first_missing_carryover_year(
+            &member.carryover,
+            2023,
+            current_year
+        ),
         Some(2024),
         "chain must advance to the next gap after 2024 is filled"
     );
@@ -2428,7 +2439,11 @@ fn carryover_sync_chains_across_multiple_years() {
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(member.carryover[&2025].overtime_hours, 15.0);
     assert_eq!(
-        crate::stats::first_missing_carryover_year(&member.carryover, 2023, current_year),
+        easy_harvest_core::stats::first_missing_carryover_year(
+            &member.carryover,
+            2023,
+            current_year
+        ),
         Some(2025),
         "chain must advance to the next gap after 2025 is filled"
     );
@@ -2443,7 +2458,11 @@ fn carryover_sync_chains_across_multiple_years() {
     let member = app.team_settings.member(3).unwrap();
     assert_eq!(member.carryover[&2026].overtime_hours, -5.0);
     assert_eq!(
-        crate::stats::first_missing_carryover_year(&member.carryover, 2023, current_year),
+        easy_harvest_core::stats::first_missing_carryover_year(
+            &member.carryover,
+            2023,
+            current_year
+        ),
         None,
         "member must be fully caught up after all three years chain through"
     );
@@ -2465,15 +2484,15 @@ fn carryover_sync_loaded_with_stale_gen_is_discarded() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(crate::time::Date::new(2023, 1, 1).unwrap());
+    m.first_work_day = Some(easy_harvest_core::time::Date::new(2023, 1, 1).unwrap());
     app.team_settings.members.push(m);
 
     // A newer chain has already started (e.g. via FirstWorkDaySave), bumping
     // the gen past what this in-flight response was launched under.
     app.team.carryover_sync_gen.insert(3, 1);
 
-    let balance = crate::stats::YearBalance {
-        period: crate::stats::PeriodStats {
+    let balance = easy_harvest_core::stats::YearBalance {
+        period: easy_harvest_core::stats::PeriodStats {
             total_hours: 0.0,
             expected_hours: 0.0,
             balance_hours: 0.0,
@@ -2484,7 +2503,7 @@ fn carryover_sync_loaded_with_stale_gen_is_discarded() {
         manual_adjustments_hours: 0.0,
         total_balance: 999.0,
     };
-    let holidays = crate::stats::HolidayStats {
+    let holidays = easy_harvest_core::stats::HolidayStats {
         days_taken: 0.0,
         days_remaining: 0.0,
         total_days: 0.0,
@@ -2513,15 +2532,15 @@ fn save_profile_weekly_hours_change_resets_team_carryover() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.settings.team_lead_mode = true;
     app.settings.total_weekly_hours = 40.0;
-    app.settings.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
+    app.settings.first_work_day = Some(easy_harvest_core::time::Date::new(2025, 1, 1).unwrap());
 
     let mut m = team_member(3, "Carry");
-    m.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
+    m.first_work_day = Some(easy_harvest_core::time::Date::new(2025, 1, 1).unwrap());
     m.carryover
-        .insert(2025, crate::holidays::YearCarryover::default());
+        .insert(2025, easy_harvest_core::holidays::YearCarryover::default());
     m.carryover.insert(
         2026,
-        crate::holidays::YearCarryover {
+        easy_harvest_core::holidays::YearCarryover {
             overtime_hours: 12.0,
             ..Default::default()
         },
@@ -2583,7 +2602,7 @@ fn adj_delete_removes_entry_by_id() {
     let mut m = team_member(9, "Adj");
     let year = app.now.date().year();
     m.overtime_adjustments.adjustments_for_mut(year).push(
-        crate::state::overtime_adjustments::OvertimeAdjustment {
+        easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment {
             id: 1,
             date: format!("{year}-03-01"),
             hours: 2.0,
@@ -2653,7 +2672,7 @@ fn adj_delete_rolls_back_on_save_failure() {
     let mut m = team_member(9, "Adj");
     let year = app.now.date().year();
     m.overtime_adjustments.adjustments_for_mut(year).push(
-        crate::state::overtime_adjustments::OvertimeAdjustment {
+        easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment {
             id: 1,
             date: format!("{year}-03-01"),
             hours: 2.0,
@@ -2663,7 +2682,7 @@ fn adj_delete_rolls_back_on_save_failure() {
     app.team_settings.members.push(m);
     // Save the initial state successfully first, then block the data dir so
     // only the delete's save fails.
-    drop(crate::store::team::save(
+    drop(easy_harvest_store::team::save(
         &app.team_settings,
         &app.settings.data_dir,
     ));
@@ -2714,8 +2733,8 @@ fn start_all_team_carryover_syncs_noop_when_team_lead_mode_off() {
 
 // ── Company user directory (roster picker) ────────────────────────────────
 
-fn dummy_directory_user(id: i64, first: &str, last: &str) -> crate::harvest::models::User {
-    crate::harvest::models::User {
+fn dummy_directory_user(id: i64, first: &str, last: &str) -> easy_harvest_core::models::User {
+    easy_harvest_core::models::User {
         id,
         first_name: first.into(),
         last_name: last.into(),
@@ -2742,8 +2761,8 @@ fn directory_ensure_loaded_reads_valid_cache_without_a_client() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.harvest_user_is_admin = true;
     let users = vec![dummy_directory_user(1, "Ada", "Lovelace")];
-    crate::store::cache::save_user_directory(
-        &crate::state::cache::UserDirectoryCache::new(users, app.now_stamp),
+    easy_harvest_store::cache::save_user_directory(
+        &easy_harvest_core::state::cache::UserDirectoryCache::new(users, app.now_stamp),
         dir.path(),
     )
     .expect("cache save");
@@ -2988,12 +3007,12 @@ fn vacation_year_next_still_works_while_impersonating() {
 // ── Unsubmitted-weeks warning ──────────────────────────────────────────────
 
 use super::unsubmitted_warning::CHECK_INTERVAL;
-use crate::unsubmitted::UnsubmittedWeek;
+use easy_harvest_core::unsubmitted::UnsubmittedWeek;
 
 fn one_week() -> Vec<UnsubmittedWeek> {
     vec![UnsubmittedWeek {
-        monday: crate::time::Date::new(2026, 7, 6).unwrap(),
-        through: crate::time::Date::new(2026, 7, 12).unwrap(),
+        monday: easy_harvest_core::time::Date::new(2026, 7, 6).unwrap(),
+        through: easy_harvest_core::time::Date::new(2026, 7, 12).unwrap(),
         hours: 8.0,
     }]
 }
@@ -3131,7 +3150,7 @@ fn reset_unsubmitted_forgets_previous_account() {
 fn timer_test_app(dir: &std::path::Path) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
     app.current_date = app.now.date();
-    app.cached_project_options = vec![crate::state::favorites::ProjectOption {
+    app.cached_project_options = vec![easy_harvest_core::state::favorites::ProjectOption {
         project_id: 10,
         task_id: 1,
         client_name: "C".into(),
@@ -3276,7 +3295,7 @@ fn wizard_profile_continue_saves_web_address() {
 
 #[test]
 fn budget_summary_team_scope_counts_members() {
-    use crate::state::project_budgets::{BudgetScope, ProjectBudget};
+    use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
     let mut other = make_entry(2, 10, 1, 3.0, false);
     other.user = UserRef {
@@ -3304,7 +3323,7 @@ fn budget_summary_team_scope_counts_members() {
 
 #[test]
 fn dedup_entries_by_id_removes_duplicates_for_team_scope() {
-    use crate::state::project_budgets::{BudgetScope, ProjectBudget};
+    use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
     // User 1 is also a team member, so their entry is fetched twice.
     let entries = vec![
@@ -3349,7 +3368,7 @@ fn failed_layout_save_rolls_back_and_raises_the_banner() {
     let blocker = dir.path().join("blocker");
     std::fs::write(&blocker, b"x").unwrap();
     app.settings.data_dir = blocker.join("data");
-    let key = crate::state::project_tracking_layout::CardKey::Manual(1);
+    let key = easy_harvest_core::state::project_tracking_layout::CardKey::Manual(1);
 
     drop(app.update_project_tracking(ProjectTrackingMsg::HideCard(key)));
 
@@ -3378,15 +3397,15 @@ fn managed_loaded_403_shows_manual_only() {
 
 #[test]
 fn managed_loaded_computes_budgets_and_marks_splits_loading() {
-    use crate::harvest::models::{ProjectAssignment, ProjectBudgetReport};
-    use crate::state::project_tracking_layout::CardKey;
+    use easy_harvest_core::models::{ProjectAssignment, ProjectBudgetReport};
+    use easy_harvest_core::state::project_tracking_layout::CardKey;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     // A stale managed key gets pruned; a manual key of another year survives.
     app.project_tracking.layout.order = vec![CardKey::Harvest(999), CardKey::Manual(7)];
     app.project_tracking.budgets.budgets_for_mut(2020).push(
-        crate::state::project_budgets::ProjectBudget {
+        easy_harvest_core::state::project_budgets::ProjectBudget {
             id: 7,
             name: "Old".into(),
             budget_hours: 10.0,
@@ -3466,7 +3485,7 @@ fn managed_gen_survives_projects_state_rebuild() {
     app.project_tracking = ProjectTrackingPageState::new(
         dir.path(),
         2026,
-        crate::time::Date::new(2026, 6, 15).unwrap(),
+        easy_harvest_core::time::Date::new(2026, 6, 15).unwrap(),
     )
     .0;
     assert_eq!(app.managed_budgets_gen, 3);
@@ -3570,7 +3589,7 @@ fn failed_split_keeps_totals() {
 
 #[test]
 fn personal_split_sets_own_spent_and_remaining() {
-    use crate::app::{PersonSplit, Segment};
+    use easy_harvest_core::budget_split::{PersonSplit, Segment};
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut edu = managed_budget(7);
@@ -3612,7 +3631,7 @@ fn personal_split_sets_own_spent_and_remaining() {
 
 #[test]
 fn hide_card_persists() {
-    use crate::state::project_tracking_layout::CardKey;
+    use easy_harvest_core::state::project_tracking_layout::CardKey;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
@@ -3621,13 +3640,17 @@ fn hide_card_persists() {
 
     assert!(app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
     assert!(dir.path().join("project_tracking_layout.json").exists());
-    assert!(crate::store::project_tracking_layout::load(dir.path()).is_hidden(CardKey::Harvest(1)));
+    assert!(
+        easy_harvest_store::project_tracking_layout::load(dir.path())
+            .is_hidden(CardKey::Harvest(1))
+    );
 
     drop(app.update_project_tracking(ProjectTrackingMsg::UnhideCard(CardKey::Harvest(1))));
 
     assert!(!app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
     assert!(
-        !crate::store::project_tracking_layout::load(dir.path()).is_hidden(CardKey::Harvest(1))
+        !easy_harvest_store::project_tracking_layout::load(dir.path())
+            .is_hidden(CardKey::Harvest(1))
     );
 }
 
@@ -3662,7 +3685,7 @@ fn drag_test_app(dir: &std::path::Path) -> EasyHarvest {
 
 #[test]
 fn drag_drop_reorders_and_saves() {
-    use crate::state::project_tracking_layout::CardKey;
+    use easy_harvest_core::state::project_tracking_layout::CardKey;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3679,7 +3702,7 @@ fn drag_drop_reorders_and_saves() {
     assert!(app.project_tracking.drag.is_none());
     assert_eq!(visible_and_hidden_cards(&app.project_tracking).0, expected);
     assert_eq!(
-        crate::store::project_tracking_layout::load(dir.path()).order,
+        easy_harvest_store::project_tracking_layout::load(dir.path()).order,
         expected
     );
     assert_eq!(app.error_banner, None);
@@ -3687,7 +3710,7 @@ fn drag_drop_reorders_and_saves() {
 
 #[test]
 fn drag_cancel_no_change() {
-    use crate::state::project_tracking_layout::CardKey;
+    use easy_harvest_core::state::project_tracking_layout::CardKey;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3704,7 +3727,7 @@ fn drag_cancel_no_change() {
 
 #[test]
 fn drag_drop_without_over_is_cancel() {
-    use crate::state::project_tracking_layout::CardKey;
+    use easy_harvest_core::state::project_tracking_layout::CardKey;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3722,7 +3745,7 @@ fn drag_drop_without_over_is_cancel() {
 
 #[test]
 fn drag_moves_dragged_card_when_cards_load_mid_drag() {
-    use crate::state::project_tracking_layout::CardKey::Harvest as H;
+    use easy_harvest_core::state::project_tracking_layout::CardKey::Harvest as H;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3741,7 +3764,7 @@ fn drag_moves_dragged_card_when_cards_load_mid_drag() {
 
 #[test]
 fn drag_of_card_gone_mid_drag_is_cancelled() {
-    use crate::state::project_tracking_layout::CardKey::Harvest as H;
+    use easy_harvest_core::state::project_tracking_layout::CardKey::Harvest as H;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3758,7 +3781,7 @@ fn drag_of_card_gone_mid_drag_is_cancelled() {
 
 #[test]
 fn page_change_clears_drag() {
-    use crate::state::project_tracking_layout::CardKey::Harvest as H;
+    use easy_harvest_core::state::project_tracking_layout::CardKey::Harvest as H;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3772,7 +3795,7 @@ fn page_change_clears_drag() {
 #[test]
 fn drag_drop_preserves_hidden_positions() {
     use super::project_tracking::full_list_move;
-    use crate::state::project_tracking_layout::CardKey::Harvest as H;
+    use easy_harvest_core::state::project_tracking_layout::CardKey::Harvest as H;
 
     // Full order A, X(hidden), B, C, Y(hidden); visible A, B, C.
     let full = [H(1), H(9), H(2), H(3), H(8)];
@@ -3800,7 +3823,9 @@ fn drag_drop_preserves_hidden_positions() {
 
 #[test]
 fn drag_drop_keeps_positions_of_unloaded_cards() {
-    use crate::state::project_tracking_layout::{CardKey::Harvest as H, CardKey::Manual as M};
+    use easy_harvest_core::state::project_tracking_layout::{
+        CardKey::Harvest as H, CardKey::Manual as M,
+    };
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3815,14 +3840,14 @@ fn drag_drop_keeps_positions_of_unloaded_cards() {
     let expected = vec![M(7), H(3), H(1), H(99), H(2)];
     assert_eq!(app.project_tracking.layout.order, expected);
     assert_eq!(
-        crate::store::project_tracking_layout::load(dir.path()).order,
+        easy_harvest_store::project_tracking_layout::load(dir.path()).order,
         expected
     );
 }
 
 /// Seeds loaded manual-budget entries and a summary on the Projects page.
 fn seed_project_tracking_entries(app: &mut EasyHarvest) {
-    use crate::state::project_budgets::ProjectBudget;
+    use easy_harvest_core::state::project_budgets::ProjectBudget;
 
     let year = app.project_tracking.year;
     *app.project_tracking.budgets.budgets_for_mut(year) = vec![ProjectBudget {
@@ -3920,8 +3945,8 @@ fn booking_moves_managed_totals() {
 
 mod token_storage {
     use super::*;
-    use crate::store::token::fake::MemoryStore;
-    use crate::store::token::legacy_file_path;
+    use easy_harvest_store::token::fake::MemoryStore;
+    use easy_harvest_store::token::legacy_file_path;
 
     fn connect(app: &mut EasyHarvest) {
         app.settings_form.token_input = ApiToken::new("secret-token");
@@ -4042,7 +4067,7 @@ mod token_storage {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
         app.settings.account_id = "12345".into();
-        let loaded = crate::store::token::load(&MemoryStore::broken(), dir.path());
+        let loaded = easy_harvest_store::token::load(&MemoryStore::broken(), dir.path());
 
         app.apply_token_load(loaded);
 
@@ -4059,7 +4084,7 @@ mod token_storage {
         app.page = Page::Settings;
         app.settings.account_id = "12345".into();
         let loaded =
-            crate::store::token::load(&MemoryStore::with_token("secret-token"), dir.path());
+            easy_harvest_store::token::load(&MemoryStore::with_token("secret-token"), dir.path());
 
         app.apply_token_load(loaded);
 
@@ -4074,7 +4099,7 @@ mod token_storage {
 fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
     app.cached_project_options = (1..=i64::try_from(n).unwrap())
-        .map(|i| crate::state::favorites::ProjectOption {
+        .map(|i| easy_harvest_core::state::favorites::ProjectOption {
             project_id: i,
             task_id: 1,
             client_name: "C".into(),
@@ -4089,7 +4114,7 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
     for i in 1..=i64::try_from(n).unwrap() {
         app.templates
             .entries
-            .push(crate::state::templates::EntryTemplate {
+            .push(easy_harvest_core::state::templates::EntryTemplate {
                 label: format!("T{i}"),
                 project_id: i,
                 task_id: 1,
@@ -4097,9 +4122,9 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
                 notes: format!("note {i}"),
             });
     }
-    crate::store::templates::save(&app.templates, dir).unwrap();
+    easy_harvest_store::templates::save(&app.templates, dir).unwrap();
     // Load as startup / a data-folder change does, so the list is built from disk.
-    app.set_templates(crate::store::templates::load(dir).0);
+    app.set_templates(easy_harvest_store::templates::load(dir).0);
     app
 }
 
@@ -4125,7 +4150,7 @@ fn template_move_down_swaps_and_persists() {
     let mut app = template_test_app(dir.path(), 3);
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0))));
     assert_eq!(template_labels(&app), ["T2", "T1", "T3"]);
-    let on_disk = crate::store::templates::load(dir.path()).0;
+    let on_disk = easy_harvest_store::templates::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries
@@ -4142,7 +4167,7 @@ fn template_move_up_swaps_and_persists() {
     let mut app = template_test_app(dir.path(), 3);
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveUp(2))));
     assert_eq!(template_labels(&app), ["T1", "T3", "T2"]);
-    let on_disk = crate::store::templates::load(dir.path()).0;
+    let on_disk = easy_harvest_store::templates::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries
@@ -4292,10 +4317,10 @@ fn stub_harvest(delete_status: u16) -> String {
     url
 }
 
-fn two_vacation_entries() -> Vec<crate::harvest::models::CreateTimeEntry> {
+fn two_vacation_entries() -> Vec<easy_harvest_core::models::CreateTimeEntry> {
     ["2025-06-02", "2025-06-03"]
         .into_iter()
-        .map(|d| crate::harvest::models::CreateTimeEntry {
+        .map(|d| easy_harvest_core::models::CreateTimeEntry {
             project_id: 1,
             task_id: 1,
             spent_date: d.to_owned(),
@@ -4307,14 +4332,15 @@ fn two_vacation_entries() -> Vec<crate::harvest::models::CreateTimeEntry> {
 
 #[tokio::test]
 async fn a_panicking_install_task_becomes_a_retryable_error() {
-    let joined =
-        tokio::task::spawn_blocking(|| -> Result<(), crate::update_installer::InstallError> {
+    let joined = tokio::task::spawn_blocking(
+        || -> Result<(), easy_harvest_update::installer::InstallError> {
             panic!("install task blew up")
-        })
-        .await
-        .unwrap_or_else(|e| update::install_join_failure(&e));
+        },
+    )
+    .await
+    .unwrap_or_else(|e| update::install_join_failure(&e));
     match joined {
-        Err(crate::update_installer::InstallError::ReplaceFailed(text)) => {
+        Err(easy_harvest_update::installer::InstallError::ReplaceFailed(text)) => {
             assert!(text.contains("panicked"), "{text}");
         }
         other => panic!("expected ReplaceFailed, got {other:?}"),
@@ -4323,7 +4349,7 @@ async fn a_panicking_install_task_becomes_a_retryable_error() {
 
 #[tokio::test]
 async fn vacation_rollback_reports_booking_error_when_undone() {
-    let client = crate::harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
+    let client = easy_harvest_harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
         .unwrap()
         .with_base_url(&stub_harvest(200));
     let err = book_all_or_undo(&client, two_vacation_entries())
@@ -4335,7 +4361,7 @@ async fn vacation_rollback_reports_booking_error_when_undone() {
 
 #[tokio::test]
 async fn vacation_rollback_reports_partial_undo() {
-    let client = crate::harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
+    let client = easy_harvest_harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
         .unwrap()
         .with_base_url(&stub_harvest(500));
     let err = book_all_or_undo(&client, two_vacation_entries())
@@ -4449,7 +4475,9 @@ fn disconnect_reports_a_corrupt_budgets_file() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(crate::store::token::fake::MemoryStore::with_token("t"));
+    app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::with_token(
+        "t",
+    ));
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.error_banner.unwrap();
     assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
@@ -4461,7 +4489,7 @@ fn disconnect_keeps_the_removal_error_out_of_the_corrupt_banner() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(crate::store::token::fake::MemoryStore::broken());
+    app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::broken());
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.error_banner.unwrap();
     assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
@@ -4509,7 +4537,7 @@ fn startup_settings_show_the_os_autostart_state() {
             ..Default::default()
         };
         saved.autostart = !autostart_enabled;
-        crate::store::settings::save(&saved).unwrap();
+        easy_harvest_store::settings::save(&saved).unwrap();
         let bootstrap = BootstrapConfig {
             data_dir: dir.path().to_path_buf(),
         };
@@ -4562,7 +4590,7 @@ fn startup_with_two_corrupt_files_gives_one_banner_listing_both() {
 #[test]
 fn startup_carries_the_bootstrap_report_into_the_banner() {
     let dir = tempfile::tempdir().unwrap();
-    let report = crate::store::io::CorruptFile {
+    let report = easy_harvest_store::io::CorruptFile {
         file: dir.path().join("bootstrap.json"),
         backup: None,
     };
@@ -4701,7 +4729,7 @@ fn vacation_entries_error_texts_are_unchanged() {
 
 #[test]
 fn report_returns_the_display_text_without_the_path() {
-    let e = crate::store::StoreError::Write {
+    let e = easy_harvest_store::StoreError::Write {
         path: std::path::PathBuf::from("/some/secret-dir/file.json"),
         source: std::io::Error::other("disk full"),
     };
@@ -4712,7 +4740,7 @@ use crate::logging::capture::capture_log;
 
 #[test]
 fn report_logs_a_store_error_at_error_level_with_the_path() {
-    let e = crate::store::StoreError::Write {
+    let e = easy_harvest_store::StoreError::Write {
         path: std::path::PathBuf::from("/some/dir/file.json"),
         source: std::io::Error::other("disk full"),
     };
@@ -4745,7 +4773,7 @@ fn join_notices_keeps_both_texts() {
 const BEFORE_MIDNIGHT: i64 = 1_736_899_199;
 
 fn clock_at(seconds: i64) -> super::Clock {
-    super::Clock::Fixed(crate::time::Timestamp::from_unix_seconds(seconds).unwrap())
+    super::Clock::Fixed(easy_harvest_core::time::Timestamp::from_unix_seconds(seconds).unwrap())
 }
 
 #[test]
@@ -4763,7 +4791,7 @@ fn system_clock_reads_the_system_zone() {
     let epoch = Timestamp::from_unix_seconds(0).expect("epoch");
     let local = super::Clock::System.local_at(epoch);
     // The system zone is unknown here: the local date is within a day of UTC.
-    let day = crate::time::Date::new(1970, 1, 1).expect("date");
+    let day = easy_harvest_core::time::Date::new(1970, 1, 1).expect("date");
     assert!(local.date().days_until(day).abs() <= 1);
     assert_eq!(epoch.to_local(), local);
 }
@@ -4775,7 +4803,10 @@ fn day_rolls_over_on_first_message_after_midnight() {
     app.clock = clock_at(BEFORE_MIDNIGHT);
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
     let day = app.now.date();
-    assert_eq!(day, crate::time::Date::new(2025, 1, 14).unwrap());
+    assert_eq!(
+        day,
+        easy_harvest_core::time::Date::new(2025, 1, 14).unwrap()
+    );
     let selected = app.current_date;
 
     app.clock = clock_at(BEFORE_MIDNIGHT + 2);
@@ -4833,7 +4864,7 @@ async fn blocking_work_runs_off_the_runtime_thread() {
 #[tokio::test]
 async fn the_project_cache_round_trips_through_the_blocking_pool() {
     let dir = tempfile::tempdir().unwrap();
-    let fetched_at = crate::time::Timestamp::from_unix_seconds(1_750_000_000).unwrap();
+    let fetched_at = easy_harvest_core::time::Timestamp::from_unix_seconds(1_750_000_000).unwrap();
     assert!(load_project_cache(dir.path().to_path_buf()).await.is_none());
     save_project_cache(
         ProjectCache::new(Vec::new(), fetched_at),
@@ -4862,10 +4893,11 @@ fn assignments_task_reads_the_cache_off_the_runtime() {
         .unwrap();
     runtime.block_on(async {
         let dir = tempfile::tempdir().unwrap();
-        let now = crate::time::Timestamp::from_unix_seconds(1_750_000_000).unwrap();
-        crate::store::cache::save_projects(&ProjectCache::new(Vec::new(), now), dir.path())
+        let now = easy_harvest_core::time::Timestamp::from_unix_seconds(1_750_000_000).unwrap();
+        easy_harvest_store::cache::save_projects(&ProjectCache::new(Vec::new(), now), dir.path())
             .unwrap();
-        let client = crate::harvest::client::HarvestClient::new(&ApiToken::new("t"), "1").unwrap();
+        let client =
+            easy_harvest_harvest::client::HarvestClient::new(&ApiToken::new("t"), "1").unwrap();
         let (release, hold) = std::sync::mpsc::channel::<()>();
         let blocker = tokio::task::spawn_blocking(move || hold.recv());
 

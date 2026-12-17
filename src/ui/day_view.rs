@@ -6,11 +6,11 @@ use iced::{Alignment, Color, Element, Length, Padding};
 use crate::app::{
     EasyHarvest, EntryForm, EntryMsg, Message, NavMsg, WorkDayMsg, template_choice_message,
 };
-use crate::harvest::models::TimeEntry;
-use crate::state::favorites::ProjectOption;
-use crate::state::templates::split_chips;
-use crate::state::work_day::{WorkDay, WorkPhase};
-use crate::time::{Date, Weekday};
+use easy_harvest_core::models::TimeEntry;
+use easy_harvest_core::state::favorites::ProjectOption;
+use easy_harvest_core::state::templates::split_chips;
+use easy_harvest_core::state::work_day::{WorkDay, WorkPhase};
+use easy_harvest_core::time::{Date, Weekday};
 
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SUCCESS, SURFACE,

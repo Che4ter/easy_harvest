@@ -4,8 +4,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc;
 
-use easy_harvest::harvest::client::HarvestClient;
-use easy_harvest::secret::ApiToken;
+use easy_harvest_core::secret::ApiToken;
+use easy_harvest_harvest::client::HarvestClient;
 
 /// Reads one request head, sends it to `sent`, answers `200` with `body`.
 fn serve_once(

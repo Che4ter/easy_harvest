@@ -1,7 +1,7 @@
-use crate::holidays::YearCarryover;
-use crate::secret::ApiToken;
-use crate::state::team::TeamMember;
-use crate::time::Date;
+use easy_harvest_core::holidays::YearCarryover;
+use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::state::team::TeamMember;
+use easy_harvest_core::time::Date;
 use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
@@ -1600,7 +1600,7 @@ fn first_work_day_row(state: &EasyHarvest) -> Element<'_, Message> {
 }
 
 fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
-    use crate::state::favorites::ProjectOption;
+    use easy_harvest_core::state::favorites::ProjectOption;
 
     let opts = &state.cached_project_options;
     let query = state.template_form.project_query.to_lowercase();
