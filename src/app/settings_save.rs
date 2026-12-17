@@ -1,8 +1,11 @@
-//! The one way the app saves `settings.json`: never over a file it could not
-//! read at startup.
+//! The one way the app saves `settings.json`, and `bootstrap.json` that points
+//! at it: never while `settings.json` could not be read at startup.
+
+use std::path::Path;
 
 use super::{EasyHarvest, append_banner};
 use easy_harvest_store::StoreError;
+use easy_harvest_store::bootstrap::BootstrapConfig;
 use easy_harvest_store::settings::SettingsFile;
 
 #[cfg(test)]
@@ -53,6 +56,24 @@ impl EasyHarvest {
             return Err(SettingsSaveError::Blocked);
         }
         Ok(easy_harvest_store::settings::save(&self.settings)?)
+    }
+
+    /// Point `bootstrap.json` at `dir`, unless settings writes are blocked
+    /// (the app would leave the unread `settings.json` behind): then nothing
+    /// is written, [`SETTINGS_UNREADABLE`] is added to the error banner (once)
+    /// and `false` is returned. A write error replaces the error banner.
+    pub(super) fn save_bootstrap(&mut self, dir: &Path) -> bool {
+        if self.settings_writes == SettingsWrites::Blocked {
+            self.warn_settings_blocked();
+            return false;
+        }
+        let bootstrap = BootstrapConfig {
+            data_dir: dir.to_path_buf(),
+        };
+        if let Err(e) = bootstrap.save() {
+            self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
+        }
+        true
     }
 
     /// Add [`SETTINGS_UNREADABLE`] to the error banner unless it shows already.

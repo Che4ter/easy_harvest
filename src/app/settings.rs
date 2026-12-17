@@ -601,16 +601,13 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Saves the chosen data folder as bootstrap config and advances to the credentials step.
+    /// Saves the chosen data folder as bootstrap config and advances to the
+    /// credentials step; while settings writes are blocked it writes nothing,
+    /// keeps the folder and stays on this step.
     fn on_settings_wizard_next(&mut self) -> Task<Message> {
-        // Save the chosen data folder and advance to credentials step.
         let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
-        if let Err(e) = (BootstrapConfig {
-            data_dir: new_dir.clone(),
-        })
-        .save()
-        {
-            self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
+        if !self.save_bootstrap(&new_dir) {
+            return Task::none();
         }
         if new_dir != self.settings.data_dir {
             self.settings.data_dir = new_dir;
@@ -1157,18 +1154,9 @@ impl EasyHarvest {
             self.settings_form.saved.data_dir = true;
             return Task::none();
         }
-        // Moving would write the defaults into the new folder's settings.json.
-        if self.settings_writes == super::SettingsWrites::Blocked {
-            self.warn_settings_blocked();
+        // Blocked: moving would write the defaults into the new folder's settings.json.
+        if !self.save_bootstrap(&new_dir) {
             return Task::none();
-        }
-        // Write bootstrap pointer
-        if let Err(e) = (BootstrapConfig {
-            data_dir: new_dir.clone(),
-        })
-        .save()
-        {
-            self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
         }
         // The token lives in the OS credential store, which does not
         // depend on the data folder, so there is nothing to copy.

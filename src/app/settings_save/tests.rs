@@ -2,7 +2,6 @@ use super::*;
 use crate::app::{Message, SettingsMsg};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::{Timestamp, Zone};
-use std::path::Path;
 
 /// The app as startup leaves it for `dir`: settings and write permission from
 /// `load_startup_stores`.
@@ -147,14 +146,42 @@ fn data_folder_change_writes_nothing_child() {
     assert!(!config.join("easy_harvest").exists());
 }
 
+/// The child half of [`wizard_data_folder_step_writes_nothing`], isolated
+/// like [`data_folder_change_writes_nothing_child`].
 #[cfg(target_os = "linux")]
 #[test]
-fn data_folder_change_writes_nothing() {
+#[ignore = "child process of wizard_data_folder_step_writes_nothing"]
+fn wizard_data_folder_step_writes_nothing_child() {
+    let Some(root) = std::env::var_os(CHILD_DIR).map(std::path::PathBuf::from) else {
+        return;
+    };
+    let (old, new) = (root.join("old"), root.join("new"));
+    std::fs::create_dir_all(old.join("settings.json")).unwrap();
+    let mut app = started(&old);
+    app.wizard_step = 0;
+    send(
+        &mut app,
+        SettingsMsg::DataDirChanged(new.display().to_string()),
+    );
+    send(&mut app, SettingsMsg::WizardNext);
+
+    assert!(!new.exists());
+    assert!(old.join("settings.json").is_dir());
+    assert_eq!(app.settings.data_dir, old);
+    assert_eq!(app.wizard_step, 0);
+    assert_eq!(unreadable_count(&app), 1);
+    assert!(!root.join("config").join("easy_harvest").exists());
+}
+
+/// Runs the ignored child test `name` with `XDG_CONFIG_HOME` and
+/// [`CHILD_DIR`] inside a temporary folder, and asserts it passed.
+#[cfg(target_os = "linux")]
+fn run_child(name: &str) {
     let root = tempfile::tempdir().unwrap();
     let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
         .args([
             "--exact",
-            "app::settings_save::tests::data_folder_change_writes_nothing_child",
+            name,
             "--ignored",
             "--nocapture",
             "--test-threads=1",
@@ -167,4 +194,16 @@ fn data_folder_change_writes_nothing() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stdout}\n{stderr}");
     assert!(stdout.contains("1 passed"), "{stdout}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn data_folder_change_writes_nothing() {
+    run_child("app::settings_save::tests::data_folder_change_writes_nothing_child");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wizard_data_folder_step_writes_nothing() {
+    run_child("app::settings_save::tests::wizard_data_folder_step_writes_nothing_child");
 }
