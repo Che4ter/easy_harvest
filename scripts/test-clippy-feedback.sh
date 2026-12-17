@@ -67,7 +67,16 @@ fi
 
 # 1b. The same without structuredPatch (lines found from new_string).
 run edit-no-patch.json
-if ! has '^src/lib.rs:5:8: warning\[clippy::len_zero\]'; then
+jqv="$(jq --version)"
+jqv="${jqv#jq-}"
+if [[ "$jqv" =~ ^1\.[0-6]($|\.) ]]; then
+	# The hook skips this fallback on jq < 1.7 (byte offsets on non-ASCII text).
+	if [[ -n "$out" ]]; then
+		fail "edit-no-patch: jq $jqv: want no output, got: $out"
+	else
+		echo "ok: edit without hunks is skipped on jq $jqv"
+	fi
+elif ! has '^src/lib.rs:5:8: warning\[clippy::len_zero\]'; then
 	fail "edit-no-patch: no len_zero at src/lib.rs:5 in: $out"
 else
 	echo "ok: edit without hunks still finds the edited line"

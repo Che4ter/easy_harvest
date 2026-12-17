@@ -1,9 +1,13 @@
 use super::*;
-use crate::app::{Clock, Message, WorkDayMsg};
+use crate::app::{Message, WorkDayMsg};
 use easy_harvest_core::state::work_day::{DayEnd, WorkDay};
-use easy_harvest_core::time::{Time, Timestamp, UtcOffset};
+use easy_harvest_core::time::{Time, UtcOffset};
+// Only the tray test below needs them; it does not run on macOS.
+#[cfg(not(target_os = "macos"))]
+use {crate::app::Clock, easy_harvest_core::time::Timestamp};
 
 /// 2025-01-15 12:00 UTC, the test instance's clock.
+#[cfg(not(target_os = "macos"))]
 const JAN15_1200: i64 = 1_736_942_400;
 
 fn d(day: u32) -> Date {

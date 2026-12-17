@@ -1,5 +1,10 @@
 //! `scripts/apply-release-version.sh` makes the pushed tag the single source of the
 //! release version in a release checkout.
+//!
+//! Unix only: on a Windows runner `bash` on the PATH can be the WSL launcher rather than
+//! Git Bash. The release workflow runs the script under Git Bash on Windows and then
+//! checks the built version against the tag, so a Windows failure stops that release.
+#![cfg(unix)]
 
 use std::fs;
 use std::path::Path;
