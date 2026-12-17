@@ -480,9 +480,9 @@ fn load_startup_stores(
     corrupt.extend(c);
     let (work_day_store, c) = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
     corrupt.extend(c);
-    let (favorites, c) = Favorites::load(&settings.data_dir);
+    let (favorites, c) = crate::store::favorites::load(&settings.data_dir);
     corrupt.extend(c);
-    let (templates, c) = Templates::load(&settings.data_dir);
+    let (templates, c) = crate::store::templates::load(&settings.data_dir);
     corrupt.extend(c);
     let (project_tracking, c) =
         ProjectTrackingPageState::new(&settings.data_dir, today.year(), today);

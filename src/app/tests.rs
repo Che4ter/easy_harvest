@@ -4066,9 +4066,9 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
                 notes: format!("note {i}"),
             });
     }
-    app.templates.save(dir).unwrap();
+    crate::store::templates::save(&app.templates, dir).unwrap();
     // Load as startup / a data-folder change does, so the list is built from disk.
-    app.set_templates(crate::state::templates::Templates::load(dir).0);
+    app.set_templates(crate::store::templates::load(dir).0);
     app
 }
 
@@ -4094,7 +4094,7 @@ fn template_move_down_swaps_and_persists() {
     let mut app = template_test_app(dir.path(), 3);
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0))));
     assert_eq!(template_labels(&app), ["T2", "T1", "T3"]);
-    let on_disk = crate::state::templates::Templates::load(dir.path()).0;
+    let on_disk = crate::store::templates::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries
@@ -4111,7 +4111,7 @@ fn template_move_up_swaps_and_persists() {
     let mut app = template_test_app(dir.path(), 3);
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveUp(2))));
     assert_eq!(template_labels(&app), ["T1", "T3", "T2"]);
-    let on_disk = crate::state::templates::Templates::load(dir.path()).0;
+    let on_disk = crate::store::templates::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries

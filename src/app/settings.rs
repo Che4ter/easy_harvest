@@ -1,10 +1,10 @@
 use super::{
-    BillablePageState, BootstrapConfig, EasyHarvest, Favorites, HarvestClient, Message,
+    BillablePageState, BootstrapConfig, EasyHarvest, HarvestClient, Message,
     OvertimeAdjustmentStore, Page, ProjectTrackingPageState, Task, Templates, VacationPageState,
 };
 use crate::holidays::{PublicHoliday, swiss_public_holidays};
 use crate::secret::ApiToken;
-use crate::store::token;
+use crate::store::{self, token};
 use crate::time::Date;
 
 /// Which way `SettingsMsg::TemplateMoveUp` / `TemplateMoveDown` shifts a template.
@@ -301,10 +301,10 @@ impl EasyHarvest {
         );
         self.work_day_store = store;
         corrupt.extend(c);
-        let (favorites, c) = Favorites::load(dir);
+        let (favorites, c) = store::favorites::load(dir);
         self.favorites = favorites;
         corrupt.extend(c);
-        let (templates, c) = Templates::load(dir);
+        let (templates, c) = store::templates::load(dir);
         self.set_templates(templates);
         corrupt.extend(c);
         self.recompute_project_options();
@@ -1120,7 +1120,7 @@ impl EasyHarvest {
         };
         self.templates.entries.push(tpl);
         self.refresh_template_overflow();
-        if let Err(e) = self.templates.save(&self.settings.data_dir) {
+        if let Err(e) = store::templates::save(&self.templates, &self.settings.data_dir) {
             self.error_banner = Some(format!("Failed to save template: {e}"));
         }
         self.template_form.open = false;
@@ -1132,7 +1132,7 @@ impl EasyHarvest {
         if idx < self.templates.entries.len() {
             self.templates.entries.remove(idx);
             self.refresh_template_overflow();
-            if let Err(e) = self.templates.save(&self.settings.data_dir) {
+            if let Err(e) = store::templates::save(&self.templates, &self.settings.data_dir) {
                 self.error_banner = Some(format!("Failed to save templates: {e}"));
             }
         }
@@ -1147,7 +1147,7 @@ impl EasyHarvest {
         };
         if moved {
             self.refresh_template_overflow();
-            if let Err(e) = self.templates.save(&self.settings.data_dir) {
+            if let Err(e) = store::templates::save(&self.templates, &self.settings.data_dir) {
                 self.error_banner = Some(format!("Failed to save templates: {e}"));
             }
         }
@@ -1183,7 +1183,7 @@ impl EasyHarvest {
         // depend on the data folder, so there is nothing to copy.
         // Copy all other data files so the folder change is non-destructive.
         let old_dir = self.settings.data_dir.clone();
-        let migrate_errors = migrate_data_files(&old_dir, &new_dir);
+        let migrate_errors = store::migrate::migrate_data_files(&old_dir, &new_dir);
         if !migrate_errors.is_empty() {
             let lines: Vec<String> = migrate_errors
                 .iter()
@@ -1247,100 +1247,6 @@ impl EasyHarvest {
     }
 }
 
-// ── Data-folder migration helper ──────────────────────────────────────────────
-
-/// Copy all known data files from `old_dir` to `new_dir` so that a folder
-/// change is non-destructive.  Files that do not exist in the old location are
-/// skipped silently.  Existing files in `new_dir` are overwritten so the old
-/// data always wins.
-///
-/// Returns a list of human-readable error strings for any file that could not
-/// be copied so the caller can surface them to the user.
-fn migrate_data_files(
-    old_dir: &std::path::Path,
-    new_dir: &std::path::Path,
-) -> Vec<crate::store::StoreError> {
-    use crate::store::StoreError;
-    let mut errors: Vec<StoreError> = Vec::new();
-
-    // Ensure the destination exists before attempting any copies.
-    if let Err(e) = crate::store::io::create_dir(new_dir) {
-        errors.push(e);
-        return errors;
-    }
-
-    let files = [
-        "favorites.json",
-        "templates.json",
-        "overtime_adjustments.json",
-        "project_budgets.json",
-        "team_settings.json",
-    ];
-    for name in &files {
-        let src = old_dir.join(name);
-        let dst = new_dir.join(name);
-        if src.exists()
-            && let Err(source) = std::fs::copy(&src, &dst)
-        {
-            errors.push(StoreError::Copy {
-                from: src,
-                to: dst,
-                source,
-            });
-        }
-    }
-
-    // Copy the work_days/ directory recursively.
-    let src_wd = old_dir.join("work_days");
-    if src_wd.is_dir() {
-        let dst_wd = new_dir.join("work_days");
-        if let Err(e) = crate::store::io::create_dir(&dst_wd) {
-            errors.push(e);
-        } else if let Ok(entries) = std::fs::read_dir(&src_wd) {
-            for entry in entries.flatten() {
-                let src_file = entry.path();
-                if src_file.is_file()
-                    && let Some(name) = src_file.file_name()
-                {
-                    let dst_file = dst_wd.join(name);
-                    if let Err(source) = std::fs::copy(&src_file, &dst_file) {
-                        errors.push(StoreError::Copy {
-                            from: src_file,
-                            to: dst_file,
-                            source,
-                        });
-                    }
-                }
-            }
-        }
-    }
-
-    // Copy the cache/ directory — best-effort, not reported as error since it
-    // is just a download cache that will be refreshed on next API call.
-    let src_cache = old_dir.join("cache");
-    if src_cache.is_dir() {
-        let dst_cache = new_dir.join("cache");
-        if std::fs::create_dir_all(&dst_cache).is_ok()
-            && let Ok(entries) = std::fs::read_dir(&src_cache)
-        {
-            for entry in entries.flatten() {
-                let src_file = entry.path();
-                if src_file.is_file()
-                    && let Some(name) = src_file.file_name()
-                {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "the cache is downloaded again on the next API call"
-                    )]
-                    let _ = std::fs::copy(&src_file, dst_cache.join(name));
-                }
-            }
-        }
-    }
-
-    errors
-}
-
 /// Render one migration error as a banner line: the cause's text with the
 /// prefix naming the file (its path below `new_dir`, joined with `/`) or the
 /// failed directory step.
@@ -1362,7 +1268,7 @@ fn migration_error_text(new_dir: &std::path::Path, e: &crate::store::StoreError)
                 .collect();
             format!("{}: {text}", name.join("/"))
         }
-        // Unreachable by construction: `migrate_data_files` only produces the
+        // Unreachable by construction: `store::migrate::migrate_data_files` only produces the
         // `Write` and `Copy` cases above.
         _ => text,
     }
@@ -1370,7 +1276,8 @@ fn migration_error_text(new_dir: &std::path::Path, e: &crate::store::StoreError)
 
 #[cfg(test)]
 mod migration_tests {
-    use super::{migrate_data_files, migration_error_text};
+    use super::migration_error_text;
+    use crate::store::migrate::migrate_data_files;
 
     fn texts(old: &std::path::Path, new: &std::path::Path) -> Vec<String> {
         migrate_data_files(old, new)

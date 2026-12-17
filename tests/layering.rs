@@ -81,12 +81,10 @@ struct Allowance {
 /// `src/store/`.
 const STORES_WITH_IO: &[&str] = &[
     "state::cache",
-    "state::favorites",
     "state::overtime_adjustments",
     "state::project_budgets",
     "state::project_tracking_layout",
     "state::team",
-    "state::templates",
 ];
 
 const ALLOWANCES: &[Allowance] = &[

@@ -628,7 +628,7 @@ impl EasyHarvest {
 
         // Record usage in favorites
         self.favorites.record_use(opt.project_id, opt.task_id);
-        if let Err(e) = self.favorites.save(&self.settings.data_dir) {
+        if let Err(e) = crate::store::favorites::save(&self.favorites, &self.settings.data_dir) {
             self.error_banner = Some(format!("Failed to save favorites: {e}"));
         }
         self.recompute_project_options();

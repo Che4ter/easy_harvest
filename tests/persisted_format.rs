@@ -315,8 +315,8 @@ fn generate_persisted_fixtures() {
     }
     work_days.save(&dir).unwrap();
 
-    from_json::<Favorites>(FAVORITES).save(&dir).unwrap();
-    from_json::<Templates>(TEMPLATES).save(&dir).unwrap();
+    store::favorites::save(&from_json::<Favorites>(FAVORITES), &dir).unwrap();
+    store::templates::save(&from_json::<Templates>(TEMPLATES), &dir).unwrap();
     from_json::<OvertimeAdjustmentStore>(OVERTIME_ADJUSTMENTS)
         .save(&dir)
         .unwrap();
@@ -380,24 +380,32 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     fs::create_dir_all(out).unwrap();
 
     macro_rules! store {
-        ($ty:ty, $rel:expr) => {
+        ($module:ident, $rel:expr) => {
             if src.join($rel).exists() {
-                let (value, backup) = <$ty>::load(src);
+                let (value, backup) = store::$module::load(src);
                 note_corrupt($rel, backup.is_some(), &mut bad);
-                value.save(out).unwrap();
+                store::$module::save(&value, out).unwrap();
             }
         };
     }
-    store!(Favorites, "favorites.json");
-    store!(Templates, "templates.json");
-    store!(OvertimeAdjustmentStore, "overtime_adjustments.json");
+    store!(favorites, "favorites.json");
+    store!(templates, "templates.json");
+    if src.join("overtime_adjustments.json").exists() {
+        let (value, backup) = OvertimeAdjustmentStore::load(src);
+        note_corrupt("overtime_adjustments.json", backup.is_some(), &mut bad);
+        value.save(out).unwrap();
+    }
     if src.join("project_budgets.json").exists() {
         let today = easy_harvest::time::Date::new(2026, 12, 31).unwrap();
         let (value, backup) = ProjectBudgetStore::load(src, today);
         note_corrupt("project_budgets.json", backup.is_some(), &mut bad);
         value.save(out).unwrap();
     }
-    store!(TeamSettings, "team_settings.json");
+    if src.join("team_settings.json").exists() {
+        let (value, backup) = TeamSettings::load(src);
+        note_corrupt("team_settings.json", backup.is_some(), &mut bad);
+        value.save(out).unwrap();
+    }
     if src.join("project_tracking_layout.json").exists() {
         ProjectTrackingLayout::load(src).save(out).unwrap();
     }

@@ -6,9 +6,12 @@
 
 pub mod bootstrap;
 pub mod error;
+pub mod favorites;
 pub mod io;
+pub mod migrate;
 pub mod persistence;
 pub mod settings;
+pub mod templates;
 pub mod token;
 
 pub use error::StoreError;
