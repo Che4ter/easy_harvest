@@ -19,6 +19,10 @@ use std::path::PathBuf;
 /// Cargo subcommands that must run with `--locked` (RSDEP-09).
 const LOCKED_SUBCOMMANDS: [&str; 5] = ["build", "test", "clippy", "bundle", "install"];
 
+/// Cargo subcommands that must run with `--workspace`, so that every workspace member is
+/// linted and tested (ADR-0006).
+const WORKSPACE_SUBCOMMANDS: [&str; 2] = ["test", "clippy"];
+
 /// `cargo bundle` 0.12.0 has no `--locked` flag (its argument list is in its `main.rs`), so
 /// the command is exempt; the release step runs `cargo build --release --locked` first, which
 /// fails on a stale lockfile before bundling starts.
@@ -75,9 +79,9 @@ fn run_commands(src: &str) -> Vec<String> {
     commands
 }
 
-/// Commands (split at `&&`, `||`, `;` and `|`) that start a locked-required cargo subcommand
-/// and lack `--locked` without being exempt.
-fn unlocked_cargo_commands(src: &str) -> Vec<String> {
+/// Commands (split at `&&`, `||`, `;` and `|`) that start one of `subcommands` and lack `flag`
+/// without being exempt.
+fn cargo_commands_without(src: &str, subcommands: &[&str], flag: &str) -> Vec<String> {
     run_commands(src)
         .iter()
         .flat_map(|line| {
@@ -89,13 +93,21 @@ fn unlocked_cargo_commands(src: &str) -> Vec<String> {
         .filter(|cmd| {
             let mut words = cmd.split_whitespace();
             words.next() == Some("cargo")
-                && words
-                    .next()
-                    .is_some_and(|sub| LOCKED_SUBCOMMANDS.contains(&sub))
-                && !cmd.split_whitespace().any(|w| w == "--locked")
+                && words.next().is_some_and(|sub| subcommands.contains(&sub))
+                && !cmd.split_whitespace().any(|w| w == flag)
                 && !LOCKED_EXEMPT.iter().any(|exempt| cmd.starts_with(exempt))
         })
         .collect()
+}
+
+/// Commands that start a locked-required cargo subcommand and lack `--locked`.
+fn unlocked_cargo_commands(src: &str) -> Vec<String> {
+    cargo_commands_without(src, &LOCKED_SUBCOMMANDS, "--locked")
+}
+
+/// `cargo test` and `cargo clippy` commands that lack `--workspace`.
+fn unscoped_cargo_commands(src: &str) -> Vec<String> {
+    cargo_commands_without(src, &WORKSPACE_SUBCOMMANDS, "--workspace")
 }
 
 /// Commands (split as in [`unlocked_cargo_commands`]) of one job or file, in order.
@@ -237,6 +249,18 @@ fn every_cargo_step_is_locked() -> io::Result<()> {
 }
 
 #[test]
+fn every_cargo_test_and_clippy_covers_the_workspace() -> io::Result<()> {
+    for (name, src) in workflows()? {
+        let unscoped = unscoped_cargo_commands(&src);
+        assert!(
+            unscoped.is_empty(),
+            "{name}: cargo test/clippy commands without --workspace: {unscoped:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn bundle_is_preceded_by_a_locked_build() -> io::Result<()> {
     for (name, src) in workflows()? {
         let bad = bundles_without_locked_build(&src);
@@ -305,6 +329,12 @@ fn continuation_lines_are_joined_and_locked_is_seen() {
         unlocked_cargo_commands(src),
         ["cargo build --release", "cargo test"]
     );
+}
+
+#[test]
+fn workspace_flag_is_required_on_test_and_clippy_only() {
+    let src = "    run: |\n      cargo clippy --locked\n      cargo test --workspace --locked\n      cargo build --locked\n";
+    assert_eq!(unscoped_cargo_commands(src), ["cargo clippy --locked"]);
 }
 
 #[test]

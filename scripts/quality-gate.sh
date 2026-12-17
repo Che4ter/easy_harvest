@@ -11,11 +11,11 @@ step() { printf '\n==> %s\n' "$*"; }
 step "cargo fmt --check"
 cargo fmt --check
 
-step "cargo clippy --all-targets --locked -- -D warnings"
-cargo clippy --all-targets --locked -- -D warnings
+step "cargo clippy --workspace --all-targets --locked -- -D warnings"
+cargo clippy --workspace --all-targets --locked -- -D warnings
 
-step "cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings"
-cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
+step "cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings"
+cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
 
 step "disallowed paths in clippy.toml resolve"
 scripts/check-disallowed.sh
@@ -23,8 +23,8 @@ scripts/check-disallowed.sh
 step "check-disallowed extraction test"
 scripts/test-check-disallowed.sh
 
-step "cargo test --locked"
-cargo test --locked
+step "cargo test --workspace --locked"
+cargo test --workspace --locked
 
 step "clippy-feedback hook test"
 scripts/test-clippy-feedback.sh

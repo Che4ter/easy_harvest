@@ -47,13 +47,13 @@ jobs:
         run: cargo fmt --check
 
       - name: cargo clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Disallowed paths in clippy.toml resolve
         run: scripts/check-disallowed.sh
 
       - name: cargo test
-        run: cargo test --locked
+        run: cargo test --workspace --locked
 
       - name: clippy-feedback hook test
         run: scripts/test-clippy-feedback.sh
@@ -98,10 +98,10 @@ jobs:
           restore-keys: ci-${{ runner.os }}-cargo-
 
       - name: cargo clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: cargo test
-        run: cargo test --locked
+        run: cargo test --workspace --locked
 
   deny:
     name: cargo-deny
@@ -189,4 +189,4 @@ jobs:
           restore-keys: ci-${{ runner.os }}-cargo-
 
       - name: cargo clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings

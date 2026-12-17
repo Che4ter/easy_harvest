@@ -212,14 +212,25 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The files whose `#[expect]` attributes count against the budget: every `.rs` under `src/`
-/// and `tests/`, and `build.rs` if the package has one.
+/// and `tests/`, and `build.rs` if the package has one; the same for each `crates/*/`.
 fn budget_sources(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    rust_files(&root.join("src"), &mut files);
-    rust_files(&root.join("tests"), &mut files);
-    let build_script = root.join("build.rs");
-    if build_script.is_file() {
-        files.push(build_script);
+    let mut packages = vec![root.to_path_buf()];
+    if let Ok(crates) = fs::read_dir(root.join("crates")) {
+        let mut members: Vec<PathBuf> = crates.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        members.sort();
+        packages.extend(members.into_iter().filter(|m| m.is_dir()));
+    }
+    for package in packages {
+        for sub in ["src", "tests"] {
+            if package.join(sub).is_dir() {
+                rust_files(&package.join(sub), &mut files);
+            }
+        }
+        let build_script = package.join("build.rs");
+        if build_script.is_file() {
+            files.push(build_script);
+        }
     }
     files
 }
@@ -378,6 +389,31 @@ fn sources_without_build_script() {
     assert_eq!(
         budget_sources(dir.path()),
         vec![dir.path().join("src/lib.rs")]
+    );
+}
+
+#[test]
+fn sources_walk_crates() {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["src", "tests", "crates/a/src", "crates/a/tests"] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    for file in [
+        "src/lib.rs",
+        "crates/a/src/lib.rs",
+        "crates/a/tests/it.rs",
+        "crates/a/build.rs",
+    ] {
+        fs::write(dir.path().join(file), "").unwrap();
+    }
+    assert_eq!(
+        budget_sources(dir.path()),
+        vec![
+            dir.path().join("src/lib.rs"),
+            dir.path().join("crates/a/src/lib.rs"),
+            dir.path().join("crates/a/tests/it.rs"),
+            dir.path().join("crates/a/build.rs"),
+        ]
     );
 }
 
