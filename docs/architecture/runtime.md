@@ -45,8 +45,12 @@ Editing an entry takes the same path through `update_time_entry` and
    release gives `UpdateState::Available`. Toggling the setting in Settings
    withdraws an offer or failed install, then starts a new check unless a
    download or install is running; a result from a channel the setting has since
-   left is dropped. The release workflow fails unless the pushed tag equals the
-   Cargo.toml version, and a stable release deletes the betas it supersedes.
+   left is dropped. To release, push a tag `vX.Y.Z` or `vX.Y.Z-beta.N`: the release
+   workflow rejects any other tag, writes the tag's version into the workspace
+   version and the `Cargo.lock` member entries of its own checkout before it
+   tests and builds (`scripts/apply-release-version.sh`), and publishes a `-beta.N` tag as a
+   pre-release. Cargo.toml's version is not bumped by hand and nothing is committed back. A
+   stable release deletes the betas it supersedes.
 2. The user chooses "Update now" (`Message::StartUpdate`): state `Downloading`,
    `update_installer::download_bytes` fetches the platform asset and stops at the
    release's declared size (at most 64 MiB).

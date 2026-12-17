@@ -29,16 +29,22 @@ jobs:
           # Pinned; bump deliberately with rust-version in Cargo.toml.
           toolchain: 1.100.1
 
-      # The binary reports the Cargo.toml version, and the updater orders releases by it:
-      # a tag that differs would be offered again after every install.
-      - name: Check the tag matches the Cargo.toml version
+      # The pushed tag is the single source of the release version: nothing bumps
+      # Cargo.toml by hand. The script rejects any tag but vX.Y.Z or vX.Y.Z-beta.N and
+      # rewrites the workspace version and the member entries of Cargo.lock in this
+      # checkout only; nothing is committed. Everything below builds that version.
+      - name: Set the version from the tag
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          version=$(cargo metadata --no-deps --format-version 1 --locked \
+          bash scripts/apply-release-version.sh "$TAG"
+          version=$(cargo metadata --no-deps --locked --format-version 1 \
             | jq -er '.packages[] | select(.name == "easy_harvest") | .version')
-          bash scripts/check-release-version.sh "$TAG" "$version"
+          if [ "$version" != "${TAG#v}" ]; then
+            echo "built version '$version' is not the tag '$TAG'" >&2
+            exit 1
+          fi
 
       - name: Install Linux system dependencies
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libdbus-1-dev
@@ -88,6 +94,23 @@ jobs:
         with:
           # Pinned; bump deliberately with rust-version in Cargo.toml.
           toolchain: 1.100.1
+
+      # The pushed tag is the single source of the release version: nothing bumps
+      # Cargo.toml by hand. The script rejects any tag but vX.Y.Z or vX.Y.Z-beta.N and
+      # rewrites the workspace version and the member entries of Cargo.lock in this
+      # checkout only; nothing is committed. Everything below builds that version.
+      - name: Set the version from the tag
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          bash scripts/apply-release-version.sh "$TAG"
+          version=$(cargo metadata --no-deps --locked --format-version 1 \
+            | jq -er '.packages[] | select(.name == "easy_harvest") | .version')
+          if [ "$version" != "${TAG#v}" ]; then
+            echo "built version '$version' is not the tag '$TAG'" >&2
+            exit 1
+          fi
 
       # GTK 3 and D-Bus headers are required for the Linux tray icon.
       - name: Install Linux system dependencies
