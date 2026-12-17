@@ -150,7 +150,7 @@ serialises as `±HH:MM` (`±HH:MM:SS` for the rare historic offset with seconds)
 fixes the instant of a wall time that a daylight-saving switch makes ambiguous.
 `Zone::system` is the second (and only other) core read of the system zone,
 beside `Timestamp::to_local`; only the app calls it. Core tests use
-`Zone::named` or `Zone::utc`, never the system zone.
+`Zone::named` or `Zone::utc`, never the system zone. `Clock` (now in `app/clock.rs`) gains `FixedIn(Timestamp, Zone)`, a fixed instant in a named zone, and `Clock::zone`; `Clock::Fixed` stays UTC.
 
 ## More Information
 

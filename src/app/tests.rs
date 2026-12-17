@@ -4863,6 +4863,41 @@ fn clock_at(seconds: i64) -> super::Clock {
     super::Clock::Fixed(easy_harvest_core::time::Timestamp::from_unix_seconds(seconds).unwrap())
 }
 
+/// A fixed clock at `date` `h:m` (wall clock) in Europe/Zurich.
+fn zurich_clock(date: Date, h: u32, m: u32) -> super::Clock {
+    let zone = Zone::named("Europe/Zurich").unwrap();
+    let at = zone
+        .instant(
+            date,
+            easy_harvest_core::time::Time::new(h, m, 0).unwrap(),
+            None,
+        )
+        .unwrap();
+    super::Clock::FixedIn(at, zone)
+}
+
+#[test]
+fn fixed_in_clock_reads_its_zone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.clock = zurich_clock(Date::new(2026, 7, 1).unwrap(), 9, 0);
+    drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+    assert_eq!(
+        app.now.time(),
+        easy_harvest_core::time::Time::new(9, 0, 0).unwrap()
+    );
+    assert_eq!(app.zone.offset_at(app.now_stamp).seconds(), 7200);
+}
+
+#[test]
+fn fixed_clock_zone_is_utc() {
+    let epoch = Timestamp::from_unix_seconds(0).unwrap();
+    assert_eq!(
+        clock_at(BEFORE_MIDNIGHT).zone().offset_at(epoch).seconds(),
+        0
+    );
+}
+
 #[test]
 fn system_now_lies_between_two_reads() {
     let before = super::system_now();

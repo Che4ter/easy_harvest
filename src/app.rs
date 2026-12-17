@@ -14,7 +14,7 @@ use easy_harvest_core::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use easy_harvest_core::state::work_day::WorkPhase;
 use easy_harvest_core::stats::{HolidayStats, YearBalance};
-use easy_harvest_core::time::{Date, LocalDateTime, Timestamp};
+use easy_harvest_core::time::{Date, LocalDateTime, Timestamp, Zone};
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_platform::autostart;
 use easy_harvest_store::bootstrap::BootstrapConfig;
@@ -42,11 +42,14 @@ pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
 
 mod assignments;
 mod billable;
+mod clock;
 mod entries;
 mod project_tracking;
 mod settings;
 mod stats;
 mod subscription;
+
+pub use clock::{Clock, system_now};
 mod tasks;
 mod team;
 mod unsubmitted_warning;
@@ -220,47 +223,6 @@ pub struct CurrentUserInfo {
 
 // ── App state ─────────────────────────────────────────────────────────────────
 
-/// Where the app reads the current instant from (ADR-0005): the system clock,
-/// or a fixed instant for tests. A plain enum, not a trait object.
-#[derive(Debug, Clone, Copy)]
-pub enum Clock {
-    System,
-    Fixed(Timestamp),
-}
-
-impl Clock {
-    /// The current instant on this clock.
-    #[must_use]
-    pub fn now(&self) -> Timestamp {
-        match self {
-            Self::System => system_now(),
-            Self::Fixed(instant) => *instant,
-        }
-    }
-
-    /// `instant` (read from this clock) as local wall-clock time. The system
-    /// clock uses the system time zone; a fixed clock reads at UTC+0, so tests
-    /// do not depend on the machine's zone.
-    #[must_use]
-    pub fn local_at(&self, instant: Timestamp) -> LocalDateTime {
-        match self {
-            Self::System => instant.to_local(),
-            Self::Fixed(_) => instant.to_utc(),
-        }
-    }
-}
-
-/// The current instant: the one clock read of the program (ADR-0005). Local
-/// values come from [`Timestamp::to_local`].
-#[must_use]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the one place that reads the system clock (ADR-0005)"
-)]
-pub fn system_now() -> Timestamp {
-    Timestamp::from_system_time(std::time::SystemTime::now())
-}
-
 /// Whether the main window is shown and whether a tray icon can bring it back.
 #[derive(Debug, Clone, Copy)]
 pub struct WindowState {
@@ -279,6 +241,8 @@ pub struct EasyHarvest {
     pub now: LocalDateTime,
     /// The current instant as of the current message (cache stamps and TTLs).
     pub now_stamp: Timestamp,
+    /// The clock's time zone as of the current message; durations and offsets use it.
+    pub zone: Zone,
     pub settings: Settings,
     pub client: Option<HarvestClient>,
     /// Where the Harvest API token is persisted (the OS credential store).
@@ -574,8 +538,7 @@ fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState 
 impl EasyHarvest {
     /// Re-read the clock; called at the top of every `update`.
     pub(super) fn refresh_now(&mut self) {
-        self.now_stamp = self.clock.now();
-        self.now = self.clock.local_at(self.now_stamp);
+        (self.now_stamp, self.zone, self.now) = self.clock.read();
     }
 
     pub(crate) fn new() -> (Self, Task<Message>) {
@@ -587,8 +550,7 @@ impl EasyHarvest {
         // After logging starts, so a failed refresh reaches the log.
         refresh_autostart_entry();
         let clock = Clock::System;
-        let now_stamp = clock.now();
-        let now = clock.local_at(now_stamp);
+        let (now_stamp, zone, now) = clock.read();
         let today = now.date();
         let StartupStores {
             settings,
@@ -623,6 +585,7 @@ impl EasyHarvest {
             clock,
             now,
             now_stamp,
+            zone,
             settings,
             client: None,
             credentials,
@@ -790,11 +753,13 @@ impl EasyHarvest {
         // 2025-01-15 12:00:00 UTC.
         let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
         let clock = Clock::Fixed(now_stamp);
+        let zone = clock.zone();
         let mut state = Self {
             page: Page::Day,
+            now: zone.local(now_stamp),
             clock,
-            now: clock.local_at(now_stamp),
             now_stamp,
+            zone,
             settings,
             client: None,
             credentials: Box::new(easy_harvest_store::token::fake::MemoryStore::default()),
