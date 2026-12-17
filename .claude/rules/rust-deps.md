@@ -10,7 +10,7 @@ paths:
 # Dependencies, build and CI
 
 - **RSDEP-01** Lint levels are set once in `[lints.rust]`, `[lints.clippy]` and `[lints.cargo]`, groups at `priority = -1`; a lint enters only in the commit that makes it clean. *(review: does the change add a lint that warns today?)*
-- **RSDEP-02** The warning gate is `-D warnings` on the command line of CI and the local gate script, for the Linux and the Windows target, and `CARGO_BUILD_WARNINGS=deny` on those clippy steps for cargo's own lints. *(review: does every clippy run in CI cover both targets with -D warnings?)*
+- **RSDEP-02** The warning gate is `-D warnings` on the command line of CI and the local gate script, for the Linux and the Windows target, and `CARGO_BUILD_WARNINGS=deny` on every clippy step (linux, windows, macOS) for cargo's own lints. *(review: does every clippy run in CI cover both targets with -D warnings and CARGO_BUILD_WARNINGS=deny?)*
 - **RSDEP-03** Never allow cargo's `unused_dependencies`. *(check: `cargo shear --locked --deny-warnings`, CI job `linux` and `scripts/quality-gate.sh`; cargo::unused_dependencies under `CARGO_BUILD_WARNINGS=deny` on the clippy steps)*
 - **RSDEP-04** Every `disallowed-methods` entry in `clippy.toml` has a `reason`, and a `replacement` where one exists. *(review: does the new entry tell the reader what to do instead?)*
 - **RSDEP-05** The commit that adds a direct dependency says its purpose, its maintainer and why std or an existing dependency does not do. *(review: is the new dependency justified in the commit message?)*

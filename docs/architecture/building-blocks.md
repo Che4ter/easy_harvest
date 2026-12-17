@@ -9,7 +9,7 @@ easy_harvest (root package: main.rs, lib.rs)
   logging    log folder and file subscriber
      |-> easy_harvest_harvest   Harvest API client           -> core
      |-> easy_harvest_store     JSON load/save, token storage -> core
-     |-> easy_harvest_platform  tray, autostart
+     |-> easy_harvest_platform  tray, autostart              -> core (not on macOS)
      |-> easy_harvest_update    release check, installer
      |-> easy_harvest_core      time, secret, models, holidays, stats, unsubmitted,
                                 budget_split, state (pure code and persisted data types)
@@ -62,7 +62,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `bootstrap`, `migrate` | data-folder location; copies the data files when the data folder changes | `BootstrapConfig` |
 | `token` | API token in the OS keyring | `CredentialStore`, `TokenStoreError`; `token::fake::MemoryStore` behind feature `test-utils` |
 
-### `easy_harvest_platform` (no internal dependency)
+### `easy_harvest_platform` (depends on core, except on macOS)
 
 | Module | Role | Key types and functions |
 |---|---|---|
