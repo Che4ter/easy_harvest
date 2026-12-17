@@ -738,11 +738,23 @@ fn older_version_reads_split_fixture_as_ended_days() {
     let d24 = store.get(Date::new(2026, 10, 24).unwrap()).unwrap();
     assert_eq!(d24.day_end(), Some(DayEnd::At(Time::LAST_SECOND)));
     assert_eq!(store.all_days().count(), 3);
-    assert!(
-        store
-            .all_days()
-            .all(|d| d.start_offset.is_none() && d.end_offset.is_none() && !d.ends_at_midnight)
-    );
+    for (date, was) in &old {
+        let day = store.get(*date).unwrap();
+        assert_eq!(day.start_time, was.start_time, "{date}");
+        assert_eq!(day.end_time, was.end_time, "{date}");
+        assert!(
+            day.start_offset.is_none() && day.end_offset.is_none(),
+            "{date}"
+        );
+        assert!(!day.ends_at_midnight, "{date}");
+        assert_eq!(day.breaks.len(), was.breaks.len(), "{date}");
+        for (b, ob) in day.breaks.iter().zip(&was.breaks) {
+            assert_eq!(b.start, ob.start, "{date}");
+            assert_eq!(b.end, ob.end, "{date}");
+            assert!(b.start_offset.is_none() && b.end_offset.is_none(), "{date}");
+            assert!(!b.ends_at_midnight, "{date}");
+        }
+    }
 }
 
 #[test]
