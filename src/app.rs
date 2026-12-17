@@ -485,6 +485,17 @@ pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
     });
 }
 
+/// Append the corrupt-file report for `corrupt` to the error banner, if any.
+pub(crate) fn append_corrupt_banner(
+    slot: &mut Option<String>,
+    corrupt: impl IntoIterator<Item = easy_harvest_store::io::CorruptFile>,
+) {
+    let corrupt: Vec<_> = corrupt.into_iter().collect();
+    if let Some(banner) = easy_harvest_store::io::corrupt_banner(&corrupt) {
+        append_banner(slot, banner);
+    }
+}
+
 /// Load every start-up store below the bootstrap's data directory.
 /// `bootstrap_corrupt` is the report of the bootstrap load, which happens
 /// before this (it reads the OS config directory, not the data directory).

@@ -4485,6 +4485,35 @@ fn disconnect_reports_a_corrupt_budgets_file() {
 }
 
 #[test]
+fn disconnect_keeps_a_settings_save_error_beside_the_corrupt_report() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
+    // A directory in place of settings.json makes the save fail.
+    std::fs::create_dir(dir.path().join("settings.json")).unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::with_token(
+        "t",
+    ));
+    drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    let banner = app.error_banner.unwrap();
+    assert!(banner.contains("Failed to save settings"), "{banner}");
+    assert!(banner.contains("project_budgets.json.corrupt"), "{banner}");
+}
+
+#[test]
+fn disconnect_with_a_failing_settings_save_shows_the_save_error() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("settings.json")).unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::with_token(
+        "t",
+    ));
+    drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    let banner = app.error_banner.unwrap();
+    assert!(banner.contains("Failed to save settings"), "{banner}");
+}
+
+#[test]
 fn disconnect_keeps_the_removal_error_out_of_the_corrupt_banner() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();

@@ -1,6 +1,6 @@
 # Non-test lines per file over 800 (RSDESIGN-15); only ever lowered. See tests/file_size.rs.
 src/app/project_tracking.rs 860
-src/app/settings.rs 1271
+src/app/settings.rs 1269
 src/app/tasks.rs 1091
 src/app/team.rs 843
 src/ui/day_view.rs 1381
