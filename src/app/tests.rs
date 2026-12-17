@@ -5064,6 +5064,81 @@ async fn oversized_download_is_stopped() {
     }
 }
 
+/// A stub on 127.0.0.1 that answers one request with `200`, an optional declared
+/// `Content-Length`, and `body`, then keeps the socket open without ending the body;
+/// returns its URL.
+fn stalled_download_stub(
+    declared_length: Option<usize>,
+    body: &'static [u8],
+) -> (String, std::sync::mpsc::Sender<()>) {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/bin", listener.local_addr().unwrap());
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    // Detached: it keeps the socket open until the test drops the returned sender.
+    std::thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+            line.clear();
+        }
+        let length = declared_length.map_or(String::new(), |length| {
+            format!("Content-Length: {length}\r\n")
+        });
+        let stream = reader.get_mut();
+        drop(write!(stream, "HTTP/1.1 200 OK\r\n{length}\r\n"));
+        drop(stream.write_all(body));
+        drop(stream.flush());
+        while held.recv().is_ok() {}
+    });
+    (url, release)
+}
+
+/// RSSEC-16: the download stops as soon as the body passes the limit. The stub sends
+/// limit + 1 bytes without a length and never ends the body, so only a loop that checks each
+/// chunk returns; one that buffers the whole body waits for the timeout.
+#[tokio::test]
+async fn oversized_download_stops_without_waiting_for_the_end() {
+    let (url, _held) = stalled_download_stub(None, b"123456");
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        super::tasks::download_update(&url, Some(5)),
+    )
+    .await;
+    assert!(
+        matches!(
+            result,
+            Ok(Err(easy_harvest_update::installer::UpdateError::TooLarge {
+                limit: 5
+            }))
+        ),
+        "expected TooLarge before the timeout, got {result:?}"
+    );
+}
+
+/// RSSEC-16: a declared length past the limit is refused before any body byte arrives.
+#[tokio::test]
+async fn declared_oversize_is_refused_before_the_body() {
+    let (url, _held) = stalled_download_stub(Some(6), b"");
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        super::tasks::download_update(&url, Some(5)),
+    )
+    .await;
+    assert!(
+        matches!(
+            result,
+            Ok(Err(easy_harvest_update::installer::UpdateError::TooLarge {
+                limit: 5
+            }))
+        ),
+        "expected TooLarge before the timeout, got {result:?}"
+    );
+}
+
 /// RSSEC-16: a body of exactly the release's size passes whole.
 #[tokio::test]
 async fn exact_size_download_passes() {
