@@ -1,4 +1,4 @@
-> **Status (2026-12-17):** current — design of the crate split (ADR-0006, proposed); binding for plan 2 Tasks 33 to 42 where it differs from them
+> **Status (2026-12-17):** current — design of the crate split (ADR-0006, accepted); binding for plan 2 Tasks 33 to 42 where it differs from them
 
 # Crate split — Design
 

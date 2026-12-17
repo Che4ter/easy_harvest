@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-17
 decision-makers: owner
 category: architecture
@@ -55,8 +55,8 @@ autostart share one OS boundary.
 
 ## Decision Outcome
 
-Chosen: (B). Proposed 2026-12-17; the owner accepts before plan 2 Task 33
-starts.
+Chosen: (B). Proposed and accepted by the owner 2026-12-17, before plan 2
+Task 33.
 
 | Crate | Holds | Normal dependencies |
 |---|---|---|
