@@ -90,3 +90,46 @@ pub async fn newer_release(url: &str, app_version: &str) -> Option<(String, Opti
 
     Some((tag.to_owned(), assets))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_semver;
+
+    #[test]
+    fn a_stable_tag_parses_with_or_without_the_v() {
+        assert_eq!(parse_semver("v1.6.2"), Some((1, 6, 2)));
+        assert_eq!(parse_semver("1.6.2"), Some((1, 6, 2)));
+    }
+
+    #[test]
+    fn versions_compare_so_that_only_a_strictly_greater_one_is_newer() {
+        let current = parse_semver("1.6.2").unwrap();
+        assert!(parse_semver("v1.6.3").unwrap() > current);
+        assert!(parse_semver("v1.7.0").unwrap() > current);
+        assert!(parse_semver("v2.0.0").unwrap() > current);
+        assert!(
+            parse_semver("v1.10.0").unwrap() > current,
+            "numeric, not text"
+        );
+        // Equal and lower versions are not newer (`newer_release` needs `latest > current`).
+        assert!(parse_semver("v1.6.2").unwrap() <= current);
+        assert!(parse_semver("v1.6.1").unwrap() <= current);
+        assert!(parse_semver("v0.9.9").unwrap() <= current);
+    }
+
+    #[test]
+    fn pre_release_and_build_tags_are_rejected() {
+        assert_eq!(parse_semver("v1.6.0-beta.1"), None);
+        assert_eq!(parse_semver("v1.6.0-rc1"), None);
+        assert_eq!(parse_semver("v1.6.0+build.5"), None);
+    }
+
+    #[test]
+    fn malformed_tags_are_rejected() {
+        for tag in [
+            "", "v", "latest", "v1", "v1.6", "v1.6.", "v1..2", "v1.6.x", "v1.6.2.3", "v-1.6.2",
+        ] {
+            assert_eq!(parse_semver(tag), None, "{tag:?}");
+        }
+    }
+}

@@ -11,12 +11,13 @@ publish = false
 workspace = true
 
 [dependencies]
-easy_harvest_core = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true }
 
-# The tray is not built on macOS (`tray` is compiled everywhere else).
+# The tray is not built on macOS (`tray` is compiled everywhere else), so its
+# dependencies are not either.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
+easy_harvest_core = { workspace = true }
+tokio = { workspace = true }
 tray-icon = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -34,5 +35,5 @@ dirs = { workspace = true }
 winreg = { workspace = true }
 windows-sys = { workspace = true }
 
-[dev-dependencies]
+[target.'cfg(not(target_os = "macos"))'.dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }

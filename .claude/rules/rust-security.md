@@ -31,7 +31,7 @@ paths:
 
 - **RSSEC-13** Compare the SHA-256 of downloaded update bytes with the expected digest before writing any file. *(test: bytes with a wrong digest are rejected before any file is written)*
 - **RSSEC-14** Verify a detached signature over a downloaded update against a public key embedded in the binary before installing it. *(review: is a signature verified against a key embedded in the binary?)*
-- **RSSEC-15** Install only a strictly greater stable `MAJOR.MINOR.PATCH` than the running version. *(test: equal, lower, pre-release and malformed versions are rejected)*
+- **RSSEC-15** Install only a strictly greater stable `MAJOR.MINOR.PATCH` than the running version. *(test: `parse_semver` tests in `crates/easy_harvest_update/src/release.rs` cover equal, lower, pre-release and malformed versions)*
 - **RSSEC-16** Stop a download that exceeds the expected asset size. *(review: is the download size bounded?)*
 
 ## Files and the OS

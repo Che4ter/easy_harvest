@@ -19,8 +19,9 @@ A workspace: the root package and, under `crates/`, `easy_harvest_core`,
 `easy_harvest_update`. The modules marked "(moved)" live in `crates/<crate>/src/` and keep
 their old paths through `pub use` shims in the root (`harvest::models` is core's
 `models`, `app::budget_split` core's `budget_split`, `update_installer` update's
-`installer`). The last column is the crate each module moves to under [ADR-0006](../decisions/0006-crate-structure.md) (the move is
-described in the [crate-split spec](../superpowers/specs/2026-12-17-crate-split-design.md)).
+`installer`). The last column is the crate each module moves to under
+[ADR-0006](../decisions/0006-crate-structure.md) (the move is described in the
+[crate-split spec](../superpowers/specs/2026-12-17-crate-split-design.md)).
 
 | Module | Role | Key types and functions | Target crate |
 |---|---|---|---|

@@ -4925,7 +4925,9 @@ fn app_user_agent_line() -> String {
 async fn release_check_agent_carries_the_app_version() {
     let (url, head) = one_shot_stub(r#"{"tag_name":"v0.0.1","assets":[]}"#);
     drop(super::tasks::newer_release_at(&url).await);
-    let head = head.recv().unwrap();
+    let head = head
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the stub received no request within 10 s");
     assert!(head.lines().any(|l| l == app_user_agent_line()), "{head}");
 }
 
@@ -4933,6 +4935,8 @@ async fn release_check_agent_carries_the_app_version() {
 async fn installer_agent_carries_the_app_version() {
     let (url, head) = one_shot_stub("bytes");
     assert_eq!(super::tasks::download_update(&url).await.unwrap(), b"bytes");
-    let head = head.recv().unwrap();
+    let head = head
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the stub received no request within 10 s");
     assert!(head.lines().any(|l| l == app_user_agent_line()), "{head}");
 }
