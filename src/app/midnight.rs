@@ -99,10 +99,11 @@ pub(super) fn split_at_startup(
 /// result is [`SplitRun::Blocked`]. When a month file that could hold the
 /// open record or would receive a day is unreadable, nothing is written and
 /// the save error is the banner. Whenever it runs, the fresh store of
-/// `in_memory`'s month replaces `in_memory` if that file was found and
-/// parsed (not missing, corrupt or unreadable), so a later save cannot write
-/// a stale copy back. A corrupt month file it reads is added to `corrupt`
-/// unless that names it already.
+/// `in_memory`'s month replaces `in_memory` if this run saved that month or
+/// its file was found and parsed, so a later save cannot write a stale copy
+/// back; a missing, corrupt or unreadable file this run did not write never
+/// replaces it. A corrupt month file it reads is added to `corrupt` unless
+/// that names it already.
 ///
 /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
 /// precedent `sync_tray_phase`.
@@ -116,11 +117,21 @@ fn split(
 ) -> SplitRun {
     let today = zone.local(now).date();
     let mut stores = load_fresh(&settings.data_dir, today, corrupt);
-    let run = split_stores(settings, &mut stores, now, today, zone, edit_date);
+    let mut saved = Vec::new();
+    let run = split_stores(
+        settings,
+        &mut stores,
+        now,
+        today,
+        zone,
+        edit_date,
+        &mut saved,
+    );
+    let month = (in_memory.year, in_memory.month);
     if let SplitRun::Ran(_) = run
         && let Some(fresh) = stores
             .into_iter()
-            .find(|s| s.was_read() && s.year == in_memory.year && s.month == in_memory.month)
+            .find(|s| (s.year, s.month) == month && (s.was_read() || saved.contains(&month)))
     {
         *in_memory = fresh;
     }
@@ -128,7 +139,8 @@ fn split(
 }
 
 /// [`split`] on the fresh `stores`; afterwards `stores` holds only stores
-/// whose contents are on disk (a store whose save failed is dropped).
+/// whose contents are on disk (a store whose save failed is dropped), and
+/// `saved` names the (year, month) of each store it saved.
 fn split_stores(
     settings: &Settings,
     stores: &mut Vec<WorkDayStore>,
@@ -136,6 +148,7 @@ fn split_stores(
     today: Date,
     zone: &Zone,
     edit_date: Option<Date>,
+    saved: &mut Vec<(i32, u32)>,
 ) -> SplitRun {
     let mut banner = None;
     let Some(open) = latest_open_before(stores.iter().flat_map(WorkDayStore::all_days), today)
@@ -172,7 +185,7 @@ fn split_stores(
             days,
             stopped_before,
         } => {
-            let written = write_split(&days, stores, &settings.data_dir, &mut banner);
+            let written = write_split(&days, stores, &settings.data_dir, &mut banner, saved);
             if written && stopped_before.is_some() {
                 append_banner(
                     &mut banner,
@@ -224,13 +237,14 @@ fn holds(store: &WorkDayStore, date: Date) -> bool {
 
 /// Write each day into the store of its month and save every changed store;
 /// a store whose save failed is dropped from `stores`. Writes nothing when a
-/// receiving month could not be read. Returns whether every changed month
-/// was saved.
+/// receiving month could not be read. Each saved month is added to `saved`.
+/// Returns whether every changed month was saved.
 fn write_split(
     days: &[WorkDay],
     stores: &mut Vec<WorkDayStore>,
     data_dir: &std::path::Path,
     banner: &mut Option<String>,
+    saved: &mut Vec<(i32, u32)>,
 ) -> bool {
     let receives = |store: &WorkDayStore| days.iter().any(|day| holds(store, day.date));
     if let Some(unread) = stores.iter().find(|s| receives(s) && !s.is_loaded()) {
@@ -249,12 +263,17 @@ fn write_split(
         {
             store.set(day.clone());
         }
-        let saved = store.save(data_dir);
-        if let Err(e) = &saved {
-            append_banner(banner, format!("Failed to save work day: {e}"));
-            written = false;
+        match store.save(data_dir) {
+            Ok(()) => {
+                saved.push((year, month));
+                true
+            }
+            Err(e) => {
+                append_banner(banner, format!("Failed to save work day: {e}"));
+                written = false;
+                false
+            }
         }
-        saved.is_ok()
     });
     written
 }

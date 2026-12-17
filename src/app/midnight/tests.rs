@@ -650,6 +650,89 @@ fn startup_stores_are_split_before_the_first_frame() {
     assert_eq!(stores.banner, None);
 }
 
+/// The app after a start-up at 08:00 on `today` with a work day running
+/// since 22:00 on `open` and no file for today's month yet; the tray phase
+/// is synced as at start-up.
+fn started_after_gap(dir: &Path, open: Date, today: Date) -> EasyHarvest {
+    let settings = Settings {
+        data_dir: dir.to_path_buf(),
+        midnight_split_since: Some(open),
+        ..Default::default()
+    };
+    easy_harvest_store::settings::save(&settings).unwrap();
+    write(dir, open_at(open, 22, 0));
+    let bootstrap = easy_harvest_store::bootstrap::BootstrapConfig {
+        data_dir: dir.to_path_buf(),
+    };
+    let now = instant_utc(today, 8, 0);
+    let stores = super::super::load_startup_stores(&bootstrap, None, (now, &Zone::utc()), false);
+    let mut app = EasyHarvest::test_instance(dir);
+    app.clock = at_utc(today, 8, 0);
+    app.current_date = today;
+    app.midnight = MidnightState::new(today);
+    app.work_day_store = stores.work_day_store;
+    (app.now_stamp, app.zone, app.now) = app.clock.read();
+    #[cfg(not(target_os = "macos"))]
+    app.sync_tray_phase();
+    app
+}
+
+/// A start-up after `open`'s month ended keeps every day the split created
+/// through the first transition.
+fn startup_across_months_keeps_the_split_days(open: Date, today: Date) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_after_gap(dir.path(), open, today);
+    let day = app.work_day_store.get(today).unwrap();
+    assert_eq!(day.start_time, Some(t(0, 0)));
+    #[cfg(not(target_os = "macos"))]
+    assert_eq!(*app.tray_phase.lock().unwrap(), WorkPhase::Working);
+    send(&mut app, WorkDayMsg::End);
+
+    let store = disk(dir.path(), today);
+    let mut date = d(today.year(), today.month(), 1);
+    while date < today {
+        let day = store.get(date).unwrap();
+        assert_eq!(hh_mm(day), span("00:00", "24:00"));
+        date = date.add_days(1).unwrap();
+    }
+    assert_eq!(hh_mm(store.get(today).unwrap()), span("00:00", "08:00"));
+    let open_day = disk(dir.path(), open);
+    assert_eq!(hh_mm(open_day.get(open).unwrap()), span("22:00", "24:00"));
+}
+
+#[test]
+fn startup_across_month_boundary_keeps_the_continuation() {
+    startup_across_months_keeps_the_split_days(d(2025, 1, 31), d(2025, 2, 3));
+}
+
+#[test]
+fn startup_across_year_boundary_keeps_the_continuation() {
+    startup_across_months_keeps_the_split_days(d(2026, 12, 31), d(2027, 1, 2));
+}
+
+#[test]
+fn a_shown_next_month_the_split_creates_is_adopted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.clock = at_utc(d(2025, 1, 31), 21, 0);
+    app.current_date = d(2025, 1, 31);
+    send(&mut app, WorkDayMsg::Start);
+    let feb10 = d(2025, 2, 10);
+    app.current_date = feb10;
+    app.maybe_reload_work_day_store();
+    app.clock = at_utc(d(2025, 2, 1), 0, 30);
+    tick(&mut app);
+    assert_eq!(app.current_date, feb10);
+    app.clock = at_utc(d(2025, 2, 1), 1, 30);
+    send(&mut app, WorkDayMsg::End);
+
+    let feb1 = disk(dir.path(), feb10);
+    assert_eq!(
+        hh_mm(feb1.get(d(2025, 2, 1)).unwrap()),
+        span("00:00", "01:30")
+    );
+}
+
 /// The app on `shown`, its clock at `before`, after one tick there.
 fn shown_on(dir: &Path, shown: Date, before: Clock) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
