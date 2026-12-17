@@ -26,10 +26,13 @@ pub enum WorkDayMsg {
 }
 
 impl EasyHarvest {
-    /// Save the work day store and surface any error via the error banner.
+    /// Save the work day store; a save error is added to the error banner.
     fn save_work_day(&mut self) {
         if let Err(e) = self.work_day_store.save(&self.settings.data_dir) {
-            self.error_banner = Some(format!("Failed to save work day: {e}"));
+            super::append_banner(
+                &mut self.error_banner,
+                format!("Failed to save work day: {e}"),
+            );
         }
     }
 

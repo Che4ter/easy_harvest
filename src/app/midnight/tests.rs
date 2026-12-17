@@ -322,6 +322,25 @@ fn edit_of_an_unaffected_date_does_not_delay_the_split() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_failed_edit_save_keeps_the_split_banner_of_the_same_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    app.settings.midnight_split_since = Some(d(2025, 1, 15));
+    app.current_date = d(2025, 1, 10);
+    send(&mut app, WorkDayMsg::EditStart);
+    let work_days = dir.path().join("work_days");
+    chmod(&work_days, 0o500);
+    app.clock = fixed(JAN15_0030);
+    send(&mut app, WorkDayMsg::EditSave);
+    chmod(&work_days, 0o700);
+
+    let text = banner(&app);
+    assert!(text.contains("14.01.2025 was never ended"), "{text}");
+    assert!(text.contains("Failed to save work day: "), "{text}");
+}
+
+#[test]
 fn ending_yesterday_in_edit_leaves_nothing_to_split() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = started_jan14(dir.path());
