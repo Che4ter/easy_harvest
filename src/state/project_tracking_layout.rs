@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use serde::{Deserialize, Serialize};
 
 /// Identifies a card on the Projects page: a Harvest-managed project or a
@@ -20,25 +18,7 @@ pub struct ProjectTrackingLayout {
     pub hidden: Vec<CardKey>,
 }
 
-const FILE_NAME: &str = "project_tracking_layout.json";
-
 impl ProjectTrackingLayout {
-    pub fn load(data_dir: &Path) -> Self {
-        crate::store::io::try_load_json::<Self>(&data_dir.join(FILE_NAME)).unwrap_or_default()
-    }
-
-    /// Persist the layout to `project_tracking_layout.json` in `data_dir`.
-    ///
-    /// # Errors
-    ///
-    /// - Returns [`crate::store::StoreError::Write`] from creating the directory or the atomic write of the file, or [`crate::store::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), crate::store::StoreError> {
-        crate::store::io::create_dir(data_dir)?;
-        let path = data_dir.join(FILE_NAME);
-        let json = crate::store::io::to_json(&path, self)?;
-        crate::store::io::atomic_write(&path, &json)
-    }
-
     /// Present keys in stored order, followed by the remaining present keys
     /// sorted by name (case-insensitive).
     pub fn ordered(&self, present: &[(CardKey, String)]) -> Vec<CardKey> {
@@ -221,26 +201,5 @@ mod tests {
         layout.set_hidden(H(1), false);
         assert!(!layout.is_hidden(H(1)));
         assert!(layout.hidden.is_empty());
-    }
-
-    #[test]
-    fn save_load_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
-        let layout = ProjectTrackingLayout {
-            order: vec![M(2), H(1)],
-            hidden: vec![H(1)],
-        };
-        layout.save(dir.path()).unwrap();
-        assert_eq!(ProjectTrackingLayout::load(dir.path()), layout);
-    }
-
-    #[test]
-    fn corrupt_file_loads_default() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(FILE_NAME), "{not json").unwrap();
-        assert_eq!(
-            ProjectTrackingLayout::load(dir.path()),
-            ProjectTrackingLayout::default()
-        );
     }
 }

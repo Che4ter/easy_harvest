@@ -23,10 +23,7 @@ pub fn defaults() -> Settings {
 pub fn load(data_dir: &Path) -> (Settings, Option<CorruptFile>) {
     let path = settings_path(data_dir);
     let (loaded, backup) = super::io::load_json::<Settings>(&path).into_parts();
-    let mut settings = loaded.unwrap_or_else(|| Settings {
-        data_dir: data_dir.to_path_buf(),
-        ..defaults()
-    });
+    let mut settings = loaded.unwrap_or_else(defaults);
     settings.data_dir = data_dir.to_path_buf();
     (settings.normalized(), backup)
 }

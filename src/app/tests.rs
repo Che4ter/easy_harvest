@@ -624,7 +624,7 @@ fn effective_holiday_days_before_employment_returns_zero() {
     assert_eq!(s.effective_holiday_days_for(2026), 25.0);
 }
 
-// ── M2-F5: Settings::load preserves valid fields even when numeric fields are out of range ──
+// ── store::settings::load preserves valid fields even when numeric fields are out of range ──
 
 #[test]
 fn settings_load_invalid_hours_preserves_account_id() {
@@ -3592,7 +3592,7 @@ fn personal_split_sets_own_spent_and_remaining() {
 
 #[test]
 fn hide_card_persists() {
-    use crate::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
+    use crate::state::project_tracking_layout::CardKey;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
@@ -3601,12 +3601,14 @@ fn hide_card_persists() {
 
     assert!(app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
     assert!(dir.path().join("project_tracking_layout.json").exists());
-    assert!(ProjectTrackingLayout::load(dir.path()).is_hidden(CardKey::Harvest(1)));
+    assert!(crate::store::project_tracking_layout::load(dir.path()).is_hidden(CardKey::Harvest(1)));
 
     drop(app.update_project_tracking(ProjectTrackingMsg::UnhideCard(CardKey::Harvest(1))));
 
     assert!(!app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
-    assert!(!ProjectTrackingLayout::load(dir.path()).is_hidden(CardKey::Harvest(1)));
+    assert!(
+        !crate::store::project_tracking_layout::load(dir.path()).is_hidden(CardKey::Harvest(1))
+    );
 }
 
 #[test]
@@ -3640,7 +3642,7 @@ fn drag_test_app(dir: &std::path::Path) -> EasyHarvest {
 
 #[test]
 fn drag_drop_reorders_and_saves() {
-    use crate::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
+    use crate::state::project_tracking_layout::CardKey;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3656,7 +3658,10 @@ fn drag_drop_reorders_and_saves() {
     ];
     assert!(app.project_tracking.drag.is_none());
     assert_eq!(visible_and_hidden_cards(&app.project_tracking).0, expected);
-    assert_eq!(ProjectTrackingLayout::load(dir.path()).order, expected);
+    assert_eq!(
+        crate::store::project_tracking_layout::load(dir.path()).order,
+        expected
+    );
     assert_eq!(app.error_banner, None);
 }
 
@@ -3775,9 +3780,7 @@ fn drag_drop_preserves_hidden_positions() {
 
 #[test]
 fn drag_drop_keeps_positions_of_unloaded_cards() {
-    use crate::state::project_tracking_layout::{
-        CardKey::Harvest as H, CardKey::Manual as M, ProjectTrackingLayout,
-    };
+    use crate::state::project_tracking_layout::{CardKey::Harvest as H, CardKey::Manual as M};
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3791,7 +3794,10 @@ fn drag_drop_keeps_positions_of_unloaded_cards() {
     // M(7) stays first; H(99) stays right after H(1).
     let expected = vec![M(7), H(3), H(1), H(99), H(2)];
     assert_eq!(app.project_tracking.layout.order, expected);
-    assert_eq!(ProjectTrackingLayout::load(dir.path()).order, expected);
+    assert_eq!(
+        crate::store::project_tracking_layout::load(dir.path()).order,
+        expected
+    );
 }
 
 /// Seeds loaded manual-budget entries and a summary on the Projects page.

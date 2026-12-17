@@ -9,10 +9,9 @@
 //! path that matches no row fails. Comments, strings and char literals are skipped.
 //!
 //! The table is the crate-split design's (`docs/superpowers/specs/2026-12-17-crate-split-design.md`,
-//! ADR-0006). `ALLOWANCES` lists the transitional edges; each names the task that removes it,
-//! and an allowance no file uses any more fails the test, so it is deleted when its task lands.
+//! ADR-0006). It has no transitional allowances: the last ones (core `state` stores naming
+//! `store::io` and `store::StoreError`) ended when their file I/O moved to `store`.
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -66,33 +65,6 @@ fn may_name(from: Group, to: Group) -> bool {
             Group::Root => true,
         }
 }
-
-/// A transitional edge: a file at or below one of the modules `from` may name a path at or
-/// below `to` (the path as written, before re-exports are resolved) until task `until`
-/// removes it.
-#[derive(Debug)]
-struct Allowance {
-    from: &'static [&'static str],
-    to: &'static str,
-    until: &'static str,
-}
-
-/// The core stores that still do their own I/O; each leaves when its I/O half moves to
-/// `src/store/`.
-const STORES_WITH_IO: &[&str] = &["state::project_budgets", "state::project_tracking_layout"];
-
-const ALLOWANCES: &[Allowance] = &[
-    Allowance {
-        from: STORES_WITH_IO,
-        to: "store::io",
-        until: "Task 36",
-    },
-    Allowance {
-        from: STORES_WITH_IO,
-        to: "store::StoreError",
-        until: "Task 36",
-    },
-];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Tok {
@@ -315,9 +287,8 @@ fn module_of(rel: &str) -> Vec<String> {
     parts
 }
 
-/// Every path in `src` naming a group `rel` may not use, as messages. Allowances used are
-/// added to `used` (indices into `ALLOWANCES`).
-fn check(rel: &str, src: &str, used: &mut BTreeSet<usize>) -> Vec<String> {
+/// Every path in `src` naming a group `rel` may not use, as messages.
+fn check(rel: &str, src: &str) -> Vec<String> {
     let file_module = module_of(rel);
     let Some(from) = group_of(&file_module) else {
         return vec![format!(
@@ -384,16 +355,7 @@ fn check(rel: &str, src: &str, used: &mut BTreeSet<usize>) -> Vec<String> {
                         problems.push(format!("{rel}: {written} ({shown}) matches no row"));
                         continue;
                     };
-                    if may_name(from, to) {
-                        continue;
-                    }
-                    let allowance = ALLOWANCES.iter().position(|a| {
-                        a.from.iter().any(|m| starts_with(&file_module, m))
-                            && starts_with(&path, a.to)
-                    });
-                    if let Some(index) = allowance {
-                        used.insert(index);
-                    } else {
+                    if !may_name(from, to) {
                         problems.push(format!(
                             "{rel}: {from:?} file names {written} ({shown}, {to:?})"
                         ));
@@ -429,7 +391,6 @@ fn dependencies_point_one_way() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     rust_files(&root.join("src"), &mut files);
-    let mut used = BTreeSet::new();
     let mut problems = Vec::new();
     for file in &files {
         let rel: Vec<String> = file
@@ -440,15 +401,7 @@ fn dependencies_point_one_way() {
             .collect();
         let rel = rel.join("/");
         let src = fs::read_to_string(file).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"));
-        problems.extend(check(&rel, &src, &mut used));
-    }
-    for (index, allowance) in ALLOWANCES.iter().enumerate() {
-        if !used.contains(&index) {
-            problems.push(format!(
-                "allowance {:?} -> {} (until {}) is no longer needed: remove it",
-                allowance.from, allowance.to, allowance.until
-            ));
-        }
+        problems.extend(check(&rel, &src));
     }
     assert!(
         problems.is_empty(),
@@ -458,7 +411,7 @@ fn dependencies_point_one_way() {
 }
 
 fn planted(rel: &str, src: &str) -> Vec<String> {
-    check(rel, src, &mut BTreeSet::new())
+    check(rel, src)
 }
 
 #[test]
@@ -554,21 +507,37 @@ fn a_reexport_counts_as_the_item_it_names() {
     assert_eq!(group_with(&path, &reexports), Some(Group::Store));
 }
 
+/// No core file may name the store: every former store-with-I/O fails on `store::io` and
+/// `store::StoreError`, by `crate::` path and by `super::` path.
 #[test]
-fn allowances_admit_only_their_edge() {
-    let mut used = BTreeSet::new();
-    let src = "use crate::store::io::load_json;";
-    assert!(check("src/state/project_budgets.rs", src, &mut used).is_empty());
-    assert!(used.contains(&0));
-    assert_eq!(planted("src/state/settings.rs", src).len(), 1);
+fn core_state_naming_store_fails() {
+    let stores = [
+        "cache",
+        "favorites",
+        "overtime_adjustments",
+        "project_budgets",
+        "project_tracking_layout",
+        "settings",
+        "team",
+        "templates",
+        "work_day",
+    ];
+    let paths = [
+        "use crate::store::io::load_json;",
+        "fn f() -> Result<(), crate::store::StoreError> { Ok(()) }",
+        "use super::super::store::io::CorruptFile;",
+        "fn f() -> Result<(), super::super::store::StoreError> { Ok(()) }",
+    ];
+    for store in stores {
+        let rel = format!("src/state/{store}.rs");
+        for src in paths {
+            assert_eq!(planted(&rel, src).len(), 1, "{rel}: {src}");
+        }
+    }
+    assert_eq!(planted("src/state/mod.rs", paths[0]).len(), 1);
     assert_eq!(planted("src/tray.rs", "use crate::app::Message;").len(), 1);
     assert_eq!(
         planted("src/autostart.rs", "use crate::app::Message;").len(),
-        1
-    );
-    assert!(planted("src/state/project_budgets.rs", src).is_empty());
-    assert_eq!(
-        planted("src/stats.rs", "use crate::store::io::load_json;").len(),
         1
     );
 }

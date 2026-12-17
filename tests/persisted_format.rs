@@ -176,7 +176,7 @@ const PROJECT_BUDGETS: &str = r#"{
   }
 }"#;
 
-/// The format before budgets were keyed by year; read by `ProjectBudgetStore::load` only.
+/// The format before budgets were keyed by year; read by `store::project_budgets::load` only.
 const LEGACY_PROJECT_BUDGETS: &str = r#"{
   "next_id": 3,
   "budgets": [
@@ -322,12 +322,12 @@ fn generate_persisted_fixtures() {
         &dir,
     )
     .unwrap();
-    from_json::<ProjectBudgetStore>(PROJECT_BUDGETS)
-        .save(&dir)
-        .unwrap();
-    from_json::<ProjectTrackingLayout>(TRACKING_LAYOUT)
-        .save(&dir)
-        .unwrap();
+    store::project_budgets::save(&from_json::<ProjectBudgetStore>(PROJECT_BUDGETS), &dir).unwrap();
+    store::project_tracking_layout::save(
+        &from_json::<ProjectTrackingLayout>(TRACKING_LAYOUT),
+        &dir,
+    )
+    .unwrap();
     store::team::save(&from_json::<TeamSettings>(TEAM), &dir).unwrap();
     store::cache::save_projects(&from_json::<ProjectCache>(PROJECT_CACHE), &dir).unwrap();
     store::cache::save_user_directory(&from_json::<UserDirectoryCache>(USER_CACHE), &dir).unwrap();
@@ -393,13 +393,14 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     store!(overtime_adjustments, "overtime_adjustments.json");
     if src.join("project_budgets.json").exists() {
         let today = easy_harvest::time::Date::new(2026, 12, 31).unwrap();
-        let (value, backup) = ProjectBudgetStore::load(src, today);
+        let (value, backup) = store::project_budgets::load(src, today);
         note_corrupt("project_budgets.json", backup.is_some(), &mut bad);
-        value.save(out).unwrap();
+        store::project_budgets::save(&value, out).unwrap();
     }
     store!(team, "team_settings.json");
     if src.join("project_tracking_layout.json").exists() {
-        ProjectTrackingLayout::load(src).save(out).unwrap();
+        store::project_tracking_layout::save(&store::project_tracking_layout::load(src), out)
+            .unwrap();
     }
     if src.join("settings.json").exists() {
         let (mut settings, backup) = store::settings::load(src);
@@ -555,7 +556,7 @@ fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
     let work = tempfile::tempdir().unwrap();
     copy_tree(&legacy_fixture_dir(), work.path());
 
-    let (store, backup) = ProjectBudgetStore::load(
+    let (store, backup) = store::project_budgets::load(
         work.path(),
         easy_harvest::time::Date::new(2026, 12, 31).unwrap(),
     );
@@ -571,7 +572,7 @@ fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
     assert_eq!(budgets[0].task_ids, [2001]);
     assert_eq!(budgets[1].task_ids, Vec::<i64>::new());
 
-    store.save(work.path()).unwrap();
+    store::project_budgets::save(&store, work.path()).unwrap();
     let rewritten: serde_json::Value =
         serde_json::from_slice(&fs::read(work.path().join("project_budgets.json")).unwrap())
             .unwrap();
