@@ -4,7 +4,7 @@
 
 **Date:** 2026-12-16
 **Status:** approved by the owner (2026-12-16)
-**Branch:** `feat/midnight-split` off `rebuild/rust-quality` (Ruling LL), merged
+**Branch:** `feat/midnight-split` off `rebuild/rust-quality`, merged
 back into `rebuild/rust-quality`; ships with the rebuild release.
 *Amended 2026-12-17:* the branch is `feat/midnight` off `rebuild/rust-quality` at
 `5a4df79` (after the crate split); the paths below predate the split and are
