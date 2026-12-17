@@ -186,7 +186,14 @@ Always loaded on `**/*.rs`: digest plus `rust-code.md`, 36 of the 40-line budget
 
 ## Bug register (counts only; the register is private)
 
-Counts follow at the owner's review.
+25 rows. Fixed: 3 on `main`, 1 in the rebuild (not yet on `main`); 21 open; rows are fixed on `main` only if the owner calls them important.
+
+| Severity | Known before | Found by rule or lint | Total |
+|---|---:|---:|---:|
+| P1 | 0 | 0 | 0 |
+| P2 | 2 | 1 | 3 |
+| P3 | 14 | 8 | 22 |
+| **Total** | **16** | **9** | **25** |
 
 ## Open questions for the owner
 

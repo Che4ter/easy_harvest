@@ -408,7 +408,10 @@ mod tests {
     #[test]
     #[ignore = "child process of install_on_a_missing_directory_creates_it_quietly"]
     fn install_on_a_missing_directory_child() {
-        let dir = PathBuf::from(std::env::var_os(FIRST_RUN_DIR).expect("dir from the parent"));
+        // Run by hand with `--ignored` and no parent: nothing to do.
+        let Some(dir) = std::env::var_os(FIRST_RUN_DIR).map(PathBuf::from) else {
+            return;
+        };
         assert!(install(&dir, Arc::new(AtomicBool::new(true))));
         assert!(dir.is_dir());
     }
