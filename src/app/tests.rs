@@ -5468,3 +5468,76 @@ fn turning_the_setting_off_withdraws_a_failed_beta_install() {
     drop(app.update(Message::TestVersionsToggled(false)));
     assert!(matches!(app.update_state, UpdateState::Idle));
 }
+
+#[test]
+fn tray_end_on_1_dec_writes_the_december_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let (nov30, dec1) = (
+        Date::new(2026, 11, 30).unwrap(),
+        Date::new(2026, 12, 1).unwrap(),
+    );
+    app.clock = zurich_clock(dec1, 8, 0);
+    app.current_date = nov30;
+    app.maybe_reload_work_day_store();
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    let nov_file = dir.path().join("work_days/2026-11.json");
+    let before = std::fs::read(&nov_file).ok();
+    app.clock = zurich_clock(dec1, 17, 0);
+    drop(app.update(Message::WorkDay(WorkDayMsg::End)));
+    let dec = WorkDayStore::load(dir.path(), 2026, 12).0;
+    assert_eq!(
+        dec.get(dec1).unwrap().day_end(),
+        Some(easy_harvest_core::state::work_day::DayEnd::At(
+            easy_harvest_core::time::Time::new(17, 0, 0).unwrap()
+        ))
+    );
+    assert_eq!(std::fs::read(&nov_file).ok(), before);
+    // The view's November store is not touched.
+    assert!(app.work_day_store.get(dec1).is_none());
+}
+
+#[test]
+fn transitions_record_the_clock_offset() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let july1 = Date::new(2026, 7, 1).unwrap();
+    app.clock = zurich_clock(july1, 9, 0);
+    // The view shows another month, so the day is read from and written to the file.
+    app.current_date = Date::new(2026, 5, 10).unwrap();
+    app.maybe_reload_work_day_store();
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    let july = WorkDayStore::load(dir.path(), 2026, 7).0;
+    let day = july.get(july1).unwrap();
+    assert_eq!(
+        day.start_offset
+            .map(easy_harvest_core::time::UtcOffset::seconds),
+        Some(7200)
+    );
+}
+
+#[test]
+fn resume_clears_the_midnight_flag() {
+    use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
+    use easy_harvest_core::time::Time;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let july1 = Date::new(2026, 7, 1).unwrap();
+    app.clock = zurich_clock(july1, 9, 0);
+    let offset = Some(app.clock.zone().offset_at(app.clock.read().0));
+    let mut stored = WorkDayStore::load(dir.path(), 2026, 7).0;
+    let mut day = WorkDay::new(july1);
+    day.set_start(Some(Stamp::new(Time::new(0, 0, 0).unwrap(), offset)));
+    day.set_end(Some(Stamp::new(DayEnd::Midnight, offset)));
+    stored.set(day);
+    stored.save(dir.path()).unwrap();
+    app.current_date = Date::new(2026, 5, 10).unwrap();
+    app.maybe_reload_work_day_store();
+
+    drop(app.update(Message::WorkDay(WorkDayMsg::Resume)));
+    let july = WorkDayStore::load(dir.path(), 2026, 7).0;
+    let day = july.get(july1).unwrap();
+    assert_eq!(day.end_time, None);
+    assert_eq!(day.end_offset, None);
+    assert!(!day.ends_at_midnight);
+}
