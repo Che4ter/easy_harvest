@@ -138,9 +138,11 @@ multiple_crate_versions = "allow"
 must_use_candidate = "allow"
 
 [workspace.lints.cargo]
-# Inert on cargo 1.100.1: stable cargo does not implement this lint. Kept so it takes
-# effect when cargo ships it. Until then `cargo shear` (gate and CI job `linux`) checks unused
-# dependencies (ADR-0002, Amendment 3).
+# Active on cargo 1.100.1 (2026-12-17): it reports a direct dependency the package never names,
+# also in a target table (checked with a planted `dirs` and a planted `sha2` in the platform
+# crate's Linux and Windows tables); a planted `tokio`, already reached through `reqwest`, was not
+# reported. The clippy steps of the gate and CI run with CARGO_BUILD_WARNINGS=deny, so its warning
+# fails them. `cargo shear` (gate and CI job `linux`) stays the full check (ADR-0002, Amendment 3).
 unused_dependencies = "warn"
 
 [package]

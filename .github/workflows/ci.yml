@@ -47,6 +47,9 @@ jobs:
         run: cargo fmt --check
 
       - name: cargo clippy
+        # Fails on a cargo lint too, as in scripts/quality-gate.sh (RSDEP-15).
+        env:
+          CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Disallowed paths in clippy.toml resolve
@@ -104,6 +107,9 @@ jobs:
           restore-keys: ci-${{ runner.os }}-cargo-
 
       - name: cargo clippy
+        # Fails on a cargo lint too, as in scripts/quality-gate.sh (RSDEP-15).
+        env:
+          CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: cargo test

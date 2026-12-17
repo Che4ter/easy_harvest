@@ -11,11 +11,13 @@ step() { printf '\n==> %s\n' "$*"; }
 step "cargo fmt --check"
 cargo fmt --check
 
-step "cargo clippy --workspace --all-targets --locked -- -D warnings"
-cargo clippy --workspace --all-targets --locked -- -D warnings
+# CARGO_BUILD_WARNINGS=deny fails the step on a cargo lint (`missing_lints_inheritance`,
+# `unused_dependencies`); `-D warnings` reaches only rustc and clippy (RSDEP-15).
+step "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked -- -D warnings"
+CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked -- -D warnings
 
-step "cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings"
-cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
+step "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings"
+CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
 
 step "disallowed paths in clippy.toml resolve"
 scripts/check-disallowed.sh
