@@ -10,8 +10,11 @@ use super::StoreError;
 /// old location are skipped silently. Existing files in `new_dir` are
 /// overwritten so the old data always wins.
 ///
-/// Returns one error per file or folder that could not be copied, so the
-/// caller can surface them to the user.
+/// Returns one error per data file or `work_days/` entry that could not be
+/// copied, so the caller can surface them to the user. The `cache/` folder is
+/// copied best-effort: a failed copy there is not reported, since the cache is
+/// refilled on the next API call. If `new_dir` cannot be created, the result
+/// is that single error and nothing is copied.
 pub fn migrate_data_files(old_dir: &Path, new_dir: &Path) -> Vec<StoreError> {
     let mut errors: Vec<StoreError> = Vec::new();
 

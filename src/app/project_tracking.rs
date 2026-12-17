@@ -839,19 +839,18 @@ impl EasyHarvest {
         if full_to == full_from || full_to == full_from + 1 {
             return; // Dropped in place: nothing to save.
         }
-        let previous = self.project_tracking.layout.clone();
-        self.project_tracking
-            .layout
-            .move_card(&full, full_from, full_to);
-        if let Err(e) = layout_file::save(&self.project_tracking.layout, &self.settings.data_dir) {
-            self.project_tracking.layout = previous;
-            self.error_banner = Some(format!("Failed to save project layout: {e}"));
-        }
+        self.update_layout(|layout| layout.move_card(&full, full_from, full_to));
     }
 
     fn set_card_hidden(&mut self, key: CardKey, hidden: bool) {
+        self.update_layout(|layout| layout.set_hidden(key, hidden));
+    }
+
+    /// Applies `change` to the layout and saves it. A failed save restores
+    /// the previous layout so the display matches disk, and raises the banner.
+    fn update_layout(&mut self, change: impl FnOnce(&mut ProjectTrackingLayout)) {
         let previous = self.project_tracking.layout.clone();
-        self.project_tracking.layout.set_hidden(key, hidden);
+        change(&mut self.project_tracking.layout);
         if let Err(e) = layout_file::save(&self.project_tracking.layout, &self.settings.data_dir) {
             self.project_tracking.layout = previous;
             self.error_banner = Some(format!("Failed to save project layout: {e}"));

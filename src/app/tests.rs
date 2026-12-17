@@ -3342,6 +3342,26 @@ fn managed_budget(project_id: i64) -> ManagedBudget {
 }
 
 #[test]
+fn failed_layout_save_rolls_back_and_raises_the_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    // A data dir below a regular file cannot be created, so the save fails.
+    let blocker = dir.path().join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    app.settings.data_dir = blocker.join("data");
+    let key = crate::state::project_tracking_layout::CardKey::Manual(1);
+
+    drop(app.update_project_tracking(ProjectTrackingMsg::HideCard(key)));
+
+    assert!(!app.project_tracking.layout.is_hidden(key));
+    let banner = app.error_banner.as_deref().unwrap_or_default();
+    assert!(
+        banner.starts_with("Failed to save project layout"),
+        "{banner}"
+    );
+}
+
+#[test]
 fn managed_loaded_403_shows_manual_only() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
