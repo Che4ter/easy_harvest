@@ -313,8 +313,8 @@ in all.
 | Site (module, function) | What is discarded | Targets | Decision |
 |---|---|---|---|
 | `tray`, `build_menu` (9 sites) | `menu.append` of each menu item | both | `#[expect]`: the menu has no channel to report a failed item, and a missing item is visible to the user |
-| `tray`, `spawn_tray_thread` (3 sites) | `ready_tx.send` of an icon or tray build error, and of `Ok(())` | both | `#[expect]`: the receiver may already be gone; the thread ends right after |
-| `tray`, `spawn_tray_thread` (1 site) | `ready_tx.send` of the GTK start-up error | Linux | `#[expect]`, same reason |
+| `tray`, `Tray::start` (3 sites) | `ready_tx.send` of an icon or tray build error, and of `Ok(())` | both | `#[expect]`: the receiver may already be gone; the thread ends right after |
+| `tray`, `Tray::start` (1 site) | `ready_tx.send` of the GTK start-up error | Linux | `#[expect]`, same reason |
 | `tray`, `stream` | `cmd_tx.send` of the new work phase | both | `#[expect]`: the tray thread has ended when the receiver is gone |
 | `autostart`, `install_icon` | `std::fs::write` of the icon file | Linux | log |
 | `autostart`, `install_icon` | status of `gtk-update-icon-cache` | Linux | log |

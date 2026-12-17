@@ -79,12 +79,6 @@ struct Allowance {
 }
 
 const ALLOWANCES: &[Allowance] = &[
-    // The tray stream maps its actions to `app::Message`.
-    Allowance {
-        from: "tray",
-        to: "app",
-        until: "Task 34",
-    },
     // Core stores still do their own I/O; per module when its I/O half leaves.
     Allowance {
         from: "state",
@@ -548,8 +542,9 @@ fn a_reexport_counts_as_the_item_it_names() {
 #[test]
 fn allowances_admit_only_their_edge() {
     let mut used = BTreeSet::new();
-    assert!(check("src/tray.rs", "use crate::app::Message;", &mut used).is_empty());
+    assert!(check("src/state/cache.rs", "use super::io::load_json;", &mut used).is_empty());
     assert!(used.contains(&0));
+    assert_eq!(planted("src/tray.rs", "use crate::app::Message;").len(), 1);
     assert_eq!(
         planted("src/autostart.rs", "use crate::app::Message;").len(),
         1

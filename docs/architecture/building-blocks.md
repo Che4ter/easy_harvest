@@ -32,7 +32,7 @@ described in the [crate-split spec](../superpowers/specs/2026-12-17-crate-split-
 | `secret` | the API token newtype that redacts itself ([ADR-0004](../decisions/0004-error-handling.md)) | `ApiToken` | core |
 | `logging` | log folder, file subscriber, the switch that turns logging off | `log_dir`, `Switchable`, `Gated` | root |
 | `update_installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`self_replace`) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` | update |
-| `tray` | system tray icon and menu, an iced subscription that today emits app `Message`s | `TrayAction`, `TrayError`, `tray_subscription` | platform as a `Tray` handle; the iced subscription to root |
+| `tray` | system tray icon and menu | `Tray`, `TrayEvent`, `TrayAction`, `TrayError` | platform; the iced subscription that maps `TrayEvent` to `Message` lives in `app::subscription` |
 | `autostart` | per-platform autostart entry and the freedesktop icon install | `AutostartError`, `enable`, `disable`, `is_enabled` | platform |
 
 ## Invariants

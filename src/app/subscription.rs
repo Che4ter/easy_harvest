@@ -1,3 +1,14 @@
+#[cfg(not(target_os = "macos"))]
+use std::sync::{Arc, Mutex};
+
+#[cfg(not(target_os = "macos"))]
+use tokio::sync::Notify;
+
+#[cfg(not(target_os = "macos"))]
+use crate::state::work_day::WorkPhase;
+#[cfg(not(target_os = "macos"))]
+use crate::tray::{Tray, TrayAction, TrayEvent};
+
 use super::{EasyHarvest, Message, ProjectTrackingMsg, Subscription, WorkDayMsg, keyboard, window};
 
 // ── Subscription ──────────────────────────────────────────────────────────────
@@ -45,7 +56,7 @@ impl EasyHarvest {
                 rescaled,
                 drag,
                 close,
-                crate::tray::tray_subscription(
+                tray_subscription(
                     std::sync::Arc::clone(&self.tray_phase),
                     std::sync::Arc::clone(&self.tray_update_notify),
                 ),
@@ -78,4 +89,148 @@ fn drag_event(
         _ => return None,
     };
     Some(Message::ProjectTracking(msg))
+}
+
+/// The app message for a tray action.
+#[cfg(not(target_os = "macos"))]
+fn action_message(action: &TrayAction) -> Message {
+    match action {
+        TrayAction::ToggleWindow => Message::TrayToggle,
+        TrayAction::StartDay => Message::WorkDay(WorkDayMsg::Start),
+        TrayAction::StartBreak => Message::WorkDay(WorkDayMsg::StartBreak),
+        TrayAction::EndBreak => Message::WorkDay(WorkDayMsg::EndBreak),
+        TrayAction::EndDay => Message::WorkDay(WorkDayMsg::End),
+        TrayAction::ResumeDay => Message::WorkDay(WorkDayMsg::Resume),
+        TrayAction::Quit => Message::QuitApp,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+enum TrayState {
+    Bootstrap(Arc<Mutex<WorkPhase>>, Arc<Notify>),
+    Active {
+        tray: Tray,
+        notify: Arc<Notify>,
+        phase: Arc<Mutex<WorkPhase>>,
+    },
+    Failed,
+}
+
+#[cfg(not(target_os = "macos"))]
+struct TrayRecipe {
+    phase: Arc<Mutex<WorkPhase>>,
+    update_notify: Arc<Notify>,
+}
+
+#[cfg(not(target_os = "macos"))]
+impl iced::advanced::subscription::Recipe for TrayRecipe {
+    type Output = Message;
+
+    fn hash(&self, state: &mut iced::advanced::subscription::Hasher) {
+        use std::hash::Hash;
+        "easy_harvest_tray".hash(state);
+    }
+
+    fn stream(
+        self: Box<Self>,
+        _input: iced::advanced::subscription::EventStream,
+    ) -> iced::futures::stream::BoxStream<'static, Self::Output> {
+        use iced::futures::stream;
+
+        Box::pin(stream::unfold(
+            TrayState::Bootstrap(self.phase, self.update_notify),
+            |state| async move {
+                match state {
+                    TrayState::Bootstrap(phase, notify) => {
+                        let initial_phase = phase.lock().map_or_default(|p| *p);
+                        match Tray::start(initial_phase).await {
+                            Ok(tray) => Some((
+                                Message::TrayReady,
+                                TrayState::Active {
+                                    tray,
+                                    notify,
+                                    phase,
+                                },
+                            )),
+                            Err(e) => {
+                                tracing::warn!(error = %e, "tray spawn failed");
+                                Some((Message::TrayUnavailable, TrayState::Failed))
+                            }
+                        }
+                    }
+                    TrayState::Active {
+                        mut tray,
+                        notify,
+                        phase,
+                    } => {
+                        let msg = match tray.next_event(&notify).await {
+                            TrayEvent::Action(action) => action_message(&action),
+                            TrayEvent::PhaseChanged => {
+                                let new_phase = phase.lock().map_or_default(|p| *p);
+                                tray.set_phase(new_phase);
+                                Message::TrayMenuRefreshed
+                            }
+                        };
+                        Some((
+                            msg,
+                            TrayState::Active {
+                                tray,
+                                notify,
+                                phase,
+                            },
+                        ))
+                    }
+                    TrayState::Failed => None,
+                }
+            },
+        ))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn tray_subscription(
+    phase: Arc<Mutex<WorkPhase>>,
+    update_notify: Arc<Notify>,
+) -> Subscription<Message> {
+    iced::advanced::subscription::from_recipe(TrayRecipe {
+        phase,
+        update_notify,
+    })
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_actions_map_to_their_app_messages() {
+        assert!(matches!(
+            action_message(&TrayAction::ToggleWindow),
+            Message::TrayToggle
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::StartDay),
+            Message::WorkDay(WorkDayMsg::Start)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::StartBreak),
+            Message::WorkDay(WorkDayMsg::StartBreak)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::EndBreak),
+            Message::WorkDay(WorkDayMsg::EndBreak)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::EndDay),
+            Message::WorkDay(WorkDayMsg::End)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::ResumeDay),
+            Message::WorkDay(WorkDayMsg::Resume)
+        ));
+        assert!(matches!(
+            action_message(&TrayAction::Quit),
+            Message::QuitApp
+        ));
+    }
 }
