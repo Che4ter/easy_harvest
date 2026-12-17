@@ -1042,7 +1042,8 @@ mod tests {
     /// Intended behaviour change 1 (ADR-0005): out of range saturates instead of panicking.
     #[test]
     fn from_system_time_saturates_outside_the_range() {
-        // 12000 years: beyond jiff's years -9999 and 9999, within every platform's `SystemTime`.
+        // 12000 years: beyond jiff's years -9999 and 9999. Every platform's `SystemTime`
+        // reaches that far ahead; Windows' starts in 1601, so the early case runs elsewhere.
         let far = std::time::Duration::from_hours(12_000 * 365 * 24);
         let max = Timestamp(jiff::Timestamp::MAX);
         let min = Timestamp(jiff::Timestamp::MIN);
@@ -1050,10 +1051,12 @@ mod tests {
             .checked_add(far)
             .expect("platform range");
         assert_eq!(Timestamp::from_system_time(late), max);
-        let early = std::time::UNIX_EPOCH
-            .checked_sub(far)
-            .expect("platform range");
-        assert_eq!(Timestamp::from_system_time(early), min);
+        let early = std::time::UNIX_EPOCH.checked_sub(far);
+        // Windows' `SystemTime` starts in 1601; elsewhere the early instant exists.
+        assert_eq!(early.is_none(), cfg!(windows));
+        if let Some(early) = early {
+            assert_eq!(Timestamp::from_system_time(early), min);
+        }
         // The last in-range instant does not saturate.
         let edge = jiff::Timestamp::MAX.as_second().unsigned_abs();
         let last = std::time::UNIX_EPOCH + std::time::Duration::from_secs(edge);
