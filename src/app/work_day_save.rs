@@ -30,8 +30,14 @@ pub(super) fn not_loaded(store: &WorkDayStore) -> String {
 /// holds is removed): its month file is read fresh, each date is replaced in
 /// it, and the saved store becomes `in_memory`. A month file that is missing
 /// or corrupt (already backed up) gets `in_memory` whole. A file that cannot
-/// be read gets nothing. Corrupt-file reports and save errors are appended to
-/// `banner`.
+/// be read gets nothing, and neither does any file while `in_memory` itself
+/// could not be read when it was loaded: its days were never seen, so a
+/// change to them would replace the real ones. Corrupt-file reports and save
+/// errors are appended to `banner`.
+///
+/// A change that could not be saved stays in `in_memory` only until the next
+/// successful save, which puts back its own `dates` and then shows the fresh
+/// store; the failure banner told the user.
 ///
 /// Synchronous in `update`: named exception to RSUI-08, like the work-day
 /// transition's save of today's month.
@@ -41,6 +47,10 @@ pub(super) fn save_changed_days(
     dates: &[Date],
     banner: &mut Option<String>,
 ) {
+    if !in_memory.is_loaded() {
+        append_banner(banner, not_loaded(in_memory));
+        return;
+    }
     let (mut fresh, corrupt) = WorkDayStore::load(data_dir, in_memory.year, in_memory.month);
     append_corrupt_banner(banner, corrupt);
     if !fresh.is_loaded() {

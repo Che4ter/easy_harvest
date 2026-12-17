@@ -107,6 +107,9 @@ fn a_removed_day_is_removed_and_another_machines_day_stays() {
     assert!(in_memory.get(d(10)).is_some());
 }
 
+/// Pins unchanged behaviour, not a revert check (the whole-month save before
+/// this module did the same): a missing month file gets the in-memory month
+/// whole, through the missing-file branch of `save_changed_days`.
 #[test]
 fn a_missing_month_file_gets_the_in_memory_month() {
     let dir = tempfile::tempdir().unwrap();
@@ -206,4 +209,44 @@ fn transitions_keep_another_machines_day() {
         (Some(t(12, 0)), Some(DayEnd::At(t(15, 0))))
     );
     assert_eq!(app.error_banner, None);
+}
+
+/// The month file could not be read when the app loaded it, then comes back
+/// with a real day: the app never saw that day, so neither End (tray, or the
+/// window on macOS) nor an edit save writes anything over it.
+#[test]
+fn a_month_unreadable_at_load_is_never_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("work_days").join("2025-01.json");
+    std::fs::create_dir_all(&file).unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    assert!(!app.work_day_store.is_loaded());
+    std::fs::remove_dir(&file).unwrap();
+    let utc = UtcOffset::from_seconds(0).unwrap();
+    let mut real = WorkDay::new(d(15));
+    real.start(t(8, 0), utc);
+    real.start_break(t(10, 0), utc);
+    real.end_break(t(10, 30), utc);
+    real.end(t(11, 0), utc);
+    other_machine_writes(dir.path(), real);
+    let before = std::fs::read(&file).unwrap();
+    let refused = "earlier\nFailed to save work day: not saving 2025-01: the existing file could not be read earlier in this session";
+
+    app.error_banner = Some("earlier".into());
+    #[cfg(not(target_os = "macos"))]
+    send(
+        &mut app,
+        super::super::subscription::action_message(
+            &easy_harvest_platform::tray::TrayAction::EndDay,
+        ),
+    );
+    #[cfg(target_os = "macos")]
+    send(&mut app, Message::WorkDay(WorkDayMsg::End));
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(app.error_banner.as_deref(), Some(refused));
+
+    app.error_banner = Some("earlier".into());
+    edit_day(&mut app, "07:00", "12:00");
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(app.error_banner.as_deref(), Some(refused));
 }
