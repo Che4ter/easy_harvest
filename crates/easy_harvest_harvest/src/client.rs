@@ -1,4 +1,5 @@
-use reqwest::Client;
+use std::time::Duration;
+
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT};
 
 use easy_harvest_core::models::{
@@ -27,7 +28,7 @@ pub enum HarvestError {
 
 #[derive(Clone)]
 pub struct HarvestClient {
-    http: Client,
+    http: reqwest::Client,
     base_url: String,
 }
 
@@ -36,6 +37,33 @@ impl std::fmt::Debug for HarvestClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HarvestClient").finish_non_exhaustive()
     }
+}
+
+/// The whole-request limit of every Harvest call.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The limit for opening the connection (TCP and TLS); an unreachable host fails after this
+/// instead of after the whole-request limit.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The builder of every Harvest HTTP client: request and connect timeouts, HTTPS only.
+fn client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .timeout(REQUEST_TIMEOUT)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .https_only(true)
+}
+
+/// The longest wait on a 429 `Retry-After` before the next try. The value comes from the
+/// server, so it is capped: a huge one would otherwise keep the request (and the view
+/// waiting on it) stalled without bound. Harvest counts its rate limit per 15 s window, so a
+/// minute covers every honest value.
+const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
+
+/// The wait before retrying after a 429 that asked for `retry_after_secs`, at most
+/// [`MAX_RETRY_WAIT`].
+fn retry_wait(retry_after_secs: u64) -> Duration {
+    Duration::from_secs(retry_after_secs).min(MAX_RETRY_WAIT)
 }
 
 /// The `Authorization` header, marked sensitive so `Debug` output omits it.
@@ -56,6 +84,32 @@ impl HarvestClient {
     /// - [`HarvestError::InvalidHeader`] if `token` or `account_id` is not a valid HTTP header value.
     /// - [`HarvestError::Http`] if the HTTP client cannot be built.
     pub fn new(token: &ApiToken, account_id: &str) -> Result<Self, HarvestError> {
+        Self::with_builder(token, account_id, client_builder())
+    }
+
+    /// A client for a plain-HTTP stub server at `base_url`, for tests only: the one client
+    /// that accepts `http://` URLs. Feature `test-utils` gives it to dependent crates.
+    ///
+    /// # Errors
+    ///
+    /// As [`HarvestClient::new`].
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn for_stub(
+        token: &ApiToken,
+        account_id: &str,
+        base_url: &str,
+    ) -> Result<Self, HarvestError> {
+        Ok(
+            Self::with_builder(token, account_id, client_builder().https_only(false))?
+                .with_base_url(base_url),
+        )
+    }
+
+    fn with_builder(
+        token: &ApiToken,
+        account_id: &str,
+        builder: reqwest::ClientBuilder,
+    ) -> Result<Self, HarvestError> {
         let mut headers = HeaderMap::new();
         headers.insert(AUTHORIZATION, authorization_header(token)?);
         headers.insert("Harvest-Account-Id", HeaderValue::from_str(account_id)?);
@@ -64,15 +118,13 @@ impl HarvestClient {
             HeaderValue::from_static(concat!("EasyHarvest/", env!("CARGO_PKG_VERSION"))),
         );
         Ok(Self {
-            http: Client::builder()
-                .timeout(std::time::Duration::from_secs(30))
-                .default_headers(headers)
-                .build()?,
+            http: builder.default_headers(headers).build()?,
             base_url: "https://api.harvestapp.com/v2".to_owned(),
         })
     }
 
-    /// Point the client at a local stub server instead of Harvest.
+    /// Point the client at another base URL. The client still accepts HTTPS only; a test
+    /// against a plain-HTTP stub uses `for_stub`.
     #[must_use]
     pub fn with_base_url(mut self, base_url: &str) -> Self {
         base_url.clone_into(&mut self.base_url);
@@ -97,7 +149,7 @@ impl HarvestClient {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(5);
             return Err(HarvestError::RateLimited {
-                retry_after_secs: retry_after,
+                retry_after_secs: retry_wait(retry_after).as_secs(),
             });
         }
         if !status.is_success() {
@@ -109,7 +161,8 @@ impl HarvestClient {
     }
 
     /// Send a request with automatic retry on 429 (rate limit).
-    /// Retries up to 3 times with exponential backoff.
+    /// Retries up to 3 times, each after the server's `Retry-After` (5 s without one), at
+    /// most [`MAX_RETRY_WAIT`].
     async fn send_with_retry(
         &self,
         build: impl Fn() -> reqwest::RequestBuilder,
@@ -121,7 +174,7 @@ impl HarvestClient {
                 Ok(resp) => return Ok(resp),
                 // Sleep and retry only when retries remain.
                 Err(HarvestError::RateLimited { retry_after_secs }) if attempt < MAX_RETRIES => {
-                    tokio::time::sleep(std::time::Duration::from_secs(retry_after_secs)).await;
+                    tokio::time::sleep(Duration::from_secs(retry_after_secs)).await;
                 }
                 // On the final attempt the guard above is false, so RateLimited
                 // falls here and is returned as-is — the loop always exits via
@@ -579,6 +632,80 @@ mod tests {
             HarvestError::Api { status: 422 }.to_string(),
             "API error (422)"
         );
+    }
+
+    /// RSSEC-09: an unreachable host fails after the connect limit, not the request limit.
+    #[test]
+    fn client_builder_sets_both_timeouts() {
+        let config = format!("{:?}", client_builder());
+        assert!(config.contains("connect_timeout: 10s"), "{config}");
+        assert!(config.contains("timeout: 30s"), "{config}");
+    }
+
+    /// RSSEC-10: the production client refuses a plain-HTTP URL before connecting, even to a
+    /// server that would answer.
+    #[tokio::test]
+    async fn production_client_rejects_plain_http() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        // Answers a request the client is not allowed to send, so only the refusal passes.
+        std::thread::spawn(move || {
+            use std::io::Write;
+            if let Ok((mut stream, _)) = listener.accept() {
+                let body = r#"{"id":7,"first_name":"A","last_name":"B","email":"a@b.c"}"#;
+                drop(write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                ));
+            }
+        });
+        let client = HarvestClient::new(&ApiToken::new("tok"), "1")
+            .unwrap()
+            .with_base_url(&url);
+        match client.get_current_user().await {
+            Err(HarvestError::Http(e)) => assert!(e.is_builder(), "{e:?}"),
+            other => panic!("expected the scheme to be refused, got {other:?}"),
+        }
+    }
+
+    /// RSSEC-12: a huge `Retry-After` reaches the retry loop already capped, so no sleep can
+    /// exceed the cap. The stub answers one 429; nothing sleeps.
+    #[tokio::test]
+    async fn check_response_caps_a_huge_retry_after() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 1024];
+                drop(stream.read(&mut buf));
+                drop(stream.write_all(
+                    b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 4294967295\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                ));
+            }
+        });
+        let client = HarvestClient::for_stub(&ApiToken::new("tok"), "1", &url).unwrap();
+        let response = client
+            .request(reqwest::Method::GET, "/users/me")
+            .send()
+            .await
+            .unwrap();
+        match HarvestClient::check_response(response) {
+            Err(HarvestError::RateLimited { retry_after_secs }) => {
+                assert_eq!(retry_after_secs, MAX_RETRY_WAIT.as_secs());
+            }
+            other => panic!("expected RateLimited, got {other:?}"),
+        }
+    }
+
+    /// RSSEC-12: the server cannot make the client wait longer than the cap.
+    #[test]
+    fn retry_wait_is_capped() {
+        assert_eq!(retry_wait(5), Duration::from_secs(5));
+        assert_eq!(retry_wait(60), MAX_RETRY_WAIT);
+        assert_eq!(retry_wait(61), MAX_RETRY_WAIT);
+        assert_eq!(retry_wait(u64::MAX), MAX_RETRY_WAIT);
     }
 
     #[test]

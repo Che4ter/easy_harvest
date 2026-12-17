@@ -132,7 +132,11 @@ Further decisions:
   user text, as today.
 * **Test helpers.** An item that is `#[cfg(test)]` today and is used by the
   app's tests becomes reachable without a blanket `pub`:
-  `HarvestClient::with_base_url` becomes `pub` (RSDESIGN-08 wants it);
+  `HarvestClient::with_base_url` becomes `pub` (RSDESIGN-08 wants it), and a
+  stub test builds its client with `HarvestClient::for_stub`, behind the harvest
+  crate's feature `test-utils`, the one client that accepts `http://`;
+  the update crate's feature `test-utils` lets its downloads reach a plain-HTTP
+  stub on `127.0.0.1` and nowhere else;
   `Time::minus_minutes` becomes `pub`; the in-memory credential store
   sits behind a store-crate feature `test-utils` that only the root's
   `[dev-dependencies]` turn on. `Settings`' `Default` (empty `data_dir`) is
@@ -194,7 +198,7 @@ the build time of the workspace grows past the single package's.
 
 ## Note (2026-12-17, plan 2 Task 38)
 
-The test-only features of core and the store are named `test-utils`, not
+The test-only features of core, the store, harvest and update are named `test-utils`, not
 `test-support` as first written: `clippy::redundant_feature_names` (lint group
 `cargo`, on for the workspace) rejects the `-support` suffix. The occurrences
 above and in the spec are updated. The test helper that becomes `pub` is

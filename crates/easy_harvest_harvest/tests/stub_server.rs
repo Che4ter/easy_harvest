@@ -48,9 +48,7 @@ async fn current_user_request_carries_path_and_auth_and_parses() {
         r#"{"id":7,"first_name":"Ada","last_name":"Lovelace","email":"ada@example.org","weekly_capacity":144000}"#,
     )
     .unwrap();
-    let client = HarvestClient::new(&ApiToken::new("tok-1"), "4242")
-        .unwrap()
-        .with_base_url(&url);
+    let client = HarvestClient::for_stub(&ApiToken::new("tok-1"), "4242", &url).unwrap();
 
     let user = client.get_current_user().await.unwrap();
 

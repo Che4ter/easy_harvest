@@ -7,6 +7,7 @@ use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::state::project_budgets::BudgetScope;
 use easy_harvest_core::stats::{YearBalanceInput, year_to_date_balance};
 use easy_harvest_core::time::Date;
+use easy_harvest_update::installer::UpdateError;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
 
@@ -20,11 +21,9 @@ pub(super) async fn newer_release_at(url: &str) -> Option<(String, Option<Update
     easy_harvest_update::release::newer_release(url, APP_VERSION).await
 }
 
-/// Downloads the update binary at `url`, as this app's version.
-pub(super) async fn download_update(
-    url: &str,
-) -> Result<Vec<u8>, easy_harvest_update::installer::UpdateError> {
-    easy_harvest_update::installer::download_bytes(url, APP_VERSION).await
+/// Downloads the update binary at `url`, at most `size` bytes, as this app's version.
+pub(super) async fn download_update(url: &str, size: Option<u64>) -> Result<Vec<u8>, UpdateError> {
+    easy_harvest_update::installer::download_bytes(url, size, APP_VERSION).await
 }
 
 /// Runs blocking work (file I/O) on tokio's blocking pool, so no runtime

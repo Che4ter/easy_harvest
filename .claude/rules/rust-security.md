@@ -22,17 +22,17 @@ paths:
 
 ## HTTP
 
-- **RSSEC-09** Build every HTTP client with `reqwest::Client::builder()`, setting `timeout` and `connect_timeout`. *(check: clippy::disallowed_methods (`reqwest::get`, `reqwest::Client::new`); review: no `Client::default()`, which clippy cannot ban)*
-- **RSSEC-10** Set `https_only(true)` on every `reqwest::ClientBuilder`. *(review: does each client builder set https_only?)*
+- **RSSEC-09** Build every HTTP client with `reqwest::Client::builder()`, setting `timeout` and `connect_timeout`. *(check: clippy::disallowed_methods (`reqwest::get`, `reqwest::Client::new`); test: `client_builder_sets_both_timeouts` in `crates/easy_harvest_harvest/src/client.rs` and `crates/easy_harvest_update/src/lib.rs`; review: no `Client::default()`, which clippy cannot ban)*
+- **RSSEC-10** Set `https_only(true)` on every `reqwest::ClientBuilder`. *(test: `production_client_rejects_plain_http` in `crates/easy_harvest_harvest/src/client.rs`; `update_download_rejects_plain_http` and `release_check_rejects_plain_http` in `src/app/tests.rs`)*
 - **RSSEC-11** Never switch off TLS certificate or hostname verification. *(check: clippy::disallowed_methods (`reqwest::ClientBuilder::*danger_accept_invalid_*`))*
-- **RSSEC-12** Cap a server-provided retry delay before sleeping on it. *(review: can the remote side make the app wait without bound?)*
+- **RSSEC-12** Cap a server-provided retry delay before sleeping on it. *(test: `retry_wait_is_capped` in `crates/easy_harvest_harvest/src/client.rs`)*
 
 ## Self-update
 
 - **RSSEC-13** Compare the SHA-256 of downloaded update bytes with the expected digest before writing any file. *(test: bytes with a wrong digest are rejected before any file is written)*
 - **RSSEC-14** Verify a detached signature over a downloaded update against a public key embedded in the binary before installing it. *(review: is a signature verified against a key embedded in the binary?)*
 - **RSSEC-15** Install only a strictly greater stable `MAJOR.MINOR.PATCH` than the running version. *(test: `parse_semver` tests in `crates/easy_harvest_update/src/release.rs` cover equal, lower, pre-release and malformed versions)*
-- **RSSEC-16** Stop a download that exceeds the expected asset size. *(review: is the download size bounded?)*
+- **RSSEC-16** Stop a download that exceeds the expected asset size. *(test: `oversized_download_is_stopped` and `exact_size_download_passes` in `src/app/tests.rs`; `download_limit_is_the_expected_size_at_most_the_cap` in `crates/easy_harvest_update/src/installer.rs`)*
 
 ## Files and the OS
 

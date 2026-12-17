@@ -10,6 +10,10 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# Lets the tests of dependent crates reach a plain-HTTP stub server on 127.0.0.1.
+test-utils = []
+
 [dependencies]
 reqwest = { workspace = true }
 self-replace = { workspace = true }

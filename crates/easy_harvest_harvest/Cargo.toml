@@ -10,6 +10,11 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# `HarvestClient::for_stub`, the client for a plain-HTTP stub server, for the tests of dependent
+# crates.
+test-utils = []
+
 [dependencies]
 easy_harvest_core = { workspace = true }
 reqwest = { workspace = true }
@@ -17,4 +22,6 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+# This crate with `test-utils`, for the stub-server test in `tests/`.
+easy_harvest_harvest = { path = ".", features = ["test-utils"] }
 tokio = { workspace = true, features = ["rt", "macros"] }

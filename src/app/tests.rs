@@ -4355,9 +4355,12 @@ async fn a_panicking_install_task_becomes_a_retryable_error() {
 
 #[tokio::test]
 async fn vacation_rollback_reports_booking_error_when_undone() {
-    let client = easy_harvest_harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
-        .unwrap()
-        .with_base_url(&stub_harvest(200));
+    let client = easy_harvest_harvest::client::HarvestClient::for_stub(
+        &ApiToken::new("t"),
+        "1",
+        &stub_harvest(200),
+    )
+    .unwrap();
     let err = book_all_or_undo(&client, two_vacation_entries())
         .await
         .unwrap_err();
@@ -4367,9 +4370,12 @@ async fn vacation_rollback_reports_booking_error_when_undone() {
 
 #[tokio::test]
 async fn vacation_rollback_reports_partial_undo() {
-    let client = easy_harvest_harvest::client::HarvestClient::new(&ApiToken::new("t"), "1")
-        .unwrap()
-        .with_base_url(&stub_harvest(500));
+    let client = easy_harvest_harvest::client::HarvestClient::for_stub(
+        &ApiToken::new("t"),
+        "1",
+        &stub_harvest(500),
+    )
+    .unwrap();
     let err = book_all_or_undo(&client, two_vacation_entries())
         .await
         .unwrap_err();
@@ -5047,9 +5053,182 @@ async fn release_check_agent_carries_the_app_version() {
 #[tokio::test]
 async fn installer_agent_carries_the_app_version() {
     let (url, head) = one_shot_stub("bytes");
-    assert_eq!(super::tasks::download_update(&url).await.unwrap(), b"bytes");
+    assert_eq!(
+        super::tasks::download_update(&url, None).await.unwrap(),
+        b"bytes"
+    );
     let head = head
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the stub received no request within 10 s");
     assert!(head.lines().any(|l| l == app_user_agent_line()), "{head}");
+}
+
+/// A server on 127.0.0.1 that answers every request with `200` and `body`, reached through
+/// `http://localhost`, which the test-only plain-HTTP exception does not cover.
+fn localhost_stub(body: &'static str) -> String {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://localhost:{}", listener.local_addr().unwrap().port());
+    // Detached: it ends with the test process.
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            drop(write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            ));
+        }
+    });
+    url
+}
+
+/// RSSEC-10: the update download refuses a plain-HTTP URL before connecting.
+#[tokio::test]
+async fn update_download_rejects_plain_http() {
+    let url = localhost_stub("bytes");
+    match super::tasks::download_update(&url, None).await {
+        Err(easy_harvest_update::installer::UpdateError::Request(e)) => {
+            assert!(e.is_builder(), "{e:?}");
+        }
+        other => panic!("expected the scheme to be refused, got {other:?}"),
+    }
+}
+
+/// RSSEC-10: the release check refuses a plain-HTTP URL, so a newer release there is not seen.
+#[tokio::test]
+async fn release_check_rejects_plain_http() {
+    let url = localhost_stub(r#"{"tag_name":"v999.0.0","assets":[]}"#);
+    assert_eq!(super::tasks::newer_release_at(&url).await, None);
+}
+
+/// A stub on 127.0.0.1 that answers one request with `200` and `body`, with or without a
+/// `Content-Length`; returns its URL.
+fn download_stub(body: &'static [u8], with_length: bool) -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/bin", listener.local_addr().unwrap());
+    // Detached: it ends with its one request, or with the test process.
+    std::thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+            line.clear();
+        }
+        let length = if with_length {
+            format!("Content-Length: {}\r\n", body.len())
+        } else {
+            String::new()
+        };
+        let stream = reader.get_mut();
+        drop(write!(
+            stream,
+            "HTTP/1.1 200 OK\r\n{length}Connection: close\r\n\r\n"
+        ));
+        drop(stream.write_all(body));
+    });
+    url
+}
+
+/// RSSEC-16: a body longer than the release's size is refused, with or without a length.
+#[tokio::test]
+async fn oversized_download_is_stopped() {
+    for with_length in [true, false] {
+        let url = download_stub(b"123456", with_length);
+        match super::tasks::download_update(&url, Some(5)).await {
+            Err(easy_harvest_update::installer::UpdateError::TooLarge { limit: 5 }) => {}
+            other => panic!("with_length {with_length}: expected TooLarge, got {other:?}"),
+        }
+    }
+}
+
+/// A stub on 127.0.0.1 that answers one request with `200`, an optional declared
+/// `Content-Length`, and `body`, then keeps the socket open without ending the body;
+/// returns its URL.
+fn stalled_download_stub(
+    declared_length: Option<usize>,
+    body: &'static [u8],
+) -> (String, std::sync::mpsc::Sender<()>) {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/bin", listener.local_addr().unwrap());
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    // Detached: it keeps the socket open until the test drops the returned sender.
+    std::thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+            line.clear();
+        }
+        let length = declared_length.map_or(String::new(), |length| {
+            format!("Content-Length: {length}\r\n")
+        });
+        let stream = reader.get_mut();
+        drop(write!(stream, "HTTP/1.1 200 OK\r\n{length}\r\n"));
+        drop(stream.write_all(body));
+        drop(stream.flush());
+        while held.recv().is_ok() {}
+    });
+    (url, release)
+}
+
+/// RSSEC-16: the download stops as soon as the body passes the limit. The stub sends
+/// limit + 1 bytes without a length and never ends the body, so only a loop that checks each
+/// chunk returns; one that buffers the whole body waits for the timeout.
+#[tokio::test]
+async fn oversized_download_stops_without_waiting_for_the_end() {
+    let (url, _held) = stalled_download_stub(None, b"123456");
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        super::tasks::download_update(&url, Some(5)),
+    )
+    .await;
+    assert!(
+        matches!(
+            result,
+            Ok(Err(easy_harvest_update::installer::UpdateError::TooLarge {
+                limit: 5
+            }))
+        ),
+        "expected TooLarge before the timeout, got {result:?}"
+    );
+}
+
+/// RSSEC-16: a declared length past the limit is refused before any body byte arrives.
+#[tokio::test]
+async fn declared_oversize_is_refused_before_the_body() {
+    let (url, _held) = stalled_download_stub(Some(6), b"");
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        super::tasks::download_update(&url, Some(5)),
+    )
+    .await;
+    assert!(
+        matches!(
+            result,
+            Ok(Err(easy_harvest_update::installer::UpdateError::TooLarge {
+                limit: 5
+            }))
+        ),
+        "expected TooLarge before the timeout, got {result:?}"
+    );
+}
+
+/// RSSEC-16: a body of exactly the release's size passes whole.
+#[tokio::test]
+async fn exact_size_download_passes() {
+    for with_length in [true, false] {
+        let url = download_stub(b"12345", with_length);
+        assert_eq!(
+            super::tasks::download_update(&url, Some(5)).await.unwrap(),
+            b"12345",
+            "with_length {with_length}"
+        );
+    }
 }
