@@ -1,4 +1,5 @@
 use super::{EasyHarvest, Message, Task, UnsubmittedMsg};
+use easy_harvest_core::state::work_day::{Break, DayEnd, Stamp};
 use easy_harvest_core::time::Time;
 
 // ── Work Day edit state ─────────────────────────────────────────────────────
@@ -164,15 +165,20 @@ impl EasyHarvest {
         // Record the gap as a break only when the stored end time is
         // genuinely in the past — a manually entered future end time
         // would produce an inverted break (start > end).
-        if let Some(ended_at) = day.end_time
+        if let Some(Stamp {
+            value: DayEnd::At(ended_at),
+            offset,
+        }) = day.end_stamp()
             && ended_at < now.time()
         {
-            day.breaks.push(easy_harvest_core::state::work_day::Break {
-                start: ended_at,
-                end: Some(now.time()),
-            });
+            let resumed_at = Stamp::new(
+                DayEnd::At(now.time()),
+                Some(self.zone.offset_at(self.now_stamp)),
+            );
+            day.breaks
+                .push(Break::new(Stamp::new(ended_at, offset), Some(resumed_at)));
         }
-        day.end_time = None;
+        day.set_end(None);
         self.work_day_store.set(day);
         self.save_work_day();
         #[cfg(not(target_os = "macos"))]
@@ -185,20 +191,22 @@ impl EasyHarvest {
         let mut day = self.work_day_store.get_or_default(self.current_date);
         let mut errors: Vec<&str> = Vec::new();
 
+        // Edited times are written without an offset (and an end without the
+        // 24:00 flag), so no stale offset or flag survives an edit.
         if self.work_day_edit.start_input.is_empty() {
-            day.start_time = None;
+            day.set_start(None);
         } else {
             match Time::parse_hh_mm(&self.work_day_edit.start_input) {
-                Some(t) => day.start_time = Some(t),
+                Some(t) => day.set_start(Some(Stamp::new(t, None))),
                 None => errors.push("Invalid start time"),
             }
         }
 
         if self.work_day_edit.end_input.is_empty() {
-            day.end_time = None;
+            day.set_end(None);
         } else {
             match Time::parse_hh_mm(&self.work_day_edit.end_input) {
-                Some(t) => day.end_time = Some(t),
+                Some(t) => day.set_end(Some(Stamp::new(DayEnd::At(t), None))),
                 None => errors.push("Invalid end time"),
             }
         }
@@ -244,7 +252,10 @@ impl EasyHarvest {
                         return None;
                     }
                 }
-                Some(easy_harvest_core::state::work_day::Break { start, end })
+                Some(Break::new(
+                    Stamp::new(start, None),
+                    end.map(|t| Stamp::new(DayEnd::At(t), None)),
+                ))
             })
             .collect();
 

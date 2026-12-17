@@ -1133,6 +1133,72 @@ fn work_day_break_outside_envelope_rejected() {
     );
 }
 
+// ── Work-day transitions and edits keep offsets and the 24:00 flag right ──
+
+/// `Resume` after a 24:00 end clears the end with its flag and records no
+/// gap break; after an earlier end the gap break keeps the end's offset.
+#[test]
+fn work_day_resume_clears_the_midnight_flag() {
+    use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
+    use easy_harvest_core::time::Time;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let offset = Some(app.zone.offset_at(app.now_stamp));
+    let mut day = WorkDay::new(app.now.date());
+    day.set_start(Some(Stamp::new(Time::new(9, 0, 0).unwrap(), offset)));
+    day.set_end(Some(Stamp::new(DayEnd::Midnight, offset)));
+    app.work_day_store.set(day.clone());
+
+    drop(app.update_work_day(WorkDayMsg::Resume));
+    let resumed = app.work_day_store.get_or_default(app.now.date());
+    assert_eq!(resumed.end_stamp(), None);
+    assert!(!resumed.ends_at_midnight);
+    assert!(resumed.breaks.is_empty());
+
+    let ended_at = Time::new(10, 0, 0).unwrap();
+    day.set_end(Some(Stamp::new(DayEnd::At(ended_at), offset)));
+    app.work_day_store.set(day);
+    drop(app.update_work_day(WorkDayMsg::Resume));
+    let resumed = app.work_day_store.get_or_default(app.now.date());
+    assert_eq!(resumed.breaks.len(), 1);
+    assert_eq!(
+        resumed.breaks[0].start_stamp(),
+        Stamp::new(ended_at, offset)
+    );
+    assert_eq!(
+        resumed.breaks[0].end_stamp(),
+        Some(Stamp::new(DayEnd::At(app.now.time()), offset))
+    );
+}
+
+/// `EditSave` writes typed times without offsets and without the 24:00 flag.
+#[test]
+fn work_day_edit_save_drops_stale_offsets_and_flag() {
+    use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
+    use easy_harvest_core::time::Time;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let offset = Some(app.zone.offset_at(app.now_stamp));
+    let mut day = WorkDay::new(app.current_date);
+    day.set_start(Some(Stamp::new(Time::new(9, 0, 0).unwrap(), offset)));
+    day.set_end(Some(Stamp::new(DayEnd::Midnight, offset)));
+    app.work_day_store.set(day);
+
+    app.work_day_edit.start_input = "09:00".into();
+    app.work_day_edit.end_input = "17:00".into();
+    app.work_day_edit.break_inputs = vec![("12:00".into(), "13:00".into())];
+    drop(app.update_work_day(WorkDayMsg::EditSave));
+
+    let saved = app.work_day_store.get_or_default(app.current_date);
+    assert_eq!(saved.start_offset, None);
+    assert_eq!(
+        saved.end_stamp(),
+        Some(Stamp::new(DayEnd::At(Time::new(17, 0, 0).unwrap()), None))
+    );
+    assert!(!saved.ends_at_midnight);
+    assert_eq!(saved.breaks[0].start_offset, None);
+}
+
 // ── PageChanged clears date_picker.open ───────────────────────────────
 
 /// Navigating to any page must close the date-picker popup so it does
