@@ -71,7 +71,7 @@ Binding for every task below; they close the plan's open questions.
 | `finish` | 43–44 | checkpoint 2, scrub of private references |
 | — (owner) | 45–46 | manual test Linux + Windows, final PR |
 
-Tasks 33–42 are provisional: the crate-split spec of Task 32 is binding where it differs, and the controller voids the differing lines here in writing before Task 33 starts.
+Tasks 33–42 are provisional: the crate-split spec of Task 32 is binding where it differs, and the controller voids the differing lines here in writing before Task 33 starts. Voided per the crate-split spec on 2026-12-17; see the amendment line under each task.
 
 Every task's verification is the Gate (Global Constraints) plus the task's own checks; every task ends with the gate exiting 0 before its last commit.
 
@@ -399,29 +399,37 @@ Today: 21 sites on Linux, 19 on Windows (measured after Task 8; `src/tray.rs` 14
 
 ### Task 33: Untangle — holidays, settings load, theme, layer test
 
-**Files:** Create `src/holidays.rs` (or the ADR's name), `src/ui/theme.rs`, `tests/layering.rs`; modify `src/state/settings.rs` (`PublicHoliday`, `swiss_public_holidays`, `easter_sunday`, `YearCarryover` move out; `Settings::load` stops calling `autostart::is_enabled`, the caller sets the flag), `src/app/mod.rs` (palette and fonts move to `ui::theme`), callers.
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 1, 2, 3, 4 — the layer test checks every `crate::`/`super::`/`self::` path in code (not only `use` lines), treats app and ui as one root group (no `ui` → `app` failure, theme move stays unenforced), carries transitional allowances for `tray` → `app` (until Task 34) and core `state::*` → `state::{io, error, bootstrap}`/`state::StoreError` (until Task 36), and the new module is `holidays`, which also takes `effective_holiday_days`.
 
-**Interfaces:** Produces `tests/layering.rs::dependencies_point_one_way`: for each module in the ADR's layer table, `use crate::<m>` lines name only allowed layers.
+**Files:** Create `src/holidays.rs` ~~(or the ADR's name)~~, `src/ui/theme.rs`, `tests/layering.rs`; modify `src/state/settings.rs` (`PublicHoliday`, `swiss_public_holidays`, `easter_sunday`, `YearCarryover` move out; `Settings::load` stops calling `autostart::is_enabled`, the caller sets the flag), `src/app/mod.rs` (palette and fonts move to `ui::theme`), callers.
 
-- [ ] **Step 1: Failing test** `dependencies_point_one_way` (fails today on the `state::settings` → `autostart` edge and the `ui` → `app` constants edge, per ADR table).
+**Interfaces:** Produces `tests/layering.rs::dependencies_point_one_way`: for each module in the ADR's layer table, ~~`use crate::<m>` lines name only allowed layers.~~
+
+- [ ] **Step 1: Failing test** `dependencies_point_one_way` (fails today on the `state::settings` → `autostart` edge ~~and the `ui` → `app` constants edge~~, per ADR table).
 - [ ] **Step 2:** Moves; behaviour equal (the autostart flag shown in settings is the same; test).
 - [ ] **Step 3:** RSDESIGN-02 → `*(check: tests/layering.rs until the crate split, then cargo)*`. Gate. Commit per move.
 
 ### Task 34: Untangle — tray emits its own event
 
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 5 — no per-`Message` `TrayEvent`; `tray` exports `Tray` (`start`, `next_event`, `set_phase`) and `TrayEvent { Action(TrayAction), PhaseChanged }`, and the iced `Recipe`, state machine and message mapping move to `app::subscription` so `tray` names no iced.
+
 **Files:** Modify `src/tray.rs`, `src/app/subscription.rs`, `src/app/update.rs`, `src/app/mod.rs` (`Message` tray variants).
 
-**Interfaces:** Produces `tray::TrayEvent` (one variant per today's tray `Message`), mapped to `Message` in `subscription`.
+**Interfaces:** Produces ~~`tray::TrayEvent` (one variant per today's tray `Message`)~~, mapped to `Message` in `subscription`.
 
-- [ ] **Step 1:** `tray` no longer names `app::Message`; mapping test per variant. Gate (Windows target!). Commit `tray: own event type`.
+- [ ] **Step 1:** `tray` no longer names `app::Message`; ~~mapping test per variant.~~ Gate (Windows target!). Commit `tray: own event type`.
 
 ### Task 35: Untangle — `state` data vs load/save (part 1)
 
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 6, 7, 9, 20 — load/save become free functions `store::<name>::load`/`save` in a new `src/store/` module (with `state::{io, error, bootstrap, token}`), `WorkDayStore` moves whole to `store::persistence`, the persisted-format test keeps fixture bytes and assertions but its imports and call sites change, and the file-size budget rows are renamed and re-measured.
+
 **Files:** `src/state/settings.rs`, `src/state/work_day.rs`, `src/state/persistence.rs`, `src/state/bootstrap.rs`, `src/state/io.rs`.
 
-- [ ] **Step 1:** Per module: data types and pure functions in one file, `load`/`save` in another as the spec names them; the JSON is untouched (golden test unchanged and green). Gate. Commit `state: separate data from file I/O (1/2)`.
+- [ ] **Step 1:** Per module: data types and pure functions in one file, ~~`load`/`save` in another as the spec names them~~; the JSON is untouched (~~golden test unchanged and green~~). Gate. Commit `state: separate data from file I/O (1/2)`.
 
 ### Task 36: Untangle — `state` data vs load/save (part 2)
+
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 6, 7, 8, 9, 20 — as Task 35 (free functions in `src/store/`, `Settings::new(data_dir)` with a `Default` ungated until Task 38, `Settings::normalized`, `store::settings::defaults()`), plus `app::settings::migrate_data_files` moves to `src/store/migrate.rs`.
 
 **Files:** `src/state/favorites.rs`, `templates.rs`, `team.rs`, `overtime_adjustments.rs`, `project_budgets.rs`, `project_tracking_layout.rs`, `cache.rs`.
 
@@ -429,45 +437,57 @@ Today: 21 sites on Linux, 19 on Windows (measured after Task 8; `src/tray.rs` 14
 
 ### Task 37: Workspace root
 
-**Files:** Modify `Cargo.toml` (`[workspace]` with `members = []` for now, `[workspace.package]` version/edition/rust-version/repository/license, `[workspace.dependencies]`, `[workspace.lints]` = today's `[lints]`, root `[lints] workspace = true`), `scripts/quality-gate.sh` and `ci.yml` (`--workspace` on clippy and test), `tests/expect_budget.rs` and `tests/file_size.rs` (also walk `crates/`), `scripts/clippy-probe` (still its own workspace).
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 10, 11, 12 — `--workspace` goes on every `cargo clippy`/`cargo test` in the gate, `ci.yml` (all three jobs), `release.yml`'s test step and `scripts/quality-baseline.sh` (and `tests/workflows.rs` requires it); the clippy hook lints the package of the edited file via `--manifest-path`; `[workspace.package]` sets `license = "GPL-3.0-or-later"` and every member uses `license.workspace = true`.
+
+**Files:** Modify `Cargo.toml` (`[workspace]` with `members = []` for now, `[workspace.package]` version/edition/rust-version/repository/~~license~~, `[workspace.dependencies]`, `[workspace.lints]` = today's `[lints]`, root `[lints] workspace = true`), `scripts/quality-gate.sh` and `ci.yml` (~~`--workspace` on clippy and test~~ → see amendment), `tests/expect_budget.rs` and `tests/file_size.rs` (also walk `crates/`), `scripts/clippy-probe` (still its own workspace).
 
 - [ ] **Step 1:** Behaviour and binary unchanged: `cargo build --release --locked` produces `target/release/easy_harvest`; the `workflows` test still passes. Gate. Commit `build: workspace root, no members yet`.
 
 ### Task 38: Extract `easy_harvest_core`
 
-**Files:** Create `crates/easy_harvest_core/{Cargo.toml,clippy.toml,src/lib.rs,…}`; move the modules ADR-0006 lists (with their tests); temporary `pub use easy_harvest_core::… as …;` shims in `src/lib.rs`; gate step and CI step for the dependency checks.
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 13, 14, 15, 16, 20 — core also takes `holidays` and `app::budget_split`, `harvest::models` becomes `models`, `parse_semver` stays out, `time::system_now` moves to `app` with `Timestamp::from_system_time`, the check script takes the `clippy.toml` path and checks superset and extra paths, `cargo tree` checks run for host and Windows, and core's normal dependencies are serde and jiff.
 
-- [ ] **Step 1:** Move; shims keep paths compiling. `crates/easy_harvest_core/clippy.toml`: the root keys copied (a per-crate file replaces the root one) plus `disallowed-methods` for each function in `std::fs`, each constructor in `std::net`, `std::process::Command::new`, `std::env::var`, `std::thread::spawn` and the clock reads (RSDESIGN-04); `scripts/check-disallowed.sh` also checks this file.
-- [ ] **Step 2:** Checks: `cargo tree -p easy_harvest_core -e normal` lists no tokio, reqwest, iced, keyring, dirs, gtk, tray-icon, windows-sys, winreg (RSDESIGN-03); `cargo tree -p easy_harvest_core -e dev` has no tempfile (RSDESIGN-05). Both as a gate step and CI step. RSDESIGN-03, -04, -05 → check.
+**Files:** Create `crates/easy_harvest_core/{Cargo.toml,clippy.toml,src/lib.rs,…}`; move the modules ADR-0006 lists (with their tests; ~~`time::system_now`, `parse_semver` and the holiday fixture location~~ per the amendment); temporary `pub use easy_harvest_core::… as …;` shims in `src/lib.rs`; gate step and CI step for the dependency checks.
+
+- [ ] **Step 1:** Move; shims keep paths compiling. `crates/easy_harvest_core/clippy.toml`: the root keys copied (a per-crate file replaces the root one) plus `disallowed-methods` for each function in `std::fs`, each constructor in `std::net`, `std::process::Command::new`, `std::env::var`, `std::thread::spawn` and the clock reads (RSDESIGN-04); ~~`scripts/check-disallowed.sh` also checks this file.~~
+- [ ] **Step 2:** Checks: `cargo tree -p easy_harvest_core -e normal` lists no tokio, reqwest, iced, keyring, dirs, gtk, tray-icon, windows-sys, winreg (RSDESIGN-03; ~~host only~~); `cargo tree -p easy_harvest_core -e dev` has no tempfile (RSDESIGN-05). Both as a gate step and CI step. RSDESIGN-03, -04, -05 → check.
 - [ ] **Step 3:** Gate. Commits: `core: extract crate`, `core: dependency and clippy boundary checks`.
 
 ### Task 39: Extract `easy_harvest_harvest`
 
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 17, 20 — `with_base_url(self, base_url: &str) -> Self` stays the builder signature (made `pub`), `new` keeps `token: &ApiToken`, and the stub uses `std::net::TcpListener`.
+
 **Files:** Create `crates/easy_harvest_harvest/`; move `src/harvest/client.rs`; modify `tests/harvest_api.rs` (stays live-API, `#[ignore]` as today) and create a stub-server test.
 
-**Interfaces:** Produces `HarvestClient::with_base_url(token: &str, account_id: &str, base_url: &str) -> Result<Self, HarvestError>`; `new` calls it with today's URL.
+**Interfaces:** Produces ~~`HarvestClient::with_base_url(token: &str, account_id: &str, base_url: &str) -> Result<Self, HarvestError>`~~; `new` calls it with today's URL.
 
-- [ ] **Step 1: Tests:** `user_agent_carries_app_version` (in the root package: the client's User-Agent equals `concat!("EasyHarvest/", env!("CARGO_PKG_VERSION"))` of the app; member versions come from `version.workspace = true`); one request against a local stub (a `tokio::net::TcpListener` answering a canned response; no new dependency unless the spec chose one) that checks path, auth headers and parsing.
+- [ ] **Step 1: Tests:** `user_agent_carries_app_version` (in the root package: the client's User-Agent equals `concat!("EasyHarvest/", env!("CARGO_PKG_VERSION"))` of the app; member versions come from `version.workspace = true`); one request against a local stub (~~a `tokio::net::TcpListener`~~ answering a canned response; no new dependency unless the spec chose one) that checks path, auth headers and parsing.
 - [ ] **Step 2:** Move, shims, gate. RSDESIGN-13 → its test named. Commit `harvest: extract client crate with injectable base URL`.
 
 ### Task 40: Extract `easy_harvest_store`
 
-**Files:** Create `crates/easy_harvest_store/`; move the file-I/O halves, caches, bootstrap, token storage; move `tests/persisted_format.rs` and its fixtures into the crate (fixture bytes unchanged: `git diff -M` shows renames only).
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 7, 9, 19, 20 — `WorkDayStore` is not split, `StoreError` only moves (no signature change, no new variant), the in-memory credential store sits behind feature `test-support` (which enables core's), and "passes unchanged" means fixture bytes and assertions, not imports.
 
-**Interfaces:** Produces `StoreError` (`thiserror`) per ADR-0004 replacing `std::io::Error` in `save` signatures where the ADR says so.
+**Files:** Create `crates/easy_harvest_store/`; move the file-I/O halves, caches, bootstrap, token storage; move `tests/persisted_format.rs` and its fixtures into the crate (fixture bytes unchanged: ~~`git diff -M` shows renames only~~).
 
-- [ ] **Step 1:** Move; `persisted_files_round_trip_byte_identical` passes unchanged; the token-storage regression tests from Task 8 pass unchanged. Gate. Commit `store: extract crate`.
+**Interfaces:** Produces `StoreError` (`thiserror`) per ADR-0004 ~~replacing `std::io::Error` in `save` signatures where the ADR says so~~.
+
+- [ ] **Step 1:** Move; `persisted_files_round_trip_byte_identical` passes ~~unchanged~~; the token-storage regression tests from Task 8 pass unchanged. Gate. Commit `store: extract crate`.
 
 ### Task 41: Extract `easy_harvest_platform`
 
-**Files:** Create `crates/easy_harvest_platform/` (and `crates/easy_harvest_update/` if ADR-0006 chose it); move `autostart`, `tray`, `update_installer`.
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 18, 20 — a separate crate `easy_harvest_update` (installer, release check, `parse_semver`) is created, the platform crate holds `autostart` and `tray` only, and the update crate reads no `env!`.
+
+**Files:** Create `crates/easy_harvest_platform/` (and `crates/easy_harvest_update/` ~~if ADR-0006 chose it~~); move `autostart`, `tray`, ~~`update_installer`~~.
 
 - [ ] **Step 1:** Test: the installer's agent string carries the app version (as Task 39). Move; target-specific dependencies move with their `cfg` tables; the root keeps `tray` out on macOS as today.
 - [ ] **Step 2:** Gate on both targets; owner checks autostart, tray and update download on Windows at review. Commit `platform: extract crate`.
 
 ### Task 42: Finish the split
 
-**Files:** `src/lib.rs` (remove shims; callers use crate paths), every `mod.rs` → `foo.rs` + `foo/` (4 today: `src/app`, `src/harvest`, `src/state`, `src/ui`, and any in the new crates), `Cargo.toml` (`mod_module_files` on in `[workspace.lints]`), `tests/layering.rs` (removed; cargo now enforces the edges, note in the rule), `.claude/rules/rust-deps.md` (RSDEP-15), `.claude/rules/rust-design.md` (RSDESIGN-02, -16), `docs/architecture/building-blocks.md`.
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 21 — `src/harvest/` and `src/state/` are already gone and the new crates already use `foo.rs` + `foo/`; the only `mod.rs` renames are `src/app` and `src/ui`.
+
+**Files:** `src/lib.rs` (remove shims; callers use crate paths), every `mod.rs` → `foo.rs` + `foo/` (~~4 today: `src/app`, `src/harvest`, `src/state`, `src/ui`, and any in the new crates~~), `Cargo.toml` (`mod_module_files` on in `[workspace.lints]`), `tests/layering.rs` (removed; cargo now enforces the edges, note in the rule), `.claude/rules/rust-deps.md` (RSDEP-15), `.claude/rules/rust-design.md` (RSDESIGN-02, -16), `docs/architecture/building-blocks.md`.
 
 - [ ] **Step 1:** Remove shims; rename `mod.rs` files; turn on `mod_module_files`; check `cargo::missing_lints_inheritance` is active for the members (RSDEP-15 → check); re-run `unreachable_pub` across crates (items only the app uses become `pub(crate)` or move).
 - [ ] **Step 2:** Codemap final; ADR-0006 `accepted` after the owner's merge. Gate. Commits: `crates: remove shims`, `crates: one module layout, mod_module_files on`.
