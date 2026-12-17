@@ -1,7 +1,7 @@
 # Test channel for updates — design
 
 **Date:** 2026-12-17
-**Status:** draft, for the owner's approval
+**Status:** approved by the owner (2026-12-17)
 **Size:** small change (short design)
 
 ## Why
