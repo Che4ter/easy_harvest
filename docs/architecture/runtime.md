@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — runtime view of startup, booking time and self-update in easy_harvest 1.12.0 (arc42 chapter 6).
+> **Status (2026-12-17):** current — runtime view of startup, booking time and self-update in easy_harvest 1.12.0 (arc42 chapter 6).
 
 # Runtime view
 
@@ -36,10 +36,17 @@ Editing an entry takes the same path through `update_time_entry` and
 
 ## Self-update
 
-1. At startup `check_for_update_task` asks the GitHub releases API for the
-   latest release (`easy_harvest_update::release`) and compares its tag with
-   the running version, which the app passes in. Errors are
-   ignored; a newer stable release gives `UpdateState::Available`.
+1. At startup `check_for_update_task` (`src/app/update_check.rs`) asks the
+   GitHub releases API for a release on the channel of the `update_channel`
+   setting (`easy_harvest_update::release`) and compares its tag with the
+   running version, which the app passes in. On `Stable` it reads the latest
+   release and never offers a pre-release; on `Test` it reads the release list
+   and offers the highest `-beta.N` or stable tag. Errors are ignored; a newer
+   release gives `UpdateState::Available`. Toggling the setting in Settings
+   withdraws an offer or failed install, then starts a new check unless a
+   download or install is running; a result from a channel the setting has since
+   left is dropped. The release workflow fails unless the pushed tag equals the
+   Cargo.toml version, and a stable release deletes the betas it supersedes.
 2. The user chooses "Update now" (`Message::StartUpdate`): state `Downloading`,
    `update_installer::download_bytes` fetches the platform asset and stops at the
    release's declared size (at most 64 MiB).
