@@ -1,7 +1,8 @@
 #[test]
 fn test_message_routing_exhaustiveness() {
     // Read the app module source files (split from the former monolithic app.rs)
-    let mod_src = include_str!("../src/app.rs");
+    // A Windows checkout may have CRLF line ends; the parsing below expects LF.
+    let mod_src = include_str!("../src/app.rs").replace("\r\n", "\n");
 
     // Handler files — each contains a single update_* method
     let handler_sources: &[&str] = &[
