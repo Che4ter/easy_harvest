@@ -182,7 +182,7 @@ file or path that matches no row fails the test.
 
 Transitional allowances, each listed in the test and removed by the named task:
 `tray` → root (`app::Message`) until Task 34; core `state::*` → store
-`state::{io, error, bootstrap}` and `state::StoreError`, by `crate::` or
+`state::{io, bootstrap}` and `state::StoreError`, by `crate::` or
 `super::` path, until Task 36 (for each module when its I/O half leaves). The test has one case per group that a planted bad path fails.
 At Task 33 it fails on `state::settings` → `autostart` (an inline path) and
 passes after the move. `ui` → `app` is root to root and allowed; the theme
@@ -192,7 +192,7 @@ move of Task 33 stays, but the test does not enforce it.
 
 | Task | Step | Check | Rollback |
 |---|---|---|---|
-| 33 | `holidays`, settings load without autostart, `ui::theme`, `tests/layering.rs` | layering test green; autostart flag in settings unchanged (test) | revert the task's commits |
+| 33 | `holidays`, settings load without autostart, `ui::theme` (its constants are reached as `crate::ui::NAME`, re-exported from the private `ui::theme` module), `tests/layering.rs` | layering test green; autostart flag in settings unchanged (test) | revert the task's commits |
 | 34 | the tray API above; the iced `Recipe`, its state machine and the mapping move to `app::subscription`; `tray` names no iced and no `app` | mapping test per `TrayAction` variant and for ready, unavailable and menu refreshed; `next_event` tests stay in `tray`; Windows clippy; allowance removed | revert |
 | 35, 36 | data/I-O split into `src/state/` and `src/store/` (created as `src/store.rs` + `src/store/`), `WorkDayStore` whole into `store::persistence`, `Settings::normalized`, `Settings::new` and `store::settings::defaults()` (`Default` stays ungated until Task 38), data-folder copy into `store::migrate` | persisted-format test green with fixture bytes and assertions unchanged; its diff shows only `use` lines and call sites (`X::load(` → `store::x::load(`); allowances removed | revert per commit |
 | 37 | workspace root, `members = []` | release build makes `target/release/easy_harvest`; `--workspace` on every `cargo clippy` and `cargo test` in the gate, in `ci.yml` (the `linux`, `windows` and `macos` clippy steps, the `linux` and `windows` test steps), in `release.yml`'s test step and in `scripts/quality-baseline.sh` (both clippy runs, the function-length run, both `cargo test -- --list` runs); `tests/workflows.rs` requires `--workspace` on each `cargo test` and `cargo clippy` of the workflows, as it requires `--locked`; the clippy-feedback hook lints the package of the edited file (`--manifest-path` from `cargo locate-project` in the file's folder), with its test; `expect_budget`/`file_size` walk `crates/`; checkpoint 2 (Task 43) re-measures with the amended baseline script | revert |
@@ -233,7 +233,7 @@ This spec is binding where the plan says otherwise; the plan lines below are voi
 
 1. Task 33 Step 1: the test checks every `crate::`, `super::` and `self::` path in code (the last two resolved against the enclosing module, counting inline `mod` blocks; bare relative paths are not checked), not only `use` lines; the edge it fails on today, `state::settings` → `autostart`, is an inline path. A re-export counts as the group of the item it names; a file or path that matches no row fails the test; `harvest` (`mod.rs`) is core until the module is gone.
 2. Task 33 Step 1: the test does not fail on `ui` → `app`: app and ui are one group (root). The theme move stays, unenforced.
-3. Task 33: the test carries transitional allowances (`tray` → `app` until Task 34; core `state::*` → `state::{io, error, bootstrap}` and `state::StoreError`, by `crate::` or `super::` path, until Task 36); without them it cannot pass after Task 33.
+3. Task 33: the test carries transitional allowances (`tray` → `app` until Task 34; core `state::*` → `state::{io, bootstrap}` and `state::StoreError`, by `crate::` or `super::` path, until Task 36); without them it cannot pass after Task 33.
 4. Task 33: the new module is `holidays` and also takes `effective_holiday_days`; the `include_str!` path of the holiday fixture follows.
 5. Task 34: no `TrayEvent` with one variant per tray `Message`. `TrayAction` stays; `tray` exports `Tray` (`start`, `next_event`, `set_phase`) and `TrayEvent { Action(TrayAction), PhaseChanged }`. The iced `Recipe`, its state machine, the ready/unavailable/menu-refreshed messages and the action mapping move to `app::subscription`, so `tray` names no iced (the platform crate has no iced and no `futures` dependency).
 6. Tasks 35, 36: load/save move to a new module `src/store/` (created as `src/store.rs` + `src/store/`) as free functions `store::<name>::load`/`save`, with `state::{io, error, bootstrap, token}`; core's `Settings` gets `Settings::new(data_dir)` and a `Default` that stays ungated until Task 38 and is test-only (`cfg(any(test, feature = "test-support"))`) from Task 38 on, and `store::settings::defaults()` supplies today's default data folder; the post-load normalisation becomes the pure `Settings::normalized`; unit tests that touch files move with the I/O half.
