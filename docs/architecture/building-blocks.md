@@ -93,7 +93,7 @@ Each is an absence rule with its check.
 | No runtime, I/O, GUI or OS crate in core's dependencies; no tempfile in its dev-dependencies | `scripts/check-core-deps.sh` (`cargo tree -p easy_harvest_core`, host and Windows target; gate and CI) |
 | No file, network, process, environment, thread or clock call in core, except the system time-zone lookup in `Timestamp::to_local`, which reads `TZ` and the zone database through jiff; core tests do not call `to_local` (they use `to_local_at_offset`) | `clippy::disallowed_methods` with `crates/easy_harvest_core/clippy.toml`, which `scripts/check-disallowed.sh` checks (it repeats the root file; every path resolves); the jiff exception by review |
 | No `foo/mod.rs` (except `tests/common/mod.rs`, shared test helpers) | `clippy::mod_module_files` |
-| Every member inherits the workspace lints | `cargo::missing_lints_inheritance` under `CARGO_BUILD_WARNINGS=deny` (gate and CI clippy steps) |
+| Every member inherits the workspace lints | `cargo::missing_lints_inheritance` under `CARGO_BUILD_WARNINGS=deny` (every clippy step: gate, CI jobs `linux`, `windows` and `macos`) |
 
 ## Data directory
 

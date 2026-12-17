@@ -79,6 +79,7 @@ rc=0
 # A relative path names a file of the caller's directory, not of the repository root: the superset
 # check of a file lacking the root's bans must fail on the ban, not on a file it cannot find.
 tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 printf 'allow-unwrap-in-tests = true\ndisallowed-methods = [\n    { path = "a::b", reason = "r" },\n]\n' >"$tmp/clippy.toml"
 rc=0
 err=$(cd "$tmp" && "$SCRIPT" clippy.toml 2>&1) || rc=$?

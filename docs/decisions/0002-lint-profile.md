@@ -361,7 +361,7 @@ tables, were reported. A planted `tokio`, already reached through `reqwest`, was
 unused `itoa` of the first check is likely the same case. Cargo's warnings do not fail
 `-D warnings`, which reaches rustc and clippy only, so a member without
 `[lints] workspace = true` passed the gate with a `missing_lints_inheritance` warning.
-`CARGO_BUILD_WARNINGS=deny` on the clippy steps (gate, CI jobs `linux` and `windows`) makes
+`CARGO_BUILD_WARNINGS=deny` on every clippy step (gate, CI jobs `linux`, `windows` and `macos`) makes
 both lints fail them; cargo-shear stays the full unused-dependency check.
 
 `clock`, `Instant::now`: decided in ADR-0005, not banned. It reads the monotonic clock and

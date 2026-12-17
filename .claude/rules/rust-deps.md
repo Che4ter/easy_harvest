@@ -24,6 +24,6 @@ paths:
 - **RSDEP-13** Every `actions/checkout` step sets `persist-credentials: false`. *(check: zizmor artipacked, CI job zizmor and scripts/quality-gate.sh)*
 - **RSDEP-14** A workflow grants `contents: read` at the top level. *(check: tests/workflows.rs, `every_workflow_grants_read_only_contents_at_the_top`)*
 - **RSDEP-18** A job asks only for the write scopes its own steps use. *(check: zizmor excessive-permissions for the scopes it flags, CI job zizmor and scripts/quality-gate.sh; review: does each write scope have a step that uses it?)*
-- **RSDEP-15** Every workspace member sets `[lints] workspace = true`. *(check: cargo::missing_lints_inheritance, a failure under `CARGO_BUILD_WARNINGS=deny` on the clippy steps of `scripts/quality-gate.sh` and of the CI jobs `linux` and `windows`)*
+- **RSDEP-15** Every workspace member sets `[lints] workspace = true`. *(check: cargo::missing_lints_inheritance, a failure under `CARGO_BUILD_WARNINGS=deny` on every clippy step of `scripts/quality-gate.sh` and of the CI jobs `linux`, `windows` and `macos`)*
 - **RSDEP-16** Every package sets `rust-version`. *(review: does each `[package]` declare rust-version?)*
 - **RSDEP-17** Every package uses the latest stable edition. *(review: is the edition older than the latest stable one?)*
