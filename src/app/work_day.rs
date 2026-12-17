@@ -162,7 +162,7 @@ impl EasyHarvest {
     /// view shows: the record is read from `work_day_store` when it holds
     /// today's month, otherwise from today's month file, and that month is
     /// saved. `work_day_store` changes only when it holds today's month. A save
-    /// error shows the error banner; the tray phase is synced afterwards.
+    /// error is added to the error banner; the tray phase is synced afterwards.
     ///
     /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
     /// precedent `sync_tray_phase`.
@@ -185,7 +185,10 @@ impl EasyHarvest {
         change(&mut day, now.time(), offset);
         store.set(day);
         if let Err(e) = store.save(&self.settings.data_dir) {
-            self.error_banner = Some(format!("Failed to save work day: {e}"));
+            super::append_banner(
+                &mut self.error_banner,
+                format!("Failed to save work day: {e}"),
+            );
         }
         #[cfg(not(target_os = "macos"))]
         self.sync_tray_phase();

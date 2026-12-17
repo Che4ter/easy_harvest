@@ -5541,3 +5541,83 @@ fn resume_clears_the_midnight_flag() {
     assert_eq!(day.end_offset, None);
     assert!(!day.ends_at_midnight);
 }
+
+/// Today's month file cannot be read: a transition writes nothing, says why,
+/// and keeps the banner that was already showing.
+#[test]
+fn transition_refuses_to_write_an_unreadable_month() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.current_date = Date::new(2024, 12, 10).unwrap();
+    app.maybe_reload_work_day_store();
+    let work_days = dir.path().join("work_days");
+    std::fs::create_dir_all(work_days.join("2025-01.json")).unwrap();
+    app.error_banner = Some("earlier notice".into());
+
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+
+    let banner = app.error_banner.clone().unwrap();
+    assert!(banner.contains("earlier notice"), "{banner}");
+    assert!(
+        banner.contains("Failed to save work day: not saving 2025-01"),
+        "{banner}"
+    );
+    let names: Vec<_> = std::fs::read_dir(&work_days)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["2025-01.json"]);
+    assert!(work_days.join("2025-01.json").is_dir());
+}
+
+/// The view shows today's month: the transition changes the shown store and
+/// saves its file.
+#[test]
+fn transition_on_the_shown_month_updates_the_store_and_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let today = app.now.date();
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    let noon = easy_harvest_core::time::Time::new(12, 0, 0).unwrap();
+    assert_eq!(
+        app.work_day_store.get(today).unwrap().start_time,
+        Some(noon)
+    );
+    let file = WorkDayStore::load(dir.path(), 2025, 1).0;
+    assert_eq!(file.get(today).unwrap().start_time, Some(noon));
+}
+
+/// While the view shows another month, every transition (breaks included)
+/// lands in today's month file and the tray follows it.
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn tray_phase_follows_transitions_while_the_view_shows_another_month() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let today = app.now.date();
+    app.current_date = Date::new(2024, 12, 10).unwrap();
+    app.maybe_reload_work_day_store();
+    let phase = |app: &EasyHarvest| *app.tray_phase.lock().unwrap();
+
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    assert_eq!(phase(&app), WorkPhase::Working);
+    app.clock = clock_at(1_736_942_400 + 600);
+    drop(app.update(Message::WorkDay(WorkDayMsg::StartBreak)));
+    assert_eq!(phase(&app), WorkPhase::OnBreak);
+    app.clock = clock_at(1_736_942_400 + 1200);
+    drop(app.update(Message::WorkDay(WorkDayMsg::EndBreak)));
+    assert_eq!(phase(&app), WorkPhase::Working);
+
+    let file = WorkDayStore::load(dir.path(), 2025, 1).0;
+    let breaks = &file.get(today).unwrap().breaks;
+    assert_eq!(breaks.len(), 1);
+    assert_eq!(breaks[0].start.hh_mm(), "12:10");
+    assert_eq!(
+        breaks[0]
+            .end
+            .map(easy_harvest_core::time::Time::hh_mm)
+            .as_deref(),
+        Some("12:20")
+    );
+    assert!(app.work_day_store.get(today).is_none());
+}
