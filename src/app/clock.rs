@@ -41,12 +41,6 @@ impl Clock {
         let local = zone.local(instant);
         (instant, zone, local)
     }
-
-    /// `instant` (read from this clock) as wall-clock time in the clock's zone.
-    #[must_use]
-    pub fn local_at(&self, instant: Timestamp) -> LocalDateTime {
-        self.zone().local(instant)
-    }
 }
 
 /// The current instant: the one clock read of the program (ADR-0005). Local

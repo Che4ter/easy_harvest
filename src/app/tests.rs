@@ -4970,13 +4970,47 @@ fn fixed_in_clock_reads_its_zone() {
     assert_eq!(app.zone.offset_at(app.now_stamp).seconds(), 7200);
 }
 
+/// Names the child process's system zone for [`fixed_clock_zone_is_utc_child`].
+const CHILD_TZ: &str = "EASY_HARVEST_TEST_CHILD_TZ";
+
+/// The child half of [`fixed_clock_zone_is_utc`]: it runs with `TZ=Europe/Zurich`, so a
+/// fixed clock that took the system zone would read +01:00 at the epoch.
 #[test]
-fn fixed_clock_zone_is_utc() {
+#[ignore = "child process of fixed_clock_zone_is_utc"]
+fn fixed_clock_zone_is_utc_child() {
+    // Run by hand with `--ignored` and no parent: nothing to do.
+    if std::env::var_os(CHILD_TZ).is_none() {
+        return;
+    }
     let epoch = Timestamp::from_unix_seconds(0).unwrap();
+    // The system zone took effect, so the assertion below can tell the zones apart.
+    assert_eq!(Zone::system().offset_at(epoch).seconds(), 3600);
     assert_eq!(
         clock_at(BEFORE_MIDNIGHT).zone().offset_at(epoch).seconds(),
         0
     );
+}
+
+#[test]
+fn fixed_clock_zone_is_utc() {
+    // CI runs in UTC, where the system zone and UTC agree: the check runs in a child
+    // process whose system zone is Europe/Zurich.
+    let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            "--exact",
+            "app::tests::fixed_clock_zone_is_utc_child",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("TZ", "Europe/Zurich")
+        .env(CHILD_TZ, "1")
+        .output()
+        .expect("run the child test");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
 }
 
 #[test]
@@ -4992,7 +5026,7 @@ fn system_now_lies_between_two_reads() {
 #[test]
 fn system_clock_reads_the_system_zone() {
     let epoch = Timestamp::from_unix_seconds(0).expect("epoch");
-    let local = super::Clock::System.local_at(epoch);
+    let local = super::Clock::System.zone().local(epoch);
     // The system zone is unknown here: the local date is within a day of UTC.
     let day = easy_harvest_core::time::Date::new(1970, 1, 1).expect("date");
     assert!(local.date().days_until(day).abs() <= 1);
