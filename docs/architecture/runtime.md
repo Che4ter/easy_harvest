@@ -15,7 +15,8 @@ and save of today's month, and `sync_tray_phase`.
    days, favorites, templates and the other stores from the data directory, and
    reads the API token from the OS keyring. When `midnight_split_since` is
    unset it records today's date there, saving `settings.json` only when the
-   file was read. Before the first frame it runs
+   file was read. When `settings.json` could not be read, no settings save
+   writes it for the rest of the session. Before the first frame it runs
    the midnight split synchronously, so a work day left running over one or
    more midnights is shown ended at 24:00 with its continuation on each later
    day.

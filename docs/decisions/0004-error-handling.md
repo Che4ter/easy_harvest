@@ -203,6 +203,12 @@ Rules:
   is appended, after a newline, to an existing banner and never replaces it. A
   load that is only read and dropped (`sync_tray_phase`) does not report: the
   file stays as it is, so the next kept load reports it.
+* When `settings.json` could not be read at startup (`SettingsFile::Unreadable`),
+  the app runs on defaults and never writes the file that session: every
+  settings save, which goes through `EasyHarvest::save_settings`, and every
+  data-folder change writes nothing and appends, once, `Settings file could
+  not be read: changes are not saved. Restart the app once the file is
+  available.` to `error_banner`.
 * When a vacation booking fails part-way, the bookings already created are
   deleted again. If they are all deleted, the form's error text stays the
   booking error as today; if a deletion fails, it reads `{e} — some days could
