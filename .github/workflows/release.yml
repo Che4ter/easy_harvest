@@ -18,7 +18,7 @@ concurrency:
 jobs:
   test:
     name: Test
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,7 +61,7 @@ jobs:
       matrix:
         include:
           - name: Linux x86_64
-            runner: ubuntu-22.04
+            runner: ubuntu-latest
             asset: easy_harvest-linux-x86_64
 
           - name: Windows x86_64
@@ -177,7 +177,7 @@ jobs:
       # ── Upload to the GitHub release created by the tag push ─────────────────
       # `gh release` could replace the action below; that changes how a release is published, so the owner decides (zizmor superfluous-actions).
       - name: Upload to release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4 # zizmor: ignore[superfluous-actions]
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6 # zizmor: ignore[superfluous-actions]
         with:
           files: ${{ matrix.asset }}
           # Tag suffix is the single source of truth: a tag containing '-'
@@ -195,7 +195,7 @@ jobs:
     name: Delete superseded pre-releases
     needs: build
     if: ${{ !contains(github.ref_name, '-') }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:

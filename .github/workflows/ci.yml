@@ -16,7 +16,7 @@ concurrency:
 jobs:
   linux:
     name: Linux (fmt, clippy, probe, test, hook test)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,7 +123,7 @@ jobs:
 
   deny:
     name: cargo-deny
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,13 +145,13 @@ jobs:
 
   docs:
     name: Docs check (buenzli)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       # Released binary of github.com/Che4ter/agent-buenzli, pinned by version and SHA-256
-      # (the digest GitHub shows for the release asset, 2026-12-16).
-      BUENZLI_VERSION: v0.5.0
-      BUENZLI_SHA256: 8c429bdea4ee63f008e7a1b87ded108e6a3cc4ac8460f513e55f8eaef40a9cc1
+      # (the digest GitHub shows for the release asset, 2026-12-17).
+      BUENZLI_VERSION: v0.6.1
+      BUENZLI_SHA256: 127a94ee5a9d265ab36056db0b9412a6c6b04d9ad93276c16015f359dd127c5e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -170,8 +170,7 @@ jobs:
 
   zizmor:
     name: zizmor (workflow audit)
-    # zizmor 1.33.1 needs Python 3.11 or newer; ubuntu-24.04 ships 3.12, 22.04 only 3.10.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
