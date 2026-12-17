@@ -2,7 +2,7 @@ use super::{
     EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
     Task, YearBalance,
 };
-use crate::state::settings::YearCarryover;
+use crate::holidays::YearCarryover;
 use crate::state::team::TeamMember;
 use crate::time::Date;
 use std::collections::{BTreeMap, HashMap};

@@ -1,8 +1,8 @@
 use super::{
     BillablePageState, BootstrapConfig, EasyHarvest, Favorites, HarvestClient, Message,
-    OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday, Task, Templates,
-    VacationPageState, swiss_public_holidays,
+    OvertimeAdjustmentStore, Page, ProjectTrackingPageState, Task, Templates, VacationPageState,
 };
+use crate::holidays::{PublicHoliday, swiss_public_holidays};
 use crate::secret::ApiToken;
 use crate::state::token;
 use crate::time::Date;
@@ -871,7 +871,7 @@ impl EasyHarvest {
         self.settings_form.carryover_overwrite_confirm = None;
         self.settings.carryover.insert(
             validated.year,
-            crate::state::settings::YearCarryover {
+            crate::holidays::YearCarryover {
                 holiday_hours: validated.holiday_hours,
                 overtime_hours: validated.overtime_hours,
                 legacy_holiday_days: 0.0,
@@ -967,7 +967,7 @@ impl EasyHarvest {
                     let epd = self.settings.expected_hours_per_day();
                     self.settings.carryover.insert(
                         next,
-                        crate::state::settings::YearCarryover {
+                        crate::holidays::YearCarryover {
                             overtime_hours: balance.total_balance,
                             holiday_hours: holidays.days_remaining * epd,
                             ..Default::default()
@@ -986,7 +986,7 @@ impl EasyHarvest {
                 if let std::collections::btree_map::Entry::Vacant(e) =
                     self.settings.carryover.entry(next)
                 {
-                    e.insert(crate::state::settings::YearCarryover::default());
+                    e.insert(crate::holidays::YearCarryover::default());
                     self.save_settings_or_warn();
                 }
             }

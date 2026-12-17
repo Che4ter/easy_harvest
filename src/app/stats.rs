@@ -189,7 +189,7 @@ impl EasyHarvest {
                         let epd = self.settings.expected_hours_per_day();
                         self.settings.carryover.insert(
                             next,
-                            crate::state::settings::YearCarryover {
+                            crate::holidays::YearCarryover {
                                 overtime_hours: bal.total_balance,
                                 holiday_hours: hols.days_remaining * epd,
                                 ..Default::default()

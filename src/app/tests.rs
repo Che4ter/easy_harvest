@@ -4,9 +4,9 @@ use super::tasks::{
 };
 use super::*;
 use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
+use crate::holidays::YearCarryover;
 use crate::secret::ApiToken;
 use crate::state::project_budgets::BudgetScope;
-use crate::state::settings::YearCarryover;
 use crate::stats::PeriodStats;
 
 #[test]
@@ -2204,7 +2204,7 @@ fn carryover_delete_removes_entry() {
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
     m.carryover
-        .insert(2026, crate::state::settings::YearCarryover::default());
+        .insert(2026, crate::holidays::YearCarryover::default());
     app.team_settings.members.push(m);
 
     drop(app.update_team(TeamMsg::CarryoverDelete(3, 2026)));
@@ -2231,7 +2231,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     // Stale auto-computed entries from the original (wrong) first_work_day.
     m.carryover.insert(
         2021,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             overtime_hours: 5.0,
             ..Default::default()
         },
@@ -2239,7 +2239,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     // A manually entered value — must survive the correction.
     m.carryover.insert(
         2022,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             overtime_hours: 99.0,
             is_user_defined: true,
             ..Default::default()
@@ -2277,7 +2277,7 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     // Stale auto-computed entries from the original (wrong) first_work_day.
     m.carryover.insert(
         2021,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             overtime_hours: 5.0,
             ..Default::default()
         },
@@ -2285,7 +2285,7 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     // A manually entered value — must survive the correction.
     m.carryover.insert(
         2022,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             overtime_hours: 99.0,
             is_user_defined: true,
             ..Default::default()
@@ -2322,7 +2322,7 @@ fn carryover_sync_loaded_preserves_user_defined_entry() {
     m.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
     m.carryover.insert(
         2026,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             holiday_hours: 12.0,
             overtime_hours: -2.0,
             is_user_defined: true,
@@ -2518,10 +2518,10 @@ fn save_profile_weekly_hours_change_resets_team_carryover() {
     let mut m = team_member(3, "Carry");
     m.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
     m.carryover
-        .insert(2025, crate::state::settings::YearCarryover::default());
+        .insert(2025, crate::holidays::YearCarryover::default());
     m.carryover.insert(
         2026,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             overtime_hours: 12.0,
             ..Default::default()
         },

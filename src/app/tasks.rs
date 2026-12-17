@@ -1,10 +1,10 @@
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, Message, ProjectCache,
     SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg, VacationSummary, WorkDayStore,
-    swiss_public_holidays, year_to_date_balance,
 };
+use crate::holidays::swiss_public_holidays;
 use crate::state::project_budgets::BudgetScope;
-use crate::stats::YearBalanceInput;
+use crate::stats::{YearBalanceInput, year_to_date_balance};
 use crate::time::Date;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
@@ -727,7 +727,7 @@ impl EasyHarvest {
             return;
         }
         let epd = self.settings.expected_hours_per_day();
-        for h in &crate::state::settings::swiss_public_holidays(d.year()) {
+        for h in &crate::holidays::swiss_public_holidays(d.year()) {
             if h.date == d {
                 self.cached_expected_hours = epd - h.credit_hours(epd);
                 return;
@@ -1084,7 +1084,7 @@ pub(super) struct YearBalanceRequest<'a> {
     pub(super) balance_end: Date,
     pub(super) effective_start: Option<Date>,
     pub(super) expected_hours_per_day: f64,
-    pub(super) public_holidays: &'a [crate::state::settings::PublicHoliday],
+    pub(super) public_holidays: &'a [crate::holidays::PublicHoliday],
     pub(super) carryover: f64,
     pub(super) adj_total: f64,
     pub(super) holiday_task_ids: &'a [i64],
@@ -1148,7 +1148,7 @@ pub(super) fn month_summaries_ytd(
     year: i32,
     effective_start: Option<Date>,
     expected_per_day: f64,
-    public_holidays: &[crate::state::settings::PublicHoliday],
+    public_holidays: &[crate::holidays::PublicHoliday],
     balance_end: Date,
 ) -> Vec<crate::stats::MonthSummary> {
     let balance_end_str = balance_end.iso();

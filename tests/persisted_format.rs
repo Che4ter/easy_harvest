@@ -26,6 +26,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use easy_harvest::holidays::YearCarryover;
 use easy_harvest::state::bootstrap::BootstrapConfig;
 use easy_harvest::state::cache::{ProjectCache, UserDirectoryCache};
 use easy_harvest::state::favorites::Favorites;
@@ -33,7 +34,7 @@ use easy_harvest::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest::state::persistence::WorkDayStore;
 use easy_harvest::state::project_budgets::ProjectBudgetStore;
 use easy_harvest::state::project_tracking_layout::ProjectTrackingLayout;
-use easy_harvest::state::settings::{Settings, YearCarryover};
+use easy_harvest::state::settings::Settings;
 use easy_harvest::state::team::TeamSettings;
 use easy_harvest::state::templates::Templates;
 use easy_harvest::time::Date;

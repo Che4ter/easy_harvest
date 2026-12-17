@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::harvest::models::TimeEntry;
-use crate::state::settings::PublicHoliday;
+use crate::holidays::PublicHoliday;
 use crate::time::Date;
 
 // ---------------------------------------------------------------------------
@@ -226,7 +226,7 @@ pub fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
 /// at a time; the caller re-invokes this after each fetch completes to walk
 /// forward until every year is caught up.
 pub fn first_missing_carryover_year(
-    carryover: &std::collections::BTreeMap<i32, crate::state::settings::YearCarryover>,
+    carryover: &std::collections::BTreeMap<i32, crate::holidays::YearCarryover>,
     start_year: i32,
     current_year: i32,
 ) -> Option<i32> {
@@ -696,8 +696,8 @@ mod tests {
 
     // --- first_missing_carryover_year ---
 
-    fn yc() -> crate::state::settings::YearCarryover {
-        crate::state::settings::YearCarryover::default()
+    fn yc() -> crate::holidays::YearCarryover {
+        crate::holidays::YearCarryover::default()
     }
 
     #[test]

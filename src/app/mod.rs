@@ -9,11 +9,11 @@ use crate::state::cache::ProjectCache;
 use crate::state::favorites::{Favorites, ProjectOption};
 use crate::state::overtime_adjustments::OvertimeAdjustmentStore;
 use crate::state::persistence::WorkDayStore;
-use crate::state::settings::{PublicHoliday, Settings, swiss_public_holidays};
+use crate::state::settings::Settings;
 use crate::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use crate::state::work_day::WorkPhase;
-use crate::stats::{HolidayStats, YearBalance, year_to_date_balance};
+use crate::stats::{HolidayStats, YearBalance};
 use crate::time::{Date, LocalDateTime, Timestamp};
 use crate::ui::{
     billable_view, day_view, project_tracking_view, settings_view, stats_view, team_view,

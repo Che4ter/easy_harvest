@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::overtime_adjustments::OvertimeAdjustmentStore;
-use super::settings::{YearCarryover, effective_holiday_days};
+use crate::holidays::{YearCarryover, effective_holiday_days};
 
 fn default_work_percentage() -> f64 {
     1.0
