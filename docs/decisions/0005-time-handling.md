@@ -146,8 +146,9 @@ tests cover both ends.
 The facade gains `Zone` and `UtcOffset` (`time/zone.rs`). A `Zone` converts an
 instant to wall-clock fields and back, with explicit rules for a repeated or a
 skipped wall time; a `UtcOffset` is a fixed offset below one day that
-serialises as `±HH:MM` (`±HH:MM:SS` for the rare historic offset with seconds). Stored work-day times carry an optional offset, which
-fixes the instant of a wall time that a daylight-saving switch makes ambiguous.
+serialises as `±HH:MM` (`±HH:MM:SS` for the rare historic offset with
+seconds). Stored work-day times carry an optional offset, which fixes the
+instant of a wall time that a daylight-saving switch makes ambiguous.
 `Zone::system` is the second (and only other) core read of the system zone,
 beside `Timestamp::to_local`; only the app calls it. Core tests use
 `Zone::named` or `Zone::utc`, never the system zone. `Clock` (now in `app/clock.rs`) gains `FixedIn(Timestamp, Zone)`, a fixed instant in a named zone, and `Clock::zone`; `Clock::Fixed` stays UTC.

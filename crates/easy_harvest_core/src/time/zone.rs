@@ -18,9 +18,10 @@ pub struct Zone(TimeZone);
 
 /// A fixed offset from UTC of less than a day.
 ///
-/// Displays and serialises as `±HH:MM`, which covers every present-day offset; an offset with leftover
-/// seconds (historic local mean time, e.g. Zurich in 1874) adds `:SS`, so
-/// the text always round-trips to the same offset.
+/// Displays and serialises as `±HH:MM`, which covers every present-day
+/// offset; an offset with leftover seconds (historic local mean time, e.g.
+/// Zurich in 1874) adds `:SS`, so the text always round-trips to the same
+/// offset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UtcOffset(Offset);
 
@@ -170,7 +171,7 @@ impl<'de> Deserialize<'de> for UtcOffset {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
         Self::parse(&text).ok_or_else(|| {
-            de::Error::custom(format!("invalid UTC offset {text:?}, expected ±HH:MM"))
+            de::Error::custom(format!("invalid UTC offset {text:?}, expected ±HH:MM[:SS]"))
         })
     }
 }
@@ -292,6 +293,30 @@ mod tests {
             z.instant(d(2026, 3, 29), t(2, 30), None),
             z.instant(d(2026, 3, 29), t(3, 30), plus2)
         );
+    }
+
+    #[test]
+    fn instant_with_offset_inside_a_gap_is_still_exact() {
+        // 2026-03-29 02:30 does not exist in Europe/Zurich; a given offset
+        // still fixes the instant exactly, with no gap adjustment.
+        let z = zurich();
+        let winter = z
+            .instant(d(2026, 3, 29), t(2, 30), UtcOffset::from_seconds(3600))
+            .unwrap();
+        let summer = z
+            .instant(d(2026, 3, 29), t(2, 30), UtcOffset::from_seconds(7200))
+            .unwrap();
+        let midnight = Zone::utc().instant(d(2026, 3, 29), t(0, 0), None).unwrap();
+        assert_eq!(winter.seconds_since(midnight), 90 * 60);
+        assert_eq!(summer.seconds_since(midnight), 30 * 60);
+        assert_eq!(z.local(winter).time(), t(3, 30));
+        assert_eq!(z.local(summer).time(), t(1, 30));
+    }
+
+    #[test]
+    fn offset_parse_error_names_both_forms() {
+        let err = serde_json::from_str::<UtcOffset>("\"+1:00\"").unwrap_err();
+        assert!(err.to_string().contains("±HH:MM[:SS]"), "{err}");
     }
 
     #[test]
