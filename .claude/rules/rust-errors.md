@@ -1,6 +1,6 @@
 ---
 paths:
-  - "src/harvest/**"
+  - "crates/easy_harvest_harvest/**"
   - "crates/easy_harvest_store/**"
   - "crates/easy_harvest_platform/**"
   - "crates/easy_harvest_update/**"

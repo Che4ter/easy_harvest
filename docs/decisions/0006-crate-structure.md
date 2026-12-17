@@ -31,7 +31,7 @@ on this record. The design of the move is in the
 * Domain tests run without a file system, network or display; the one
   environment read left in core (the system time zone, see **Clock**) is named.
 * The release build, the bundle metadata and the binary name stay as they are.
-* The persisted files stay byte-identical (`tests/persisted_format.rs`).
+* The persisted files stay byte-identical (`crates/easy_harvest_store/tests/persisted_format.rs`).
 * Every step is one revertible change with the gate green.
 
 ## Considered Options
@@ -87,8 +87,11 @@ Further decisions:
 
 * **Layers.** core depends on no internal crate. harvest, store and platform
   depend on core and not on each other; update depends on none. Only the root
-  package depends on all. Until the split, `tests/layering.rs` checks the same
-  edges over `crate::` paths (table in the spec).
+  package depends on all. Until the split, `tests/layering.rs` checked the same
+  edges over `crate::` paths (table in the spec); since Task 42 cargo does: a
+  crate names only the crates its `[dependencies]` list. A new internal edge in
+  a member's `Cargo.toml` is a review item (RSDESIGN-02); `scripts/check-core-deps.sh`
+  holds core's direct dependencies to serde and jiff.
 * **Root package stays a package.** `[workspace]` goes into today's
   `Cargo.toml`; no virtual manifest. `cargo build --release --locked`,
   `target/release/easy_harvest`, `build.rs`, `[package.metadata.bundle]`,
@@ -152,7 +155,7 @@ Further decisions:
 
 ### Consequences
 
-* Good, because cargo, not a test or a review, rejects a wrong dependency.
+* Good, because cargo, not a test or a review, rejects code that names a crate its manifest does not list; a new edge is a manifest change a review sees.
 * Good, because the core crate's dependency list and its `clippy.toml` are a
   check: no runtime, no I/O, no clock read.
 * Good, because the domain and store tests build without iced and GTK.
@@ -168,7 +171,7 @@ Further decisions:
 | Risk | Guard |
 |---|---|
 | `env!("CARGO_PKG_VERSION")`/`env!("CARGO_PKG_REPOSITORY")` resolve per crate (User-Agent, update check, installer agent) | `version.workspace = true` and `repository.workspace = true`; the update crate takes both from the app; a root test that the User-Agent and the installer agent carry the app version |
-| Persisted format changes in a move | `tests/persisted_format.rs` moves with the store crate; fixture bytes and every assertion unchanged at every step; only `use` lines and call sites change (`X::load(` becomes `store::x::load(`, then the crate path), and `git diff -M` of the fixtures shows renames only |
+| Persisted format changes in a move | `tests/persisted_format.rs` moves with the store crate (now `crates/easy_harvest_store/tests/persisted_format.rs`); fixture bytes and every assertion unchanged at every step; only `use` lines and call sites change (`X::load(` becomes `store::x::load(`, then the crate path), and `git diff -M` of the fixtures shows renames only |
 | Release build, bundle or icon paths break | the root package does not move; members are libraries; `tests/workflows.rs` and a local `cargo build --release --locked` |
 | A member crate's tests stop running in CI or the release workflow | `--workspace` on every `cargo test` and `cargo clippy` in the gate, `ci.yml`, `release.yml` and `scripts/quality-baseline.sh`; `tests/workflows.rs` requires it on each; the clippy-feedback hook lints the package of the edited file |
 | A `#[cfg(test)]` item of a moved module is used by the app's tests | the three items above; no blanket `pub` |

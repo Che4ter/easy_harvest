@@ -41,14 +41,15 @@ the current time reaches the code, and what happens at midnight.
 Chosen: replace `chrono` with `jiff` (owner, 2026-12-16), behind a facade
 module, with the current time passed in. Accepted by the owner on 2026-12-16.
 
-### Facade `crate::time`
+### Facade `easy_harvest_core::time`
 
-* `crate::time` owns the newtypes `Date`, `Time`, `Timestamp`, `LocalDateTime`
+* `easy_harvest_core::time` owns the newtypes `Date`, `Time`, `Timestamp`, `LocalDateTime`
   and `Weekday`. No other production module names `jiff` or `chrono`, so a
   swap changes one module; `tests/` and `src/app/tests.rs` use the facade by
   Task 24.
 * The serde output of the facade is the persisted format of the existing
-  files: the fixture format of `tests/persisted_format.rs` (plan 2, Task 17).
+  files: the fixture format of `crates/easy_harvest_store/tests/persisted_format.rs`
+  (plan 2, Task 17).
   The tests pass unchanged before and after the swap.
 * Persisted maps keyed by year (`carryover`, `years`) become `BTreeMap`, so a
   save writes the keys in a fixed order. The JSON stays compatible.

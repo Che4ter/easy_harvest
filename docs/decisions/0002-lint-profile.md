@@ -268,7 +268,7 @@ such bans (a per-crate file replaces the root one; shared keys are copied).
 | `clippy::disallowed_methods`: `std::thread::sleep` | style (config) | 2 (count) | rebuild theme `async` (done) | both in the tray thread's polling loop; the theme replaces the loop with a blocking channel, then bans the call |
 | `clippy::too_many_arguments` | complexity | 2 (`#[expect]`) | rebuild theme `structure` | `year_balance_and_holidays` (`src/app/tasks.rs`) and `year_to_date_balance` (`src/stats.rs`) take a parameter struct; the lint is on, the theme removes the two `#[expect]` |
 | `dead_code` | rustc | 2 (`#[expect]`) | rebuild theme `structure` | the two unused fields of `LegacyProjectBudget` (`src/state/project_budgets.rs`) are deleted; serde ignores unknown fields there (no `deny_unknown_fields`), so old files still load |
-| `clippy::mod_module_files` | restriction | 4 (`mod.rs` files: `src/app`, `src/harvest`, `src/state`, `src/ui`) | rebuild theme `structure` | one layout per crate, `foo.rs` plus `foo/` (rule RSDESIGN-16); the theme renames the four files at the crate split, then switches the lint on |
+| `clippy::mod_module_files` | restriction | 4 (`mod.rs` files: `src/app`, `src/harvest`, `src/state`, `src/ui`) | rebuild theme `structure` (done: 2174b70) | one layout per crate, `foo.rs` plus `foo/` (rule RSDESIGN-16); the theme renames the four files at the crate split, then switches the lint on |
 
 `(count)`: call sites counted with `rg` on 2026-12-16, not clippy findings;
 "non-test" excludes `tests/`, `*/tests.rs` and `#[cfg(test)]` items.
@@ -294,8 +294,8 @@ checks to `ci-hardening` (defined in the theme table above).
 | RSDEP-09 | a test over `.github/workflows` (`--locked` on every cargo step) | `ci-hardening` |
 | RSDEP-13 | zizmor `artipacked` | `ci-hardening` |
 | RSDEP-14, RSDEP-18 | zizmor `excessive-permissions` | `ci-hardening` |
-| RSDEP-15 | `cargo::missing_lints_inheritance` | `structure` (after the crate split) |
-| RSDESIGN-02 | a test over `use crate::` paths, then cargo | `structure` (done: Task 33, `tests/layering.rs`, commit 49c193a) |
+| RSDEP-15 | `cargo::missing_lints_inheritance` | `structure` (done: dd8d4fe, fatal under `CARGO_BUILD_WARNINGS=deny`) |
+| RSDESIGN-02 | a test over `use crate::` paths, then cargo | `structure` (done: Task 33, `tests/layering.rs`, commit 49c193a; the test removed at the end of the crate split, 96bafba, cargo checks the crate edges) |
 | RSDESIGN-03 | `cargo tree -p <core crate> -e normal` | `structure` |
 | RSDESIGN-04 | `clippy::disallowed_methods` in the core crate's `clippy.toml` | `structure` |
 | RSDESIGN-05 | `cargo tree -p <core crate> -e dev` | `structure` |
@@ -343,6 +343,8 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `structure` | `dead_code` (unused `LegacyProjectBudget` fields) | 2 → 0 | -2 | edf4073 |
 | `structure` | `clippy::too_many_arguments` (parameter structs) | 2 → 0 | -2 | edf4073 |
 | `structure` | `clippy::struct_excessive_bools` (`EasyHarvest`, `SettingsFormState` grouped; `TimeEntry` mirrors the Harvest API) | 3 Linux / 3 Windows → 0 | +1 | 9fc4fec |
+| `structure` | `clippy::mod_module_files` (`src/app/mod.rs`, `src/ui/mod.rs` renamed; the other two went with the crate split) | 2 → 0 | 0 | 2174b70 |
+| `structure` | cargo lints fatal: `CARGO_BUILD_WARNINGS=deny` on the clippy steps (`cargo::missing_lints_inheritance`, `cargo::unused_dependencies`) | 0 | 0 | dd8d4fe |
 
 `ci-hardening`, unused dependencies: cargo-machete 0.10.1 (published 2026-11-16) and
 cargo-shear 1.14.1 (published 2026-11-13) both report nothing on the current tree, so neither
@@ -351,6 +353,16 @@ raises a false alarm on the target-specific dependencies (`gtk`, `winreg`, `wind
 unused: with an unused crate added to the plain, the Linux-only and the build dependencies,
 cargo-machete reported only the plain one, cargo-shear all three. cargo-shear is the check
 (gate step and CI job `linux`, `--locked --deny-warnings`).
+
+`structure`, cargo lints (2026-12-17): the Decisions paragraph above calls
+`unused_dependencies` unimplemented on cargo 1.100.1. It is implemented: a planted unused
+`dirs` in a member, and a planted `sha2` in the platform crate's Linux and Windows target
+tables, were reported. A planted `tokio`, already reached through `reqwest`, was not; the
+unused `itoa` of the first check is likely the same case. Cargo's warnings do not fail
+`-D warnings`, which reaches rustc and clippy only, so a member without
+`[lints] workspace = true` passed the gate with a `missing_lints_inheritance` warning.
+`CARGO_BUILD_WARNINGS=deny` on the clippy steps (gate, CI jobs `linux` and `windows`) makes
+both lints fail them; cargo-shear stays the full unused-dependency check.
 
 `clock`, `Instant::now`: decided in ADR-0005, not banned. It reads the monotonic clock and
 only measures elapsed time (the debug startup timing, the unsubmitted-check interval), so it cannot

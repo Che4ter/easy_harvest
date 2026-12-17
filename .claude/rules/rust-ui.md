@@ -1,7 +1,9 @@
 ---
 paths:
   - "src/ui/**"
+  - "src/app.rs"
   - "src/app/**"
+  - "src/ui.rs"
   - "crates/easy_harvest_platform/src/tray.rs"
 ---
 <!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on the iced app layer and the tray thread -->

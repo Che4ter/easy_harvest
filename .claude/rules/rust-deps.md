@@ -1,9 +1,9 @@
 ---
 paths:
-  - "Cargo.toml"
+  - "**/Cargo.toml"
   - "Cargo.lock"
   - "deny.toml"
-  - "clippy.toml"
+  - "**/clippy.toml"
   - ".github/workflows/**"
 ---
 <!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on manifests, lint and deny config, CI workflows -->
