@@ -39,8 +39,9 @@ same update banner.
 - **Ordering.** SemVer: `1.13.0-beta.1 < 1.13.0-beta.2 < 1.13.0`. `parse_semver`
   (update crate, `release.rs`) returns a version that carries the optional
   beta number; the comparison is "strictly greater" as today.
-- **Setting.** `Settings` (core) gains `receive_test_versions: bool`,
-  `#[serde(default, skip_serializing_if = "is_false")]`, so existing
+- **Setting.** `Settings` (core) gains `update_channel: UpdateChannel`
+  (`Stable`, the default, or `Test`; stored as `"test"`),
+  `#[serde(default, skip_serializing_if = "UpdateChannel::is_stable")]`, so existing
   `settings.json` bytes do not change and older versions ignore the field.
   It lives in `settings.json` and so syncs over OneDrive to all of the
   owner's machines on that data folder (owner: fine). A checkbox in the
@@ -60,6 +61,9 @@ same update banner.
   `MAJOR.MINOR.PATCH` — stable, or `-beta.N` when the user turned on test
   versions — than the running version; its tests cover beta ordering and that
   a beta is never offered with the setting off.
+
+*(Amended 2026-12-17: an enum instead of a fourth `bool` on `Settings`, which
+clippy's `struct_excessive_bools` rejects; same meaning, default off.)*
 
 ## Approaches considered
 
