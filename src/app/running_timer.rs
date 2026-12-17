@@ -116,6 +116,42 @@ mod tests {
     }
 
     #[test]
+    fn loaded_entries_look_up_the_timer_on_today_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.client = Some(
+            easy_harvest_harvest::client::HarvestClient::new(
+                &easy_harvest_core::secret::ApiToken::new("t"),
+                "1",
+            )
+            .unwrap(),
+        );
+        app.harvest_user_id = Some(1);
+        app.current_date = app.now.date();
+        let since = RunningSince {
+            date: d(2025, 1, 14),
+            project: "P".into(),
+            task: "T".into(),
+        };
+        app.running_since = Some(since.clone());
+        let loaded = |app: &EasyHarvest| {
+            Message::Entry(Box::new(EntryMsg::Loaded(app.entries_gen, Ok(Vec::new()))))
+        };
+
+        let task = app.update(loaded(&app));
+        assert!(task.units() > 0, "today's entries look up the timer");
+        assert_eq!(
+            app.running_since,
+            Some(since),
+            "kept until the lookup answers"
+        );
+
+        app.current_date = app.now.date().add_days(-1).unwrap();
+        drop(app.update(loaded(&app)));
+        assert_eq!(app.running_since, None, "another date shows no notice");
+    }
+
+    #[test]
     fn stale_or_failed_running_results_show_no_notice() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
