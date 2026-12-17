@@ -1,4 +1,5 @@
-# Probe for scripts/check-disallowed.sh: calls every path banned in the root clippy.toml.
+# Probe for scripts/check-disallowed.sh: calls every path banned in the root clippy.toml and in
+# crates/easy_harvest_core/clippy.toml.
 # Clippy silently ignores a disallowed-methods path it cannot resolve; this crate proves each resolves.
 # Not part of the product build (own [workspace], publish = false).
 [package]

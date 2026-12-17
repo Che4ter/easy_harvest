@@ -52,6 +52,12 @@ jobs:
       - name: Disallowed paths in clippy.toml resolve
         run: scripts/check-disallowed.sh
 
+      - name: Core clippy.toml repeats the root's, its bans resolve
+        run: scripts/check-disallowed.sh crates/easy_harvest_core/clippy.toml
+
+      - name: Core dependency boundary (host and Windows target)
+        run: scripts/check-core-deps.sh
+
       - name: cargo test
         run: cargo test --workspace --locked
 

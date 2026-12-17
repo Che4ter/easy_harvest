@@ -20,6 +20,12 @@ cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -
 step "disallowed paths in clippy.toml resolve"
 scripts/check-disallowed.sh
 
+step "core clippy.toml repeats the root's, its bans resolve"
+scripts/check-disallowed.sh crates/easy_harvest_core/clippy.toml
+
+step "core dependency boundary (host and Windows target)"
+scripts/check-core-deps.sh
+
 step "check-disallowed extraction test"
 scripts/test-check-disallowed.sh
 

@@ -1,0 +1,7 @@
+# Lacks the ban c::d of superset-base.toml.
+allow-unwrap-in-tests = true
+doc-valid-idents = ["OneDrive", ".."]
+disallowed-methods = [
+    { path = "a::b", reason = "r" },
+    { path = "e::f", reason = "extra" },
+]

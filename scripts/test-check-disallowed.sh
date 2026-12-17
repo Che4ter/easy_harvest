@@ -43,8 +43,27 @@ expect_paths multi-line.toml "$(<"$FIX/multi-line.expected")"
 # The fixture is a frozen copy of the clippy.toml of 2026-12-16 (11 paths).
 [[ $(grep -c . "$FIX/multi-line.expected") == 11 ]] || fail "multi-line.expected: expected 11 paths"
 
-# An unknown option must not silently run the full check.
-for args in "--extract" "--extract-only" "--bogus x"; do
+# expect_superset <file> <status> [<message fragment>]: --superset-only over superset-base.toml.
+expect_superset() {
+    local err rc=0
+    err=$("$SCRIPT" --superset-only "$FIX/superset-base.toml" "$FIX/$1" 2>&1 >/dev/null) || rc=$?
+    if (( rc != $2 )); then
+        fail "superset $1: expected exit $2, got $rc [$err]"
+    elif [[ -n ${3:-} && $err != *"$3"* ]]; then
+        fail "superset $1: expected message containing [$3], got [$err]"
+    fi
+}
+
+expect_superset superset-ok.toml 0
+expect_superset superset-missing-ban.toml 1 "missing ban: c::d"
+expect_superset superset-changed-key.toml 1 'missing key: doc-valid-idents = ["OneDrive", ".."]'
+# The real core file repeats the real root file.
+rc=0
+"$SCRIPT" --superset-only clippy.toml crates/easy_harvest_core/clippy.toml >/dev/null 2>&1 || rc=$?
+(( rc == 0 )) || fail "crates/easy_harvest_core/clippy.toml does not repeat clippy.toml"
+
+# An unknown option must not silently run the full check, nor may a file that is no clippy.toml.
+for args in "--extract" "--extract-only" "--bogus x" "--superset-only x" "Cargo.toml" "a b"; do
     rc=0
     # shellcheck disable=SC2086
     "$SCRIPT" $args >/dev/null 2>&1 || rc=$?

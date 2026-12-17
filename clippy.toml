@@ -1,5 +1,7 @@
 # clippy configuration. Decisions and counts: docs/decisions/0002-lint-profile.md (Amendment).
-# Applies to the whole crate; clippy cannot scope a key to one module or to non-test code.
+# Applies to the root package and every member without its own clippy.toml (a member's file
+# replaces this one: crates/easy_harvest_core/clippy.toml copies every key of it, checked by
+# scripts/check-disallowed.sh). Clippy cannot scope a key to one module or to non-test code.
 
 # Test code may unwrap, expect, panic, index and print: the lints for that
 # (theme `panics`, theme `errors`) target non-test code only.

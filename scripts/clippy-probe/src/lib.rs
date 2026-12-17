@@ -1,6 +1,9 @@
-//! Never run. Each function calls one path banned in `clippy.toml`; the script expects
-//! clippy to report every one. Add a line here when `clippy.toml` gains a path.
+//! Never run. Each function calls one path banned in the root `clippy.toml` (here) or only in
+//! core's (`core_bans`); the script expects clippy to report every path of the file it checks.
+//! Add a line when a `clippy.toml` gains a path.
 #![allow(unused, dead_code)]
+
+mod core_bans;
 
 fn box_leak() {
     let _ = Box::leak(Box::new(0_u8));

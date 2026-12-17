@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# Proves every path in clippy.toml's disallowed-methods/-types resolves: clippy silently ignores
+# Proves every path in a clippy.toml's disallowed-methods/-types resolves: clippy silently ignores
 # a path it cannot resolve, so a typo or a moved item would turn a ban into nothing.
-# Compiles scripts/clippy-probe under the root clippy.toml and requires one diagnostic per path.
+# Compiles scripts/clippy-probe under the given clippy.toml (default: the root's) and requires one
+# diagnostic per path. A member's clippy.toml replaces the root's for that crate, so for any file
+# but the root's it first checks that the file repeats every root key and every root ban.
+#
+#   check-disallowed.sh [<clippy.toml>]       superset check (non-root file), then the probe
+#   check-disallowed.sh --extract-only <file>  print the banned paths of <file>
+#   check-disallowed.sh --superset-only <base> <file>  only the superset check of <file> over <base>
 set -euo pipefail
 
 # extract_paths <clippy.toml>: prints the banned paths, sorted and unique, or prints the reason on
@@ -61,23 +67,66 @@ extract_paths() {
     }
 }
 
-usage() { echo "usage: check-disallowed.sh [--extract-only <clippy.toml>]" >&2; exit 2; }
+# check_superset <base> <file>: every key line of <base> other than a disallowed-* array appears
+# verbatim in <file>, and every banned path of <base> is banned in <file>. Prints what is missing
+# on stderr and returns 1.
+check_superset() {
+    local base=$1 file=$2 base_paths file_paths missing key missing_keys=""
+    base_paths=$(extract_paths "$base") || return 1
+    file_paths=$(extract_paths "$file") || return 1
+    missing=$(LC_ALL=C comm -23 <(echo "$base_paths") <(echo "$file_paths"))
+    while IFS= read -r key; do
+        [[ -z $key ]] && continue
+        grep -Fxq -- "$key" "$file" || missing_keys+="$key"$'\n'
+    done < <(grep -E '^[a-z][a-z0-9-]*[[:space:]]*=' "$base" | grep -vE '^disallowed-(methods|types)[[:space:]]*=' || true)
+    if [[ -n $missing || -n $missing_keys ]]; then
+        echo "check-disallowed: $file does not repeat everything of $base (it replaces that file):" >&2
+        local line
+        while IFS= read -r line; do
+            [[ -z $line ]] || echo "  missing ban: $line" >&2
+        done <<<"$missing"
+        while IFS= read -r line; do
+            [[ -z $line ]] || echo "  missing key: $line" >&2
+        done <<<"$missing_keys"
+        return 1
+    fi
+}
+
+usage() {
+    echo "usage: check-disallowed.sh [<clippy.toml> | --extract-only <clippy.toml> | --superset-only <base> <clippy.toml>]" >&2
+    exit 2
+}
 case ${1:-} in
     --extract-only)
         [[ $# -eq 2 ]] || usage
         extract_paths "$2"
         exit
         ;;
-    "") ;;
-    *) usage ;;
+    --superset-only)
+        [[ $# -eq 3 ]] || usage
+        check_superset "$2" "$3"
+        exit
+        ;;
+    -*) usage ;;
 esac
-[[ $# -eq 0 ]] || usage
+[[ $# -le 1 ]] || usage
 
-cd "$(dirname "$0")/.."
-ROOT=$PWD
-paths=$(extract_paths clippy.toml)
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+conf=${1:-$ROOT/clippy.toml}
+[[ $(basename "$conf") == clippy.toml && -f $conf ]] || {
+    echo "check-disallowed: $conf is not a clippy.toml" >&2
+    exit 2
+}
+conf_dir=$(cd "$(dirname "$conf")" && pwd)
+cd "$ROOT"
+if [[ $conf_dir != "$ROOT" ]]; then
+    check_superset clippy.toml "$conf"
+fi
+paths=$(extract_paths "$conf")
 
-out=$(CLIPPY_CONF_DIR=$ROOT CARGO_TARGET_DIR=$ROOT/target/clippy-probe \
+# One target directory per configuration: clippy does not re-lint when only CLIPPY_CONF_DIR changes.
+target=$ROOT/target/clippy-probe/$(tr / _ <<<"${conf_dir#"$ROOT"}")
+out=$(CLIPPY_CONF_DIR=$conf_dir CARGO_TARGET_DIR=$target \
     cargo clippy --locked --manifest-path scripts/clippy-probe/Cargo.toml \
     --message-format=short -- -W clippy::disallowed_methods -W clippy::disallowed_types 2>&1 || true)
 
@@ -87,7 +136,7 @@ while IFS= read -r p; do
     # first grep and fail the pipeline although the line matched.
     hits=$(grep -F "\`$p\`" <<<"$out" || true)
     if ! grep -q disallowed <<<"$hits"; then
-        echo "check-disallowed: clippy did not report \`$p\`; the path does not resolve or the probe misses it" >&2
+        echo "check-disallowed: clippy did not report \`$p\` under $conf; the path does not resolve or the probe misses it" >&2
         missing=1
     fi
 done <<<"$paths"
@@ -95,4 +144,4 @@ if (( missing )); then
     echo "$out" | tail -40 >&2
     exit 1
 fi
-echo "check-disallowed: all $(wc -l <<<"$paths") banned paths resolve"
+echo "check-disallowed: all $(wc -l <<<"$paths") banned paths of ${conf#"$ROOT"/} resolve"
