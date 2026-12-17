@@ -40,7 +40,7 @@ jobs:
         run: |
           bash scripts/apply-release-version.sh "$TAG"
           version=$(cargo metadata --no-deps --locked --format-version 1 \
-            | jq -er '.packages[] | select(.name == "easy_harvest") | .version')
+            | jq -er '.packages[] | select(.name == "easy_harvest") | .version' | tr -d '\r')
           if [ "$version" != "${TAG#v}" ]; then
             echo "built version '$version' is not the tag '$TAG'" >&2
             exit 1
@@ -106,7 +106,7 @@ jobs:
         run: |
           bash scripts/apply-release-version.sh "$TAG"
           version=$(cargo metadata --no-deps --locked --format-version 1 \
-            | jq -er '.packages[] | select(.name == "easy_harvest") | .version')
+            | jq -er '.packages[] | select(.name == "easy_harvest") | .version' | tr -d '\r')
           if [ "$version" != "${TAG#v}" ]; then
             echo "built version '$version' is not the tag '$TAG'" >&2
             exit 1
