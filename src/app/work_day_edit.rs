@@ -453,4 +453,57 @@ mod tests {
         assert_eq!(saved.end_stamp(), day.end_stamp());
         assert_eq!(saved.breaks[0].start_offset, Some(off(2)));
     }
+
+    #[test]
+    fn opened_fields_show_24_00_and_stored_minutes() {
+        let mut day = WorkDay::new(d(2025, 1, 14));
+        day.set_start(Some(Stamp::new(
+            Time::new(21, 0, 17).unwrap(),
+            Some(off(1)),
+        )));
+        day.set_end(Some(Stamp::new(DayEnd::Midnight, Some(off(1)))));
+        let edit = WorkDayEditState::open(&day);
+        assert!(edit.edit_mode);
+        assert_eq!(
+            (edit.start.input.as_str(), edit.end.input.as_str()),
+            ("21:00", "24:00")
+        );
+        assert!(edit.start.is_unchanged() && edit.end.is_unchanged());
+    }
+
+    #[test]
+    fn checks_keep_their_order_and_texts() {
+        let day = WorkDay::new(d(2025, 1, 14));
+        let err = apply_edit(&typed("9", "x"), &day, &utc()).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Invalid start time, Invalid end time (use HH:MM)"
+        );
+        let err = apply_edit(&typed("17:00", "09:00"), &day, &utc()).unwrap_err();
+        assert_eq!(err, EditError::EndNotAfterStart);
+
+        let mut edit = typed("09:00", "17:00");
+        edit.breaks.push(typed_break("12:00", "11:00"));
+        assert_eq!(
+            apply_edit(&edit, &day, &utc()).unwrap_err(),
+            EditError::InvalidBreaks
+        );
+        edit.breaks[0] = typed_break("", "11:00");
+        assert_eq!(
+            apply_edit(&edit, &day, &utc()).unwrap_err(),
+            EditError::InvalidBreaks
+        );
+        edit.breaks[0] = typed_break("08:00", "08:30");
+        assert_eq!(
+            apply_edit(&edit, &day, &utc()).unwrap_err(),
+            EditError::BreakStartOutsideDay
+        );
+        edit.breaks[0] = typed_break("16:00", "18:00");
+        assert_eq!(
+            apply_edit(&edit, &day, &utc()).unwrap_err(),
+            EditError::BreakEndAfterDayEnd
+        );
+        edit.breaks[0] = typed_break("12:00", "12:00");
+        assert!(apply_edit(&edit, &day, &utc()).unwrap().breaks.is_empty());
+    }
 }
