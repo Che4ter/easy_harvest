@@ -3,6 +3,8 @@
 # returned as additionalContext next to the tool result. Decision and measurements:
 # docs/decisions/0003-agent-lint-feedback.md. Test: scripts/test-clippy-feedback.sh.
 #
+# Lints the package of the edited file (`--manifest-path` from `cargo locate-project` in the file's folder).
+#
 # Reads the hook payload (JSON) on stdin; prints one hookSpecificOutput JSON or nothing; always exits 0
 # (fail open): a non-.rs file, a missing jq or cargo, a failed build or a timeout never blocks the agent.
 # Env:
@@ -41,6 +43,10 @@ abs="$(realpath "$file" 2>/dev/null)" || exit 0
 root="$(cd "$(dirname "$abs")" && cargo locate-project --workspace --message-format plain 2>/dev/null)" || exit 0
 root="$(realpath "$(dirname "$root")" 2>/dev/null)" || exit 0
 [[ "$root" == "$proj" ]] || exit 0
+# The package of the edited file: its own manifest, so a workspace member is linted alone (not the
+# whole workspace, and not only the root package).
+manifest="$(cd "$(dirname "$abs")" && cargo locate-project --message-format plain 2>/dev/null)" || exit 0
+[[ -f "$manifest" ]] || exit 0
 rel="${abs#"$root"/}"
 
 tmp="$(mktemp -d)" || exit 0
@@ -95,7 +101,7 @@ target_dir="${CLIPPY_FEEDBACK_TARGET_DIR:-${CARGO_TARGET_DIR:-$root/target}/clip
 start="$(date +%s%N)"
 # timeout signals the whole process group, so rustc and clippy-driver children stop with cargo.
 (cd "$root" && CARGO_TARGET_DIR="$target_dir" exec timeout -k 5 "$budget" \
-	cargo clippy --all-targets --message-format=json) >"$tmp/out.json" 2>"$tmp/err.txt"
+	cargo clippy --manifest-path "$manifest" --all-targets --message-format=json) >"$tmp/out.json" 2>"$tmp/err.txt"
 status=$?
 secs="$(awk -v s="$start" -v e="$(date +%s%N)" 'BEGIN { printf "%.2f", (e - s) / 1e9 }')"
 waits="$(grep -c 'Blocking waiting for file lock' "$tmp/err.txt")"

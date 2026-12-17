@@ -1,5 +1,7 @@
 # clippy configuration. Decisions and counts: docs/decisions/0002-lint-profile.md (Amendment).
-# Applies to the whole crate; clippy cannot scope a key to one module or to non-test code.
+# Applies to the root package and every member without its own clippy.toml (a member's file
+# replaces this one: crates/easy_harvest_core/clippy.toml copies every key of it, checked by
+# scripts/check-disallowed.sh). Clippy cannot scope a key to one module or to non-test code.
 
 # Test code may unwrap, expect, panic, index and print: the lints for that
 # (theme `panics`, theme `errors`) target non-test code only.
@@ -36,8 +38,8 @@ disallowed-methods = [
     # A sleeping thread does nothing else: on the runtime it stalls every task, on an OS thread it means polling.
     { path = "std::thread::sleep", reason = "blocks the thread; on the iced/tokio runtime it stalls every task, on an OS thread it is a polling loop", replacement = "`tokio::time::sleep` in async code; on an OS thread, a blocking receive or the event source's own wait" },
 
-    # The clock is read once, in `time::system_now`; everything else is passed the time (ADR-0005).
-    { path = "jiff::Timestamp::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`time::system_now()` at the one read, otherwise a `now`/`today` parameter" },
-    { path = "jiff::ZonedDateTime::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`time::system_now()` at the one read, otherwise a `now`/`today` parameter" },
-    { path = "std::time::SystemTime::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`time::system_now()` at the one read, otherwise a `now`/`today` parameter" },
+    # The clock is read once, in `app::system_now`; everything else is passed the time (ADR-0005).
+    { path = "jiff::Timestamp::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`app::system_now()` at the one read, otherwise a `now`/`today` parameter" },
+    { path = "jiff::ZonedDateTime::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`app::system_now()` at the one read, otherwise a `now`/`today` parameter" },
+    { path = "std::time::SystemTime::now", reason = "reads the system clock directly; the app holds `now` and passes it down", replacement = "`app::system_now()` at the one read, otherwise a `now`/`today` parameter" },
 ]

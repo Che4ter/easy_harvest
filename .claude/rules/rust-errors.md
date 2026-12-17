@@ -1,10 +1,9 @@
 ---
 paths:
-  - "src/harvest/**"
-  - "src/state/**"
-  - "src/autostart.rs"
-  - "src/tray.rs"
-  - "src/update_installer.rs"
+  - "crates/easy_harvest_harvest/**"
+  - "crates/easy_harvest_store/**"
+  - "crates/easy_harvest_platform/**"
+  - "crates/easy_harvest_update/**"
 ---
 <!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on the I/O and platform modules -->
 # Errors in the I/O and platform modules

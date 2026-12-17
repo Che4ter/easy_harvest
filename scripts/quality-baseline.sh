@@ -62,12 +62,12 @@ echo
 
 for t in "${TARGETS[@]}"; do
     echo "clippy $t ..." >&2
-    cargo clippy --all-targets --target "$t" --message-format=json \
+    cargo clippy --workspace --all-targets --target "$t" --message-format=json \
         -- "${CLIPPY_LINTS[@]}" "${EXTRA_LINTS[@]}" >"$TMP/clippy-$t.json" 2>/dev/null && rc=0 || rc=$?
     echo "$rc" >"$TMP/clippy-$t.rc"
     # Cargo prints a diagnostic once, so with --all-targets lib code is reported by the
     # lib-test build. A second run without test targets attributes findings to lib or bin.
-    cargo clippy --lib --bins --target "$t" --message-format=json \
+    cargo clippy --workspace --lib --bins --target "$t" --message-format=json \
         -- "${CLIPPY_LINTS[@]}" "${EXTRA_LINTS[@]}" >"$TMP/prod-$t.json" 2>/dev/null && rc=0 || rc=$?
     echo "$rc" >"$TMP/prod-$t.rc"
 done
@@ -77,15 +77,15 @@ done
 mkdir "$TMP/conf"
 echo 'too-many-lines-threshold = 1' >"$TMP/conf/clippy.toml"
 echo "clippy too_many_lines ..." >&2
-CLIPPY_CONF_DIR="$TMP/conf" cargo clippy --lib --bins --target-dir "$ROOT/target/quality-fnlen" \
+CLIPPY_CONF_DIR="$TMP/conf" cargo clippy --workspace --lib --bins --target-dir "$ROOT/target/quality-fnlen" \
     --message-format=json -- -W clippy::too_many_lines >"$TMP/fnlen.json" 2>/dev/null && rc=0 || rc=$?
 echo "$rc" >"$TMP/fnlen.rc"
 
 # Tests (host only: a foreign-target test binary cannot be listed).
 echo "test list ..." >&2
-cargo test -- --list >"$TMP/tests.txt" 2>/dev/null && rc=0 || rc=$?
+cargo test --workspace -- --list >"$TMP/tests.txt" 2>/dev/null && rc=0 || rc=$?
 echo "$rc" >"$TMP/tests.rc"
-cargo test -- --list --ignored >"$TMP/ignored.txt" 2>/dev/null && rc=0 || rc=$?
+cargo test --workspace -- --list --ignored >"$TMP/ignored.txt" 2>/dev/null && rc=0 || rc=$?
 echo "$rc" >"$TMP/ignored.rc"
 
 for t in "${TARGETS[@]}"; do

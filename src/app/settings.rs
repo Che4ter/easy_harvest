@@ -2,10 +2,12 @@ use super::{
     BillablePageState, BootstrapConfig, EasyHarvest, HarvestClient, Message, Page,
     ProjectTrackingPageState, Task, Templates, VacationPageState,
 };
-use crate::holidays::{PublicHoliday, swiss_public_holidays};
-use crate::secret::ApiToken;
-use crate::store::{self, token};
-use crate::time::Date;
+use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, swiss_public_holidays};
+use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::stats::{HolidayStats, YearBalance};
+use easy_harvest_core::time::Date;
+use easy_harvest_core::unsubmitted::normalize_web_address;
+use easy_harvest_store::{self as store, token};
 
 /// Which way `SettingsMsg::TemplateMoveUp` / `TemplateMoveDown` shifts a template.
 #[derive(Clone, Copy)]
@@ -257,11 +259,7 @@ pub enum SettingsMsg {
     /// `carryover_sync_gen` the chain was launched with so a response from a
     /// chain superseded by a newer `CarryoverReset` can be discarded instead
     /// of reinserting stale data.
-    CarryoverSyncLoaded(
-        u64,
-        i32,
-        Result<(crate::stats::YearBalance, crate::stats::HolidayStats), String>,
-    ),
+    CarryoverSyncLoaded(u64, i32, Result<(YearBalance, HolidayStats), String>),
     /// Clear all auto-computed carryover entries, re-seed, and re-run `CarryoverSyncStart`.
     CarryoverReset,
 
@@ -285,7 +283,7 @@ pub enum SettingsMsg {
 impl EasyHarvest {
     /// Save settings and surface any error via the error banner.
     fn save_settings_or_warn(&mut self) {
-        if let Err(e) = crate::store::settings::save(&self.settings) {
+        if let Err(e) = store::settings::save(&self.settings) {
             self.error_banner = Some(format!("Failed to save settings: {e}"));
         }
     }
@@ -294,7 +292,7 @@ impl EasyHarvest {
     /// append a corrupt-file banner for any file that had to be reset.
     pub(super) fn reload_stores_from(&mut self, dir: &std::path::Path) {
         let mut corrupt = Vec::new();
-        let (store, c) = crate::store::persistence::WorkDayStore::load(
+        let (store, c) = store::persistence::WorkDayStore::load(
             dir,
             self.current_date.year(),
             self.current_date.month(),
@@ -326,7 +324,7 @@ impl EasyHarvest {
         let (team_settings, c) = store::team::load(dir);
         self.team_settings = team_settings;
         corrupt.extend(c);
-        if let Some(banner) = crate::store::io::corrupt_banner(&corrupt) {
+        if let Some(banner) = store::io::corrupt_banner(&corrupt) {
             super::append_banner(&mut self.error_banner, banner);
         }
     }
@@ -597,8 +595,7 @@ impl EasyHarvest {
         self.team.stats.clear();
         // A failed removal stays in the persistent token notice; the
         // transient banner carries only the corrupt-file report.
-        self.error_banner =
-            crate::store::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>());
+        self.error_banner = store::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>());
         self.token_notice = clear_result.err().map(|e| super::report(&e));
         self.loading = false;
         self.entries_gen = 0;
@@ -647,9 +644,8 @@ impl EasyHarvest {
 
     /// Selects the default data folder and continues.
     fn on_settings_wizard_use_default(&mut self) -> Task<Message> {
-        self.settings_form.data_dir_input = crate::store::bootstrap::default_data_dir()
-            .display()
-            .to_string();
+        self.settings_form.data_dir_input =
+            store::bootstrap::default_data_dir().display().to_string();
         Task::done(Message::Settings(SettingsMsg::WizardNext))
     }
 
@@ -815,8 +811,7 @@ impl EasyHarvest {
         self.settings.work_percentage = work_percentage;
         self.settings.first_work_day = first_work_day;
         self.settings.total_holiday_days_per_year = holidays;
-        let web_address =
-            crate::unsubmitted::normalize_web_address(&self.settings_form.web_address_input);
+        let web_address = normalize_web_address(&self.settings_form.web_address_input);
         self.settings_form.web_address_input = web_address.clone().unwrap_or_default();
         self.settings.harvest_web_address = web_address;
         // Sync form inputs so the Settings page shows the correct values.
@@ -824,7 +819,7 @@ impl EasyHarvest {
         self.settings_form.percentage_input = fmt_hours(pensum);
         self.settings_form.first_work_day_input =
             self.settings.first_work_day.map_or_default(Date::swiss);
-        if let Err(e) = crate::store::settings::save(&self.settings) {
+        if let Err(e) = store::settings::save(&self.settings) {
             self.settings_form.profile_error = Some(format!("Save failed: {e}"));
             return Task::none();
         }
@@ -871,7 +866,7 @@ impl EasyHarvest {
         self.settings_form.carryover_overwrite_confirm = None;
         self.settings.carryover.insert(
             validated.year,
-            crate::holidays::YearCarryover {
+            YearCarryover {
                 holiday_hours: validated.holiday_hours,
                 overtime_hours: validated.overtime_hours,
                 legacy_holiday_days: 0.0,
@@ -880,7 +875,7 @@ impl EasyHarvest {
                 is_user_defined: true,
             },
         );
-        match crate::store::settings::save(&self.settings) {
+        match store::settings::save(&self.settings) {
             Ok(()) => {
                 self.settings_form.carryover_year_input.clear();
                 self.settings_form.carryover_holiday_input.clear();
@@ -931,7 +926,7 @@ impl EasyHarvest {
         // Years must be loaded sequentially: carryover[N] depends on the
         // computed result of year N-1.  Fire only the first missing year;
         // CarryoverSyncLoaded will chain to the next one when it arrives.
-        if let Some(first_missing) = crate::stats::first_missing_carryover_year(
+        if let Some(first_missing) = easy_harvest_core::stats::first_missing_carryover_year(
             &self.settings.carryover,
             start,
             current_year,
@@ -947,7 +942,7 @@ impl EasyHarvest {
         &mut self,
         r#gen: u64,
         year: i32,
-        result: Result<(crate::stats::YearBalance, crate::stats::HolidayStats), String>,
+        result: Result<(YearBalance, HolidayStats), String>,
     ) -> Task<Message> {
         if r#gen != self.carryover_sync_gen {
             // Superseded by a newer CarryoverReset — discard.
@@ -967,7 +962,7 @@ impl EasyHarvest {
                     let epd = self.settings.expected_hours_per_day();
                     self.settings.carryover.insert(
                         next,
-                        crate::holidays::YearCarryover {
+                        YearCarryover {
                             overtime_hours: balance.total_balance,
                             holiday_hours: holidays.days_remaining * epd,
                             ..Default::default()
@@ -986,7 +981,7 @@ impl EasyHarvest {
                 if let std::collections::btree_map::Entry::Vacant(e) =
                     self.settings.carryover.entry(next)
                 {
-                    e.insert(crate::holidays::YearCarryover::default());
+                    e.insert(YearCarryover::default());
                     self.save_settings_or_warn();
                 }
             }
@@ -1011,7 +1006,7 @@ impl EasyHarvest {
         self.settings.work_percentage = profile.percentage;
         self.settings.total_holiday_days_per_year = profile.holidays;
         self.settings.first_work_day = profile.first_work_day;
-        match crate::store::settings::save(&self.settings) {
+        match store::settings::save(&self.settings) {
             Ok(()) => {
                 self.settings_form.saved.profile = true;
                 self.settings_form.profile_error = None;
@@ -1111,7 +1106,7 @@ impl EasyHarvest {
             self.template_form.error = Some("Project not found.".into());
             return Task::none();
         };
-        let tpl = crate::state::templates::EntryTemplate {
+        let tpl = easy_harvest_core::state::templates::EntryTemplate {
             label,
             project_id: opt.project_id,
             task_id: opt.task_id,
@@ -1213,9 +1208,9 @@ impl EasyHarvest {
     fn on_settings_autostart_toggle(&mut self) -> Task<Message> {
         let enabled = !self.settings.autostart;
         let result = if enabled {
-            crate::autostart::enable()
+            easy_harvest_platform::autostart::enable()
         } else {
-            crate::autostart::disable()
+            easy_harvest_platform::autostart::disable()
         };
         match result {
             Ok(()) => {
@@ -1239,7 +1234,7 @@ impl EasyHarvest {
 
     /// Normalises the Harvest web address and saves the settings.
     fn on_settings_save_web_address(&mut self) -> Task<Message> {
-        let addr = crate::unsubmitted::normalize_web_address(&self.settings_form.web_address_input);
+        let addr = normalize_web_address(&self.settings_form.web_address_input);
         self.settings_form.web_address_input = addr.clone().unwrap_or_default();
         self.settings.harvest_web_address = addr;
         self.save_settings_or_warn();
@@ -1250,8 +1245,8 @@ impl EasyHarvest {
 /// Render one migration error as a banner line: the cause's text with the
 /// prefix naming the file (its path below `new_dir`, joined with `/`) or the
 /// failed directory step.
-fn migration_error_text(new_dir: &std::path::Path, e: &crate::store::StoreError) -> String {
-    use crate::store::StoreError;
+fn migration_error_text(new_dir: &std::path::Path, e: &store::StoreError) -> String {
+    use store::StoreError;
     let text = super::report(e);
     match e {
         StoreError::Write { path, .. } if path == new_dir => {
@@ -1277,7 +1272,7 @@ fn migration_error_text(new_dir: &std::path::Path, e: &crate::store::StoreError)
 #[cfg(test)]
 mod migration_tests {
     use super::migration_error_text;
-    use crate::store::migrate::migrate_data_files;
+    use easy_harvest_store::migrate::migrate_data_files;
 
     fn texts(old: &std::path::Path, new: &std::path::Path) -> Vec<String> {
         migrate_data_files(old, new)

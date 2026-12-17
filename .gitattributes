@@ -1,3 +1,3 @@
 # Golden fixtures are compared byte for byte: no line-ending conversion.
-tests/fixtures/persisted/** -text
-tests/fixtures/persisted_legacy/** -text
+crates/easy_harvest_store/tests/fixtures/persisted/** -text
+crates/easy_harvest_store/tests/fixtures/persisted_legacy/** -text

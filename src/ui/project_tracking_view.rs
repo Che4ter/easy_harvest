@@ -1,5 +1,5 @@
-use crate::state::project_budgets::BudgetScope;
-use crate::state::project_tracking_layout::CardKey;
+use easy_harvest_core::state::project_budgets::BudgetScope;
+use easy_harvest_core::state::project_tracking_layout::CardKey;
 use iced::widget::{
     Space, button, column, container, mouse_area, row, scrollable, stack, text, text_input,
 };
@@ -14,9 +14,10 @@ use super::{
     toggle_inactive_style,
 };
 use crate::app::{
-    BudgetForm, BudgetSummary, DragState, EasyHarvest, ManagedBudget, Message, PersonSplit,
-    ProjectTrackingMsg, Segment, SplitState, managed_card_title, visible_and_hidden_cards,
+    BudgetForm, BudgetSummary, DragState, EasyHarvest, Message, ProjectTrackingMsg, SplitState,
+    managed_card_title, visible_and_hidden_cards,
 };
+use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit, Segment};
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let pt = &state.project_tracking;
@@ -727,7 +728,7 @@ fn scope_toggle<'a>(state: &EasyHarvest, form: &BudgetForm) -> Element<'a, Messa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::project_budgets::ProjectBudget;
+    use easy_harvest_core::state::project_budgets::ProjectBudget;
 
     fn summary(scope: BudgetScope, people: &[(i64, f64)]) -> BudgetSummary {
         let segments = people

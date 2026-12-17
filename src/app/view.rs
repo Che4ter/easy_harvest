@@ -244,7 +244,7 @@ fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
         Message::Unsubmitted(UnsubmittedMsg::Dismiss),
     ));
     action_banner(
-        crate::unsubmitted::banner_text(&state.unsubmitted_weeks, today),
+        easy_harvest_core::unsubmitted::banner_text(&state.unsubmitted_weeks, today),
         WARNING,
         actions,
     )

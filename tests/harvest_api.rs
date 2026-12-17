@@ -9,15 +9,15 @@
 //! Run one:
 //!   `HARVEST_TOKEN=<token> HARVEST_ACCOUNT_ID=<id> cargo test test_user -- --ignored`
 
-use easy_harvest::harvest::client::{HarvestClient, HarvestError};
-use easy_harvest::harvest::models::{CreateTimeEntry, UpdateTimeEntry};
-use easy_harvest::stats;
-use easy_harvest::store::token;
-use easy_harvest::time::Date;
+use easy_harvest_core::models::{CreateTimeEntry, UpdateTimeEntry};
+use easy_harvest_core::stats;
+use easy_harvest_core::time::Date;
+use easy_harvest_harvest::client::{HarvestClient, HarvestError};
+use easy_harvest_store::token;
 
 /// Today's date on the local wall clock (live tests need the real day).
 fn today() -> Date {
-    easy_harvest::time::system_now().to_local().date()
+    easy_harvest::app::system_now().to_local().date()
 }
 
 /// Returns a Monday at least 30 days in the future, safe to use as a test date.
@@ -34,8 +34,8 @@ fn safe_test_date() -> String {
 async fn active_project_and_task(
     client: &HarvestClient,
 ) -> (
-    easy_harvest::harvest::models::ProjectAssignment,
-    easy_harvest::harvest::models::ProjectTaskAssignment,
+    easy_harvest_core::models::ProjectAssignment,
+    easy_harvest_core::models::ProjectTaskAssignment,
 ) {
     let assignments = client
         .list_all_my_project_assignments()
@@ -64,8 +64,11 @@ fn client() -> HarvestClient {
         std::env::var("HARVEST_TOKEN").expect("Set HARVEST_TOKEN env var to run integration tests");
     let account_id = std::env::var("HARVEST_ACCOUNT_ID")
         .expect("Set HARVEST_ACCOUNT_ID env var to run integration tests");
-    HarvestClient::new(&easy_harvest::secret::ApiToken::new(token), &account_id)
-        .expect("Failed to build HTTP client")
+    HarvestClient::new(
+        &easy_harvest_core::secret::ApiToken::new(token),
+        &account_id,
+    )
+    .expect("Failed to build HTTP client")
 }
 
 // ---------------------------------------------------------------------------
@@ -246,7 +249,7 @@ fn test_keyring_save_load() {
 
     token::save(
         &token::OsKeyring,
-        &easy_harvest::secret::ApiToken::new(test_token),
+        &easy_harvest_core::secret::ApiToken::new(test_token),
         dir.path(),
     )
     .expect("save_token failed");
@@ -311,7 +314,7 @@ async fn test_stats_current_month() {
 async fn test_stats_holiday_year() {
     let today = today();
     let year = today.year();
-    let (from, to) = easy_harvest::time::Date::year_bounds(year).unwrap();
+    let (from, to) = easy_harvest_core::time::Date::year_bounds(year).unwrap();
 
     let entries = client()
         .list_all_time_entries(None, &from.iso(), &to.iso())
@@ -362,7 +365,7 @@ async fn test_stats_holiday_year() {
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_unauthorized_error() {
     let bad_client = HarvestClient::new(
-        &easy_harvest::secret::ApiToken::new("invalid-token"),
+        &easy_harvest_core::secret::ApiToken::new("invalid-token"),
         "000000",
     )
     .expect("failed to build client");
@@ -668,7 +671,7 @@ async fn test_timer_restart_and_stop() {
 async fn test_pagination_total_hours_consistent() {
     let today = today();
     let year = today.year();
-    let (from, to) = easy_harvest::time::Date::year_bounds(year).unwrap();
+    let (from, to) = easy_harvest_core::time::Date::year_bounds(year).unwrap();
     let from_str = from.iso();
     let to_str = to.iso();
 
@@ -718,7 +721,7 @@ async fn test_pagination_total_hours_consistent() {
 async fn test_month_summaries_match_ytd_total() {
     let today = today();
     let year = today.year();
-    let (from, to) = easy_harvest::time::Date::year_bounds(year).unwrap();
+    let (from, to) = easy_harvest_core::time::Date::year_bounds(year).unwrap();
 
     let entries = client()
         .list_all_time_entries(None, &from.iso(), &to.iso())

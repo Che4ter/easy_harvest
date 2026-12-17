@@ -1,0 +1,7 @@
+# Base of the superset cases: two keys and two bans.
+allow-unwrap-in-tests = true
+doc-valid-idents = ["OneDrive", ".."]
+disallowed-methods = [
+    { path = "a::b", reason = "r" },
+    { path = "c::d", reason = "r" },
+]

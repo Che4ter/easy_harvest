@@ -41,14 +41,15 @@ the current time reaches the code, and what happens at midnight.
 Chosen: replace `chrono` with `jiff` (owner, 2026-12-16), behind a facade
 module, with the current time passed in. Accepted by the owner on 2026-12-16.
 
-### Facade `crate::time`
+### Facade `easy_harvest_core::time`
 
-* `crate::time` owns the newtypes `Date`, `Time`, `Timestamp`, `LocalDateTime`
+* `easy_harvest_core::time` owns the newtypes `Date`, `Time`, `Timestamp`, `LocalDateTime`
   and `Weekday`. No other production module names `jiff` or `chrono`, so a
   swap changes one module; `tests/` and `src/app/tests.rs` use the facade by
   Task 24.
 * The serde output of the facade is the persisted format of the existing
-  files: the fixture format of `tests/persisted_format.rs` (plan 2, Task 17).
+  files: the fixture format of `crates/easy_harvest_store/tests/persisted_format.rs`
+  (plan 2, Task 17).
   The tests pass unchanged before and after the swap.
 * Persisted maps keyed by year (`carryover`, `years`) become `BTreeMap`, so a
   save writes the keys in a fixed order. The JSON stays compatible.
@@ -68,10 +69,11 @@ module, with the current time passed in. Accepted by the owner on 2026-12-16.
   take `self.now`.
 * `now` is refreshed at the top of `EasyHarvest::update` and on the existing
   30 s tick. Views read `state.now`.
-* The only system-clock read is `time::system_now()`, which returns a
-  `Timestamp`, with one `#[expect(clippy::disallowed_methods)]`. It moves to
-  the app crate at the crate split. The cache `fetched_at` stamp and its TTL
-  check use the same read.
+* The only system-clock read is `app::system_now()`, which returns a
+  `Timestamp`, with one `#[expect(clippy::disallowed_methods)]`. It reads
+  `SystemTime::now()` and converts it with the facade's pure
+  `Timestamp::from_system_time` (Amendment 2). The cache `fetched_at` stamp and
+  its TTL check use the same read.
 * `Instant::now` stays allowed: it measures elapsed time and is monotonic.
 
 ### Midnight semantics
@@ -127,6 +129,17 @@ Serialize/Deserialize impls that write today's bytes, so jiff's `serde` feature
 is not enabled; the "no other module" rule covers production code,
 with the tests on the facade by Task 24. The facade also has a `Duration`
 newtype (whole seconds) for work-day spans.
+
+## Amendment 2 (2026-12-17, plan 2 Task 38)
+
+At the crate split the clock read moves from the facade (`time::system_now`)
+to the app (`app::system_now`, beside `Clock`), as decided above and in
+[ADR-0006](0006-crate-structure.md). The facade, now in `easy_harvest_core`,
+gets the pure `Timestamp::from_system_time(SystemTime)`, so the app names no
+jiff. Intended behaviour change: a `SystemTime` outside jiff's range (before
+the year -9999 or after 9999) saturates to `jiff::Timestamp::MIN` or `MAX`,
+where the former `jiff::Timestamp::now` panicked. Unreachable in practice; unit
+tests cover both ends.
 
 ## More Information
 

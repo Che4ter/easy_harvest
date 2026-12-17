@@ -1,0 +1,15 @@
+# Base of the multi-line superset cases: a setting over several lines, and a ban whose path
+# sits on a continuation line.
+allow-unwrap-in-tests = true
+doc-valid-idents = [
+    "OneDrive",
+    "SharePoint",
+    "..",
+]
+disallowed-methods = [
+    { path = "a::b", reason = "r" },
+    {
+        reason = "r",
+        path = "c::d",
+    },
+]

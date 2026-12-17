@@ -37,7 +37,8 @@ Editing an entry takes the same path through `update_time_entry` and
 ## Self-update
 
 1. At startup `check_for_update_task` asks the GitHub releases API for the
-   latest release and compares its tag with the running version. Errors are
+   latest release (`easy_harvest_update::release`) and compares its tag with
+   the running version, which the app passes in. Errors are
    ignored; a newer stable release gives `UpdateState::Available`.
 2. The user chooses "Update now" (`Message::StartUpdate`): state `Downloading`,
    `update_installer::download_bytes` fetches the platform asset.

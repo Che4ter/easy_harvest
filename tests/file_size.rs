@@ -21,6 +21,8 @@
 //!
 //! Lines are counted as `wc -l` does, blanks included.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -183,12 +185,17 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Non-test sources: every `.rs` under `src/` (and `crates/` once it exists) except `tests.rs`.
+/// Non-test sources: every `.rs` under `src/` and under each `crates/*/src/`, except
+/// `tests.rs`. A crate's `tests/` and `benches/` are test code, like the root's, and are not
+/// walked.
 fn budget_sources(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    for dir in ["src", "crates"] {
-        if root.join(dir).is_dir() {
-            rust_files(&root.join(dir), &mut files);
+    let source_dirs = common::package_dirs(root)
+        .into_iter()
+        .map(|p| p.join("src"));
+    for dir in source_dirs {
+        if dir.is_dir() {
+            rust_files(&dir, &mut files);
         }
     }
     files
@@ -304,6 +311,14 @@ fn char_literals_with_braces_and_quotes_are_blanked() {
 }
 
 #[test]
+fn escaped_char_literals_followed_by_a_brace_literal_are_blanked() {
+    // Without the escape skip, `'\''` ends at its escaped quote; the quote that really
+    // closes it then pairs with the comma and the next quote, which exposes the `}` of `'}'` to the brace count.
+    let src = "#[cfg(test)]\nmod tests {\n    const E: [char; 3] = ['\\}', '\\'','}'];\n    fn t() {}\n}\nfn after() {}\n";
+    assert_eq!(count_non_test_lines(src), 1);
+}
+
+#[test]
 fn block_comments_nest() {
     let src = "#[cfg(test)]\nmod tests {\n    /* /* } */ } */\n    fn t() {}\n}\nfn after() {}\n";
     assert_eq!(count_non_test_lines(src), 1);
@@ -354,6 +369,37 @@ fn sources_skip_files_named_tests_rs() {
     assert_eq!(
         budget_sources(dir.path()),
         vec![dir.path().join("src/app/mod.rs")]
+    );
+}
+
+#[test]
+fn sources_walk_crates_but_not_their_tests_and_benches() {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in [
+        "src",
+        "crates/a/src/deep",
+        "crates/a/tests",
+        "crates/a/benches",
+    ] {
+        fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    for file in [
+        "src/lib.rs",
+        "crates/a/src/lib.rs",
+        "crates/a/src/deep/x.rs",
+        "crates/a/src/tests.rs",
+        "crates/a/tests/it.rs",
+        "crates/a/benches/b.rs",
+    ] {
+        fs::write(dir.path().join(file), "").unwrap();
+    }
+    assert_eq!(
+        budget_sources(dir.path()),
+        vec![
+            dir.path().join("src/lib.rs"),
+            dir.path().join("crates/a/src/deep/x.rs"),
+            dir.path().join("crates/a/src/lib.rs"),
+        ]
     );
 }
 

@@ -1,0 +1,12 @@
+//! The domain of `easy_harvest`: the time facade, the Harvest data types, public holidays, the
+//! statistics, and the data half of every persisted store. Plain data and pure functions; no
+//! runtime, I/O, GUI or OS crate (ADR-0006).
+
+pub mod budget_split;
+pub mod holidays;
+pub mod models;
+pub mod secret;
+pub mod state;
+pub mod stats;
+pub mod time;
+pub mod unsubmitted;

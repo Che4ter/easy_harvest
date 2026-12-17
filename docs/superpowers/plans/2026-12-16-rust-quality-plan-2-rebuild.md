@@ -447,7 +447,7 @@ Today: 21 sites on Linux, 19 on Windows (measured after Task 8; `src/tray.rs` 14
 
 > **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 13, 14, 15, 16, 20 — core also takes `holidays` and `app::budget_split`, `harvest::models` becomes `models`, `parse_semver` stays out, `time::system_now` moves to `app` with `Timestamp::from_system_time`, the check script takes the `clippy.toml` path and checks superset and extra paths, `cargo tree` checks run for host and Windows, and core's normal dependencies are serde and jiff.
 
-**Files:** Create `crates/easy_harvest_core/{Cargo.toml,clippy.toml,src/lib.rs,…}`; move the modules ADR-0006 lists (with their tests; ~~`time::system_now`, `parse_semver` and the holiday fixture location~~ per the amendment); temporary `pub use easy_harvest_core::… as …;` shims in `src/lib.rs`; gate step and CI step for the dependency checks.
+**Files:** Create `crates/easy_harvest_core/{Cargo.toml,clippy.toml,src/lib.rs,…}`; move the modules ADR-0006 lists (with their tests; ~~`time::system_now`, `parse_semver` and the holiday fixture location~~ per the amendment); temporary `pub use easy_harvest_core::… as …;` shims in `src/lib.rs` (~~all of them~~ per the amendment of the crate-split spec's Task 38 row: the nested `harvest::models` and `app::budget_split` shims sit in `src/harvest/mod.rs` and `src/app/mod.rs`); gate step and CI step for the dependency checks.
 
 - [ ] **Step 1:** Move; shims keep paths compiling. `crates/easy_harvest_core/clippy.toml`: the root keys copied (a per-crate file replaces the root one) plus `disallowed-methods` for each function in `std::fs`, each constructor in `std::net`, `std::process::Command::new`, `std::env::var`, `std::thread::spawn` and the clock reads (RSDESIGN-04); ~~`scripts/check-disallowed.sh` also checks this file.~~
 - [ ] **Step 2:** Checks: `cargo tree -p easy_harvest_core -e normal` lists no tokio, reqwest, iced, keyring, dirs, gtk, tray-icon, windows-sys, winreg (RSDESIGN-03; ~~host only~~); `cargo tree -p easy_harvest_core -e dev` has no tempfile (RSDESIGN-05). Both as a gate step and CI step. RSDESIGN-03, -04, -05 → check.
@@ -466,7 +466,7 @@ Today: 21 sites on Linux, 19 on Windows (measured after Task 8; `src/tray.rs` 14
 
 ### Task 40: Extract `easy_harvest_store`
 
-> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 7, 9, 19, 20 — `WorkDayStore` is not split, `StoreError` only moves (no signature change, no new variant), the in-memory credential store sits behind feature `test-support` (which enables core's), and "passes unchanged" means fixture bytes and assertions, not imports.
+> **Amended by the crate-split spec (ADR-0006, accepted 2026-12-17):** differences 7, 9, 19, 20 — `WorkDayStore` is not split, `StoreError` only moves (no signature change, no new variant), the in-memory credential store sits behind feature `test-utils` (which enables core's), and "passes unchanged" means fixture bytes and assertions, not imports.
 
 **Files:** Create `crates/easy_harvest_store/`; move the file-I/O halves, caches, bootstrap, token storage; move `tests/persisted_format.rs` and its fixtures into the crate (fixture bytes unchanged: ~~`git diff -M` shows renames only~~).
 

@@ -115,5 +115,28 @@ else
 	echo "ok: a .rs outside the project is ignored"
 fi
 
+# 6. A file of a workspace member: the member is linted alone. The root package does not compile, so a
+# workspace-wide run would fail; a root-only run would never see the member.
+mkdir -p "$crate/member/src"
+cat >"$crate/member/Cargo.toml" <<'TOML'
+[package]
+name = "clippy-feedback-member"
+version = "0.0.0"
+edition = "2024"
+publish = false
+TOML
+printf '%s' "$LIB_OK" >"$crate/member/src/lib.rs"
+sed -i 's/^\[workspace\]$/[workspace]\nmembers = ["member"]/' "$crate/Cargo.toml"
+printf '%s' "$LIB_BROKEN" >"$crate/src/lib.rs"
+: >"$CLIPPY_FEEDBACK_LOG"
+payload=$(sed -e "s#@FILE@#$crate/member/src/lib.rs#g" -e "s#@DIR@#$crate#g" "$FIX/edit-len-zero.json")
+code=0
+out=$("$HOOK" <<<"$payload") || code=$?
+if [[ $code -ne 0 ]] || ! has '^member/src/lib.rs:5:8: warning\[clippy::len_zero\]'; then
+	fail "member: want len_zero at member/src/lib.rs:5 (exit 0), got exit $code: $out"
+else
+	echo "ok: an edit in a workspace member lints that package only"
+fi
+
 [[ $failed -eq 0 ]] && echo "clippy-feedback: all tests passed"
 exit "$failed"

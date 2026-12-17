@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 
 #[cfg(not(target_os = "macos"))]
-use crate::state::work_day::WorkPhase;
+use easy_harvest_core::state::work_day::WorkPhase;
 #[cfg(not(target_os = "macos"))]
-use crate::tray::{Tray, TrayAction, TrayError, TrayEvent};
+use easy_harvest_platform::tray::{Tray, TrayAction, TrayError, TrayEvent};
 
 use super::{EasyHarvest, Message, ProjectTrackingMsg, Subscription, WorkDayMsg, keyboard, window};
 

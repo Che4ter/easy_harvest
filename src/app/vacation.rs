@@ -1,6 +1,6 @@
 use super::tasks::build_vacation_entries;
 use super::{EasyHarvest, Message, Task, TimeEntry};
-use crate::time::Date;
+use easy_harvest_core::time::Date;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
 
@@ -418,7 +418,7 @@ impl EasyHarvest {
 /// element among equal-scoring candidates, which would silently change the
 /// project when all are billable.
 pub(super) fn select_holiday_project_id(
-    assignments: &[crate::harvest::models::ProjectAssignment],
+    assignments: &[easy_harvest_core::models::ProjectAssignment],
     task_id: i64,
 ) -> Option<i64> {
     let candidates: Vec<_> = assignments

@@ -8,8 +8,8 @@ use super::{
     toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{EasyHarvest, Message, VacationForm, VacationMsg};
-use crate::harvest::models::TimeEntry;
-use crate::time::Date;
+use easy_harvest_core::models::TimeEntry;
+use easy_harvest_core::time::Date;
 
 const PLANNED_COLOR: Color = Color {
     r: 0.42,

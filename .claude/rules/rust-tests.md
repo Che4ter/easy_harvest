@@ -1,6 +1,6 @@
 ---
 paths:
-  - "tests/**"
+  - "**/tests/**"
   - "**/tests.rs"
 ---
 <!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on test files -->

@@ -43,8 +43,50 @@ expect_paths multi-line.toml "$(<"$FIX/multi-line.expected")"
 # The fixture is a frozen copy of the clippy.toml of 2026-12-16 (11 paths).
 [[ $(grep -c . "$FIX/multi-line.expected") == 11 ]] || fail "multi-line.expected: expected 11 paths"
 
-# An unknown option must not silently run the full check.
-for args in "--extract" "--extract-only" "--bogus x"; do
+# expect_superset <file> <status> [<message fragment>]: --superset-only over superset-base.toml.
+expect_superset() {
+    local err rc=0
+    err=$("$SCRIPT" --superset-only "$FIX/superset-base.toml" "$FIX/$1" 2>&1 >/dev/null) || rc=$?
+    if (( rc != $2 )); then
+        fail "superset $1: expected exit $2, got $rc [$err]"
+    elif [[ -n ${3:-} && $err != *"$3"* ]]; then
+        fail "superset $1: expected message containing [$3], got [$err]"
+    fi
+}
+
+expect_superset superset-ok.toml 0
+expect_superset superset-missing-ban.toml 1 "missing ban: c::d"
+expect_superset superset-changed-key.toml 1 'missing key: doc-valid-idents=["OneDrive",".."]'
+
+# expect_superset_multi <file> <status> [<fragment>]: the same over the multi-line base.
+expect_superset_multi() {
+    local err rc=0
+    err=$("$SCRIPT" --superset-only "$FIX/superset-base-multi.toml" "$FIX/$1" 2>&1 >/dev/null) || rc=$?
+    if (( rc != $2 )); then
+        fail "superset $1: expected exit $2, got $rc [$err]"
+    elif [[ -n ${3:-} && $err != *"$3"* ]]; then
+        fail "superset $1: expected message containing [$3], got [$err]"
+    fi
+}
+expect_superset_multi superset-multi-ok.toml 0
+expect_superset_multi superset-multi-dropped-ban.toml 1 "missing ban: c::d"
+expect_superset_multi superset-multi-changed-key.toml 1 'missing key: doc-valid-idents=["OneDrive","SharePoint",".."]'
+# The real core file repeats the real root file.
+rc=0
+"$SCRIPT" --superset-only clippy.toml crates/easy_harvest_core/clippy.toml >/dev/null 2>&1 || rc=$?
+(( rc == 0 )) || fail "crates/easy_harvest_core/clippy.toml does not repeat clippy.toml"
+
+# A relative path names a file of the caller's directory, not of the repository root: the superset
+# check of a file lacking the root's bans must fail on the ban, not on a file it cannot find.
+tmp=$(mktemp -d)
+printf 'allow-unwrap-in-tests = true\ndisallowed-methods = [\n    { path = "a::b", reason = "r" },\n]\n' >"$tmp/clippy.toml"
+rc=0
+err=$(cd "$tmp" && "$SCRIPT" clippy.toml 2>&1) || rc=$?
+rm -rf "$tmp"
+(( rc == 1 )) && [[ $err == *"missing ban"* ]] || fail "relative clippy.toml: expected a superset failure, got $rc [$err]"
+
+# An unknown option must not silently run the full check, nor may a file that is no clippy.toml.
+for args in "--extract" "--extract-only" "--bogus x" "--superset-only x" "Cargo.toml" "a b"; do
     rc=0
     # shellcheck disable=SC2086
     "$SCRIPT" $args >/dev/null 2>&1 || rc=$?

@@ -1,0 +1,10 @@
+# Drops the ban on the continuation line.
+allow-unwrap-in-tests = true
+doc-valid-idents = [
+    "OneDrive",
+    "SharePoint",
+    "..",
+]
+disallowed-methods = [
+    { path = "a::b", reason = "r" },
+]

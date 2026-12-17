@@ -6,7 +6,7 @@ use super::{
     caption, card_style, outline_btn_sm, section_heading, stat_chip,
 };
 use crate::app::{EasyHarvest, Message, TeamMsg};
-use crate::state::team::TeamMember;
+use easy_harvest_core::state::team::TeamMember;
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.now.date().year();
