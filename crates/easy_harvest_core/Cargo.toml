@@ -11,7 +11,8 @@ publish = false
 workspace = true
 
 [features]
-# The test-only `Default` for `Settings` (empty data folder), for the tests of dependent crates.
+# The test-only `Default` for `Settings` (empty data folder) and the sample cache contents
+# (`state::cache::test_data`), for the tests of dependent crates.
 test-utils = []
 
 [dependencies]

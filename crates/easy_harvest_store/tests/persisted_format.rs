@@ -23,22 +23,27 @@
 //!   ascending order and a file with several keys is byte-stable. The fixtures hold two keys
 //!   per map.
 
+// Clippy's `allow-*-in-tests` (clippy.toml) counts a whole integration-test file as test code only
+// when its path, as cargo passes it from the workspace root, starts with `tests/`; a member's
+// `crates/<name>/tests/` does not, so its helper functions would be linted as non-test code.
+// The crate-level `cfg(test)`, always true for an integration test, marks the file as test code.
+#![cfg(test)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use easy_harvest::holidays::YearCarryover;
-use easy_harvest::state::cache::{ProjectCache, UserDirectoryCache};
-use easy_harvest::state::favorites::Favorites;
-use easy_harvest::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest::state::project_budgets::ProjectBudgetStore;
-use easy_harvest::state::project_tracking_layout::ProjectTrackingLayout;
-use easy_harvest::state::settings::Settings;
-use easy_harvest::state::team::TeamSettings;
-use easy_harvest::state::templates::Templates;
-use easy_harvest::store;
-use easy_harvest::store::bootstrap::BootstrapConfig;
-use easy_harvest::store::persistence::WorkDayStore;
-use easy_harvest::time::Date;
+use easy_harvest_core::holidays::YearCarryover;
+use easy_harvest_core::state::cache::{ProjectCache, UserDirectoryCache};
+use easy_harvest_core::state::favorites::Favorites;
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
+use easy_harvest_core::state::project_budgets::ProjectBudgetStore;
+use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
+use easy_harvest_core::state::settings::Settings;
+use easy_harvest_core::state::team::TeamSettings;
+use easy_harvest_core::state::templates::Templates;
+use easy_harvest_core::time::Date;
+use easy_harvest_store::bootstrap::BootstrapConfig;
+use easy_harvest_store::persistence::WorkDayStore;
 use serde::de::DeserializeOwned;
 
 fn fixture_dir() -> PathBuf {
@@ -305,32 +310,41 @@ fn generate_persisted_fixtures() {
     let dir = fixture_dir();
     fs::create_dir_all(&dir).unwrap();
 
-    store::settings::save(&sample_settings(&dir)).unwrap();
+    easy_harvest_store::settings::save(&sample_settings(&dir)).unwrap();
 
     let mut work_days = WorkDayStore::load(&dir, 2026, 3).0;
-    let days: std::collections::BTreeMap<Date, easy_harvest::state::work_day::WorkDay> =
+    let days: std::collections::BTreeMap<Date, easy_harvest_core::state::work_day::WorkDay> =
         from_json(WORK_DAYS_2026_03);
     for day in days.into_values() {
         work_days.set(day);
     }
     work_days.save(&dir).unwrap();
 
-    store::favorites::save(&from_json::<Favorites>(FAVORITES), &dir).unwrap();
-    store::templates::save(&from_json::<Templates>(TEMPLATES), &dir).unwrap();
-    store::overtime_adjustments::save(
+    easy_harvest_store::favorites::save(&from_json::<Favorites>(FAVORITES), &dir).unwrap();
+    easy_harvest_store::templates::save(&from_json::<Templates>(TEMPLATES), &dir).unwrap();
+    easy_harvest_store::overtime_adjustments::save(
         &from_json::<OvertimeAdjustmentStore>(OVERTIME_ADJUSTMENTS),
         &dir,
     )
     .unwrap();
-    store::project_budgets::save(&from_json::<ProjectBudgetStore>(PROJECT_BUDGETS), &dir).unwrap();
-    store::project_tracking_layout::save(
+    easy_harvest_store::project_budgets::save(
+        &from_json::<ProjectBudgetStore>(PROJECT_BUDGETS),
+        &dir,
+    )
+    .unwrap();
+    easy_harvest_store::project_tracking_layout::save(
         &from_json::<ProjectTrackingLayout>(TRACKING_LAYOUT),
         &dir,
     )
     .unwrap();
-    store::team::save(&from_json::<TeamSettings>(TEAM), &dir).unwrap();
-    store::cache::save_projects(&from_json::<ProjectCache>(PROJECT_CACHE), &dir).unwrap();
-    store::cache::save_user_directory(&from_json::<UserDirectoryCache>(USER_CACHE), &dir).unwrap();
+    easy_harvest_store::team::save(&from_json::<TeamSettings>(TEAM), &dir).unwrap();
+    easy_harvest_store::cache::save_projects(&from_json::<ProjectCache>(PROJECT_CACHE), &dir)
+        .unwrap();
+    easy_harvest_store::cache::save_user_directory(
+        &from_json::<UserDirectoryCache>(USER_CACHE),
+        &dir,
+    )
+    .unwrap();
 
     // `BootstrapConfig::save` writes to a fixed path in the OS config directory, so the file
     // is produced the way `save` does it: pretty JSON of the value.
@@ -382,9 +396,9 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     macro_rules! store {
         ($module:ident, $rel:expr) => {
             if src.join($rel).exists() {
-                let (value, backup) = store::$module::load(src);
+                let (value, backup) = easy_harvest_store::$module::load(src);
                 note_corrupt($rel, backup.is_some(), &mut bad);
-                store::$module::save(&value, out).unwrap();
+                easy_harvest_store::$module::save(&value, out).unwrap();
             }
         };
     }
@@ -392,31 +406,34 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     store!(templates, "templates.json");
     store!(overtime_adjustments, "overtime_adjustments.json");
     if src.join("project_budgets.json").exists() {
-        let today = easy_harvest::time::Date::new(2026, 12, 31).unwrap();
-        let (value, backup) = store::project_budgets::load(src, today);
+        let today = easy_harvest_core::time::Date::new(2026, 12, 31).unwrap();
+        let (value, backup) = easy_harvest_store::project_budgets::load(src, today);
         note_corrupt("project_budgets.json", backup.is_some(), &mut bad);
-        store::project_budgets::save(&value, out).unwrap();
+        easy_harvest_store::project_budgets::save(&value, out).unwrap();
     }
     store!(team, "team_settings.json");
     if src.join("project_tracking_layout.json").exists() {
-        store::project_tracking_layout::save(&store::project_tracking_layout::load(src), out)
-            .unwrap();
+        easy_harvest_store::project_tracking_layout::save(
+            &easy_harvest_store::project_tracking_layout::load(src),
+            out,
+        )
+        .unwrap();
     }
     if src.join("settings.json").exists() {
-        let (mut settings, backup) = store::settings::load(src);
+        let (mut settings, backup) = easy_harvest_store::settings::load(src);
         note_corrupt("settings.json", backup.is_some(), &mut bad);
         settings.data_dir = out.to_path_buf();
-        store::settings::save(&settings).unwrap();
+        easy_harvest_store::settings::save(&settings).unwrap();
     }
     if src.join("cache/project_assignments.json").exists() {
-        match store::cache::load_projects(src) {
-            Some(cache) => store::cache::save_projects(&cache, out).unwrap(),
+        match easy_harvest_store::cache::load_projects(src) {
+            Some(cache) => easy_harvest_store::cache::save_projects(&cache, out).unwrap(),
             None => bad.push("cache/project_assignments.json (unreadable)".to_owned()),
         }
     }
     if src.join("cache/company_users.json").exists() {
-        match store::cache::load_user_directory(src) {
-            Some(cache) => store::cache::save_user_directory(&cache, out).unwrap(),
+        match easy_harvest_store::cache::load_user_directory(src) {
+            Some(cache) => easy_harvest_store::cache::save_user_directory(&cache, out).unwrap(),
             None => bad.push("cache/company_users.json (unreadable)".to_owned()),
         }
     }
@@ -513,12 +530,12 @@ fn bootstrap_round_trips_byte_identical() {
 #[test]
 fn settings_written_by_this_version_loads_in_fixture_form() {
     let dir = tempfile::tempdir().unwrap();
-    store::settings::save(&sample_settings(dir.path())).unwrap();
+    easy_harvest_store::settings::save(&sample_settings(dir.path())).unwrap();
     let written = fs::read(dir.path().join("settings.json")).unwrap();
     let fixture = fs::read(fixture_dir().join("settings.json")).unwrap();
     assert_eq!(written, fixture);
 
-    let (loaded, backup) = store::settings::load(&fixture_dir());
+    let (loaded, backup) = easy_harvest_store::settings::load(&fixture_dir());
     assert!(backup.is_none());
     assert_eq!(loaded.account_id, "100001");
     assert_eq!(loaded.default_break_minutes, 45);
@@ -540,13 +557,13 @@ fn legacy_holiday_days_is_read_and_dropped() {
     )
     .unwrap();
 
-    let (settings, backup) = store::settings::load(dir.path());
+    let (settings, backup) = easy_harvest_store::settings::load(dir.path());
     assert!(backup.is_none());
     assert_eq!(
         settings.carryover[&2026].legacy_holiday_days.to_bits(),
         2.5f64.to_bits()
     );
-    store::settings::save(&settings).unwrap();
+    easy_harvest_store::settings::save(&settings).unwrap();
     let rewritten = fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(!rewritten.contains("\"holiday_days\""));
 }
@@ -556,9 +573,9 @@ fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
     let work = tempfile::tempdir().unwrap();
     copy_tree(&legacy_fixture_dir(), work.path());
 
-    let (store, backup) = store::project_budgets::load(
+    let (store, backup) = easy_harvest_store::project_budgets::load(
         work.path(),
-        easy_harvest::time::Date::new(2026, 12, 31).unwrap(),
+        easy_harvest_core::time::Date::new(2026, 12, 31).unwrap(),
     );
     assert!(backup.is_none());
     assert_eq!(store.next_id, 3);
@@ -572,7 +589,7 @@ fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
     assert_eq!(budgets[0].task_ids, [2001]);
     assert_eq!(budgets[1].task_ids, Vec::<i64>::new());
 
-    store::project_budgets::save(&store, work.path()).unwrap();
+    easy_harvest_store::project_budgets::save(&store, work.path()).unwrap();
     let rewritten: serde_json::Value =
         serde_json::from_slice(&fs::read(work.path().join("project_budgets.json")).unwrap())
             .unwrap();
@@ -599,18 +616,18 @@ fn settings_without_optional_fields_round_trip() {
     settings.first_work_day = None;
     settings.harvest_web_address = None;
     settings.carryover.clear();
-    store::settings::save(&settings).unwrap();
+    easy_harvest_store::settings::save(&settings).unwrap();
     let written = fs::read_to_string(first.path().join("settings.json")).unwrap();
     let json: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert!(json["first_work_day"].is_null());
     assert!(json["harvest_web_address"].is_null());
 
-    let (mut loaded, backup) = store::settings::load(first.path());
+    let (mut loaded, backup) = easy_harvest_store::settings::load(first.path());
     assert!(backup.is_none());
     assert_eq!(loaded.first_work_day, None);
     assert_eq!(loaded.harvest_web_address, None);
     loaded.data_dir = second.path().to_path_buf();
-    store::settings::save(&loaded).unwrap();
+    easy_harvest_store::settings::save(&loaded).unwrap();
     assert_eq!(
         fs::read_to_string(second.path().join("settings.json")).unwrap(),
         written

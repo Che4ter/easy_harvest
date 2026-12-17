@@ -4,8 +4,8 @@ use std::path::Path;
 
 use super::StoreError;
 use super::io::CorruptFile;
-use crate::state::project_budgets::{LegacyProjectBudgets, ProjectBudgetStore};
-use crate::time::Date;
+use easy_harvest_core::state::project_budgets::{LegacyProjectBudgets, ProjectBudgetStore};
+use easy_harvest_core::time::Date;
 
 /// Load the budgets from `project_budgets.json` in `data_dir`, or the defaults when the file
 /// is missing or corrupt.
@@ -41,7 +41,7 @@ pub fn save(budgets: &ProjectBudgetStore, data_dir: &Path) -> Result<(), StoreEr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::project_budgets::{BudgetScope, ProjectBudget};
+    use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
     fn d(y: i32, m: u32, day: u32) -> Date {
         Date::new(y, m, day).unwrap()

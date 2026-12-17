@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::StoreError;
 use super::io::CorruptFile;
-use crate::state::favorites::Favorites;
+use easy_harvest_core::state::favorites::Favorites;
 
 /// Load the favorites from `favorites.json` in `data_dir`, or the defaults when the file is
 /// missing or corrupt.

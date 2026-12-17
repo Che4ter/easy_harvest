@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::Path};
 
-use crate::state::work_day::WorkDay;
-use crate::time::Date;
+use easy_harvest_core::state::work_day::WorkDay;
+use easy_harvest_core::time::Date;
 
 /// Persistent store for all [`WorkDay`] records in one calendar month.
 ///
@@ -126,7 +126,7 @@ impl WorkDayStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::time::Time;
+    use easy_harvest_core::time::Time;
 
     fn date(d: u32) -> Date {
         Date::new(2026, 4, d).unwrap()
@@ -217,7 +217,7 @@ mod tests {
         let err = store.save(dir.path()).unwrap_err();
         assert!(matches!(
             err,
-            crate::store::StoreError::NotLoaded {
+            crate::StoreError::NotLoaded {
                 year: 2026,
                 month: 4
             }

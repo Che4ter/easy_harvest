@@ -13,6 +13,7 @@ license = "GPL-3.0-or-later"
 # Internal crates (ADR-0006).
 easy_harvest_core = { path = "crates/easy_harvest_core" }
 easy_harvest_harvest = { path = "crates/easy_harvest_harvest" }
+easy_harvest_store = { path = "crates/easy_harvest_store" }
 
 # Async runtime + HTTP
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
@@ -161,19 +162,16 @@ path = "src/main.rs"
 [dependencies]
 easy_harvest_core = { workspace = true }
 easy_harvest_harvest = { workspace = true }
+easy_harvest_store = { workspace = true }
 
 # Async runtime + HTTP
 tokio = { workspace = true }
 reqwest = { workspace = true }
 
 # Serialization
-serde = { workspace = true }
 serde_json = { workspace = true }
 
 thiserror = { workspace = true }
-
-# Credentials — v4 auto-selects the OS backend; no feature flags needed
-keyring = { workspace = true }
 
 # Directories
 dirs = { workspace = true }
@@ -221,8 +219,10 @@ minimum_system_version = "12.0"
 winresource = { workspace = true }
 
 [dev-dependencies]
-# The test-only `Default` for `Settings`.
-easy_harvest_core = { workspace = true, features = ["test-utils"] }
+# The in-memory credential store; also enables core's test-only `Default` for `Settings`.
+easy_harvest_store = { workspace = true, features = ["test-utils"] }
+# The live keyring check in tests/harvest_api.rs.
+keyring = { workspace = true }
 tempfile = { workspace = true }
 
 [profile.release]

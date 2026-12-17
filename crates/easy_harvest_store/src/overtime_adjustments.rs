@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::StoreError;
 use super::io::CorruptFile;
-use crate::state::overtime_adjustments::OvertimeAdjustmentStore;
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 
 /// Load the adjustments from `overtime_adjustments.json` in `data_dir`, or the defaults when
 /// the file is missing or corrupt.
@@ -31,7 +31,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::state::overtime_adjustments::OvertimeAdjustment;
+    use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 
     #[test]
     fn save_load_roundtrip() {

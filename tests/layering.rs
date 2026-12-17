@@ -37,8 +37,10 @@ enum Group {
 const ROWS: &[(&str, Group)] = &[
     ("easy_harvest_core", Group::Core),
     ("easy_harvest_harvest", Group::Harvest),
+    ("easy_harvest_store", Group::Store),
     // `harvest/mod.rs` holds the shims of `models` (core) and `client` (harvest crate), until the module is gone.
     ("harvest", Group::Harvest),
+    // `store.rs` holds the shims of the store crate's modules, until the module is gone.
     ("store", Group::Store),
     ("autostart", Group::Platform),
     ("tray", Group::Platform),
@@ -52,9 +54,8 @@ const ROWS: &[(&str, Group)] = &[
 const NO_ICED: &[&str] = &["tray"];
 
 /// Re-exports across groups: a path starting with the first names the item at the second.
-/// Today the shims of the modules that moved to `easy_harvest_core` and `easy_harvest_harvest`
-/// (ADR-0006);
-/// `store::StoreError` re-exports within its own group.
+/// Today the shims of the modules that moved to `easy_harvest_core`, `easy_harvest_harvest` and
+/// `easy_harvest_store` (ADR-0006).
 const REEXPORTS: &[(&str, &str)] = &[
     ("app::budget_split", "easy_harvest_core::budget_split"),
     ("harvest::client", "easy_harvest_harvest::client"),
@@ -63,12 +64,40 @@ const REEXPORTS: &[(&str, &str)] = &[
     ("secret", "easy_harvest_core::secret"),
     ("state", "easy_harvest_core::state"),
     ("stats", "easy_harvest_core::stats"),
+    ("store::StoreError", "easy_harvest_store::StoreError"),
+    ("store::bootstrap", "easy_harvest_store::bootstrap"),
+    ("store::cache", "easy_harvest_store::cache"),
+    ("store::error", "easy_harvest_store::error"),
+    ("store::favorites", "easy_harvest_store::favorites"),
+    ("store::io", "easy_harvest_store::io"),
+    ("store::migrate", "easy_harvest_store::migrate"),
+    (
+        "store::overtime_adjustments",
+        "easy_harvest_store::overtime_adjustments",
+    ),
+    ("store::persistence", "easy_harvest_store::persistence"),
+    (
+        "store::project_budgets",
+        "easy_harvest_store::project_budgets",
+    ),
+    (
+        "store::project_tracking_layout",
+        "easy_harvest_store::project_tracking_layout",
+    ),
+    ("store::settings", "easy_harvest_store::settings"),
+    ("store::team", "easy_harvest_store::team"),
+    ("store::templates", "easy_harvest_store::templates"),
+    ("store::token", "easy_harvest_store::token"),
     ("time", "easy_harvest_core::time"),
     ("unsubmitted", "easy_harvest_core::unsubmitted"),
 ];
 
 /// The library crates, named by absolute path.
-const CRATES: &[&str] = &["easy_harvest_core", "easy_harvest_harvest"];
+const CRATES: &[&str] = &[
+    "easy_harvest_core",
+    "easy_harvest_harvest",
+    "easy_harvest_store",
+];
 
 /// Whether a file of group `from` may name group `to`. A group may always name itself.
 fn may_name(from: Group, to: Group) -> bool {
@@ -585,6 +614,15 @@ fn an_alias_of_the_core_crate_fails() {
     let item = "use easy_harvest_core::time as t;";
     assert!(planted("src/store/io.rs", item).is_empty());
     assert_eq!(planted("src/update_installer.rs", item).len(), 1);
+}
+
+#[test]
+fn a_path_into_the_store_crate_is_checked() {
+    let src = "use easy_harvest_store::io::load_json;";
+    assert_eq!(planted("src/harvest/client.rs", src).len(), 1);
+    assert!(planted("src/app/mod.rs", src).is_empty());
+    let alias = "use easy_harvest_store as s;";
+    assert_eq!(planted("src/app/mod.rs", alias).len(), 1);
 }
 
 #[test]

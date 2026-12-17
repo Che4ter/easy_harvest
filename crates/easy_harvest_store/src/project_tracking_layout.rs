@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::StoreError;
-use crate::state::project_tracking_layout::ProjectTrackingLayout;
+use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
 
 const FILE_NAME: &str = "project_tracking_layout.json";
 
@@ -28,7 +28,7 @@ pub fn save(layout: &ProjectTrackingLayout, data_dir: &Path) -> Result<(), Store
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::project_tracking_layout::CardKey::{Harvest as H, Manual as M};
+    use easy_harvest_core::state::project_tracking_layout::CardKey::{Harvest as H, Manual as M};
 
     #[test]
     fn save_load_roundtrip() {

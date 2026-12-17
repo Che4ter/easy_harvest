@@ -1,7 +1,7 @@
 ---
 paths:
   - "src/harvest/**"
-  - "src/store/**"
+  - "crates/easy_harvest_store/**"
   - "src/autostart.rs"
   - "src/tray.rs"
   - "src/update_installer.rs"

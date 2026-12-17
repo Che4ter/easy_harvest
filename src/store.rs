@@ -1,22 +1,17 @@
-//! File I/O of the persisted data.
-//!
-//! `load`/`save` per store, the atomic write and tolerant load (`io`), `StoreError`, the
-//! data-folder pointer (`bootstrap`) and the API token storage (`token`). The data types
-//! themselves live in `state`.
+//! Paths of the modules that moved to `easy_harvest_store`, until the shims go (ADR-0006).
 
-pub mod bootstrap;
-pub mod cache;
-pub mod error;
-pub mod favorites;
-pub mod io;
-pub mod migrate;
-pub mod overtime_adjustments;
-pub mod persistence;
-pub mod project_budgets;
-pub mod project_tracking_layout;
-pub mod settings;
-pub mod team;
-pub mod templates;
-pub mod token;
-
-pub use error::StoreError;
+pub use easy_harvest_store::StoreError;
+pub use easy_harvest_store::bootstrap;
+pub use easy_harvest_store::cache;
+pub use easy_harvest_store::error;
+pub use easy_harvest_store::favorites;
+pub use easy_harvest_store::io;
+pub use easy_harvest_store::migrate;
+pub use easy_harvest_store::overtime_adjustments;
+pub use easy_harvest_store::persistence;
+pub use easy_harvest_store::project_budgets;
+pub use easy_harvest_store::project_tracking_layout;
+pub use easy_harvest_store::settings;
+pub use easy_harvest_store::team;
+pub use easy_harvest_store::templates;
+pub use easy_harvest_store::token;

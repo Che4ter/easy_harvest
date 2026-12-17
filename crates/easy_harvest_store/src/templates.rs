@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::StoreError;
 use super::io::CorruptFile;
-use crate::state::templates::Templates;
+use easy_harvest_core::state::templates::Templates;
 
 /// Load the templates from `templates.json` in `data_dir`, or the defaults when the file is
 /// missing or corrupt.
@@ -30,7 +30,7 @@ pub fn save(templates: &Templates, data_dir: &Path) -> Result<(), StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::templates::EntryTemplate;
+    use easy_harvest_core::state::templates::EntryTemplate;
 
     #[test]
     fn load_returns_empty_for_missing_file() {

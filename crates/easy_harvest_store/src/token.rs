@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::secret::ApiToken;
+use easy_harvest_core::secret::ApiToken;
 
 const SERVICE: &str = "easy_harvest";
 const USER: &str = "harvest_api_token";
@@ -236,38 +236,55 @@ pub fn clear(store: &dyn CredentialStore, data_dir: &Path) -> Result<(), TokenSt
     entry.and(file)
 }
 
-/// In-memory [`CredentialStore`] for tests.
-#[cfg(test)]
-pub(crate) mod fake {
-    use std::sync::{Arc, Mutex};
+/// In-memory [`CredentialStore`] for tests; feature `test-utils` gives it to dependent crates.
+#[cfg(any(test, feature = "test-utils"))]
+pub mod fake {
+    use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
     use super::{ApiToken, CredentialStore};
 
     /// Shared in-memory store; clones see the same entry. When `broken` is
     /// set every operation fails with a platform error.
     #[derive(Clone, Default)]
-    pub(crate) struct MemoryStore {
-        pub(crate) entry: Arc<Mutex<Option<String>>>,
-        pub(crate) broken: bool,
+    pub struct MemoryStore {
+        entry: Arc<Mutex<Option<String>>>,
+        broken: bool,
+    }
+
+    /// Leaves the entry out: it holds a token.
+    impl std::fmt::Debug for MemoryStore {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("MemoryStore")
+                .field("broken", &self.broken)
+                .finish_non_exhaustive()
+        }
     }
 
     impl MemoryStore {
-        pub(crate) fn with_token(token: &str) -> Self {
+        /// A store holding `token`.
+        pub fn with_token(token: &str) -> Self {
             Self {
                 entry: Arc::new(Mutex::new(Some(token.to_string()))),
                 broken: false,
             }
         }
 
-        pub(crate) fn broken() -> Self {
+        /// A store whose every operation fails.
+        pub fn broken() -> Self {
             Self {
                 broken: true,
                 ..Self::default()
             }
         }
 
-        pub(crate) fn stored(&self) -> Option<String> {
-            self.entry.lock().unwrap().clone()
+        /// The stored token, if any.
+        pub fn stored(&self) -> Option<String> {
+            self.entry().clone()
+        }
+
+        /// The entry; a test that panicked while holding it leaves the value as it was.
+        fn entry(&self) -> MutexGuard<'_, Option<String>> {
+            self.entry.lock().unwrap_or_else(PoisonError::into_inner)
         }
 
         fn failure() -> keyring::Error {
@@ -280,9 +297,7 @@ pub(crate) mod fake {
             if self.broken {
                 return Err(Self::failure());
             }
-            self.entry
-                .lock()
-                .unwrap()
+            self.entry()
                 .clone()
                 .map(ApiToken::new)
                 .ok_or(keyring::Error::NoEntry)
@@ -292,7 +307,7 @@ pub(crate) mod fake {
             if self.broken {
                 return Err(Self::failure());
             }
-            *self.entry.lock().unwrap() = Some(token.expose().to_string());
+            *self.entry() = Some(token.expose().to_string());
             Ok(())
         }
 
@@ -300,9 +315,7 @@ pub(crate) mod fake {
             if self.broken {
                 return Err(Self::failure());
             }
-            self.entry
-                .lock()
-                .unwrap()
+            self.entry()
                 .take()
                 .map(|_| ())
                 .ok_or(keyring::Error::NoEntry)

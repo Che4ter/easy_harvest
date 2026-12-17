@@ -73,16 +73,16 @@ impl UserDirectoryCache {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
+/// Sample cache contents for the tests of this crate and, with feature `test-utils`, of
+/// dependent crates.
+#[cfg(any(test, feature = "test-utils"))]
+pub mod test_data {
+    use crate::models::{
+        ClientRef, ProjectAssignment, ProjectRef, ProjectTaskAssignment, TaskRef, User,
+    };
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::{ClientRef, ProjectRef, ProjectTaskAssignment, TaskRef};
-
-    fn dummy_assignments() -> Vec<ProjectAssignment> {
+    /// One active assignment: project "Alpha" of client "Acme" with the billable task "Dev".
+    pub fn assignments() -> Vec<ProjectAssignment> {
         vec![ProjectAssignment {
             id: 1,
             project: ProjectRef {
@@ -109,6 +109,29 @@ mod tests {
         }]
     }
 
+    /// One active user, Ada Lovelace (`ada@example.com`).
+    pub fn users() -> Vec<User> {
+        vec![User {
+            id: 1,
+            first_name: "Ada".into(),
+            last_name: "Lovelace".into(),
+            email: "ada@example.com".into(),
+            weekly_capacity: Some(144_000),
+            is_admin: false,
+            is_active: true,
+        }]
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::test_data::{assignments as dummy_assignments, users as dummy_users};
+    use super::*;
+
     fn at(seconds: i64) -> Timestamp {
         Timestamp::from_unix_seconds(seconds).unwrap()
     }
@@ -131,18 +154,6 @@ mod tests {
     fn test_stale_cache_is_invalid() {
         let cache = ProjectCache::new(dummy_assignments(), at(0));
         assert!(!cache.is_valid(at(1_000_000)));
-    }
-
-    fn dummy_users() -> Vec<User> {
-        vec![User {
-            id: 1,
-            first_name: "Ada".into(),
-            last_name: "Lovelace".into(),
-            email: "ada@example.com".into(),
-            weekly_capacity: Some(144_000),
-            is_admin: false,
-            is_active: true,
-        }]
     }
 
     #[test]

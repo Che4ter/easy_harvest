@@ -5,7 +5,7 @@
 //! names it, so a library swap changes this file only. Every helper returns
 //! `None` for an impossible value instead of panicking, so callers decide what
 //! an empty range means for them. Serde output is the persisted format of the
-//! existing files (`tests/persisted_format.rs`); the parsers and the serde
+//! existing files (`persisted_format` test of `easy_harvest_store`); the parsers and the serde
 //! text are written here, so they keep the behaviour the files and the forms
 //! had under chrono.
 

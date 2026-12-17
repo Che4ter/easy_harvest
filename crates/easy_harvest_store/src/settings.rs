@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::StoreError;
 use super::io::CorruptFile;
-use crate::state::settings::Settings;
+use easy_harvest_core::state::settings::Settings;
 
 fn settings_path(data_dir: &Path) -> PathBuf {
     data_dir.join("settings.json")
@@ -43,7 +43,7 @@ pub fn save(settings: &Settings) -> Result<(), StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::holidays::YearCarryover;
+    use easy_harvest_core::holidays::YearCarryover;
 
     #[test]
     fn defaults_use_the_default_data_folder() {

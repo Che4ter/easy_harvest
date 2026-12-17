@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use super::StoreError;
-use crate::state::cache::{ProjectCache, UserDirectoryCache};
+use easy_harvest_core::state::cache::{ProjectCache, UserDirectoryCache};
 
 /// Load `cache/project_assignments.json` from `data_dir`. Returns `None` if the file is missing
 /// or cannot be parsed.
@@ -49,52 +49,13 @@ pub fn save_user_directory(cache: &UserDirectoryCache, data_dir: &Path) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harvest::models::{
-        ClientRef, ProjectAssignment, ProjectRef, ProjectTaskAssignment, TaskRef, User,
+    use easy_harvest_core::state::cache::test_data::{
+        assignments as dummy_assignments, users as dummy_users,
     };
-    use crate::time::Timestamp;
-
-    fn dummy_assignments() -> Vec<ProjectAssignment> {
-        vec![ProjectAssignment {
-            id: 1,
-            project: ProjectRef {
-                id: 10,
-                name: "Alpha".into(),
-                code: None,
-            },
-            client: ClientRef {
-                id: 20,
-                name: "Acme".into(),
-            },
-            is_active: true,
-            is_project_manager: false,
-            budget: None,
-            task_assignments: vec![ProjectTaskAssignment {
-                id: 100,
-                task: TaskRef {
-                    id: 200,
-                    name: "Dev".into(),
-                },
-                is_active: true,
-                billable: Some(true),
-            }],
-        }]
-    }
+    use easy_harvest_core::time::Timestamp;
 
     fn at(seconds: i64) -> Timestamp {
         Timestamp::from_unix_seconds(seconds).unwrap()
-    }
-
-    fn dummy_users() -> Vec<User> {
-        vec![User {
-            id: 1,
-            first_name: "Ada".into(),
-            last_name: "Lovelace".into(),
-            email: "ada@example.com".into(),
-            weekly_capacity: Some(144_000),
-            is_admin: false,
-            is_active: true,
-        }]
     }
 
     #[test]

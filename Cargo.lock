@@ -1127,6 +1127,7 @@ dependencies = [
  "dirs",
  "easy_harvest_core",
  "easy_harvest_harvest",
+ "easy_harvest_store",
  "gtk",
  "iced",
  "keyring",
@@ -1134,7 +1135,6 @@ dependencies = [
  "reqwest",
  "rfd",
  "self-replace",
- "serde",
  "serde_json",
  "sha2",
  "tempfile",
@@ -1166,6 +1166,20 @@ dependencies = [
  "reqwest",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "easy_harvest_store"
+version = "1.12.0"
+dependencies = [
+ "dirs",
+ "easy_harvest_core",
+ "keyring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

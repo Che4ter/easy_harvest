@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::StoreError;
 use super::io::CorruptFile;
-use crate::state::team::TeamSettings;
+use easy_harvest_core::state::team::TeamSettings;
 
 fn path(data_dir: &Path) -> PathBuf {
     data_dir.join("team_settings.json")
@@ -35,9 +35,9 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::holidays::YearCarryover;
-    use crate::state::overtime_adjustments::OvertimeAdjustmentStore;
-    use crate::state::team::TeamMember;
+    use easy_harvest_core::holidays::YearCarryover;
+    use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
+    use easy_harvest_core::state::team::TeamMember;
 
     #[test]
     fn save_load_roundtrip() {
