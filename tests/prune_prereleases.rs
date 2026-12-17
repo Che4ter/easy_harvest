@@ -1,5 +1,9 @@
 //! `scripts/prune-prereleases.sh` decides which superseded pre-releases the release
 //! workflow deletes once a stable release is published.
+//!
+//! Unix only: on a Windows runner `bash` on the PATH can be the WSL launcher rather than
+//! Git Bash. The release workflow runs the prune job on Linux.
+#![cfg(unix)]
 
 use std::io::Write;
 use std::process::{Command, Stdio};

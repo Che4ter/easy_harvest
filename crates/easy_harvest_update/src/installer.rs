@@ -248,7 +248,7 @@ mod tests {
             .timeout(std::time::Duration::from_secs(1))
             .build()
             .expect("client builds")
-            .get("http://")
+            .get("https://")
             .build()
             .expect_err("an empty host is not a valid URL")
     }
