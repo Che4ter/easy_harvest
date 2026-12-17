@@ -132,7 +132,7 @@ pub fn effective_holiday_days(
     expected_hours_per_day: f64,
     year: i32,
 ) -> f64 {
-    // M2-F2: years entirely before employment started contribute zero entitlement.
+    // years entirely before employment started contribute zero entitlement.
     if let Some(fwd) = first_work_day
         && year < fwd.year() {
         return 0.0;

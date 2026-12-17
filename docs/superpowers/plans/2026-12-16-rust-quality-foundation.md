@@ -6,7 +6,7 @@
 
 **Goal:** Everything the rebuild stands on: tracked docs in buenzli format, a measured baseline, the private bug register, the research, a first lint profile with rules and clippy.toml, a CI that gates every push, and a decision on how agents get clippy findings while they work. Ends at the owner checkpoint (spec §7, step 3/4).
 
-**Architecture:** Two repos. easy_harvest: integration branch `rebuild/rust-quality` off `main`; this plan's work on `rebuild/foundation` off it, in worktree `.worktrees/foundation`. agent-buenzli-private: branch `rust-stack/r1` off `origin/release/0.6.0`, own worktree (repo rule: a branch in its own worktree, never `git stash`); it holds the private evidence (bug register, research).
+**Architecture:** Two repos. easy_harvest: integration branch `rebuild/rust-quality` off `main`; this plan's work on `rebuild/foundation` off it, in worktree `.worktrees/foundation`. the private evidence repository: the stack branch off its release branch, own worktree (repo rule: a branch in its own worktree, never `git stash`); it holds the private evidence (bug register, research).
 
 **Tech Stack:** Rust 1.100 (edition 2024), clippy, rustfmt, cargo-deny, GitHub Actions, rust-analyzer, buenzli 0.5.0 (`docs-migrate` skill, `buenzli docs check`).
 
@@ -19,11 +19,11 @@
 - `cargo build --all-targets` and `cargo clippy --all-targets` produce **zero warnings**, on `x86_64-unknown-linux-gnu` and `--target x86_64-pc-windows-gnu`, after every commit. A lint enters `[lints]` only in the commit that makes it clean.
 - `rust-version = "1.100"`, edition 2024; no toolchain change.
 - Behaviour of the app does not change in this plan. A bug found is recorded (Task 2's register) and fixed only on `main` if the owner calls it important (§6.6), never silently in a config commit.
-- Public repo: nothing that lists an unfixed security weakness or an open review finding is committed to easy_harvest. Those go to `agent-buenzli-private/evidence/projects/easy_harvest/`.
+- Public repo: nothing that lists an unfixed security weakness or an open review finding is committed to easy_harvest. Those go to the private evidence repository (`evidence/projects/easy_harvest/`).
 - Never commit `.claude/settings.local.json`, `api.txt`, `*.token`, `.tokensave`, `.serena`, `.worktrees`, `target`, `export`.
 - Commits are GPG-signed (smartcard). If signing fails, stop and ask the owner to run the commit (`! git commit …`); never disable signing. No `Co-Authored-By` trailer.
 - Never push, never merge into `main`; merging `rebuild/foundation` into `rebuild/rust-quality` happens after the owner's checkpoint review.
-- Every rule line follows buenzli's grammar: `agent-buenzli-private/core/templates/rule-file-template.md`.
+- Every rule line follows buenzli's grammar: the rule-file template in the private repository.
 
 ## Review Focus
 
@@ -39,13 +39,13 @@
 
 **Files:**
 - Modify: `.gitignore`
-- Move (private): `docs/reviews/*` → `~/SourceCode/agent-buenzli-private/evidence/projects/easy_harvest/reviews/`
+- Move (private): `docs/reviews/*` → `evidence/projects/easy_harvest/reviews/` in the private evidence repository
 - Track: `docs/superpowers/specs/*.md`, `docs/superpowers/plans/*.md` (after the screen in Step 2)
 
 **Interfaces:**
-- Produces: worktree `.worktrees/foundation` on `rebuild/foundation`; buenzli worktree `~/SourceCode/agent-buenzli-private/.worktrees/rust-stack-r1` on `rust-stack/r1` (check the repo's CLAUDE.md for its worktree location convention first and use that instead if it names one).
+- Produces: worktree `.worktrees/foundation` on `rebuild/foundation`; a worktree of the private repository on the stack branch (check the repo's CLAUDE.md for its worktree location convention first and use that instead if it names one).
 
-- [ ] **Step 1:** In easy_harvest: `git branch rebuild/rust-quality main && git worktree add .worktrees/foundation -b rebuild/foundation rebuild/rust-quality`. In agent-buenzli-private: `git fetch && git worktree add <location> -b rust-stack/r1 origin/release/0.6.0`. Copy the spec and this plan (both currently untracked under ignored `docs/`) into the foundation worktree.
+- [ ] **Step 1:** In easy_harvest: `git branch rebuild/rust-quality main && git worktree add .worktrees/foundation -b rebuild/foundation rebuild/rust-quality`. In the private repository: `git fetch` and add a worktree for the stack branch, off its release branch. Copy the spec and this plan (both currently untracked under ignored `docs/`) into the foundation worktree.
 - [ ] **Step 2: Screen docs before tracking.** For each file in `docs/superpowers/{specs,plans}/` and `docs/reviews/`: does it list an unfixed finding or a security weakness? Known hits by grep (`deferred|P3|security`): the 2026-06 review spec/plans, `2026-06-26-p3-fixes.md`, `2026-08-18-team-lead-*`, `2026-10-05-*`. Read each hit; files with open findings move to `evidence/projects/easy_harvest/` in the buenzli worktree (keep the relative path), others stay. All of `docs/reviews/` moves. Write the list of moved files and why into `evidence/projects/easy_harvest/README.md` (status line format of buenzli docs).
 - [ ] **Step 3: `.gitignore`.** Replace `/.claude` and `/docs` with:
   ```gitignore

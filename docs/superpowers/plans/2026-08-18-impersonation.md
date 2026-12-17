@@ -466,7 +466,7 @@ In `src/app/update.rs`, at the top of the `NavMsg::PageChanged(page) => { ... }`
                 {
                     return Task::none();
                 }
-                // M4-F4: ensure the date-picker popup is always dismissed when the
+                // ensure the date-picker popup is always dismissed when the
 ```
 
 (the existing comment and body continue unchanged below this new guard).

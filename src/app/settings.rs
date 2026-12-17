@@ -151,7 +151,7 @@ impl SettingsFormState {
             .ok()
             .filter(|y: &i32| (2000..=2100).contains(y))
             .ok_or(CarryoverError::Year)?;
-        // M2-F3: reject non-finite values (NaN / Infinity) — they would silently
+        // reject non-finite values (NaN / Infinity) — they would silently
         // corrupt carryover calculations downstream.
         let holiday_hours: f64 = self
             .carryover_holiday_input
@@ -951,7 +951,7 @@ impl EasyHarvest {
         let next = year + 1;
         match result {
             Ok((balance, holidays)) => {
-                // M1-F2/M2-F4: skip overwrite when the user has manually
+                // skip overwrite when the user has manually
                 // defined a carryover for `next` — preserve their value.
                 let user_defined = self
                     .settings
@@ -973,7 +973,7 @@ impl EasyHarvest {
                 }
             }
             Err(_e) => {
-                // M1-F1: insert a zero-value tombstone so CarryoverSyncStart
+                // insert a zero-value tombstone so CarryoverSyncStart
                 // does not loop on this year indefinitely.  Without the
                 // tombstone the chain re-fires for the same year forever.
                 // Only insert if no entry already exists (don't overwrite
@@ -1050,7 +1050,7 @@ impl EasyHarvest {
     }
 
     fn on_settings_holiday_view_year_prev(&mut self) -> Task<Message> {
-        // M2-F6: guard against unbounded decrement — swiss_public_holidays
+        // guard against unbounded decrement — swiss_public_holidays
         // panics for very early years (e.g. year 0 in Easter algorithm).
         if self.settings_form.holiday_view_year > 2000 {
             self.settings_form.holiday_view_year -= 1;

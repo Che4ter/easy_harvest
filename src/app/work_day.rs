@@ -253,7 +253,7 @@ impl EasyHarvest {
             return Task::none();
         }
 
-        // M5-F3: validate that every break falls within the work-day
+        // validate that every break falls within the work-day
         // envelope [start_time, end_time].  Breaks outside the envelope
         // would produce negative or nonsensical worked-hours values.
         if let (Some(ws), Some(we)) = (day.start_time, day.end_time) {

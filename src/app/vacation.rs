@@ -293,7 +293,7 @@ impl EasyHarvest {
                 form.error = Some("Please select a holiday task.".into());
                 return Task::none();
             };
-            // M5-F1: when a holiday task is assigned to more than one
+            // when a holiday task is assigned to more than one
             // project, prefer the non-billable one via the extracted
             // helper so the selection logic is unit-testable.
             let project_id = select_holiday_project_id(&self.assignments, task_id);
@@ -410,7 +410,7 @@ impl EasyHarvest {
 
 // ── Pure helpers (extracted for unit-testability) ────────────────────────────
 
-/// M5-F1: Given `assignments`, return the project id for `task_id` that
+/// Given `assignments`, return the project id for `task_id` that
 /// prefers a non-billable task assignment.  Falls back to the first matching
 /// project when all are billable (preserving original first-match semantics).
 ///

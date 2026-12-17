@@ -379,10 +379,10 @@ impl EasyHarvest {
         if self.impersonating.is_some() && matches!(page, Page::Billable | Page::ProjectTracking) {
             return Task::none();
         }
-        // M4-F4: ensure the date-picker popup is always dismissed when the
+        // ensure the date-picker popup is always dismissed when the
         // user navigates to a new page — it is not visible on other pages.
         self.date_picker.open = false;
-        // M4-F6: dismiss work-day editor on page change
+        // dismiss work-day editor on page change
         self.work_day_edit = WorkDayEditState::default();
         // If the user navigates away while the profile wizard is open, dismiss it.
         if page != Page::Settings && self.wizard_step == 2 {

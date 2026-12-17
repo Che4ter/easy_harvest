@@ -555,7 +555,7 @@ fn validate_carryover_negative_overtime_is_valid() {
     assert!((c.overtime_hours - (-8.2)).abs() < f64::EPSILON);
 }
 
-// ── M2-F3: validate_carryover must reject non-finite inputs ─────────────────
+// ── validate_carryover must reject non-finite inputs ─────────────────
 
 #[test]
 fn validate_carryover_rejects_infinity_holiday() {
@@ -585,7 +585,7 @@ fn validate_carryover_rejects_nan_holiday() {
     );
 }
 
-// ── M5-F2: BudgetForm::validate must reject infinity ─────────────────────────
+// ── BudgetForm::validate must reject infinity ─────────────────────────
 
 #[test]
 fn budget_form_validate_rejects_infinity() {
@@ -601,7 +601,7 @@ fn budget_form_validate_rejects_infinity() {
     );
 }
 
-// ── M2-F2: effective_holiday_days_for returns 0 for pre-employment years ────
+// ── effective_holiday_days_for returns 0 for pre-employment years ────
 
 #[test]
 fn effective_holiday_days_before_employment_returns_zero() {
@@ -660,7 +660,7 @@ fn settings_load_invalid_hours_preserves_account_id() {
     );
 }
 
-// ── State-machine tests (M2-F1, M1-F1, M2-F4) ─────────────────────────────
+// ── State-machine tests ─────────────────────────────
 //
 // These tests construct a minimal EasyHarvest via `test_instance`, manipulate
 // its settings, dispatch a message, and assert on the resulting state.  The
@@ -689,7 +689,7 @@ fn zero_holiday_stats() -> HolidayStats {
     }
 }
 
-/// M2-F1: `CarryoverReset` must preserve entries marked `is_user_defined` and
+/// `CarryoverReset` must preserve entries marked `is_user_defined` and
 /// remove all auto-computed ones.
 #[test]
 fn carryover_reset_preserves_user_defined() {
@@ -734,7 +734,7 @@ fn carryover_reset_preserves_user_defined() {
     );
 }
 
-/// M2-F4 / M1-F2: `CarryoverSyncLoaded` (Ok path) must NOT overwrite an entry
+/// `CarryoverSyncLoaded` (Ok path) must NOT overwrite an entry
 /// that the user manually set (`is_user_defined = true`).
 #[test]
 fn carryover_sync_loaded_skips_user_defined() {
@@ -776,7 +776,7 @@ fn carryover_sync_loaded_skips_user_defined() {
     );
 }
 
-/// M1-F1: `CarryoverSyncLoaded` (Err path) must insert a zero tombstone for
+/// `CarryoverSyncLoaded` (Err path) must insert a zero tombstone for
 /// `year + 1` so that `CarryoverSyncStart` does not re-fire the same year
 /// indefinitely.
 #[test]
@@ -808,7 +808,7 @@ fn carryover_sync_loaded_err_inserts_tombstone() {
     );
 }
 
-/// M1-F1 edge: `CarryoverSyncLoaded` Err must NOT overwrite an existing
+/// Edge case: `CarryoverSyncLoaded` Err must NOT overwrite an existing
 /// user-defined entry with a zero tombstone.
 #[test]
 fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
@@ -843,7 +843,7 @@ fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
     assert!(entry.is_user_defined);
 }
 
-// ── M5-F1: vacation prefers non-billable project ──────────────────────────────
+// ── vacation prefers non-billable project ──────────────────────────────
 
 /// Builds a project assignment carrying a single holiday-task assignment with
 /// the given billable flag.
@@ -881,7 +881,7 @@ fn holiday_assignment(
     }
 }
 
-/// M5-F1: When the holiday task appears in multiple project assignments, the
+/// When the holiday task appears in multiple project assignments, the
 /// non-billable one must be chosen so vacation entries don't appear on a client
 /// invoice.  The billable assignment is placed first to prove first-match is
 /// NOT used.
@@ -923,9 +923,9 @@ fn vacation_submit_prefers_non_billable_project() {
     );
 }
 
-// ── M1-F3: recompute_vacation_summary with expected_per_day = 0.0 ─────────────
+// ── recompute_vacation_summary with expected_per_day = 0.0 ─────────────
 
-/// M1-F3: When `work_percentage` is 0.0 the expected hours per day is 0.0.
+/// When `work_percentage` is 0.0 the expected hours per day is 0.0.
 /// Division by `expected_per_day` must be guarded so `used_days` / `booked_days` are
 /// 0.0, not NaN or ∞.
 #[test]
@@ -966,9 +966,9 @@ fn vacation_summary_zero_epd_no_nan() {
     );
 }
 
-// ── M1-F4: month_summaries uses YTD-capped entries ───────────────────────────
+// ── month_summaries uses YTD-capped entries ───────────────────────────
 
-/// M1-F4: `month_summaries_ytd` must only reflect entries up to `balance_end`.
+/// `month_summaries_ytd` must only reflect entries up to `balance_end`.
 /// An entry dated in the future must not inflate any month's `total_hours`.
 ///
 /// The filtering is done inside the extracted `tasks::month_summaries_ytd`
@@ -1016,9 +1016,9 @@ fn month_summaries_excludes_future_entries() {
     );
 }
 
-// ── M4-F1: TimerStarted clears is_running on other entries ───────────────────
+// ── TimerStarted clears is_running on other entries ───────────────────
 
-/// M4-F1: When a timer is successfully started on one entry, all other entries
+/// When a timer is successfully started on one entry, all other entries
 /// in `self.entries` must have `is_running` set to false.
 #[test]
 fn timer_started_clears_other_running_entries() {
@@ -1070,9 +1070,9 @@ fn timer_started_clears_other_running_entries() {
     );
 }
 
-// ── M4-F3: AssignmentsLoaded generation guard ────────────────────────────────
+// ── AssignmentsLoaded generation guard ────────────────────────────────
 
-/// M4-F3: A stale `AssignmentsLoaded` response (generation < current) must be
+/// A stale `AssignmentsLoaded` response (generation < current) must be
 /// silently discarded without overwriting self.assignments.
 #[test]
 fn assignments_loaded_discards_stale_generation() {
@@ -1111,9 +1111,9 @@ fn assignments_loaded_discards_stale_generation() {
     );
 }
 
-// ── M5-F3: EditSave rejects break outside work-day envelope ──────────────────
+// ── EditSave rejects break outside work-day envelope ──────────────────
 
-/// M5-F3: `EditSave` must reject a break whose start time falls before the work
+/// `EditSave` must reject a break whose start time falls before the work
 /// day's `start_time` and set `error_banner` instead of saving.
 #[test]
 fn work_day_break_outside_envelope_rejected() {
@@ -1133,9 +1133,9 @@ fn work_day_break_outside_envelope_rejected() {
     );
 }
 
-// ── M4-F4: PageChanged clears date_picker.open ───────────────────────────────
+// ── PageChanged clears date_picker.open ───────────────────────────────
 
-/// M4-F4: Navigating to any page must close the date-picker popup so it does
+/// Navigating to any page must close the date-picker popup so it does
 /// not remain open on pages where it is not rendered.
 #[test]
 fn page_changed_clears_date_picker() {
@@ -1152,7 +1152,7 @@ fn page_changed_clears_date_picker() {
     );
 }
 
-// ── M4-F6: PageChanged must clear work_day_edit ────────────────────────────────
+// ── PageChanged must clear work_day_edit ────────────────────────────────
 
 #[test]
 fn page_changed_clears_work_day_edit() {
@@ -1174,7 +1174,7 @@ fn page_changed_clears_work_day_edit() {
     );
 }
 
-// ── M2-F7: WizardProfileContinue must reject holidays > 365 ───────────────────
+// ── WizardProfileContinue must reject holidays > 365 ───────────────────
 
 #[test]
 fn wizard_profile_continue_rejects_holidays_above_365() {
@@ -1201,9 +1201,9 @@ fn wizard_profile_continue_rejects_holidays_above_365() {
     );
 }
 
-// ── M6-F1: WizardBack from step 2 navigates forward into the app ──────────────
+// ── WizardBack from step 2 navigates forward into the app ──────────────
 
-/// M6-F1 regression test: dispatching `WizardBack` while `wizard_step == 2` must
+/// Regression test: dispatching `WizardBack` while `wizard_step == 2` must
 /// navigate to `Page::Day` (skip forward), not back to the credentials screen.
 /// The bug was that `WizardBack` decremented `wizard_step` without setting page.
 #[test]
@@ -1233,9 +1233,9 @@ fn wizard_back_from_step2_navigates_to_day() {
     );
 }
 
-// ── M6-F2: ProjectSelected (project_tracking) uses active-only index ─────────
+// ── ProjectSelected (project_tracking) uses active-only index ─────────
 
-/// M6-F2 verified not a bug: the view enumerates AFTER `filter(is_active)` and
+/// Verified not a bug: the view enumerates AFTER `filter(is_active)` and
 /// the handler uses `.filter(is_active).nth(idx)` — both use the same
 /// active-only subsequence. This test documents that with inactive assignments
 /// interspersed, clicking on an active one still selects the correct project.
@@ -1319,9 +1319,9 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
     );
 }
 
-// ── M6-F3: EntryForm.submitting is cleared on Created/Updated error ───────────
+// ── EntryForm.submitting is cleared on Created/Updated error ───────────
 
-/// M6-F3: When an API response arrives with an error, the submitting flag must
+/// When an API response arrives with an error, the submitting flag must
 /// be cleared so the user can retry without dismissing the form.
 #[test]
 fn entry_form_submitting_cleared_on_created_error() {
@@ -1350,7 +1350,7 @@ fn entry_form_submitting_cleared_on_created_error() {
     );
 }
 
-/// M6-F3: Same as above for the update path.
+/// Same as above for the update path.
 #[test]
 fn entry_form_submitting_cleared_on_updated_error() {
     let dir = tempfile::TempDir::new().unwrap();
@@ -1416,7 +1416,7 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     );
 }
 
-// ── M6-F4: vacation_row division guard when expected_per_day == 0.0 ──────────
+// ── vacation_row division guard when expected_per_day == 0.0 ──────────
 //
 // vacation_row is a view function (fn(&EasyHarvest) -> Element) that requires
 // a full Iced runtime and cannot be called in unit tests.  The state-level
