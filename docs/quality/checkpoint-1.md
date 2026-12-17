@@ -1,4 +1,4 @@
-> **Status (2026-12-16, f743e91):** current — plan 1 checkpoint
+> **Status (2026-12-16, f743e91):** done — plan 1 checkpoint, superseded by [checkpoint 2](checkpoint-2.md)
 
 # Plan 1 checkpoint: foundation
 

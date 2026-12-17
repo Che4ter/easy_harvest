@@ -211,6 +211,11 @@ impl Logging {
 /// Sets up the global subscriber and the panic hook; `false` when the log
 /// file cannot be created or a subscriber is already set.
 fn install(dir: &Path, on: Arc<AtomicBool>) -> bool {
+    // The appender prunes old files before it creates the directory, and on a
+    // missing one prints an error to stderr: create the directory first.
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
     let Ok(appender) = tracing_appender::rolling::RollingFileAppender::builder()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
         .filename_prefix("easy_harvest")
@@ -393,6 +398,46 @@ mod tests {
         // A directory below a regular file can never be created.
         let on = Arc::new(AtomicBool::new(true));
         assert!(!install(&file.join("logs"), on));
+    }
+
+    /// Names the missing log directory the child test installs into.
+    const FIRST_RUN_DIR: &str = "EASY_HARVEST_TEST_FIRST_RUN_LOG_DIR";
+
+    /// The child half of [`install_on_a_missing_directory_creates_it_quietly`]:
+    /// it sets the global subscriber, so it runs alone in its own process.
+    #[test]
+    #[ignore = "child process of install_on_a_missing_directory_creates_it_quietly"]
+    fn install_on_a_missing_directory_child() {
+        // Run by hand with `--ignored` and no parent: nothing to do.
+        let Some(dir) = std::env::var_os(FIRST_RUN_DIR).map(PathBuf::from) else {
+            return;
+        };
+        assert!(install(&dir, Arc::new(AtomicBool::new(true))));
+        assert!(dir.is_dir());
+    }
+
+    #[test]
+    fn install_on_a_missing_directory_creates_it_quietly() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        // First run: neither the log folder nor its parent exists yet.
+        let dir = tmp.path().join("state").join("logs");
+        let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "logging::tests::install_on_a_missing_directory_child",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(FIRST_RUN_DIR, &dir)
+            .output()
+            .expect("run the child test");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{stdout}\n{stderr}");
+        assert!(stdout.contains("1 passed"), "{stdout}");
+        assert!(dir.is_dir());
+        assert_eq!(stderr.trim(), "", "install wrote to stderr");
     }
 
     #[test]

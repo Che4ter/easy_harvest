@@ -159,7 +159,7 @@ impl EasyHarvest {
         let now = self.now_stamp;
         Task::perform(
             super::assignments::from_cache_or_api(client, data_dir, now, force),
-            // M4-F3: pass the generation counter so stale responses are discarded.
+            // pass the generation counter so stale responses are discarded.
             move |result| {
                 Message::Entry(Box::new(EntryMsg::AssignmentsLoaded(
                     assignments_gen,
@@ -231,7 +231,7 @@ impl EasyHarvest {
                     holiday_task_ids: &holiday_task_ids,
                     total_holiday_days,
                 });
-                // M1-F4: month summaries must use ytd_entries (≤ balance_end) so
+                // month summaries must use ytd_entries (≤ balance_end) so
                 // future entries in the current year don't inflate past-month
                 // balances.  all_entries is used only for holiday stats, which
                 // needs the full year to count booked future vacation.
@@ -602,7 +602,7 @@ impl EasyHarvest {
             .filter(|e| task_ids.contains(&e.task.id))
             .filter_map(|e| {
                 Date::parse_iso(&e.spent_date)
-                    // M1-F3: guard against divide-by-zero when expected_per_day is 0
+                    // guard against divide-by-zero when expected_per_day is 0
                     // (e.g. 0% work percentage) — return 0 days rather than Infinity.
                     .map(|d| {
                         (
@@ -1059,7 +1059,7 @@ pub(super) fn year_balance_and_holidays(
     (balance, holidays)
 }
 
-/// M1-F4: Compute month summaries using only entries up to `balance_end`
+/// Compute month summaries using only entries up to `balance_end`
 /// (YTD-capped view).  The caller may pass the full `all_entries` slice;
 /// this function applies the `≤ balance_end` filter internally so that
 /// future entries in the current year do not inflate past-month totals.

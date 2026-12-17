@@ -5,7 +5,7 @@ paths:
 <!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on every Rust file · the rules that matter most; each line cites the ids that hold the detail -->
 # Rust rules digest
 
-1. A `planned check` naming a rebuild theme is a lint not yet switched on: write new code as if it were on. Lint decisions: `docs/decisions/0002-lint-profile.md`.
+1. A rule marked `check` is enforced by a lint, test or script that `scripts/quality-gate.sh` or CI runs; a `review` rule is for the reviewer. Lint decisions: `docs/decisions/0002-lint-profile.md`.
 2. Errors crossing a module are `thiserror` enums that keep their cause; never `Result<_, String>` in a function signature. An async result in a `Message` carries the `Display` string built at the `Task` boundary (ADR-0004), a small `Clone` enum only where the receiver matches on its variants. (RSERR-01, RSUI-02)
 3. A secret lives in a redacting newtype and never reaches a log, error text or URL; credentials go to the OS credential store, any other secret-bearing file is created with mode 0600. (RSSEC-01, RSSEC-02, RSSEC-04, RSSEC-05)
 4. HTTP clients come from `reqwest::Client::builder()` with timeouts and `https_only(true)`; TLS verification is never switched off. (RSSEC-09, RSSEC-10, RSSEC-11)

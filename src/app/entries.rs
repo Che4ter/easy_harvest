@@ -10,7 +10,7 @@ pub struct EntryForm {
     pub editing_id: Option<i64>,
     pub project_query: String,
     pub selected_project_idx: Option<usize>,
-    /// M4-F2: stable (`project_id`, `task_id`) key that survives an assignments
+    /// stable (`project_id`, `task_id`) key that survives an assignments
     /// refresh — preferred over the index in Submit to avoid stale-index bugs.
     pub selected_project_key: Option<(i64, i64)>,
     pub hours_input: String,
@@ -20,7 +20,7 @@ pub struct EntryForm {
     pub notes_input: String,
     pub error: Option<String>,
     /// True while an API create/update request is in flight — disables the
-    /// submit button to prevent double-submit (M6-F3).
+    /// submit button to prevent double-submit.
     pub submitting: bool,
 }
 
@@ -271,7 +271,7 @@ impl EasyHarvest {
         r#gen: u64,
         result: Result<Vec<ProjectAssignment>, String>,
     ) -> Task<Message> {
-        // M4-F3: discard stale responses that arrived after a newer load
+        // discard stale responses that arrived after a newer load
         // was dispatched (e.g. user switched pages mid-request).
         if r#gen != self.assignments_gen {
             return Task::none();
@@ -296,7 +296,7 @@ impl EasyHarvest {
             if let Some(opt) = options.get(idx) {
                 form.project_query.clone_from(&opt.search_text);
                 form.selected_project_idx = Some(idx);
-                // M4-F2: also store the stable key so Submit can re-resolve
+                // also store the stable key so Submit can re-resolve
                 // after an assignments refresh invalidates the index.
                 form.selected_project_key = Some((opt.project_id, opt.task_id));
             }
@@ -321,7 +321,7 @@ impl EasyHarvest {
                         e.is_running = false;
                     }
                 }
-                // M4-F5: the user may have navigated to another day
+                // the user may have navigated to another day
                 // while the request was in flight.
                 if entry.spent_date == self.current_date.iso() {
                     self.entries.push(entry);
@@ -329,7 +329,7 @@ impl EasyHarvest {
                 self.entry_form = None;
             }
             Err(e) => {
-                // M6-F3: clear submitting flag so the user can retry.
+                // clear submitting flag so the user can retry.
                 if let Some(f) = &mut self.entry_form {
                     f.submitting = false;
                     f.error = Some(e);
@@ -354,7 +354,7 @@ impl EasyHarvest {
                 self.entry_form = None;
             }
             Err(e) => {
-                // M6-F3: clear submitting flag so the user can retry.
+                // clear submitting flag so the user can retry.
                 if let Some(f) = &mut self.entry_form {
                     f.submitting = false;
                     f.error = Some(e);
@@ -441,14 +441,14 @@ impl EasyHarvest {
         }
         match result {
             Ok(updated) => {
-                // M4-F5: discard responses for entries that belong to a
+                // discard responses for entries that belong to a
                 // different date — the user navigated away while the request
                 // was in flight, so these entries are no longer displayed.
                 let current = self.current_date.iso();
                 if updated.spent_date != current {
                     return Task::none();
                 }
-                // M4-F1: Harvest allows only one running timer at a time;
+                // Harvest allows only one running timer at a time;
                 // clear is_running on all other entries so the UI stays
                 // consistent with the server state.
                 for e in &mut self.entries {
@@ -471,7 +471,7 @@ impl EasyHarvest {
         }
         match result {
             Ok(updated) => {
-                // M4-F5: discard stale responses for a different date.
+                // discard stale responses for a different date.
                 let current = self.current_date.iso();
                 if updated.spent_date != current {
                     return Task::none();
@@ -540,7 +540,7 @@ impl EasyHarvest {
                 opt.client_name, opt.project_name, opt.task_name
             );
             form.selected_project_idx = Some(p);
-            // M4-F2: store stable key alongside the index.
+            // store stable key alongside the index.
             form.selected_project_key = Some((opt.project_id, opt.task_id));
         }
         form.hours_input.clone_from(&tpl.hours);
@@ -587,7 +587,7 @@ impl EasyHarvest {
         };
 
         let options = self.cached_project_options.clone();
-        // M4-F2: prefer the stable (project_id, task_id) key — it survives
+        // prefer the stable (project_id, task_id) key — it survives
         // an assignments refresh that would invalidate the stored index.
         let opt = match form.selected_project_key {
             Some((project_id, task_id)) => options
@@ -620,7 +620,7 @@ impl EasyHarvest {
             return Task::none();
         };
 
-        // M6-F3: mark the form as submitting before the async call so the
+        // mark the form as submitting before the async call so the
         // view can disable the submit button and prevent double-submit.
         if let Some(f) = &mut self.entry_form {
             f.submitting = true;

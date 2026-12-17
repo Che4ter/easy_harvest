@@ -160,7 +160,7 @@ impl Settings {
     /// The settings as the app uses them after loading.
     ///
     /// An out-of-range or NaN `total_weekly_hours` or `work_percentage` is reset to its
-    /// default; every other field is kept (M2-F5: clamp individual invalid fields rather
+    /// default; every other field is kept (clamp individual invalid fields rather
     /// than discarding the whole struct). When `first_work_day` is set and its year has no
     /// carryover entry, a zeroed one is inserted so the auto-compute chain has a known
     /// starting point; a user-defined value is never overwritten.
@@ -292,7 +292,7 @@ mod tests {
         };
         // Post-employment years get full entitlement regardless of work_percentage.
         assert_eq!(s.effective_holiday_days_for(2026), 25.0);
-        // M2-F2: years before employment started must return 0, not full entitlement.
+        // years before employment started must return 0, not full entitlement.
         assert_eq!(s.effective_holiday_days_for(2024), 0.0);
     }
 

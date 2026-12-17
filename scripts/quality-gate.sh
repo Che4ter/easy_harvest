@@ -19,6 +19,10 @@ CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked -- -D 
 step "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings"
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
 
+# RUSTDOCFLAGS="-D warnings" turns a broken intra-doc link or a rustdoc lint into a failure.
+step "RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps --locked"
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+
 step "disallowed paths in clippy.toml resolve"
 scripts/check-disallowed.sh
 

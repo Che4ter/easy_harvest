@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — the docs index, docs format 1. Playbook: [agent-buenzli](https://github.com/Che4ter/agent-buenzli) docs format 1 (release 0.5.0).
+> **Status (2026-12-17):** current — the docs index, docs format 1. Playbook: [agent-buenzli](https://github.com/Che4ter/agent-buenzli) docs format 1 (release 0.5.0).
 
 # Documentation
 
@@ -22,7 +22,9 @@ Every current document is listed here with its Diátaxis type
 | [decisions/0006-crate-structure.md](decisions/0006-crate-structure.md) | record | everyone, reviewers first | ADR-0006: crate structure (accepted) |
 | [quality/baseline-2026-12-16.md](quality/baseline-2026-12-16.md) | record | developers | quality baseline before the rebuild |
 | [quality/checkpoint-1.md](quality/checkpoint-1.md) | record | developers, owner | plan 1 checkpoint: numbers against the baseline, decisions, open questions |
-| [quality/checkpoint-1-measurements.md](quality/checkpoint-1-measurements.md) | record | developers | generated measurements for the checkpoint |
+| [quality/checkpoint-1-measurements.md](quality/checkpoint-1-measurements.md) | record | developers | generated measurements for checkpoint 1 |
+| [quality/checkpoint-2.md](quality/checkpoint-2.md) | record | developers, owner | plan 2 checkpoint: numbers against the baseline and checkpoint 1, themes, open questions |
+| [quality/checkpoint-2-measurements.md](quality/checkpoint-2-measurements.md) | record | developers | generated measurements for checkpoint 2 |
 | [superpowers/specs/2026-12-16-rust-quality-design.md](superpowers/specs/2026-12-16-rust-quality-design.md) | record | developers | design of the Rust quality rebuild |
 | [superpowers/specs/2026-12-17-crate-split-design.md](superpowers/specs/2026-12-17-crate-split-design.md) | record | developers | design of the crate split (ADR-0006) |
 | [superpowers/plans/2026-12-16-rust-quality-foundation.md](superpowers/plans/2026-12-16-rust-quality-foundation.md) | record | developers | plan 1 of the rebuild: foundation |

@@ -9,8 +9,10 @@
 //! - an environment prefix (`RUSTFLAGS=… cargo build`): the first word is not `cargo`.
 //!
 //! The `cargo bundle` check is per command: in the job's ordered command list, the command
-//! directly before each `cargo bundle` must be a locked `cargo build`. A locked build elsewhere
-//! in the job (another step, another `if:` branch) does not satisfy it.
+//! directly before each `cargo bundle` must be a locked `cargo build`, and a locked build earlier
+//! in the job but not directly before does not satisfy it. The list joins the commands of all
+//! the job's steps and ignores their `if:` conditions, so a build in the previous step counts
+//! even when that step runs on another OS than the bundle.
 
 use std::fs;
 use std::io;

@@ -417,7 +417,7 @@ fn vacation_row(
         |d| format!("{:2} {}", d.day(), month_abbr(d.month())),
     );
 
-    // M6-F4: guard against division by zero when expected_hours_per_day == 0.0
+    // guard against division by zero when expected_hours_per_day == 0.0
     // (e.g. work_percentage not yet configured).
     let days = if expected_per_day > 0.001 {
         entry.hours / expected_per_day

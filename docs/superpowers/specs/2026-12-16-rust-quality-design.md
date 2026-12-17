@@ -88,7 +88,7 @@ to the managed rules.
 - agent-buenzli 0.5.0 has a mature Elixir stack (rules, Credo checks, baseline
   ratchet, Credo-on-changed-lines hook, setup items), and early Go and Android
   stacks. The Go stack is rough and is not a template. Rust is "planned".
-  Work happens in `agent-buenzli-private`; branches off `release/0.6.0`
+  Work happens in the private evidence repository; branches off its release branch
   (holds the Go stack and the prefix register). Repo rule there: a branch in
   its own worktree, never `git stash`.
 - Claude Code with the official `rust-analyzer-lsp` plugin (installed) pushes
@@ -173,7 +173,7 @@ test count; file and function size (longest 20); dependency count and
 ### 6.1 Bug register
 
 **Private** (owner, 2026-12-16): the register lives in
-`agent-buenzli-private/evidence/projects/easy_harvest/bug-register.md`, as
+the private evidence repository (its bug register), as
 buenzli keeps its Elixir project evidence; the public repo must not list
 security weaknesses before they are fixed. One row per real bug found by a new rule,
 lint, check or research-driven review: id, date, where (file and function),
@@ -193,7 +193,7 @@ a reachable input makes it panic.
 
 ### 6.2 Research
 
-Output (private, `agent-buenzli-private/evidence/research/`): a research document with the candidate rules, each with source,
+Output (private, in the private evidence repository): a research document with the candidate rules, each with source,
 section, version, and the proposed check (a lint name, a clippy.toml entry, a
 cargo-deny setting, or "review"). Strands: code/idioms, errors and panics,
 API and types, concurrency/async, security, testing, dependencies/supply
@@ -245,7 +245,7 @@ chain, architecture (§4). The candidates are then checked against easy_harvest
 
 - Un-ignore `/docs` and `/.claude` (keep `settings.local.json`, worktrees and
   any secrets ignored). Public: the docs, ADRs, architecture, rules, specs and
-  plans, and the final evaluation. Private (buenzli `evidence/`): the bug
+  plans, and the final evaluation. Private (the private evidence repository): the bug
   register, research notes, and the 2026-06 review files while they list
   open findings (owner, 2026-12-16: public docs, private register; security
   findings are disclosed only once fixed).
@@ -279,7 +279,7 @@ chain, architecture (§4). The candidates are then checked against easy_harvest
 
 ### 6.7 Move into agent-buenzli
 
-- Branch off `release/0.6.0` in `agent-buenzli-private`, own worktree.
+- Branch off its release branch in the private evidence repository, own worktree.
 - `stacks/rust/` with rules, modules (application, library, perhaps GUI),
   the lint profile and clippy.toml as templates, `stack.toml` with detection
   (`Cargo.toml`) and setup items; prefixes registered; sources per rule in
@@ -292,7 +292,7 @@ chain, architecture (§4). The candidates are then checked against easy_harvest
   like Go (stack registration, Cargo detector, rule-id prefixes in
   `core/id-prefixes.txt` and `core/go/ruleids`). This is a task of 6.7, not a
   new mechanism.
-- *Builder's call:* branch `rust-stack/r1` off `release/0.6.0`; which release
+- *Builder's call:* the stack branch off its release branch; which release
   number carries Rust (after Go in 0.6.0, order against Android/PHP open per
   the roadmap) is decided by the owner at stamping and only moves the
   changelog entry.

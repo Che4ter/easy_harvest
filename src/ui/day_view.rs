@@ -890,7 +890,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
     } else {
         "Add Entry"
     };
-    // M6-F3: omit on_press while a request is in flight — disables the button
+    // omit on_press while a request is in flight — disables the button
     // and prevents double-submit (same guard as VacationForm::submitting).
     let submit_btn: iced::widget::Button<'_, Message> = if form.submitting {
         primary_btn_lg(submit_label) // no on_press → disabled

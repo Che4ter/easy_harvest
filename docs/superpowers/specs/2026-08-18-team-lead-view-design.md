@@ -249,7 +249,7 @@ While set:
   "exhaustive" guarantee unit-testable without an Iced runtime — dispatch
   each mutating message while impersonating and assert state didn't
   change — rather than relying on view code inspection alone, the way the
-  pre-impersonation M6-F4 vacation-view guard had to.
+  pre-impersonation vacation-view guard had to.
   - **Not covered by this guard, on purpose:** navigation messages —
     `NavMsg::{DateNext,DatePrev,DateToday,DatePickerToggle,DatePickerSelect,
     DatePickerMonthNext,DatePickerMonthPrev}`, and each page's

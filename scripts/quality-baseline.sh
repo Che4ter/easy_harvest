@@ -330,7 +330,8 @@ def rs_files(base):
                 yield os.path.relpath(os.path.join(dp, f), root)
 
 
-files = sorted(list(rs_files("src")) + list(rs_files("tests")))
+# The workspace members under crates/ have only src/ and tests/ (ADR-0006).
+files = sorted(list(rs_files("src")) + list(rs_files("tests")) + list(rs_files("crates")))
 raw, text = {}, {}
 for rel in files:
     with open(os.path.join(root, rel)) as f:
@@ -346,7 +347,7 @@ for rel, code in raw.items():
 
 prod = {}
 for rel, code in raw.items():
-    if (rel.startswith("tests/") or os.path.basename(rel) == "tests.rs" or rel in test_files
+    if (re.match(r"(crates/[^/]+/)?tests/", rel) or os.path.basename(rel) == "tests.rs" or rel in test_files
             or re.search(r"#!\[cfg\(test\)\]", code)):
         continue
     prod[rel] = blank_test_items(code)[0]
@@ -356,7 +357,7 @@ PANIC = [(".unwrap()", r"\.unwrap\(\)"), (".expect(", r"\.expect\("), ("panic!",
          ("unimplemented!", r"\bunimplemented!")]
 print("## Panic sites")
 print()
-print("Outside `tests/`, `*/tests.rs` and items annotated `#[cfg(test)]` (modules, fns, impls); comments and string literals")
+print("Outside `tests/`, `crates/*/tests/`, `*/tests.rs` and items annotated `#[cfg(test)]` (modules, fns, impls); comments and string literals")
 print("ignored. Slice indexing is measured by clippy's `indexing_slicing` (see above).")
 print()
 print("| Construct | Count |")
@@ -426,7 +427,7 @@ if rc_of("ignored") != 0:
 
 print("## Size")
 print()
-print("20 largest `.rs` files under `src/` and `tests/` (lines).")
+print("20 largest `.rs` files under `src/`, `tests/` and `crates/` (lines).")
 print()
 sizes = {rel: t.count("\n") for rel, t in text.items()}
 print("| Lines | File |")

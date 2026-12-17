@@ -85,65 +85,38 @@ fn build_menu(phase: WorkPhase) -> (Menu, MenuIds) {
     };
 
     let menu = Menu::new();
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
-    )]
-    let _ = menu.append(&toggle);
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
-    )]
-    let _ = menu.append(&PredefinedMenuItem::separator());
+    append_item(&menu, &toggle);
+    append_item(&menu, &PredefinedMenuItem::separator());
 
     match phase {
         WorkPhase::NotStarted => {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
-            )]
-            let _ = menu.append(&start_day);
+            append_item(&menu, &start_day);
         }
         WorkPhase::Working => {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
-            )]
-            let _ = menu.append(&start_break);
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
-            )]
-            let _ = menu.append(&end_day);
+            append_item(&menu, &start_break);
+            append_item(&menu, &end_day);
         }
         WorkPhase::OnBreak => {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
-            )]
-            let _ = menu.append(&end_break);
+            append_item(&menu, &end_break);
         }
         WorkPhase::Ended => {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
-            )]
-            let _ = menu.append(&resume_day);
+            append_item(&menu, &resume_day);
         }
     }
 
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
-    )]
-    let _ = menu.append(&PredefinedMenuItem::separator());
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
-    )]
-    let _ = menu.append(&quit);
+    append_item(&menu, &PredefinedMenuItem::separator());
+    append_item(&menu, &quit);
 
     (menu, ids)
+}
+
+/// Appends `item` to `menu`; a failed append is not reported (see the `expect`).
+fn append_item(menu: &Menu, item: &dyn tray_icon::menu::IsMenuItem) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the menu has no channel to report a failed item, and a missing item is visible to the user"
+    )]
+    let _ = menu.append(item);
 }
 
 fn map_menu_event(id: &tray_icon::menu::MenuId, ids: &MenuIds) -> Option<TrayAction> {

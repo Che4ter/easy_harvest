@@ -68,7 +68,7 @@ impl BudgetForm {
             .replace(',', ".")
             .parse()
             .ok()
-            // M5-F2: also exclude non-finite values (Infinity, NaN) — they pass the
+            // also exclude non-finite values (Infinity, NaN) — they pass the
             // `v > 0.0` check but corrupt budget-remaining calculations downstream.
             .filter(|&v: &f64| v.is_finite() && v > 0.0)
             .ok_or(BudgetError::Hours)?;
