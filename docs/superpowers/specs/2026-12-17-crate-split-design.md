@@ -173,8 +173,8 @@ file or path that matches no row fails the test.
 
 | Group | Modules | May name |
 |---|---|---|
-| core | `time`, `secret`, `holidays`, `harvest` (`mod.rs`, until the module is gone), `harvest::models`, `stats`, `unsubmitted`, `app::budget_split`, `state` and `state::*` | core |
-| harvest | `harvest::client` | core |
+| core | `time`, `secret`, `holidays`, `harvest` (`mod.rs`, until Task 39), `harvest::models`, `stats`, `unsubmitted`, `app::budget_split`, `state` and `state::*` | core |
+| harvest | `harvest::client`; from Task 39 also `harvest` (`mod.rs`, until the module is gone), because it re-exports the harvest crate's `client` | core |
 | store | `store`, `store::*`; until they move to `src/store/` (Tasks 35, 36) also `state::io`, `state::error`, `state::bootstrap`, `state::token`, `state::persistence` | core, store |
 | platform | `autostart`, `tray` | core |
 | update | `update_installer` | none |
@@ -232,7 +232,7 @@ records it.
 
 This spec is binding where the plan says otherwise; the plan lines below are void. There are 21 differences.
 
-1. Task 33 Step 1: the test checks every `crate::`, `super::` and `self::` path in code (the last two resolved against the enclosing module, counting inline `mod` blocks; bare relative paths are not checked), not only `use` lines; the edge it fails on today, `state::settings` → `autostart`, is an inline path. A re-export counts as the group of the item it names; a file or path that matches no row fails the test; `harvest` (`mod.rs`) is core until the module is gone.
+1. Task 33 Step 1: the test checks every `crate::`, `super::` and `self::` path in code (the last two resolved against the enclosing module, counting inline `mod` blocks; bare relative paths are not checked), not only `use` lines; the edge it fails on today, `state::settings` → `autostart`, is an inline path. A re-export counts as the group of the item it names; a file or path that matches no row fails the test; `harvest` (`mod.rs`) is core until Task 39 and from then on harvest, because it re-exports the harvest crate, until the module is gone.
 2. Task 33 Step 1: the test does not fail on `ui` → `app`: app and ui are one group (root). The theme move stays, unenforced.
 3. Task 33: the test carries transitional allowances (core `state::*` → `state::{io, bootstrap}` and `state::StoreError`, by `crate::` or `super::` path, until Task 36; the `tray` → `app` allowance was removed by Task 34); without them it cannot pass after Task 33.
 4. Task 33: the new module is `holidays` and also takes `effective_holiday_days`; the `include_str!` path of the holiday fixture follows.
