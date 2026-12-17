@@ -52,6 +52,10 @@ gtk = "0.19"
 winreg = "0.56"
 windows-sys = { version = "0.101", features = ["Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
+# Build script (Windows resource embedding) and dev-only test helper.
+winresource = "0.1"
+tempfile = "3"
+
 [workspace.lints.rust]
 # Microsoft Rust Guidelines, M-STATIC-VERIFICATION (2026-11-30). Decisions: docs/decisions/0002-lint-profile.md
 ambiguous_negative_literals = "warn"
@@ -211,10 +215,10 @@ category = "Productivity"
 minimum_system_version = "12.0"
 
 [build-dependencies]
-winresource = "0.1"
+winresource = { workspace = true }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }
 
 [profile.release]
 opt-level = "z"
