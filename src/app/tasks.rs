@@ -7,7 +7,7 @@ use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::state::project_budgets::BudgetScope;
 use easy_harvest_core::stats::{YearBalanceInput, year_to_date_balance};
 use easy_harvest_core::time::Date;
-use easy_harvest_update::installer::UpdateError;
+use easy_harvest_update::{installer::UpdateError, release::Channel};
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
 
@@ -18,7 +18,7 @@ const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// The release check against `url`, as this app's version.
 pub(super) async fn newer_release_at(url: &str) -> Option<(String, Option<UpdateAssets>)> {
-    easy_harvest_update::release::newer_release(url, APP_VERSION).await
+    easy_harvest_update::release::newer_release(url, APP_VERSION, Channel::Stable).await
 }
 
 /// Downloads the update binary at `url`, at most `size` bytes, as this app's version.
@@ -94,7 +94,7 @@ impl EasyHarvest {
     pub(super) fn check_for_update_task() -> Task<Message> {
         Task::perform(
             async {
-                let url = easy_harvest_update::release::latest_release_url(REPOSITORY)?;
+                let url = easy_harvest_update::release::release_url(REPOSITORY, Channel::Stable)?;
                 newer_release_at(&url).await
             },
             Message::UpdateCheckResult,
