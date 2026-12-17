@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use super::{EasyHarvest, Message, NavMsg, Page, Task};
-use crate::unsubmitted::{
+use easy_harvest_core::unsubmitted::{
     UnsubmittedWeek, normalize_web_address, submission_cutoff, unsubmitted_weeks, week_url,
 };
 
@@ -88,7 +88,7 @@ impl EasyHarvest {
                 {
                     self.settings_form.web_address_input.clone_from(&addr);
                     self.settings.harvest_web_address = Some(addr);
-                    if let Err(e) = crate::store::settings::save(&self.settings) {
+                    if let Err(e) = easy_harvest_store::settings::save(&self.settings) {
                         tracing::warn!(error = %e, "could not save the Harvest web address");
                     }
                 }

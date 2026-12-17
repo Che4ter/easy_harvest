@@ -1,5 +1,5 @@
 use super::{EasyHarvest, HolidayStats, Message, Task, YearBalance};
-use crate::time::Date;
+use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
 
@@ -72,7 +72,14 @@ pub enum StatsMsg {
     YearNext,
     Loaded(
         u64,
-        Result<(YearBalance, HolidayStats, Vec<crate::stats::MonthSummary>), String>,
+        Result<
+            (
+                YearBalance,
+                HolidayStats,
+                Vec<easy_harvest_core::stats::MonthSummary>,
+            ),
+            String,
+        >,
     ),
     // Adjustment form
     ShowAdjForm,
@@ -158,7 +165,14 @@ impl EasyHarvest {
     fn on_stats_loaded(
         &mut self,
         r#gen: u64,
-        result: Result<(YearBalance, HolidayStats, Vec<crate::stats::MonthSummary>), String>,
+        result: Result<
+            (
+                YearBalance,
+                HolidayStats,
+                Vec<easy_harvest_core::stats::MonthSummary>,
+            ),
+            String,
+        >,
     ) -> Task<Message> {
         if r#gen != self.stats_gen {
             return Task::none();
@@ -189,13 +203,13 @@ impl EasyHarvest {
                         let epd = self.settings.expected_hours_per_day();
                         self.settings.carryover.insert(
                             next,
-                            crate::holidays::YearCarryover {
+                            easy_harvest_core::holidays::YearCarryover {
                                 overtime_hours: bal.total_balance,
                                 holiday_hours: hols.days_remaining * epd,
                                 ..Default::default()
                             },
                         );
-                        if let Err(e) = crate::store::settings::save(&self.settings) {
+                        if let Err(e) = easy_harvest_store::settings::save(&self.settings) {
                             self.error_banner = Some(format!("Failed to save settings: {e}"));
                         }
                     }
@@ -278,14 +292,14 @@ impl EasyHarvest {
         let id = self.overtime_adjustments.next_id;
         self.overtime_adjustments.next_id += 1;
         self.overtime_adjustments.adjustments_for_mut(year).push(
-            crate::state::overtime_adjustments::OvertimeAdjustment {
+            easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment {
                 id,
                 date: validated.date.iso(),
                 hours: validated.hours,
                 reason: validated.reason,
             },
         );
-        if let Err(e) = crate::store::overtime_adjustments::save(
+        if let Err(e) = easy_harvest_store::overtime_adjustments::save(
             &self.overtime_adjustments,
             &self.settings.data_dir,
         ) {
@@ -320,7 +334,7 @@ impl EasyHarvest {
         self.overtime_adjustments
             .adjustments_for_mut(year)
             .retain(|a| a.id != id);
-        if let Err(e) = crate::store::overtime_adjustments::save(
+        if let Err(e) = easy_harvest_store::overtime_adjustments::save(
             &self.overtime_adjustments,
             &self.settings.data_dir,
         ) {

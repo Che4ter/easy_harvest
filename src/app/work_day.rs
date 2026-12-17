@@ -1,5 +1,5 @@
 use super::{EasyHarvest, Message, Task, UnsubmittedMsg};
-use crate::time::Time;
+use easy_harvest_core::time::Time;
 
 // ── Work Day edit state ─────────────────────────────────────────────────────
 
@@ -167,7 +167,7 @@ impl EasyHarvest {
         if let Some(ended_at) = day.end_time
             && ended_at < now.time()
         {
-            day.breaks.push(crate::state::work_day::Break {
+            day.breaks.push(easy_harvest_core::state::work_day::Break {
                 start: ended_at,
                 end: Some(now.time()),
             });
@@ -244,7 +244,7 @@ impl EasyHarvest {
                         return None;
                     }
                 }
-                Some(crate::state::work_day::Break { start, end })
+                Some(easy_harvest_core::state::work_day::Break { start, end })
             })
             .collect();
 

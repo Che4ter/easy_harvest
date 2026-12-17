@@ -269,7 +269,8 @@ impl EasyHarvest {
         };
         match result {
             Ok(bytes) => {
-                if !crate::update_installer::verify_checksum(&bytes, &assets.expected_sha256) {
+                if !easy_harvest_update::installer::verify_checksum(&bytes, &assets.expected_sha256)
+                {
                     self.update_state = UpdateState::Failed {
                         reason:
                             "Downloaded update failed verification — try again or download manually"
@@ -282,7 +283,7 @@ impl EasyHarvest {
                 Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || {
-                            crate::update_installer::install_and_relaunch(&bytes)
+                            easy_harvest_update::installer::install_and_relaunch(&bytes)
                         })
                         .await
                         .unwrap_or_else(|e| install_join_failure(&e))
@@ -400,7 +401,7 @@ impl EasyHarvest {
             self.settings_form.first_work_day_input = self
                 .settings
                 .first_work_day
-                .map_or_default(crate::time::Date::swiss);
+                .map_or_default(easy_harvest_core::time::Date::swiss);
             self.settings_form.saved.profile = false;
             self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
             self.settings_form.saved.data_dir = false;
@@ -508,8 +509,8 @@ impl EasyHarvest {
 /// idempotent to redo).
 pub(super) fn install_join_failure(
     e: &tokio::task::JoinError,
-) -> Result<(), crate::update_installer::InstallError> {
-    Err(crate::update_installer::InstallError::ReplaceFailed(
+) -> Result<(), easy_harvest_update::installer::InstallError> {
+    Err(easy_harvest_update::installer::InstallError::ReplaceFailed(
         super::report(e),
     ))
 }

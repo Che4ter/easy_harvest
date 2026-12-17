@@ -2,9 +2,9 @@
 
 use super::ProjectCache;
 use super::tasks::{load_project_cache, save_project_cache};
-use crate::harvest::client::HarvestClient;
-use crate::harvest::models::ProjectAssignment;
-use crate::time::Timestamp;
+use easy_harvest_core::models::ProjectAssignment;
+use easy_harvest_core::time::Timestamp;
+use easy_harvest_harvest::client::HarvestClient;
 
 /// The project assignments: the cache first (24-hour TTL) unless `force`, else Harvest, whose answer
 /// is cached again. The cache is read and written on the blocking pool.

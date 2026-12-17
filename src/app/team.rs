@@ -2,10 +2,13 @@ use super::{
     EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
     Task, YearBalance,
 };
-use crate::holidays::YearCarryover;
-use crate::state::{cache::UserDirectoryCache, team::TeamMember};
-use crate::store;
-use crate::time::Date;
+use easy_harvest_core::holidays::YearCarryover;
+use easy_harvest_core::models::User;
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
+use easy_harvest_core::state::{cache::UserDirectoryCache, team::TeamMember};
+use easy_harvest_core::stats::first_missing_carryover_year;
+use easy_harvest_core::time::Date;
+use easy_harvest_store as store;
 use std::collections::{BTreeMap, HashMap};
 
 // ── Sub-state ────────────────────────────────────────────────────────────────
@@ -44,7 +47,7 @@ pub struct TeamPageState {
     /// Company user directory for the "add member" roster picker.
     /// Populated from `UserDirectoryCache` (or a live fetch) on first use of
     /// the Team page — empty and unused for non-admin accounts.
-    pub directory: Vec<crate::harvest::models::User>,
+    pub directory: Vec<User>,
     pub directory_loading: bool,
     pub directory_error: Option<String>,
     /// Search text typed into the roster picker; also doubles as the
@@ -101,7 +104,7 @@ pub enum TeamMsg {
     DirectoryEnsureLoaded,
     /// Force a live re-fetch, bypassing the cache ("↺ Refresh directory").
     DirectoryRefresh,
-    DirectoryLoaded(Result<Vec<crate::harvest::models::User>, String>),
+    DirectoryLoaded(Result<Vec<User>, String>),
     DirectoryQueryChanged(String),
     /// User picked a directory entry — fills the add-member name/ID fields.
     DirectoryPick(i64),
@@ -466,12 +469,12 @@ impl EasyHarvest {
                 self.team_settings
                     .member(id)
                     .and_then(|m| m.first_work_day)
-                    .map_or_default(crate::time::Date::swiss)
+                    .map_or_default(Date::swiss)
             });
         let raw = raw.trim().to_string();
         let parsed = if raw.is_empty() {
             None
-        } else if let Some(d) = crate::time::Date::parse_swiss(&raw) {
+        } else if let Some(d) = Date::parse_swiss(&raw) {
             Some(d)
         } else {
             self.error_banner = Some("Invalid first work day — use DD.MM.YYYY.".into());
@@ -603,7 +606,7 @@ impl EasyHarvest {
         };
         let start = fwd.year();
         let r#gen = *self.team.carryover_sync_gen.entry(id).or_default();
-        match crate::stats::first_missing_carryover_year(&member.carryover, start, current_year) {
+        match first_missing_carryover_year(&member.carryover, start, current_year) {
             Some(first_missing) => self.load_team_carryover_sync_task(member, first_missing, r#gen),
             None => Task::none(),
         }
@@ -658,8 +661,7 @@ impl EasyHarvest {
         let current_year = self.now.date().year();
         let chain_finished = self.team_settings.member(id).is_some_and(|m| {
             m.first_work_day.is_some_and(|fwd| {
-                crate::stats::first_missing_carryover_year(&m.carryover, fwd.year(), current_year)
-                    .is_none()
+                first_missing_carryover_year(&m.carryover, fwd.year(), current_year).is_none()
             })
         });
         if chain_finished {
@@ -726,7 +728,7 @@ impl EasyHarvest {
             member
                 .overtime_adjustments
                 .adjustments_for_mut(adj_year)
-                .push(crate::state::overtime_adjustments::OvertimeAdjustment {
+                .push(OvertimeAdjustment {
                     id: adj_id,
                     date: validated.date.iso(),
                     hours: validated.hours,
@@ -812,10 +814,7 @@ impl EasyHarvest {
     }
 
     /// Stores the user directory and writes it to the cache file.
-    fn on_team_directory_loaded(
-        &mut self,
-        result: Result<Vec<crate::harvest::models::User>, String>,
-    ) -> Task<Message> {
+    fn on_team_directory_loaded(&mut self, result: Result<Vec<User>, String>) -> Task<Message> {
         self.team.directory_loading = false;
         match result {
             Ok(users) => {

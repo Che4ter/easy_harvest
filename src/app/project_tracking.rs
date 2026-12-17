@@ -1,10 +1,13 @@
 use super::{EasyHarvest, Message, ProjectAssignment, Task, TimeEntry};
 use std::collections::HashMap;
 
-use crate::harvest::models::ProjectBudgetReport;
-use crate::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
-use crate::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
-use crate::store::{project_budgets as budget_file, project_tracking_layout as layout_file};
+use easy_harvest_core::budget_split::{
+    ManagedBudget, PersonSplit, managed_hour_budgets, personal_hour_budgets,
+};
+use easy_harvest_core::models::ProjectBudgetReport;
+use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
+use easy_harvest_core::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
+use easy_harvest_store::{project_budgets as budget_file, project_tracking_layout as layout_file};
 
 // ── Page state ──────────────────────────────────────────────────────────────
 
@@ -14,7 +17,7 @@ pub struct BudgetSummary {
     pub used_hours: f64,
     pub remaining_hours: f64,
     pub pct_used: f64,
-    pub split: super::PersonSplit,
+    pub split: PersonSplit,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -91,7 +94,7 @@ impl BudgetForm {
 #[derive(Debug, Clone)]
 pub enum SplitState {
     Loading,
-    Ready(super::PersonSplit),
+    Ready(PersonSplit),
     Failed,
 }
 
@@ -114,7 +117,7 @@ pub struct ProjectTrackingPageState {
     pub summaries: Vec<BudgetSummary>,
     pub form: Option<BudgetForm>,
     /// Harvest hour budgets of projects the user manages (year-independent).
-    pub managed: Vec<super::ManagedBudget>,
+    pub managed: Vec<ManagedBudget>,
     pub managed_splits: HashMap<i64, SplitState>,
     pub managed_loading: bool,
     pub layout: ProjectTrackingLayout,
@@ -127,8 +130,8 @@ impl ProjectTrackingPageState {
     pub fn new(
         data_dir: &std::path::Path,
         year: i32,
-        today: crate::time::Date,
-    ) -> (Self, Option<crate::store::io::CorruptFile>) {
+        today: easy_harvest_core::time::Date,
+    ) -> (Self, Option<easy_harvest_store::io::CorruptFile>) {
         let (budgets, backup) = budget_file::load(data_dir, today);
         let state = Self {
             budgets,
@@ -141,7 +144,7 @@ impl ProjectTrackingPageState {
 }
 
 /// Title of a managed card: `"{project} · {client}"`.
-pub(crate) fn managed_card_title(m: &super::ManagedBudget) -> String {
+pub(crate) fn managed_card_title(m: &ManagedBudget) -> String {
     format!("{} · {}", m.project_name, m.client_name)
 }
 
@@ -208,7 +211,7 @@ pub enum ProjectTrackingMsg {
     EntriesLoaded(u64, Result<Vec<TimeEntry>, String>),
     /// `Ok(None)`: the user may not read budget reports (HTTP 403).
     ManagedLoaded(u64, Result<Option<ManagedData>, String>),
-    SplitLoaded(u64, i64, Result<super::PersonSplit, String>),
+    SplitLoaded(u64, i64, Result<PersonSplit, String>),
     HideCard(CardKey),
     UnhideCard(CardKey),
     ToggleShowHidden,
@@ -415,12 +418,9 @@ impl EasyHarvest {
         self.project_tracking.managed_loading = false;
         match result {
             Ok(Some((assignments, reports))) => {
-                let mut managed = super::budget_split::managed_hour_budgets(&assignments, &reports);
+                let mut managed = managed_hour_budgets(&assignments, &reports);
                 let managed_ids: Vec<i64> = managed.iter().map(|m| m.project_id).collect();
-                managed.extend(super::budget_split::personal_hour_budgets(
-                    &assignments,
-                    &managed_ids,
-                ));
+                managed.extend(personal_hour_budgets(&assignments, &managed_ids));
                 self.project_tracking.managed_splits = managed
                     .iter()
                     .map(|m| (m.project_id, SplitState::Loading))
@@ -446,7 +446,7 @@ impl EasyHarvest {
         &mut self,
         r#gen: u64,
         project_id: i64,
-        result: Result<super::PersonSplit, String>,
+        result: Result<PersonSplit, String>,
     ) -> Task<Message> {
         if r#gen != self.managed_budgets_gen {
             return Task::none();
@@ -862,8 +862,8 @@ impl EasyHarvest {
 mod tests {
     use super::*;
 
-    fn managed(project_id: i64, project_name: &str) -> super::super::ManagedBudget {
-        super::super::ManagedBudget {
+    fn managed(project_id: i64, project_name: &str) -> ManagedBudget {
+        ManagedBudget {
             project_id,
             project_name: project_name.to_string(),
             client_name: "Client".to_string(),

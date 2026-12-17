@@ -41,7 +41,7 @@ impl EntryForm {
 
     pub fn for_entry(
         entry: &TimeEntry,
-        options: &[crate::state::favorites::ProjectOption],
+        options: &[easy_harvest_core::state::favorites::ProjectOption],
     ) -> Self {
         let display = format!(
             "{} > {} — {}",
@@ -511,7 +511,7 @@ impl EasyHarvest {
             .work_day_store
             .get_or_default(self.current_date)
             .unbooked_hours(booked - editing_hours, now);
-        let total_mins = crate::state::work_day::hours_to_minutes(remaining);
+        let total_mins = easy_harvest_core::state::work_day::hours_to_minutes(remaining);
         let h = total_mins / 60;
         let m = total_mins % 60;
         if let Some(form) = &mut self.entry_form {
@@ -628,7 +628,9 @@ impl EasyHarvest {
 
         // Record usage in favorites
         self.favorites.record_use(opt.project_id, opt.task_id);
-        if let Err(e) = crate::store::favorites::save(&self.favorites, &self.settings.data_dir) {
+        if let Err(e) =
+            easy_harvest_store::favorites::save(&self.favorites, &self.settings.data_dir)
+        {
             self.error_banner = Some(format!("Failed to save favorites: {e}"));
         }
         self.recompute_project_options();
@@ -655,7 +657,7 @@ impl EasyHarvest {
     }
 
     fn update_entry_task(
-        client: crate::harvest::client::HarvestClient,
+        client: easy_harvest_harvest::client::HarvestClient,
         edit_id: i64,
         update: UpdateTimeEntry,
     ) -> Task<Message> {
@@ -671,7 +673,7 @@ impl EasyHarvest {
     }
 
     fn create_entry_task(
-        client: crate::harvest::client::HarvestClient,
+        client: easy_harvest_harvest::client::HarvestClient,
         create: CreateTimeEntry,
         start_timer: bool,
     ) -> Task<Message> {
@@ -699,6 +701,8 @@ impl EasyHarvest {
 
 /// Message for picking a template from the "More" list: the same path as
 /// pressing its chip.
-pub(crate) fn template_choice_message(choice: crate::state::templates::TemplateChoice) -> Message {
+pub(crate) fn template_choice_message(
+    choice: easy_harvest_core::state::templates::TemplateChoice,
+) -> Message {
     Message::Entry(Box::new(EntryMsg::TemplateApply(usize::from(choice))))
 }
