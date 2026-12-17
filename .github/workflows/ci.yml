@@ -52,6 +52,12 @@ jobs:
           CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: cargo doc
+        # Same as scripts/quality-gate.sh: a rustdoc warning fails the step.
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --locked
+
       - name: Disallowed paths in clippy.toml resolve
         run: scripts/check-disallowed.sh
 

@@ -173,7 +173,7 @@ test count; file and function size (longest 20); dependency count and
 ### 6.1 Bug register
 
 **Private** (owner, 2026-12-16): the register lives in
-the private evidence repository, `evidence/projects/easy_harvest/bug-register.md`, as
+the private evidence repository (its bug register), as
 buenzli keeps its Elixir project evidence; the public repo must not list
 security weaknesses before they are fixed. One row per real bug found by a new rule,
 lint, check or research-driven review: id, date, where (file and function),
@@ -193,7 +193,7 @@ a reachable input makes it panic.
 
 ### 6.2 Research
 
-Output (private, `evidence/research/` in the private evidence repository): a research document with the candidate rules, each with source,
+Output (private, in the private evidence repository): a research document with the candidate rules, each with source,
 section, version, and the proposed check (a lint name, a clippy.toml entry, a
 cargo-deny setting, or "review"). Strands: code/idioms, errors and panics,
 API and types, concurrency/async, security, testing, dependencies/supply
@@ -245,7 +245,7 @@ chain, architecture (§4). The candidates are then checked against easy_harvest
 
 - Un-ignore `/docs` and `/.claude` (keep `settings.local.json`, worktrees and
   any secrets ignored). Public: the docs, ADRs, architecture, rules, specs and
-  plans, and the final evaluation. Private (buenzli `evidence/`): the bug
+  plans, and the final evaluation. Private (the private evidence repository): the bug
   register, research notes, and the 2026-06 review files while they list
   open findings (owner, 2026-12-16: public docs, private register; security
   findings are disclosed only once fixed).

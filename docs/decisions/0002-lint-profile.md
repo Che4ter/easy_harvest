@@ -332,6 +332,7 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `panics` | `clippy::indexing_slicing` | 5 | 0 | d1ad600 |
 | `panics` | `clippy::missing_panics_doc` | 6 | 0 | d1ad600 |
 | `errors` | `clippy::let_underscore_must_use` | 21 Linux / 19 Windows → 0 | +15 | 8d713fd |
+| `errors` | `clippy::let_underscore_must_use` (tray menu discards folded into one helper) | 14 → 6 | -8 | 3da19a7 |
 | `errors` | `clippy::map_err_ignore` | 2 Linux / 2 Windows → 0 | 0 | f55b746 |
 | `errors` | `clippy::print_stderr` | 8 Linux / 8 Windows → 0 | 0 | 5b545c2 |
 | `errors` | `clippy::print_stdout` | 0 Linux / 0 Windows → 0 | 0 | 5b545c2 |
