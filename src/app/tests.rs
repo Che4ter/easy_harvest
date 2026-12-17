@@ -5245,8 +5245,9 @@ fn toggling_test_versions_saves_the_setting_and_starts_a_check() {
     let task = app.update(Message::TestVersionsToggled(true));
     assert_eq!(app.settings.update_channel, UpdateChannel::Test);
     assert!(task.units() > 0);
-    let saved = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
-    assert!(saved.contains("\"update_channel\": \"test\""), "{saved}");
+    let (reloaded, corrupt) = easy_harvest_store::settings::load(dir.path());
+    assert!(corrupt.is_none());
+    assert_eq!(reloaded.update_channel, UpdateChannel::Test);
 }
 
 #[test]
@@ -5264,8 +5265,9 @@ fn toggling_test_versions_during_a_download_or_install_starts_no_check_and_keeps
     assert_eq!(task.units(), 0);
     assert!(matches!(app.update_state, UpdateState::Installing { .. }));
     assert_eq!(app.settings.update_channel, UpdateChannel::Test);
-    let saved = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
-    assert!(saved.contains("\"update_channel\": \"test\""), "{saved}");
+    let (reloaded, corrupt) = easy_harvest_store::settings::load(dir.path());
+    assert!(corrupt.is_none());
+    assert_eq!(reloaded.update_channel, UpdateChannel::Test);
 }
 
 #[test]
@@ -5284,11 +5286,20 @@ fn a_check_result_from_the_old_channel_is_dropped() {
 fn turning_the_setting_off_clears_an_offered_beta_once_the_stable_check_reports_nothing() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.update_channel = UpdateChannel::Stable;
+    app.settings.update_channel = UpdateChannel::Test;
     app.update_state = UpdateState::Available {
         tag: "v1.13.0-beta.2".into(),
         assets: None,
     };
+    drop(app.update(Message::TestVersionsToggled(false)));
+    // A test-channel check still in flight reports a newer beta: it must not land.
+    drop(app.update(Message::UpdateCheckResult(
+        Channel::Test,
+        Some(("v1.13.0-beta.3".into(), None)),
+    )));
+    assert!(
+        matches!(&app.update_state, UpdateState::Available { tag, .. } if tag == "v1.13.0-beta.2")
+    );
     drop(app.update(Message::UpdateCheckResult(Channel::Stable, None)));
     assert!(matches!(app.update_state, UpdateState::Idle));
 }
