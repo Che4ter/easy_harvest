@@ -5283,7 +5283,7 @@ fn a_check_result_from_the_old_channel_is_dropped() {
 }
 
 #[test]
-fn turning_the_setting_off_clears_an_offered_beta_once_the_stable_check_reports_nothing() {
+fn turning_the_setting_off_withdraws_an_offered_beta_at_once_and_drops_a_stale_test_result() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
     app.settings.update_channel = UpdateChannel::Test;
@@ -5291,15 +5291,30 @@ fn turning_the_setting_off_clears_an_offered_beta_once_the_stable_check_reports_
         tag: "v1.13.0-beta.2".into(),
         assets: None,
     };
-    drop(app.update(Message::TestVersionsToggled(false)));
+    let task = app.update(Message::TestVersionsToggled(false));
+    assert!(task.units() > 0);
+    assert!(matches!(app.update_state, UpdateState::Idle));
     // A test-channel check still in flight reports a newer beta: it must not land.
     drop(app.update(Message::UpdateCheckResult(
         Channel::Test,
         Some(("v1.13.0-beta.3".into(), None)),
     )));
-    assert!(
-        matches!(&app.update_state, UpdateState::Available { tag, .. } if tag == "v1.13.0-beta.2")
-    );
-    drop(app.update(Message::UpdateCheckResult(Channel::Stable, None)));
+    assert!(matches!(app.update_state, UpdateState::Idle));
+}
+
+#[test]
+fn turning_the_setting_off_withdraws_a_failed_beta_install() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.update_channel = UpdateChannel::Test;
+    app.update_state = UpdateState::Failed {
+        reason: "boom".into(),
+        assets: UpdateAssets {
+            binary_url: "https://example.invalid/b".into(),
+            expected_sha256: "00".into(),
+            size: None,
+        },
+    };
+    drop(app.update(Message::TestVersionsToggled(false)));
     assert!(matches!(app.update_state, UpdateState::Idle));
 }

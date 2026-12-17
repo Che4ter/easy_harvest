@@ -35,6 +35,16 @@ impl EasyHarvest {
             UpdateChannel::Stable
         };
         self.save_settings_or_warn();
+        if !on
+            && matches!(
+                self.update_state,
+                UpdateState::Available { .. } | UpdateState::Failed { .. }
+            )
+        {
+            // An offer made under the test channel must not stay installable while the
+            // stable re-check runs.
+            self.update_state = UpdateState::Idle;
+        }
         match self.update_state {
             UpdateState::Idle | UpdateState::Available { .. } | UpdateState::Failed { .. } => {
                 Self::check_for_update_task(Channel::from_setting(on))
