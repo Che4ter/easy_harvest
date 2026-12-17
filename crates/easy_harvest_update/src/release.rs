@@ -57,9 +57,9 @@ fn parse_semver(v: &str) -> Option<Version> {
         None => (v, None),
     };
     let mut parts = core.split('.');
-    let major: u32 = parts.next()?.parse().ok()?;
-    let minor: u32 = parts.next()?.parse().ok()?;
-    let patch: u32 = parts.next()?.parse().ok()?; // patch is required
+    let major = canonical_number(parts.next()?)?;
+    let minor = canonical_number(parts.next()?)?;
+    let patch = canonical_number(parts.next()?)?; // patch is required
     if parts.next().is_some() {
         return None;
     }
@@ -221,7 +221,23 @@ mod tests {
     #[test]
     fn malformed_tags_are_rejected() {
         for tag in [
-            "", "v", "latest", "v1", "v1.6", "v1.6.", "v1..2", "v1.6.x", "v1.6.2.3", "v-1.6.2",
+            "",
+            "v",
+            "latest",
+            "v1",
+            "v1.6",
+            "v1.6.",
+            "v1..2",
+            "v1.6.x",
+            "v1.6.2.3",
+            "v-1.6.2",
+            "v1.06.0",
+            "v01.6.0",
+            "v1.6.00",
+            "v1.+2.3",
+            "v+1.2.3",
+            "v1.2.03",
+            "v1.2.3-beta.01",
         ] {
             assert_eq!(parse_semver(tag), None, "{tag:?}");
         }
