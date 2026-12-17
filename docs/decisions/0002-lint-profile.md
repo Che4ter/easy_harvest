@@ -295,7 +295,7 @@ checks to `ci-hardening` (defined in the theme table above).
 | RSDEP-13 | zizmor `artipacked` | `ci-hardening` |
 | RSDEP-14, RSDEP-18 | zizmor `excessive-permissions` | `ci-hardening` |
 | RSDEP-15 | `cargo::missing_lints_inheritance` | `structure` (after the crate split) |
-| RSDESIGN-02 | a test over `use crate::` paths, then cargo | `structure` |
+| RSDESIGN-02 | a test over `use crate::` paths, then cargo | `structure` (done: Task 33, `tests/layering.rs`, commit 49c193a) |
 | RSDESIGN-03 | `cargo tree -p <core crate> -e normal` | `structure` |
 | RSDESIGN-04 | `clippy::disallowed_methods` in the core crate's `clippy.toml` | `structure` |
 | RSDESIGN-05 | `cargo tree -p <core crate> -e dev` | `structure` |

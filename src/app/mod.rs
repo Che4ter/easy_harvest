@@ -1,23 +1,23 @@
-use iced::font::Family;
 use iced::widget::{Space, button, container, row, text};
-use iced::{self, Color, Element, Font, Subscription, Task, Theme, font, keyboard, window};
+use iced::{self, Color, Element, Subscription, Task, Theme, font, keyboard, window};
 
+use crate::autostart;
 use crate::harvest::client::HarvestClient;
 use crate::harvest::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, UpdateTimeEntry};
-use crate::state::bootstrap::BootstrapConfig;
 use crate::state::cache::ProjectCache;
 use crate::state::favorites::{Favorites, ProjectOption};
 use crate::state::overtime_adjustments::OvertimeAdjustmentStore;
-use crate::state::persistence::WorkDayStore;
-use crate::state::settings::{PublicHoliday, Settings, swiss_public_holidays};
+use crate::state::settings::Settings;
 use crate::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use crate::state::work_day::WorkPhase;
-use crate::stats::{HolidayStats, YearBalance, year_to_date_balance};
+use crate::stats::{HolidayStats, YearBalance};
+use crate::store::bootstrap::BootstrapConfig;
+use crate::store::persistence::WorkDayStore;
 use crate::time::{Date, LocalDateTime, Timestamp};
 use crate::ui::{
-    billable_view, day_view, project_tracking_view, settings_view, stats_view, team_view,
-    vacation_view,
+    ACCENT, BACKGROUND, DANGER, SUCCESS, TEXT_PRIMARY, billable_view, day_view,
+    project_tracking_view, settings_view, stats_view, team_view, vacation_view,
 };
 use crate::update_installer::{InstallError, UpdateAssets};
 
@@ -29,8 +29,8 @@ use crate::update_installer::{InstallError, UpdateAssets};
 /// secret or a response body.
 pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
     let path = e
-        .downcast_ref::<crate::state::StoreError>()
-        .and_then(crate::state::StoreError::path);
+        .downcast_ref::<crate::store::StoreError>()
+        .and_then(crate::store::StoreError::path);
     if let Some(path) = path {
         tracing::error!(error = %e, path = %path.display(), "operation failed");
     } else {
@@ -82,104 +82,6 @@ pub use work_day::WorkDayMsg;
 
 #[cfg(test)]
 mod tests;
-
-// ── Fonts ────────────────────────────────────────────────────────────────────
-
-pub const FONT_REGULAR: Font = Font {
-    family: Family::Name("Inter"),
-    weight: iced::font::Weight::Normal,
-    stretch: iced::font::Stretch::Normal,
-    style: iced::font::Style::Normal,
-};
-
-pub const FONT_MEDIUM: Font = Font {
-    family: Family::Name("Inter"),
-    weight: iced::font::Weight::Medium,
-    stretch: iced::font::Stretch::Normal,
-    style: iced::font::Style::Normal,
-};
-
-pub const FONT_SEMIBOLD: Font = Font {
-    family: Family::Name("Inter"),
-    weight: iced::font::Weight::Semibold,
-    stretch: iced::font::Stretch::Normal,
-    style: iced::font::Style::Normal,
-};
-
-// ── Palette ──────────────────────────────────────────────────────────────────
-
-/// Harvest orange accent used throughout the UI.
-pub const ACCENT: Color = Color {
-    r: 1.0,
-    g: 0.49,
-    b: 0.0,
-    a: 1.0,
-};
-
-pub const SURFACE: Color = Color {
-    r: 0.122,
-    g: 0.133,
-    b: 0.173,
-    a: 1.0,
-};
-
-pub const SURFACE_RAISED: Color = Color {
-    r: 0.165,
-    g: 0.180,
-    b: 0.231,
-    a: 1.0,
-};
-
-pub const SURFACE_HOVER: Color = Color {
-    r: 0.200,
-    g: 0.215,
-    b: 0.270,
-    a: 1.0,
-};
-
-pub const TEXT_PRIMARY: Color = Color {
-    r: 0.886,
-    g: 0.898,
-    b: 0.933,
-    a: 1.0,
-};
-
-pub const TEXT_MUTED: Color = Color {
-    r: 0.529,
-    g: 0.557,
-    b: 0.647,
-    a: 1.0,
-};
-
-pub const SUCCESS: Color = Color {
-    r: 0.369,
-    g: 0.820,
-    b: 0.545,
-    a: 1.0,
-};
-
-pub const DANGER: Color = Color {
-    r: 0.957,
-    g: 0.357,
-    b: 0.412,
-    a: 1.0,
-};
-
-/// Amber warning — used for "almost there" progress states.
-pub const WARNING: Color = Color {
-    r: 0.961,
-    g: 0.620,
-    b: 0.043,
-    a: 1.0,
-};
-
-/// Root background — the darkest layer behind all content.
-pub const BACKGROUND: Color = Color {
-    r: 0.100,
-    g: 0.110,
-    b: 0.145,
-    a: 1.0,
-};
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
@@ -367,7 +269,7 @@ pub struct EasyHarvest {
     pub settings: Settings,
     pub client: Option<HarvestClient>,
     /// Where the Harvest API token is persisted (the OS credential store).
-    pub credentials: Box<dyn crate::state::token::CredentialStore>,
+    pub credentials: Box<dyn crate::store::token::CredentialStore>,
     /// Harvest user-id of the authenticated account.
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
@@ -564,27 +466,30 @@ pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
 /// Load every start-up store below the bootstrap's data directory.
 /// `bootstrap_corrupt` is the report of the bootstrap load, which happens
 /// before this (it reads the OS config directory, not the data directory).
+/// `autostart_enabled` is the OS autostart state the settings page shows.
 fn load_startup_stores(
     bootstrap: &BootstrapConfig,
-    bootstrap_corrupt: Option<crate::state::io::CorruptFile>,
+    bootstrap_corrupt: Option<crate::store::io::CorruptFile>,
     today: Date,
+    autostart_enabled: bool,
 ) -> StartupStores {
     let mut corrupt = Vec::new();
     corrupt.extend(bootstrap_corrupt);
-    let (settings, c) = Settings::load(&bootstrap.data_dir);
+    let (mut settings, c) = crate::store::settings::load(&bootstrap.data_dir);
+    settings.autostart = autostart_enabled;
     corrupt.extend(c);
     let (work_day_store, c) = WorkDayStore::load(&settings.data_dir, today.year(), today.month());
     corrupt.extend(c);
-    let (favorites, c) = Favorites::load(&settings.data_dir);
+    let (favorites, c) = crate::store::favorites::load(&settings.data_dir);
     corrupt.extend(c);
-    let (templates, c) = Templates::load(&settings.data_dir);
+    let (templates, c) = crate::store::templates::load(&settings.data_dir);
     corrupt.extend(c);
     let (project_tracking, c) =
         ProjectTrackingPageState::new(&settings.data_dir, today.year(), today);
     corrupt.extend(c);
-    let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(&settings.data_dir);
+    let (overtime_adjustments, c) = crate::store::overtime_adjustments::load(&settings.data_dir);
     corrupt.extend(c);
-    let (team_settings, c) = crate::state::team::TeamSettings::load(&settings.data_dir);
+    let (team_settings, c) = crate::store::team::load(&settings.data_dir);
     corrupt.extend(c);
     StartupStores {
         settings,
@@ -594,7 +499,7 @@ fn load_startup_stores(
         project_tracking,
         overtime_adjustments,
         team_settings,
-        banner: crate::state::io::corrupt_banner(&corrupt),
+        banner: crate::store::io::corrupt_banner(&corrupt),
     }
 }
 
@@ -640,7 +545,7 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
 
-        let (bootstrap, bootstrap_corrupt) = BootstrapConfig::load();
+        let (bootstrap, boot_corrupt) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         let clock = Clock::System;
         let now_stamp = clock.now();
@@ -655,17 +560,17 @@ impl EasyHarvest {
             overtime_adjustments,
             team_settings,
             banner: startup_banner,
-        } = load_startup_stores(&bootstrap, bootstrap_corrupt, today);
+        } = load_startup_stores(&bootstrap, boot_corrupt, today, autostart::is_enabled());
         let startup_banner =
             join_notices(startup_banner, logging.check_data_dir(&settings.data_dir));
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
-        let credentials: Box<dyn crate::state::token::CredentialStore> =
-            Box::new(crate::state::token::OsKeyring);
+        let credentials: Box<dyn crate::store::token::CredentialStore> =
+            Box::new(crate::store::token::OsKeyring);
         // Migrates a legacy plaintext token file; applied below by
         // `apply_token_load` (with no token the Settings page opens).
-        let loaded_token = crate::state::token::load(&*credentials, &settings.data_dir);
+        let loaded_token = crate::store::token::load(&*credentials, &settings.data_dir);
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
@@ -813,7 +718,7 @@ impl EasyHarvest {
 
     /// Apply the token loaded at startup: build the client, pick the first
     /// page and keep any storage problem as the token notice.
-    fn apply_token_load(&mut self, loaded: crate::state::token::TokenLoad) {
+    fn apply_token_load(&mut self, loaded: crate::store::token::TokenLoad) {
         self.token_notice = loaded.notice();
         self.client = loaded
             .token
@@ -839,8 +744,8 @@ impl EasyHarvest {
             ..Default::default()
         };
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
-        let overtime_adjustments = OvertimeAdjustmentStore::load(data_dir).0;
-        let team_settings = crate::state::team::TeamSettings::load(data_dir).0;
+        let overtime_adjustments = crate::store::overtime_adjustments::load(data_dir).0;
+        let team_settings = crate::store::team::load(data_dir).0;
         // 2025-01-15 12:00:00 UTC.
         let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
         let clock = Clock::Fixed(now_stamp);
@@ -851,7 +756,7 @@ impl EasyHarvest {
             now_stamp,
             settings,
             client: None,
-            credentials: Box::new(crate::state::token::fake::MemoryStore::default()),
+            credentials: Box::new(crate::store::token::fake::MemoryStore::default()),
             harvest_user_id: None,
             harvest_user_is_admin: false,
             assignments: Vec::new(),

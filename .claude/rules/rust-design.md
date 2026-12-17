@@ -11,7 +11,7 @@ paths:
 ## Layers
 
 - **RSDESIGN-01** Domain calculations are functions on plain data that take their inputs as arguments; they never take the whole app state and do no file, network, keyring or clock access. *(review: does the calculation reach outside its arguments?)*
-- **RSDESIGN-02** Dependencies point one way: core depends on nothing of the app, infrastructure (API client, store, platform) on core, the app and UI on all. *(planned check: a test over `use crate::` paths until the crate split, then cargo (theme structure))*
+- **RSDESIGN-02** Dependencies point one way: core depends on nothing of the app, infrastructure (API client, store, platform) on core, the app and UI on all. *(check: tests/layering.rs until the crate split, then cargo)*
 - **RSDESIGN-03** The core crate's `[dependencies]` list no runtime, I/O, GUI or OS crate. *(planned check: `cargo tree -p <core crate> -e normal` in CI (theme structure))*
 - **RSDESIGN-04** The core crate has its own `clippy.toml` whose `disallowed-methods` names, by function path (clippy ignores a module path), each function in `std::fs` and each constructor in `std::net`, plus `std::process::Command::new`, `std::env::var`, `std::thread::spawn` and the clock reads. Clippy cannot see calls inside a dependency: the one such read core keeps, the system time zone behind `Timestamp::to_local` (jiff reads `TZ` and the zone database), is named in the codemap invariants, and core tests do not call it. *(planned check: clippy::disallowed_methods in the core crate (theme structure))*
 - **RSDESIGN-05** Core-crate tests use in-memory data only; file-system tests belong to the store crate. *(planned check: `cargo tree -p <core crate> -e dev` has no tempfile (theme structure))*

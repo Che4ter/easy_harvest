@@ -1,9 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 use super::overtime_adjustments::OvertimeAdjustmentStore;
-use super::settings::{YearCarryover, effective_holiday_days};
+use crate::holidays::{YearCarryover, effective_holiday_days};
 
 fn default_work_percentage() -> f64 {
     1.0
@@ -63,27 +62,6 @@ pub struct TeamSettings {
 }
 
 impl TeamSettings {
-    pub fn path(data_dir: &Path) -> PathBuf {
-        data_dir.join("team_settings.json")
-    }
-
-    /// The second value is the corrupt-file report when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
-        super::io::load_or_default(&Self::path(data_dir))
-    }
-
-    /// Persist the team settings in `data_dir`.
-    ///
-    /// # Errors
-    ///
-    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
-        super::io::create_dir(data_dir)?;
-        let path = Self::path(data_dir);
-        let json = super::io::to_json(&path, self)?;
-        super::io::atomic_write(&path, &json)
-    }
-
     pub fn member(&self, harvest_user_id: i64) -> Option<&TeamMember> {
         self.members
             .iter()
@@ -160,37 +138,5 @@ mod tests {
         assert!(ts.member(999).is_none());
         ts.member_mut(1).unwrap().display_name = "Renamed".into();
         assert_eq!(ts.member(1).unwrap().display_name, "Renamed");
-    }
-
-    #[test]
-    fn save_load_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut ts = TeamSettings::default();
-        let mut m = member(42);
-        m.display_name = "Gian Luca's Report".into();
-        m.carryover.insert(
-            2026,
-            YearCarryover {
-                overtime_hours: 3.5,
-                ..Default::default()
-            },
-        );
-        ts.members.push(m);
-        ts.save(dir.path()).unwrap();
-
-        let loaded = TeamSettings::load(dir.path()).0;
-        assert_eq!(loaded.members.len(), 1);
-        assert_eq!(
-            loaded.member(42).unwrap().display_name,
-            "Gian Luca's Report"
-        );
-        assert_eq!(loaded.member(42).unwrap().overtime_carryover_for(2026), 3.5);
-    }
-
-    #[test]
-    fn load_missing_file_returns_default() {
-        let dir = tempfile::tempdir().unwrap();
-        let ts = TeamSettings::load(dir.path()).0;
-        assert!(ts.members.is_empty());
     }
 }

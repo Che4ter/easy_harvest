@@ -11,8 +11,8 @@
 
 use easy_harvest::harvest::client::{HarvestClient, HarvestError};
 use easy_harvest::harvest::models::{CreateTimeEntry, UpdateTimeEntry};
-use easy_harvest::state::token;
 use easy_harvest::stats;
+use easy_harvest::store::token;
 use easy_harvest::time::Date;
 
 /// Today's date on the local wall clock (live tests need the real day).

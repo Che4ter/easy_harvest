@@ -1,8 +1,5 @@
 use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
-use std::sync::{Arc, Mutex};
 
-use iced::Subscription;
-use iced::advanced::subscription::{self, EventStream};
 use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -49,7 +46,7 @@ pub enum TrayError {
     InitTimedOut(#[source] RecvTimeoutError),
 }
 
-/// Commands sent from the iced subscription to the OS tray thread.
+/// Commands sent from the app to the OS tray thread.
 enum TrayCommand {
     UpdatePhase(WorkPhase),
 }
@@ -169,17 +166,17 @@ fn map_menu_event(id: &tray_icon::menu::MenuId, ids: &MenuIds) -> Option<TrayAct
     }
 }
 
-/// How long the subscription waits for the tray thread to report that the icon
+/// How long `Tray::start` waits for the tray thread to report that the icon
 /// is up.  GTK or Win32 start in well under a second; past 5 s something hangs
 /// and the app runs without a tray rather than waiting on it.
 const TRAY_INIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Wakes the tray thread out of its blocking wait on the platform event
 /// source.  Built on the tray thread, which knows its event source, and handed
-/// to the subscription with the ready signal.
+/// to the app with the ready signal.
 type Wake = Box<dyn Fn() + Send + Sync>;
 
-/// The subscription's end of the command channel to the tray thread.
+/// The app's end of the command channel to the tray thread.
 ///
 /// The tray thread sleeps in its platform event wait, not on the channel, so
 /// every command is followed by a wake.  Dropping this closes the channel and
@@ -276,7 +273,7 @@ mod platform {
     }
 }
 
-/// Run the tray thread's event loop until the subscription is dropped or the platform
+/// Run the tray thread's event loop until the `Tray` is dropped or the platform
 /// event source quits (`platform::wait_for_event` returns `false`: message loop or GTK quit).
 fn run_event_loop(
     tray_icon: &TrayIcon,
@@ -295,7 +292,7 @@ fn run_event_loop(
             if let Some(action) = map_menu_event(&event.id, &ids)
                 && action_tx.send(action).is_err()
             {
-                return; // subscription dropped
+                return; // handle dropped
             }
         }
 
@@ -324,7 +321,7 @@ fn run_event_loop(
                     ids = new_ids;
                 }
                 Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return, // subscription dropped
+                Err(TryRecvError::Disconnected) => return, // handle dropped
             }
         }
 
@@ -334,233 +331,145 @@ fn run_event_loop(
     }
 }
 
-/// Spawn the OS thread that owns the `TrayIcon`.
+/// The handle to the OS tray: the menu actions that come from it, and the
+/// commands that go to it.
 ///
-/// Returns a channel to receive tray actions from the menu, and the handle
-/// that sends phase-update commands to the tray thread.
-///
-/// # Errors
-///
-/// - [`TrayError::GtkInit`] if (Linux) GTK cannot be initialised.
-/// - [`TrayError::Icon`] if the embedded icon pixels are rejected.
-/// - [`TrayError::Build`] if the platform refuses to create the tray icon.
-/// - [`TrayError::ThreadSpawn`] if the tray thread cannot be spawned.
-/// - [`TrayError::InitTimedOut`] if the thread does not report back within [`TRAY_INIT_TIMEOUT`], or ends before it does.
-async fn spawn_tray_thread(
-    initial_phase: WorkPhase,
-) -> Result<(UnboundedReceiver<TrayAction>, TrayCommands), TrayError> {
-    let (action_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
-    let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<TrayCommand>();
+/// Dropping it ends the tray thread.
+pub struct Tray {
+    action_rx: UnboundedReceiver<TrayAction>,
+    cmds: TrayCommands,
+}
 
-    // One-shot channel so the spawned thread can report success or failure.
-    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<Result<Wake, TrayError>>();
+impl std::fmt::Debug for Tray {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Tray").finish_non_exhaustive()
+    }
+}
 
-    std::thread::Builder::new()
-        .name("tray-icon".into())
-        .spawn(move || {
-            // On Linux, tray-icon uses libappindicator which requires GTK.
-            // Initialize GTK on this thread so the tray can render.
-            #[cfg(target_os = "linux")]
-            if gtk::init().is_err() {
+/// What [`Tray::next_event`] wakes up for while the tray runs.
+#[derive(Debug)]
+pub enum TrayEvent {
+    /// The user picked a tray menu item or clicked the icon.
+    Action(TrayAction),
+    /// The app signalled a work-phase change; the caller sets the new phase.
+    PhaseChanged,
+}
+
+impl Tray {
+    /// Spawn the OS thread that owns the `TrayIcon`.
+    ///
+    /// # Errors
+    ///
+    /// - [`TrayError::GtkInit`] if (Linux) GTK cannot be initialised.
+    /// - [`TrayError::Icon`] if the embedded icon pixels are rejected.
+    /// - [`TrayError::Build`] if the platform refuses to create the tray icon.
+    /// - [`TrayError::ThreadSpawn`] if the tray thread cannot be spawned.
+    /// - [`TrayError::InitTimedOut`] if the thread does not report back within `TRAY_INIT_TIMEOUT` (5 seconds), or ends before it does.
+    pub async fn start(initial_phase: WorkPhase) -> Result<Self, TrayError> {
+        let (action_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
+        let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<TrayCommand>();
+
+        // One-shot channel so the spawned thread can report success or failure.
+        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<Result<Wake, TrayError>>();
+
+        std::thread::Builder::new()
+            .name("tray-icon".into())
+            .spawn(move || {
+                // On Linux, tray-icon uses libappindicator which requires GTK.
+                // Initialize GTK on this thread so the tray can render.
+                #[cfg(target_os = "linux")]
+                if gtk::init().is_err() {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the receiver may already be gone; the thread ends right after"
+                    )]
+                    let _ = ready_tx.send(Err(TrayError::GtkInit));
+                    return;
+                }
+
+                // Build initial menu and icon.
+                let icon = match Icon::from_rgba(TRAY_32.to_vec(), 64, 64) {
+                    Ok(i) => i,
+                    Err(e) => {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the receiver may already be gone; the thread ends right after"
+                        )]
+                        let _ = ready_tx.send(Err(TrayError::Icon(e)));
+                        return;
+                    }
+                };
+
+                let (menu, ids) = build_menu(initial_phase);
+
+                let tray_icon = match TrayIconBuilder::new()
+                    .with_tooltip("Easy Harvest")
+                    .with_icon(icon)
+                    .with_menu(Box::new(menu))
+                    .build()
+                {
+                    Ok(t) => t,
+                    Err(e) => {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the receiver may already be gone; the thread ends right after"
+                        )]
+                        let _ = ready_tx.send(Err(TrayError::Build(e)));
+                        return;
+                    }
+                };
+
                 #[expect(
                     clippy::let_underscore_must_use,
                     reason = "the receiver may already be gone; the thread ends right after"
                 )]
-                let _ = ready_tx.send(Err(TrayError::GtkInit));
-                return;
-            }
+                let _ = ready_tx.send(Ok(platform::waker()));
 
-            // Build initial menu and icon.
-            let icon = match Icon::from_rgba(TRAY_32.to_vec(), 64, 64) {
-                Ok(i) => i,
-                Err(e) => {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "the receiver may already be gone; the thread ends right after"
-                    )]
-                    let _ = ready_tx.send(Err(TrayError::Icon(e)));
-                    return;
-                }
-            };
+                run_event_loop(&tray_icon, ids, &action_tx, &cmd_rx);
+            })
+            .map_err(TrayError::ThreadSpawn)?;
 
-            let (menu, ids) = build_menu(initial_phase);
-
-            let tray_icon = match TrayIconBuilder::new()
-                .with_tooltip("Easy Harvest")
-                .with_icon(icon)
-                .with_menu(Box::new(menu))
-                .build()
-            {
-                Ok(t) => t,
-                Err(e) => {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "the receiver may already be gone; the thread ends right after"
-                    )]
-                    let _ = ready_tx.send(Err(TrayError::Build(e)));
-                    return;
-                }
-            };
-
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the receiver may already be gone; the thread ends right after"
-            )]
-            let _ = ready_tx.send(Ok(platform::waker()));
-
-            run_event_loop(&tray_icon, ids, &action_tx, &cmd_rx);
-        })
-        .map_err(TrayError::ThreadSpawn)?;
-
-    // Wait for the tray to initialise, without blocking a runtime thread.
-    match tokio::time::timeout(TRAY_INIT_TIMEOUT, ready_rx).await {
-        Ok(Ok(Ok(wake))) => Ok((
-            action_rx,
-            TrayCommands {
-                tx: Some(cmd_tx),
-                wake,
-            },
-        )),
-        Ok(Ok(Err(e))) => Err(e),
-        Ok(Err(_thread_ended)) => Err(TrayError::InitTimedOut(RecvTimeoutError::Disconnected)),
-        Err(_elapsed) => Err(TrayError::InitTimedOut(RecvTimeoutError::Timeout)),
-    }
-}
-
-/// What the subscription wakes up for while the tray runs.
-#[derive(Debug)]
-enum Wakeup {
-    /// The user picked a tray menu item or clicked the icon.
-    Action(TrayAction),
-    /// The app changed the work phase; the tray menu is rebuilt.
-    PhaseChanged,
-}
-
-/// Wait for the next tray action or phase change, without a timed wake-up.
-///
-/// A pending action comes before a pending phase change.  Once the tray
-/// thread has ended (`action_rx` closed), only phase changes come.
-async fn next_wakeup(action_rx: &mut UnboundedReceiver<TrayAction>, notify: &Notify) -> Wakeup {
-    // Both futures are cancel-safe: `recv` loses no message when dropped, and
-    // a `notify_one` with no waiter stays stored for the next `notified`.
-    tokio::select! {
-        biased;
-        // A closed channel yields `None`, which disables this branch.
-        Some(action) = action_rx.recv() => Wakeup::Action(action),
-        () = notify.notified() => Wakeup::PhaseChanged,
-    }
-}
-
-/// The app message for a tray action.
-fn action_message(action: &TrayAction) -> crate::app::Message {
-    use crate::app::{Message, WorkDayMsg};
-    match action {
-        TrayAction::ToggleWindow => Message::TrayToggle,
-        TrayAction::StartDay => Message::WorkDay(WorkDayMsg::Start),
-        TrayAction::StartBreak => Message::WorkDay(WorkDayMsg::StartBreak),
-        TrayAction::EndBreak => Message::WorkDay(WorkDayMsg::EndBreak),
-        TrayAction::EndDay => Message::WorkDay(WorkDayMsg::End),
-        TrayAction::ResumeDay => Message::WorkDay(WorkDayMsg::Resume),
-        TrayAction::Quit => Message::QuitApp,
-    }
-}
-
-enum TrayState {
-    Bootstrap(Arc<Mutex<WorkPhase>>, Arc<Notify>),
-    Active {
-        action_rx: UnboundedReceiver<TrayAction>,
-        cmds: TrayCommands,
-        notify: Arc<Notify>,
-        phase: Arc<Mutex<WorkPhase>>,
-    },
-    Failed,
-}
-
-struct TrayRecipe {
-    phase: Arc<Mutex<WorkPhase>>,
-    update_notify: Arc<Notify>,
-}
-
-impl subscription::Recipe for TrayRecipe {
-    type Output = crate::app::Message;
-
-    fn hash(&self, state: &mut subscription::Hasher) {
-        use std::hash::Hash;
-        "easy_harvest_tray".hash(state);
+        // Wait for the tray to initialise, without blocking a runtime thread.
+        match tokio::time::timeout(TRAY_INIT_TIMEOUT, ready_rx).await {
+            Ok(Ok(Ok(wake))) => Ok(Self {
+                action_rx,
+                cmds: TrayCommands {
+                    tx: Some(cmd_tx),
+                    wake,
+                },
+            }),
+            Ok(Ok(Err(e))) => Err(e),
+            Ok(Err(_thread_ended)) => Err(TrayError::InitTimedOut(RecvTimeoutError::Disconnected)),
+            Err(_elapsed) => Err(TrayError::InitTimedOut(RecvTimeoutError::Timeout)),
+        }
     }
 
-    fn stream(
-        self: Box<Self>,
-        _input: EventStream,
-    ) -> iced::futures::stream::BoxStream<'static, Self::Output> {
-        use crate::app::Message;
-        use iced::futures::stream;
-
-        Box::pin(stream::unfold(
-            TrayState::Bootstrap(self.phase, self.update_notify),
-            |state| async move {
-                match state {
-                    TrayState::Bootstrap(phase, notify) => {
-                        let initial_phase = phase.lock().map_or_default(|p| *p);
-                        match spawn_tray_thread(initial_phase).await {
-                            Ok((action_rx, cmds)) => Some((
-                                Message::TrayReady,
-                                TrayState::Active {
-                                    action_rx,
-                                    cmds,
-                                    notify,
-                                    phase,
-                                },
-                            )),
-                            Err(e) => {
-                                tracing::warn!(error = %e, "tray spawn failed");
-                                Some((Message::TrayUnavailable, TrayState::Failed))
-                            }
-                        }
-                    }
-                    TrayState::Active {
-                        mut action_rx,
-                        cmds,
-                        notify,
-                        phase,
-                    } => {
-                        let msg = match next_wakeup(&mut action_rx, &notify).await {
-                            Wakeup::Action(action) => action_message(&action),
-                            Wakeup::PhaseChanged => {
-                                let new_phase = phase.lock().map_or_default(|p| *p);
-                                cmds.send(TrayCommand::UpdatePhase(new_phase));
-                                Message::TrayMenuRefreshed
-                            }
-                        };
-                        Some((
-                            msg,
-                            TrayState::Active {
-                                action_rx,
-                                cmds,
-                                notify,
-                                phase,
-                            },
-                        ))
-                    }
-                    TrayState::Failed => None,
-                }
-            },
-        ))
+    /// Wait for the next tray action or phase change, without a timed wake-up.
+    ///
+    /// A pending action comes before a pending phase change.  Once the tray
+    /// thread has ended, only phase changes come.  Cancel-safe: `recv` loses
+    /// no message when dropped, and a `notify_one` with no waiter stays stored
+    /// for the next `notified`.
+    pub async fn next_event(&mut self, phase_changed: &Notify) -> TrayEvent {
+        tokio::select! {
+            biased;
+            // A closed channel yields `None`, which disables this branch.
+            Some(action) = self.action_rx.recv() => TrayEvent::Action(action),
+            () = phase_changed.notified() => TrayEvent::PhaseChanged,
+        }
     }
-}
 
-pub fn tray_subscription(
-    phase: Arc<Mutex<WorkPhase>>,
-    update_notify: Arc<Notify>,
-) -> Subscription<crate::app::Message> {
-    iced::advanced::subscription::from_recipe(TrayRecipe {
-        phase,
-        update_notify,
-    })
+    /// Rebuild the tray menu for `phase`.  A tray thread that has ended takes
+    /// no commands; the phase is dropped.
+    pub fn set_phase(&self, phase: WorkPhase) {
+        self.cmds.send(TrayCommand::UpdatePhase(phase));
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use super::*;
 
     #[test]
@@ -626,66 +535,44 @@ mod tests {
         // `select!` picks a random branch first unless biased; 64 rounds make
         // an unbiased pick fail this test all but certainly.
         for _ in 0..64 {
-            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let (tx, action_rx) = tokio::sync::mpsc::unbounded_channel();
+            let (cmds, _seen) = recording_commands();
+            let mut tray = Tray { action_rx, cmds };
             let notify = Notify::new();
             tx.send(TrayAction::Quit).unwrap();
             notify.notify_one();
             assert!(matches!(
-                next_wakeup(&mut rx, &notify).await,
-                Wakeup::Action(TrayAction::Quit)
+                tray.next_event(&notify).await,
+                TrayEvent::Action(TrayAction::Quit)
             ));
             assert!(matches!(
-                next_wakeup(&mut rx, &notify).await,
-                Wakeup::PhaseChanged
+                tray.next_event(&notify).await,
+                TrayEvent::PhaseChanged
             ));
         }
     }
 
     #[tokio::test]
     async fn phase_changes_still_come_after_the_tray_thread_ended() {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
+        let (tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
         drop(tx);
+        let (cmds, _seen) = recording_commands();
+        let mut tray = Tray { action_rx, cmds };
         let notify = Notify::new();
         notify.notify_one();
-        let woke = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            next_wakeup(&mut rx, &notify),
-        )
-        .await
-        .unwrap();
-        assert!(matches!(woke, Wakeup::PhaseChanged));
+        let woke =
+            tokio::time::timeout(std::time::Duration::from_secs(5), tray.next_event(&notify))
+                .await
+                .unwrap();
+        assert!(matches!(woke, TrayEvent::PhaseChanged));
     }
 
     #[test]
-    fn tray_actions_map_to_their_app_messages() {
-        use crate::app::{Message, WorkDayMsg};
-        assert!(matches!(
-            action_message(&TrayAction::ToggleWindow),
-            Message::TrayToggle
-        ));
-        assert!(matches!(
-            action_message(&TrayAction::StartDay),
-            Message::WorkDay(WorkDayMsg::Start)
-        ));
-        assert!(matches!(
-            action_message(&TrayAction::StartBreak),
-            Message::WorkDay(WorkDayMsg::StartBreak)
-        ));
-        assert!(matches!(
-            action_message(&TrayAction::EndBreak),
-            Message::WorkDay(WorkDayMsg::EndBreak)
-        ));
-        assert!(matches!(
-            action_message(&TrayAction::EndDay),
-            Message::WorkDay(WorkDayMsg::End)
-        ));
-        assert!(matches!(
-            action_message(&TrayAction::ResumeDay),
-            Message::WorkDay(WorkDayMsg::Resume)
-        ));
-        assert!(matches!(
-            action_message(&TrayAction::Quit),
-            Message::QuitApp
-        ));
+    fn set_phase_queues_the_command_and_wakes_the_thread() {
+        let (_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
+        let (cmds, seen) = recording_commands();
+        let tray = Tray { action_rx, cmds };
+        tray.set_phase(WorkPhase::Working);
+        assert_eq!(*seen.lock().unwrap(), [Seen::Command]);
     }
 }

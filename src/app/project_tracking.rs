@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use crate::harvest::models::ProjectBudgetReport;
 use crate::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
 use crate::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
+use crate::store::{project_budgets as budget_file, project_tracking_layout as layout_file};
 
 // ── Page state ──────────────────────────────────────────────────────────────
 
@@ -127,12 +128,12 @@ impl ProjectTrackingPageState {
         data_dir: &std::path::Path,
         year: i32,
         today: crate::time::Date,
-    ) -> (Self, Option<crate::state::io::CorruptFile>) {
-        let (budgets, backup) = ProjectBudgetStore::load(data_dir, today);
+    ) -> (Self, Option<crate::store::io::CorruptFile>) {
+        let (budgets, backup) = budget_file::load(data_dir, today);
         let state = Self {
             budgets,
             year,
-            layout: ProjectTrackingLayout::load(data_dir),
+            layout: layout_file::load(data_dir),
             ..Default::default()
         };
         (state, backup)
@@ -548,7 +549,7 @@ impl EasyHarvest {
             .budgets
             .budgets_for_mut(year)
             .retain(|b| b.id != id);
-        if let Err(e) = self.project_tracking.budgets.save(&self.settings.data_dir) {
+        if let Err(e) = budget_file::save(&self.project_tracking.budgets, &self.settings.data_dir) {
             // Roll back so displayed data matches disk.
             self.project_tracking
                 .budgets
@@ -661,7 +662,7 @@ impl EasyHarvest {
                 });
         }
 
-        if let Err(e) = self.project_tracking.budgets.save(&self.settings.data_dir) {
+        if let Err(e) = budget_file::save(&self.project_tracking.budgets, &self.settings.data_dir) {
             // Roll back in-memory change and keep the form open so the user can retry.
             if is_new {
                 self.project_tracking.budgets.budgets_for_mut(year).pop();
@@ -838,20 +839,19 @@ impl EasyHarvest {
         if full_to == full_from || full_to == full_from + 1 {
             return; // Dropped in place: nothing to save.
         }
-        let previous = self.project_tracking.layout.clone();
-        self.project_tracking
-            .layout
-            .move_card(&full, full_from, full_to);
-        if let Err(e) = self.project_tracking.layout.save(&self.settings.data_dir) {
-            self.project_tracking.layout = previous;
-            self.error_banner = Some(format!("Failed to save project layout: {e}"));
-        }
+        self.update_layout(|layout| layout.move_card(&full, full_from, full_to));
     }
 
     fn set_card_hidden(&mut self, key: CardKey, hidden: bool) {
+        self.update_layout(|layout| layout.set_hidden(key, hidden));
+    }
+
+    /// Applies `change` to the layout and saves it. A failed save restores
+    /// the previous layout so the display matches disk, and raises the banner.
+    fn update_layout(&mut self, change: impl FnOnce(&mut ProjectTrackingLayout)) {
         let previous = self.project_tracking.layout.clone();
-        self.project_tracking.layout.set_hidden(key, hidden);
-        if let Err(e) = self.project_tracking.layout.save(&self.settings.data_dir) {
+        change(&mut self.project_tracking.layout);
+        if let Err(e) = layout_file::save(&self.project_tracking.layout, &self.settings.data_dir) {
             self.project_tracking.layout = previous;
             self.error_banner = Some(format!("Failed to save project layout: {e}"));
         }

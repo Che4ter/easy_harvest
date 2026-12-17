@@ -1,136 +1,10 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+use crate::holidays::{YearCarryover, effective_holiday_days};
 use crate::time::Date;
-
-// ---------------------------------------------------------------------------
-// Year-indexed carryover
-// ---------------------------------------------------------------------------
-
-/// Carryover values for a specific year (carried *into* that year).
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct YearCarryover {
-    /// Vacation hours carried into this year.
-    /// Converted to days using `expected_hours_per_day()` at calculation time
-    /// so the value stays correct regardless of work-percentage changes.
-    #[serde(default)]
-    pub holiday_hours: f64,
-    /// Legacy field — persisted as days before the rename to `holiday_hours`.
-    /// Kept read-only for backward-compatible migration; never written by new code.
-    #[serde(default, rename = "holiday_days", skip_serializing)]
-    pub legacy_holiday_days: f64,
-    /// Overtime hours carried into this year (positive = banked, negative = deficit).
-    #[serde(default)]
-    pub overtime_hours: f64,
-    /// True when the user manually entered this entry via the Settings UI.
-    /// Auto-computed entries (from `CarryoverSyncLoaded` / `StatsMsg::Loaded`) are
-    /// false so that a Reset clears them while preserving manual overrides.
-    #[serde(default)]
-    pub is_user_defined: bool,
-}
-
-// ---------------------------------------------------------------------------
-// Public holidays
-// ---------------------------------------------------------------------------
-
-/// A public/national holiday that reduces expected working hours.
-///
-/// The credit is resolved at calculation time from `half_day` and the caller's
-/// `expected_hours_per_day`, so it adapts automatically when work percentage
-/// changes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PublicHoliday {
-    pub date: Date,
-    pub name: String,
-    /// If true, only half a working day's credit (e.g. "Tag der Arbeit ab 12:00").
-    #[serde(default)]
-    pub half_day: bool,
-}
-
-impl PublicHoliday {
-    /// Resolve the credit hours based on the daily target.
-    pub fn credit_hours(&self, expected_hours_per_day: f64) -> f64 {
-        if self.half_day {
-            expected_hours_per_day / 2.0
-        } else {
-            expected_hours_per_day
-        }
-    }
-}
-
-/// A day count as `f64`. Counts here span at most one year; values outside
-/// `i32` saturate (an `i32` converts to `f64` exactly).
-fn days_as_f64(days: i64) -> f64 {
-    f64::from(i32::try_from(days).unwrap_or(if days < 0 { i32::MIN } else { i32::MAX }))
-}
-
-/// Easter Sunday for the given year (Anonymous Gregorian algorithm / Computus).
-#[expect(
-    clippy::many_single_char_names,
-    reason = "names follow the published Anonymous Gregorian algorithm"
-)]
-fn easter_sunday(year: i32) -> Option<Date> {
-    let a = year % 19;
-    let b = year / 100;
-    let c = year % 100;
-    let d = b / 4;
-    let e = b % 4;
-    let f = (b + 8) / 25;
-    let g = (b - f + 1) / 3;
-    let h = (19 * a + b - d - g + 15) % 30;
-    let i = c / 4;
-    let k = c % 4;
-    let l = (32 + 2 * e + 2 * i - h - k) % 7;
-    let m = (a + 11 * h + 22 * l) / 451;
-    let month = (h + l - 7 * m + 114) / 31;
-    let day = ((h + l - 7 * m + 114) % 31) + 1;
-    u32::try_from(month)
-        .ok()
-        .zip(u32::try_from(day).ok())
-        .and_then(|(month, day)| Date::new(year, month, day))
-}
-
-/// Generate Swiss cantonal public holidays for the given year.
-///
-/// Based on a typical central-Swiss canton (Luzern-style) plus common
-/// company-observed days (Ostermontag, Pfingstmontag, Heiligabend,
-/// Stephanstag, Silvester).
-pub fn swiss_public_holidays(year: i32) -> Vec<PublicHoliday> {
-    // A year outside the supported date range has no holidays.
-    let Some(easter) = easter_sunday(year) else {
-        return Vec::new();
-    };
-    let fixed = |m, day| Date::new(year, m, day);
-    let after_easter = |days| easter.add_days(days);
-    let table = [
-        (fixed(1, 1), "Neujahr", false),
-        (after_easter(-2), "Karfreitag", false),
-        (after_easter(1), "Ostermontag", false),
-        (fixed(5, 1), "Tag der Arbeit", true),
-        (after_easter(39), "Auffahrt", false),
-        (after_easter(50), "Pfingstmontag", false),
-        (after_easter(60), "Fronleichnam", false),
-        (fixed(8, 1), "Bundesfeiertag", false),
-        (fixed(8, 15), "Mariä Himmelfahrt", false),
-        (fixed(11, 1), "Allerheiligen", false),
-        (fixed(12, 24), "Heiligabend", true),
-        (fixed(12, 25), "Weihnachtstag", false),
-        (fixed(12, 26), "Stephanstag", false),
-        (fixed(12, 31), "Silvester", true),
-    ];
-    table
-        .into_iter()
-        .filter_map(|(date, name, half_day)| {
-            Some(PublicHoliday {
-                date: date?,
-                name: name.into(),
-                half_day,
-            })
-        })
-        .collect()
-}
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -140,7 +14,7 @@ pub fn swiss_public_holidays(year: i32) -> Vec<PublicHoliday> {
 pub struct Settings {
     pub account_id: String,
 
-    /// Runtime-only — always set by `load()`, never serialised.
+    /// Runtime-only — always set by `store::settings::load`, never serialised.
     #[serde(skip)]
     pub data_dir: PathBuf,
 
@@ -194,7 +68,8 @@ pub struct Settings {
     pub harvest_web_address: Option<String>,
 
     /// Whether the app is registered to launch at login.
-    /// Synced with the OS autostart state on every load — not persisted to JSON.
+    /// Runtime-only: `store::settings::load` leaves it `false`; the app sets it from the OS
+    /// autostart state at start-up. Not persisted to JSON.
     #[serde(skip)]
     pub autostart: bool,
 }
@@ -209,52 +84,6 @@ fn default_work_percentage() -> f64 {
 
 fn default_holiday_days() -> u32 {
     25
-}
-
-// ---------------------------------------------------------------------------
-// Vacation entitlement calculation (shared between Settings and TeamMember)
-// ---------------------------------------------------------------------------
-
-/// Effective vacation-day entitlement for `year`.
-///
-/// Base days per year, prorated by `first_work_day` when employment started
-/// mid-year, plus carryover from the previous year. Shared by
-/// `Settings::effective_holiday_days_for` and
-/// `TeamMember::effective_holiday_days_for` (src/state/team.rs) so the two
-/// never drift into separately-maintained copies of the same formula.
-pub fn effective_holiday_days(
-    total_holiday_days_per_year: u32,
-    first_work_day: Option<Date>,
-    carryover: &BTreeMap<i32, YearCarryover>,
-    expected_hours_per_day: f64,
-    year: i32,
-) -> f64 {
-    // M2-F2: years entirely before employment started contribute zero entitlement.
-    if let Some(fwd) = first_work_day
-        && year < fwd.year()
-    {
-        return 0.0;
-    }
-    let base = if let Some(fwd) = first_work_day
-        && fwd.year() == year
-        && let Some((year_start, year_end)) = crate::time::Date::year_bounds(year)
-    {
-        let days_in_year = year_start.days_until(year_end) + 1;
-        let days_worked = (fwd.days_until(year_end) + 1).min(days_in_year).max(0);
-        f64::from(total_holiday_days_per_year) * days_as_f64(days_worked)
-            / days_as_f64(days_in_year)
-    } else {
-        f64::from(total_holiday_days_per_year)
-    };
-    base + carryover.get(&year).map_or(0.0, |c| {
-        if c.holiday_hours == 0.0 && c.legacy_holiday_days > 0.0 {
-            c.legacy_holiday_days
-        } else if expected_hours_per_day > 0.0 {
-            c.holiday_hours / expected_hours_per_day
-        } else {
-            0.0
-        }
-    })
 }
 
 impl Settings {
@@ -308,11 +137,12 @@ impl Settings {
     }
 }
 
-impl Default for Settings {
-    fn default() -> Self {
+impl Settings {
+    /// Settings stored in `data_dir`, every other field at its default.
+    pub fn new(data_dir: PathBuf) -> Self {
         Self {
             account_id: String::new(),
-            data_dir: default_data_dir(),
+            data_dir,
             total_weekly_hours: default_total_weekly_hours(),
             work_percentage: default_work_percentage(),
             default_break_minutes: 60,
@@ -326,45 +156,24 @@ impl Default for Settings {
             autostart: false,
         }
     }
-}
 
-fn default_data_dir() -> PathBuf {
-    crate::state::bootstrap::default_data_dir()
-}
-
-impl Settings {
-    pub fn settings_path(data_dir: &Path) -> PathBuf {
-        data_dir.join("settings.json")
-    }
-
+    /// The settings as the app uses them after loading.
     ///
-    /// The second value is the corrupt-file report when the file was corrupt.
-    pub fn load(data_dir: &Path) -> (Self, Option<crate::state::io::CorruptFile>) {
-        let path = Self::settings_path(data_dir);
-        // M2-F5: clamp individual invalid fields rather than discarding the entire
-        // settings struct on validation failure — all other fields (account_id,
-        // carryover, holiday_task_ids, etc.) are preserved.
-        let (loaded, backup) = super::io::load_json::<Self>(&path).into_parts();
-        let mut settings: Self = loaded.unwrap_or_else(|| Self {
-            data_dir: data_dir.to_path_buf(),
-            ..Default::default()
-        });
-        if settings.total_weekly_hours.is_nan()
-            || !(0.0..=168.0).contains(&settings.total_weekly_hours)
-        {
-            settings.total_weekly_hours = default_total_weekly_hours();
+    /// An out-of-range or NaN `total_weekly_hours` or `work_percentage` is reset to its
+    /// default; every other field is kept (M2-F5: clamp individual invalid fields rather
+    /// than discarding the whole struct). When `first_work_day` is set and its year has no
+    /// carryover entry, a zeroed one is inserted so the auto-compute chain has a known
+    /// starting point; a user-defined value is never overwritten.
+    #[must_use]
+    pub fn normalized(mut self) -> Self {
+        if self.total_weekly_hours.is_nan() || !(0.0..=168.0).contains(&self.total_weekly_hours) {
+            self.total_weekly_hours = default_total_weekly_hours();
         }
-        if settings.work_percentage.is_nan() || !(0.0..=1.0).contains(&settings.work_percentage) {
-            settings.work_percentage = default_work_percentage();
+        if self.work_percentage.is_nan() || !(0.0..=1.0).contains(&self.work_percentage) {
+            self.work_percentage = default_work_percentage();
         }
-        settings.data_dir = data_dir.to_path_buf();
-        settings.autostart = crate::autostart::is_enabled();
-        // Seed year-0 carryover (both 0) so the auto-compute chain has a known
-        // starting point.  Only inserted when first_work_day is configured and
-        // no entry exists yet — never overwrites a user-defined value.
-        if let Some(fwd) = settings.first_work_day {
-            settings
-                .carryover
+        if let Some(fwd) = self.first_work_day {
+            self.carryover
                 .entry(fwd.year())
                 .or_insert_with(|| YearCarryover {
                     overtime_hours: 0.0,
@@ -372,19 +181,15 @@ impl Settings {
                     ..Default::default()
                 });
         }
-        (settings, backup)
+        self
     }
+}
 
-    /// Persist the settings to `settings.json` in the data directory.
-    ///
-    /// # Errors
-    ///
-    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self) -> Result<(), super::StoreError> {
-        super::io::create_dir(&self.data_dir)?;
-        let path = Self::settings_path(&self.data_dir);
-        let json = super::io::to_json(&path, self)?;
-        super::io::atomic_write(&path, &json)
+/// Every field at its default and an empty data folder. Production code names the folder:
+/// [`Settings::new`], or the store's defaults with the default data folder.
+impl Default for Settings {
+    fn default() -> Self {
+        Self::new(PathBuf::new())
     }
 }
 
@@ -395,15 +200,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn days_as_f64_is_exact_in_range_and_saturates_outside() {
-        assert!(days_as_f64(0).abs() < f64::EPSILON);
-        assert!((days_as_f64(366) - 366.0).abs() < f64::EPSILON);
-        assert!((days_as_f64(-5) + 5.0).abs() < f64::EPSILON);
-        assert!((days_as_f64(i64::MAX) - f64::from(i32::MAX)).abs() < f64::EPSILON);
-        assert!((days_as_f64(i64::MIN) - f64::from(i32::MIN)).abs() < f64::EPSILON);
-    }
+    use crate::holidays::days_as_f64;
 
     #[test]
     fn test_expected_hours() {
@@ -509,328 +306,6 @@ mod tests {
     }
 
     #[test]
-    fn test_public_holiday_credit_full_day() {
-        let h = PublicHoliday {
-            date: Date::new(2026, 1, 1).unwrap(),
-            name: "Neujahr".into(),
-            half_day: false,
-        };
-        assert_eq!(h.credit_hours(8.2), 8.2);
-        assert_eq!(h.credit_hours(6.56), 6.56);
-    }
-
-    #[test]
-    fn test_public_holiday_credit_half_day() {
-        let h = PublicHoliday {
-            date: Date::new(2026, 5, 1).unwrap(),
-            name: "Tag der Arbeit".into(),
-            half_day: true,
-        };
-        assert_eq!(h.credit_hours(8.2), 4.1);
-        assert_eq!(h.credit_hours(6.56), 3.28);
-    }
-
-    #[test]
-    fn test_swiss_public_holidays_2026() {
-        let holidays = swiss_public_holidays(2026);
-        assert_eq!(holidays.len(), 14);
-
-        let by_name = |n: &str| holidays.iter().find(|h| h.name == n).unwrap();
-
-        assert_eq!(by_name("Neujahr").date, Date::new(2026, 1, 1).unwrap());
-        assert_eq!(by_name("Karfreitag").date, Date::new(2026, 4, 3).unwrap());
-        assert_eq!(by_name("Ostermontag").date, Date::new(2026, 4, 6).unwrap());
-        assert_eq!(
-            by_name("Tag der Arbeit").date,
-            Date::new(2026, 5, 1).unwrap()
-        );
-        assert!(by_name("Tag der Arbeit").half_day);
-        assert_eq!(by_name("Auffahrt").date, Date::new(2026, 5, 14).unwrap());
-        assert_eq!(
-            by_name("Pfingstmontag").date,
-            Date::new(2026, 5, 25).unwrap()
-        );
-        assert_eq!(by_name("Fronleichnam").date, Date::new(2026, 6, 4).unwrap());
-        assert_eq!(
-            by_name("Bundesfeiertag").date,
-            Date::new(2026, 8, 1).unwrap()
-        );
-        assert_eq!(
-            by_name("Mariä Himmelfahrt").date,
-            Date::new(2026, 8, 15).unwrap()
-        );
-        assert_eq!(
-            by_name("Allerheiligen").date,
-            Date::new(2026, 11, 1).unwrap()
-        );
-        assert_eq!(
-            by_name("Heiligabend").date,
-            Date::new(2026, 12, 24).unwrap()
-        );
-        assert!(by_name("Heiligabend").half_day);
-        assert_eq!(
-            by_name("Weihnachtstag").date,
-            Date::new(2026, 12, 25).unwrap()
-        );
-        assert_eq!(
-            by_name("Stephanstag").date,
-            Date::new(2026, 12, 26).unwrap()
-        );
-        assert_eq!(by_name("Silvester").date, Date::new(2026, 12, 31).unwrap());
-        assert!(by_name("Silvester").half_day);
-    }
-
-    #[test]
-    fn test_swiss_public_holidays_2025_matches_company_calendar() {
-        // Validated against official Feiertagskalender 2025 PDF.
-        let holidays = swiss_public_holidays(2025);
-        let by_name = |n: &str| holidays.iter().find(|h| h.name == n).unwrap();
-
-        assert_eq!(by_name("Neujahr").date, Date::new(2025, 1, 1).unwrap());
-        assert_eq!(by_name("Karfreitag").date, Date::new(2025, 4, 18).unwrap());
-        assert_eq!(by_name("Ostermontag").date, Date::new(2025, 4, 21).unwrap());
-        assert_eq!(
-            by_name("Tag der Arbeit").date,
-            Date::new(2025, 5, 1).unwrap()
-        );
-        assert_eq!(by_name("Auffahrt").date, Date::new(2025, 5, 29).unwrap());
-        assert_eq!(
-            by_name("Pfingstmontag").date,
-            Date::new(2025, 6, 9).unwrap()
-        );
-        assert_eq!(
-            by_name("Fronleichnam").date,
-            Date::new(2025, 6, 19).unwrap()
-        );
-        assert_eq!(
-            by_name("Bundesfeiertag").date,
-            Date::new(2025, 8, 1).unwrap()
-        );
-        assert_eq!(
-            by_name("Mariä Himmelfahrt").date,
-            Date::new(2025, 8, 15).unwrap()
-        );
-        assert_eq!(
-            by_name("Allerheiligen").date,
-            Date::new(2025, 11, 1).unwrap()
-        );
-        assert_eq!(
-            by_name("Heiligabend").date,
-            Date::new(2025, 12, 24).unwrap()
-        );
-        assert_eq!(
-            by_name("Weihnachtstag").date,
-            Date::new(2025, 12, 25).unwrap()
-        );
-        assert_eq!(
-            by_name("Stephanstag").date,
-            Date::new(2025, 12, 26).unwrap()
-        );
-        assert_eq!(by_name("Silvester").date, Date::new(2025, 12, 31).unwrap());
-    }
-
-    #[test]
-    fn test_swiss_public_holidays_2027() {
-        // Easter 2027 is March 28 — an early Easter, good edge-case coverage.
-        let holidays = swiss_public_holidays(2027);
-        assert_eq!(holidays.len(), 14);
-
-        let by_name = |n: &str| holidays.iter().find(|h| h.name == n).unwrap();
-
-        assert_eq!(by_name("Neujahr").date, Date::new(2027, 1, 1).unwrap());
-        assert_eq!(by_name("Karfreitag").date, Date::new(2027, 3, 26).unwrap());
-        assert_eq!(by_name("Ostermontag").date, Date::new(2027, 3, 29).unwrap());
-        assert_eq!(
-            by_name("Tag der Arbeit").date,
-            Date::new(2027, 5, 1).unwrap()
-        );
-        assert!(by_name("Tag der Arbeit").half_day);
-        assert_eq!(by_name("Auffahrt").date, Date::new(2027, 5, 6).unwrap());
-        assert_eq!(
-            by_name("Pfingstmontag").date,
-            Date::new(2027, 5, 17).unwrap()
-        );
-        assert_eq!(
-            by_name("Fronleichnam").date,
-            Date::new(2027, 5, 27).unwrap()
-        );
-        assert_eq!(
-            by_name("Bundesfeiertag").date,
-            Date::new(2027, 8, 1).unwrap()
-        );
-        assert_eq!(
-            by_name("Mariä Himmelfahrt").date,
-            Date::new(2027, 8, 15).unwrap()
-        );
-        assert_eq!(
-            by_name("Allerheiligen").date,
-            Date::new(2027, 11, 1).unwrap()
-        );
-        assert_eq!(
-            by_name("Heiligabend").date,
-            Date::new(2027, 12, 24).unwrap()
-        );
-        assert!(by_name("Heiligabend").half_day);
-        assert_eq!(
-            by_name("Weihnachtstag").date,
-            Date::new(2027, 12, 25).unwrap()
-        );
-        assert_eq!(
-            by_name("Stephanstag").date,
-            Date::new(2027, 12, 26).unwrap()
-        );
-        assert_eq!(by_name("Silvester").date, Date::new(2027, 12, 31).unwrap());
-        assert!(by_name("Silvester").half_day);
-    }
-
-    #[test]
-    fn test_easter_known_years() {
-        // Dates verified against https://www.timeanddate.com/calendar/catholic-easter.html
-        let known = [
-            (2020, 4, 12),
-            (2021, 4, 4),
-            (2022, 4, 17),
-            (2023, 4, 9),
-            (2024, 3, 31),
-            (2025, 4, 20),
-            (2026, 4, 5),
-            (2027, 3, 28),
-            (2028, 4, 16),
-            (2029, 4, 1),
-            (2030, 4, 21),
-            (2031, 4, 13),
-            (2032, 3, 28),
-            (2033, 4, 17),
-            (2034, 4, 9),
-            (2035, 3, 25),
-        ];
-        for (year, month, day) in known {
-            assert_eq!(
-                easter_sunday(year),
-                Date::new(year, month, day),
-                "Easter {year}",
-            );
-        }
-    }
-
-    /// Renders Easter and the holiday list for 1900-2200 in the fixture's format.
-    fn render_swiss_holidays_1900_to_2200() -> String {
-        use std::fmt::Write as _;
-        let mut out = String::new();
-        for year in 1900..=2200 {
-            let easter = easter_sunday(year).unwrap();
-            writeln!(out, "easter {year} {easter}").unwrap();
-            for h in swiss_public_holidays(year) {
-                writeln!(out, "{year} {} {} {}", h.date, h.name, h.half_day).unwrap();
-            }
-        }
-        out
-    }
-
-    #[test]
-    fn swiss_holidays_unchanged_1900_to_2200() {
-        // The fixture was captured from the implementation before the checked
-        // date construction rewrite (commit 81ea66d).
-        let expected = include_str!("../../tests/fixtures/swiss_holidays_1900_2200.txt");
-        assert!(
-            render_swiss_holidays_1900_to_2200() == expected,
-            "holiday output differs from tests/fixtures/swiss_holidays_1900_2200.txt"
-        );
-    }
-
-    #[test]
-    fn easter_sunday_none_outside_supported_range() {
-        assert_eq!(easter_sunday(i32::MAX), None);
-        assert_eq!(easter_sunday(i32::MIN), None);
-        assert!(swiss_public_holidays(i32::MAX).is_empty());
-        assert!(swiss_public_holidays(i32::MIN).is_empty());
-        assert!(easter_sunday(1900).is_some());
-        assert!(easter_sunday(2200).is_some());
-    }
-
-    #[test]
-    fn test_swiss_public_holidays_structural_invariants() {
-        // Run structural checks for every year 2020–2035.
-        for year in 2020..=2035 {
-            let holidays = swiss_public_holidays(year);
-            let by_name = |n: &str| {
-                holidays
-                    .iter()
-                    .find(|h| h.name == n)
-                    .unwrap_or_else(|| panic!("{n} missing for {year}"))
-            };
-
-            // Always 14 holidays.
-            assert_eq!(holidays.len(), 14, "wrong count for {year}");
-
-            // All dates must fall within the correct year.
-            for h in &holidays {
-                assert_eq!(h.date.year(), year, "{} date year wrong for {year}", h.name);
-            }
-
-            // Fixed-date holidays are always the same calendar date.
-            assert_eq!(by_name("Neujahr").date.month(), 1);
-            assert_eq!(by_name("Neujahr").date.day(), 1);
-            assert_eq!(by_name("Tag der Arbeit").date.month(), 5);
-            assert_eq!(by_name("Tag der Arbeit").date.day(), 1);
-            assert_eq!(by_name("Bundesfeiertag").date.month(), 8);
-            assert_eq!(by_name("Bundesfeiertag").date.day(), 1);
-            assert_eq!(by_name("Mariä Himmelfahrt").date.month(), 8);
-            assert_eq!(by_name("Mariä Himmelfahrt").date.day(), 15);
-            assert_eq!(by_name("Allerheiligen").date.month(), 11);
-            assert_eq!(by_name("Allerheiligen").date.day(), 1);
-            assert_eq!(by_name("Heiligabend").date.month(), 12);
-            assert_eq!(by_name("Heiligabend").date.day(), 24);
-            assert_eq!(by_name("Weihnachtstag").date.month(), 12);
-            assert_eq!(by_name("Weihnachtstag").date.day(), 25);
-            assert_eq!(by_name("Stephanstag").date.month(), 12);
-            assert_eq!(by_name("Stephanstag").date.day(), 26);
-            assert_eq!(by_name("Silvester").date.month(), 12);
-            assert_eq!(by_name("Silvester").date.day(), 31);
-
-            // Easter-derived holidays have the correct offset from Easter Sunday.
-            let easter = easter_sunday(year).unwrap();
-            assert_eq!(by_name("Karfreitag").date, easter.add_days(-2).unwrap());
-            assert_eq!(by_name("Ostermontag").date, easter.add_days(1).unwrap());
-            assert_eq!(by_name("Auffahrt").date, easter.add_days(39).unwrap());
-            assert_eq!(by_name("Pfingstmontag").date, easter.add_days(50).unwrap());
-            assert_eq!(by_name("Fronleichnam").date, easter.add_days(60).unwrap());
-
-            // Half-day flags.
-            assert!(
-                by_name("Tag der Arbeit").half_day,
-                "Tag der Arbeit should be half-day for {year}"
-            );
-            assert!(
-                by_name("Heiligabend").half_day,
-                "Heiligabend should be half-day for {year}"
-            );
-            assert!(
-                by_name("Silvester").half_day,
-                "Silvester should be half-day for {year}"
-            );
-            assert!(
-                !by_name("Karfreitag").half_day,
-                "Karfreitag should be full-day for {year}"
-            );
-            assert!(
-                !by_name("Ostermontag").half_day,
-                "Ostermontag should be full-day for {year}"
-            );
-            assert!(
-                !by_name("Weihnachtstag").half_day,
-                "Weihnachtstag should be full-day for {year}"
-            );
-
-            // Chronological ordering of Easter cluster.
-            assert!(by_name("Karfreitag").date < by_name("Ostermontag").date);
-            assert!(by_name("Ostermontag").date < by_name("Auffahrt").date);
-            assert!(by_name("Auffahrt").date < by_name("Pfingstmontag").date);
-            assert!(by_name("Pfingstmontag").date < by_name("Fronleichnam").date);
-        }
-    }
-
-    #[test]
     fn test_validate_ok() {
         let s = Settings::default();
         s.validate().unwrap();
@@ -861,57 +336,6 @@ mod tests {
             ..Default::default()
         };
         assert!(s.validate().is_err());
-    }
-
-    #[test]
-    fn test_save_load_roundtrip() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let mut carryover = std::collections::BTreeMap::new();
-        // 2 days at 80% (6.56 h/day) = 13.12 h
-        carryover.insert(
-            2026,
-            YearCarryover {
-                holiday_hours: 13.12,
-                overtime_hours: 5.5,
-                legacy_holiday_days: 0.0,
-                is_user_defined: false,
-            },
-        );
-        let settings = Settings {
-            account_id: "12345".into(),
-            data_dir: dir.path().to_path_buf(),
-            total_weekly_hours: 41.0,
-            work_percentage: 0.8,
-            carryover,
-            ..Default::default()
-        };
-        settings.save().expect("save failed");
-
-        let loaded = Settings::load(dir.path()).0;
-        assert_eq!(loaded.account_id, "12345");
-        assert_eq!(loaded.work_percentage, 0.8);
-        assert_eq!(loaded.overtime_carryover_for(2026), 5.5);
-        assert!((loaded.effective_holiday_days_for(2026) - 27.0).abs() < 1e-9);
-        assert_eq!(loaded.data_dir, dir.path());
-    }
-
-    #[test]
-    fn test_load_missing_new_fields() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::create_dir_all(dir.path()).unwrap();
-        let json = r#"{
-            "account_id": "999",
-            "default_break_minutes": 60,
-            "total_holiday_days_per_year": 25,
-            "holiday_task_ids": []
-        }"#;
-        std::fs::write(dir.path().join("settings.json"), json).unwrap();
-
-        let loaded = Settings::load(dir.path()).0;
-        assert_eq!(loaded.account_id, "999");
-        assert_eq!(loaded.total_weekly_hours, 41.0);
-        assert_eq!(loaded.work_percentage, 1.0);
-        assert!(loaded.carryover.is_empty());
     }
 
     #[test]
@@ -1132,5 +556,67 @@ mod tests {
         let s: Settings = serde_json::from_str(json).unwrap();
         assert_eq!(s.harvest_web_address, None);
         assert_eq!(Settings::default().harvest_web_address, None);
+    }
+
+    #[test]
+    fn new_names_the_data_folder_and_defaults_the_rest() {
+        let s = Settings::new(PathBuf::from("some/folder"));
+        assert_eq!(s.data_dir, PathBuf::from("some/folder"));
+        assert_eq!(s.total_weekly_hours, 41.0);
+        assert_eq!(s.work_percentage, 1.0);
+        assert_eq!(s.default_break_minutes, 60);
+        assert_eq!(s.total_holiday_days_per_year, 25);
+        assert!(s.account_id.is_empty() && s.carryover.is_empty() && !s.autostart);
+    }
+
+    #[test]
+    fn normalized_resets_out_of_range_numbers_and_keeps_the_rest() {
+        let s = Settings {
+            account_id: "keep".into(),
+            total_weekly_hours: 200.0,
+            work_percentage: f64::NAN,
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!(s.account_id, "keep");
+        assert_eq!(s.total_weekly_hours, 41.0);
+        assert_eq!(s.work_percentage, 1.0);
+        let s = Settings {
+            total_weekly_hours: 20.0,
+            work_percentage: 0.5,
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!((s.total_weekly_hours, s.work_percentage), (20.0, 0.5));
+    }
+
+    #[test]
+    fn normalized_seeds_the_first_year_carryover_without_overwriting() {
+        let fwd = Date::new(2025, 7, 1).unwrap();
+        let s = Settings {
+            first_work_day: Some(fwd),
+            ..Default::default()
+        }
+        .normalized();
+        let seeded = s.carryover.get(&2025).expect("seeded entry");
+        assert_eq!((seeded.overtime_hours, seeded.holiday_hours), (0.0, 0.0));
+
+        let mut carryover = BTreeMap::new();
+        carryover.insert(
+            2025,
+            YearCarryover {
+                overtime_hours: 3.0,
+                is_user_defined: true,
+                ..Default::default()
+            },
+        );
+        let s = Settings {
+            first_work_day: Some(fwd),
+            carryover,
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!(s.overtime_carryover_for(2025), 3.0);
+        assert!(Settings::default().normalized().carryover.is_empty());
     }
 }

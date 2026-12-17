@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -46,63 +45,11 @@ impl ProjectBudgetStore {
     pub fn budgets_for_mut(&mut self, year: i32) -> &mut Vec<ProjectBudget> {
         self.years.entry(year).or_default()
     }
-
-    /// The second value is the corrupt-file report when the file was corrupt.
-    /// A legacy flat file is filed under the year of `today`.
-    pub fn load(
-        data_dir: &Path,
-        today: crate::time::Date,
-    ) -> (Self, Option<crate::state::io::CorruptFile>) {
-        let path = data_dir.join("project_budgets.json");
-        // Try new year-keyed format first (silent failure — old format tried next).
-        if let Some(store) = super::io::try_load_json::<Self>(&path) {
-            return (store, None);
-        }
-        // Try migrating from the old flat format.
-        let (legacy, backup) = super::io::load_json::<LegacyProjectBudgets>(&path).into_parts();
-        if let Some(old) = legacy {
-            let current_year = today.year();
-            let budgets: Vec<ProjectBudget> = old
-                .budgets
-                .into_iter()
-                .map(|b| ProjectBudget {
-                    id: b.id,
-                    name: b.name,
-                    budget_hours: b.budget_hours,
-                    project_ids: b.project_ids,
-                    task_ids: b.task_ids,
-                    scope: BudgetScope::default(),
-                })
-                .collect();
-            let mut years = BTreeMap::new();
-            if !budgets.is_empty() {
-                years.insert(current_year, budgets);
-            }
-            let store = Self {
-                next_id: old.next_id,
-                years,
-            };
-            return (store, None);
-        }
-        (Self::default(), backup)
-    }
-
-    /// Persist the budgets to `project_budgets.json` in `data_dir`.
-    ///
-    /// # Errors
-    ///
-    /// - Returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the value cannot be turned into JSON.
-    pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
-        super::io::create_dir(data_dir)?;
-        let path = data_dir.join("project_budgets.json");
-        let json = super::io::to_json(&path, self)?;
-        super::io::atomic_write(&path, &json)
-    }
 }
 
 // ── Legacy format for backward-compatible migration ─────────────────────────
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct LegacyProjectBudget {
     id: u64,
     name: String,
@@ -113,10 +60,39 @@ struct LegacyProjectBudget {
     // The old format's `start_date` and `created_at` are ignored: serde skips unknown fields.
 }
 
-#[derive(Deserialize)]
-struct LegacyProjectBudgets {
+/// The format before budgets were keyed by year: one flat list.
+#[derive(Debug, Deserialize)]
+pub struct LegacyProjectBudgets {
     next_id: u64,
     budgets: Vec<LegacyProjectBudget>,
+}
+
+impl LegacyProjectBudgets {
+    /// The year-keyed store: the budgets are filed under the year of `today`.
+    #[must_use]
+    pub fn into_store(self, today: crate::time::Date) -> ProjectBudgetStore {
+        let current_year = today.year();
+        let budgets: Vec<ProjectBudget> = self
+            .budgets
+            .into_iter()
+            .map(|b| ProjectBudget {
+                id: b.id,
+                name: b.name,
+                budget_hours: b.budget_hours,
+                project_ids: b.project_ids,
+                task_ids: b.task_ids,
+                scope: BudgetScope::default(),
+            })
+            .collect();
+        let mut years = BTreeMap::new();
+        if !budgets.is_empty() {
+            years.insert(current_year, budgets);
+        }
+        ProjectBudgetStore {
+            next_id: self.next_id,
+            years,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -161,97 +137,31 @@ mod tests {
     }
 
     #[test]
-    fn save_load_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = ProjectBudgetStore::default();
-        store.budgets_for_mut(2025).push(ProjectBudget {
-            id: 1,
-            name: "Alpha".into(),
-            budget_hours: 50.0,
-            project_ids: vec![10],
-            task_ids: vec![20, 30],
-            scope: BudgetScope::Me,
-        });
-        store.budgets_for_mut(2026).push(ProjectBudget {
-            id: 2,
-            name: "Beta".into(),
-            budget_hours: 200.0,
-            project_ids: vec![11, 12],
-            task_ids: vec![],
-            scope: BudgetScope::Me,
-        });
-        store.next_id = 3;
-        store.save(dir.path()).unwrap();
-
-        let loaded = ProjectBudgetStore::load(dir.path(), d(2026, 6, 15)).0;
-        assert_eq!(loaded.next_id, 3);
-        assert_eq!(loaded.budgets_for(2025).len(), 1);
-        assert_eq!(loaded.budgets_for(2025)[0].name, "Alpha");
-        assert_eq!(loaded.budgets_for(2026).len(), 1);
-        assert_eq!(loaded.budgets_for(2026)[0].project_ids, vec![11, 12]);
-    }
-
-    #[test]
-    fn migrate_legacy_format() {
-        let dir = tempfile::tempdir().unwrap();
-        let legacy_json = serde_json::json!({
-            "next_id": 5,
-            "budgets": [
-                {
-                    "id": 1,
-                    "name": "Old Budget",
-                    "budget_hours": 100.0,
-                    "project_ids": [42],
-                    "task_ids": [],
-                    "start_date": "2025-01-01",
-                    "created_at": "2025-06-01T10:00:00"
-                }
-            ]
-        });
-        std::fs::write(
-            dir.path().join("project_budgets.json"),
-            serde_json::to_string_pretty(&legacy_json).unwrap(),
-        )
+    fn legacy_budgets_are_filed_under_the_year_of_today() {
+        let legacy: LegacyProjectBudgets = serde_json::from_value(serde_json::json!({
+            "next_id": 4,
+            "budgets": [{"id": 1, "name": "Old", "budget_hours": 2.5,
+                         "project_ids": [1], "task_ids": [7], "start_date": "2025-01-01"}]
+        }))
         .unwrap();
-
-        let loaded = ProjectBudgetStore::load(dir.path(), d(2026, 6, 15)).0;
-        assert_eq!(loaded.next_id, 5);
-        assert_eq!(loaded.years.len(), 1);
-        let budgets = loaded.budgets_for(2026);
-        assert_eq!(budgets.len(), 1);
-        assert_eq!(budgets[0].name, "Old Budget");
-        assert_eq!(budgets[0].id, 1);
-    }
-
-    #[test]
-    fn migration_files_budgets_under_the_year_of_today() {
-        for (today, year) in [(d(2026, 12, 31), 2026), (d(2027, 1, 1), 2027)] {
-            let dir = tempfile::tempdir().unwrap();
-            let legacy = serde_json::json!({
-                "next_id": 2,
-                "budgets": [{"id": 1, "name": "Old", "budget_hours": 1.0,
-                             "project_ids": [1], "task_ids": []}]
-            });
-            std::fs::write(dir.path().join("project_budgets.json"), legacy.to_string()).unwrap();
-            let loaded = ProjectBudgetStore::load(dir.path(), today).0;
-            assert_eq!(loaded.years.keys().copied().collect::<Vec<_>>(), [year]);
-            assert_eq!(loaded.budgets_for(year).len(), 1);
-        }
-    }
-
-    #[test]
-    fn load_reports_a_corrupt_file_and_its_backup() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("project_budgets.json");
-        std::fs::write(&file, b"not json").unwrap();
-        let (store, corrupt) = ProjectBudgetStore::load(dir.path(), d(2026, 6, 15));
-        assert!(store.budgets_for(2026).is_empty());
+        let store = legacy.into_store(d(2027, 1, 1));
+        assert_eq!(store.next_id, 4);
+        assert_eq!(store.years.keys().copied().collect::<Vec<_>>(), [2027]);
+        let budget = &store.budgets_for(2027)[0];
+        assert_eq!((budget.id, budget.name.as_str()), (1, "Old"));
+        assert_eq!(budget.budget_hours.to_bits(), 2.5f64.to_bits());
         assert_eq!(
-            corrupt,
-            Some(crate::state::io::CorruptFile {
-                file,
-                backup: Some(dir.path().join("project_budgets.json.corrupt")),
-            })
+            (budget.project_ids.as_slice(), budget.task_ids.as_slice()),
+            (&[1][..], &[7][..])
         );
+        assert_eq!(budget.scope, BudgetScope::Me);
+    }
+
+    #[test]
+    fn an_empty_legacy_list_has_no_year() {
+        let legacy: LegacyProjectBudgets =
+            serde_json::from_value(serde_json::json!({"next_id": 1, "budgets": []})).unwrap();
+        let store = legacy.into_store(d(2026, 6, 15));
+        assert!(store.years.is_empty());
     }
 }

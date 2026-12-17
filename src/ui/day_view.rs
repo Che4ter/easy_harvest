@@ -4,9 +4,7 @@ use iced::widget::{
 use iced::{Alignment, Color, Element, Length, Padding};
 
 use crate::app::{
-    ACCENT, DANGER, EasyHarvest, EntryForm, EntryMsg, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD,
-    Message, NavMsg, SUCCESS, SURFACE, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY,
-    WARNING, WorkDayMsg, template_choice_message,
+    EasyHarvest, EntryForm, EntryMsg, Message, NavMsg, WorkDayMsg, template_choice_message,
 };
 use crate::harvest::models::TimeEntry;
 use crate::state::favorites::ProjectOption;
@@ -15,9 +13,11 @@ use crate::state::work_day::{WorkDay, WorkPhase};
 use crate::time::{Date, Weekday};
 
 use super::{
-    LIST_ROW_SPACING, caption, compact_ghost_btn, danger_btn_style, dropdown_container_style,
-    field_label, ghost_btn_lg, list_row_style, month_name, nav_arrow_btn, primary_btn_lg,
-    progress_bar_with_marker, section_heading, suggestion_btn_style, with_alpha,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SUCCESS, SURFACE,
+    SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, caption, compact_ghost_btn,
+    danger_btn_style, dropdown_container_style, field_label, ghost_btn_lg, list_row_style,
+    month_name, nav_arrow_btn, primary_btn_lg, progress_bar_with_marker, section_heading,
+    suggestion_btn_style, with_alpha,
 };
 
 /// Border shared by the template chips and the "More" list.

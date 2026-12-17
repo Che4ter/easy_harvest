@@ -37,7 +37,7 @@ pub struct Break {
 ///
 /// Supports an arbitrary number of breaks.  Transition methods (`start`,
 /// `start_break`, etc.) are pure state mutations — all I/O is handled by
-/// [`super::persistence::WorkDayStore`].
+/// `store::persistence::WorkDayStore`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkDay {
     pub date: Date,

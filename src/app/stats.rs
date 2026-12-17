@@ -189,13 +189,13 @@ impl EasyHarvest {
                         let epd = self.settings.expected_hours_per_day();
                         self.settings.carryover.insert(
                             next,
-                            crate::state::settings::YearCarryover {
+                            crate::holidays::YearCarryover {
                                 overtime_hours: bal.total_balance,
                                 holiday_hours: hols.days_remaining * epd,
                                 ..Default::default()
                             },
                         );
-                        if let Err(e) = self.settings.save() {
+                        if let Err(e) = crate::store::settings::save(&self.settings) {
                             self.error_banner = Some(format!("Failed to save settings: {e}"));
                         }
                     }
@@ -285,7 +285,10 @@ impl EasyHarvest {
                 reason: validated.reason,
             },
         );
-        if let Err(e) = self.overtime_adjustments.save(&self.settings.data_dir) {
+        if let Err(e) = crate::store::overtime_adjustments::save(
+            &self.overtime_adjustments,
+            &self.settings.data_dir,
+        ) {
             // Roll back the in-memory change so displayed data matches disk,
             // and leave the form open so the user can retry.
             self.overtime_adjustments
@@ -317,7 +320,10 @@ impl EasyHarvest {
         self.overtime_adjustments
             .adjustments_for_mut(year)
             .retain(|a| a.id != id);
-        if let Err(e) = self.overtime_adjustments.save(&self.settings.data_dir) {
+        if let Err(e) = crate::store::overtime_adjustments::save(
+            &self.overtime_adjustments,
+            &self.settings.data_dir,
+        ) {
             // Roll back so displayed data matches disk.
             self.overtime_adjustments
                 .adjustments_for_mut(year)

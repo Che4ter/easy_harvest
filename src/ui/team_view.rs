@@ -2,12 +2,10 @@ use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
 use super::{
-    PAGE_PADDING, SECTION_GAP, caption, card_style, outline_btn_sm, section_heading, stat_chip,
+    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING, SECTION_GAP, SUCCESS, TEXT_PRIMARY, WARNING,
+    caption, card_style, outline_btn_sm, section_heading, stat_chip,
 };
-use crate::app::{
-    DANGER, EasyHarvest, FONT_REGULAR, FONT_SEMIBOLD, Message, SUCCESS, TEXT_PRIMARY, TeamMsg,
-    WARNING,
-};
+use crate::app::{EasyHarvest, Message, TeamMsg};
 use crate::state::team::TeamMember;
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {

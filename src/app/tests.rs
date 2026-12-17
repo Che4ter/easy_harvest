@@ -4,9 +4,9 @@ use super::tasks::{
 };
 use super::*;
 use crate::harvest::models::{ClientRef, ProjectRef, TaskRef, UserRef};
+use crate::holidays::YearCarryover;
 use crate::secret::ApiToken;
 use crate::state::project_budgets::BudgetScope;
-use crate::state::settings::YearCarryover;
 use crate::stats::PeriodStats;
 
 #[test]
@@ -624,7 +624,7 @@ fn effective_holiday_days_before_employment_returns_zero() {
     assert_eq!(s.effective_holiday_days_for(2026), 25.0);
 }
 
-// ── M2-F5: Settings::load preserves valid fields even when numeric fields are out of range ──
+// ── store::settings::load preserves valid fields even when numeric fields are out of range ──
 
 #[test]
 fn settings_load_invalid_hours_preserves_account_id() {
@@ -641,7 +641,7 @@ fn settings_load_invalid_hours_preserves_account_id() {
     }"#;
     std::fs::write(dir.path().join("settings.json"), json).unwrap();
 
-    let loaded = Settings::load(dir.path()).0;
+    let loaded = crate::store::settings::load(dir.path()).0;
     // account_id must be preserved even though total_weekly_hours was invalid.
     assert_eq!(
         loaded.account_id, "preserve-me",
@@ -1497,7 +1497,7 @@ fn add_member_succeeds_and_persists() {
     // lead's own current percentage.
     assert_eq!(app.team_settings.members[0].work_percentage, 1.0);
 
-    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
+    let reloaded = crate::store::team::load(dir.path()).0;
     assert_eq!(reloaded.members.len(), 1, "AddMember must persist to disk");
 }
 
@@ -1518,7 +1518,7 @@ fn remove_member_clears_stats_and_forms() {
     assert!(app.team_settings.members.is_empty());
     assert!(!app.team.stats.contains_key(&7));
     assert!(!app.team.adjustment_forms.contains_key(&7));
-    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
+    let reloaded = crate::store::team::load(dir.path()).0;
     assert!(
         reloaded.members.is_empty(),
         "RemoveMember must persist to disk"
@@ -1535,7 +1535,7 @@ fn work_percentage_save_parses_and_persists_valid_input() {
 
     assert_eq!(app.team_settings.member(7).unwrap().work_percentage, 0.5);
     assert!(!app.team.work_percentage_inputs.contains_key(&7));
-    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
+    let reloaded = crate::store::team::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().work_percentage, 0.5);
 }
 
@@ -1575,7 +1575,7 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
             .carryover
             .contains_key(&2026)
     );
-    let reloaded = crate::state::team::TeamSettings::load(dir.path()).0;
+    let reloaded = crate::store::team::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
 }
 
@@ -2204,7 +2204,7 @@ fn carryover_delete_removes_entry() {
     let mut app = EasyHarvest::test_instance(dir.path());
     let mut m = team_member(3, "Carry");
     m.carryover
-        .insert(2026, crate::state::settings::YearCarryover::default());
+        .insert(2026, crate::holidays::YearCarryover::default());
     app.team_settings.members.push(m);
 
     drop(app.update_team(TeamMsg::CarryoverDelete(3, 2026)));
@@ -2231,7 +2231,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     // Stale auto-computed entries from the original (wrong) first_work_day.
     m.carryover.insert(
         2021,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             overtime_hours: 5.0,
             ..Default::default()
         },
@@ -2239,7 +2239,7 @@ fn first_work_day_save_purges_stale_carryover_on_change() {
     // A manually entered value — must survive the correction.
     m.carryover.insert(
         2022,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             overtime_hours: 99.0,
             is_user_defined: true,
             ..Default::default()
@@ -2277,7 +2277,7 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     // Stale auto-computed entries from the original (wrong) first_work_day.
     m.carryover.insert(
         2021,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             overtime_hours: 5.0,
             ..Default::default()
         },
@@ -2285,7 +2285,7 @@ fn first_work_day_detected_purges_stale_carryover_on_change() {
     // A manually entered value — must survive the correction.
     m.carryover.insert(
         2022,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             overtime_hours: 99.0,
             is_user_defined: true,
             ..Default::default()
@@ -2322,7 +2322,7 @@ fn carryover_sync_loaded_preserves_user_defined_entry() {
     m.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
     m.carryover.insert(
         2026,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             holiday_hours: 12.0,
             overtime_hours: -2.0,
             is_user_defined: true,
@@ -2518,10 +2518,10 @@ fn save_profile_weekly_hours_change_resets_team_carryover() {
     let mut m = team_member(3, "Carry");
     m.first_work_day = Some(crate::time::Date::new(2025, 1, 1).unwrap());
     m.carryover
-        .insert(2025, crate::state::settings::YearCarryover::default());
+        .insert(2025, crate::holidays::YearCarryover::default());
     m.carryover.insert(
         2026,
-        crate::state::settings::YearCarryover {
+        crate::holidays::YearCarryover {
             overtime_hours: 12.0,
             ..Default::default()
         },
@@ -2663,7 +2663,10 @@ fn adj_delete_rolls_back_on_save_failure() {
     app.team_settings.members.push(m);
     // Save the initial state successfully first, then block the data dir so
     // only the delete's save fails.
-    drop(app.team_settings.save(&app.settings.data_dir));
+    drop(crate::store::team::save(
+        &app.team_settings,
+        &app.settings.data_dir,
+    ));
     let blocked = dir.path().join("blocked");
     std::fs::write(&blocked, b"not a directory").unwrap();
     app.settings.data_dir = blocked;
@@ -2739,9 +2742,11 @@ fn directory_ensure_loaded_reads_valid_cache_without_a_client() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.harvest_user_is_admin = true;
     let users = vec![dummy_directory_user(1, "Ada", "Lovelace")];
-    crate::state::cache::UserDirectoryCache::new(users, app.now_stamp)
-        .save(dir.path())
-        .expect("cache save");
+    crate::store::cache::save_user_directory(
+        &crate::state::cache::UserDirectoryCache::new(users, app.now_stamp),
+        dir.path(),
+    )
+    .expect("cache save");
 
     // client is None in test_instance — a cache hit must serve without one,
     // proving DirectoryEnsureLoaded checks the cache before the client guard
@@ -3337,6 +3342,26 @@ fn managed_budget(project_id: i64) -> ManagedBudget {
 }
 
 #[test]
+fn failed_layout_save_rolls_back_and_raises_the_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    // A data dir below a regular file cannot be created, so the save fails.
+    let blocker = dir.path().join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    app.settings.data_dir = blocker.join("data");
+    let key = crate::state::project_tracking_layout::CardKey::Manual(1);
+
+    drop(app.update_project_tracking(ProjectTrackingMsg::HideCard(key)));
+
+    assert!(!app.project_tracking.layout.is_hidden(key));
+    let banner = app.error_banner.as_deref().unwrap_or_default();
+    assert!(
+        banner.starts_with("Failed to save project layout"),
+        "{banner}"
+    );
+}
+
+#[test]
 fn managed_loaded_403_shows_manual_only() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
@@ -3587,7 +3612,7 @@ fn personal_split_sets_own_spent_and_remaining() {
 
 #[test]
 fn hide_card_persists() {
-    use crate::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
+    use crate::state::project_tracking_layout::CardKey;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
@@ -3596,12 +3621,14 @@ fn hide_card_persists() {
 
     assert!(app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
     assert!(dir.path().join("project_tracking_layout.json").exists());
-    assert!(ProjectTrackingLayout::load(dir.path()).is_hidden(CardKey::Harvest(1)));
+    assert!(crate::store::project_tracking_layout::load(dir.path()).is_hidden(CardKey::Harvest(1)));
 
     drop(app.update_project_tracking(ProjectTrackingMsg::UnhideCard(CardKey::Harvest(1))));
 
     assert!(!app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
-    assert!(!ProjectTrackingLayout::load(dir.path()).is_hidden(CardKey::Harvest(1)));
+    assert!(
+        !crate::store::project_tracking_layout::load(dir.path()).is_hidden(CardKey::Harvest(1))
+    );
 }
 
 #[test]
@@ -3635,7 +3662,7 @@ fn drag_test_app(dir: &std::path::Path) -> EasyHarvest {
 
 #[test]
 fn drag_drop_reorders_and_saves() {
-    use crate::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
+    use crate::state::project_tracking_layout::CardKey;
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3651,7 +3678,10 @@ fn drag_drop_reorders_and_saves() {
     ];
     assert!(app.project_tracking.drag.is_none());
     assert_eq!(visible_and_hidden_cards(&app.project_tracking).0, expected);
-    assert_eq!(ProjectTrackingLayout::load(dir.path()).order, expected);
+    assert_eq!(
+        crate::store::project_tracking_layout::load(dir.path()).order,
+        expected
+    );
     assert_eq!(app.error_banner, None);
 }
 
@@ -3770,9 +3800,7 @@ fn drag_drop_preserves_hidden_positions() {
 
 #[test]
 fn drag_drop_keeps_positions_of_unloaded_cards() {
-    use crate::state::project_tracking_layout::{
-        CardKey::Harvest as H, CardKey::Manual as M, ProjectTrackingLayout,
-    };
+    use crate::state::project_tracking_layout::{CardKey::Harvest as H, CardKey::Manual as M};
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = drag_test_app(dir.path());
@@ -3786,7 +3814,10 @@ fn drag_drop_keeps_positions_of_unloaded_cards() {
     // M(7) stays first; H(99) stays right after H(1).
     let expected = vec![M(7), H(3), H(1), H(99), H(2)];
     assert_eq!(app.project_tracking.layout.order, expected);
-    assert_eq!(ProjectTrackingLayout::load(dir.path()).order, expected);
+    assert_eq!(
+        crate::store::project_tracking_layout::load(dir.path()).order,
+        expected
+    );
 }
 
 /// Seeds loaded manual-budget entries and a summary on the Projects page.
@@ -3889,8 +3920,8 @@ fn booking_moves_managed_totals() {
 
 mod token_storage {
     use super::*;
-    use crate::state::token::fake::MemoryStore;
-    use crate::state::token::legacy_file_path;
+    use crate::store::token::fake::MemoryStore;
+    use crate::store::token::legacy_file_path;
 
     fn connect(app: &mut EasyHarvest) {
         app.settings_form.token_input = ApiToken::new("secret-token");
@@ -4011,7 +4042,7 @@ mod token_storage {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
         app.settings.account_id = "12345".into();
-        let loaded = crate::state::token::load(&MemoryStore::broken(), dir.path());
+        let loaded = crate::store::token::load(&MemoryStore::broken(), dir.path());
 
         app.apply_token_load(loaded);
 
@@ -4028,7 +4059,7 @@ mod token_storage {
         app.page = Page::Settings;
         app.settings.account_id = "12345".into();
         let loaded =
-            crate::state::token::load(&MemoryStore::with_token("secret-token"), dir.path());
+            crate::store::token::load(&MemoryStore::with_token("secret-token"), dir.path());
 
         app.apply_token_load(loaded);
 
@@ -4066,9 +4097,9 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
                 notes: format!("note {i}"),
             });
     }
-    app.templates.save(dir).unwrap();
+    crate::store::templates::save(&app.templates, dir).unwrap();
     // Load as startup / a data-folder change does, so the list is built from disk.
-    app.set_templates(crate::state::templates::Templates::load(dir).0);
+    app.set_templates(crate::store::templates::load(dir).0);
     app
 }
 
@@ -4094,7 +4125,7 @@ fn template_move_down_swaps_and_persists() {
     let mut app = template_test_app(dir.path(), 3);
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0))));
     assert_eq!(template_labels(&app), ["T2", "T1", "T3"]);
-    let on_disk = crate::state::templates::Templates::load(dir.path()).0;
+    let on_disk = crate::store::templates::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries
@@ -4111,7 +4142,7 @@ fn template_move_up_swaps_and_persists() {
     let mut app = template_test_app(dir.path(), 3);
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveUp(2))));
     assert_eq!(template_labels(&app), ["T1", "T3", "T2"]);
-    let on_disk = crate::state::templates::Templates::load(dir.path()).0;
+    let on_disk = crate::store::templates::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries
@@ -4418,7 +4449,7 @@ fn disconnect_reports_a_corrupt_budgets_file() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(crate::state::token::fake::MemoryStore::with_token("t"));
+    app.credentials = Box::new(crate::store::token::fake::MemoryStore::with_token("t"));
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.error_banner.unwrap();
     assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
@@ -4430,7 +4461,7 @@ fn disconnect_keeps_the_removal_error_out_of_the_corrupt_banner() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(crate::state::token::fake::MemoryStore::broken());
+    app.credentials = Box::new(crate::store::token::fake::MemoryStore::broken());
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.error_banner.unwrap();
     assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
@@ -4466,7 +4497,26 @@ fn startup(dir: &std::path::Path) -> StartupStores {
         data_dir: dir.to_path_buf(),
     };
     let today = Date::new(2026, 4, 10).unwrap();
-    load_startup_stores(&bootstrap, None, today)
+    load_startup_stores(&bootstrap, None, today, false)
+}
+
+#[test]
+fn startup_settings_show_the_os_autostart_state() {
+    for autostart_enabled in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut saved = Settings {
+            data_dir: dir.path().to_path_buf(),
+            ..Default::default()
+        };
+        saved.autostart = !autostart_enabled;
+        crate::store::settings::save(&saved).unwrap();
+        let bootstrap = BootstrapConfig {
+            data_dir: dir.path().to_path_buf(),
+        };
+        let today = Date::new(2026, 4, 10).unwrap();
+        let stores = load_startup_stores(&bootstrap, None, today, autostart_enabled);
+        assert_eq!(stores.settings.autostart, autostart_enabled);
+    }
 }
 
 #[test]
@@ -4512,7 +4562,7 @@ fn startup_with_two_corrupt_files_gives_one_banner_listing_both() {
 #[test]
 fn startup_carries_the_bootstrap_report_into_the_banner() {
     let dir = tempfile::tempdir().unwrap();
-    let report = crate::state::io::CorruptFile {
+    let report = crate::store::io::CorruptFile {
         file: dir.path().join("bootstrap.json"),
         backup: None,
     };
@@ -4520,7 +4570,7 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
         data_dir: dir.path().to_path_buf(),
     };
     let today = Date::new(2026, 4, 10).unwrap();
-    let banner = load_startup_stores(&bootstrap, Some(report), today).banner;
+    let banner = load_startup_stores(&bootstrap, Some(report), today, false).banner;
     assert_eq!(
         banner,
         Some(format!(
@@ -4651,7 +4701,7 @@ fn vacation_entries_error_texts_are_unchanged() {
 
 #[test]
 fn report_returns_the_display_text_without_the_path() {
-    let e = crate::state::StoreError::Write {
+    let e = crate::store::StoreError::Write {
         path: std::path::PathBuf::from("/some/secret-dir/file.json"),
         source: std::io::Error::other("disk full"),
     };
@@ -4662,7 +4712,7 @@ use crate::logging::capture::capture_log;
 
 #[test]
 fn report_logs_a_store_error_at_error_level_with_the_path() {
-    let e = crate::state::StoreError::Write {
+    let e = crate::store::StoreError::Write {
         path: std::path::PathBuf::from("/some/dir/file.json"),
         source: std::io::Error::other("disk full"),
     };

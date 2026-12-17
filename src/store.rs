@@ -1,0 +1,22 @@
+//! File I/O of the persisted data.
+//!
+//! `load`/`save` per store, the atomic write and tolerant load (`io`), `StoreError`, the
+//! data-folder pointer (`bootstrap`) and the API token storage (`token`). The data types
+//! themselves live in `state`.
+
+pub mod bootstrap;
+pub mod cache;
+pub mod error;
+pub mod favorites;
+pub mod io;
+pub mod migrate;
+pub mod overtime_adjustments;
+pub mod persistence;
+pub mod project_budgets;
+pub mod project_tracking_layout;
+pub mod settings;
+pub mod team;
+pub mod templates;
+pub mod token;
+
+pub use error::StoreError;

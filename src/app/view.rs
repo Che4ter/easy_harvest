@@ -1,10 +1,13 @@
 use super::{
-    ACCENT, BACKGROUND, Color, DANGER, EasyHarvest, Element, FONT_MEDIUM, FONT_REGULAR, Message,
-    NavMsg, Page, SURFACE, SURFACE_RAISED, Space, TEXT_MUTED, TeamMsg, UnsubmittedMsg, UpdateState,
-    WARNING, billable_view, button, container, day_view, project_tracking_view, row, settings_view,
-    stats_view, team_view, text, vacation_view, window,
+    Color, EasyHarvest, Element, Message, NavMsg, Page, Space, TeamMsg, UnsubmittedMsg,
+    UpdateState, billable_view, button, container, day_view, project_tracking_view, row,
+    settings_view, stats_view, team_view, text, vacation_view, window,
 };
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
+use crate::ui::{
+    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, SURFACE, SURFACE_RAISED, TEXT_MUTED,
+    WARNING,
+};
 use iced::widget::column;
 
 // ── View ──────────────────────────────────────────────────────────────────────

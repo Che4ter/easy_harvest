@@ -5,7 +5,8 @@
 ```text
 main.rs  ->  app (iced daemon: state, Message, update, view, subscription)
                |-> ui          view functions per page and shared widgets
-               |-> state       persisted data and its JSON load/save, token storage
+               |-> state       persisted data (types and pure methods, no file I/O)
+               |-> store       JSON load/save, atomic write, data folder, token storage
                |-> harvest     Harvest API client and models
                |-> stats, unsubmitted, time, secret    pure code
                |-> update_installer, tray, autostart, logging
@@ -21,17 +22,19 @@ described in the [crate-split spec](../superpowers/specs/2026-12-17-crate-split-
 |---|---|---|---|
 | `main.rs` | installs the icon, refreshes the Windows autostart path, calls `app::run()` | `main` | root |
 | `lib.rs` | declares the modules; `tray` is compiled everywhere except macOS | | root |
-| `app` | the iced application. `mod.rs`: state, `Message`, theme constants, `run()` (`iced::daemon`), `Clock`, `report`. `update.rs` dispatches to one file per area: `entries`, `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `budget_split`, `team`, `unsubmitted_warning`, `tasks` (startup and background tasks, update check), `subscription` (timers, window and tray events), `view`; `tests` | `EasyHarvest`, `Message`, `Page`, `Clock`, `UpdateState`, `run` | root; `budget_split` (`ManagedBudget`, `PersonSplit`, `Segment`) to core; the update check to update |
-| `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`), shared helpers in `mod.rs` | `format_hhmm`, `parse_hours`, `month_abbr` | root |
-| `state` | persisted data: `settings` (also public holidays and carryover), `work_day`, `persistence` (work days per month), `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`; `io` (atomic write, tolerant load), `error`, `bootstrap` (data-folder location), `token` (API token in the OS keyring) | `Settings`, `YearCarryover`, `PublicHoliday`, `WorkDay`, `WorkPhase`, `WorkDayStore`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings`, `StoreError`, `CorruptFile`, `BootstrapConfig`, `CredentialStore`, `TokenStoreError` | data types to core except `WorkDayStore`; `WorkDayStore` (it guards against saving over a month it could not read), `load`/`save`, `io`, `error`, `bootstrap`, `token` to store |
+| `app` | the iced application. `mod.rs`: state, `Message`, `run()` (`iced::daemon`), `Clock`, `report`. `update.rs` dispatches to one file per area: `entries`, `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `budget_split`, `team`, `unsubmitted_warning`, `tasks` (startup and background tasks, update check), `subscription` (timers, window and tray events), `view`; `tests` | `EasyHarvest`, `Message`, `Page`, `Clock`, `UpdateState`, `run` | root; `budget_split` (`ManagedBudget`, `PersonSplit`, `Segment`) to core; the update check to update |
+| `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`), shared helpers in `mod.rs`, fonts and palette in `theme` (re-exported from `ui`) | `format_hhmm`, `parse_hours`, `month_abbr` | root |
+| `state` | persisted data: `settings`, `work_day`, `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`; data and pure methods only (the legacy budget format converts in `LegacyProjectBudgets::into_store`), no file I/O | `Settings` (`new`, `normalized`), `WorkDay`, `WorkPhase`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings` | core |
+| `store` | file I/O: `settings` (`load`, `save`, `defaults`), `favorites`, `templates`, `team`, `overtime_adjustments` (each `load`, `save`), `cache` (`load_projects`, `save_projects`, `load_user_directory`, `save_user_directory`), `project_budgets` (`load` also reads the legacy format), `project_tracking_layout`, `migrate` (copies the data files when the data folder changes), `persistence` (work days per month), `io` (atomic write, tolerant load), `error`, `bootstrap` (data-folder location), `token` (API token in the OS keyring) | `WorkDayStore`, `StoreError`, `CorruptFile`, `BootstrapConfig`, `CredentialStore`, `TokenStoreError` | store; `WorkDayStore` moves whole (it guards against saving over a month it could not read) |
 | `harvest` | `client.rs`: async wrapper over reqwest for the Harvest v2 API; `models.rs`: serde types | `HarvestClient`, `HarvestError`, `TimeEntry`, `User`, `ProjectAssignment` | client to harvest, models to core |
 | `stats` | pure statistics over entries: periods, holidays, year to date, month and day summaries | `PeriodStats`, `HolidayStats`, `YearBalance`, `YearBalanceInput` | core |
+| `holidays` | Swiss public holidays (Easter computus), the year carryover and the vacation entitlement | `PublicHoliday`, `swiss_public_holidays`, `YearCarryover`, `effective_holiday_days` | core |
 | `unsubmitted` | pure detection of past weeks with unsubmitted time | `UnsubmittedWeek`, `banner_text` | core |
 | `time` | the facade over jiff ([ADR-0005](../decisions/0005-time-handling.md)); `system_now` is the one clock read | `Date`, `Time`, `Timestamp`, `LocalDateTime`, `Weekday`, `Duration`, `system_now` | core; `system_now` to root |
 | `secret` | the API token newtype that redacts itself ([ADR-0004](../decisions/0004-error-handling.md)) | `ApiToken` | core |
 | `logging` | log folder, file subscriber, the switch that turns logging off | `log_dir`, `Switchable`, `Gated` | root |
 | `update_installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`self_replace`) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` | update |
-| `tray` | system tray icon and menu, an iced subscription that today emits app `Message`s | `TrayAction`, `TrayError`, `tray_subscription` | platform as a `Tray` handle; the iced subscription to root |
+| `tray` | system tray icon and menu | `Tray`, `TrayEvent`, `TrayAction`, `TrayError` | platform; the iced subscription that maps `TrayEvent` to `Message` lives in `app::subscription` |
 | `autostart` | per-platform autostart entry and the freedesktop icon install | `AutostartError`, `enable`, `disable`, `is_enabled` | platform |
 
 ## Invariants
@@ -55,10 +58,10 @@ adds the check; until then the rule is a review question.
 
 ## Data directory
 
-Its location comes from `state::bootstrap` (on Windows the OneDrive folder
+Its location comes from `store::bootstrap` (on Windows the OneDrive folder
 `EasyHarvest` when OneDrive exists, otherwise the OS data directory). It
 contains `settings.json`, `work_days/YYYY-MM.json` and the other JSON stores
-listed above, written through `state::io::atomic_write`.
+listed above, written through `store::io::atomic_write`.
 
 ## Tests
 

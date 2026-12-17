@@ -14,7 +14,7 @@
 //!   never written (`skip_serializing`); covered by `legacy_holiday_days_is_read_and_dropped`.
 //!   The fixtures carry `holiday_hours` instead.
 //! - `Settings::data_dir` and `Settings::autostart` are runtime-only (`serde(skip)`).
-//! - `Settings::load` inserts a zeroed carryover entry for the year of `first_work_day` when
+//! - `store::settings::load` inserts a zeroed carryover entry for the year of `first_work_day` when
 //!   none exists; the fixture already holds one, so it is byte-stable.
 //! - A legacy `project_budgets.json` is rewritten in the year-keyed format, under the year
 //!   of the migration (current local year); its `start_date` and `created_at` are dropped.
@@ -26,16 +26,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use easy_harvest::state::bootstrap::BootstrapConfig;
+use easy_harvest::holidays::YearCarryover;
 use easy_harvest::state::cache::{ProjectCache, UserDirectoryCache};
 use easy_harvest::state::favorites::Favorites;
 use easy_harvest::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest::state::persistence::WorkDayStore;
 use easy_harvest::state::project_budgets::ProjectBudgetStore;
 use easy_harvest::state::project_tracking_layout::ProjectTrackingLayout;
-use easy_harvest::state::settings::{Settings, YearCarryover};
+use easy_harvest::state::settings::Settings;
 use easy_harvest::state::team::TeamSettings;
 use easy_harvest::state::templates::Templates;
+use easy_harvest::store;
+use easy_harvest::store::bootstrap::BootstrapConfig;
+use easy_harvest::store::persistence::WorkDayStore;
 use easy_harvest::time::Date;
 use serde::de::DeserializeOwned;
 
@@ -174,7 +176,7 @@ const PROJECT_BUDGETS: &str = r#"{
   }
 }"#;
 
-/// The format before budgets were keyed by year; read by `ProjectBudgetStore::load` only.
+/// The format before budgets were keyed by year; read by `store::project_budgets::load` only.
 const LEGACY_PROJECT_BUDGETS: &str = r#"{
   "next_id": 3,
   "budgets": [
@@ -303,7 +305,7 @@ fn generate_persisted_fixtures() {
     let dir = fixture_dir();
     fs::create_dir_all(&dir).unwrap();
 
-    sample_settings(&dir).save().unwrap();
+    store::settings::save(&sample_settings(&dir)).unwrap();
 
     let mut work_days = WorkDayStore::load(&dir, 2026, 3).0;
     let days: std::collections::BTreeMap<Date, easy_harvest::state::work_day::WorkDay> =
@@ -313,22 +315,22 @@ fn generate_persisted_fixtures() {
     }
     work_days.save(&dir).unwrap();
 
-    from_json::<Favorites>(FAVORITES).save(&dir).unwrap();
-    from_json::<Templates>(TEMPLATES).save(&dir).unwrap();
-    from_json::<OvertimeAdjustmentStore>(OVERTIME_ADJUSTMENTS)
-        .save(&dir)
-        .unwrap();
-    from_json::<ProjectBudgetStore>(PROJECT_BUDGETS)
-        .save(&dir)
-        .unwrap();
-    from_json::<ProjectTrackingLayout>(TRACKING_LAYOUT)
-        .save(&dir)
-        .unwrap();
-    from_json::<TeamSettings>(TEAM).save(&dir).unwrap();
-    from_json::<ProjectCache>(PROJECT_CACHE).save(&dir).unwrap();
-    from_json::<UserDirectoryCache>(USER_CACHE)
-        .save(&dir)
-        .unwrap();
+    store::favorites::save(&from_json::<Favorites>(FAVORITES), &dir).unwrap();
+    store::templates::save(&from_json::<Templates>(TEMPLATES), &dir).unwrap();
+    store::overtime_adjustments::save(
+        &from_json::<OvertimeAdjustmentStore>(OVERTIME_ADJUSTMENTS),
+        &dir,
+    )
+    .unwrap();
+    store::project_budgets::save(&from_json::<ProjectBudgetStore>(PROJECT_BUDGETS), &dir).unwrap();
+    store::project_tracking_layout::save(
+        &from_json::<ProjectTrackingLayout>(TRACKING_LAYOUT),
+        &dir,
+    )
+    .unwrap();
+    store::team::save(&from_json::<TeamSettings>(TEAM), &dir).unwrap();
+    store::cache::save_projects(&from_json::<ProjectCache>(PROJECT_CACHE), &dir).unwrap();
+    store::cache::save_user_directory(&from_json::<UserDirectoryCache>(USER_CACHE), &dir).unwrap();
 
     // `BootstrapConfig::save` writes to a fixed path in the OS config directory, so the file
     // is produced the way `save` does it: pretty JSON of the value.
@@ -378,42 +380,43 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     fs::create_dir_all(out).unwrap();
 
     macro_rules! store {
-        ($ty:ty, $rel:expr) => {
+        ($module:ident, $rel:expr) => {
             if src.join($rel).exists() {
-                let (value, backup) = <$ty>::load(src);
+                let (value, backup) = store::$module::load(src);
                 note_corrupt($rel, backup.is_some(), &mut bad);
-                value.save(out).unwrap();
+                store::$module::save(&value, out).unwrap();
             }
         };
     }
-    store!(Favorites, "favorites.json");
-    store!(Templates, "templates.json");
-    store!(OvertimeAdjustmentStore, "overtime_adjustments.json");
+    store!(favorites, "favorites.json");
+    store!(templates, "templates.json");
+    store!(overtime_adjustments, "overtime_adjustments.json");
     if src.join("project_budgets.json").exists() {
         let today = easy_harvest::time::Date::new(2026, 12, 31).unwrap();
-        let (value, backup) = ProjectBudgetStore::load(src, today);
+        let (value, backup) = store::project_budgets::load(src, today);
         note_corrupt("project_budgets.json", backup.is_some(), &mut bad);
-        value.save(out).unwrap();
+        store::project_budgets::save(&value, out).unwrap();
     }
-    store!(TeamSettings, "team_settings.json");
+    store!(team, "team_settings.json");
     if src.join("project_tracking_layout.json").exists() {
-        ProjectTrackingLayout::load(src).save(out).unwrap();
+        store::project_tracking_layout::save(&store::project_tracking_layout::load(src), out)
+            .unwrap();
     }
     if src.join("settings.json").exists() {
-        let (mut settings, backup) = Settings::load(src);
+        let (mut settings, backup) = store::settings::load(src);
         note_corrupt("settings.json", backup.is_some(), &mut bad);
         settings.data_dir = out.to_path_buf();
-        settings.save().unwrap();
+        store::settings::save(&settings).unwrap();
     }
     if src.join("cache/project_assignments.json").exists() {
-        match ProjectCache::load(src) {
-            Some(cache) => cache.save(out).unwrap(),
+        match store::cache::load_projects(src) {
+            Some(cache) => store::cache::save_projects(&cache, out).unwrap(),
             None => bad.push("cache/project_assignments.json (unreadable)".to_owned()),
         }
     }
     if src.join("cache/company_users.json").exists() {
-        match UserDirectoryCache::load(src) {
-            Some(cache) => cache.save(out).unwrap(),
+        match store::cache::load_user_directory(src) {
+            Some(cache) => store::cache::save_user_directory(&cache, out).unwrap(),
             None => bad.push("cache/company_users.json (unreadable)".to_owned()),
         }
     }
@@ -510,12 +513,12 @@ fn bootstrap_round_trips_byte_identical() {
 #[test]
 fn settings_written_by_this_version_loads_in_fixture_form() {
     let dir = tempfile::tempdir().unwrap();
-    sample_settings(dir.path()).save().unwrap();
+    store::settings::save(&sample_settings(dir.path())).unwrap();
     let written = fs::read(dir.path().join("settings.json")).unwrap();
     let fixture = fs::read(fixture_dir().join("settings.json")).unwrap();
     assert_eq!(written, fixture);
 
-    let (loaded, backup) = Settings::load(&fixture_dir());
+    let (loaded, backup) = store::settings::load(&fixture_dir());
     assert!(backup.is_none());
     assert_eq!(loaded.account_id, "100001");
     assert_eq!(loaded.default_break_minutes, 45);
@@ -537,13 +540,13 @@ fn legacy_holiday_days_is_read_and_dropped() {
     )
     .unwrap();
 
-    let (settings, backup) = Settings::load(dir.path());
+    let (settings, backup) = store::settings::load(dir.path());
     assert!(backup.is_none());
     assert_eq!(
         settings.carryover[&2026].legacy_holiday_days.to_bits(),
         2.5f64.to_bits()
     );
-    settings.save().unwrap();
+    store::settings::save(&settings).unwrap();
     let rewritten = fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(!rewritten.contains("\"holiday_days\""));
 }
@@ -553,7 +556,7 @@ fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
     let work = tempfile::tempdir().unwrap();
     copy_tree(&legacy_fixture_dir(), work.path());
 
-    let (store, backup) = ProjectBudgetStore::load(
+    let (store, backup) = store::project_budgets::load(
         work.path(),
         easy_harvest::time::Date::new(2026, 12, 31).unwrap(),
     );
@@ -569,7 +572,7 @@ fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
     assert_eq!(budgets[0].task_ids, [2001]);
     assert_eq!(budgets[1].task_ids, Vec::<i64>::new());
 
-    store.save(work.path()).unwrap();
+    store::project_budgets::save(&store, work.path()).unwrap();
     let rewritten: serde_json::Value =
         serde_json::from_slice(&fs::read(work.path().join("project_budgets.json")).unwrap())
             .unwrap();
@@ -596,18 +599,18 @@ fn settings_without_optional_fields_round_trip() {
     settings.first_work_day = None;
     settings.harvest_web_address = None;
     settings.carryover.clear();
-    settings.save().unwrap();
+    store::settings::save(&settings).unwrap();
     let written = fs::read_to_string(first.path().join("settings.json")).unwrap();
     let json: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert!(json["first_work_day"].is_null());
     assert!(json["harvest_web_address"].is_null());
 
-    let (mut loaded, backup) = Settings::load(first.path());
+    let (mut loaded, backup) = store::settings::load(first.path());
     assert!(backup.is_none());
     assert_eq!(loaded.first_work_day, None);
     assert_eq!(loaded.harvest_web_address, None);
     loaded.data_dir = second.path().to_path_buf();
-    loaded.save().unwrap();
+    store::settings::save(&loaded).unwrap();
     assert_eq!(
         fs::read_to_string(second.path().join("settings.json")).unwrap(),
         written

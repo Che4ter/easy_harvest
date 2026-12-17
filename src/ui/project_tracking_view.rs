@@ -6,15 +6,16 @@ use iced::widget::{
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    LIST_ROW_SPACING, OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, badge, caption,
-    card_style, delete_chip_btn, dropdown_container_style, field_label, format_hhmm, input_style,
-    nav_arrow_btn, outline_btn_sm, primary_btn, progress_bar, refresh_btn, section_heading,
-    stacked_progress_bar, suggestion_btn_style, toggle_active_style, toggle_inactive_style,
+    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
+    OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
+    badge, caption, card_style, delete_chip_btn, dropdown_container_style, field_label,
+    format_hhmm, input_style, nav_arrow_btn, outline_btn_sm, primary_btn, progress_bar,
+    refresh_btn, section_heading, stacked_progress_bar, suggestion_btn_style, toggle_active_style,
+    toggle_inactive_style,
 };
 use crate::app::{
-    ACCENT, BACKGROUND, BudgetForm, BudgetSummary, DANGER, DragState, EasyHarvest, FONT_MEDIUM,
-    FONT_REGULAR, FONT_SEMIBOLD, ManagedBudget, Message, PersonSplit, ProjectTrackingMsg, SUCCESS,
-    Segment, SplitState, TEXT_MUTED, TEXT_PRIMARY, managed_card_title, visible_and_hidden_cards,
+    BudgetForm, BudgetSummary, DragState, EasyHarvest, ManagedBudget, Message, PersonSplit,
+    ProjectTrackingMsg, Segment, SplitState, managed_card_title, visible_and_hidden_cards,
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {

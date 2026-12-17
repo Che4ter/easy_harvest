@@ -1,10 +1,10 @@
 use super::{
-    BillablePageState, BootstrapConfig, EasyHarvest, Favorites, HarvestClient, Message,
-    OvertimeAdjustmentStore, Page, ProjectTrackingPageState, PublicHoliday, Task, Templates,
-    VacationPageState, swiss_public_holidays,
+    BillablePageState, BootstrapConfig, EasyHarvest, HarvestClient, Message, Page,
+    ProjectTrackingPageState, Task, Templates, VacationPageState,
 };
+use crate::holidays::{PublicHoliday, swiss_public_holidays};
 use crate::secret::ApiToken;
-use crate::state::token;
+use crate::store::{self, token};
 use crate::time::Date;
 
 /// Which way `SettingsMsg::TemplateMoveUp` / `TemplateMoveDown` shifts a template.
@@ -285,7 +285,7 @@ pub enum SettingsMsg {
 impl EasyHarvest {
     /// Save settings and surface any error via the error banner.
     fn save_settings_or_warn(&mut self) {
-        if let Err(e) = self.settings.save() {
+        if let Err(e) = crate::store::settings::save(&self.settings) {
             self.error_banner = Some(format!("Failed to save settings: {e}"));
         }
     }
@@ -294,17 +294,17 @@ impl EasyHarvest {
     /// append a corrupt-file banner for any file that had to be reset.
     pub(super) fn reload_stores_from(&mut self, dir: &std::path::Path) {
         let mut corrupt = Vec::new();
-        let (store, c) = crate::state::persistence::WorkDayStore::load(
+        let (store, c) = crate::store::persistence::WorkDayStore::load(
             dir,
             self.current_date.year(),
             self.current_date.month(),
         );
         self.work_day_store = store;
         corrupt.extend(c);
-        let (favorites, c) = Favorites::load(dir);
+        let (favorites, c) = store::favorites::load(dir);
         self.favorites = favorites;
         corrupt.extend(c);
-        let (templates, c) = Templates::load(dir);
+        let (templates, c) = store::templates::load(dir);
         self.set_templates(templates);
         corrupt.extend(c);
         self.recompute_project_options();
@@ -319,14 +319,14 @@ impl EasyHarvest {
         corrupt.extend(c);
         self.year_balance = None;
         self.holiday_stats = None;
-        let (overtime_adjustments, c) = OvertimeAdjustmentStore::load(dir);
+        let (overtime_adjustments, c) = store::overtime_adjustments::load(dir);
         self.overtime_adjustments = overtime_adjustments;
         corrupt.extend(c);
         self.overtime_adj_form = None;
-        let (team_settings, c) = crate::state::team::TeamSettings::load(dir);
+        let (team_settings, c) = store::team::load(dir);
         self.team_settings = team_settings;
         corrupt.extend(c);
-        if let Some(banner) = crate::state::io::corrupt_banner(&corrupt) {
+        if let Some(banner) = crate::store::io::corrupt_banner(&corrupt) {
             super::append_banner(&mut self.error_banner, banner);
         }
     }
@@ -598,7 +598,7 @@ impl EasyHarvest {
         // A failed removal stays in the persistent token notice; the
         // transient banner carries only the corrupt-file report.
         self.error_banner =
-            crate::state::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>());
+            crate::store::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>());
         self.token_notice = clear_result.err().map(|e| super::report(&e));
         self.loading = false;
         self.entries_gen = 0;
@@ -647,7 +647,7 @@ impl EasyHarvest {
 
     /// Selects the default data folder and continues.
     fn on_settings_wizard_use_default(&mut self) -> Task<Message> {
-        self.settings_form.data_dir_input = crate::state::bootstrap::default_data_dir()
+        self.settings_form.data_dir_input = crate::store::bootstrap::default_data_dir()
             .display()
             .to_string();
         Task::done(Message::Settings(SettingsMsg::WizardNext))
@@ -824,7 +824,7 @@ impl EasyHarvest {
         self.settings_form.percentage_input = fmt_hours(pensum);
         self.settings_form.first_work_day_input =
             self.settings.first_work_day.map_or_default(Date::swiss);
-        if let Err(e) = self.settings.save() {
+        if let Err(e) = crate::store::settings::save(&self.settings) {
             self.settings_form.profile_error = Some(format!("Save failed: {e}"));
             return Task::none();
         }
@@ -871,7 +871,7 @@ impl EasyHarvest {
         self.settings_form.carryover_overwrite_confirm = None;
         self.settings.carryover.insert(
             validated.year,
-            crate::state::settings::YearCarryover {
+            crate::holidays::YearCarryover {
                 holiday_hours: validated.holiday_hours,
                 overtime_hours: validated.overtime_hours,
                 legacy_holiday_days: 0.0,
@@ -880,7 +880,7 @@ impl EasyHarvest {
                 is_user_defined: true,
             },
         );
-        match self.settings.save() {
+        match crate::store::settings::save(&self.settings) {
             Ok(()) => {
                 self.settings_form.carryover_year_input.clear();
                 self.settings_form.carryover_holiday_input.clear();
@@ -967,7 +967,7 @@ impl EasyHarvest {
                     let epd = self.settings.expected_hours_per_day();
                     self.settings.carryover.insert(
                         next,
-                        crate::state::settings::YearCarryover {
+                        crate::holidays::YearCarryover {
                             overtime_hours: balance.total_balance,
                             holiday_hours: holidays.days_remaining * epd,
                             ..Default::default()
@@ -986,7 +986,7 @@ impl EasyHarvest {
                 if let std::collections::btree_map::Entry::Vacant(e) =
                     self.settings.carryover.entry(next)
                 {
-                    e.insert(crate::state::settings::YearCarryover::default());
+                    e.insert(crate::holidays::YearCarryover::default());
                     self.save_settings_or_warn();
                 }
             }
@@ -1011,7 +1011,7 @@ impl EasyHarvest {
         self.settings.work_percentage = profile.percentage;
         self.settings.total_holiday_days_per_year = profile.holidays;
         self.settings.first_work_day = profile.first_work_day;
-        match self.settings.save() {
+        match crate::store::settings::save(&self.settings) {
             Ok(()) => {
                 self.settings_form.saved.profile = true;
                 self.settings_form.profile_error = None;
@@ -1120,7 +1120,7 @@ impl EasyHarvest {
         };
         self.templates.entries.push(tpl);
         self.refresh_template_overflow();
-        if let Err(e) = self.templates.save(&self.settings.data_dir) {
+        if let Err(e) = store::templates::save(&self.templates, &self.settings.data_dir) {
             self.error_banner = Some(format!("Failed to save template: {e}"));
         }
         self.template_form.open = false;
@@ -1132,7 +1132,7 @@ impl EasyHarvest {
         if idx < self.templates.entries.len() {
             self.templates.entries.remove(idx);
             self.refresh_template_overflow();
-            if let Err(e) = self.templates.save(&self.settings.data_dir) {
+            if let Err(e) = store::templates::save(&self.templates, &self.settings.data_dir) {
                 self.error_banner = Some(format!("Failed to save templates: {e}"));
             }
         }
@@ -1147,7 +1147,7 @@ impl EasyHarvest {
         };
         if moved {
             self.refresh_template_overflow();
-            if let Err(e) = self.templates.save(&self.settings.data_dir) {
+            if let Err(e) = store::templates::save(&self.templates, &self.settings.data_dir) {
                 self.error_banner = Some(format!("Failed to save templates: {e}"));
             }
         }
@@ -1183,7 +1183,7 @@ impl EasyHarvest {
         // depend on the data folder, so there is nothing to copy.
         // Copy all other data files so the folder change is non-destructive.
         let old_dir = self.settings.data_dir.clone();
-        let migrate_errors = migrate_data_files(&old_dir, &new_dir);
+        let migrate_errors = store::migrate::migrate_data_files(&old_dir, &new_dir);
         if !migrate_errors.is_empty() {
             let lines: Vec<String> = migrate_errors
                 .iter()
@@ -1247,105 +1247,11 @@ impl EasyHarvest {
     }
 }
 
-// ── Data-folder migration helper ──────────────────────────────────────────────
-
-/// Copy all known data files from `old_dir` to `new_dir` so that a folder
-/// change is non-destructive.  Files that do not exist in the old location are
-/// skipped silently.  Existing files in `new_dir` are overwritten so the old
-/// data always wins.
-///
-/// Returns a list of human-readable error strings for any file that could not
-/// be copied so the caller can surface them to the user.
-fn migrate_data_files(
-    old_dir: &std::path::Path,
-    new_dir: &std::path::Path,
-) -> Vec<crate::state::StoreError> {
-    use crate::state::StoreError;
-    let mut errors: Vec<StoreError> = Vec::new();
-
-    // Ensure the destination exists before attempting any copies.
-    if let Err(e) = crate::state::io::create_dir(new_dir) {
-        errors.push(e);
-        return errors;
-    }
-
-    let files = [
-        "favorites.json",
-        "templates.json",
-        "overtime_adjustments.json",
-        "project_budgets.json",
-        "team_settings.json",
-    ];
-    for name in &files {
-        let src = old_dir.join(name);
-        let dst = new_dir.join(name);
-        if src.exists()
-            && let Err(source) = std::fs::copy(&src, &dst)
-        {
-            errors.push(StoreError::Copy {
-                from: src,
-                to: dst,
-                source,
-            });
-        }
-    }
-
-    // Copy the work_days/ directory recursively.
-    let src_wd = old_dir.join("work_days");
-    if src_wd.is_dir() {
-        let dst_wd = new_dir.join("work_days");
-        if let Err(e) = crate::state::io::create_dir(&dst_wd) {
-            errors.push(e);
-        } else if let Ok(entries) = std::fs::read_dir(&src_wd) {
-            for entry in entries.flatten() {
-                let src_file = entry.path();
-                if src_file.is_file()
-                    && let Some(name) = src_file.file_name()
-                {
-                    let dst_file = dst_wd.join(name);
-                    if let Err(source) = std::fs::copy(&src_file, &dst_file) {
-                        errors.push(StoreError::Copy {
-                            from: src_file,
-                            to: dst_file,
-                            source,
-                        });
-                    }
-                }
-            }
-        }
-    }
-
-    // Copy the cache/ directory — best-effort, not reported as error since it
-    // is just a download cache that will be refreshed on next API call.
-    let src_cache = old_dir.join("cache");
-    if src_cache.is_dir() {
-        let dst_cache = new_dir.join("cache");
-        if std::fs::create_dir_all(&dst_cache).is_ok()
-            && let Ok(entries) = std::fs::read_dir(&src_cache)
-        {
-            for entry in entries.flatten() {
-                let src_file = entry.path();
-                if src_file.is_file()
-                    && let Some(name) = src_file.file_name()
-                {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "the cache is downloaded again on the next API call"
-                    )]
-                    let _ = std::fs::copy(&src_file, dst_cache.join(name));
-                }
-            }
-        }
-    }
-
-    errors
-}
-
 /// Render one migration error as a banner line: the cause's text with the
 /// prefix naming the file (its path below `new_dir`, joined with `/`) or the
 /// failed directory step.
-fn migration_error_text(new_dir: &std::path::Path, e: &crate::state::StoreError) -> String {
-    use crate::state::StoreError;
+fn migration_error_text(new_dir: &std::path::Path, e: &crate::store::StoreError) -> String {
+    use crate::store::StoreError;
     let text = super::report(e);
     match e {
         StoreError::Write { path, .. } if path == new_dir => {
@@ -1362,7 +1268,7 @@ fn migration_error_text(new_dir: &std::path::Path, e: &crate::state::StoreError)
                 .collect();
             format!("{}: {text}", name.join("/"))
         }
-        // Unreachable by construction: `migrate_data_files` only produces the
+        // Unreachable by construction: `store::migrate::migrate_data_files` only produces the
         // `Write` and `Copy` cases above.
         _ => text,
     }
@@ -1370,7 +1276,8 @@ fn migration_error_text(new_dir: &std::path::Path, e: &crate::state::StoreError)
 
 #[cfg(test)]
 mod migration_tests {
-    use super::{migrate_data_files, migration_error_text};
+    use super::migration_error_text;
+    use crate::store::migrate::migrate_data_files;
 
     fn texts(old: &std::path::Path, new: &std::path::Path) -> Vec<String> {
         migrate_data_files(old, new)

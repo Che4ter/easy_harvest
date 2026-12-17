@@ -1,10 +1,12 @@
 pub mod app;
 pub mod autostart;
 pub mod harvest;
+pub mod holidays;
 pub mod logging;
 pub mod secret;
 pub mod state;
 pub mod stats;
+pub mod store;
 pub mod time;
 #[cfg(not(target_os = "macos"))]
 pub mod tray;
