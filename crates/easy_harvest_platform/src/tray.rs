@@ -5,12 +5,12 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use crate::state::work_day::WorkPhase;
+use easy_harvest_core::state::work_day::WorkPhase;
 
 // Pre-computed RGBA8 pixel data committed to assets/.
 // 64×64 source — tray-icon treats the buffer as @1x logical pixels, so on a
 // 2× Retina display this renders as a crisp 32pt icon without upscaling.
-const TRAY_32: &[u8] = include_bytes!("../assets/tray_32.rgba8");
+const TRAY_32: &[u8] = include_bytes!("../../../assets/tray_32.rgba8");
 
 #[derive(Debug, Clone)]
 pub enum TrayAction {

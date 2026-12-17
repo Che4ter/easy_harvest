@@ -2,8 +2,7 @@
 paths:
   - "src/harvest/**"
   - "crates/easy_harvest_store/**"
-  - "src/autostart.rs"
-  - "src/tray.rs"
+  - "crates/easy_harvest_platform/**"
   - "crates/easy_harvest_update/**"
   - "src/app/update.rs"
 ---

@@ -1,0 +1,38 @@
+[package]
+name = "easy_harvest_platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+easy_harvest_core = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+# The tray is not built on macOS (`tray` is compiled everywhere else).
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tray-icon = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tray-icon = { workspace = true, features = ["libappindicator"] }
+gtk = { workspace = true }
+# The autostart entry's folder and the icon install, which logs its failures.
+dirs = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The autostart entry's folder.
+dirs = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+winreg = { workspace = true }
+windows-sys = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

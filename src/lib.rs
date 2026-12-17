@@ -1,10 +1,7 @@
 pub mod app;
-pub mod autostart;
 pub mod harvest;
 pub mod logging;
 pub mod store;
-#[cfg(not(target_os = "macos"))]
-pub mod tray;
 pub mod ui;
 
 // Paths of the modules that moved to `easy_harvest_core`, until the shims go (ADR-0006).
@@ -17,3 +14,8 @@ pub use easy_harvest_core::unsubmitted;
 
 // Path of the module that moved to `easy_harvest_update`, until the shims go (ADR-0006).
 pub use easy_harvest_update::installer as update_installer;
+
+// Paths of the modules that moved to `easy_harvest_platform`, until the shims go (ADR-0006).
+pub use easy_harvest_platform::autostart;
+#[cfg(not(target_os = "macos"))]
+pub use easy_harvest_platform::tray;

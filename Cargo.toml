@@ -13,6 +13,7 @@ license = "GPL-3.0-or-later"
 # Internal crates (ADR-0006).
 easy_harvest_core = { path = "crates/easy_harvest_core" }
 easy_harvest_harvest = { path = "crates/easy_harvest_harvest" }
+easy_harvest_platform = { path = "crates/easy_harvest_platform" }
 easy_harvest_store = { path = "crates/easy_harvest_store" }
 easy_harvest_update = { path = "crates/easy_harvest_update" }
 
@@ -52,7 +53,7 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry", "tracing-log"] }
 tracing-appender = "0.2.5"
 
-# Platform dependencies: the target-specific tables of the root package name them with `workspace = true`.
+# Platform dependencies: the target-specific tables of `easy_harvest_platform` name them with `workspace = true`.
 tray-icon = { version = "0.28", default-features = false }
 gtk = "0.19"
 winreg = "0.56"
@@ -163,6 +164,7 @@ path = "src/main.rs"
 [dependencies]
 easy_harvest_core = { workspace = true }
 easy_harvest_harvest = { workspace = true }
+easy_harvest_platform = { workspace = true }
 easy_harvest_store = { workspace = true }
 easy_harvest_update = { workspace = true }
 
@@ -187,17 +189,6 @@ open = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tracing-appender = { workspace = true }
-
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-tray-icon = { workspace = true }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-tray-icon = { workspace = true, features = ["libappindicator"] }
-gtk = { workspace = true }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-winreg = { workspace = true }
-windows-sys = { workspace = true }
 
 [package.metadata.bundle]
 name = "Easy Harvest"

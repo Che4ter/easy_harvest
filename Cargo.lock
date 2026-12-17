@@ -1127,9 +1127,9 @@ dependencies = [
  "dirs",
  "easy_harvest_core",
  "easy_harvest_harvest",
+ "easy_harvest_platform",
  "easy_harvest_store",
  "easy_harvest_update",
- "gtk",
  "iced",
  "keyring",
  "open",
@@ -1140,9 +1140,6 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
- "tray-icon",
- "windows-sys 0.101.0",
- "winreg",
  "winresource",
 ]
 
@@ -1163,6 +1160,21 @@ dependencies = [
  "reqwest",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "easy_harvest_platform"
+version = "1.12.0"
+dependencies = [
+ "dirs",
+ "easy_harvest_core",
+ "gtk",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tray-icon",
+ "windows-sys 0.101.0",
+ "winreg",
 ]
 
 [[package]]

@@ -37,15 +37,17 @@ enum Group {
 const ROWS: &[(&str, Group)] = &[
     ("easy_harvest_core", Group::Core),
     ("easy_harvest_harvest", Group::Harvest),
+    ("easy_harvest_platform", Group::Platform),
     ("easy_harvest_store", Group::Store),
     ("easy_harvest_update", Group::Update),
     // `harvest/mod.rs` holds the shims of `models` (core) and `client` (harvest crate), until the module is gone.
     ("harvest", Group::Harvest),
     // `store.rs` holds the shims of the store crate's modules, until the module is gone.
     ("store", Group::Store),
+    // `autostart`, `tray` and `update_installer` are shims in `lib.rs`; their rows classify the
+    // planted paths below.
     ("autostart", Group::Platform),
     ("tray", Group::Platform),
-    // `update_installer` is a shim in `lib.rs`; the row classifies the planted paths below.
     ("update_installer", Group::Update),
     ("app", Group::Root),
     ("ui", Group::Root),
@@ -57,9 +59,10 @@ const NO_ICED: &[&str] = &["tray"];
 
 /// Re-exports across groups: a path starting with the first names the item at the second.
 /// Today the shims of the modules that moved to `easy_harvest_core`, `easy_harvest_harvest`,
-/// `easy_harvest_store` and `easy_harvest_update` (ADR-0006).
+/// `easy_harvest_platform`, `easy_harvest_store` and `easy_harvest_update` (ADR-0006).
 const REEXPORTS: &[(&str, &str)] = &[
     ("app::budget_split", "easy_harvest_core::budget_split"),
+    ("autostart", "easy_harvest_platform::autostart"),
     ("harvest::client", "easy_harvest_harvest::client"),
     ("harvest::models", "easy_harvest_core::models"),
     ("holidays", "easy_harvest_core::holidays"),
@@ -91,6 +94,7 @@ const REEXPORTS: &[(&str, &str)] = &[
     ("store::templates", "easy_harvest_store::templates"),
     ("store::token", "easy_harvest_store::token"),
     ("time", "easy_harvest_core::time"),
+    ("tray", "easy_harvest_platform::tray"),
     ("unsubmitted", "easy_harvest_core::unsubmitted"),
     ("update_installer", "easy_harvest_update::installer"),
 ];
@@ -99,6 +103,7 @@ const REEXPORTS: &[(&str, &str)] = &[
 const CRATES: &[&str] = &[
     "easy_harvest_core",
     "easy_harvest_harvest",
+    "easy_harvest_platform",
     "easy_harvest_store",
     "easy_harvest_update",
 ];
@@ -626,6 +631,15 @@ fn a_path_into_the_store_crate_is_checked() {
     assert_eq!(planted("src/harvest/client.rs", src).len(), 1);
     assert!(planted("src/app/mod.rs", src).is_empty());
     let alias = "use easy_harvest_store as s;";
+    assert_eq!(planted("src/app/mod.rs", alias).len(), 1);
+}
+
+#[test]
+fn a_path_into_the_platform_crate_is_checked() {
+    let src = "use easy_harvest_platform::tray::TrayAction;";
+    assert_eq!(planted("src/harvest/client.rs", src).len(), 1);
+    assert!(planted("src/app/subscription.rs", src).is_empty());
+    let alias = "use easy_harvest_platform as p;";
     assert_eq!(planted("src/app/mod.rs", alias).len(), 1);
 }
 
