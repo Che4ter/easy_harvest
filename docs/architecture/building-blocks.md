@@ -37,7 +37,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `time` | the facade over jiff ([ADR-0005](../decisions/0005-time-handling.md)); `time/scan.rs` holds the text scanner of its parsers; no clock read (`app::system_now` converts with `Timestamp::from_system_time`) | `Date`, `Time`, `Timestamp`, `LocalDateTime`, `Weekday`, `Duration` |
+| `time` | the facade over jiff ([ADR-0005](../decisions/0005-time-handling.md)); `time/scan.rs` holds the text scanner of its parsers, `time/zone.rs` the zones and offsets; no clock read (`app::system_now` converts with `Timestamp::from_system_time`) | `Date`, `Time`, `Timestamp`, `LocalDateTime`, `Weekday`, `Duration`, `Zone`, `UtcOffset` |
 | `secret` | the API token newtype that redacts itself ([ADR-0004](../decisions/0004-error-handling.md)) | `ApiToken` |
 | `models` | serde types of the Harvest v2 API | `TimeEntry`, `User`, `ProjectAssignment` |
 | `holidays` | Swiss public holidays (Easter computus), the year carryover and the vacation entitlement | `PublicHoliday`, `swiss_public_holidays`, `YearCarryover`, `effective_holiday_days` |
@@ -91,7 +91,7 @@ Each is an absence rule with its check.
 | No non-test file over 800 lines beyond its budget | `tests/file_size.rs` |
 | No dependency from a library crate to the root package; core depends on no internal crate; none between harvest, store, platform and update | cargo: a crate names only the crates its `Cargo.toml` lists, and no cycle; core's list by `scripts/check-core-deps.sh`; a new edge in another member's `Cargo.toml` by review (RSDESIGN-02). Inside the root package `app` and `ui` may name each other |
 | No runtime, I/O, GUI or OS crate in core's dependencies; no tempfile in its dev-dependencies | `scripts/check-core-deps.sh` (`cargo tree -p easy_harvest_core`, host and Windows target; gate and CI) |
-| No file, network, process, environment, thread or clock call in core, except the system time-zone lookup in `Timestamp::to_local`, which reads `TZ` and the zone database through jiff; core tests do not call `to_local` (they use `to_local_at_offset`) | `clippy::disallowed_methods` with `crates/easy_harvest_core/clippy.toml`, which `scripts/check-disallowed.sh` checks (it repeats the root file; every path resolves); the jiff exception by review |
+| No file, network, process, environment, thread or clock call in core, except the system time-zone lookup in `Timestamp::to_local` and `Zone::system`, which read `TZ` and the zone database through jiff; core tests call neither (they use `to_local_at_offset`, `Zone::named` and `Zone::utc`) | `clippy::disallowed_methods` with `crates/easy_harvest_core/clippy.toml`, which `scripts/check-disallowed.sh` checks (it repeats the root file; every path resolves); the jiff exception by review |
 | No `foo/mod.rs` (except `tests/common/mod.rs`, shared test helpers) | `clippy::mod_module_files` |
 | Every member inherits the workspace lints | `cargo::missing_lints_inheritance` under `CARGO_BUILD_WARNINGS=deny` (every clippy step: gate, CI jobs `linux`, `windows` and `macos`) |
 

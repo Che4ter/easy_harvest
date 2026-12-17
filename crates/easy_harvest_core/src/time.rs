@@ -1,5 +1,5 @@
-//! The time facade (ADR-0005): `Date`, `Time`, `Timestamp`, `LocalDateTime`
-//! and `Weekday`, plus checked calendar-date construction.
+//! The time facade (ADR-0005): `Date`, `Time`, `Timestamp`, `LocalDateTime`,
+//! `Weekday`, `Zone` and `UtcOffset`, plus checked calendar-date construction.
 //!
 //! The time library (jiff) stays inside this module: no public signature
 //! names it, so a library swap changes this file only. Every helper returns
@@ -17,7 +17,9 @@ use jiff::tz::{Offset, TimeZone};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 mod scan;
+mod zone;
 use scan::Scan;
+pub use zone::{UtcOffset, Zone};
 
 /// A calendar date. Serialises as `"YYYY-MM-DD"`, also as a map key.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -344,6 +346,9 @@ impl Date {
 }
 
 impl Time {
+    /// 23:59:59, the last whole second of a day.
+    pub const LAST_SECOND: Self = Self(civil::Time::constant(23, 59, 59, 0));
+
     /// The span from `self` to `other`, whole seconds; negative when `other`
     /// is earlier.
     #[must_use]

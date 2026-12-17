@@ -141,6 +141,17 @@ the year -9999 or after 9999) saturates to `jiff::Timestamp::MIN` or `MAX`,
 where the former `jiff::Timestamp::now` panicked. Unreachable in practice; unit
 tests cover both ends.
 
+## Amendment 3 (2026-12-17, midnight split)
+
+The facade gains `Zone` and `UtcOffset` (`time/zone.rs`). A `Zone` converts an
+instant to wall-clock fields and back, with explicit rules for a repeated or a
+skipped wall time; a `UtcOffset` is a fixed offset below one day that
+serialises as `±HH:MM`. Stored work-day times carry an optional offset, which
+fixes the instant of a wall time that a daylight-saving switch makes ambiguous.
+`Zone::system` is the second (and only other) core read of the system zone,
+beside `Timestamp::to_local`; only the app calls it. Core tests use
+`Zone::named` or `Zone::utc`, never the system zone.
+
 ## More Information
 
 Related: [ADR-0002](0002-lint-profile.md) (theme `clock`),
