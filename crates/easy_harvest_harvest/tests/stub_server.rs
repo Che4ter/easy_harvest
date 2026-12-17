@@ -66,3 +66,22 @@ async fn current_user_request_carries_path_and_auth_and_parses() {
         "{head}"
     );
 }
+
+#[tokio::test]
+async fn running_entry_request_asks_for_the_users_running_timer() {
+    let (url, head) = one_shot_stub(
+        r#"{"time_entries":[{"id":7,"spent_date":"2026-12-16","hours":3.0,"hours_without_timer":null,"rounded_hours":null,"notes":null,"is_locked":false,"is_running":true,"is_billed":false,"timer_started_at":null,"project":{"id":1,"name":"P","code":null},"task":{"id":1,"name":"T"},"client":{"id":1,"name":"C"},"user":{"id":42,"name":null},"created_at":"x","updated_at":"x"}],"total_pages":1}"#,
+    )
+    .unwrap();
+    let client = HarvestClient::for_stub(&ApiToken::new("tok-1"), "4242", &url).unwrap();
+
+    let entry = client.running_entry(42).await.unwrap().unwrap();
+
+    assert_eq!((entry.id, entry.is_running), (7, true));
+    let first = head.recv().unwrap().lines().next().unwrap().to_lowercase();
+    assert!(first.starts_with("get /time_entries?"), "{first}");
+    assert!(
+        first.contains("is_running=true") && first.contains("user_id=42"),
+        "{first}"
+    );
+}

@@ -47,6 +47,7 @@ mod clock;
 mod entries;
 mod midnight;
 mod project_tracking;
+mod running_timer;
 mod settings;
 mod stats;
 mod subscription;
@@ -73,6 +74,7 @@ pub use project_tracking::{
     BudgetForm, BudgetSummary, DragState, ProjectTrackingPageState, SplitState,
 };
 pub(crate) use project_tracking::{budget_preview, managed_card_title, visible_and_hidden_cards};
+pub use running_timer::RunningSince;
 pub use settings::SettingsMsg;
 pub use settings::{
     SavedNotices, SettingsFormState, TemplateFormState, ValidatedCarryover, ValidatedProfile,
@@ -282,6 +284,8 @@ pub struct EasyHarvest {
 
     // Generation counters — prevent stale async results from overwriting fresh data
     pub entries_gen: u64,
+    /// A Harvest timer running since an earlier day, shown on today's view.
+    pub running_since: Option<RunningSince>,
     pub assignments_gen: u64,
     pub vacation_gen: u64,
     pub billable_gen: u64,
@@ -592,13 +596,11 @@ impl EasyHarvest {
     pub(crate) fn new() -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
-
         let (bootstrap, boot_corrupt) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         // After logging starts, so a failed refresh reaches the log.
         refresh_autostart_entry();
-        let clock = Clock::System;
-        let (now_stamp, zone, now) = clock.read();
+        let (now_stamp, zone, now) = Clock::System.read();
         let today = now.date();
         let at = (now_stamp, &zone);
         let StartupStores {
@@ -627,7 +629,7 @@ impl EasyHarvest {
 
         let mut state = Self {
             page: Page::Settings,
-            clock,
+            clock: Clock::System,
             now,
             now_stamp,
             zone,
@@ -651,6 +653,7 @@ impl EasyHarvest {
             token_notice: None,
             impersonating: None,
             entries_gen: 0,
+            running_since: None,
             assignments_gen: 0,
             vacation_gen: 0,
             billable_gen: 0,
@@ -827,6 +830,7 @@ impl EasyHarvest {
             token_notice: None,
             impersonating: None,
             entries_gen: 0,
+            running_since: None,
             assignments_gen: 0,
             vacation_gen: 0,
             billable_gen: 0,

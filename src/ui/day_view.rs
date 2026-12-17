@@ -43,6 +43,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         col = col.push(hours_summary(state));
         col = col.push(work_day_strip(state));
     }
+    col = col.push(super::running_notice::view(state));
 
     if state.date_picker.open {
         col = col.push(date_picker_view(state));
@@ -286,8 +287,6 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
         .width(8)
         .height(8)
         .into();
-
-    // Time label removed — the hours_summary bar above already shows the worked time.
 
     // ── Build the strip content depending on edit mode ────────────────────────
 

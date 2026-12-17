@@ -268,6 +268,25 @@ impl HarvestClient {
         .await
     }
 
+    /// Fetch the running timer of `user_id`, if any.
+    ///
+    /// # Errors
+    ///
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Unauthorized`] if Harvest answers 401
+    /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
+    /// - [`HarvestError::Api`] for any other non-success status
+    pub async fn running_entry(&self, user_id: i64) -> Result<Option<TimeEntry>, HarvestError> {
+        let resp = self
+            .send_with_retry(|| {
+                self.request(reqwest::Method::GET, "/time_entries")
+                    .query(&[("is_running", "true"), ("user_id", &user_id.to_string())])
+            })
+            .await?;
+        let body: TimeEntriesResponse = resp.json().await?;
+        Ok(body.time_entries.into_iter().next())
+    }
+
     /// Fetch every time entry (of all users) booked on `project_id`,
     /// optionally starting at `from` (`YYYY-MM-DD`). Handles pagination.
     ///
