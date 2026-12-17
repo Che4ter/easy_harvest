@@ -38,12 +38,14 @@ const ROWS: &[(&str, Group)] = &[
     ("easy_harvest_core", Group::Core),
     ("easy_harvest_harvest", Group::Harvest),
     ("easy_harvest_store", Group::Store),
+    ("easy_harvest_update", Group::Update),
     // `harvest/mod.rs` holds the shims of `models` (core) and `client` (harvest crate), until the module is gone.
     ("harvest", Group::Harvest),
     // `store.rs` holds the shims of the store crate's modules, until the module is gone.
     ("store", Group::Store),
     ("autostart", Group::Platform),
     ("tray", Group::Platform),
+    // `update_installer` is a shim in `lib.rs`; the row classifies the planted paths below.
     ("update_installer", Group::Update),
     ("app", Group::Root),
     ("ui", Group::Root),
@@ -54,8 +56,8 @@ const ROWS: &[(&str, Group)] = &[
 const NO_ICED: &[&str] = &["tray"];
 
 /// Re-exports across groups: a path starting with the first names the item at the second.
-/// Today the shims of the modules that moved to `easy_harvest_core`, `easy_harvest_harvest` and
-/// `easy_harvest_store` (ADR-0006).
+/// Today the shims of the modules that moved to `easy_harvest_core`, `easy_harvest_harvest`,
+/// `easy_harvest_store` and `easy_harvest_update` (ADR-0006).
 const REEXPORTS: &[(&str, &str)] = &[
     ("app::budget_split", "easy_harvest_core::budget_split"),
     ("harvest::client", "easy_harvest_harvest::client"),
@@ -90,6 +92,7 @@ const REEXPORTS: &[(&str, &str)] = &[
     ("store::token", "easy_harvest_store::token"),
     ("time", "easy_harvest_core::time"),
     ("unsubmitted", "easy_harvest_core::unsubmitted"),
+    ("update_installer", "easy_harvest_update::installer"),
 ];
 
 /// The library crates, named by absolute path.
@@ -97,6 +100,7 @@ const CRATES: &[&str] = &[
     "easy_harvest_core",
     "easy_harvest_harvest",
     "easy_harvest_store",
+    "easy_harvest_update",
 ];
 
 /// Whether a file of group `from` may name group `to`. A group may always name itself.
@@ -623,6 +627,15 @@ fn a_path_into_the_store_crate_is_checked() {
     assert!(planted("src/app/mod.rs", src).is_empty());
     let alias = "use easy_harvest_store as s;";
     assert_eq!(planted("src/app/mod.rs", alias).len(), 1);
+}
+
+#[test]
+fn a_path_into_the_update_crate_is_checked() {
+    let src = "use easy_harvest_update::installer::UpdateAssets;";
+    assert_eq!(planted("src/harvest/client.rs", src).len(), 1);
+    assert!(planted("src/app/mod.rs", src).is_empty());
+    let shim = "fn f() { crate::update_installer::verify_checksum(b\"\", \"\"); }";
+    assert_eq!(planted("src/store/io.rs", shim).len(), 1);
 }
 
 #[test]

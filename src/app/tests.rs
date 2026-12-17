@@ -4885,3 +4885,54 @@ fn assignments_task_reads_the_cache_off_the_runtime() {
         assert!(task.await.unwrap().is_empty());
     });
 }
+
+/// Answers one request with `200` and `body`; returns its URL and the request head, lower-cased.
+fn one_shot_stub(body: &'static str) -> (String, std::sync::mpsc::Receiver<String>) {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (sent, head) = std::sync::mpsc::channel();
+    // Detached: it ends with its one request, or with the test process.
+    std::thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream);
+        let mut text = String::new();
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+            text.push_str(&line.to_lowercase());
+        }
+        drop(sent.send(text));
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        drop(reader.get_mut().write_all(reply.as_bytes()));
+    });
+    (url, head)
+}
+
+/// The update crate reads no `env!`, so the app must pass its own version.
+fn app_user_agent_line() -> String {
+    format!("user-agent: easy-harvest/{}", env!("CARGO_PKG_VERSION"))
+}
+
+#[tokio::test]
+async fn release_check_agent_carries_the_app_version() {
+    let (url, head) = one_shot_stub(r#"{"tag_name":"v0.0.1","assets":[]}"#);
+    drop(super::tasks::newer_release_at(&url).await);
+    let head = head.recv().unwrap();
+    assert!(head.lines().any(|l| l == app_user_agent_line()), "{head}");
+}
+
+#[tokio::test]
+async fn installer_agent_carries_the_app_version() {
+    let (url, head) = one_shot_stub("bytes");
+    assert_eq!(super::tasks::download_update(&url).await.unwrap(), b"bytes");
+    let head = head.recv().unwrap();
+    assert!(head.lines().any(|l| l == app_user_agent_line()), "{head}");
+}

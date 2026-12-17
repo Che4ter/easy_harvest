@@ -4,7 +4,7 @@ paths:
   - "crates/easy_harvest_store/**"
   - "src/autostart.rs"
   - "src/tray.rs"
-  - "src/update_installer.rs"
+  - "crates/easy_harvest_update/**"
   - "src/app/update.rs"
 ---
 <!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on the I/O, platform and update modules -->

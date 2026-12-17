@@ -14,6 +14,7 @@ license = "GPL-3.0-or-later"
 easy_harvest_core = { path = "crates/easy_harvest_core" }
 easy_harvest_harvest = { path = "crates/easy_harvest_harvest" }
 easy_harvest_store = { path = "crates/easy_harvest_store" }
+easy_harvest_update = { path = "crates/easy_harvest_update" }
 
 # Async runtime + HTTP
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
@@ -163,13 +164,10 @@ path = "src/main.rs"
 easy_harvest_core = { workspace = true }
 easy_harvest_harvest = { workspace = true }
 easy_harvest_store = { workspace = true }
+easy_harvest_update = { workspace = true }
 
-# Async runtime + HTTP
+# Async runtime
 tokio = { workspace = true }
-reqwest = { workspace = true }
-
-# Serialization
-serde_json = { workspace = true }
 
 thiserror = { workspace = true }
 
@@ -184,8 +182,6 @@ rfd = { workspace = true }
 
 # Open URLs in the default browser
 open = { workspace = true }
-sha2 = { workspace = true }
-self-replace = { workspace = true }
 
 # Structured log events, the file subscriber and the daily rolling file writer (ADR-0004)
 tracing = { workspace = true }

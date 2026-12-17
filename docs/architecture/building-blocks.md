@@ -15,17 +15,18 @@ main.rs  ->  app (iced daemon: state, Message, update, view, subscription)
 ## Codemap
 
 A workspace: the root package and, under `crates/`, `easy_harvest_core`,
-`easy_harvest_harvest` and `easy_harvest_store`. The modules marked "(moved)" live in
-`crates/<crate>/src/` and keep their old paths through `pub use` shims in the root
-(`harvest::models` is core's `models`, `app::budget_split` core's `budget_split`). The last column is the
-crate each module moves to under [ADR-0006](../decisions/0006-crate-structure.md) (the move is
+`easy_harvest_harvest`, `easy_harvest_store` and `easy_harvest_update`. The modules
+marked "(moved)" live in `crates/<crate>/src/` and keep their old paths through `pub use`
+shims in the root (`harvest::models` is core's `models`, `app::budget_split` core's
+`budget_split`, `update_installer` update's `installer`). The last column is the crate each
+module moves to under [ADR-0006](../decisions/0006-crate-structure.md) (the move is
 described in the [crate-split spec](../superpowers/specs/2026-12-17-crate-split-design.md)).
 
 | Module | Role | Key types and functions | Target crate |
 |---|---|---|---|
 | `main.rs` | installs the icon, refreshes the Windows autostart path, calls `app::run()` | `main` | root |
 | `lib.rs` | declares the modules; `tray` is compiled everywhere except macOS | | root |
-| `app` | the iced application. `mod.rs`: state, `Message`, `run()` (`iced::daemon`), `Clock`, `report`. `update.rs` dispatches to one file per area: `entries`, `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `budget_split`, `team`, `unsubmitted_warning`, `tasks` (startup and background tasks, update check), `subscription` (timers, window and tray events), `view`; `tests` | `EasyHarvest`, `Message`, `Page`, `Clock`, `system_now` (the one clock read), `UpdateState`, `run` | root; `budget_split` (`ManagedBudget`, `PersonSplit`, `Segment`) core (moved); the update check to update |
+| `app` | the iced application. `mod.rs`: state, `Message`, `run()` (`iced::daemon`), `Clock`, `report`. `update.rs` dispatches to one file per area: `entries`, `work_day`, `settings`, `stats`, `vacation`, `billable`, `project_tracking`, `budget_split`, `team`, `unsubmitted_warning`, `tasks` (startup and background tasks; passes the app's version and repository URL to the update crate), `subscription` (timers, window and tray events), `view`; `tests` | `EasyHarvest`, `Message`, `Page`, `Clock`, `system_now` (the one clock read), `UpdateState`, `run` | root; `budget_split` (`ManagedBudget`, `PersonSplit`, `Segment`) core (moved); the update check update (moved, `release`) |
 | `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`), shared helpers in `mod.rs`, fonts and palette in `theme` (re-exported from `ui`) | `format_hhmm`, `parse_hours`, `month_abbr` | root |
 | `state` | persisted data: `settings`, `work_day`, `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`; data and pure methods only (the legacy budget format converts in `LegacyProjectBudgets::into_store`), no file I/O | `Settings` (`new`, `normalized`), `WorkDay`, `WorkPhase`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings` | core (moved) |
 | `store` | file I/O: `settings` (`load`, `save`, `defaults`), `favorites`, `templates`, `team`, `overtime_adjustments` (each `load`, `save`), `cache` (`load_projects`, `save_projects`, `load_user_directory`, `save_user_directory`), `project_budgets` (`load` also reads the legacy format), `project_tracking_layout`, `migrate` (copies the data files when the data folder changes), `persistence` (work days per month), `io` (atomic write, tolerant load), `error`, `bootstrap` (data-folder location), `token` (API token in the OS keyring) | `WorkDayStore`, `StoreError`, `CorruptFile`, `BootstrapConfig`, `CredentialStore`, `TokenStoreError`; `token::fake::MemoryStore` behind feature `test-utils` | store (moved); `WorkDayStore` moved whole (it guards against saving over a month it could not read) |
@@ -36,7 +37,7 @@ described in the [crate-split spec](../superpowers/specs/2026-12-17-crate-split-
 | `time` | the facade over jiff ([ADR-0005](../decisions/0005-time-handling.md)); `time/scan.rs` holds the text scanner of its parsers; no clock read (`app::system_now` converts with `Timestamp::from_system_time`) | `Date`, `Time`, `Timestamp`, `LocalDateTime`, `Weekday`, `Duration` | core (moved) |
 | `secret` | the API token newtype that redacts itself ([ADR-0004](../decisions/0004-error-handling.md)) | `ApiToken` | core (moved) |
 | `logging` | log folder, file subscriber, the switch that turns logging off | `log_dir`, `Switchable`, `Gated` | root |
-| `update_installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`self_replace`) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` | update |
+| `update_installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`self_replace`) and relaunches; beside it in the update crate, `release` checks GitHub for a newer stable release (`parse_semver`). The crate reads no `env!`: the app passes its version and repository URL | `UpdateAssets`, `UpdateError`, `InstallError`, `release::latest_release_url`, `release::newer_release` | update (moved, as `installer`) |
 | `tray` | system tray icon and menu | `Tray`, `TrayEvent`, `TrayAction`, `TrayError` | platform; the iced subscription that maps `TrayEvent` to `Message` lives in `app::subscription` |
 | `autostart` | per-platform autostart entry and the freedesktop icon install | `AutostartError`, `enable`, `disable`, `is_enabled` | platform |
 

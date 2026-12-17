@@ -1,6 +1,6 @@
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, Message, ProjectCache,
-    SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg, VacationSummary, WorkDayStore,
+    SettingsMsg, StatsMsg, Task, TeamMsg, UpdateAssets, VacationMsg, VacationSummary, WorkDayStore,
 };
 use crate::holidays::swiss_public_holidays;
 use crate::state::project_budgets::BudgetScope;
@@ -9,20 +9,21 @@ use crate::time::Date;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
 
-/// Parse a strict `vMAJOR.MINOR.PATCH` semver tag.
-/// Returns `None` for anything with pre-release suffixes (e.g. `v1.6.0-beta.1`)
-/// so that pre-release tags never trigger the update banner.
-fn parse_semver(v: &str) -> Option<(u32, u32, u32)> {
-    let v = v.trim_start_matches('v');
-    // Reject anything with a pre-release or build-metadata suffix.
-    if v.contains('-') || v.contains('+') {
-        return None;
-    }
-    let mut parts = v.splitn(3, '.');
-    let major: u32 = parts.next()?.parse().ok()?;
-    let minor: u32 = parts.next()?.parse().ok()?;
-    let patch: u32 = parts.next()?.parse().ok()?; // patch is required
-    Some((major, minor, patch))
+/// The app's version and repository URL, passed to the update crate, which reads no `env!`.
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Derived from `repository` in Cargo.toml.
+const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+
+/// The release check against `url`, as this app's version.
+pub(super) async fn newer_release_at(url: &str) -> Option<(String, Option<UpdateAssets>)> {
+    easy_harvest_update::release::newer_release(url, APP_VERSION).await
+}
+
+/// Downloads the update binary at `url`, as this app's version.
+pub(super) async fn download_update(
+    url: &str,
+) -> Result<Vec<u8>, easy_harvest_update::installer::UpdateError> {
+    easy_harvest_update::installer::download_bytes(url, APP_VERSION).await
 }
 
 /// Runs blocking work (file I/O) on tokio's blocking pool, so no runtime
@@ -89,73 +90,10 @@ impl EasyHarvest {
     /// resolves to `Some((tag, assets))` when a newer stable release is available, or
     /// `None` otherwise. Silently swallows all network/parse errors.
     pub(super) fn check_for_update_task() -> Task<Message> {
-        // Derived from `repository` in Cargo.toml via CARGO_PKG_REPOSITORY.
-        const REPO: &str = env!("CARGO_PKG_REPOSITORY");
-
         Task::perform(
-            async move {
-                // Turn "https://github.com/owner/repo" or
-                // "https://github.com/owner/repo.git" → "owner/repo"
-                let slug = REPO
-                    .trim_start_matches("https://github.com/")
-                    .trim_end_matches('/')
-                    .trim_end_matches(".git");
-                if slug.is_empty() || !slug.contains('/') || slug.starts_with('/') {
-                    return None;
-                }
-                let url = format!("https://api.github.com/repos/{slug}/releases/latest");
-                let client = reqwest::Client::builder()
-                    .timeout(std::time::Duration::from_secs(10))
-                    .build()
-                    .ok()?;
-                let resp = client
-                    .get(&url)
-                    .header(
-                        "User-Agent",
-                        concat!("easy-harvest/", env!("CARGO_PKG_VERSION")),
-                    )
-                    .header("Accept", "application/vnd.github+json")
-                    .send()
-                    .await
-                    .ok()?;
-
-                if !resp.status().is_success() {
-                    return None;
-                }
-
-                let json: serde_json::Value = resp.json().await.ok()?;
-
-                // Skip drafts and pre-releases (belt-and-suspenders on top of
-                // what the /releases/latest endpoint already enforces).
-                if json
-                    .get("draft")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(false)
-                {
-                    return None;
-                }
-                if json
-                    .get("prerelease")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(false)
-                {
-                    return None;
-                }
-
-                let tag = json.get("tag_name")?.as_str()?;
-                let current = parse_semver(env!("CARGO_PKG_VERSION"))?;
-                let latest = parse_semver(tag)?;
-
-                if latest <= current {
-                    return None;
-                }
-
-                let assets = json
-                    .get("assets")
-                    .and_then(|v| v.as_array())
-                    .and_then(|arr| crate::update_installer::find_update_assets(arr));
-
-                Some((tag.to_owned(), assets))
+            async {
+                let url = easy_harvest_update::release::latest_release_url(REPOSITORY)?;
+                newer_release_at(&url).await
             },
             Message::UpdateCheckResult,
         )

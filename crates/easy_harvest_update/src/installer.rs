@@ -93,17 +93,18 @@ pub enum UpdateError {
     Body(#[source] reqwest::Error),
 }
 
-async fn http_get(url: &str, timeout_secs: u64) -> Result<reqwest::Response, UpdateError> {
+async fn http_get(
+    url: &str,
+    timeout_secs: u64,
+    app_version: &str,
+) -> Result<reqwest::Response, UpdateError> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .build()
         .map_err(UpdateError::Client)?;
     let resp = client
         .get(url)
-        .header(
-            "User-Agent",
-            concat!("easy-harvest/", env!("CARGO_PKG_VERSION")),
-        )
+        .header("User-Agent", crate::user_agent(app_version))
         .send()
         .await
         .map_err(UpdateError::Request)?;
@@ -116,7 +117,8 @@ async fn http_get(url: &str, timeout_secs: u64) -> Result<reqwest::Response, Upd
     Ok(resp)
 }
 
-/// Download `url` and return the response body.
+/// Download `url` and return the response body. `app_version` is the running app's version,
+/// named in the `User-Agent`.
 ///
 /// # Errors
 ///
@@ -124,8 +126,8 @@ async fn http_get(url: &str, timeout_secs: u64) -> Result<reqwest::Response, Upd
 /// - [`UpdateError::Request`] if the request fails or times out (300 seconds).
 /// - [`UpdateError::Status`] if the status is not a success (names the URL and status).
 /// - [`UpdateError::Body`] if the body cannot be read.
-pub async fn download_bytes(url: &str) -> Result<Vec<u8>, UpdateError> {
-    let resp = http_get(url, 300).await?;
+pub async fn download_bytes(url: &str, app_version: &str) -> Result<Vec<u8>, UpdateError> {
+    let resp = http_get(url, 300, app_version).await?;
     resp.bytes()
         .await
         .map(|b| b.to_vec())

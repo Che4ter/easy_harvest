@@ -253,7 +253,7 @@ impl EasyHarvest {
         };
         Task::perform(
             async move {
-                crate::update_installer::download_bytes(&assets.binary_url)
+                super::tasks::download_update(&assets.binary_url)
                     .await
                     .map_err(|e| super::report(&e))
             },
