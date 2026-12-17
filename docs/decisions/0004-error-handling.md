@@ -113,14 +113,14 @@ JSON is backed up to `<file>.json.corrupt` and the load falls back to defaults
   `(Self, Option<CorruptFile>)`, the second value reporting a corrupt file and
   its backup, if any: `BootstrapConfig::load`, `Settings::load`,
   `WorkDayStore::load`, `Favorites::load`, `Templates::load`,
-  `TeamSettings::load`, `OvertimeAdjustmentStore::load` and
-  `ProjectBudgetStore::load` (its legacy format goes through `load_json`).
-  `ProjectTrackingPageState::new` passes the `CorruptFile` report on.
+  `TeamSettings::load`, `OvertimeAdjustmentStore::load`,
+  `ProjectTrackingLayout::load` and `ProjectBudgetStore::load` (its legacy
+  format goes through `load_json`). `ProjectTrackingPageState::new` passes the
+  `CorruptFile` reports of the layout and the budgets on.
 * `ProjectCache::load` and `UserDirectoryCache::load` keep `Option<Self>`: a
   corrupt cache is backed up and logged at `warn` but not shown, because the
-  next API call downloads it again. `ProjectTrackingLayout::load` and the first
-  attempt in `ProjectBudgetStore::load` use `try_load_json`, which makes no
-  backup, and stay as they are.
+  next API call downloads it again. The first attempt in
+  `ProjectBudgetStore::load` uses `try_load_json`, which makes no backup.
 
 The 13 `state` signatures that change from `std::io::Error` to `StoreError`:
 `atomic_write` and `load_json_checked` (both `state/io.rs`;

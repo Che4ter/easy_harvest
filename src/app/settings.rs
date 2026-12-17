@@ -324,9 +324,7 @@ impl EasyHarvest {
         let (team_settings, c) = store::team::load(dir);
         self.team_settings = team_settings;
         corrupt.extend(c);
-        if let Some(banner) = store::io::corrupt_banner(&corrupt) {
-            super::append_banner(&mut self.error_banner, banner);
-        }
+        super::append_corrupt_banner(&mut self.error_banner, corrupt);
     }
 
     pub(super) fn update_settings(&mut self, msg: SettingsMsg) -> Task<Message> {
@@ -570,6 +568,7 @@ impl EasyHarvest {
         let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
         self.settings.account_id = String::new();
         self.reset_unsubmitted();
+        self.error_banner = None;
         self.save_settings_or_warn();
         self.client = None;
         self.harvest_user_id = None;
@@ -593,9 +592,8 @@ impl EasyHarvest {
         self.set_templates(Templates::default());
         self.cached_project_options = Vec::new();
         self.team.stats.clear();
-        // A failed removal stays in the persistent token notice; the
-        // transient banner carries only the corrupt-file report.
-        self.error_banner = store::io::corrupt_banner(&corrupt.into_iter().collect::<Vec<_>>());
+        // A failed removal stays in the token notice; the banner keeps a save error.
+        super::append_corrupt_banner(&mut self.error_banner, corrupt);
         self.token_notice = clear_result.err().map(|e| super::report(&e));
         self.loading = false;
         self.entries_gen = 0;
