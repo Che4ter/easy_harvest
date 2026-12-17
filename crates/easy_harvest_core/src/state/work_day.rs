@@ -72,12 +72,20 @@ impl Stamp<Time> {
 }
 
 impl Stamp<DayEnd> {
-    /// The instant of this end on `date`: [`DayEnd::Midnight`] is the start of
-    /// the next day in `zone`; [`DayEnd::At`] resolves like a [`Stamp<Time>`].
+    /// The instant of this end on `date`. A [`DayEnd::Midnight`] with a
+    /// recorded offset is exactly 00:00 of the next day at that offset; without
+    /// one it is the start of the next day in `zone`. [`DayEnd::At`] resolves
+    /// like a [`Stamp<Time>`].
     #[must_use]
     pub fn instant(self, date: Date, zone: &Zone) -> Option<Timestamp> {
         match self.value {
-            DayEnd::Midnight => zone.start_of_day(date.add_days(1)?),
+            DayEnd::Midnight => {
+                let next = date.add_days(1)?;
+                match self.offset {
+                    Some(_) => zone.instant(next, Time::new(0, 0, 0)?, self.offset),
+                    None => zone.start_of_day(next),
+                }
+            }
             DayEnd::At(time) => zone.instant(date, time, self.offset),
         }
     }
@@ -719,13 +727,28 @@ mod tests {
 
     #[test]
     fn recorded_offsets_survive_a_zone_change() {
-        // Recorded in Zurich in October; read on a machine in UTC: same 7 h 30.
-        let mut day = WorkDay::new(d(2026, 10, 26));
-        day.start(t(9, 0), off(1));
-        day.end(t(16, 30), off(1));
+        // Recorded across the October switch (00:00 +02:00 → 04:00 +01:00 is
+        // 5 h) and read in UTC: UTC would give both times the same offset and
+        // yield 4 h if the stored offsets were ignored.
+        let mut day = WorkDay::new(d(2026, 10, 25));
+        day.start(t(0, 0), off(2));
+        day.end(t(4, 0), off(1));
         assert_eq!(
             day.worked_hours(ts(&utc(), d(2026, 10, 27), 0, 0), &utc()),
-            7.5
+            5.0
+        );
+    }
+
+    #[test]
+    fn midnight_end_with_an_offset_survives_a_zone_change() {
+        // Recorded in Zurich in winter: 21:00 +01:00 → 24:00 +01:00 is 3 h; read
+        // in UTC, start_of_day would give 4 h.
+        let mut day = WorkDay::new(d(2026, 1, 14));
+        day.start(t(21, 0), off(1));
+        day.end_at(DayEnd::Midnight, off(1));
+        assert_eq!(
+            day.worked_hours(ts(&utc(), d(2026, 1, 16), 0, 0), &utc()),
+            3.0
         );
     }
 
@@ -834,11 +857,23 @@ mod tests {
     }
 
     #[test]
-    fn midnight_instant_is_the_next_day_start() {
+    fn midnight_instant_follows_the_stored_offset() {
         let z = zurich();
         let end = Stamp::new(DayEnd::Midnight, Some(off(1)));
         assert_eq!(
-            end.instant(d(2026, 10, 25), &z),
+            end.instant(d(2026, 1, 14), &utc()),
+            utc().instant(d(2026, 1, 14), t(23, 0), None)
+        );
+        // Offset-less: the start of the next day in the reading zone, even
+        // where that zone skips local midnight.
+        let bare = Stamp::new(DayEnd::Midnight, None);
+        let toronto = Zone::named("America/Toronto").unwrap();
+        assert_eq!(
+            bare.instant(d(1919, 3, 30), &toronto),
+            toronto.start_of_day(d(1919, 3, 31))
+        );
+        assert_eq!(
+            bare.instant(d(2026, 10, 25), &z),
             z.start_of_day(d(2026, 10, 26))
         );
         let at = Stamp::new(DayEnd::At(t(2, 30)), Some(off(1)));
