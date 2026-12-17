@@ -68,7 +68,7 @@ jobs:
         run: scripts/check-core-deps.sh
 
       - name: cargo test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: clippy-feedback hook test
         run: scripts/test-clippy-feedback.sh
@@ -119,7 +119,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: cargo test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
   deny:
     name: cargo-deny
