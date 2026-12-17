@@ -4972,7 +4972,10 @@ async fn release_check_agent_carries_the_app_version() {
 #[tokio::test]
 async fn installer_agent_carries_the_app_version() {
     let (url, head) = one_shot_stub("bytes");
-    assert_eq!(super::tasks::download_update(&url).await.unwrap(), b"bytes");
+    assert_eq!(
+        super::tasks::download_update(&url, None).await.unwrap(),
+        b"bytes"
+    );
     let head = head
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the stub received no request within 10 s");
@@ -5003,7 +5006,7 @@ fn localhost_stub(body: &'static str) -> String {
 #[tokio::test]
 async fn update_download_rejects_plain_http() {
     let url = localhost_stub("bytes");
-    match super::tasks::download_update(&url).await {
+    match super::tasks::download_update(&url, None).await {
         Err(easy_harvest_update::installer::UpdateError::Request(e)) => {
             assert!(e.is_builder(), "{e:?}");
         }
@@ -5016,4 +5019,60 @@ async fn update_download_rejects_plain_http() {
 async fn release_check_rejects_plain_http() {
     let url = localhost_stub(r#"{"tag_name":"v999.0.0","assets":[]}"#);
     assert_eq!(super::tasks::newer_release_at(&url).await, None);
+}
+
+/// A stub on 127.0.0.1 that answers one request with `200` and `body`, with or without a
+/// `Content-Length`; returns its URL.
+fn download_stub(body: &'static [u8], with_length: bool) -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/bin", listener.local_addr().unwrap());
+    // Detached: it ends with its one request, or with the test process.
+    std::thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+            line.clear();
+        }
+        let length = if with_length {
+            format!("Content-Length: {}\r\n", body.len())
+        } else {
+            String::new()
+        };
+        let stream = reader.get_mut();
+        drop(write!(
+            stream,
+            "HTTP/1.1 200 OK\r\n{length}Connection: close\r\n\r\n"
+        ));
+        drop(stream.write_all(body));
+    });
+    url
+}
+
+/// RSSEC-16: a body longer than the release's size is refused, with or without a length.
+#[tokio::test]
+async fn oversized_download_is_stopped() {
+    for with_length in [true, false] {
+        let url = download_stub(b"123456", with_length);
+        match super::tasks::download_update(&url, Some(5)).await {
+            Err(easy_harvest_update::installer::UpdateError::TooLarge { limit: 5 }) => {}
+            other => panic!("with_length {with_length}: expected TooLarge, got {other:?}"),
+        }
+    }
+}
+
+/// RSSEC-16: a body of exactly the release's size passes whole.
+#[tokio::test]
+async fn exact_size_download_passes() {
+    for with_length in [true, false] {
+        let url = download_stub(b"12345", with_length);
+        assert_eq!(
+            super::tasks::download_update(&url, Some(5)).await.unwrap(),
+            b"12345",
+            "with_length {with_length}"
+        );
+    }
 }

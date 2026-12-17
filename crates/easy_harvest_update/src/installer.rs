@@ -6,6 +6,8 @@ use serde_json::Value;
 pub struct UpdateAssets {
     pub binary_url: String,
     pub expected_sha256: String,
+    /// The binary's size in bytes, as the release lists it; the download stops past it.
+    pub size: Option<u64>,
 }
 
 fn platform_asset_name() -> Option<&'static str> {
@@ -41,9 +43,11 @@ fn find_update_assets_for(assets: &[Value], binary_name: &str) -> Option<UpdateA
         .as_str()?
         .strip_prefix("sha256:")?
         .to_owned();
+    let size = asset.get("size").and_then(Value::as_u64);
     Some(UpdateAssets {
         binary_url,
         expected_sha256,
+        size,
     })
 }
 
@@ -91,6 +95,19 @@ pub enum UpdateError {
     /// The response body cannot be read.
     #[error("{0}")]
     Body(#[source] reqwest::Error),
+    /// The body grows past `limit` bytes, the expected size; the download stops there.
+    #[error("the download is larger than the expected {limit} bytes")]
+    TooLarge { limit: u64 },
+}
+
+/// The most bytes a download may have when the release lists no size, and the most it may
+/// have at all. The release binaries are about 16 MB; a body past this is not one of them.
+pub const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The most bytes a download may have: the release's `expected_size`, at most
+/// [`MAX_DOWNLOAD_BYTES`].
+fn download_limit(expected_size: Option<u64>) -> u64 {
+    expected_size.map_or(MAX_DOWNLOAD_BYTES, |size| size.min(MAX_DOWNLOAD_BYTES))
 }
 
 async fn http_get(
@@ -115,8 +132,12 @@ async fn http_get(
     Ok(resp)
 }
 
-/// Download `url` and return the response body. `app_version` is the running app's version,
-/// named in the `User-Agent`.
+/// Download `url` and return the response body. `expected_size` is the asset's size from the
+/// release ([`UpdateAssets::size`]); `app_version` is the running app's version, named in the
+/// `User-Agent`.
+///
+/// The body is read in chunks and never held past the limit: `expected_size`, at most
+/// [`MAX_DOWNLOAD_BYTES`].
 ///
 /// # Errors
 ///
@@ -124,12 +145,27 @@ async fn http_get(
 /// - [`UpdateError::Request`] if the request fails or times out (300 seconds).
 /// - [`UpdateError::Status`] if the status is not a success (names the URL and status).
 /// - [`UpdateError::Body`] if the body cannot be read.
-pub async fn download_bytes(url: &str, app_version: &str) -> Result<Vec<u8>, UpdateError> {
-    let resp = http_get(url, 300, app_version).await?;
-    resp.bytes()
-        .await
-        .map(|b| b.to_vec())
-        .map_err(UpdateError::Body)
+/// - [`UpdateError::TooLarge`] if the body is longer than the limit.
+pub async fn download_bytes(
+    url: &str,
+    expected_size: Option<u64>,
+    app_version: &str,
+) -> Result<Vec<u8>, UpdateError> {
+    let limit = download_limit(expected_size);
+    let mut resp = http_get(url, 300, app_version).await?;
+    // A declared length past the limit is refused before any byte is read.
+    if resp.content_length().is_some_and(|length| length > limit) {
+        return Err(UpdateError::TooLarge { limit });
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(UpdateError::Body)? {
+        let length = u64::try_from(body.len() + chunk.len()).unwrap_or(u64::MAX);
+        if length > limit {
+            return Err(UpdateError::TooLarge { limit });
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 // ── Install + relaunch ───────────────────────────────────────────────────────
@@ -200,7 +236,7 @@ mod tests {
 
     fn sample_assets() -> Vec<Value> {
         vec![
-            json!({"name": "easy_harvest-linux-x86_64", "browser_download_url": "https://example.com/linux-bin", "digest": "sha256:aaaa"}),
+            json!({"name": "easy_harvest-linux-x86_64", "browser_download_url": "https://example.com/linux-bin", "digest": "sha256:aaaa", "size": 1234}),
             json!({"name": "easy_harvest-windows-x86_64.exe", "browser_download_url": "https://example.com/win-bin", "digest": "sha256:bbbb"}),
             json!({"name": "easy_harvest-macos-aarch64.zip", "browser_download_url": "https://example.com/mac-zip", "digest": "sha256:cccc"}),
         ]
@@ -254,6 +290,7 @@ mod tests {
             Some(UpdateAssets {
                 binary_url: "https://example.com/linux-bin".into(),
                 expected_sha256: "aaaa".into(),
+                size: Some(1234),
             })
         );
     }
@@ -266,6 +303,7 @@ mod tests {
             Some(UpdateAssets {
                 binary_url: "https://example.com/win-bin".into(),
                 expected_sha256: "bbbb".into(),
+                size: None,
             })
         );
     }
@@ -305,6 +343,22 @@ mod tests {
         assert_eq!(
             find_update_assets_for(&assets, "easy_harvest-linux-x86_64"),
             None
+        );
+    }
+
+    /// RSSEC-16: the release's size is the limit, and no size lifts it past the hard cap.
+    #[test]
+    fn download_limit_is_the_expected_size_at_most_the_cap() {
+        assert_eq!(download_limit(Some(1234)), 1234);
+        assert_eq!(download_limit(None), MAX_DOWNLOAD_BYTES);
+        assert_eq!(download_limit(Some(u64::MAX)), MAX_DOWNLOAD_BYTES);
+    }
+
+    #[test]
+    fn update_error_too_large_names_the_limit() {
+        assert_eq!(
+            UpdateError::TooLarge { limit: 5 }.to_string(),
+            "the download is larger than the expected 5 bytes"
         );
     }
 
