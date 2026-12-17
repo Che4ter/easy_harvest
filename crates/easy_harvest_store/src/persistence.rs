@@ -95,6 +95,13 @@ impl WorkDayStore {
         super::io::atomic_write(&path, &json)
     }
 
+    /// Whether the load read the file (or found none); `false` when the
+    /// file could not be read, and [`Self::save`] then refuses to write.
+    #[must_use]
+    pub fn is_loaded(&self) -> bool {
+        !self.load_failed
+    }
+
     /// Return the record for `date`, or `None` if no entry exists yet.
     pub fn get(&self, date: Date) -> Option<&WorkDay> {
         self.days.get(&date)
@@ -218,6 +225,8 @@ mod tests {
         std::fs::create_dir_all(&file).unwrap();
         let (store, backup) = WorkDayStore::load(dir.path(), 2026, 4);
         assert_eq!(backup, None);
+        assert!(!store.is_loaded());
+        assert!(WorkDayStore::load(dir.path(), 2026, 5).0.is_loaded());
         let err = store.save(dir.path()).unwrap_err();
         assert!(matches!(
             err,

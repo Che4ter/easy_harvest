@@ -267,6 +267,12 @@ impl WorkDay {
         self.end_stamp().map(|end| end.value)
     }
 
+    /// Started and not ended: the record the midnight split continues.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.start_time.is_some() && self.day_end().is_none()
+    }
+
     /// Set or clear the start with its offset.
     pub fn set_start(&mut self, start: Option<Stamp<Time>>) {
         self.start_time = start.map(|s| s.value);
@@ -842,6 +848,16 @@ mod tests {
             day.end_stamp(),
             Some(Stamp::new(DayEnd::At(t(17, 0)), Some(off(2))))
         );
+    }
+
+    #[test]
+    fn open_means_started_and_not_ended() {
+        let mut day = WorkDay::new(date());
+        assert!(!day.is_open());
+        day.start(t(20, 0), off(2));
+        assert!(day.is_open());
+        day.end_at(DayEnd::Midnight, off(2));
+        assert!(!day.is_open());
     }
 
     #[test]

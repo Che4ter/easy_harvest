@@ -20,7 +20,7 @@ pub enum SplitOutcome {
     /// `days[0]` is the open record ended at 24:00, followed by one record per
     /// later date: 00:00–24:00 for a day before today, open from 00:00 for
     /// today. `stopped_before` is the first later date that already holds a
-    /// record; the continuation stops before it.
+    /// record with a start time; the continuation stops before it.
     Split {
         days: Vec<WorkDay>,
         stopped_before: Option<Date>,
@@ -33,7 +33,7 @@ pub fn latest_open_before<'a>(
     today: Date,
 ) -> Option<&'a WorkDay> {
     days.into_iter()
-        .filter(|day| day.start_time.is_some() && day.day_end().is_none() && day.date < today)
+        .filter(|day| day.is_open() && day.date < today)
         .max_by_key(|day| day.date)
 }
 
@@ -43,7 +43,8 @@ pub fn latest_open_before<'a>(
 /// The open record ends at 24:00 (an open break with it); each following
 /// date up to today starts at its first instant in the same phase, working or
 /// on break, and ends at 24:00 unless it is today. A date in `occupied` (a
-/// later date that already holds a record) stops the continuation before it.
+/// later date that already holds a record with a start time) stops the
+/// continuation before it.
 /// A record dated before `split_since` is not split.
 #[must_use]
 pub fn split_open_day(
@@ -54,7 +55,7 @@ pub fn split_open_day(
     occupied: &BTreeSet<Date>,
 ) -> SplitOutcome {
     let today = zone.local(now).date();
-    if open.start_time.is_none() || open.day_end().is_some() || open.date >= today {
+    if !open.is_open() || open.date >= today {
         return SplitOutcome::NothingOpen;
     }
     if open.date < split_since {
