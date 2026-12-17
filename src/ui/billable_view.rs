@@ -4,8 +4,8 @@ use iced::{Alignment, Color, Element, Length};
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING,
     SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, format_hhmm, list_row_style,
-    nav_arrow_btn, progress_bar, raised_container_style, refresh_btn, stat_chip,
-    toggle_active_style, toggle_inactive_style,
+    nav_arrow_btn, progress_bar, refresh_btn, stat_chip, toggle_active_style,
+    toggle_inactive_style,
 };
 use crate::app::{BillableMsg, BillableSummary, EasyHarvest, Message};
 
@@ -216,22 +216,15 @@ fn project_row<'a>(
     .into()
 }
 
+/// The billable share chip, laid out like the hour chips beside it so the
+/// three line up in height.
 fn pct_chip(pct: f64, color: Color) -> Element<'static, Message> {
-    container(
-        column![
-            text(format!("{:.1}%", pct * 100.0))
-                .font(FONT_SEMIBOLD)
-                .size(20)
-                .color(color),
-            caption("billable"),
-        ]
-        .spacing(2)
-        .align_x(Alignment::Center),
+    stat_chip(
+        "Billable share",
+        format!("{:.1}%", pct * 100.0),
+        "of all hours".to_owned(),
+        color,
     )
-    .style(|_| raised_container_style(8.0))
-    .padding([10, 16])
-    .width(Length::Fill)
-    .into()
 }
 
 fn month_tab_btn(label: &str, active: bool, msg: Message) -> Element<'static, Message> {

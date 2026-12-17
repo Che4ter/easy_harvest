@@ -28,6 +28,12 @@ pub const PAGE_PADDING: Padding = Padding {
     bottom: 0.0,
     left: 12.0,
 };
+/// Page padding for a page whose content ends the scroll area: the bottom
+/// keeps the last block off the window edge.
+pub const PAGE_PADDING_END: Padding = Padding {
+    bottom: 12.0,
+    ..PAGE_PADDING
+};
 /// Standard section gap between major content blocks.
 pub const SECTION_GAP: f32 = 12.0;
 /// Standard gap between list rows.

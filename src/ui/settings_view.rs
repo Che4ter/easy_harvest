@@ -7,7 +7,7 @@ use iced::{Alignment, Element, Length};
 
 use super::update_channel_view;
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
     SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, caption, card_style,
     card_style_bordered, delete_chip_btn, dropdown_container_style, field_label, input_style,
     month_abbr, nav_arrow_btn, outline_btn, outline_btn_sm, outline_btn_style, primary_btn,
@@ -76,9 +76,9 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     .width(Length::Fill)
     .center_x(Length::Fill)
     .into();
-    sections = sections.extend([version_footer, update_channel_view::section(state)]);
+    sections = sections.extend([update_channel_view::section(state), version_footer]);
 
-    scrollable(sections.padding(PAGE_PADDING))
+    scrollable(sections.padding(PAGE_PADDING_END))
         .height(Length::Fill)
         .into()
 }
