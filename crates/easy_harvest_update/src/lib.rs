@@ -45,7 +45,12 @@ const fn plain_http_allowed(_url: &str) -> bool {
 /// plain-HTTP stub server on `127.0.0.1`; any other `http://` URL is still refused.
 #[cfg(any(test, feature = "test-utils"))]
 fn plain_http_allowed(url: &str) -> bool {
-    url.starts_with("http://127.0.0.1:")
+    reqwest::Url::parse(url).is_ok_and(|url| {
+        url.scheme() == "http"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.host_str() == Some("127.0.0.1")
+    })
 }
 
 #[cfg(test)]
@@ -67,5 +72,6 @@ mod tests {
         assert!(!plain_http_allowed("http://localhost:8080/bin"));
         assert!(!plain_http_allowed("http://127.0.0.1.example.com/bin"));
         assert!(!plain_http_allowed("http://example.com/bin"));
+        assert!(!plain_http_allowed("http://127.0.0.1:1@evil.example/bin"));
     }
 }
