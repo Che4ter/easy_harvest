@@ -177,6 +177,11 @@ which instant it was. A full instant beside it could disagree with it.
   start of a version that has this feature, and never moved after that. If
   an older version saves `settings.json` and drops it, the next start writes
   it again with that day's date (the safe direction: fewer records are split).
+  Startup writes it only when `settings.json` was read. When the file is
+  missing (a fresh install), the date is kept in memory and the first-run
+  wizard's save writes it. When the file is corrupt or cannot be read, the
+  date is kept in memory and startup never writes the file. The split
+  itself never writes `settings.json`.
 - **UTC offsets.** Each stored time gains an optional offset beside it:
   `WorkDay.start_offset`, `WorkDay.end_offset`, `Break.start_offset`,
   `Break.end_offset`, as `"+01:00"` text, `#[serde(default,

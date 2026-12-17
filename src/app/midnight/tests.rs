@@ -114,7 +114,7 @@ fn startup_split_fills_every_missed_midnight() {
     let dir = tempfile::tempdir().unwrap();
     let friday = d(2025, 1, 10);
     write(dir.path(), open_at(friday, 22, 0));
-    let mut settings = Settings {
+    let settings = Settings {
         data_dir: dir.path().to_path_buf(),
         midnight_split_since: Some(d(2025, 1, 1)),
         ..Default::default()
@@ -122,7 +122,7 @@ fn startup_split_fills_every_missed_midnight() {
     let mut store = disk(dir.path(), friday);
     let monday = d(2025, 1, 13);
     let banner = split_at_startup(
-        &mut settings,
+        &settings,
         &mut store,
         instant_utc(monday, 8, 0),
         &Zone::utc(),
@@ -140,25 +140,98 @@ fn startup_split_fills_every_missed_midnight() {
     }
 }
 
+/// The start-up stores of `dir` at 2025-01-13 08:00 UTC.
+fn startup_at_jan13(dir: &Path) -> super::super::StartupStores {
+    let bootstrap = easy_harvest_store::bootstrap::BootstrapConfig {
+        data_dir: dir.to_path_buf(),
+    };
+    let now = instant_utc(d(2025, 1, 13), 8, 0);
+    super::super::load_startup_stores(&bootstrap, None, (now, &Zone::utc()), false)
+}
+
 #[test]
 fn first_split_records_when_splitting_began() {
     let dir = tempfile::tempdir().unwrap();
-    let mut settings = Settings {
-        data_dir: dir.path().to_path_buf(),
-        ..Default::default()
-    };
-    let mut store = disk(dir.path(), d(2025, 1, 1));
-    let banner = split_at_startup(
-        &mut settings,
-        &mut store,
-        instant_utc(d(2025, 1, 13), 8, 0),
-        &Zone::utc(),
-        &mut Vec::new(),
-    );
-    assert_eq!(banner, None);
-    assert_eq!(settings.midnight_split_since, Some(d(2025, 1, 13)));
+    easy_harvest_store::settings::save(&Settings::new(dir.path().to_path_buf())).unwrap();
+    let stores = startup_at_jan13(dir.path());
+    assert_eq!(stores.banner, None);
+    assert_eq!(stores.settings.midnight_split_since, Some(d(2025, 1, 13)));
     let saved = easy_harvest_store::settings::load(dir.path()).0;
     assert_eq!(saved.midnight_split_since, Some(d(2025, 1, 13)));
+}
+
+#[test]
+fn startup_without_a_settings_file_writes_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let stores = startup_at_jan13(dir.path());
+    assert_eq!(stores.settings.midnight_split_since, Some(d(2025, 1, 13)));
+    assert!(!dir.path().join("settings.json").exists());
+    assert_eq!(stores.banner, None);
+}
+
+#[test]
+fn startup_never_writes_a_corrupt_settings_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    std::fs::write(&file, b"not json").unwrap();
+    let stores = startup_at_jan13(dir.path());
+    assert_eq!(stores.settings.midnight_split_since, Some(d(2025, 1, 13)));
+    assert_eq!(std::fs::read(&file).unwrap(), b"not json");
+}
+
+/// The permissions of `path` set to `mode` (Unix).
+#[cfg(unix)]
+fn chmod(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn startup_never_writes_an_unreadable_settings_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = Settings {
+        account_id: "12345".into(),
+        ..Settings::new(dir.path().to_path_buf())
+    };
+    easy_harvest_store::settings::save(&saved).unwrap();
+    let file = dir.path().join("settings.json");
+    let before = std::fs::read(&file).unwrap();
+    chmod(&file, 0o000);
+    let stores = startup_at_jan13(dir.path());
+    chmod(&file, 0o600);
+
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(stores.settings.midnight_split_since, Some(d(2025, 1, 13)));
+    let text = stores.banner.unwrap_or_default();
+    assert!(text.starts_with("Failed to read settings: "), "{text}");
+}
+
+#[test]
+#[cfg(unix)]
+fn startup_reports_a_failed_settings_save() {
+    let dir = tempfile::tempdir().unwrap();
+    easy_harvest_store::settings::save(&Settings::new(dir.path().to_path_buf())).unwrap();
+    chmod(dir.path(), 0o500);
+    let stores = startup_at_jan13(dir.path());
+    chmod(dir.path(), 0o700);
+    let text = stores.banner.unwrap_or_default();
+    assert!(text.starts_with("Failed to save settings: "), "{text}");
+}
+
+#[test]
+fn a_split_never_writes_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    app.settings.midnight_split_since = None;
+    app.work_day_edit.edit_mode = true;
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    app.work_day_edit.edit_mode = false;
+    tick(&mut app);
+    send(&mut app, WorkDayMsg::End);
+    assert_eq!(app.settings.midnight_split_since, None);
+    assert!(!dir.path().join("settings.json").exists());
 }
 
 #[test]
@@ -381,11 +454,45 @@ fn split_reads_month_files_fresh_and_is_idempotent() {
     assert!(store.get(d(2025, 1, 15)).is_none());
     assert!(app.work_day_store.get(d(2025, 1, 15)).is_none());
 
-    let before = std::fs::read(&file).unwrap();
+    let before = file_state(&file);
     app.clock = at_utc(d(2025, 1, 16), 0, 30);
     tick(&mut app);
-    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(file_state(&file), before);
     assert_eq!(app.error_banner, None);
+}
+
+#[test]
+fn a_transition_after_a_fresh_read_keeps_the_other_machines_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    // Another machine ended the day and synced the file.
+    write(dir.path(), ended(d(2025, 1, 14), (21, 0), (23, 0)));
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    assert_eq!(
+        hh_mm(app.work_day_store.get(d(2025, 1, 14)).unwrap()),
+        span("21:00", "23:00")
+    );
+    send(&mut app, WorkDayMsg::End);
+
+    let jan14 = disk(dir.path(), d(2025, 1, 14));
+    assert_eq!(
+        hh_mm(jan14.get(d(2025, 1, 14)).unwrap()),
+        span("21:00", "23:00")
+    );
+}
+
+/// The bytes of `path` and, on Unix, its inode: an atomic rewrite with the
+/// same bytes still changes the inode.
+fn file_state(path: &Path) -> (Vec<u8>, Option<u64>) {
+    #[cfg(unix)]
+    let id = {
+        use std::os::unix::fs::MetadataExt;
+        Some(std::fs::metadata(path).unwrap().ino())
+    };
+    #[cfg(not(unix))]
+    let id = None;
+    (std::fs::read(path).unwrap(), id)
 }
 
 #[test]
@@ -395,11 +502,11 @@ fn a_second_forward_change_after_a_split_writes_nothing() {
     app.clock = fixed(JAN15_0030);
     tick(&mut app);
     let file = dir.path().join("work_days/2025-01.json");
-    let before = std::fs::read(&file).unwrap();
+    let before = file_state(&file);
     // Not a forward change by itself: pretend another date was seen in between.
     app.midnight = MidnightState::new(d(2025, 1, 14));
     tick(&mut app);
-    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(file_state(&file), before);
 }
 
 #[test]
@@ -422,6 +529,30 @@ fn unreadable_month_file_blocks_the_split() {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(names, ["2025-01.json"]);
+}
+
+#[test]
+fn unreadable_receiving_month_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let dec31 = d(2024, 12, 31);
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.midnight_split_since = Some(d(2024, 12, 1));
+    app.clock = at_utc(dec31, 21, 0);
+    app.current_date = d(2024, 12, 15);
+    app.maybe_reload_work_day_store();
+    send(&mut app, WorkDayMsg::Start);
+    let december = dir.path().join("work_days/2024-12.json");
+    let before = file_state(&december);
+    std::fs::create_dir(dir.path().join("work_days/2025-01.json")).unwrap();
+    app.clock = at_utc(d(2025, 1, 1), 0, 30);
+    tick(&mut app);
+
+    assert_eq!(file_state(&december), before);
+    assert!(
+        banner(&app).contains("Failed to save work day"),
+        "{}",
+        banner(&app)
+    );
 }
 
 #[test]

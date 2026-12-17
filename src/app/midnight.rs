@@ -51,7 +51,7 @@ pub(super) enum SplitRun {
 /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
 /// precedent `sync_tray_phase`.
 pub(super) fn split_open_days(
-    settings: &mut Settings,
+    settings: &Settings,
     in_memory: &mut WorkDayStore,
     now: Timestamp,
     zone: &Zone,
@@ -73,10 +73,10 @@ pub(super) fn split_open_days(
 /// open, so the startup banner lists a corrupt month file once; returns the
 /// rest of its banner.
 ///
-/// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
-/// precedent `sync_tray_phase`.
+/// Synchronous at startup, in `EasyHarvest::new`: named exception to RSUI-08
+/// (midnight-split spec), precedent `sync_tray_phase`.
 pub(super) fn split_at_startup(
-    settings: &mut Settings,
+    settings: &Settings,
     work_day_store: &mut WorkDayStore,
     now: Timestamp,
     zone: &Zone,
@@ -91,20 +91,22 @@ pub(super) fn split_at_startup(
 /// Split the latest open record dated before today at every midnight up to
 /// `now`, reading today's and the previous month's file fresh from disk.
 ///
-/// Records the first day of splitting in `settings` (and saves them) the
-/// first time it runs. An open record dated before that day gets a banner
-/// asking the user to correct it; older month files are not read. When
-/// `edit_date` lies between the open record's date and today, nothing is
-/// written and the result is [`SplitRun::Blocked`]. When a month file that
-/// could hold the open record or would receive a day is unreadable, nothing
-/// is written and the save error is the banner. A saved month replaces
-/// `in_memory` when that holds the same month. A corrupt month file it reads
-/// is added to `corrupt` unless that names it already.
+/// Never writes `settings`: the first day of splitting is recorded at
+/// startup. An open record dated before that day gets a banner asking the
+/// user to correct it; older month files are not read. When `edit_date` lies
+/// between the open record's date and today, nothing is written and the
+/// result is [`SplitRun::Blocked`]. When a month file that could hold the
+/// open record or would receive a day is unreadable, nothing is written and
+/// the save error is the banner. Whenever it runs, the fresh store of
+/// `in_memory`'s month replaces `in_memory` if that file was read and holds
+/// what is on disk, so a later save cannot write a stale copy back. A
+/// corrupt month file it reads is added to `corrupt` unless that names it
+/// already.
 ///
 /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
 /// precedent `sync_tray_phase`.
 fn split(
-    settings: &mut Settings,
+    settings: &Settings,
     in_memory: &mut WorkDayStore,
     now: Timestamp,
     zone: &Zone,
@@ -112,13 +114,29 @@ fn split(
     corrupt: &mut Vec<CorruptFile>,
 ) -> SplitRun {
     let today = zone.local(now).date();
-    let mut banner = None;
-    if settings.mark_split_since(today)
-        && let Err(e) = easy_harvest_store::settings::save(settings)
+    let mut stores = load_fresh(&settings.data_dir, today, corrupt);
+    let run = split_stores(settings, &mut stores, now, today, zone, edit_date);
+    if let SplitRun::Ran(_) = run
+        && let Some(fresh) = stores
+            .into_iter()
+            .find(|s| s.is_loaded() && s.year == in_memory.year && s.month == in_memory.month)
     {
-        append_banner(&mut banner, format!("Failed to save settings: {e}"));
+        *in_memory = fresh;
     }
-    let stores = load_fresh(&settings.data_dir, today, corrupt);
+    run
+}
+
+/// [`split`] on the fresh `stores`; afterwards `stores` holds only stores
+/// whose contents are on disk (a store whose save failed is dropped).
+fn split_stores(
+    settings: &Settings,
+    stores: &mut Vec<WorkDayStore>,
+    now: Timestamp,
+    today: Date,
+    zone: &Zone,
+    edit_date: Option<Date>,
+) -> SplitRun {
+    let mut banner = None;
     let Some(open) = latest_open_before(stores.iter().flat_map(WorkDayStore::all_days), today)
     else {
         // An unreadable month may hide an open record.
@@ -153,7 +171,7 @@ fn split(
             days,
             stopped_before,
         } => {
-            let written = write_split(&days, stores, &settings.data_dir, in_memory, &mut banner);
+            let written = write_split(&days, stores, &settings.data_dir, &mut banner);
             if written && stopped_before.is_some() {
                 append_banner(
                     &mut banner,
@@ -204,14 +222,13 @@ fn holds(store: &WorkDayStore, date: Date) -> bool {
 }
 
 /// Write each day into the store of its month and save every changed store;
-/// a saved store replaces `in_memory` when that holds the same month. Writes
-/// nothing when a receiving month could not be read. Returns whether every
-/// changed month was saved.
+/// a store whose save failed is dropped from `stores`. Writes nothing when a
+/// receiving month could not be read. Returns whether every changed month
+/// was saved.
 fn write_split(
     days: &[WorkDay],
-    stores: Vec<WorkDayStore>,
+    stores: &mut Vec<WorkDayStore>,
     data_dir: &std::path::Path,
-    in_memory: &mut WorkDayStore,
     banner: &mut Option<String>,
 ) -> bool {
     let receives = |store: &WorkDayStore| days.iter().any(|day| holds(store, day.date));
@@ -220,7 +237,10 @@ fn write_split(
         return false;
     }
     let mut written = true;
-    for mut store in stores.into_iter().filter(|s| receives(s)) {
+    stores.retain_mut(|store| {
+        if !receives(store) {
+            return true;
+        }
         let (year, month) = (store.year, store.month);
         for day in days
             .iter()
@@ -228,13 +248,13 @@ fn write_split(
         {
             store.set(day.clone());
         }
-        if let Err(e) = store.save(data_dir) {
+        let saved = store.save(data_dir);
+        if let Err(e) = &saved {
             append_banner(banner, format!("Failed to save work day: {e}"));
             written = false;
-        } else if store.year == in_memory.year && store.month == in_memory.month {
-            *in_memory = store;
         }
-    }
+        saved.is_ok()
+    });
     written
 }
 
@@ -256,7 +276,7 @@ impl EasyHarvest {
         }
         let edit_date = self.work_day_edit.edit_mode.then_some(self.current_date);
         let run = split_open_days(
-            &mut self.settings,
+            &self.settings,
             &mut self.work_day_store,
             self.now_stamp,
             &self.zone,
@@ -289,7 +309,7 @@ impl EasyHarvest {
             );
         }
         let run = split_open_days(
-            &mut self.settings,
+            &self.settings,
             &mut self.work_day_store,
             self.now_stamp,
             &self.zone,

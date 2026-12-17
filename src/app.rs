@@ -19,6 +19,7 @@ use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_platform::autostart;
 use easy_harvest_store::bootstrap::BootstrapConfig;
 use easy_harvest_store::persistence::WorkDayStore;
+use easy_harvest_store::settings::SettingsFile;
 use easy_harvest_update::installer::{InstallError, UpdateAssets};
 use easy_harvest_update::release::Channel;
 
@@ -467,8 +468,11 @@ pub(crate) fn append_corrupt_banner(
     }
 }
 
-/// Load every start-up store below the bootstrap's data directory, then run
-/// the midnight split on the loaded work days at `now` in `zone`.
+/// Load every start-up store below the bootstrap's data directory, record
+/// today as the first day of splitting, then run the midnight split on the
+/// loaded work days at `now` in `zone`. The first day of splitting is saved
+/// only when `settings.json` was read; a missing file gets it with the
+/// wizard's save, and an unreadable or corrupt file is never written here.
 /// `bootstrap_corrupt` is the report of the bootstrap load, which happens
 /// before this (it reads the OS config directory, not the data directory).
 /// `autostart_enabled` is the OS autostart state the settings page shows.
@@ -481,9 +485,23 @@ fn load_startup_stores(
     let today = zone.local(now).date();
     let mut corrupt = Vec::new();
     corrupt.extend(bootstrap_corrupt);
-    let (mut settings, c) = easy_harvest_store::settings::load(&bootstrap.data_dir);
+    let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
-    corrupt.extend(c);
+    let found = matches!(file, SettingsFile::Found);
+    let mut notices = None;
+    match file {
+        SettingsFile::Found | SettingsFile::Missing => {}
+        SettingsFile::Corrupt(c) => corrupt.push(c),
+        SettingsFile::Unreadable(e) => {
+            append_banner(&mut notices, format!("Failed to read settings: {e}"));
+        }
+    }
+    if settings.mark_split_since(today)
+        && found
+        && let Err(e) = easy_harvest_store::settings::save(&settings)
+    {
+        append_banner(&mut notices, format!("Failed to save settings: {e}"));
+    }
     let (mut work_day_store, c) =
         WorkDayStore::load(&settings.data_dir, today.year(), today.month());
     corrupt.extend(c);
@@ -499,11 +517,10 @@ fn load_startup_stores(
     corrupt.extend(c);
     let (team_settings, c) = easy_harvest_store::team::load(&settings.data_dir);
     corrupt.extend(c);
-    let split =
-        midnight::split_at_startup(&mut settings, &mut work_day_store, now, zone, &mut corrupt);
+    let split = midnight::split_at_startup(&settings, &mut work_day_store, now, zone, &mut corrupt);
     let mut banner = easy_harvest_store::io::corrupt_banner(&corrupt);
-    if let Some(split) = split {
-        append_banner(&mut banner, split);
+    for notice in [notices, split].into_iter().flatten() {
+        append_banner(&mut banner, notice);
     }
     StartupStores {
         settings,

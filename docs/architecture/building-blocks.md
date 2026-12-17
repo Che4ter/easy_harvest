@@ -56,7 +56,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `settings`, `favorites`, `templates`, `team`, `overtime_adjustments`, `cache`, `project_budgets`, `project_tracking_layout` | file I/O of each store: `load` and `save` (`settings` also `defaults`; `cache` `load_projects`, `save_projects`, `load_user_directory`, `save_user_directory`; `project_budgets::load` also reads the legacy format) | |
+| `settings`, `favorites`, `templates`, `team`, `overtime_adjustments`, `cache`, `project_budgets`, `project_tracking_layout` | file I/O of each store: `load` and `save` (`settings` also `defaults` and `load_checked`, which says whether the file was found, missing, corrupt or unreadable; `cache` `load_projects`, `save_projects`, `load_user_directory`, `save_user_directory`; `project_budgets::load` also reads the legacy format) | |
 | `persistence` | work days per month; guards against saving over a month it could not read | `WorkDayStore` |
 | `io`, `error` | atomic write, tolerant load; the store's error | `CorruptFile`, `StoreError` |
 | `bootstrap`, `migrate` | data-folder location; copies the data files when the data folder changes | `BootstrapConfig` |

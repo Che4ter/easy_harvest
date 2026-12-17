@@ -161,8 +161,9 @@ impl EasyHarvest {
     /// Runs a pending midnight split, then applies a work-day transition to
     /// today's record, whatever month the day view shows: the record is read
     /// from `work_day_store` when it holds today's month, otherwise from
-    /// today's month file, and that month is saved. `work_day_store` changes only when it holds today's month. A save
-    /// error is added to the error banner; the tray phase is synced afterwards.
+    /// today's month file, and that month is saved. `work_day_store` changes
+    /// only when it holds today's month. A save error is added to the error
+    /// banner; the tray phase is synced afterwards.
     ///
     /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
     /// precedent `sync_tray_phase`.
