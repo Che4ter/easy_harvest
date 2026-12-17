@@ -3,7 +3,7 @@ use iced::widget::{Space, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING, SECTION_GAP, SUCCESS, TEXT_MUTED,
+    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_MUTED,
     TEXT_PRIMARY, card_style, field_label, input_style, nav_arrow_btn, outline_btn_sm, primary_btn,
     refresh_btn, section_heading,
 };
@@ -65,7 +65,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     .align_y(Alignment::Center);
 
     container(column![heading, content].spacing(SECTION_GAP))
-        .padding(PAGE_PADDING)
+        .padding(PAGE_PADDING_END)
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
@@ -349,7 +349,8 @@ fn adjustment_row(adj: &OvertimeAdjustment, impersonating: bool) -> Element<'_, 
                 .font(FONT_SEMIBOLD)
                 .size(13)
                 .color(color)
-                .width(70),
+                .width(80)
+                .align_x(Horizontal::Right),
             text(adj.reason.clone())
                 .font(FONT_REGULAR)
                 .size(13)

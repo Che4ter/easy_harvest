@@ -2,8 +2,8 @@ use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
 use super::{
-    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING, SECTION_GAP, SUCCESS, TEXT_PRIMARY, WARNING,
-    caption, card_style, outline_btn_sm, section_heading, stat_chip,
+    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_PRIMARY,
+    WARNING, caption, card_style, outline_btn_sm, section_heading, stat_chip,
 };
 use crate::app::{EasyHarvest, Message, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
@@ -21,7 +21,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
                 ),
             ]
             .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING),
+            .padding(PAGE_PADDING_END),
         )
         .height(Length::Fill)
         .into();
@@ -45,7 +45,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             column(cards).spacing(SECTION_GAP),
         ]
         .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING),
+        .padding(PAGE_PADDING_END),
     )
     .height(Length::Fill)
     .into()

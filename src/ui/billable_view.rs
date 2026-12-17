@@ -1,8 +1,9 @@
+use iced::alignment::Horizontal;
 use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
     SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, format_hhmm, list_row_style,
     nav_arrow_btn, progress_bar, refresh_btn, stat_chip, toggle_active_style,
     toggle_inactive_style,
@@ -55,7 +56,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             column(rows).spacing(LIST_ROW_SPACING),
         ]
         .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING),
+        .padding(PAGE_PADDING_END),
     )
     .height(Length::Fill)
     .into()
@@ -116,7 +117,7 @@ fn message_page<'a>(
             text(message).font(FONT_REGULAR).size(13).color(TEXT_MUTED),
         ]
         .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING),
+        .padding(PAGE_PADDING_END),
     )
     .height(Length::Fill)
     .into()
@@ -196,13 +197,18 @@ fn project_row<'a>(
                     ))
                     .font(FONT_SEMIBOLD)
                     .size(13)
-                    .color(ACCENT),
+                    .color(ACCENT)
+                    .width(Length::Fill)
+                    .align_x(Horizontal::Right),
                     text(format!("{:.0}% billable", pct * 100.0))
                         .font(FONT_REGULAR)
                         .size(12)
-                        .color(bar_color),
+                        .color(bar_color)
+                        .width(Length::Fill)
+                        .align_x(Horizontal::Right),
                 ]
                 .spacing(2)
+                .width(120)
                 .align_x(Alignment::End),
             ]
             .align_y(Alignment::Center),

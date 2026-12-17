@@ -424,7 +424,9 @@ fn managed_card<'a>(
             text(format!("{:.0}%", pct * 100.0))
                 .font(FONT_SEMIBOLD)
                 .size(13)
-                .color(bar_color),
+                .color(bar_color)
+                .width(40)
+                .align_x(iced::alignment::Horizontal::Right),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
@@ -515,7 +517,9 @@ fn budget_card(summary: &BudgetSummary, hidden: bool) -> Element<'_, Message> {
             text(format!("{:.0}%", pct * 100.0))
                 .font(FONT_SEMIBOLD)
                 .size(13)
-                .color(bar_color),
+                .color(bar_color)
+                .width(40)
+                .align_x(iced::alignment::Horizontal::Right),
         ]
         .align_y(Alignment::Center),
     );

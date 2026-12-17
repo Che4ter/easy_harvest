@@ -1,8 +1,9 @@
+use iced::alignment::Horizontal;
 use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
     SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, delete_chip_btn, input_style,
     list_row_style, month_abbr, nav_arrow_btn, primary_btn, refresh_btn, stat_chip,
     toggle_active_style, toggle_inactive_style,
@@ -87,7 +88,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             entries_list(&vac_entries, expected_per_day, today, impersonating),
         ]
         .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING),
+        .padding(PAGE_PADDING_END),
     )
     .height(Length::Fill)
     .into()
@@ -140,7 +141,7 @@ fn year_row_notice<'a>(year_row: Row<'a, Message>, notice: &'a str) -> Element<'
             text(notice).font(FONT_REGULAR).size(13).color(TEXT_MUTED),
         ]
         .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING),
+        .padding(PAGE_PADDING_END),
     )
     .height(Length::Fill)
     .into()
@@ -447,6 +448,7 @@ fn vacation_row(
     } else {
         Space::new().into()
     };
+    let delete_slot = container(delete_btn).width(32).align_x(Horizontal::Right);
 
     container(
         row![
@@ -467,9 +469,12 @@ fn vacation_row(
             text(day_str)
                 .font(FONT_SEMIBOLD)
                 .size(13)
-                .color(hours_color),
-            delete_btn,
+                .color(hours_color)
+                .width(150)
+                .align_x(Horizontal::Right),
+            delete_slot,
         ]
+        .spacing(8)
         .align_y(Alignment::Center),
     )
     .style(list_row_style)

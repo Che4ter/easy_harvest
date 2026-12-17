@@ -21,7 +21,8 @@ use crate::app::Message;
 
 // ── Layout constants ────────────────────────────────────────────────────────
 
-/// Standard page padding: 12px on top/left/right, 0 on bottom (scrollable handles bottom).
+/// Page padding with 0 on the bottom: for pages whose last element is not a card/row
+/// that could touch the window edge (otherwise use `PAGE_PADDING_END`).
 pub const PAGE_PADDING: Padding = Padding {
     top: 12.0,
     right: 12.0,
@@ -747,14 +748,14 @@ pub fn stat_chip(
     subtitle: String,
     color: Color,
 ) -> Element<'_, Message> {
+    let mut chip = column![text(value).font(FONT_SEMIBOLD).size(20).color(color)];
+    if !subtitle.is_empty() {
+        chip = chip.push(text(subtitle).font(FONT_REGULAR).size(12).color(color));
+    }
     container(
-        column![
-            text(value).font(FONT_SEMIBOLD).size(20).color(color),
-            text(subtitle).font(FONT_REGULAR).size(12).color(color),
-            caption(label),
-        ]
-        .spacing(2)
-        .align_x(Alignment::Center),
+        chip.push(caption(label))
+            .spacing(2)
+            .align_x(Alignment::Center),
     )
     .style(|_| raised_container_style(8.0))
     .padding([10, 16])
