@@ -39,7 +39,7 @@ pub fn load(data_dir: &Path) -> (Settings, Option<CorruptFile>) {
     let backup = match file {
         SettingsFile::Corrupt(backup) => Some(backup),
         SettingsFile::Unreadable(e) => {
-            tracing::warn!(error = %e, "failed to read file, treating as missing");
+            tracing::warn!(path = ?e.path(), error = %e, "failed to read file, treating as missing");
             None
         }
         SettingsFile::Found | SettingsFile::Missing => None,

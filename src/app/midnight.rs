@@ -98,10 +98,10 @@ pub(super) fn split_at_startup(
 /// result is [`SplitRun::Blocked`]. When a month file that could hold the
 /// open record or would receive a day is unreadable, nothing is written and
 /// the save error is the banner. Whenever it runs, the fresh store of
-/// `in_memory`'s month replaces `in_memory` if that file was read and holds
-/// what is on disk, so a later save cannot write a stale copy back. A
-/// corrupt month file it reads is added to `corrupt` unless that names it
-/// already.
+/// `in_memory`'s month replaces `in_memory` if that file was found and
+/// parsed (not missing, corrupt or unreadable), so a later save cannot write
+/// a stale copy back. A corrupt month file it reads is added to `corrupt`
+/// unless that names it already.
 ///
 /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
 /// precedent `sync_tray_phase`.
@@ -119,7 +119,7 @@ fn split(
     if let SplitRun::Ran(_) = run
         && let Some(fresh) = stores
             .into_iter()
-            .find(|s| s.is_loaded() && s.year == in_memory.year && s.month == in_memory.month)
+            .find(|s| s.was_read() && s.year == in_memory.year && s.month == in_memory.month)
     {
         *in_memory = fresh;
     }

@@ -31,6 +31,9 @@ pub struct WorkDayStore {
     /// a transient read glitch can never silently overwrite this month's
     /// real data with an empty store.
     load_failed: bool,
+    /// Set when the last load found the file and parsed it (not missing,
+    /// not corrupt, not unreadable).
+    from_file: bool,
 }
 
 impl WorkDayStore {
@@ -50,14 +53,15 @@ impl WorkDayStore {
     /// The second value is the corrupt-file report when the file was corrupt.
     pub fn load(data_dir: &Path, year: i32, month: u32) -> (Self, Option<super::io::CorruptFile>) {
         let path = Self::path(data_dir, year, month);
-        let (days, load_failed, backup) = match super::io::load_json_checked(&path) {
+        let (days, load_failed, backup, from_file) = match super::io::load_json_checked(&path) {
             Ok(loaded) => {
                 let (days, backup) = loaded.into_parts();
-                (days.unwrap_or_default(), false, backup)
+                let from_file = days.is_some();
+                (days.unwrap_or_default(), false, backup, from_file)
             }
             Err(e) => {
                 tracing::warn!(path = %path.display(), error = %e, "failed to read file, refusing to save this month until it can be read again");
-                (BTreeMap::new(), true, None)
+                (BTreeMap::new(), true, None, false)
             }
         };
         let store = Self {
@@ -65,6 +69,7 @@ impl WorkDayStore {
             month,
             days,
             load_failed,
+            from_file,
         };
         (store, backup)
     }
@@ -100,6 +105,13 @@ impl WorkDayStore {
     #[must_use]
     pub fn is_loaded(&self) -> bool {
         !self.load_failed
+    }
+
+    /// Whether the load found the month's file and parsed it; `false` for a
+    /// missing, corrupt or unreadable file, whose store holds no days.
+    #[must_use]
+    pub fn was_read(&self) -> bool {
+        self.from_file
     }
 
     /// Return the record for `date`, or `None` if no entry exists yet.

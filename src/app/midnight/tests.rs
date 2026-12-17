@@ -170,6 +170,22 @@ fn startup_without_a_settings_file_writes_none() {
 }
 
 #[test]
+fn the_wizard_save_after_a_missing_settings_file_stores_the_split_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let stores = startup_at_jan13(dir.path());
+    assert!(!dir.path().join("settings.json").exists());
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings = stores.settings;
+    drop(
+        app.update(Message::Settings(crate::app::SettingsMsg::Connected(Ok(
+            String::new(),
+        )))),
+    );
+    let saved = easy_harvest_store::settings::load(dir.path()).0;
+    assert_eq!(saved.midnight_split_since, Some(d(2025, 1, 13)));
+}
+
+#[test]
 fn startup_never_writes_a_corrupt_settings_file() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("settings.json");
@@ -480,6 +496,35 @@ fn a_transition_after_a_fresh_read_keeps_the_other_machines_end() {
         hh_mm(jan14.get(d(2025, 1, 14)).unwrap()),
         span("21:00", "23:00")
     );
+}
+
+/// A shown month whose file `damage` removes or corrupts after startup keeps
+/// every other day through a clock read with nothing to split and a transition.
+fn month_file_lost_then_transition(damage: impl FnOnce(&Path)) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    app.work_day_store
+        .set(ended(d(2025, 1, 10), (8, 0), (17, 0)));
+    app.work_day_store.save(dir.path()).unwrap();
+    damage(&dir.path().join("work_days/2025-01.json"));
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    send(&mut app, WorkDayMsg::Start);
+
+    let store = disk(dir.path(), d(2025, 1, 1));
+    assert!(store.get(d(2025, 1, 10)).is_some());
+    assert!(store.get(d(2025, 1, 14)).is_some());
+    assert!(store.get(d(2025, 1, 15)).is_some());
+}
+
+#[test]
+fn a_missing_month_file_does_not_truncate_the_month_at_a_transition() {
+    month_file_lost_then_transition(|file| std::fs::remove_file(file).unwrap());
+}
+
+#[test]
+fn a_corrupt_month_file_does_not_truncate_the_month_at_a_transition() {
+    month_file_lost_then_transition(|file| std::fs::write(file, b"not json").unwrap());
 }
 
 /// The bytes of `path` and, on Unix, its inode: an atomic rewrite with the
