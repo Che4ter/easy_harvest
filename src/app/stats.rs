@@ -209,9 +209,7 @@ impl EasyHarvest {
                                 ..Default::default()
                             },
                         );
-                        if let Err(e) = easy_harvest_store::settings::save(&self.settings) {
-                            self.error_banner = Some(format!("Failed to save settings: {e}"));
-                        }
+                        self.save_settings_or_warn();
                     }
                 }
             }

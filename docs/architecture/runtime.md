@@ -6,7 +6,9 @@ The app follows iced's model: `EasyHarvest::update(Message)` changes state and
 returns a `Task`; async work (HTTP, file reads) runs inside `Task::perform` and
 comes back as a `Message`; `view` renders state. Named exceptions run
 synchronously in `update`: the midnight split, the work-day transition's read
-and save of today's month, and `sync_tray_phase`.
+and save of today's month, the fresh read of the shown month before a work-day
+save (`app::work_day_save`, which puts back only the changed days so another
+machine's change to another day stays), and `sync_tray_phase`.
 
 ## Startup
 
@@ -15,7 +17,8 @@ and save of today's month, and `sync_tray_phase`.
    days, favorites, templates and the other stores from the data directory, and
    reads the API token from the OS keyring. When `midnight_split_since` is
    unset it records today's date there, saving `settings.json` only when the
-   file was read. Before the first frame it runs
+   file was read. When `settings.json` could not be read, no settings save
+   writes it for the rest of the session. Before the first frame it runs
    the midnight split synchronously, so a work day left running over one or
    more midnights is shown ended at 24:00 with its continuation on each later
    day.

@@ -132,6 +132,11 @@ impl WorkDayStore {
         self.days.insert(day.date, day);
     }
 
+    /// Remove the record for `date`, if any.
+    pub fn remove(&mut self, date: Date) {
+        self.days.remove(&date);
+    }
+
     /// All stored days in ascending date order.
     pub fn all_days(&self) -> impl Iterator<Item = &WorkDay> {
         self.days.values()

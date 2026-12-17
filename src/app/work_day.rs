@@ -1,4 +1,5 @@
 use super::work_day_edit::{BreakFields, apply_edit};
+use super::work_day_save::save_failed;
 use super::{EasyHarvest, Message, Task, UnsubmittedMsg, WorkDayEditState};
 use easy_harvest_core::state::work_day::{Break, DayEnd, Stamp, WorkDay};
 use easy_harvest_core::time::{Time, UtcOffset};
@@ -26,16 +27,6 @@ pub enum WorkDayMsg {
 }
 
 impl EasyHarvest {
-    /// Save the work day store; a save error is added to the error banner.
-    fn save_work_day(&mut self) {
-        if let Err(e) = self.work_day_store.save(&self.settings.data_dir) {
-            super::append_banner(
-                &mut self.error_banner,
-                format!("Failed to save work day: {e}"),
-            );
-        }
-    }
-
     pub(super) fn update_work_day(&mut self, msg: WorkDayMsg) -> Task<Message> {
         match msg {
             WorkDayMsg::Start => {
@@ -148,10 +139,11 @@ impl EasyHarvest {
 
     /// Runs a pending midnight split, then applies a work-day transition to
     /// today's record, whatever month the day view shows: the record is read
-    /// from `work_day_store` when it holds today's month, otherwise from
-    /// today's month file, and that month is saved. `work_day_store` changes
-    /// only when it holds today's month. A save error is added to the error
-    /// banner; the tray phase is synced afterwards.
+    /// from `work_day_store` when it holds today's month and saved with
+    /// [`Self::save_work_days`], otherwise read from today's month file and
+    /// that month saved. `work_day_store` changes only when it holds today's
+    /// month. A save error is added to the error banner; the tray phase is
+    /// synced afterwards.
     ///
     /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
     /// precedent `sync_tray_phase`.
@@ -162,36 +154,37 @@ impl EasyHarvest {
         let offset = self.zone.offset_at(self.now_stamp);
         let shown =
             self.work_day_store.year == today.year() && self.work_day_store.month == today.month();
-        let mut other = if shown {
-            None
+        if shown {
+            let mut day = self.work_day_store.get_or_default(today);
+            change(&mut day, now.time(), offset);
+            self.work_day_store.set(day);
+            self.save_work_days(&[today]);
         } else {
-            let (store, corrupt) =
+            // Read fresh just now: saved whole.
+            let (mut store, corrupt) =
                 WorkDayStore::load(&self.settings.data_dir, today.year(), today.month());
             super::append_corrupt_banner(&mut self.error_banner, corrupt);
-            Some(store)
-        };
-        let store = other.as_mut().unwrap_or(&mut self.work_day_store);
-        let mut day = store.get_or_default(today);
-        change(&mut day, now.time(), offset);
-        store.set(day);
-        if let Err(e) = store.save(&self.settings.data_dir) {
-            super::append_banner(
-                &mut self.error_banner,
-                format!("Failed to save work day: {e}"),
-            );
+            let mut day = store.get_or_default(today);
+            change(&mut day, now.time(), offset);
+            store.set(day);
+            if let Err(e) = store.save(&self.settings.data_dir) {
+                super::append_banner(&mut self.error_banner, save_failed(&e));
+            }
         }
         #[cfg(not(target_os = "macos"))]
         self.sync_tray_phase();
     }
 
-    /// Validates the edited times and breaks, saves the day, leaves edit mode and syncs the tray.
+    /// Validates the edited times and breaks, saves the day with
+    /// [`Self::save_work_days`], leaves edit mode and syncs the tray.
     fn on_edit_save(&mut self) -> Task<Message> {
         let day = self.work_day_store.get_or_default(self.current_date);
         match apply_edit(&self.work_day_edit, &day, &self.zone) {
             Err(e) => self.error_banner = Some(e.to_string()),
             Ok(day) => {
+                let date = day.date;
                 self.work_day_store.set(day);
-                self.save_work_day();
+                self.save_work_days(&[date]);
                 self.work_day_edit = WorkDayEditState::default();
                 #[cfg(not(target_os = "macos"))]
                 self.sync_tray_phase();

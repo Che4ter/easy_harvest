@@ -49,6 +49,7 @@ mod midnight;
 mod project_tracking;
 mod running_timer;
 mod settings;
+mod settings_save;
 mod stats;
 mod subscription;
 
@@ -62,6 +63,7 @@ mod vacation;
 mod view;
 mod work_day;
 mod work_day_edit;
+mod work_day_save;
 
 pub use billable::BillableMsg;
 pub use billable::{BillablePageState, BillableSummary};
@@ -79,6 +81,7 @@ pub use settings::SettingsMsg;
 pub use settings::{
     SavedNotices, SettingsFormState, TemplateFormState, ValidatedCarryover, ValidatedProfile,
 };
+pub use settings_save::SettingsWrites;
 pub use stats::OvertimeAdjustmentForm;
 pub use stats::StatsMsg;
 pub use team::{TeamMemberForm, TeamMemberStats, TeamMsg, TeamPageState};
@@ -250,6 +253,8 @@ pub struct EasyHarvest {
     /// The clock's time zone as of the current message; durations and offsets use it.
     pub zone: Zone,
     pub settings: Settings,
+    /// Whether settings saves may write `settings.json` (not after an unreadable startup load).
+    pub settings_writes: SettingsWrites,
     pub client: Option<HarvestClient>,
     /// Where the Harvest API token is persisted (the OS credential store).
     pub credentials: Box<dyn easy_harvest_store::token::CredentialStore>,
@@ -445,6 +450,7 @@ impl std::fmt::Debug for EasyHarvest {
 /// naming the backups of every corrupt file found.
 struct StartupStores {
     settings: Settings,
+    settings_writes: SettingsWrites,
     work_day_store: WorkDayStore,
     favorites: Favorites,
     templates: Templates,
@@ -493,6 +499,7 @@ fn load_startup_stores(
     let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
     let found = matches!(file, SettingsFile::Found);
+    let settings_writes = SettingsWrites::after(&file);
     let mut notices = None;
     match file {
         SettingsFile::Found | SettingsFile::Missing => {}
@@ -529,6 +536,7 @@ fn load_startup_stores(
     }
     StartupStores {
         settings,
+        settings_writes,
         work_day_store,
         favorites,
         templates,
@@ -605,6 +613,7 @@ impl EasyHarvest {
         let at = (now_stamp, &zone);
         let StartupStores {
             settings,
+            settings_writes,
             work_day_store,
             favorites,
             templates,
@@ -613,16 +622,12 @@ impl EasyHarvest {
             team_settings,
             banner: startup_banner,
         } = load_startup_stores(&bootstrap, boot_corrupt, at, autostart::is_enabled());
-        let startup_banner =
-            join_notices(startup_banner, logging.check_data_dir(&settings.data_dir));
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
         let (credentials, loaded_token) = load_credentials(&settings.data_dir);
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
-
-        let settings_form = initial_settings_form(&settings, today);
 
         #[cfg(not(target_os = "macos"))]
         let initial_tray_phase = work_day_store.get_or_default(today).phase();
@@ -633,7 +638,11 @@ impl EasyHarvest {
             now,
             now_stamp,
             zone,
+            // Both borrow `settings`, so they come before it moves in.
+            error_banner: join_notices(startup_banner, logging.check_data_dir(&settings.data_dir)),
+            settings_form: initial_settings_form(&settings, today),
             settings,
+            settings_writes,
             client: None,
             credentials,
             harvest_user_id: None,
@@ -649,7 +658,6 @@ impl EasyHarvest {
             holiday_stats: None,
             month_summaries: None,
             loading: false,
-            error_banner: startup_banner,
             token_notice: None,
             impersonating: None,
             entries_gen: 0,
@@ -661,7 +669,6 @@ impl EasyHarvest {
             project_tracking_gen: 0,
             managed_budgets_gen: 0,
             carryover_sync_gen: 0,
-            settings_form,
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
             midnight: MidnightState::new(today),
@@ -811,6 +818,7 @@ impl EasyHarvest {
             now_stamp,
             zone,
             settings,
+            settings_writes: SettingsWrites::Allowed,
             client: None,
             credentials: Box::new(easy_harvest_store::token::fake::MemoryStore::default()),
             harvest_user_id: None,

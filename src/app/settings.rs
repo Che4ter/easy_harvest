@@ -281,13 +281,6 @@ pub enum SettingsMsg {
 }
 
 impl EasyHarvest {
-    /// Save settings and surface any error via the error banner.
-    pub(super) fn save_settings_or_warn(&mut self) {
-        if let Err(e) = store::settings::save(&self.settings) {
-            self.error_banner = Some(format!("Failed to save settings: {e}"));
-        }
-    }
-
     /// Replace every folder-backed store with the one read from `dir` and
     /// append a corrupt-file banner for any file that had to be reset.
     pub(super) fn reload_stores_from(&mut self, dir: &std::path::Path) {
@@ -608,16 +601,13 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Saves the chosen data folder as bootstrap config and advances to the credentials step.
+    /// Saves the chosen data folder as bootstrap config and advances to the
+    /// credentials step; while settings writes are blocked it writes nothing,
+    /// keeps the folder and stays on this step.
     fn on_settings_wizard_next(&mut self) -> Task<Message> {
-        // Save the chosen data folder and advance to credentials step.
         let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
-        if let Err(e) = (BootstrapConfig {
-            data_dir: new_dir.clone(),
-        })
-        .save()
-        {
-            self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
+        if !self.save_bootstrap(&new_dir) {
+            return Task::none();
         }
         if new_dir != self.settings.data_dir {
             self.settings.data_dir = new_dir;
@@ -817,7 +807,7 @@ impl EasyHarvest {
         self.settings_form.percentage_input = fmt_hours(pensum);
         self.settings_form.first_work_day_input =
             self.settings.first_work_day.map_or_default(Date::swiss);
-        if let Err(e) = store::settings::save(&self.settings) {
+        if let Err(e) = self.save_settings() {
             self.settings_form.profile_error = Some(format!("Save failed: {e}"));
             return Task::none();
         }
@@ -873,7 +863,7 @@ impl EasyHarvest {
                 is_user_defined: true,
             },
         );
-        match store::settings::save(&self.settings) {
+        match self.save_settings() {
             Ok(()) => {
                 self.settings_form.carryover_year_input.clear();
                 self.settings_form.carryover_holiday_input.clear();
@@ -1004,7 +994,7 @@ impl EasyHarvest {
         self.settings.work_percentage = profile.percentage;
         self.settings.total_holiday_days_per_year = profile.holidays;
         self.settings.first_work_day = profile.first_work_day;
-        match store::settings::save(&self.settings) {
+        match self.save_settings() {
             Ok(()) => {
                 self.settings_form.saved.profile = true;
                 self.settings_form.profile_error = None;
@@ -1164,13 +1154,9 @@ impl EasyHarvest {
             self.settings_form.saved.data_dir = true;
             return Task::none();
         }
-        // Write bootstrap pointer
-        if let Err(e) = (BootstrapConfig {
-            data_dir: new_dir.clone(),
-        })
-        .save()
-        {
-            self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
+        // Blocked: moving would write the defaults into the new folder's settings.json.
+        if !self.save_bootstrap(&new_dir) {
+            return Task::none();
         }
         // The token lives in the OS credential store, which does not
         // depend on the data folder, so there is nothing to copy.

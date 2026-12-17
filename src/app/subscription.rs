@@ -93,7 +93,7 @@ fn drag_event(
 
 /// The app message for a tray action.
 #[cfg(not(target_os = "macos"))]
-fn action_message(action: &TrayAction) -> Message {
+pub(super) fn action_message(action: &TrayAction) -> Message {
     match action {
         TrayAction::ToggleWindow => Message::TrayToggle,
         TrayAction::StartDay => Message::WorkDay(WorkDayMsg::Start),
