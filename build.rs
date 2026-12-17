@@ -1,4 +1,4 @@
-fn main() {
+fn main() -> std::io::Result<()> {
     println!("cargo:rerun-if-changed=assets/app_icon.ico");
 
     // Embed the .ico as a Windows PE resource so Explorer, taskbar, etc.
@@ -10,12 +10,16 @@ fn main() {
         let version_quad = format!("{version}.0");
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/app_icon.ico");
-        res.set("FileDescription", "Easy Harvest — Harvest time tracking desktop app");
+        res.set(
+            "FileDescription",
+            "Easy Harvest — Harvest time tracking desktop app",
+        );
         res.set("ProductName", "Easy Harvest");
         res.set("LegalCopyright", "https://github.com/Che4ter/easy_harvest");
         res.set("OriginalFilename", "easy_harvest.exe");
         res.set("FileVersion", &version_quad);
         res.set("ProductVersion", &version_quad);
-        res.compile().expect("winresource compile");
+        res.compile()?;
     }
+    Ok(())
 }

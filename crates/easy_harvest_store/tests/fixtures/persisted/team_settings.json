@@ -1,0 +1,60 @@
+{
+  "members": [
+    {
+      "harvest_user_id": 4001,
+      "display_name": "Member A",
+      "work_percentage": 0.6,
+      "total_holiday_days_per_year": 25,
+      "holiday_task_ids": [
+        3001
+      ],
+      "first_work_day": "2025-08-04",
+      "carryover": {
+        "2025": {
+          "holiday_hours": 2.0,
+          "overtime_hours": -0.5,
+          "is_user_defined": false
+        },
+        "2026": {
+          "holiday_hours": 8.0,
+          "overtime_hours": 1.5,
+          "is_user_defined": true
+        }
+      },
+      "overtime_adjustments": {
+        "next_id": 3,
+        "years": {
+          "2025": [
+            {
+              "id": 2,
+              "date": "2025-11-05",
+              "hours": 1.0,
+              "reason": "Reason E"
+            }
+          ],
+          "2026": [
+            {
+              "id": 1,
+              "date": "2026-01-10",
+              "hours": 0.75,
+              "reason": "Reason C"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "harvest_user_id": 4002,
+      "display_name": "Member B",
+      "work_percentage": 1.0,
+      "total_holiday_days_per_year": 20,
+      "holiday_task_ids": [],
+      "first_work_day": null,
+      "carryover": {},
+      "overtime_adjustments": {
+        "next_id": 0,
+        "years": {}
+      }
+    }
+  ]
+}

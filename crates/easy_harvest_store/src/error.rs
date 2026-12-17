@@ -1,0 +1,146 @@
+use std::path::{Path, PathBuf};
+
+/// A failure of the persistence layer.
+///
+/// `Display` is the cause's text, without the path, so the banners keep
+/// their wording; [`StoreError::path`] returns the file for the log.
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    /// The file exists but cannot be read.
+    #[error("{source}")]
+    Read {
+        /// The file that could not be read.
+        path: PathBuf,
+        /// The I/O failure.
+        #[source]
+        source: std::io::Error,
+    },
+    /// Creating the directory, writing, syncing or renaming the file failed.
+    #[error("{source}")]
+    Write {
+        /// The file or directory the operation was on.
+        path: PathBuf,
+        /// The I/O failure.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The value cannot be turned into JSON.
+    #[error("{source}")]
+    Serialize {
+        /// The file the value was meant for.
+        path: PathBuf,
+        /// The serialisation failure.
+        #[source]
+        source: serde_json::Error,
+    },
+    /// One file of the data-folder migration could not be copied.
+    #[error("{source}")]
+    Copy {
+        /// The file that was copied.
+        from: PathBuf,
+        /// The destination.
+        to: PathBuf,
+        /// The I/O failure.
+        #[source]
+        source: std::io::Error,
+    },
+    /// A month whose file could not be read at load time is never written.
+    #[error(
+        "not saving {year}-{month:02}: the existing file could not be read earlier in this session"
+    )]
+    NotLoaded {
+        /// Year of the month.
+        year: i32,
+        /// Month number, 1 to 12.
+        month: u32,
+    },
+}
+
+impl StoreError {
+    /// The file the failed operation was on; `None` when no file was involved.
+    #[must_use]
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Read { path, .. } | Self::Write { path, .. } | Self::Serialize { path, .. } => {
+                Some(path)
+            }
+            Self::Copy { from, .. } => Some(from),
+            Self::NotLoaded { .. } => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn io() -> std::io::Error {
+        std::io::Error::other("disk on fire")
+    }
+
+    #[test]
+    fn display_is_the_cause_and_never_the_path() {
+        let path = PathBuf::from("/data/secret-folder/settings.json");
+        let errors = [
+            StoreError::Read {
+                path: path.clone(),
+                source: io(),
+            },
+            StoreError::Write {
+                path: path.clone(),
+                source: io(),
+            },
+            StoreError::Copy {
+                from: path.clone(),
+                to: path,
+                source: io(),
+            },
+        ];
+        for e in &errors {
+            assert_eq!(e.to_string(), "disk on fire");
+        }
+        let source = serde_json::from_str::<i32>("x").unwrap_err();
+        let expected = source.to_string();
+        let serialize = StoreError::Serialize {
+            path: PathBuf::from("/data/secret-folder/x.json"),
+            source,
+        };
+        assert_eq!(serialize.to_string(), expected);
+    }
+
+    #[test]
+    fn not_loaded_text_is_unchanged() {
+        let e = StoreError::NotLoaded {
+            year: 2026,
+            month: 4,
+        };
+        assert_eq!(
+            e.to_string(),
+            "not saving 2026-04: the existing file could not be read earlier in this session"
+        );
+    }
+
+    #[test]
+    fn path_names_the_file_of_the_operation() {
+        let p = PathBuf::from("/a/b.json");
+        let read = StoreError::Read {
+            path: p.clone(),
+            source: io(),
+        };
+        assert_eq!(read.path(), Some(p.as_path()));
+        let copy = StoreError::Copy {
+            from: p.clone(),
+            to: PathBuf::from("/c/d.json"),
+            source: io(),
+        };
+        assert_eq!(copy.path(), Some(p.as_path()));
+        assert_eq!(
+            StoreError::NotLoaded {
+                year: 2026,
+                month: 1
+            }
+            .path(),
+            None
+        );
+    }
+}

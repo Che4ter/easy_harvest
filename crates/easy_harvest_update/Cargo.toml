@@ -1,0 +1,28 @@
+[package]
+name = "easy_harvest_update"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# Lets the tests of dependent crates reach a plain-HTTP stub server on 127.0.0.1.
+test-utils = []
+
+[dependencies]
+reqwest = { workspace = true }
+self-replace = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+# This crate with `test-utils`, for the stub-server test in `tests/`.
+easy_harvest_update = { path = ".", features = ["test-utils"] }
+tokio = { workspace = true, features = ["rt", "macros"] }

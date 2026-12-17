@@ -1,0 +1,29 @@
+{
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "@FILE@",
+    "old_string": "/// Returns the first value or 0.",
+    "new_string": "/// Returns the first value, or 0 for an empty slice.",
+    "replace_all": false
+  },
+  "tool_response": {
+    "filePath": "@FILE@",
+    "structuredPatch": [
+      {
+        "oldStart": 1,
+        "oldLines": 5,
+        "newStart": 1,
+        "newLines": 5,
+        "lines": [
+          " //! Fixture for the clippy-feedback hook test.",
+          " ",
+          "-/// Returns the first value or 0.",
+          "+/// Returns the first value, or 0 for an empty slice.",
+          " pub fn first_or_zero(v: &[u32]) -> u32 {",
+          "     if v.len() == 0 {"
+        ]
+      }
+    ]
+  }
+}

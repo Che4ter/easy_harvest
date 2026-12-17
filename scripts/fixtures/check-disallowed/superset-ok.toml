@@ -1,0 +1,8 @@
+# Repeats every key and ban of superset-base.toml, with other reasons, and adds one ban.
+allow-unwrap-in-tests = true
+doc-valid-idents = ["OneDrive", ".."]
+disallowed-methods = [
+    { path = "c::d", reason = "other" },
+    { path = "a::b", reason = "other" },
+    { path = "e::f", reason = "extra" },
+]

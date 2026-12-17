@@ -20,3 +20,11 @@ updates:
     # global-min-publish-age in .cargo/config.toml).
     cooldown:
       default-days: 3
+
+  # The clippy probe (scripts/clippy-probe) has its own Cargo.lock outside the root workspace.
+  - package-ecosystem: cargo
+    directory: /scripts/clippy-probe
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 3

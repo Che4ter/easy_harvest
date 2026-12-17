@@ -1,5 +1,13 @@
-use super::*;
+use super::{
+    Color, EasyHarvest, Element, Message, NavMsg, Page, Space, TeamMsg, UnsubmittedMsg,
+    UpdateState, billable_view, button, container, day_view, project_tracking_view, row,
+    settings_view, stats_view, team_view, text, vacation_view, window,
+};
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
+use crate::ui::{
+    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, SURFACE, SURFACE_RAISED, TEXT_MUTED,
+    WARNING,
+};
 use iced::widget::column;
 
 // ── View ──────────────────────────────────────────────────────────────────────
@@ -16,14 +24,19 @@ impl EasyHarvest {
             Page::Team => team_view::view(self),
         };
 
-        let nav = nav_bar(&self.page, self.settings.team_lead_mode, self.impersonating.is_some());
+        let nav = nav_bar(
+            &self.page,
+            self.settings.team_lead_mode,
+            self.impersonating.is_some(),
+        );
 
         let mut col = column![nav].spacing(0).height(iced::Length::Fill);
 
         if let Some(id) = self.impersonating {
-            let name = self.team_settings.member(id)
-                .map(|m| m.display_name.clone())
-                .unwrap_or_else(|| "member".to_string());
+            let name = self
+                .team_settings
+                .member(id)
+                .map_or_else(|| "member".to_string(), |m| m.display_name.clone());
             col = col.push(impersonation_banner(&name));
         }
 
@@ -58,79 +71,80 @@ impl EasyHarvest {
 
 // ── Nav bar ───────────────────────────────────────────────────────────────────
 
+/// Style of a nav-bar button: accent when active, dimmed when disabled.
+fn nav_button_style(active: bool, disabled: bool) -> button::Style {
+    if disabled {
+        button::Style {
+            background: Some(iced::Background::Color(SURFACE_RAISED)),
+            text_color: Color {
+                a: 0.35,
+                ..TEXT_MUTED
+            },
+            border: iced::Border {
+                radius: 6.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    } else if active {
+        button::Style {
+            background: Some(iced::Background::Color(ACCENT)),
+            text_color: Color::WHITE,
+            border: iced::Border {
+                radius: 6.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    } else {
+        button::Style {
+            background: Some(iced::Background::Color(SURFACE_RAISED)),
+            text_color: TEXT_MUTED,
+            border: iced::Border {
+                radius: 6.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+}
+
 fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element<'static, Message> {
     let btn = |label: &'static str, page: Page, active: bool, disabled: bool| {
-        let style = if disabled {
-            button::Style {
-                background: Some(iced::Background::Color(SURFACE_RAISED)),
-                text_color: Color { a: 0.35, ..TEXT_MUTED },
-                border: iced::Border {
-                    radius: 6.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-        } else if active {
-            button::Style {
-                background: Some(iced::Background::Color(ACCENT)),
-                text_color: Color::WHITE,
-                border: iced::Border {
-                    radius: 6.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-        } else {
-            button::Style {
-                background: Some(iced::Background::Color(SURFACE_RAISED)),
-                text_color: TEXT_MUTED,
-                border: iced::Border {
-                    radius: 6.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-        };
-        button(
-            text(label)
-                .font(FONT_MEDIUM)
-                .size(13),
-        )
-        .style(move |_, _| style)
-        .padding([6, 14])
-        .on_press_maybe((!disabled).then_some(Message::Nav(NavMsg::PageChanged(page))))
+        let style = nav_button_style(active, disabled);
+        button(text(label).font(FONT_MEDIUM).size(13))
+            .style(move |_, _| style)
+            .padding([6, 14])
+            .on_press_maybe((!disabled).then_some(Message::Nav(NavMsg::PageChanged(page))))
     };
 
     let settings_active = *current == Page::Settings;
-    let settings_btn = button(
-        text("Settings").font(FONT_MEDIUM).size(13),
-    )
-    .style(move |_, _| {
-        if settings_active {
-            button::Style {
-                background: Some(iced::Background::Color(ACCENT)),
-                text_color: Color::WHITE,
-                border: iced::Border { radius: 6.0.into(), ..Default::default() },
-                ..Default::default()
-            }
-        } else {
-            button::Style {
-                background: Some(iced::Background::Color(SURFACE_RAISED)),
-                text_color: TEXT_MUTED,
-                border: iced::Border { radius: 6.0.into(), ..Default::default() },
-                ..Default::default()
-            }
-        }
-    })
-    .padding([6, 12])
-    .on_press(Message::Nav(NavMsg::PageChanged(Page::Settings)));
+    let settings_btn = button(text("Settings").font(FONT_MEDIUM).size(13))
+        .style(move |_, _| nav_button_style(settings_active, false))
+        .padding([6, 12])
+        .on_press(Message::Nav(NavMsg::PageChanged(Page::Settings)));
 
     let mut nav_row = row![
         btn("Day", Page::Day, *current == Page::Day, false),
-        btn("Vacation", Page::Vacation, *current == Page::Vacation, false),
+        btn(
+            "Vacation",
+            Page::Vacation,
+            *current == Page::Vacation,
+            false
+        ),
         btn("Overtime", Page::Stats, *current == Page::Stats, false),
-        btn("Billable", Page::Billable, *current == Page::Billable, impersonating),
-        btn("Projects", Page::ProjectTracking, *current == Page::ProjectTracking, impersonating),
+        btn(
+            "Billable",
+            Page::Billable,
+            *current == Page::Billable,
+            impersonating
+        ),
+        btn(
+            "Projects",
+            Page::ProjectTracking,
+            *current == Page::ProjectTracking,
+            impersonating
+        ),
     ]
     .spacing(6)
     .align_y(iced::Alignment::Center);
@@ -153,13 +167,16 @@ fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element
 }
 
 /// Full-width coloured bar: message on the left, buttons on the right.
-fn action_banner<'a>(
+fn action_banner(
     message: String,
     background: Color,
-    actions: Vec<Element<'a, Message>>,
-) -> Element<'a, Message> {
+    actions: Vec<Element<'_, Message>>,
+) -> Element<'_, Message> {
     let mut content = row![
-        text(message).font(FONT_REGULAR).size(13).color(Color::WHITE),
+        text(message)
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(Color::WHITE),
         Space::new().width(iced::Length::Fill),
     ]
     .spacing(8)
@@ -181,9 +198,17 @@ fn action_banner<'a>(
 fn banner_btn(label: &str, msg: Message) -> Element<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(13).color(Color::WHITE))
         .style(|_, _| button::Style {
-            background: Some(iced::Background::Color(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.20 })),
+            background: Some(iced::Background::Color(Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.20,
+            })),
             text_color: Color::WHITE,
-            border: iced::Border { radius: 4.0.into(), ..Default::default() },
+            border: iced::Border {
+                radius: 4.0.into(),
+                ..Default::default()
+            },
             ..Default::default()
         })
         .padding([4, 10])
@@ -195,38 +220,45 @@ fn impersonation_banner(name: &str) -> Element<'static, Message> {
     action_banner(
         format!("Viewing {name} — read-only"),
         ACCENT,
-        vec![banner_btn("Exit", Message::Team(TeamMsg::ImpersonationExit))],
+        vec![banner_btn(
+            "Exit",
+            Message::Team(TeamMsg::ImpersonationExit),
+        )],
     )
 }
 
 fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
-    let today = Local::now().naive_local().date();
+    let today = state.now.date();
     let mut actions = Vec::new();
     let label = if state.settings.harvest_web_address.is_some() {
         "Open in Harvest"
     } else {
         "Set Harvest address"
     };
-    actions.push(banner_btn(label, Message::Unsubmitted(UnsubmittedMsg::OpenInHarvest)));
-    actions.push(banner_btn("✕", Message::Unsubmitted(UnsubmittedMsg::Dismiss)));
+    actions.push(banner_btn(
+        label,
+        Message::Unsubmitted(UnsubmittedMsg::OpenInHarvest),
+    ));
+    actions.push(banner_btn(
+        "✕",
+        Message::Unsubmitted(UnsubmittedMsg::Dismiss),
+    ));
     action_banner(
-        crate::unsubmitted::banner_text(&state.unsubmitted_weeks, today),
+        easy_harvest_core::unsubmitted::banner_text(&state.unsubmitted_weeks, today),
         WARNING,
         actions,
     )
 }
 
 fn error_banner(msg: &str) -> Element<'_, Message> {
-    container(
-        text(msg).font(FONT_REGULAR).size(13).color(Color::WHITE),
-    )
-    .style(|_| container::Style {
-        background: Some(iced::Background::Color(DANGER)),
-        ..Default::default()
-    })
-    .padding([8, 16])
-    .width(iced::Length::Fill)
-    .into()
+    container(text(msg).font(FONT_REGULAR).size(13).color(Color::WHITE))
+        .style(|_| container::Style {
+            background: Some(iced::Background::Color(DANGER)),
+            ..Default::default()
+        })
+        .padding([8, 16])
+        .width(iced::Length::Fill)
+        .into()
 }
 
 fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
@@ -266,10 +298,16 @@ fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
     )
     .style(|_, _| button::Style {
         background: Some(iced::Background::Color(Color {
-            r: 0.0, g: 0.0, b: 0.0, a: 0.20,
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.20,
         })),
         text_color: Color::WHITE,
-        border: iced::Border { radius: 4.0.into(), ..Default::default() },
+        border: iced::Border {
+            radius: 4.0.into(),
+            ..Default::default()
+        },
         ..Default::default()
     })
     .padding([4, 10])
@@ -284,7 +322,10 @@ fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
     Some(
         container(
             row![
-                text(status_text).font(FONT_REGULAR).size(13).color(Color::WHITE),
+                text(status_text)
+                    .font(FONT_REGULAR)
+                    .size(13)
+                    .color(Color::WHITE),
                 Space::new().width(iced::Length::Fill),
                 actions,
             ]
@@ -304,10 +345,16 @@ fn update_button_el(label: &'static str, on_press: Option<Message>) -> Element<'
     let btn = button(text(label).font(FONT_MEDIUM).size(13).color(ACCENT))
         .style(|_, _| button::Style {
             background: Some(iced::Background::Color(Color {
-                r: 1.0, g: 1.0, b: 1.0, a: 0.90,
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 0.90,
             })),
             text_color: ACCENT,
-            border: iced::Border { radius: 4.0.into(), ..Default::default() },
+            border: iced::Border {
+                radius: 4.0.into(),
+                ..Default::default()
+            },
             ..Default::default()
         })
         .padding([4, 10]);

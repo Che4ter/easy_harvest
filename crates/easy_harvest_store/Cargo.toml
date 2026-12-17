@@ -1,0 +1,30 @@
+[package]
+name = "easy_harvest_store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# The in-memory credential store (`token::fake`) and core's test-only `Default` for `Settings`,
+# for the tests of dependent crates.
+test-utils = ["easy_harvest_core/test-utils"]
+
+[dependencies]
+easy_harvest_core = { workspace = true }
+dirs = { workspace = true }
+keyring = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+# The test-only `Default` for `Settings` (persisted-format and settings round-trip tests).
+easy_harvest_core = { workspace = true, features = ["test-utils"] }
+tempfile = { workspace = true }

@@ -1,0 +1,11 @@
+{
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "@FILE@",
+    "old_string": "    if v.is_empty() {",
+    "new_string": "    if v.len() == 0 {",
+    "replace_all": false
+  },
+  "tool_response": { "filePath": "@FILE@" }
+}

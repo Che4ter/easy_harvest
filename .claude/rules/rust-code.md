@@ -1,0 +1,23 @@
+---
+paths:
+  - "**/*.rs"
+---
+<!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on every Rust file -->
+# Rust code
+
+- **RS-01** Suppress a lint only with `#[expect(lint, reason = "…")]` whose reason says why this site is right, never with `#[allow]`. *(check: clippy::allow_attributes, clippy::allow_attributes_without_reason)*
+- **RS-02** Lint levels live only in the `[lints]` table of `Cargo.toml`; no `#![warn]`, `#![deny]` or `#![deny(warnings)]` in source. *(review: does the change set a lint level in a source file?)*
+- **RS-03** Non-test code does not call `.unwrap()` or `.expect()`; a true invariant uses `expect("why it holds")` under `#[expect(clippy::expect_used, reason = "…")]`. *(check: clippy::unwrap_used, clippy::expect_used)*
+- **RS-04** Handle or report every `Result`; a deliberate discard carries `#[expect(clippy::let_underscore_must_use, reason = "…")]`. *(check: clippy::let_underscore_must_use)*
+- **RS-05** Convert numbers with `From` when widening and `TryFrom` when narrowing; `as` only for an intended truncation or rounding, named in an `#[expect]` reason or a helper. *(check: clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_precision_loss, clippy::cast_sign_loss)*
+- **RS-06** A parameter the function does not consume is borrowed (`&str`, `&[T]`, `&Path`), and no `.clone()` is added only to satisfy the borrow checker. *(check: clippy::needless_pass_by_value)*
+- **RS-07** Import named items, not globs, outside test modules. *(check: clippy::wildcard_imports)*
+- **RS-08** Use a concrete type until a second implementation exists; for a test double prefer an enum variant, then a narrow trait, and `dyn Trait` last. *(review: is there a second implementation that justifies the trait or generic?)*
+- **RS-09** Paths are `PathBuf` or `&Path`, never `String`. *(review: does a field or parameter hold a path as a string?)*
+- **RS-10** A newtype with an invariant has a fallible constructor (`TryFrom` or `new -> Result`) and no infallible `From`. *(review: can the newtype be built without its check?)*
+- **RS-11** Use an enum instead of a `bool` parameter when the meaning is not obvious at the call site. *(review: does a call site pass a bare `true` or `false`? `clippy::fn_params_excessive_bools` fires only above 3 bools)*
+- **RS-12** No `Manager`, `Service` or `Factory` in type names. *(review: does the type name say what it holds or does?)*
+- **RS-13** A timeout, retry count, limit or threshold is a named `const` whose comment says why the value was chosen. *(review: is there an unexplained number in production code?)*
+- **RS-14** Logic that needs the current date or time takes it as a parameter; only `update`, `Task` futures and subscriptions read the clock. *(check: clippy::disallowed_methods on the clock reads)*
+- **RS-15** Split a long function by step instead of adding `#[expect(clippy::too_many_lines)]`. *(check: clippy::too_many_lines)*
+- **RS-16** Dates, times and durations are the date/time crate's types or `std::time` types, never `String`. *(review: does a field or parameter hold a date or time as a string?)*

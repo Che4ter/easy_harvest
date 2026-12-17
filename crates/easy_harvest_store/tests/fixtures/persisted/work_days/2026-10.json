@@ -1,0 +1,42 @@
+{
+  "2026-10-24": {
+    "date": "2026-10-24",
+    "start_time": "22:00:00",
+    "start_offset": "+02:00",
+    "breaks": [
+      {
+        "start": "23:30:00",
+        "start_offset": "+02:00",
+        "end": "23:59:59",
+        "end_offset": "+02:00",
+        "ends_at_midnight": true
+      }
+    ],
+    "end_time": "23:59:59",
+    "end_offset": "+02:00",
+    "ends_at_midnight": true
+  },
+  "2026-10-25": {
+    "date": "2026-10-25",
+    "start_time": "00:00:00",
+    "start_offset": "+02:00",
+    "breaks": [
+      {
+        "start": "00:00:00",
+        "start_offset": "+02:00",
+        "end": "00:15:00",
+        "end_offset": "+02:00"
+      }
+    ],
+    "end_time": "04:00:00",
+    "end_offset": "+01:00"
+  },
+  "2026-10-26": {
+    "date": "2026-10-26",
+    "start_time": "09:00:00",
+    "start_offset": "+01:00",
+    "breaks": [],
+    "end_time": "17:00:00",
+    "end_offset": "+01:00"
+  }
+}

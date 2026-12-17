@@ -1,0 +1,42 @@
+{
+  "next_id": 4,
+  "years": {
+    "2025": [
+      {
+        "id": 3,
+        "name": "Budget C",
+        "budget_hours": 8.0,
+        "project_ids": [
+          1001
+        ],
+        "task_ids": [],
+        "scope": "Me"
+      }
+    ],
+    "2026": [
+      {
+        "id": 1,
+        "name": "Budget A",
+        "budget_hours": 120.5,
+        "project_ids": [
+          1001,
+          1002
+        ],
+        "task_ids": [
+          2001
+        ],
+        "scope": "Me"
+      },
+      {
+        "id": 2,
+        "name": "Budget B",
+        "budget_hours": 40.0,
+        "project_ids": [
+          1003
+        ],
+        "task_ids": [],
+        "scope": "MeAndTeam"
+      }
+    ]
+  }
+}

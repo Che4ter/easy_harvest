@@ -1,0 +1,7 @@
+# Check out every text file with LF line ends on every OS, so tests that read
+# sources, scripts and workflows see the same bytes on Windows as on Linux.
+* text=auto eol=lf
+
+# Golden fixtures are compared byte for byte: no line-ending conversion.
+crates/easy_harvest_store/tests/fixtures/persisted/** -text
+crates/easy_harvest_store/tests/fixtures/persisted_legacy/** -text

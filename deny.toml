@@ -1,0 +1,55 @@
+# cargo-deny policy. Run: cargo deny check   (the probe crate's lockfile also: cargo deny --manifest-path scripts/clippy-probe/Cargo.toml check --config deny.toml; CI: .github/workflows/ci.yml, job `deny`)
+
+[graph]
+# The release builds these platforms; target-specific dependencies must pass too.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+    "aarch64-apple-darwin",
+]
+
+[advisories]
+# Every advisory kind (vulnerability, unmaintained, unsound, yanked) is an error. An ignore is
+# allowed only for an "unmaintained" notice whose removal is scheduled in a rebuild theme
+# (docs/decisions/0002-lint-profile.md); vulnerabilities are never ignored.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Exactly the licenses the current tree needs: removing any line below makes `cargo deny check`
+# fail (checked 2026-12-16). Crates named are examples of ones with no other allowed option.
+# 0BSD, MIT-0 and Unlicense occur only as alternatives (`... OR MIT`), so they are not listed.
+allow = [
+    "MIT",                            # most of the tree, e.g. aho-corasick, atk, android-build
+    "Apache-2.0",                     # e.g. ab_glyph, clipboard_wayland, codespan-reporting, gethostname
+    "Apache-2.0 WITH LLVM-exception", # target-lexicon
+    "BSD-2-Clause",                   # arrayref, av1-grain, kamadak-exif, rav1e
+    "BSD-3-Clause",                   # avif-serialize, exr, ravif, subtle, tiny-skia
+    "ISC",                            # libloading, rustls-webpki, untrusted
+    "Unicode-3.0",                    # the icu_* crates, litemap, tinystr
+    "Zlib",                           # foldhash, slotmap
+    "MPL-2.0",                        # option-ext (via dirs-sys)
+    "BSL-1.0",                        # clipboard-win, error-code (Windows clipboard)
+    "CC0-1.0",                        # hexf-parse
+]
+confidence-threshold = 0.8
+
+[licenses.private]
+# easy_harvest itself (GPL-3.0-or-later, `publish = false`) is not a dependency to vet.
+ignore = true
+
+[bans]
+# iced and the windows crates pull in several versions of the same crate.
+multiple-versions = "warn"
+# One TLS stack: reqwest with rustls (RSDEP-08).
+deny = [
+    { crate = "openssl-sys", reason = "one TLS stack: rustls only (RSDEP-08)" },
+    { crate = "native-tls", reason = "one TLS stack: rustls only (RSDEP-08)" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

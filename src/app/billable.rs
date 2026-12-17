@@ -1,4 +1,4 @@
-use super::*;
+use super::{EasyHarvest, Message, Task, TimeEntry};
 
 // ── Billable state ──────────────────────────────────────────────────────────
 
@@ -96,7 +96,9 @@ impl EasyHarvest {
             }
 
             BillableMsg::EntriesLoaded(r#gen, result) => {
-                if r#gen != self.billable_gen { return Task::none(); }
+                if r#gen != self.billable_gen {
+                    return Task::none();
+                }
                 self.loading = false;
                 match result {
                     Ok(entries) => {

@@ -1,0 +1,8 @@
+# Repeats the multi-line base, reformatted and commented.
+allow-unwrap-in-tests = true
+doc-valid-idents = ["OneDrive", "SharePoint", ".."] # one line now
+disallowed-methods = [
+    { path = "a::b", reason = "r" },
+    { reason = "r", path = "c::d" },
+    { path = "e::f", reason = "r" },
+]
