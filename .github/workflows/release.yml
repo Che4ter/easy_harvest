@@ -60,8 +60,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Not ubuntu-latest: the binary needs at least the glibc it was linked against, so the
+          # oldest supported runner sets which distributions can start it (check-glibc.sh below).
           - name: Linux x86_64
-            runner: ubuntu-latest
+            runner: ubuntu-22.04
             asset: easy_harvest-linux-x86_64
 
           - name: Windows x86_64
@@ -143,6 +145,11 @@ jobs:
       - name: Strip binary (Linux)
         if: runner.os == 'Linux'
         run: strip target/release/easy_harvest
+
+      # A binary that needs a newer glibc breaks installs through the self-update (v1.13.0 did).
+      - name: Check the glibc the binary needs (Linux)
+        if: runner.os == 'Linux'
+        run: bash scripts/check-glibc.sh target/release/easy_harvest 2.35
 
       # ── Package ─────────────────────────────────────────────────────────────
       # No separate .sha256 sidecar is generated here — GitHub computes and
