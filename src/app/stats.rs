@@ -36,7 +36,7 @@ impl OvertimeAdjustmentForm {
     ///
     /// # Errors
     ///
-    /// - A message if the date is not `DD.MM.YYYY` or `YYYY-MM-DD`, if it lies outside `expected_year`, if the hours are not a non-zero number, or if the reason is empty.
+    /// - A message if the date is not `DD.MM.YYYY` or `YYYY-MM-DD`, if it lies outside `expected_year`, if the hours are not a finite number other than zero, or if the reason is empty.
     pub fn validate(&self, expected_year: i32) -> Result<ValidatedAdjustment, AdjustmentError> {
         let date = Date::parse_swiss(self.date_input.trim())
             .or_else(|| Date::parse_iso(self.date_input.trim()))
@@ -49,7 +49,7 @@ impl OvertimeAdjustmentForm {
             .replace(',', ".")
             .parse()
             .ok()
-            .filter(|&v: &f64| v != 0.0)
+            .filter(|&v: &f64| v.is_finite() && v != 0.0)
             .ok_or(AdjustmentError::Hours)?;
         let reason = self.reason_input.trim().to_string();
         if reason.is_empty() {

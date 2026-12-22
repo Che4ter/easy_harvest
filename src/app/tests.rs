@@ -5647,6 +5647,20 @@ fn tray_phase_follows_transitions_while_the_view_shows_another_month() {
     assert!(app.work_day_store.get(today).is_none());
 }
 
+#[test]
+fn an_adjustment_that_is_not_a_number_is_refused() {
+    let form = |hours: &str| OvertimeAdjustmentForm {
+        date_input: "15.01.2025".into(),
+        hours_input: hours.into(),
+        reason_input: "x".into(),
+        error: None,
+    };
+    for hours in ["nan", "inf", "-inf"] {
+        form(hours).validate(2025).unwrap_err();
+    }
+    assert_eq!(form("1,5").validate(2025).unwrap().hours, 1.5);
+}
+
 /// The app with a client that reaches nothing, on the profile step.
 fn on_the_profile_step(dir: &std::path::Path) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
