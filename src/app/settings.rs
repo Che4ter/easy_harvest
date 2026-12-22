@@ -1,5 +1,5 @@
 use super::account::AccountRequest;
-use super::profile::field_text;
+use super::profile::{field_text, field_value, parse_first_work_day, rounded};
 use super::{EasyHarvest, HarvestClient, Message, Page, Task};
 use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, swiss_public_holidays};
 use easy_harvest_core::secret::ApiToken;
@@ -70,6 +70,8 @@ pub enum ProfileError {
     Holidays,
     #[error("Invalid first work day \u{2014} use DD.MM.YYYY")]
     FirstWorkDay,
+    #[error("Write the year of the first work day with four digits, for example 01.05.2025")]
+    FirstWorkDayYear,
 }
 
 /// Why the carryover inputs were rejected. `Display` is the text the form shows.
@@ -96,7 +98,7 @@ impl SettingsFormState {
     ///
     /// # Errors
     ///
-    /// - A message if the weekly hours are not a number above 0 up to 168, the percentage is not above 0 up to 100, the holiday days are not a whole number up to 365, or the first work day is not empty and not a `DD.MM.YYYY` date.
+    /// - A message if the weekly hours are not a number above 0 up to 168, the percentage is not above 0 up to 100, the holiday days are not a whole number up to 365, or the first work day is not empty and not a `DD.MM.YYYY` date in a plausible year.
     pub fn validate_profile(&self) -> Result<ValidatedProfile, ProfileError> {
         let weekly_hours: f64 = self
             .weekly_hours_input
@@ -119,12 +121,7 @@ impl SettingsFormState {
             .ok()
             .filter(|&v| v <= 365)
             .ok_or(ProfileError::Holidays)?;
-        let raw = self.first_work_day_input.trim();
-        let first_work_day = if raw.is_empty() {
-            None
-        } else {
-            Some(Date::parse_swiss(raw).ok_or(ProfileError::FirstWorkDay)?)
-        };
+        let first_work_day = parse_first_work_day(&self.first_work_day_input)?;
         Ok(ValidatedProfile {
             weekly_hours,
             percentage,
@@ -517,12 +514,22 @@ impl EasyHarvest {
         if self.wizard_step == 2 {
             // "Skip for now" — exit the profile step without saving.
             self.wizard_step = 1;
-            self.page = Page::Day;
-        } else {
-            self.wizard_step = 0;
-            self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
+            return self.open_day_page();
         }
+        self.wizard_step = 0;
+        self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
         Task::none()
+    }
+
+    /// Leaves the wizard for the day page and loads it. While the user is not known yet the
+    /// load waits for that answer, which loads the shown page.
+    fn open_day_page(&mut self) -> Task<Message> {
+        self.page = Page::Day;
+        if self.harvest_user_id.is_some() {
+            self.dispatch_page_load(&Page::Day)
+        } else {
+            Task::none()
+        }
     }
 
     /// Selects the default data folder and continues.
@@ -655,18 +662,23 @@ impl EasyHarvest {
                 Some("Weekly hours must be a positive number.".into());
             return Task::none();
         };
-        let raw_fwd = self.settings_form.first_work_day_input.trim().to_string();
-        let first_work_day = if raw_fwd.is_empty() {
-            None
-        } else if let Some(d) = Date::parse_swiss(&raw_fwd) {
-            Some(d)
-        } else {
-            self.settings_form.profile_error =
-                Some("Invalid first work day — use DD.MM.YYYY.".into());
-            return Task::none();
+        let first_work_day = match parse_first_work_day(&self.settings_form.first_work_day_input) {
+            Ok(date) => date,
+            Err(e) => {
+                self.settings_form.profile_error = Some(format!("{e}."));
+                return Task::none();
+            }
         };
         let work_percentage = pensum / 100.0;
-        let total_weekly_hours = eff_hours / work_percentage;
+        // The field shows the hours of the part-time week, rounded: unless other hours were
+        // typed, the full-time week stays exactly as it is.
+        let full_time = self.settings.total_weekly_hours;
+        let hours_text = self.settings_form.weekly_hours_input.trim();
+        let total_weekly_hours = if hours_text == field_text(full_time * work_percentage) {
+            full_time
+        } else {
+            rounded(eff_hours / work_percentage)
+        };
         if total_weekly_hours > 168.0 {
             self.settings_form.profile_error = Some(format!(
                 "At {pensum}% pensum, {eff_hours}h/week implies {total_weekly_hours:.1}h full-time, which exceeds the 168h maximum."
@@ -702,12 +714,12 @@ impl EasyHarvest {
         self.recompute_expected_hours();
         self.recompute_vacation_summary();
         self.wizard_step = 1; // clear wizard flag (client is set, so step 1 never shows)
-        self.page = Page::Day;
-        if fwd_changed {
+        let carryover = if fwd_changed {
             self.update_settings(SettingsMsg::CarryoverReset)
         } else {
             Task::none()
-        }
+        };
+        Task::batch([self.open_day_page(), carryover])
     }
 
     fn on_settings_carryover_year_changed(&mut self, v: String) -> Task<Message> {
@@ -860,13 +872,22 @@ impl EasyHarvest {
 
     /// Saves the profile; resets the personal carryover if the first work day changed and the team carryovers if the weekly hours changed.
     fn on_settings_save_profile(&mut self) -> Task<Message> {
-        let profile = match self.settings_form.validate_profile() {
+        let mut profile = match self.settings_form.validate_profile() {
             Ok(p) => p,
             Err(e) => {
                 self.settings_form.profile_error = Some(e.to_string());
                 return Task::none();
             }
         };
+        profile.weekly_hours = field_value(
+            &self.settings_form.weekly_hours_input,
+            profile.weekly_hours,
+            self.settings.total_weekly_hours,
+        );
+        let percentage = self.settings.work_percentage;
+        if self.settings_form.percentage_input.trim() == field_text(percentage * 100.0) {
+            profile.percentage = percentage;
+        }
         let fwd_changed = self.settings.first_work_day != profile.first_work_day;
         let weekly_hours_changed =
             self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();

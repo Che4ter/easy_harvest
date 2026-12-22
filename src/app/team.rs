@@ -1,4 +1,5 @@
 use super::account::AccountRequest;
+use super::profile::parse_first_work_day;
 use super::{
     EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
     Task, YearBalance,
@@ -480,14 +481,12 @@ impl EasyHarvest {
                     .and_then(|m| m.first_work_day)
                     .map_or_default(Date::swiss)
             });
-        let raw = raw.trim().to_string();
-        let parsed = if raw.is_empty() {
-            None
-        } else if let Some(d) = Date::parse_swiss(&raw) {
-            Some(d)
-        } else {
-            self.error_banner = Some("Invalid first work day — use DD.MM.YYYY.".into());
-            return Task::none();
+        let parsed = match parse_first_work_day(&raw) {
+            Ok(date) => date,
+            Err(e) => {
+                self.error_banner = Some(format!("{e}."));
+                return Task::none();
+            }
         };
         let Some(member) = self.team_settings.member_mut(id) else {
             return Task::none();

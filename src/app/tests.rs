@@ -5646,3 +5646,78 @@ fn tray_phase_follows_transitions_while_the_view_shows_another_month() {
     );
     assert!(app.work_day_store.get(today).is_none());
 }
+
+/// The app with a client that reaches nothing, on the profile step.
+fn on_the_profile_step(dir: &std::path::Path) -> EasyHarvest {
+    let mut app = EasyHarvest::test_instance(dir);
+    app.client = HarvestClient::for_stub(&ApiToken::new("t"), "1", "http://127.0.0.1:9").ok();
+    app.page = Page::Settings;
+    app.wizard_step = 2;
+    drop(app.update(Message::CurrentUserLoaded(Ok(CurrentUserInfo {
+        id: 1,
+        is_admin: false,
+    }))));
+    app.fill_profile_form();
+    app
+}
+
+#[test]
+fn leaving_the_wizard_loads_the_day_page() {
+    for msg in [SettingsMsg::WizardProfileContinue, SettingsMsg::WizardBack] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_the_profile_step(dir.path());
+        assert_eq!(app.entries_gen, 0);
+        drop(app.update(Message::Settings(msg)));
+        assert_eq!(app.page, Page::Day);
+        assert_eq!((app.entries_gen, app.assignments_gen), (1, 1));
+    }
+}
+
+#[test]
+fn the_wizard_keeps_the_full_time_week() {
+    for pensum in ["75", "85", "33,3"] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_the_profile_step(dir.path());
+        for msg in [
+            SettingsMsg::WizardPensumChanged(pensum.into()),
+            SettingsMsg::WizardProfileContinue,
+        ] {
+            drop(app.update(Message::Settings(msg)));
+        }
+        assert_eq!(app.settings.total_weekly_hours, 41.0, "{pensum} %");
+        assert_eq!(app.settings_form.weekly_hours_input, "41");
+    }
+}
+
+#[test]
+fn saving_the_profile_unchanged_keeps_the_exact_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.total_weekly_hours = 41.0 / 0.9;
+    app.settings.work_percentage = 1.0 / 3.0;
+    app.fill_profile_form();
+    drop(app.update(Message::Settings(SettingsMsg::SaveProfile)));
+    assert!(app.settings_form.saved.profile);
+    assert_eq!(app.settings.total_weekly_hours, 41.0 / 0.9);
+    assert_eq!(app.settings.work_percentage, 1.0 / 3.0);
+}
+
+#[test]
+fn a_two_digit_year_is_refused_everywhere() {
+    let text = "Write the year of the first work day with four digits, for example 01.05.2025";
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_the_profile_step(dir.path());
+    app.settings_form.first_work_day_input = "1.5.25".into();
+    for msg in [SettingsMsg::WizardProfileContinue, SettingsMsg::SaveProfile] {
+        app.settings_form.profile_error = None;
+        drop(app.update(Message::Settings(msg)));
+        let error = app.settings_form.profile_error.clone().unwrap();
+        assert!(error.starts_with(text), "{error}");
+        assert_eq!(app.settings.first_work_day, None);
+    }
+    app.team
+        .first_work_day_inputs
+        .insert(9, "1.5.25".to_owned());
+    drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(9))));
+    assert!(app.error_banner.unwrap().starts_with(text));
+}
