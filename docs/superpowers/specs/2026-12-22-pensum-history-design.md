@@ -136,7 +136,7 @@ Someone who goes back to v1.13.0 keeps the file, but sees the old, wrong balance
 
 ## Decisions of the owner
 
-1. Vacation days not taken stay days when the pensum changes: **open**, proposed yes.
+1. Vacation days not taken stay days when the pensum changes: **decided 2026-12-22, yes.**
 2. Unpaid leave (0 %) does not reduce the vacation days automatically: **open**, proposed a note only.
 
 ## Left to the builder
