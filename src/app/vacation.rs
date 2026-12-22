@@ -50,6 +50,8 @@ pub struct VacationPageState {
     pub year: i32,
     pub form: Option<VacationForm>,
     pub summary: Option<VacationSummary>,
+    /// Something was booked since the entries were loaded.
+    pub stale: bool,
 }
 
 impl VacationPageState {
@@ -59,6 +61,7 @@ impl VacationPageState {
             year,
             form: None,
             summary: None,
+            stale: false,
         }
     }
 }
@@ -187,7 +190,10 @@ impl EasyHarvest {
                 self.vacation.entries = entries;
                 self.recompute_vacation_summary();
             }
-            Err(e) => self.error_banner = Some(e),
+            Err(e) => {
+                self.vacation.stale = true;
+                self.error_banner = Some(e);
+            }
         }
         Task::none()
     }
@@ -394,6 +400,7 @@ impl EasyHarvest {
 
     /// Removes the entry and recomputes the vacation summary.
     fn on_vacation_entry_deleted(&mut self, result: Result<i64, String>) -> Task<Message> {
+        self.mark_booked_pages_stale();
         if self.impersonating.is_some() {
             return Task::none();
         }

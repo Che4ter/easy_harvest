@@ -1248,7 +1248,7 @@ fn work_day_resume_compares_instants_in_the_repeated_hour() {
         .unwrap();
     app.clock = super::Clock::FixedIn(now, zone);
     app.current_date = oct25;
-    drop(app.refresh_now());
+    let _: Option<Date> = app.refresh_now();
     let summer = UtcOffset::from_seconds(2 * 3600);
     let mut day = WorkDay::new(oct25);
     day.set_start(Some(Stamp::new(Time::new(1, 0, 0).unwrap(), summer)));
@@ -1456,6 +1456,22 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
 
 // ── EntryForm.submitting is cleared on Created/Updated error ───────────
 
+/// The request of a form that was opened as sent, without a submit.
+fn first_request(app: &EasyHarvest) -> SaveRequest {
+    SaveRequest {
+        number: 0,
+        date: app.current_date,
+    }
+}
+
+fn created(app: &EasyHarvest, entry: TimeEntry) -> EntryMsg {
+    let entry = CreatedEntry {
+        entry,
+        timer_error: None,
+    };
+    EntryMsg::Created(first_request(app), Ok(entry))
+}
+
 /// When an API response arrives with an error, the submitting flag must
 /// be cleared so the user can retry without dismissing the form.
 #[test]
@@ -1468,8 +1484,9 @@ fn entry_form_submitting_cleared_on_created_error() {
     form.submitting = true;
     app.entry_form = Some(form);
 
-    // Simulate a network error response for a create attempt.
-    drop(app.update_entries(EntryMsg::Created(Err("network timeout".into()))));
+    // Simulate a refused create attempt.
+    let refused = Err(SaveError::Refused("API error (422)".into()));
+    drop(app.update_entries(EntryMsg::Created(first_request(&app), refused)));
 
     let f = app
         .entry_form
@@ -1496,7 +1513,8 @@ fn entry_form_submitting_cleared_on_updated_error() {
     form.submitting = true;
     app.entry_form = Some(form);
 
-    drop(app.update_entries(EntryMsg::Updated(Err("server error".into()))));
+    let refused = Err(SaveError::Refused("server error".into()));
+    drop(app.update_entries(EntryMsg::Updated(first_request(&app), refused)));
 
     let f = app
         .entry_form
@@ -2160,7 +2178,8 @@ fn entry_created_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    drop(app.update_entries(EntryMsg::Created(Ok(make_entry(77, 10, 1, 3.0, false)))));
+    let msg = created(&app, make_entry(77, 10, 1, 3.0, false));
+    drop(app.update_entries(msg));
 
     assert!(
         app.entries.is_empty(),
@@ -3340,7 +3359,8 @@ fn created_running_entry_stops_other_timers() {
     new.is_running = true;
     new.spent_date = app.current_date.iso();
 
-    drop(app.update_entries(EntryMsg::Created(Ok(new))));
+    let msg = created(&app, new);
+    drop(app.update_entries(msg));
 
     assert!(
         !app.entries[0].is_running,
@@ -3384,11 +3404,14 @@ fn submit_ignored_while_request_in_flight() {
 fn created_entry_for_another_day_is_not_listed() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.entry_form = Some(EntryForm::new());
+    let mut form = EntryForm::new();
+    form.submitting = true;
+    app.entry_form = Some(form);
     let mut other_day = make_entry(2, 10, 1, 1.0, false);
     other_day.spent_date = "2025-01-14".into(); // test_instance shows 2025-01-15
 
-    drop(app.update_entries(EntryMsg::Created(Ok(other_day))));
+    let msg = created(&app, other_day);
+    drop(app.update_entries(msg));
 
     assert!(
         app.entries.is_empty(),

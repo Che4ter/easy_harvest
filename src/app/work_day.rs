@@ -54,6 +54,9 @@ impl EasyHarvest {
             WorkDayMsg::Tick => {
                 #[cfg(not(target_os = "macos"))]
                 self.sync_tray_phase();
+                if !self.window.visible {
+                    return Task::none();
+                }
                 // Throttled, so this re-checks every few minutes while visible.
                 self.update_unsubmitted(UnsubmittedMsg::Check { force: false })
             }
@@ -109,10 +112,15 @@ impl EasyHarvest {
         }
     }
 
-    /// Clears the end time, records the gap as a break, saves the day and syncs the tray.
+    /// Clears the end time, records the gap as a break, saves the day and syncs the tray. A day
+    /// that was not started is started: the tray menu can still offer yesterday's "Resume Day".
     fn on_resume(&mut self) -> Task<Message> {
         let (zone, now_stamp) = (self.zone.clone(), self.now_stamp);
         self.change_today(|day, now, offset| {
+            if day.start_time.is_none() {
+                day.start(now, offset);
+                return;
+            }
             // Record the gap as a break only when the stored end is genuinely
             // in the past, compared as instants — a manually entered future
             // end time would produce an inverted break (start > end).

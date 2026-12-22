@@ -121,7 +121,7 @@ impl EasyHarvest {
 
     /// Clears the cached statistics and reloads them.
     fn on_stats_refresh(&mut self) -> Task<Message> {
-        self.loading = true;
+        self.loading = self.client.is_some();
         self.year_balance = None;
         self.holiday_stats = None;
         self.month_summaries = None;

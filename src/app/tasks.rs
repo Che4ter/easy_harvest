@@ -105,13 +105,27 @@ impl EasyHarvest {
         )
     }
 
+    /// The client and user id a time-entry request needs. Without a known user the task that
+    /// loads the profile comes back instead: Harvest answers a request without a user id with
+    /// everybody's entries. The profile's arrival loads the open page and the carryover again.
+    pub(super) fn own_requests(
+        &self,
+        user_id: Option<i64>,
+    ) -> Result<(easy_harvest_harvest::client::HarvestClient, i64), Task<Message>> {
+        match (self.client.clone(), user_id) {
+            (Some(client), Some(user_id)) => Ok((client, user_id)),
+            (Some(_), None) => Err(self.load_current_user_task()),
+            (None, _) => Err(Task::none()),
+        }
+    }
+
     pub(super) fn load_entries_task(&self) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
+        let (client, user_id) = match self.own_requests(self.effective_user_id()) {
+            Ok(request) => request,
+            Err(profile_first) => return profile_first,
         };
         let date = self.current_date.iso();
         let r#gen = self.entries_gen;
-        let user_id = self.effective_user_id();
         Task::perform(
             async move {
                 client
@@ -151,9 +165,6 @@ impl EasyHarvest {
     }
 
     pub(super) fn load_stats_task(&self) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
         let today = self.now.date();
         let year = self.overtime_year;
         let from = format!("{year}-01-01");
@@ -186,6 +197,10 @@ impl EasyHarvest {
                 self.settings.first_work_day,
                 self.overtime_adjustments.adjustments_total(year),
             ),
+        };
+        let (client, user_id) = match self.own_requests(user_id) {
+            Ok(request) => request,
+            Err(profile_first) => return profile_first,
         };
         let public_holidays = swiss_public_holidays(year);
         let r#gen = self.stats_gen;
@@ -230,8 +245,9 @@ impl EasyHarvest {
     /// Background task: load stats for a specific past `year` to derive carryover into
     /// `year + 1`.  Does NOT affect `self.overtime_year` or any loading state.
     pub(super) fn load_carryover_sync_task(&self, year: i32, r#gen: u64) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
+        let (client, user_id) = match self.own_requests(self.harvest_user_id) {
+            Ok(request) => request,
+            Err(profile_first) => return profile_first,
         };
         let today = self.now.date();
         let from = format!("{year}-01-01");
@@ -244,7 +260,6 @@ impl EasyHarvest {
         let total_holiday_days = self.settings.effective_holiday_days_for(year);
         let first_work_day = self.settings.first_work_day;
         let adj_total = self.overtime_adjustments.adjustments_total(year);
-        let user_id = self.harvest_user_id;
 
         Task::perform(
             async move {
@@ -302,7 +317,7 @@ impl EasyHarvest {
         Task::perform(
             async move {
                 let all_entries = client
-                    .list_all_time_entries(Some(user_id), &from, &to)
+                    .list_all_time_entries(user_id, &from, &to)
                     .await
                     .map_err(|e| super::report(&e))?;
                 Ok(year_balance_and_holidays(YearBalanceRequest {
@@ -352,7 +367,7 @@ impl EasyHarvest {
         Task::perform(
             async move {
                 let all_entries = client
-                    .list_all_time_entries(Some(user_id), &from, &to)
+                    .list_all_time_entries(user_id, &from, &to)
                     .await
                     .map_err(|e| super::report(&e))?;
                 Ok(year_balance_and_holidays(YearBalanceRequest {
@@ -397,7 +412,7 @@ impl EasyHarvest {
         Task::perform(
             async move {
                 let entries = client
-                    .list_all_time_entries(Some(user_id), "2000-01-01", &today)
+                    .list_all_time_entries(user_id, "2000-01-01", &today)
                     .await
                     .map_err(|e| super::report(&e))?;
                 Ok(entries
@@ -412,14 +427,14 @@ impl EasyHarvest {
     }
 
     pub(super) fn load_vacation_task(&self) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
+        let (client, user_id) = match self.own_requests(self.effective_user_id()) {
+            Ok(request) => request,
+            Err(profile_first) => return profile_first,
         };
         let year = self.vacation.year;
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
         let r#gen = self.vacation_gen;
-        let user_id = self.effective_user_id();
         Task::perform(
             async move {
                 client
@@ -432,8 +447,9 @@ impl EasyHarvest {
     }
 
     pub(super) fn load_billable_task(&self) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
+        let (client, user_id) = match self.own_requests(self.harvest_user_id) {
+            Ok(request) => request,
+            Err(profile_first) => return profile_first,
         };
         let year = self.billable.year;
         let (from, to) = match self.billable.month {
@@ -449,7 +465,6 @@ impl EasyHarvest {
             }
         };
         let r#gen = self.billable_gen;
-        let user_id = self.harvest_user_id;
         Task::perform(
             async move {
                 client
@@ -654,8 +669,9 @@ impl EasyHarvest {
 
     pub(super) fn load_project_tracking_task(&self) -> Task<Message> {
         use super::project_tracking::ProjectTrackingMsg;
-        let Some(client) = self.client.clone() else {
-            return Task::none();
+        let (client, user_id) = match self.own_requests(self.harvest_user_id) {
+            Ok(request) => request,
+            Err(profile_first) => return profile_first,
         };
         let year = self.project_tracking.year;
         let r#gen = self.project_tracking_gen;
@@ -678,7 +694,6 @@ impl EasyHarvest {
             .flat_map(|b| b.project_ids.iter().copied())
             .collect();
 
-        let user_id = self.harvest_user_id;
         let member_ids: Vec<i64> = if self.team_scope_active()
             && self
                 .project_tracking
@@ -691,7 +706,7 @@ impl EasyHarvest {
                 .members
                 .iter()
                 .map(|m| m.harvest_user_id)
-                .filter(|id| Some(*id) != user_id)
+                .filter(|id| *id != user_id)
                 .collect()
         } else {
             Vec::new()
@@ -704,7 +719,7 @@ impl EasyHarvest {
                     .map_err(|e| super::report(&e))?;
                 for member_id in member_ids {
                     let theirs = client
-                        .list_all_time_entries(Some(member_id), &from, &to)
+                        .list_all_time_entries(member_id, &from, &to)
                         .await
                         .map_err(|e| super::report(&e))?;
                     all_entries.extend(theirs);

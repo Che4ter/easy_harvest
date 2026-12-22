@@ -272,11 +272,13 @@ fn write_split(
 impl EasyHarvest {
     /// After each clock read: a forward date change makes the split pending,
     /// and a pending split runs unless an edit is open on a date it would
-    /// write. A backward change only updates the last-seen date.
+    /// write. A backward change only updates the last-seen date. Returns the
+    /// date before a forward change; the view follows it after the message
+    /// (`follow_midnight`), so the message acts on the day the user saw.
     ///
     /// Synchronous in `update`: named exception to RSUI-08 (midnight-split
     /// spec), precedent `sync_tray_phase`.
-    pub(super) fn on_clock_read(&mut self) -> Task<Message> {
+    pub(super) fn on_clock_read(&mut self) -> Option<Date> {
         let today = self.now.date();
         let previous = std::mem::replace(&mut self.midnight.last_seen, today);
         let moved_forward = today > previous;
@@ -284,7 +286,7 @@ impl EasyHarvest {
             self.midnight.pending = true;
         }
         if !self.midnight.pending {
-            return Task::none();
+            return None;
         }
         let edit_date = self.work_day_edit.edit_mode.then_some(self.current_date);
         let run = split_open_days(
@@ -302,25 +304,28 @@ impl EasyHarvest {
             #[cfg(not(target_os = "macos"))]
             self.sync_tray_phase();
         }
-        if moved_forward {
-            self.follow_midnight(previous)
-        } else {
-            Task::none()
-        }
+        moved_forward.then_some(previous)
     }
 
-    /// The day view moves to today when it showed the date before the change,
-    /// no work-day edit or entry form is open, and the date really moved
-    /// forward. A view on another date stays, and a later change does not
-    /// catch up.
+    /// The view shows `date` and nothing on it is open that the user is still
+    /// working on: a work-day edit, an entry form or a delete question.
+    pub(super) fn shows_idle_day(&self, date: Date) -> bool {
+        self.current_date == date
+            && !self.work_day_edit.edit_mode
+            && self.entry_form.is_none()
+            && self.pending_delete.is_none()
+    }
+
+    /// The day view moves to today when it still idly shows `previous`, the
+    /// date before the change. A view on another date stays, and a later
+    /// change does not catch up. `update` calls it after the first message
+    /// after midnight, unless the view was not idle before or the message
+    /// chose a date itself.
     ///
     /// Synchronous in `update`: named exception to RSUI-08 (midnight-split
     /// spec), precedent `sync_tray_phase`.
-    fn follow_midnight(&mut self, previous: Date) -> Task<Message> {
-        if self.current_date == previous
-            && !self.work_day_edit.edit_mode
-            && self.entry_form.is_none()
-        {
+    pub(super) fn follow_midnight(&mut self, previous: Date) -> Task<Message> {
+        if self.shows_idle_day(previous) {
             self.update_navigation(NavMsg::DateToday)
         } else {
             Task::none()

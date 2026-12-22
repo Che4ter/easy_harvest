@@ -1,4 +1,5 @@
 pub mod billable_view;
+mod day_check;
 pub mod day_view;
 pub mod project_tracking_view;
 mod running_notice;
@@ -96,7 +97,7 @@ pub fn format_hhmm(hours: f64) -> String {
 }
 
 /// Parse a time string that is either "H:MM" or a decimal number.
-/// Returns `None` if the value is ≤ 0 or unparseable.
+/// Returns `None` if the value is ≤ 0, not finite or unparseable.
 pub fn parse_hours(s: &str) -> Option<f64> {
     let s = s.trim().replace(',', ".");
     if let Some((h, m)) = s.split_once(':') {
@@ -106,10 +107,10 @@ pub fn parse_hours(s: &str) -> Option<f64> {
             return None;
         }
         let v = h + m / 60.0;
-        return (v > 0.0).then_some(v);
+        return (v > 0.0 && v.is_finite()).then_some(v);
     }
     let v: f64 = s.parse().ok()?;
-    (v > 0.0).then_some(v)
+    (v > 0.0 && v.is_finite()).then_some(v)
 }
 
 // ── Shared style functions ────────────────────────────────────────────────────

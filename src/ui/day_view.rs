@@ -160,7 +160,7 @@ fn day_lock_badge(entries: &[TimeEntry]) -> Element<'static, Message> {
 // ── Hours summary bar ─────────────────────────────────────────────────────────
 
 fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
-    let booked: f64 = state.entries.iter().map(|e| e.hours).sum();
+    let booked = state.booked_hours();
     let expected = state.cached_expected_hours;
 
     // Drive the bar off the work day tracker so it reflects actual time at desk.
@@ -622,6 +622,8 @@ fn entry_list(state: &EasyHarvest) -> Element<'_, Message> {
                     .color(TEXT_MUTED),
                 text(if impersonating {
                     "Read-only view — nothing tracked yet"
+                } else if state.client.is_none() {
+                    "Connect to Harvest in Settings to see your entries"
                 } else {
                     "Click + Add Entry to start tracking"
                 })
@@ -641,7 +643,7 @@ fn entry_list(state: &EasyHarvest) -> Element<'_, Message> {
         let rows: Vec<Element<Message>> = state
             .entries
             .iter()
-            .map(|e| entry_row(e, pending, state.impersonating.is_some()))
+            .map(|e| entry_row(e, state.live_hours(e), pending, impersonating))
             .collect();
         scrollable(
             column(rows)
@@ -662,6 +664,7 @@ fn entry_list(state: &EasyHarvest) -> Element<'_, Message> {
 
 fn entry_row(
     entry: &TimeEntry,
+    hours: f64,
     pending_delete: Option<i64>,
     impersonating: bool,
 ) -> Element<'_, Message> {
@@ -684,7 +687,7 @@ fn entry_row(
         _ => Space::new().into(),
     };
 
-    let hours = text(super::format_hhmm(entry.hours))
+    let hours = text(super::format_hhmm(hours))
         .font(FONT_SEMIBOLD)
         .size(13)
         .color(ACCENT);
@@ -849,7 +852,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
 
     let suggestion_list = project_suggestions(state, form);
 
-    let hours = hours_label(state, form);
+    let hours = hours_label(state);
     let hours_input = text_input("e.g. 2:30", &form.hours_input)
         .id(iced::widget::Id::new("form_hours"))
         .on_input(|v| Message::Entry(Box::new(EntryMsg::HoursChanged(v))))
@@ -893,8 +896,8 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
         primary_btn_lg(submit_label).on_press(Message::Entry(Box::new(EntryMsg::Submit)))
     };
 
-    let cancel_btn =
-        ghost_btn_lg("Cancel").on_press(Message::Entry(Box::new(EntryMsg::CancelForm)));
+    let cancel_btn = ghost_btn_lg("Cancel")
+        .on_press_maybe((!form.submitting).then(|| Message::Entry(Box::new(EntryMsg::CancelForm))));
 
     let timer_btn = start_timer_button(state, form);
 
@@ -919,6 +922,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
                     submit_btn
                 ]
                 .spacing(8),
+                super::day_check::view(state, form),
             ]
             .spacing(6),
         )
@@ -1047,19 +1051,9 @@ fn project_suggestions<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<
 }
 
 /// Builds the "Hours" label, with a fill-remaining button when time is unbooked.
-fn hours_label<'a>(state: &EasyHarvest, form: &EntryForm) -> Element<'a, Message> {
-    // Compute how much time is still unaccounted for so we can offer a quick-fill.
-    let booked_total: f64 = state.entries.iter().map(|e| e.hours).sum();
-    let editing_hours = form
-        .editing_id
-        .and_then(|id| state.entries.iter().find(|e| e.id == id))
-        .map_or(0.0, |e| e.hours);
-    // Target the work-day timer's clocked hours — matches EntryMsg::FillRemaining
-    // so the button label reflects what pressing it does.
-    let fill_remaining = state
-        .work_day_store
-        .get_or_default(state.current_date)
-        .unbooked_hours(booked_total - editing_hours, state.now_stamp, &state.zone);
+fn hours_label<'a>(state: &EasyHarvest) -> Element<'a, Message> {
+    // The same amount EntryMsg::FillRemaining fills in.
+    let fill_remaining = state.hours_to_fill();
 
     if fill_remaining > 0.01 {
         let fill_btn: Element<Message> = button(
