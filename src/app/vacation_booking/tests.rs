@@ -451,12 +451,90 @@ fn the_form_announces_what_will_be_booked() {
         drop(app.update(Message::Vacation(msg)));
     }
     assert_eq!(text(&app).unwrap(), "Books 0.50 days (4.10h) in 1 entry.");
-    assert_eq!(
-        app.planned_vacation().unwrap().only_day,
-        Some(d("2026-12-24"))
-    );
     // A weekend books nothing.
     let saturday = VacationMsg::FromChanged("26.12.2026".into());
     drop(app.update(Message::Vacation(saturday)));
     assert_eq!(text(&app), None);
+}
+
+/// The labels of the two buttons with `from` to `to` of 2026 in the form.
+fn labels(app: &mut EasyHarvest, from: &str, to: &str) -> (String, String) {
+    for msg in [
+        VacationMsg::FromChanged(from.into()),
+        VacationMsg::ToChanged(to.into()),
+    ] {
+        drop(app.update(Message::Vacation(msg)));
+    }
+    app.day_type_labels()
+}
+
+fn with_hours(full: &str, half: &str) -> (String, String) {
+    (
+        format!("Full day  ({full}h)"),
+        format!("Half day  ({half}h)"),
+    )
+}
+
+fn without_hours() -> (String, String) {
+    ("Full day".to_owned(), "Half day".to_owned())
+}
+
+#[test]
+fn the_buttons_show_the_hours_of_a_single_booked_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = form_2026(dir.path(), "", "", &[]);
+    assert_eq!(
+        labels(&mut app, "23.12.2026", ""),
+        with_hours("8.20", "4.10")
+    );
+    assert_eq!(
+        labels(&mut app, "24.12.2026", "24.12.2026"),
+        with_hours("4.10", "4.10")
+    );
+    // A Sunday, a holiday and a day before the first work day book nothing.
+    assert_eq!(labels(&mut app, "27.12.2026", ""), without_hours());
+    assert_eq!(labels(&mut app, "25.12.2026", ""), without_hours());
+    app.settings.first_work_day = Some(d("2026-06-02"));
+    assert_eq!(labels(&mut app, "01.06.2026", ""), without_hours());
+    assert_eq!(labels(&mut app, "", ""), without_hours());
+}
+
+#[test]
+fn the_buttons_of_a_range_show_no_hours() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = form_2026(dir.path(), "", "", &[]);
+    let percentage = Percentage::new(0.8).unwrap();
+    app.change_history(|history| {
+        let own = history.own.as_mut().unwrap();
+        let change = PensumChange { percentage };
+        own.pensum.changes.insert(d("2026-06-01"), change);
+    })
+    .unwrap();
+    // Saturday before the change to Wednesday after it: every booked day has 6.56h.
+    assert_eq!(
+        labels(&mut app, "30.05.2026", "03.06.2026"),
+        without_hours()
+    );
+    // Starting on a half holiday, and with only one day of the range booked.
+    assert_eq!(
+        labels(&mut app, "24.12.2026", "28.12.2026"),
+        without_hours()
+    );
+    assert_eq!(
+        labels(&mut app, "25.12.2026", "28.12.2026"),
+        without_hours()
+    );
+}
+
+#[test]
+fn a_range_before_the_first_work_day_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, log) = form_2026(dir.path(), "01.06.2026", "03.06.2026", &[]);
+    app.settings.first_work_day = Some(d("2026-06-04"));
+    drop(app.update(submit()));
+    assert_eq!(
+        app.vacation.form.as_ref().unwrap().error.as_deref(),
+        Some("The selected range lies before your first work day (04.06.2026).")
+    );
+    assert_eq!(log.count("POST"), 0);
 }

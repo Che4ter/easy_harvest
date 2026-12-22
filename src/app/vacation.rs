@@ -324,11 +324,7 @@ impl EasyHarvest {
             return Task::none();
         }
         if let Some((from, to)) = form.range() {
-            let rule = DayRule {
-                hours: &work_hours,
-                first_work_day: self.settings.first_work_day,
-                full_day: form.full_day,
-            };
+            let rule = DayRule::new(&self.settings, &work_hours, form.full_day);
             // find project_id + task_id from assignments
             let Some(task_id) = form.selected_task_id else {
                 form.error = Some("Please select a holiday task.".into());

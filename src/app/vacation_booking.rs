@@ -1,9 +1,12 @@
 //! Booking a vacation range in Harvest: one entry per day, all or none. The range is read before
 //! and, after an error, again, so double days and days left behind are named.
 
-use super::{CreateTimeEntry, EasyHarvest, Message, Person, Task, TimeEntry, VacationMsg};
+use super::{
+    CreateTimeEntry, EasyHarvest, Message, Person, Task, TimeEntry, VacationForm, VacationMsg,
+};
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::WorkHours;
+use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestClient;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +26,8 @@ pub(super) enum VacationEntriesError {
     FromAfterTo,
     #[error("No workdays in selected range (weekends and holidays excluded).")]
     NoWorkdays,
+    #[error("The selected range lies before your first work day ({}).", .first_work_day.swiss())]
+    BeforeFirstWorkDay { first_work_day: Date },
 }
 
 /// What decides which days of a range are booked, and with how many hours.
@@ -30,6 +35,17 @@ pub(super) struct DayRule<'a> {
     pub(super) hours: &'a WorkHours,
     pub(super) first_work_day: Option<Date>,
     pub(super) full_day: bool,
+}
+
+impl<'a> DayRule<'a> {
+    /// The rule for the signed-in user's own booking.
+    pub(super) fn new(settings: &Settings, hours: &'a WorkHours, full_day: bool) -> Self {
+        Self {
+            hours,
+            first_work_day: settings.first_work_day,
+            full_day,
+        }
+    }
 }
 
 /// The days of a range that are booked, each with its hours: those from the first work day on
@@ -45,6 +61,9 @@ fn days_to_book(
     }
     if from > to {
         return Err(VacationEntriesError::FromAfterTo);
+    }
+    if let Some(first_work_day) = rule.first_work_day.filter(|&first| to < first) {
+        return Err(VacationEntriesError::BeforeFirstWorkDay { first_work_day });
     }
 
     let holidays = swiss_public_holidays(from.year());
@@ -88,8 +107,6 @@ pub(crate) struct PlannedVacation {
     days: f64,
     hours: f64,
     entries: usize,
-    /// The date, when only one is booked.
-    pub(crate) only_day: Option<Date>,
 }
 
 impl std::fmt::Display for PlannedVacation {
@@ -271,21 +288,31 @@ impl EasyHarvest {
         let form = self.vacation.form.as_ref()?;
         let (from, to) = form.range()?;
         let hours = self.work_hours(Person::Own);
-        let rule = DayRule {
-            hours: &hours,
-            first_work_day: self.settings.first_work_day,
-            full_day: form.full_day,
-        };
+        let rule = DayRule::new(&self.settings, &hours, form.full_day);
         let days = days_to_book(from, to, self.vacation.year, &rule).ok()?;
         Some(PlannedVacation {
             days: days.iter().map(|&(date, h)| hours.days(h, date)).sum(),
             hours: days.iter().map(|&(_, h)| h).sum(),
             entries: days.len(),
-            only_day: match days.as_slice() {
-                &[(date, _)] => Some(date),
-                _ => None,
-            },
         })
+    }
+
+    /// The labels of the "Full day" and "Half day" buttons: with hours only for a single date
+    /// that is booked, because the days of a range can differ.
+    pub(crate) fn day_type_labels(&self) -> (String, String) {
+        let range = self.vacation.form.as_ref().and_then(VacationForm::range);
+        let hours = self.work_hours(Person::Own);
+        let label = |name: &str, full_day| {
+            let booked = range.filter(|(from, to)| from == to).and_then(|(day, _)| {
+                let rule = DayRule::new(&self.settings, &hours, full_day);
+                days_to_book(day, day, self.vacation.year, &rule).ok()
+            });
+            match booked.as_deref() {
+                Some(&[(_, h)]) => format!("{name}  ({h:.2}h)"),
+                _ => name.to_owned(),
+            }
+        };
+        (label("Full day", true), label("Half day", false))
     }
 
     /// Sends the entries of the form. One booking runs at a time, whatever form is open.
