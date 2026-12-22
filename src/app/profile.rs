@@ -1,6 +1,6 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
-use super::pensum::{HistorySaveError, clear_computed, old_percentage, set_in_force};
+use super::pensum::{HistorySaveError, mark_outdated, old_percentage, set_in_force};
 use super::settings::ProfileError;
 use super::settings_save::{SettingsSaveError, SettingsWrites};
 use super::{EasyHarvest, Message, Person, Task, ValidatedProfile};
@@ -81,7 +81,7 @@ impl EasyHarvest {
     }
 
     /// Saves the profile, the pensum history first, and calculates the carryovers again that
-    /// another first work day or full-time week makes wrong.
+    /// another pensum, first work day or full-time week makes wrong.
     ///
     /// # Errors
     ///
@@ -101,14 +101,14 @@ impl EasyHarvest {
         let has_new_start = self.settings.first_work_day != profile.first_work_day;
         let has_new_week =
             self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();
-        let mut outdated = Vec::new();
-        if has_new_start {
-            outdated.push(Person::Own);
+        let mut affected = Vec::new();
+        if has_new_start || has_new_week || self.pensum_today(Person::Own) != percentage {
+            affected.push(Person::Own);
         }
         // Every member's stored carryover was calculated with the lead's full-time week.
         if has_new_week && self.settings.team_lead_mode {
             let members = self.team_settings.members.iter();
-            outdated.extend(members.map(|m| Person::Member(m.harvest_user_id)));
+            affected.extend(members.map(|m| Person::Member(m.harvest_user_id)));
         }
 
         let before = self.settings.clone();
@@ -116,20 +116,21 @@ impl EasyHarvest {
         self.settings.total_holiday_days_per_year = profile.holidays;
         self.settings.first_work_day = profile.first_work_day;
         let was_known = self.pensum.set_settings_known(true);
-        let needs_history = !outdated.is_empty()
-            || self.pensum_today(Person::Own) != percentage
+        let needs_history = !affected.is_empty()
             || (self.has_usable_history() && self.person_pensum(Person::Own).is_none());
         if needs_history {
+            let (settings, team) = (self.settings.clone(), self.team_settings.clone());
             let saved = self.change_history(|history| {
                 set_in_force(history, Person::Own, percentage, today);
-                clear_computed(history, &outdated);
+                for &who in &affected {
+                    mark_outdated(history, who, &settings, &team);
+                }
             });
             if let Err(e) = saved {
                 self.settings = before;
                 self.pensum.set_settings_known(was_known);
                 return Err(e.into());
             }
-            self.supersede_carryover_syncs(&outdated);
         }
         let changed = self.update_old_fields();
         let saved = self.save_settings();
@@ -139,10 +140,10 @@ impl EasyHarvest {
         saved?;
         self.recompute_expected_hours();
         self.recompute_vacation_summary();
-        let syncs = outdated
+        let jobs = affected
             .into_iter()
-            .map(|who| self.start_carryover_sync(who));
-        Ok(Task::batch(syncs.collect::<Vec<_>>()))
+            .map(|who| self.start_carryover_job(who));
+        Ok(Task::batch(jobs.collect::<Vec<_>>()))
     }
 
     /// Shows the saved profile in the settings form.

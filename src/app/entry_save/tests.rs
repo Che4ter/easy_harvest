@@ -366,7 +366,8 @@ async fn no_load_asks_harvest_for_everybodys_entries() {
             assert_eq!(r.path, "/users/me", "{name}");
         }
     }
-    let task = app.load_carryover_sync_task(2024, 0);
+    app.settings.first_work_day = Date::new(2024, 1, 1);
+    let task = app.start_carryover_job(crate::app::Person::Own);
     ask_for_the_profile(&mut app, task).await;
     assert_eq!(log.all().last().unwrap().path, "/users/me");
 }

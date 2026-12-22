@@ -9,6 +9,7 @@ use easy_harvest_core::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, U
 use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::favorites::{Favorites, ProjectOption};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
+use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::settings::{Settings, UpdateChannel};
 use easy_harvest_core::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
@@ -211,6 +212,13 @@ pub enum Message {
     // Pensum history
     Pensum(PensumMsg),
 
+    /// The carryovers of a person by the year they go into, with the number of the job.
+    CarryoverComputed(
+        Person,
+        u64,
+        Result<std::collections::BTreeMap<i32, ComputedCarryover>, String>,
+    ),
+
     // Unsubmitted-weeks warning
     Unsubmitted(UnsubmittedMsg),
 
@@ -332,13 +340,7 @@ pub struct EasyHarvest {
     /// state, so it keeps counting when that state is rebuilt (disconnect,
     /// data folder change) and stale in-flight results can't match.
     pub managed_budgets_gen: u64,
-    /// Bumped whenever the personal carryover-sync chain is restarted from
-    /// scratch (`CarryoverReset`/`SaveProfile` with a changed first work
-    /// day). A stale `CarryoverSyncLoaded` from an earlier, superseded chain
-    /// carries the gen it was launched with and is discarded on mismatch —
-    /// otherwise it can silently reinsert a value the newer chain already
-    /// purged, and the chain never revisits that year again.
-    pub carryover_sync_gen: u64,
+    carryover_jobs: carryover::CarryoverJobs,
 
     // Sub-states
     pub settings_form: SettingsFormState,
@@ -548,7 +550,7 @@ impl EasyHarvest {
             stats_gen: 0,
             project_tracking_gen: 0,
             managed_budgets_gen: 0,
-            carryover_sync_gen: 0,
+            carryover_jobs: carryover::CarryoverJobs::default(),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
             midnight: MidnightState::after_startup(today, stores.split_days),
@@ -730,7 +732,7 @@ impl EasyHarvest {
             stats_gen: 0,
             project_tracking_gen: 0,
             managed_budgets_gen: 0,
-            carryover_sync_gen: 0,
+            carryover_jobs: carryover::CarryoverJobs::default(),
             settings_form: SettingsFormState::new(today.year()),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),

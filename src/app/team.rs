@@ -36,13 +36,6 @@ pub struct TeamPageState {
     pub first_work_day_inputs: HashMap<i64, String>,
     pub work_percentage_inputs: HashMap<i64, String>,
     pub r#gen: u64,
-    /// Per-member carryover-sync epoch. Bumped whenever a member's carryover
-    /// chain is restarted from scratch (first work day edit/detect, manual
-    /// reset, or a lead-side weekly-hours change). A `CarryoverSyncLoaded`
-    /// from a chain launched under an older gen is discarded on arrival —
-    /// otherwise it can reinsert a value a newer chain already purged, and
-    /// `first_missing_carryover_year` would never revisit that year.
-    pub carryover_sync_gen: HashMap<i64, u64>,
 
     /// Company user directory for the "add member" roster picker.
     /// Populated from `UserDirectoryCache` (or a live fetch) on first use of
@@ -110,10 +103,6 @@ pub enum TeamMsg {
     DirectoryPick(i64),
 
     CarryoverDelete(i64, i32),
-    CarryoverSyncStart(i64),
-    /// Carries the `carryover_sync_gen` for this member the chain was
-    /// launched with — see `TeamPageState::carryover_sync_gen`.
-    CarryoverSyncLoaded(i64, u64, i32, Result<(YearBalance, HolidayStats), String>),
     CarryoverReset(i64),
 
     AdjShowForm(i64),
@@ -144,27 +133,6 @@ impl EasyHarvest {
                 false
             }
         }
-    }
-
-    /// Kick off carryover sync for every team member, mirroring the personal
-    /// account's `SettingsMsg::CarryoverSyncStart` call in `CurrentUserLoaded`.
-    /// No-ops entirely when Team Lead Mode is off so non-team-lead users never
-    /// pay for these extra fetches.
-    pub(super) fn start_all_team_carryover_syncs(&mut self) -> Task<Message> {
-        if !self.settings.team_lead_mode {
-            return Task::none();
-        }
-        let ids: Vec<i64> = self
-            .team_settings
-            .members
-            .iter()
-            .map(|m| m.harvest_user_id)
-            .collect();
-        Task::batch(
-            ids.into_iter()
-                .map(|id| self.update_team(TeamMsg::CarryoverSyncStart(id)))
-                .collect::<Vec<_>>(),
-        )
     }
 
     pub(super) fn update_team(&mut self, msg: TeamMsg) -> Task<Message> {
@@ -220,12 +188,6 @@ impl EasyHarvest {
             }
 
             TeamMsg::CarryoverReset(id) => self.on_carryover_reset(Person::Member(id)),
-
-            TeamMsg::CarryoverSyncStart(id) => self.start_carryover_sync(Person::Member(id)),
-
-            TeamMsg::CarryoverSyncLoaded(id, r#gen, year, result) => {
-                self.on_team_carryover_sync_loaded(id, r#gen, year, result)
-            }
 
             TeamMsg::AdjShowForm(id) => self.on_team_adj_show_form(id),
 
@@ -366,8 +328,7 @@ impl EasyHarvest {
         self.team.adjustment_forms.remove(&id);
         self.team.first_work_day_inputs.remove(&id);
         self.team.work_percentage_inputs.remove(&id);
-        // Not removed: an answer on its way must not match if the member is added again.
-        *self.team.carryover_sync_gen.entry(id).or_default() += 1;
+        self.carryover_jobs.stop(Person::Member(id));
         self.team.r#gen += 1;
         self.invalidate_project_tracking_entries();
         // Delegate to the real exit path: clearing the flag alone would

@@ -1,9 +1,13 @@
 //! Test support: a local stand-in for Harvest, an app connected to it, and a way to run a
 //! handler's task to its messages.
 
-use super::{EasyHarvest, EntryMsg, HarvestClient, Message, ProjectAssignment, Task, TimeEntry};
+use super::{
+    EasyHarvest, EntryMsg, HarvestClient, Message, Person, ProjectAssignment, Task, TimeEntry,
+};
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use iced::futures::StreamExt;
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -156,6 +160,32 @@ pub(super) async fn run(app: &mut EasyHarvest, message: Message) {
         let task = app.update(message);
         waiting.extend(messages(task).await);
     }
+}
+
+/// Runs `task` and everything that follows from its messages.
+pub(super) async fn finish(app: &mut EasyHarvest, task: Task<Message>) {
+    for message in messages(task).await {
+        run(app, message).await;
+    }
+}
+
+/// The answer of the job of `who` that was started last.
+pub(super) fn carryover_answer(
+    app: &EasyHarvest,
+    who: Person,
+    years: BTreeMap<i32, ComputedCarryover>,
+) -> Message {
+    Message::CarryoverComputed(who, app.carryover_jobs.last_number, Ok(years))
+}
+
+/// The user and the year a request for time entries asks for.
+pub(super) fn asked(request: &Request) -> (i64, i32) {
+    let value = |name: &str| {
+        let mut parts = request.path.split(['?', '&']);
+        parts.find_map(|part| part.strip_prefix(name)).unwrap()
+    };
+    let year = value("from=").split('-').next().unwrap();
+    (value("user_id=").parse().unwrap(), year.parse().unwrap())
 }
 
 pub(super) fn entry_msg(msg: EntryMsg) -> Message {

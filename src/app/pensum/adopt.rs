@@ -1,9 +1,9 @@
-//! Loading the pensum history, making entries from the fields of older versions, and noticing
-//! that computed carryovers belong to other settings than today's.
+//! Loading the pensum history and making entries from the fields of older versions.
 
 use std::collections::BTreeMap;
 
-use super::{HISTORY_UNUSABLE, Person, entry_mut, everyone, is_same};
+use super::HISTORY_UNUSABLE;
+use super::marks::basis;
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::pensum_history::{
@@ -11,7 +11,6 @@ use easy_harvest_core::state::pensum_history::{
 };
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
-use easy_harvest_core::time::Date;
 use easy_harvest_store::io::{CorruptFile, LoadProblem};
 use easy_harvest_store::pensum_history::HistoryFile;
 use easy_harvest_store::{StoreError, Tracked};
@@ -156,70 +155,5 @@ pub(super) fn adopt_missing(
             let current = basis(settings, member.first_work_day);
             adopted(member.work_percentage, &member.carryover, current)
         });
-    }
-}
-
-/// What a carryover calculated now belongs to, for someone who started on `first_work_day`.
-fn basis(settings: &Settings, first_work_day: Option<Date>) -> ComputedFor {
-    ComputedFor {
-        first_work_day,
-        weekly_hours: settings.total_weekly_hours,
-    }
-}
-
-/// What a carryover of `who` calculated now belongs to, and their old carryover field; `None` for
-/// someone who is not in the team.
-pub(super) fn old_carryover<'a>(
-    who: Person,
-    settings: &'a Settings,
-    team: &'a TeamSettings,
-) -> Option<(ComputedFor, &'a BTreeMap<i32, YearCarryover>)> {
-    let (first_work_day, carryover) = match who {
-        Person::Own => (settings.first_work_day, &settings.carryover),
-        Person::Member(id) => {
-            let member = team.member(id)?;
-            (member.first_work_day, &member.carryover)
-        }
-    };
-    Some((basis(settings, first_work_day), carryover))
-}
-
-/// Whether the computed carryovers belong to other settings than `current`.
-pub(super) fn is_outdated(person: &PersonPensum, current: ComputedFor) -> bool {
-    !person.carryover.is_empty()
-        && person.computed_for.is_some_and(|then| {
-            then.first_work_day != current.first_work_day
-                || !is_same(then.weekly_hours, current.weekly_hours)
-        })
-}
-
-/// Marks the computed carryovers of everyone whose first work day or full-time week was changed
-/// by an older version or on another computer: they are calculated again from the first year on.
-/// Without a note they count as calculated with the current values.
-///
-/// Only for settings and a team that were just read: older ones in memory would mark what another
-/// computer has already calculated again.
-pub(super) fn mark_outdated(history: &mut PensumHistory, settings: &Settings, team: &TeamSettings) {
-    for who in everyone(history) {
-        let (Some(person), Some((current, old))) =
-            (entry_mut(history, who), old_carryover(who, settings, team))
-        else {
-            continue;
-        };
-        if !is_outdated(person, current) {
-            if !person.carryover.is_empty() {
-                person.computed_for.get_or_insert(current);
-            }
-            continue;
-        }
-        let typed = old.iter().filter(|(_, entry)| entry.is_user_defined);
-        // Nothing is carried into the first work year, so it is known too.
-        let first = current.first_work_day.map(Date::year);
-        let known = person.carryover.keys().chain(typed.map(|(year, _)| year));
-        person.recalculate_from = known
-            .copied()
-            .chain(first)
-            .chain(person.recalculate_from)
-            .min();
     }
 }

@@ -534,11 +534,7 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
         .collect();
 
     let list: Element<Message> = if rows.is_empty() {
-        text("No carryover entries yet.")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .into()
+        caption("No carryover entries yet.").into()
     } else {
         column(rows).spacing(LIST_ROW_SPACING).into()
     };
@@ -548,6 +544,7 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
         column![
             section_heading("Carryover"),
             caption("Unused vacation days and overtime from the end of each year are carried into the next year. Computed automatically — delete an entry to force recalculation."),
+            super::pensum_view::carryover_note(state, Person::Own),
             list,
             row![
                 Space::new().width(Length::Fill),
@@ -1105,6 +1102,7 @@ fn team_member_settings_card<'a>(
         super::pensum_view::outside_notice(state, Person::Member(id)),
         member_first_work_day_row(state, member, id),
         caption("Carryover"),
+        super::pensum_view::carryover_note(state, Person::Member(id)),
         member_carryover_list(member, id),
         row![Space::new().width(Length::Fill), recalc_btn],
         caption(format!("Manual overtime adjustments ({year})")),
@@ -1205,11 +1203,7 @@ fn member_carryover_list(member: &TeamMember, id: i64) -> Element<'_, Message> {
     };
 
     if carryover_rows.is_empty() {
-        text("No carryover entries yet.")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .into()
+        caption("No carryover entries yet.").into()
     } else {
         column(carryover_rows).spacing(LIST_ROW_SPACING).into()
     }

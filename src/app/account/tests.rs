@@ -92,7 +92,6 @@ fn logout_stops_requests_and_forgets_what_the_account_could_see() {
     assert!(!request.is_aborted());
     app.impersonating = Some(99);
     app.month_summaries = Some(Vec::new());
-    app.team.carryover_sync_gen.insert(99, 4);
     app.team.directory_query = "someone".into();
     easy_harvest_store::cache::save_projects(
         &super::super::ProjectCache::new(Vec::new(), app.now_stamp),
@@ -105,7 +104,6 @@ fn logout_stops_requests_and_forgets_what_the_account_could_see() {
     assert_eq!(app.impersonating, None);
     assert!(!app.harvest_user_is_admin);
     assert!(app.month_summaries.is_none());
-    assert_eq!(app.team.carryover_sync_gen[&99], 5);
     assert!(app.team.directory_query.is_empty());
     let cache = dir.path().join("cache").join("project_assignments.json");
     assert!(!cache.exists());

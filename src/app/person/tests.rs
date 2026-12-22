@@ -100,13 +100,13 @@ fn the_year_inputs_are_those_of_the_person() {
     assert_eq!(member.holiday_task_ids, [99]);
     assert!((member.carried.vacation_days - 2.0).abs() < 1e-9);
     assert_eq!(member.carried.overtime_hours, 3.0);
-    assert!((member.total_holiday_days - 22.0).abs() < 1e-9);
+    assert!((member.total_holiday_days() - 22.0).abs() < 1e-9);
 
     // Without a loaded profile the own inputs exist, only the id is missing.
     let own = app.year_inputs(Person::Own, 2025).unwrap();
     assert_eq!(own.user_id, None);
     assert_eq!(own.adjustments, -7.0);
-    assert_eq!(own.total_holiday_days, 25.0);
+    assert_eq!(own.total_holiday_days(), 25.0);
     assert!(app.year_inputs(Person::Member(404), 2025).is_none());
 }
 

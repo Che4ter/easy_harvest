@@ -1,6 +1,8 @@
-use super::super::harvest_stub::{NOBODY, client, entry};
+use super::super::harvest_stub::{NOBODY, carryover_answer, client, entry};
 use super::super::tasks::{balance_end_for_year, year_balance_and_holidays};
-use super::super::{Clock, HolidayStats, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg, YearBalance};
+use super::super::{
+    Clock, HolidayStats, SettingsMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg, YearBalance,
+};
 use super::*;
 use easy_harvest_core::pensum::PensumChange;
 use easy_harvest_core::stats::PeriodStats;
@@ -151,6 +153,20 @@ fn send(app: &mut EasyHarvest, message: Message) {
 fn read_clock_on(app: &mut EasyHarvest, date: Date) {
     app.clock = Clock::Fixed(noon(date));
     send(app, Message::WorkDay(WorkDayMsg::Tick));
+}
+
+const COMPUTED: ComputedCarryover = ComputedCarryover {
+    vacation_days: 4.0,
+    overtime_hours: 10.0,
+    adopted: false,
+};
+
+/// The job of `who` starts, and its answer has the carryover `COMPUTED` into each of `years`.
+fn calculate(app: &mut EasyHarvest, who: Person, years: &[i32]) {
+    drop(app.start_carryover_job(who));
+    let years = years.iter().map(|&year| (year, COMPUTED)).collect();
+    let answer = carryover_answer(app, who, years);
+    send(app, answer);
 }
 
 fn year_result() -> (YearBalance, HolidayStats) {
@@ -577,9 +593,7 @@ fn viewing_a_member_never_mixes_the_two_histories() {
     let team = read(dir.path(), "team_settings.json");
     app.settings_form.percentage_input = "90".into();
     send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
-    let r#gen = app.carryover_sync_gen;
-    let synced = SettingsMsg::CarryoverSyncLoaded(r#gen, 2024, Ok(year_result()));
-    send(&mut app, Message::Settings(synced));
+    calculate(&mut app, Person::Own, &[2025]);
     assert_eq!(app.pensum_today(Person::Own), pct(90.0));
     assert_eq!(app.person_pensum(SAM).cloned(), sam);
     assert_eq!(read(dir.path(), "team_settings.json"), team);
@@ -601,19 +615,11 @@ fn logging_out_keeps_the_history() {
 fn a_computed_carryover_is_kept_in_days_and_copied_in_hours() {
     let dir = old_folder();
     let mut app = started_on(dir.path(), d(2026, 1, 15));
-    let r#gen = app.carryover_sync_gen;
-    let own = SettingsMsg::CarryoverSyncLoaded(r#gen, 2025, Ok(year_result()));
-    send(&mut app, Message::Settings(own));
-    let sam = TeamMsg::CarryoverSyncLoaded(9, 0, 2025, Ok(year_result()));
-    send(&mut app, Message::Team(sam));
-
-    let computed = ComputedCarryover {
-        vacation_days: 4.0,
-        overtime_hours: 10.0,
-        adopted: false,
-    };
+    for who in [Person::Own, SAM] {
+        calculate(&mut app, who, &[2026]);
+    }
     for (who, hours) in [(Person::Own, 4.0 * 6.56), (SAM, 4.0 * 4.1)] {
-        assert_eq!(app.person_pensum(who).unwrap().carryover[&2026], computed);
+        assert_eq!(app.person_pensum(who).unwrap().carryover[&2026], COMPUTED);
         let old = match who {
             Person::Own => json(dir.path(), "settings.json")["carryover"].clone(),
             Person::Member(_) => {
@@ -655,7 +661,7 @@ fn zeros_taken_over_from_the_old_field_are_calculated_again() {
     let old = json(dir.path(), "settings.json");
     assert_eq!(old["carryover"].get("2025"), None);
     assert_eq!(old["zero_carryovers_checked"], "2025-01-15");
-    let again = app.update_settings(SettingsMsg::CarryoverSyncStart);
+    let again = app.start_carryover_job(Person::Own);
     assert_eq!(again.units(), 1);
 }
 
@@ -671,7 +677,10 @@ fn recalculating_and_deleting_reach_both_files() {
         &mut app,
         Message::Settings(SettingsMsg::CarryoverDelete(2025)),
     );
+    let team = read(dir.path(), "team_settings.json");
     send(&mut app, Message::Team(TeamMsg::CarryoverReset(9)));
+    assert_eq!(read(dir.path(), "team_settings.json"), team, "until then");
+    calculate(&mut app, SAM, &[2025]);
     let old = json(dir.path(), "settings.json");
     assert_eq!(
         old["carryover"]
@@ -683,14 +692,17 @@ fn recalculating_and_deleting_reach_both_files() {
     );
     let history = json(dir.path(), HISTORY);
     assert_eq!(history["own"]["carryover"].get("2025"), None);
-    assert_eq!(history["members"]["9"]["carryover"], serde_json::json!({}));
+    let sam = &history["members"]["9"]["carryover"];
+    assert_eq!(sam.as_object().unwrap().len(), 1);
+    assert_eq!(sam["2025"]["overtime_hours"], 10.0);
     let team = json(dir.path(), "team_settings.json");
     let sam = team["members"][0]["carryover"].as_object().unwrap();
     assert_eq!(
         sam.keys().collect::<Vec<_>>(),
-        ["2024"],
-        "the zero of the first year"
+        ["2024", "2025"],
+        "with the zero of the first year"
     );
+    assert_eq!(sam["2025"]["overtime_hours"], 10.0);
 }
 
 // ── Vacation page ────────────────────────────────────────────────────────────

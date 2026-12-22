@@ -92,11 +92,8 @@ fn saving_actions() -> Vec<Action> {
             send(app, Message::Team(TeamMsg::CarryoverReset(9)));
         }),
         ("receive a carryover", |app| {
-            let r#gen = app.carryover_sync_gen;
-            let own = SettingsMsg::CarryoverSyncLoaded(r#gen, 2025, Ok(year_result()));
-            send(app, Message::Settings(own));
-            let sam = TeamMsg::CarryoverSyncLoaded(9, 0, 2025, Ok(year_result()));
-            send(app, Message::Team(sam));
+            calculate(app, Person::Own, &[2026]);
+            calculate(app, SAM, &[2026]);
         }),
         ("receive the statistics of a past year", |app| {
             app.settings.carryover.remove(&2025);
@@ -229,6 +226,8 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         let dir = old_folder();
         let mut app = started(dir.path());
         plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
+        // No past year is affected, so this only removes the mark.
+        assert_eq!(app.start_carryover_job(Person::Own).units(), 0);
         let history = read(dir.path(), HISTORY);
         let file = dir.path().join(HISTORY);
         std::fs::remove_file(&file).unwrap();
@@ -316,6 +315,9 @@ fn no_new_history_starts_where_the_file_cannot_be_written() {
 fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
     let dir = old_folder();
     let mut app = started(dir.path());
+    let missing = SettingsMsg::CarryoverDelete(2025);
+    send(&mut app, Message::Settings(missing));
+    assert_eq!(app.start_carryover_job(Person::Own).units(), 1);
     // The file vanished for a folder: neither read nor written, whoever runs the test.
     std::fs::remove_file(dir.path().join(HISTORY)).unwrap();
     std::fs::create_dir(dir.path().join(HISTORY)).unwrap();
@@ -351,10 +353,10 @@ fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
         .map(|m| m.harvest_user_id)
         .collect();
     assert_eq!(ids, [9]);
-    let r#gen = app.carryover_sync_gen;
-    let synced = SettingsMsg::CarryoverSyncLoaded(r#gen, 2025, Ok(year_result()));
-    let task = app.update_settings(synced);
-    assert_eq!(task.units(), 0, "the chain ends");
+    let years = BTreeMap::from([(2025, COMPUTED)]);
+    let answer = carryover_answer(&app, Person::Own, years);
+    assert_eq!(app.update(answer).units(), 0, "it is not repeated");
+    assert_eq!(app.person_pensum(Person::Own).cloned(), history);
     assert_eq!(state_of(dir.path()), before);
 }
 
@@ -398,10 +400,7 @@ fn no_carryover_is_stored_without_real_settings() {
     let before = state_of(dir.path());
     let mut app = started_on(dir.path(), d(2026, 1, 15));
     app.settings.first_work_day = Some(d(2023, 3, 1));
-    let start = app.update_settings(SettingsMsg::CarryoverSyncStart);
-    assert_eq!(start.units(), 0);
-    let r#gen = app.carryover_sync_gen;
-    let loaded = SettingsMsg::CarryoverSyncLoaded(r#gen, 2025, Ok(year_result()));
-    send(&mut app, Message::Settings(loaded));
+    assert_eq!(app.start_carryover_job(Person::Own).units(), 0);
+    calculate(&mut app, Person::Own, &[2026]);
     assert_eq!(state_of(dir.path()), before);
 }

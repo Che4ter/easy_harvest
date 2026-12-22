@@ -38,13 +38,34 @@ changes (`app::work_day_save`), the read and save of a changed store
 3. With a token and an account id it builds a `HarvestClient` and opens the day
    page; otherwise it opens settings. It opens the window and starts the
    background tasks (fetching the user, entries, project assignments and the
-   update check). Once the user is known, missing year carryovers are
-   calculated year by year; a failed request ends the chain, stores nothing and
-   is tried again at the next start.
+   update check). Once the user is known, the carryover jobs start
+   (next section).
 
 Time-entry requests always name a user: Harvest answers one without a user id with
 everybody's entries. `own_requests` (`src/app/tasks.rs`) is the one guard. While the profile is
 not known, a page load asks for it first, and its arrival loads the open page.
+
+## Carryover jobs
+
+`start_carryover_job` (`src/app/carryover.rs`) is the one way a carryover is calculated: at
+start, after a change of the data folder and after a change of the pensum, the first work day or
+the full-time week, and for "Recalculate All". One job per person reads all years it needs in one
+task, in order, each continuing from the one before; `years_to_compute` says which. Members are
+calculated only in team lead mode and one after the other, so the 100 requests Harvest allows in
+15 seconds last; a 429 is waited for by the client.
+
+1. What changes a past year first sets the mark `recalculate_from` in the pensum history. For the
+   pensum `change_history` does that itself.
+2. The job compares `computed_for` with the settings. When they differ, the settings and the team
+   are read again, because another computer may have changed both; what still differs is marked.
+3. The answer replaces all its years together with `computed_for` and removes the mark. An answer
+   counts only for the job that runs now: a newer job, log out, another data folder and removing
+   the member stop the requests and drop the answer. After an error nothing is stored, the mark
+   stays, the banner says so and the next start tries again.
+4. After the save the merged history is compared with what the job used. When another computer
+   changed it meanwhile, the years are marked and the job runs once more, not a third time.
+
+Until the answer arrives the old values are shown with "Carryover is being updated".
 
 ## The first message after midnight
 

@@ -2,7 +2,6 @@ use super::profile::{field_text, field_value, parse_first_work_day, rounded};
 use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
 use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, swiss_public_holidays};
 use easy_harvest_core::secret::ApiToken;
-use easy_harvest_core::stats::{HolidayStats, YearBalance};
 use easy_harvest_core::time::Date;
 use easy_harvest_core::unsubmitted::normalize_web_address;
 use easy_harvest_store::{self as store, token};
@@ -244,15 +243,7 @@ pub enum SettingsMsg {
     /// Wizard step 2: validate, save profile, and navigate to the Day view.
     WizardProfileContinue,
 
-    /// Kick off background stats-fetch for every past year whose carryover[year+1] is
-    /// still missing.  Triggered automatically on startup and by the Reset button.
-    CarryoverSyncStart,
-    /// Background carryover fetch for one year completed. Carries the
-    /// `carryover_sync_gen` the chain was launched with so a response from a
-    /// chain superseded by a newer `CarryoverReset` can be discarded instead
-    /// of reinserting stale data.
-    CarryoverSyncLoaded(u64, i32, Result<(YearBalance, HolidayStats), String>),
-    /// Clear all auto-computed carryover entries, re-seed, and re-run `CarryoverSyncStart`.
+    /// Recalculate All: every year from the first one on.
     CarryoverReset,
 
     /// Toggle Team Lead Mode — shows/hides the Team tab and Team management
@@ -329,12 +320,6 @@ impl EasyHarvest {
             SettingsMsg::CarryoverDelete(year) => self.on_carryover_delete(Person::Own, year),
 
             SettingsMsg::CarryoverReset => self.on_carryover_reset(Person::Own),
-
-            SettingsMsg::CarryoverSyncStart => self.start_carryover_sync(Person::Own),
-
-            SettingsMsg::CarryoverSyncLoaded(r#gen, year, result) => {
-                self.on_settings_carryover_sync_loaded(r#gen, year, result)
-            }
 
             SettingsMsg::SaveProfile => self.on_settings_save_profile(),
 
@@ -636,7 +621,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Validates and saves the profile, leaves the wizard and resets the carryover if the first work day changed.
+    /// Validates and saves the profile and leaves the wizard.
     fn on_settings_wizard_profile_continue(&mut self) -> Task<Message> {
         let Some(pensum) = self
             .settings_form
@@ -755,8 +740,7 @@ impl EasyHarvest {
                 holiday_hours: validated.holiday_hours,
                 overtime_hours: validated.overtime_hours,
                 legacy_holiday_days: 0.0,
-                // Mark as user-defined so CarryoverReset preserves it and
-                // CarryoverSyncLoaded does not overwrite it.
+                // No calculation replaces it.
                 is_user_defined: true,
             },
         );

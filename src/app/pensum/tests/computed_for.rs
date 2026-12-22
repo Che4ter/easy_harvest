@@ -1,6 +1,8 @@
 //! What the computed carryovers belong to: the first work day and the full-time week.
 
+use super::super::super::harvest_stub::{Log, asked, entry_json, entry_list, finish, stub};
 use super::*;
+use easy_harvest_core::state::pensum_history::ComputedFor;
 
 /// v1.13.0 moves the first work day of a folder this version used, and calculates again.
 fn corrected_folder() -> tempfile::TempDir {
@@ -28,13 +30,6 @@ fn two_computers(dir: &Path, date: Date) -> [EasyHarvest; 2] {
 fn correct_first_work_day(app: &mut EasyHarvest) {
     app.settings_form.first_work_day_input = "01.06.2024".into();
     send(app, Message::Settings(SettingsMsg::SaveProfile));
-}
-
-/// The answer for `year` arrives, the carryover into the next one is stored.
-fn calculate(app: &mut EasyHarvest, year: i32) {
-    let r#gen = app.carryover_sync_gen;
-    let loaded = SettingsMsg::CarryoverSyncLoaded(r#gen, year, Ok(year_result()));
-    send(app, Message::Settings(loaded));
 }
 
 #[test]
@@ -76,6 +71,7 @@ fn a_correction_by_an_older_version_is_noticed_when_the_folder_is_taken_over() {
     let own = &json(new.path(), HISTORY)["own"];
     assert_eq!(own["recalculate_from"], 2023);
     assert_eq!(own["computed_for"], current("2023-03-01", 41.0));
+    assert!(app.is_carryover_updating(Person::Own));
 }
 
 #[test]
@@ -140,16 +136,19 @@ fn a_file_without_the_note_gets_the_current_values_and_no_mark() {
 
 /// The old values and the current settings do not fit together, so no single year is added.
 #[test]
-fn while_the_mark_stands_no_single_year_is_calculated() {
+fn a_correction_by_an_older_version_calculates_all_years_together() {
     let dir = corrected_folder();
     let mut app = started_on(dir.path(), d(2026, 1, 15));
-    let start = app.update_settings(SettingsMsg::CarryoverSyncStart);
-    assert_eq!(start.units(), 0);
-    let r#gen = app.carryover_sync_gen;
-    let loaded = SettingsMsg::CarryoverSyncLoaded(r#gen, 2025, Ok(year_result()));
-    assert_eq!(app.update_settings(loaded).units(), 0, "no endless loop");
+    assert_eq!(app.start_carryover_job(Person::Own).units(), 1);
+    assert!(app.is_carryover_updating(Person::Own));
+    let years = BTreeMap::from([(2025, COMPUTED), (2026, COMPUTED)]);
+    let answer = carryover_answer(&app, Person::Own, years);
+    assert_eq!(app.update(answer).units(), 0, "no endless loop");
     let own = &json(dir.path(), HISTORY)["own"];
-    assert_eq!(own["carryover"].get("2026"), None);
+    assert_eq!(own["recalculate_from"], serde_json::Value::Null);
+    assert_eq!(own["computed_for"], current("2024-06-01", 41.0));
+    let years = own["carryover"].as_object().unwrap();
+    assert_eq!(years.keys().collect::<Vec<_>>(), ["2025", "2026"]);
 }
 
 #[test]
@@ -158,7 +157,7 @@ fn recalculating_all_settles_the_mark() {
     let mut app = started(dir.path());
     let task = app.update_settings(SettingsMsg::CarryoverReset);
     assert_eq!(task.units(), 1);
-    calculate(&mut app, 2024);
+    calculate(&mut app, Person::Own, &[2025]);
     let own = &json(dir.path(), HISTORY)["own"];
     assert_eq!(own["recalculate_from"], serde_json::Value::Null);
     assert_eq!(own["computed_for"], current("2024-06-01", 41.0));
@@ -171,14 +170,12 @@ fn a_first_work_day_changed_here_needs_no_mark() {
     let dir = old_folder();
     let mut app = started(dir.path());
     correct_first_work_day(&mut app);
-    calculate(&mut app, 2024);
+    calculate(&mut app, Person::Own, &[2025]);
     app.team
         .first_work_day_inputs
         .insert(9, "01.08.2024".into());
     send(&mut app, Message::Team(TeamMsg::FirstWorkDaySave(9)));
-    let sam =
-        TeamMsg::CarryoverSyncLoaded(9, app.team.carryover_sync_gen[&9], 2024, Ok(year_result()));
-    send(&mut app, Message::Team(sam));
+    calculate(&mut app, SAM, &[2025]);
     for app in [app, started(dir.path())] {
         for (who, day) in [(Person::Own, d(2024, 6, 1)), (SAM, d(2024, 8, 1))] {
             let person = app.person_pensum(who).unwrap();
@@ -195,20 +192,23 @@ fn a_first_work_day_changed_here_needs_no_mark() {
 
 /// The settings and the history of the other computer arrive one after the other.
 #[test]
-fn a_first_work_day_changed_by_this_version_on_another_computer_needs_no_mark() {
-    let dir = old_folder();
-    let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
-    correct_first_work_day(&mut there);
-    send(
-        &mut here,
-        Message::Settings(SettingsMsg::TeamLeadModeToggle),
-    );
-    assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
-    read_clock_on(&mut here, d(2025, 1, 16));
-    let own = &json(dir.path(), HISTORY)["own"];
-    assert_eq!(own["recalculate_from"], serde_json::Value::Null);
-    assert_eq!(own["computed_for"], serde_json::Value::Null);
-    assert_eq!(own["carryover"], serde_json::json!({}));
+fn a_first_work_day_changed_by_this_version_on_another_computer_changes_nothing_here() {
+    for is_calculated in [false, true] {
+        let dir = old_folder();
+        let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
+        correct_first_work_day(&mut there);
+        if is_calculated {
+            calculate(&mut there, Person::Own, &[2025]);
+        }
+        let own = json(dir.path(), HISTORY)["own"].clone();
+        send(
+            &mut here,
+            Message::Settings(SettingsMsg::TeamLeadModeToggle),
+        );
+        assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
+        read_clock_on(&mut here, d(2025, 1, 16));
+        assert_eq!(json(dir.path(), HISTORY)["own"], own, "{is_calculated}");
+    }
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn adding_a_member_with_old_settings_marks_nobody() {
     let dir = old_folder();
     let [mut here, mut there] = two_computers(dir.path(), d(2025, 1, 15));
     correct_first_work_day(&mut there);
-    calculate(&mut there, 2024);
+    calculate(&mut there, Person::Own, &[2025]);
     let calculated = json(dir.path(), HISTORY)["own"].clone();
     here.team.add_form.id_input = "10".into();
     here.team.add_form.name_input = "Kim".into();
@@ -238,6 +238,7 @@ fn midnight_after_a_member_was_saved_with_old_settings_marks_nobody() {
         .change_history(|history| {
             let own = history.own.as_mut().unwrap();
             own.carryover = years;
+            own.recalculate_from = None;
             own.computed_for = Some(ComputedFor {
                 first_work_day: Some(d(2024, 6, 1)),
                 weekly_hours: 41.0,
@@ -251,6 +252,11 @@ fn midnight_after_a_member_was_saved_with_old_settings_marks_nobody() {
     send(&mut here, Message::Team(TeamMsg::MemberSave(9)));
     read_clock_on(&mut here, d(2025, 1, 16));
     assert_eq!(here.settings.first_work_day, Some(d(2023, 3, 1)));
+    assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
+
+    // A job compares, so it reads the settings first.
+    assert_eq!(here.start_carryover_job(Person::Own).units(), 0);
+    assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
     assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
 }
 
@@ -275,7 +281,7 @@ fn without_a_computed_year_nothing_is_noted() {
     let sam = &json(dir.path(), HISTORY)["members"]["9"];
     assert_eq!(sam["computed_for"], serde_json::Value::Null);
 
-    calculate(&mut there, 2024);
+    calculate(&mut there, Person::Own, &[2025]);
     let own = &json(dir.path(), HISTORY)["own"];
     assert_eq!(own["computed_for"], current("2024-06-01", 41.0));
 }
@@ -291,21 +297,147 @@ fn try_again_does_not_compare() {
     std::fs::write(dir.path().join(HISTORY), history).unwrap();
     let mut there = started(dir.path());
     correct_first_work_day(&mut there);
-    calculate(&mut there, 2024);
+    calculate(&mut there, Person::Own, &[2025]);
     let calculated = json(dir.path(), HISTORY)["own"].clone();
     send(&mut here, Message::Pensum(PensumMsg::TryAgain));
     assert!(here.has_usable_history());
     assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
 }
 
-/// The year would belong to other settings than the ones before it, and nothing would say so.
-#[test]
-fn an_app_with_old_settings_adds_no_year_to_those_of_another_computer() {
+/// The settings of the other computer are read when its values are found.
+#[tokio::test]
+async fn an_app_with_old_settings_calculates_with_those_of_another_computer() {
+    let dir = old_folder();
+    let (url, _) = one_hour_a_year();
+    let [mut here, mut there] = two_computers(dir.path(), d(2026, 1, 15));
+    here.client = Some(client(&url));
+    there.client = Some(client(&url));
+    correct_first_work_day(&mut there);
+    let job = there.start_carryover_job(Person::Own);
+    finish(&mut there, job).await;
+    let job = here.start_carryover_job(Person::Own);
+    finish(&mut here, job).await;
+    assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
+    assert_settled(dir.path(), &url, Person::Own).await;
+}
+
+// ── Two computers at the same time ───────────────────────────────────────────
+
+/// A stub with one hour of work in each year, so a result tells with which settings it was
+/// calculated.
+fn one_hour_a_year() -> (String, Log) {
+    stub(|request, _| {
+        let day = format!("{}-06-03", asked(request).1);
+        entry_list(&[entry_json(1, &day, 1.0, 1, false)])
+    })
+}
+
+/// No mark of `who` is left, and the carryovers are the ones a calculation from scratch gives.
+async fn assert_settled(dir: &Path, url: &str, who: Person) {
+    let mut app = started_on(dir, d(2026, 1, 15));
+    app.client = Some(client(url));
+    let mark = app.person_pensum(who).unwrap().recalculate_from;
+    assert_eq!(mark, None, "{who:?}");
+    let carried = |app: &EasyHarvest| {
+        [2025, 2026].map(|year| {
+            let carried = app.year_inputs(who, year).unwrap().carried;
+            (carried.vacation_days, carried.overtime_hours)
+        })
+    };
+    let found = carried(&app);
+    let task = app.on_carryover_reset(who);
+    finish(&mut app, task).await;
+    let right = carried(&app);
+    let is_right = found
+        .iter()
+        .zip(&right)
+        .all(|(a, b)| is_same(a.0, b.0) && is_same(a.1, b.1));
+    assert!(is_right, "{who:?}: {found:?} {right:?}");
+}
+
+type Edit = fn(&mut EasyHarvest);
+
+/// Both have their jobs on the way when something changes on one or both of them.
+#[tokio::test]
+async fn two_computers_settle_and_never_mark_each_other_in_turn() {
+    let nothing: Edit = |_| {};
+    let first_work_day: Edit = correct_first_work_day;
+    let weekly_hours: Edit = |app| {
+        app.settings_form.weekly_hours_input = "40".into();
+        send(app, Message::Settings(SettingsMsg::SaveProfile));
+    };
+    let pensums: Edit = |app| {
+        app.settings_form.percentage_input = "60".into();
+        send(app, Message::Settings(SettingsMsg::SaveProfile));
+        app.team.work_percentage_inputs.insert(9, "70".into());
+        send(app, Message::Team(TeamMsg::MemberSave(9)));
+    };
+    for (n, (change_here, change_there)) in [
+        (nothing, first_work_day),
+        (nothing, weekly_hours),
+        (nothing, pensums),
+        (first_work_day, weekly_hours),
+        (weekly_hours, pensums),
+        (pensums, first_work_day),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let dir = old_folder();
+        let (url, _) = one_hour_a_year();
+        let mut apps = two_computers(dir.path(), d(2026, 1, 15));
+        for app in &mut apps {
+            app.client = Some(client(&url));
+        }
+        let [here, there] = &mut apps;
+        // Not the values of the older version, which nothing calculates.
+        for who in [Person::Own, SAM] {
+            let task = here.on_carryover_reset(who);
+            finish(here, task).await;
+        }
+        // The first jobs are asked with the old values, their answers come after the changes.
+        let first = here.start_carryover_jobs();
+        change_there(there);
+        change_here(here);
+        let jobs = there.start_carryover_jobs();
+        finish(here, first).await;
+        finish(there, jobs).await;
+        let again = here.start_carryover_jobs();
+        finish(here, again).await;
+        for app in &mut apps {
+            let start = app.start_carryover_jobs();
+            finish(app, start).await;
+        }
+        let settled = state_of(dir.path());
+        for _ in 0..2 {
+            for app in &mut apps {
+                let start = app.start_carryover_jobs();
+                finish(app, start).await;
+                assert_eq!(app.error_banner, None, "{n}");
+                assert!(state_of(dir.path()) == settled, "{n}: written again");
+            }
+        }
+        for who in [Person::Own, SAM] {
+            assert_settled(dir.path(), &url, who).await;
+        }
+    }
+}
+
+/// The answer of a job finds what another computer changed meanwhile, once.
+#[tokio::test]
+async fn an_answer_is_repeated_at_most_once() {
     let dir = old_folder();
     let [mut here, mut there] = two_computers(dir.path(), d(2026, 1, 15));
-    correct_first_work_day(&mut there);
-    calculate(&mut there, 2024);
-    let calculated = json(dir.path(), HISTORY)["own"].clone();
-    calculate(&mut here, 2025);
-    assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
+    let years = BTreeMap::from([(2026, COMPUTED)]);
+    assert_eq!(here.start_carryover_job(Person::Own).units(), 1);
+    plan(&mut there, Person::Own, d(2024, 7, 1), 60.0);
+    let answer = carryover_answer(&here, Person::Own, years.clone());
+    assert_eq!(here.update(answer).units(), 1, "calculated again");
+    assert!(here.is_carryover_updating(Person::Own));
+
+    plan(&mut there, Person::Own, d(2024, 8, 1), 70.0);
+    let answer = carryover_answer(&here, Person::Own, years);
+    assert_eq!(here.update(answer).units(), 0, "left for the next start");
+    let own = &json(dir.path(), HISTORY)["own"];
+    assert_eq!(own["recalculate_from"], 2024);
 }

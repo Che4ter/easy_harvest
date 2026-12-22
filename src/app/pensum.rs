@@ -5,23 +5,26 @@ use std::collections::BTreeMap;
 
 pub use adopt::PensumState;
 pub(super) use adopt::old_percentage;
-use adopt::{OldFieldsChanged, adopt_missing, constant, is_outdated, mark_outdated, old_carryover};
+use adopt::{OldFieldsChanged, adopt_missing, constant};
+use marks::mark_changed_pensum;
+pub(super) use marks::{
+    Basis, is_outdated, mark_everything, mark_outdated, mark_superseded, old_carryover, typed_years,
+};
 
 use super::profile::percentage_text;
 use super::startup::append_banner_once;
 use super::stores::save_store;
-use super::{EasyHarvest, Message, Person, SettingsMsg, Task, append_banner};
+use super::{EasyHarvest, Message, Person, Task, append_banner};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Percentage, WorkHours};
-use easy_harvest_core::state::pensum_history::{
-    ComputedCarryover, ComputedFor, PensumHistory, PersonPensum,
-};
+use easy_harvest_core::state::pensum_history::{ComputedCarryover, PensumHistory, PersonPensum};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::time::Date;
 use easy_harvest_store::{StoreError, Tracked};
 
 mod adopt;
+mod marks;
 #[cfg(test)]
 mod tests;
 
@@ -53,7 +56,7 @@ pub enum PensumMsg {
     IgnoreOutside(Person),
 }
 
-fn is_same(a: f64, b: f64) -> bool {
+pub(super) fn is_same(a: f64, b: f64) -> bool {
     (a - b).abs() <= TOLERANCE
 }
 
@@ -168,18 +171,6 @@ pub(super) fn set_in_force(
     }
 }
 
-/// Drops the computed carryovers of `people`, so that the next sync calculates all of them again,
-/// with the current settings.
-pub(super) fn clear_computed(history: &mut PensumHistory, people: &[Person]) {
-    for &who in people {
-        if let Some(person) = entry_mut(history, who) {
-            person.carryover.clear();
-            person.recalculate_from = None;
-            person.computed_for = None;
-        }
-    }
-}
-
 impl EasyHarvest {
     /// The person's entry in the history; `None` while it cannot be used or has none.
     pub(super) fn person_pensum(&self, who: Person) -> Option<&PersonPensum> {
@@ -200,17 +191,6 @@ impl EasyHarvest {
         self.has_usable_history() && self.pensum.settings_known
     }
 
-    /// What a carryover of `who` calculated now belongs to, `None` while no single year can be
-    /// added: not to years that wait to be calculated again or belong to other settings, because
-    /// it would continue from their values.
-    pub(super) fn basis_for_new_carryover(&self, who: Person) -> Option<ComputedFor> {
-        let (current, _) = old_carryover(who, &self.settings, &self.team_settings)?;
-        let is_waiting = self.person_pensum(who).is_some_and(|person| {
-            person.recalculate_from.is_some() || is_outdated(person, current)
-        });
-        (self.can_change_carryover() && !is_waiting).then_some(current)
-    }
-
     /// The percentage in force today, as the forms show it.
     pub(crate) fn pensum_today(&self, who: Person) -> Percentage {
         self.work_hours(who).pensum.at(self.now.date())
@@ -227,7 +207,8 @@ impl EasyHarvest {
         changed_outside(person, share, self.now.date())
     }
 
-    /// The one way the history changes: adds who is missing, applies `change` and saves. The old
+    /// The one way the history changes: adds who is missing, applies `change` and saves. A changed
+    /// pensum marks the years it affects; the caller starts the calculation. The old
     /// percentages follow at once in memory, except where something else changed them; the
     /// caller goes on with [`Self::update_old_fields`].
     ///
@@ -254,6 +235,13 @@ impl EasyHarvest {
         change(&mut next);
         let mut followers = Vec::new();
         for who in everyone(&next) {
+            if let (Some(before), Some(person), Some((current, old))) = (
+                entry(history, who),
+                entry_mut(&mut next, who),
+                old_carryover(who, &self.settings, &self.team_settings),
+            ) {
+                mark_changed_pensum(person, &before.pensum, current.first_work_day, old);
+            }
             let share = old_share(who, &mut self.settings, &mut self.team_settings);
             let (Some(share), Some(person)) = (share, entry_mut(&mut next, who)) else {
                 continue;
@@ -305,6 +293,22 @@ impl EasyHarvest {
     ) -> bool {
         let saved = self.change_history(change);
         self.warn_history_not_saved(saved)
+    }
+
+    /// Changes the marks with `mark`, which gets the settings and the team in memory. Returns
+    /// `false` when that could not be saved.
+    pub(super) fn mark_carryovers(
+        &mut self,
+        mark: impl FnOnce(&mut PensumHistory, &Settings, &TeamSettings),
+    ) -> bool {
+        // Defaults in place of unknown settings say nothing about the carryovers.
+        let is_known = self.pensum.settings_known;
+        let (settings, team) = (self.settings.clone(), self.team_settings.clone());
+        self.change_history_or_warn(|history| {
+            if is_known {
+                mark(history, &settings, &team);
+            }
+        })
     }
 
     /// Adds an error to the error banner; returns whether there was none.
@@ -385,6 +389,13 @@ impl EasyHarvest {
         self.start_with_loaded_history();
     }
 
+    /// Reads the history from the data folder without comparing its carryovers with the settings:
+    /// those were read earlier and may be older.
+    pub(super) fn load_history_uncompared(&mut self) {
+        self.pensum = PensumState::load(&self.settings, self.pensum.settings_known);
+        self.use_loaded_history(|_| {});
+    }
+
     /// Reads the history from a folder that had no settings and got the current ones. Its own
     /// history is used; without one the user's entry goes along with the settings.
     pub(super) fn reload_history_for_kept_settings(&mut self) {
@@ -408,13 +419,16 @@ impl EasyHarvest {
     }
 
     /// Uses the history loaded together with the settings and the team: marks the carryovers that
-    /// were calculated with others.
+    /// were calculated with others, because an older version or another computer changed them.
+    ///
+    /// Only for settings and a team that were just read: older ones in memory would mark what
+    /// another computer has already calculated again.
     pub(super) fn start_with_loaded_history(&mut self) {
         let (settings, team) = (self.settings.clone(), self.team_settings.clone());
         let is_known = self.pensum.settings_known;
         self.use_loaded_history(|history| {
-            if is_known {
-                mark_outdated(history, &settings, &team);
+            for who in everyone(history).into_iter().filter(|_| is_known) {
+                mark_outdated(history, who, &settings, &team);
             }
         });
     }
@@ -471,9 +485,7 @@ impl EasyHarvest {
         match msg {
             PensumMsg::TryAgain => {
                 self.error_banner = None;
-                self.pensum = PensumState::load(&self.settings, self.pensum.settings_known);
-                // The settings were read earlier, so they are not compared.
-                self.use_loaded_history(|_| {});
+                self.load_history_uncompared();
                 self.show_with_history()
             }
             PensumMsg::StartNew => {
@@ -531,11 +543,7 @@ impl EasyHarvest {
         if !self.has_usable_history() || self.harvest_user_id.is_none() {
             return Task::none();
         }
-        self.recheck_zero_carryovers();
-        Task::batch([
-            self.update_settings(SettingsMsg::CarryoverSyncStart),
-            self.start_all_team_carryover_syncs(),
-        ])
+        self.start_carryover_jobs()
     }
 
     /// The history stays right, so the old field gets its pensum back.
@@ -604,6 +612,6 @@ impl EasyHarvest {
         self.recompute_expected_hours();
         self.recompute_vacation_summary();
         self.team.work_percentage_inputs.remove(&id);
-        Task::none()
+        self.start_carryover_job(who)
     }
 }

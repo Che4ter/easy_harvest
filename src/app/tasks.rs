@@ -1,7 +1,7 @@
 use super::person::{Person, YearInputs};
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HISTORY_UNUSABLE,
-    HolidayStats, Message, ProjectCache, SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg,
+    HarvestClient, HolidayStats, Message, ProjectCache, StatsMsg, Task, TeamMsg, VacationMsg,
     WorkDayStore, YearBalance,
 };
 use easy_harvest_core::budget_split::compute_person_split;
@@ -10,6 +10,7 @@ use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::state::project_budgets::BudgetScope;
 use easy_harvest_core::stats::{YearBalanceInput, year_to_date_balance};
 use easy_harvest_core::time::Date;
+use easy_harvest_harvest::client::HarvestError;
 use easy_harvest_update::installer::UpdateError;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
@@ -84,7 +85,7 @@ impl EasyHarvest {
     pub(super) fn own_requests(
         &self,
         user_id: Option<i64>,
-    ) -> Result<(easy_harvest_harvest::client::HarvestClient, i64), Task<Message>> {
+    ) -> Result<(HarvestClient, i64), Task<Message>> {
         match (self.client.clone(), user_id) {
             (Some(client), Some(user_id)) => Ok((client, user_id)),
             (Some(_), None) => Err(Task::done(Message::LoadProfile)),
@@ -180,15 +181,12 @@ impl EasyHarvest {
         )
     }
 
-    /// Loads the entries of `year` and calculates its balance and vacation. Changes no shown
-    /// state by itself; `to_message` says what becomes of the result.
-    fn load_year_task(
-        &self,
-        who: Person,
-        year: i32,
-        to_message: impl Fn(Result<(YearBalance, HolidayStats), String>) -> Message + Send + 'static,
-    ) -> Task<Message> {
-        let Some(inputs) = self.year_inputs(who, year) else {
+    /// The current year of a team member, for their card on the team page.
+    pub(super) fn load_team_member_stats_task(&self, id: i64) -> Task<Message> {
+        let r#gen = self.team.r#gen;
+        let to_message = move |result| Message::Team(TeamMsg::MemberStatsLoaded(r#gen, id, result));
+        let today = self.now.date();
+        let Some(inputs) = self.year_inputs(Person::Member(id), today.year()) else {
             return if self.has_usable_history() {
                 Task::none()
             } else {
@@ -199,51 +197,14 @@ impl EasyHarvest {
             Ok(request) => request,
             Err(profile_first) => return profile_first,
         };
-        let from = format!("{year}-01-01");
-        let to = format!("{year}-12-31");
-        let balance_end = balance_end_for_year(year, self.now.date());
         Task::perform(
             async move {
-                let all_entries = client
-                    .list_all_time_entries(user_id, &from, &to)
+                load_year(&client, user_id, &inputs, today)
                     .await
-                    .map_err(|e| super::report(&e))?;
-                Ok(year_balance_and_holidays(
-                    &all_entries,
-                    year,
-                    balance_end,
-                    &inputs,
-                ))
+                    .map_err(|e| super::report(&e))
             },
             to_message,
         )
-    }
-
-    /// Background task: the past `year`, for the user's own carryover into `year + 1`.
-    pub(super) fn load_carryover_sync_task(&self, year: i32, r#gen: u64) -> Task<Message> {
-        self.load_year_task(Person::Own, year, move |result| {
-            Message::Settings(SettingsMsg::CarryoverSyncLoaded(r#gen, year, result))
-        })
-    }
-
-    /// The current year of a team member, for their card on the team page.
-    pub(super) fn load_team_member_stats_task(&self, id: i64) -> Task<Message> {
-        let r#gen = self.team.r#gen;
-        self.load_year_task(Person::Member(id), self.now.date().year(), move |result| {
-            Message::Team(TeamMsg::MemberStatsLoaded(r#gen, id, result))
-        })
-    }
-
-    /// Background task: the past `year` of a team member, for their carryover into `year + 1`.
-    pub(super) fn load_team_carryover_sync_task(
-        &self,
-        id: i64,
-        year: i32,
-        r#gen: u64,
-    ) -> Task<Message> {
-        self.load_year_task(Person::Member(id), year, move |result| {
-            Message::Team(TeamMsg::CarryoverSyncLoaded(id, r#gen, year, result))
-        })
     }
 
     /// Fetch the full company user directory (`GET /v2/users`) for the
@@ -511,7 +472,6 @@ impl EasyHarvest {
     /// either (no permission for reports) yields `Ok(None)`.
     pub(super) fn load_managed_budgets_task(&self) -> Task<Message> {
         use super::project_tracking::ProjectTrackingMsg;
-        use easy_harvest_harvest::client::HarvestError;
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
@@ -751,6 +711,25 @@ pub(super) fn balance_end_for_year(year: i32, today: Date) -> Date {
     Date::new(year, 12, 31).map_or(today, |last| last.min(today))
 }
 
+/// Loads the entries of the year of `inputs` and calculates its balance and vacation.
+pub(super) async fn load_year(
+    client: &HarvestClient,
+    user_id: i64,
+    inputs: &YearInputs,
+    today: Date,
+) -> Result<(YearBalance, HolidayStats), HarvestError> {
+    let year = inputs.year;
+    let (from, to) = (format!("{year}-01-01"), format!("{year}-12-31"));
+    let entries = client.list_all_time_entries(user_id, &from, &to).await?;
+    let balance_end = balance_end_for_year(year, today);
+    Ok(year_balance_and_holidays(
+        &entries,
+        year,
+        balance_end,
+        inputs,
+    ))
+}
+
 /// The balance of `year` up to `balance_end`, and the vacation of the whole year: the one
 /// calculation behind the statistics page, the team cards and every carryover.
 pub(super) fn year_balance_and_holidays(
@@ -779,7 +758,7 @@ pub(super) fn year_balance_and_holidays(
         all_entries,
         year,
         &inputs.holiday_task_ids,
-        inputs.total_holiday_days,
+        inputs.total_holiday_days(),
         &inputs.hours,
     );
     (balance, holidays)

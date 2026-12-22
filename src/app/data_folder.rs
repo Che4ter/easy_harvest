@@ -164,6 +164,7 @@ impl EasyHarvest {
         let old = std::mem::replace(&mut self.settings.data_dir, new.clone());
         // The token lives in the OS credential store, which does not depend on the folder.
         let is_kept = matches!(change, Change::Adopted(None));
+        let is_copy = matches!(change, Change::Copied);
         let needs_save = match change {
             Change::Same => {
                 self.settings_form.saved.data_dir = true;
@@ -190,6 +191,9 @@ impl EasyHarvest {
         self.reload_stores_from(&new);
         if is_kept {
             self.reload_history_for_kept_settings();
+        } else if is_copy {
+            // The settings in memory may be older than the copied file, which the save below reads.
+            self.load_history_uncompared();
         } else {
             self.reload_history();
         }
@@ -235,7 +239,8 @@ impl EasyHarvest {
             .and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());
     }
 
-    /// Discards the answers still on their way and loads the entries again.
+    /// Discards the answers still on their way, loads the entries again and calculates the
+    /// carryovers of the new folder.
     fn reload_after_folder_change(&mut self) -> Task<Message> {
         self.entries_gen += 1;
         self.assignments_gen += 1;
@@ -244,10 +249,7 @@ impl EasyHarvest {
         self.stats_gen += 1;
         self.project_tracking_gen += 1;
         self.managed_budgets_gen += 1;
-        self.carryover_sync_gen += 1;
-        for r#gen in self.team.carryover_sync_gen.values_mut() {
-            *r#gen += 1;
-        }
+        self.carryover_jobs.stop_all();
         if self.client.is_none() {
             return Task::none();
         }
@@ -255,6 +257,10 @@ impl EasyHarvest {
         if self.harvest_user_id.is_none() {
             return self.load_profile();
         }
-        Task::batch([self.load_entries_task(), self.load_assignments_task()])
+        Task::batch([
+            self.load_entries_task(),
+            self.load_assignments_task(),
+            self.start_carryover_jobs(),
+        ])
     }
 }

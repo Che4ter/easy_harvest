@@ -31,9 +31,15 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         let monthly_section = build_monthly_breakdown(state);
         let adjustments_section = build_adjustments_section(state, year);
 
-        scrollable(column![balance_card, monthly_section, adjustments_section].spacing(SECTION_GAP))
-            .height(Length::Fill)
-            .into()
+        let mut sections = column![].spacing(SECTION_GAP);
+        if let Some(note) = super::pensum_view::carryover_note(state, state.shown_person()) {
+            sections = sections.push(note);
+        }
+        sections = sections
+            .push(balance_card)
+            .push(monthly_section)
+            .push(adjustments_section);
+        scrollable(sections).height(Length::Fill).into()
     };
 
     let year_nav = row![

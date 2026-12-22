@@ -6,13 +6,14 @@ use super::EasyHarvest;
 use super::pensum::old_percentage;
 use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
+use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::time::Date;
 
 #[cfg(test)]
 mod tests;
 
 /// The signed-in user or a team member by Harvest user id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Person {
     Own,
     Member(i64),
@@ -20,22 +21,43 @@ pub enum Person {
 
 /// What the balance and the vacation of one person and year are calculated from.
 pub(super) struct YearInputs {
+    pub(super) year: i32,
     /// `None` while the signed-in user's profile is not loaded.
     pub(super) user_id: Option<i64>,
     pub(super) hours: WorkHours,
     pub(super) carried: Carried,
     pub(super) holiday_task_ids: Vec<i64>,
-    /// The entitlement of the year with the carried days.
-    pub(super) total_holiday_days: f64,
+    pub(super) holiday_days_per_year: u32,
     pub(super) first_work_day: Option<Date>,
     /// The sum of the manual overtime adjustments.
     pub(super) adjustments: f64,
+}
+
+impl YearInputs {
+    /// The vacation entitlement of the year with the carried days.
+    pub(super) fn total_holiday_days(&self) -> f64 {
+        effective_holiday_days(
+            self.holiday_days_per_year,
+            self.first_work_day,
+            self.carried.vacation_days,
+            self.year,
+        )
+    }
 }
 
 /// What the year before hands over.
 pub(super) struct Carried {
     pub(super) vacation_days: f64,
     pub(super) overtime_hours: f64,
+}
+
+impl From<ComputedCarryover> for Carried {
+    fn from(computed: ComputedCarryover) -> Self {
+        Self {
+            vacation_days: computed.vacation_days,
+            overtime_hours: computed.overtime_hours,
+        }
+    }
 }
 
 impl EasyHarvest {
@@ -79,14 +101,16 @@ impl EasyHarvest {
             .get(&year)
             .filter(|entry| entry.is_user_defined || person.is_none());
         let computed = person.and_then(|p| p.carryover.get(&year));
-        let (vacation_days, overtime_hours) = match (old, computed) {
-            (Some(entry), _) => (entry.vacation_days(year, hours), entry.overtime_hours),
-            (None, Some(computed)) => (computed.vacation_days, computed.overtime_hours),
-            (None, None) => (0.0, 0.0),
-        };
-        Carried {
-            vacation_days,
-            overtime_hours,
+        match (old, computed) {
+            (Some(entry), _) => Carried {
+                vacation_days: entry.vacation_days(year, hours),
+                overtime_hours: entry.overtime_hours,
+            },
+            (None, Some(&computed)) => computed.into(),
+            (None, None) => Carried {
+                vacation_days: 0.0,
+                overtime_hours: 0.0,
+            },
         }
     }
 
@@ -121,13 +145,9 @@ impl EasyHarvest {
             };
         let carried = self.carried_into(who, year, carryover, &hours);
         Some(YearInputs {
+            year,
             user_id,
-            total_holiday_days: effective_holiday_days(
-                days_per_year,
-                first_work_day,
-                carried.vacation_days,
-                year,
-            ),
+            holiday_days_per_year: days_per_year,
             hours,
             carried,
             holiday_task_ids: holiday_task_ids.clone(),
@@ -138,6 +158,6 @@ impl EasyHarvest {
 
     /// The vacation days of `year` with the carried ones; `None` when they are not known.
     pub(crate) fn vacation_entitlement(&self, who: Person, year: i32) -> Option<f64> {
-        self.year_inputs(who, year).map(|i| i.total_holiday_days)
+        self.year_inputs(who, year).map(|i| i.total_holiday_days())
     }
 }

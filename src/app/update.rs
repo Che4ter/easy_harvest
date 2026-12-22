@@ -1,7 +1,7 @@
 use super::account::AccountRequest;
 use super::{
-    CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page, SettingsMsg, Task, TeamMsg,
-    UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
+    CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page, Task, TeamMsg, UnsubmittedMsg,
+    UpdateState, WorkDayEditState, window, window_settings,
 };
 
 // ── Date picker state ───────────────────────────────────────────────────────
@@ -81,6 +81,9 @@ impl EasyHarvest {
 
             // ── Pensum history ──
             Message::Pensum(msg) => self.update_pensum(msg),
+            Message::CarryoverComputed(who, number, result) => {
+                self.on_carryover_computed(who, number, result)
+            }
 
             // ── Unsubmitted-weeks warning ──
             Message::Unsubmitted(msg) => self.update_unsubmitted(msg),
@@ -190,7 +193,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Stores the user and starts the page load plus the background carryover sync, unsubmitted check, company and budget loads.
+    /// Stores the user and starts the page load plus the background carryover jobs, unsubmitted check, company and budget loads.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
         match result {
             Ok(info) => {
@@ -206,13 +209,10 @@ impl EasyHarvest {
                 // both the startup load (initial page is always Day)
                 // and any page the user navigated to while this fetch
                 // was still in flight (see the PageChanged deferral).
-                self.recheck_zero_carryovers();
                 let company = self.load_company_task();
                 Task::batch([
                     self.dispatch_page_load(&self.page.clone()),
-                    // Background: compute any missing carryover entries.
-                    self.update_settings(SettingsMsg::CarryoverSyncStart),
-                    self.start_all_team_carryover_syncs(),
+                    self.start_carryover_jobs(),
                     self.update_unsubmitted(UnsubmittedMsg::Check { force: true }),
                     self.for_account(AccountRequest::Company, company),
                     // Background: budgets, so the entry form can show

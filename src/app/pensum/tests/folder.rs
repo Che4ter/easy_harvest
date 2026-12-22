@@ -149,14 +149,30 @@ fn people_are_taken_over_after_a_change_only_from_real_settings() {
 fn an_answer_for_a_member_of_the_old_folder_is_dropped() {
     let (old, new) = (old_folder(), old_folder());
     let mut app = started_on(old.path(), d(2026, 1, 15));
-    let sync = app.update_team(TeamMsg::CarryoverSyncStart(9));
-    assert_eq!(sync.units(), 1);
-    let asked_with = app.team.carryover_sync_gen[&9];
+    assert_eq!(app.start_carryover_job(SAM).units(), 1);
+    let years = BTreeMap::from([(2026, COMPUTED)]);
+    let answer = carryover_answer(&app, SAM, years);
     go(&mut app, new.path());
-    let answer = TeamMsg::CarryoverSyncLoaded(9, asked_with, 2025, Ok(year_result()));
-    send(&mut app, Message::Team(answer));
+    send(&mut app, answer);
     let sam = &json(new.path(), HISTORY)["members"]["9"];
     assert_eq!(sam["carryover"].get("2026"), None);
+}
+
+/// Its settings in memory are older than the ones it copies.
+#[test]
+fn a_copied_folder_keeps_what_another_computer_calculated() {
+    let old = old_folder();
+    let [mut here, mut there] = [(); 2].map(|()| started(old.path()));
+    there.settings_form.first_work_day_input = "01.06.2024".into();
+    send(&mut there, Message::Settings(SettingsMsg::SaveProfile));
+    calculate(&mut there, Person::Own, &[2025]);
+    let calculated = json(old.path(), HISTORY)["own"].clone();
+    let root = tempfile::tempdir().unwrap();
+    let new = root.path().join("new");
+    go(&mut here, &new);
+    assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
+    assert_eq!(json(&new, HISTORY)["own"], calculated);
+    assert!(!here.is_carryover_updating(Person::Own));
 }
 
 /// The next start would otherwise take the pensum of today for all days.

@@ -461,7 +461,7 @@ impl EasyHarvest {
                 }
             });
 
-        let total_days = inputs.total_holiday_days;
+        let total_days = inputs.total_holiday_days();
         let days_remaining = total_days - used_days - booked_days;
         self.vacation.summary = Some(VacationSummary {
             used_days,

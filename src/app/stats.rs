@@ -1,4 +1,4 @@
-use super::{EasyHarvest, HolidayStats, Message, Person, Task, YearBalance};
+use super::{EasyHarvest, HolidayStats, Message, Task, YearBalance};
 use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
@@ -120,7 +120,7 @@ impl EasyHarvest {
     }
 
     /// Clears the cached statistics and reloads them.
-    fn on_stats_refresh(&mut self) -> Task<Message> {
+    pub(super) fn on_stats_refresh(&mut self) -> Task<Message> {
         self.loading = self.client.is_some();
         self.year_balance = None;
         self.holiday_stats = None;
@@ -161,7 +161,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Stores the statistics and saves the next year's carryover if it is missing, never while impersonating.
+    /// Shows the loaded statistics.
     fn on_stats_loaded(
         &mut self,
         r#gen: u64,
@@ -180,26 +180,6 @@ impl EasyHarvest {
         self.loading = false;
         match result {
             Ok((balance, holidays, months)) => {
-                // Persist derived carryover so the next year picks it up automatically.
-                // Past years are immutable so this only needs to run once; existing
-                // (manual) entries are preserved.
-                // Skip entirely while impersonating: the loaded balance/holidays are
-                // the impersonated member's, not the lead's, and must never be written
-                // into the lead's own files.
-                // Without a first work day the year may hold months before the
-                // employment, so its balance is only shown.
-                let year = self.overtime_year;
-                let after_employment = self
-                    .settings
-                    .first_work_day
-                    .is_some_and(|d| year >= d.year());
-                if self.impersonating.is_none() && year < self.now.date().year() && after_employment
-                {
-                    let next = year + 1;
-                    if !self.settings.carryover.contains_key(&next) {
-                        self.store_carryover(Person::Own, next, &balance, &holidays);
-                    }
-                }
                 self.year_balance = Some(balance);
                 self.holiday_stats = Some(holidays);
                 self.month_summaries = Some(months);

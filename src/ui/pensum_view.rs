@@ -1,5 +1,6 @@
 //! The pensum in the settings and on the team member card: what is wrong with the history, a
-//! change made by an older version, and the percentage field of a member.
+//! change made by an older version, the percentage field of a member, and the note beside figures
+//! that are being calculated again.
 
 use iced::widget::{Row, Space, column, row, text, text_input};
 use iced::{Alignment, Element, Length};
@@ -58,6 +59,14 @@ pub(super) fn outside_notice(state: &EasyHarvest, who: Person) -> Element<'_, Me
     .spacing(8)
     .align_y(Alignment::Center)
     .into()
+}
+
+/// Says that wrong carryovers of `who` are being calculated again; the figures shown are the old
+/// ones until then.
+pub(super) fn carryover_note(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
+    state
+        .is_carryover_updating(who)
+        .then(|| caption("Carryover is being updated").into())
 }
 
 /// Team member card: the pensum input row with its save button.

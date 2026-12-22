@@ -97,14 +97,9 @@ impl EasyHarvest {
         self.stats_gen += 1;
         self.project_tracking_gen += 1;
         self.managed_budgets_gen += 1;
-        self.carryover_sync_gen += 1;
-        let mut carryover_sync_gen = std::mem::take(&mut self.team.carryover_sync_gen);
-        for r#gen in carryover_sync_gen.values_mut() {
-            *r#gen += 1;
-        }
+        self.carryover_jobs.stop_all();
         self.team = TeamPageState {
             r#gen: self.team.r#gen + 1,
-            carryover_sync_gen,
             ..TeamPageState::new()
         };
         // Determine wizard step: skip data-folder step if bootstrap exists.
