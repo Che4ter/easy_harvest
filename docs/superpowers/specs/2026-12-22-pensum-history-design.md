@@ -1,7 +1,7 @@
 # Pensum history and half vacation days: design
 
 **Date:** 2026-12-22
-**Status:** reviewed 2026-12-22, waiting for the owner's approval
+**Status:** reviewed and approved by the owner (2026-12-22)
 **Size:** project
 
 ## Why
@@ -28,6 +28,7 @@ half a day. Today the booking skips these days although half a day is still expe
 - Sharing the history between a member's app and the lead's app. Each keeps its own; the member card says so.
 - A pensum spread unevenly over the week (for example Fridays off). As today, the daily target is weekly hours × pensum ÷ 5.
 - Reading the pensum from Harvest.
+- Unpaid leave (owner decision 2). A pensum is 1 to 100 %, as today; there is no 0 %.
 
 ## Anti-goals
 
@@ -57,7 +58,7 @@ The owner chose the visible design (list with dates) on 2026-12-22; approach 2 i
                "carryover": { "2026": {"vacation_days": 3.0, "overtime_hours": 12.5} }, "recalculate_from": null },
       "members": { "4242": { ... } } }
 
-- `initial` applies before the first change. `changes` is sorted by date, one per date, 0 to 100 % (0 is unpaid leave).
+- `initial` applies before the first change. `changes` is sorted by date, one per date, 1 to 100 %.
 - **Computed carryover lives here, vacation in days.** v1.13.0 fills a missing year with today's pensum, so an unmarked value in the old
   files cannot be trusted once a change exists. The first start takes the existing values over (hours ÷ daily hours); after that only
   values typed by the user (`is_user_defined`) are read from the old files. The old files get a copy in hours (days × daily hours on 1 January).
@@ -82,12 +83,10 @@ Two functions replace the single `expected_hours_per_day`, and are not mixed:
 | Expected hours of a range (month, year) | sum by part between two changes; public holidays credited with `daily_hours` of their date |
 | Day view (`recompute_expected_hours`) | `target` of the shown date, of the member when viewing a member |
 | Vacation taken and booked (statistics, vacation page, team) | each entry's hours ÷ `daily_hours` of its date; weekend entries count as today |
-| Vacation booking | full day: `target(date)`; half day: half of `daily_hours`; on a half holiday both are half of `daily_hours`. Dates at 0 % are skipped and named |
+| Vacation booking | full day: `target(date)`; half day: half of `daily_hours`; on a half holiday both are half of `daily_hours` |
 | Vacation entitlement | a number of days; days not taken stay days when the pensum changes (owner decision 1). `first_work_day` prorates as today |
 | Carryover into year N | vacation days and overtime hours at the end of N-1 |
 | Hours shown next to a choice, profile summary, holiday list | `daily_hours` of the date shown, or of today |
-
-An entry of vacation on a 0 % day has no value in days; it is listed as a problem, not counted silently.
 
 **Recalculation.** Adding, editing or deleting a change sets `recalculate_from` to the year of the earliest affected date. The app loads each year
 from there to last year, starting with that year's existing carryover (no first work day needed), and replaces all years together at the end.
@@ -117,7 +116,6 @@ Settings → Profile. The label is "Pensum" everywhere (today also "Work percent
 - Proposed date: the first of next month. A date needs four year digits, must be after the first work day if one is set, and can exist once.
 - The row in force today is marked; a future one says "planned".
 - Changes before the first work day stay in the list, marked inactive, when that date moves later.
-- At 0 % a note says that vacation days are not reduced (owner decision 2).
 - Editing "since start" warns: "This changes all days before 01.07.2026."
 - The setup wizard keeps its one field; it sets `initial` only when no history exists. After reconnecting it shows the pensum read-only.
 - The profile form no longer writes the pensum; the list does. The team member card gets the same list.
@@ -125,7 +123,7 @@ Settings → Profile. The label is "Pensum" everywhere (today also "Work percent
 ## Testing
 
 - Worked numbers at 41 h: two changes in July 2026 (80 % on the 1st, 60 % on the 15th) expect 129.56 h; 100 % to 80 % on 1 July gives 0, not 200 h.
-- Change in mid-week, on 1 January with 10 days carried (stay 10), on a holiday, in the future, across midnight, to and from 0 %.
+- Change in mid-week, on 1 January with 10 days carried (stay 10), on a holiday, in the future, across midnight.
 - The months add up to the year. With no change and the same carryover every balance equals v1.13.0 (differential test).
 - Recalculation: failure half way, restart, no first work day, a typed carryover in the chain, a stale answer.
 - Files: a save by the v1.13.0 format in between, corrupt file, missing file with the marker, moved data folder, two copies of the app.
@@ -137,7 +135,7 @@ Someone who goes back to v1.13.0 keeps the file, but sees the old, wrong balance
 ## Decisions of the owner
 
 1. Vacation days not taken stay days when the pensum changes: **decided 2026-12-22, yes.**
-2. Unpaid leave (0 %) does not reduce the vacation days automatically: **open**, proposed a note only.
+2. Unpaid leave: **decided 2026-12-22, left out for now.** The app has no tracking for it today.
 
 ## Left to the builder
 
