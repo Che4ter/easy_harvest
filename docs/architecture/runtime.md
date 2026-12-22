@@ -26,7 +26,13 @@ changes (`app::work_day_save`), the read and save of a changed store
    day; the banner names that day, because another computer may have ended it
    and the sync may still be on its way. Every file that is damaged or cannot be
    read is named in the banner too, and so is a chosen data folder that is not
-   there.
+   there. Then the pensum history gets an entry for everyone who has none, made
+   from the fields of older versions, but only from settings and team files that
+   were read. What older versions read is updated from it, and a file is
+   written only when something changed. When the history is damaged, cannot be
+   read or is missing although `pensum_history_since` is set, no balance and no
+   vacation is calculated and nothing writes its file until the user chooses
+   "Try again" or "Start a new history" in the settings.
 3. With a token and an account id it builds a `HarvestClient` and opens the day
    page; otherwise it opens settings. It opens the window and starts the
    background tasks (fetching the user, entries, project assignments and the
@@ -40,7 +46,8 @@ not known, a page load asks for it first, and its arrival loads the open page.
 
 ## The first message after midnight
 
-`update` reads the clock before each message. When the date moved forward it runs the midnight
+`update` reads the clock before each message. When the date moved forward it copies the pensum
+now in force into the fields older versions read (`follow_pensum_since`), runs the midnight
 split, then the message, and only then moves an idle day view to the new day, so a click acts on
 the day the user saw. The view stays when a form, an edit or a delete question is open or the
 message chose a date itself. The clock tick also runs while only the tray icon is shown (once a

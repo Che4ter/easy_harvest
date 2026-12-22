@@ -4,7 +4,8 @@ use easy_harvest_store::Tracked;
 // Only the tests in a child process need them.
 #[cfg(target_os = "linux")]
 use {
-    super::super::settings_save::SETTINGS_UNREADABLE, crate::app::SettingsMsg,
+    super::super::settings_save::SETTINGS_UNREADABLE,
+    crate::app::{Person, SettingsMsg},
     easy_harvest_core::secret::ApiToken,
 };
 
@@ -218,6 +219,11 @@ fn the_app_goes_on_with_the_new_folder_child() {
     add_template(&old, "old");
     settings_file::save(&settings(&theirs, "2", 20.0)).unwrap();
     add_template(&theirs, "theirs");
+    // Their computer used this version already, at 60 %.
+    let mut they = EasyHarvest::test_instance(&theirs);
+    they.settings = settings_file::load(&theirs).0;
+    they.settings.work_percentage = 0.6;
+    they.start_with_loaded_history();
     let mut app = EasyHarvest::test_instance(&old);
     app.settings = settings_file::load(&old).0;
     app.settings_seen = settings_file::seen(&app.settings);
@@ -248,6 +254,11 @@ fn the_app_goes_on_with_the_new_folder_child() {
     assert_eq!(app.settings_form.weekly_hours_input, "20");
     assert_eq!(app.settings_form.account_input, "2");
     assert_eq!(app.templates.entries[0].label, "theirs");
+    assert_eq!(
+        app.work_hours(Person::Own).weekly_hours(app.now.date()),
+        12.0
+    );
+    assert_eq!(app.settings_form.percentage_input, "60");
     // The user of the other account is asked for again.
     assert_eq!(app.harvest_user_id, None);
     assert!(app.settings_form.data_dir_note.is_some());

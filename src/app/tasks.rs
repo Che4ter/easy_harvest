@@ -1,8 +1,8 @@
 use super::person::{Person, YearInputs};
 use super::{
-    BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HolidayStats, Message,
-    ProjectCache, SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg, VacationSummary, WorkDayStore,
-    YearBalance,
+    BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HISTORY_UNUSABLE,
+    HolidayStats, Message, ProjectCache, SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg,
+    WorkDayStore, YearBalance,
 };
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
@@ -143,14 +143,15 @@ impl EasyHarvest {
         let from = format!("{year}-01-01");
         let to = format!("{year}-12-31");
         let balance_end = balance_end_for_year(year, today);
+        let r#gen = self.stats_gen;
         let Some(inputs) = self.year_inputs(self.shown_person(), year) else {
-            return Task::none();
+            let result = Err(HISTORY_UNUSABLE.to_owned());
+            return Task::done(Message::Stats(StatsMsg::Loaded(r#gen, result)));
         };
         let (client, user_id) = match self.own_requests(inputs.user_id) {
             Ok(request) => request,
             Err(profile_first) => return profile_first,
         };
-        let r#gen = self.stats_gen;
 
         Task::perform(
             async move {
@@ -188,7 +189,11 @@ impl EasyHarvest {
         to_message: impl Fn(Result<(YearBalance, HolidayStats), String>) -> Message + Send + 'static,
     ) -> Task<Message> {
         let Some(inputs) = self.year_inputs(who, year) else {
-            return Task::none();
+            return if self.has_usable_history() {
+                Task::none()
+            } else {
+                Task::done(to_message(Err(HISTORY_UNUSABLE.to_owned())))
+            };
         };
         let (client, user_id) = match self.own_requests(inputs.user_id) {
             Ok(request) => request,
@@ -400,40 +405,6 @@ impl EasyHarvest {
             non_billable_hours,
             billable_pct,
             projects,
-        });
-    }
-
-    pub(super) fn recompute_vacation_summary(&mut self) {
-        let Some(inputs) = self.year_inputs(self.shown_person(), self.vacation.year) else {
-            self.vacation.summary = None;
-            return;
-        };
-        let today = self.now.date();
-
-        // Single pass: parse the date once per entry and bucket into used vs booked.
-        let entries = &self.vacation.entries;
-        let (used_days, booked_days) = entries
-            .iter()
-            .filter(|e| inputs.holiday_task_ids.contains(&e.task.id))
-            .filter_map(|e| {
-                Date::parse_iso(&e.spent_date).map(|d| (d, inputs.hours.days(e.hours, d)))
-            })
-            .fold((0.0_f64, 0.0_f64), |(used, booked), (d, days)| {
-                if d <= today {
-                    (used + days, booked)
-                } else {
-                    (used, booked + days)
-                }
-            });
-
-        let total_days = inputs.total_holiday_days;
-        let days_remaining = total_days - used_days - booked_days;
-        self.vacation.summary = Some(VacationSummary {
-            used_days,
-            booked_days,
-            days_remaining,
-            total_days,
-            carryover_days: inputs.carried.vacation_days,
         });
     }
 

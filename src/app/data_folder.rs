@@ -188,14 +188,18 @@ impl EasyHarvest {
     /// Returns `false` when a save this needed failed.
     fn adopt_settings(&mut self, found: Option<Settings>) -> bool {
         let Some(mut found) = found else {
+            // The marker tells of the old folder. Nobody is taken over from a folder without
+            // settings: it may still be syncing. The next start reads the ones saved here.
+            self.settings.pensum_history_since = None;
+            self.pensum.set_settings_known(false);
             let missing = Settings::new(self.settings.data_dir.clone());
             self.settings_seen = settings_file::seen(&missing);
             return self.save_settings_or_warn();
         };
         self.settings_seen = settings_file::seen(&found);
+        self.pensum.set_settings_known(true);
         found.autostart = self.settings.autostart;
         let account = std::mem::replace(&mut self.settings, found).account_id;
-        self.fill_profile_form();
         self.settings_form.web_address_input = self
             .settings
             .harvest_web_address

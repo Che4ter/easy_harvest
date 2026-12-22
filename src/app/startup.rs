@@ -3,9 +3,10 @@
 
 use std::path::Path;
 
-use super::profile::field_text;
+use super::pensum::old_percentage;
+use super::profile::{field_text, percentage_text};
 use super::{
-    BootstrapConfig, Favorites, OvertimeAdjustmentStore, ProjectTrackingPageState,
+    BootstrapConfig, Favorites, OvertimeAdjustmentStore, PensumState, ProjectTrackingPageState,
     SettingsFormState, SettingsWrites, Templates, WorkDayStore, midnight,
 };
 use easy_harvest_core::state::settings::Settings;
@@ -28,6 +29,7 @@ pub(super) struct StartupStores {
     pub(super) project_tracking: ProjectTrackingPageState,
     pub(super) overtime_adjustments: Tracked<OvertimeAdjustmentStore>,
     pub(super) team_settings: Tracked<TeamSettings>,
+    pub(super) pensum: PensumState,
     /// The days the midnight split wrote.
     pub(super) split_days: Vec<WorkDay>,
     pub(super) banner: Option<String>,
@@ -39,6 +41,16 @@ pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
         Some(earlier) => format!("{earlier}\n{banner}"),
         None => banner,
     });
+}
+
+/// [`append_banner`], unless the banner has this line already.
+pub(crate) fn append_banner_once(slot: &mut Option<String>, line: &str) {
+    let is_shown = slot
+        .as_deref()
+        .is_some_and(|b| b.lines().any(|l| l == line));
+    if !is_shown {
+        append_banner(slot, line.to_owned());
+    }
 }
 
 /// Append what is said about the `problems` of loads to the error banner, if any.
@@ -108,6 +120,7 @@ pub(super) fn load_startup_stores(
     problems.extend(problem);
     let (team_settings, problem) = easy_harvest_store::team::load(&settings.data_dir);
     problems.extend(problem);
+    let pensum = PensumState::load(&settings, found);
     let (split, split_days) = midnight::split_at_startup(
         &settings,
         &mut work_day_store,
@@ -131,6 +144,7 @@ pub(super) fn load_startup_stores(
         project_tracking,
         overtime_adjustments,
         team_settings,
+        pensum,
         split_days,
         banner,
     }
@@ -190,7 +204,7 @@ pub(super) fn join_notices(banner: Option<String>, logging_notice: Option<&str>)
 pub(super) fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState {
     let init_data_dir = settings.data_dir.display().to_string();
     let init_weekly = field_text(settings.total_weekly_hours);
-    let init_pct = field_text(settings.work_percentage * 100.0);
+    let init_pct = percentage_text(old_percentage(settings.work_percentage));
     let init_holidays = settings.total_holiday_days_per_year.to_string();
     let init_first_work_day = settings
         .first_work_day

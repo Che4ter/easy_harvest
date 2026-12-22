@@ -54,6 +54,7 @@ mod entry_save;
 #[cfg(test)]
 mod harvest_stub;
 mod midnight;
+mod pensum;
 mod person;
 mod profile;
 mod project_tracking;
@@ -84,7 +85,10 @@ pub(crate) use entries::template_choice_message;
 pub use entries::{EntryForm, EntryMsg};
 pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
 pub use midnight::MidnightState;
+pub(crate) use pensum::HISTORY_UNUSABLE;
+pub use pensum::{PensumMsg, PensumState};
 pub use person::Person;
+pub(crate) use profile::percentage_text;
 pub use project_tracking::{
     BudgetForm, BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };
@@ -203,6 +207,9 @@ pub enum Message {
 
     // Team
     Team(TeamMsg),
+
+    // Pensum history
+    Pensum(PensumMsg),
 
     // Unsubmitted-weeks warning
     Unsubmitted(UnsubmittedMsg),
@@ -344,6 +351,8 @@ pub struct EasyHarvest {
     pub project_tracking: ProjectTrackingPageState,
     pub team_settings: Tracked<easy_harvest_core::state::team::TeamSettings>,
     pub team: TeamPageState,
+    /// The pensum history of the user and the team members, with their computed carryover.
+    pub pensum: PensumState,
     pub date_picker: DatePickerState,
 
     pub window_id: Option<window::Id>,
@@ -548,6 +557,7 @@ impl EasyHarvest {
             billable: BillablePageState::new(today.year()),
             project_tracking: stores.project_tracking,
             team_settings: stores.team_settings,
+            pensum: stores.pensum,
             team: TeamPageState::new(),
             window_id: None,
             update_state: UpdateState::Idle,
@@ -575,6 +585,7 @@ impl EasyHarvest {
             tray_update_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
         };
 
+        state.start_with_loaded_history();
         state.apply_token_load(loaded_token);
         let task = state.open_window_and_start_load();
 
@@ -688,6 +699,7 @@ impl EasyHarvest {
             now_stamp,
             zone,
             settings_seen: easy_harvest_store::settings::seen(&settings),
+            pensum: PensumState::load(&settings, true),
             settings,
             settings_writes: SettingsWrites::Allowed,
             client: None,

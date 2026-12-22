@@ -241,7 +241,9 @@ fn startup_reports_a_failed_settings_save() {
 fn a_split_never_writes_settings() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = started_jan14(dir.path());
+    app.start_with_loaded_history();
     app.settings.midnight_split_since = None;
+    let before = std::fs::read(dir.path().join("settings.json")).unwrap();
     app.work_day_edit.edit_mode = true;
     app.clock = fixed(JAN15_0030);
     tick(&mut app);
@@ -249,7 +251,8 @@ fn a_split_never_writes_settings() {
     tick(&mut app);
     send(&mut app, WorkDayMsg::End);
     assert_eq!(app.settings.midnight_split_since, None);
-    assert!(!dir.path().join("settings.json").exists());
+    let after = std::fs::read(dir.path().join("settings.json")).unwrap();
+    assert_eq!(after, before);
 }
 
 #[test]

@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::pensum::WorkHours;
-use crate::stats::{HolidayStats, YearBalance};
+use crate::state::pensum_history::ComputedCarryover;
 use crate::time::Date;
 
 // ---------------------------------------------------------------------------
@@ -25,24 +25,20 @@ pub struct YearCarryover {
     #[serde(default)]
     pub overtime_hours: f64,
     /// True when the user manually entered this entry via the Settings UI.
-    /// Auto-computed entries (from `CarryoverSyncLoaded` / `StatsMsg::Loaded`) are
-    /// false so that a Reset clears them while preserving manual overrides.
+    /// The others are copies of the computed carryover for versions before 1.14, which is kept
+    /// in `pensum_history.json`; a Reset clears them while preserving manual overrides.
     #[serde(default)]
     pub is_user_defined: bool,
 }
 
 impl YearCarryover {
-    /// What the year before `year` hands over: its balance and its remaining vacation.
-    pub fn from_previous_year(
-        year: i32,
-        balance: &YearBalance,
-        holidays: &HolidayStats,
-        hours: &WorkHours,
-    ) -> Self {
+    /// The entry that carries what was `computed` into `year`, its vacation in the hours of
+    /// 1 January: the opposite of [`YearCarryover::vacation_days`].
+    pub fn of_computed(year: i32, computed: ComputedCarryover, hours: &WorkHours) -> Self {
         let daily = Date::new(year, 1, 1).map_or(0.0, |start| hours.daily_hours(start));
         Self {
-            overtime_hours: balance.total_balance,
-            holiday_hours: holidays.days_remaining * daily,
+            overtime_hours: computed.overtime_hours,
+            holiday_hours: computed.vacation_days * daily,
             ..Self::default()
         }
     }
@@ -200,7 +196,6 @@ mod tests {
 
     use super::*;
     use crate::pensum::{Pensum, PensumChange, Percentage};
-    use crate::stats::PeriodStats;
 
     /// 41 hours a week, 100 % and from `date` on 80 %.
     fn reduced_from(date: Date) -> WorkHours {
@@ -216,22 +211,10 @@ mod tests {
 
     #[test]
     fn carried_days_stay_the_same_whenever_the_pensum_changes() {
-        let balance = YearBalance {
-            period: PeriodStats {
-                total_hours: 0.0,
-                expected_hours: 0.0,
-                balance_hours: 0.0,
-                working_days_expected: 0,
-                days_with_entries: 0,
-            },
-            carryover_hours: 0.0,
-            manual_adjustments_hours: 0.0,
-            total_balance: 12.0,
-        };
-        let holidays = HolidayStats {
-            days_taken: 15.0,
-            days_remaining: 10.0,
-            total_days: 25.0,
+        let computed = ComputedCarryover {
+            vacation_days: 10.0,
+            overtime_hours: 12.0,
+            adopted: false,
         };
         // In the year before, on the day the days are carried over, and after it.
         for (change, stored) in [
@@ -240,7 +223,7 @@ mod tests {
             (Date::new(2027, 1, 2), 82.0),
         ] {
             let hours = reduced_from(change.unwrap());
-            let entry = YearCarryover::from_previous_year(2027, &balance, &holidays, &hours);
+            let entry = YearCarryover::of_computed(2027, computed, &hours);
             assert_eq!(entry.overtime_hours, 12.0);
             assert!((entry.holiday_hours - stored).abs() < 1e-9, "{entry:?}");
             let days = entry.vacation_days(2027, &hours);

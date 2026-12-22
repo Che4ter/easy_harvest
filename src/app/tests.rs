@@ -1915,15 +1915,13 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
 
 // `ImpersonationExit` clears `error_banner`, so the delegation must happen
 // *before* `save_team_or_warn()` — otherwise removing the impersonated member
-// while the settings file cannot be written silently swallows the save error.
+// while the team file cannot be written silently swallows the save error.
 #[test]
 fn remove_impersonated_member_keeps_save_failure_banner() {
     let dir = tempfile::tempdir().unwrap();
-    // A regular file where the data dir should be ⇒ every save fails.
-    let blocked = dir.path().join("blocked");
-    std::fs::write(&blocked, b"not a directory").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.data_dir = blocked;
+    // A folder where the team file should be ⇒ its save fails, the pensum history's does not.
+    std::fs::create_dir(dir.path().join("team_settings.json")).unwrap();
     app.team_settings.members.push(team_member(9, "Sam"));
     app.impersonating = Some(9);
 

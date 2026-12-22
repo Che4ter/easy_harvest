@@ -1,10 +1,8 @@
 use super::super::harvest_stub::{client, entry, entry_json, entry_list, run, stub};
 use super::super::{Message, NavMsg, TeamMsg};
 use super::*;
-use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::overtime_adjustments::{OvertimeAdjustment, OvertimeAdjustmentStore};
 use easy_harvest_core::state::team::TeamMember;
-use std::collections::BTreeMap;
 
 /// The user at 100 % and the member 9 at 50 % of 41 hours a week.
 fn app(dir: &std::path::Path) -> EasyHarvest {

@@ -1,7 +1,10 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
-use super::EasyHarvest;
+use super::pensum::{HistorySaveError, clear_computed, old_percentage, set_in_force};
 use super::settings::ProfileError;
+use super::settings_save::{SettingsSaveError, SettingsWrites};
+use super::{EasyHarvest, Message, Person, Task, ValidatedProfile};
+use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::time::Date;
 
 /// Decimals of a number field, and of the full-time week computed from two of them. Enough that
@@ -25,6 +28,11 @@ pub(super) fn field_value(text: &str, typed: f64, stored: f64) -> f64 {
     } else {
         typed
     }
+}
+
+/// A pensum as the percentage fields show it.
+pub(crate) fn percentage_text(pensum: Percentage) -> String {
+    field_text(pensum.share() * 100.0)
 }
 
 /// `v` without the noise of a division, to the digits a number field shows.
@@ -51,12 +59,98 @@ pub(super) fn parse_first_work_day(text: &str) -> Result<Option<Date>, ProfileEr
     Ok(Some(date))
 }
 
+/// Why a profile was not saved. `Display` is the text the form shows.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum ProfileSaveError {
+    #[error(transparent)]
+    History(#[from] HistorySaveError),
+    #[error(transparent)]
+    Settings(#[from] SettingsSaveError),
+}
+
 impl EasyHarvest {
+    /// The share behind a percentage field: the pensum in force while the field still shows
+    /// it, because the field shows fewer digits, otherwise the `typed` one.
+    pub(super) fn own_percentage_value(&self, text: &str, typed: f64) -> f64 {
+        let in_force = self.pensum_today(Person::Own);
+        if text.trim() == percentage_text(in_force) {
+            in_force.share()
+        } else {
+            typed
+        }
+    }
+
+    /// Saves the profile, the pensum history first, and calculates the carryovers again that
+    /// another first work day or full-time week makes wrong.
+    ///
+    /// # Errors
+    ///
+    /// - [`ProfileSaveError::History`] when the history has to change and cannot be saved; the
+    ///   settings stay as they were.
+    /// - [`ProfileSaveError::Settings`] when the settings cannot be saved.
+    pub(super) fn store_profile(
+        &mut self,
+        profile: &ValidatedProfile,
+    ) -> Result<Task<Message>, ProfileSaveError> {
+        if self.settings_writes == SettingsWrites::Blocked {
+            self.warn_settings_blocked();
+            return Err(SettingsSaveError::Blocked.into());
+        }
+        let today = self.now.date();
+        let percentage = old_percentage(profile.percentage);
+        let has_new_start = self.settings.first_work_day != profile.first_work_day;
+        let has_new_week =
+            self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();
+        let mut outdated = Vec::new();
+        if has_new_start {
+            outdated.push(Person::Own);
+        }
+        // Every member's stored carryover was calculated with the lead's full-time week.
+        if has_new_week && self.settings.team_lead_mode {
+            let members = self.team_settings.members.iter();
+            outdated.extend(members.map(|m| Person::Member(m.harvest_user_id)));
+        }
+
+        let before = self.settings.clone();
+        self.settings.total_weekly_hours = profile.weekly_hours;
+        self.settings.total_holiday_days_per_year = profile.holidays;
+        self.settings.first_work_day = profile.first_work_day;
+        let was_known = self.pensum.set_settings_known(true);
+        let needs_history = !outdated.is_empty()
+            || self.pensum_today(Person::Own) != percentage
+            || (self.has_usable_history() && self.person_pensum(Person::Own).is_none());
+        if needs_history {
+            let saved = self.change_history(|history| {
+                set_in_force(history, Person::Own, percentage, today);
+                clear_computed(history, &outdated);
+            });
+            if let Err(e) = saved {
+                self.settings = before;
+                self.pensum.set_settings_known(was_known);
+                return Err(e.into());
+            }
+            self.supersede_carryover_syncs(&outdated);
+        }
+        let changed = self.update_old_fields();
+        let saved = self.save_settings();
+        if changed.team {
+            self.save_team_or_warn();
+        }
+        saved?;
+        self.recompute_expected_hours();
+        self.recompute_vacation_summary();
+        let syncs = outdated
+            .into_iter()
+            .map(|who| self.start_carryover_sync(who));
+        Ok(Task::batch(syncs.collect::<Vec<_>>()))
+    }
+
     /// Shows the saved profile in the settings form.
     pub(super) fn fill_profile_form(&mut self) {
+        let percentage = percentage_text(self.pensum_today(Person::Own));
         let form = &mut self.settings_form;
         form.weekly_hours_input = field_text(self.settings.total_weekly_hours);
-        form.percentage_input = field_text(self.settings.work_percentage * 100.0);
+        form.percentage_input = percentage;
         form.holidays_input = self.settings.total_holiday_days_per_year.to_string();
         form.first_work_day_input = self.settings.first_work_day.map_or_default(Date::swiss);
     }

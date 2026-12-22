@@ -1,7 +1,10 @@
 //! Whose hours and vacation are calculated, and what a calculation needs to know of them.
 
+use std::collections::BTreeMap;
+
 use super::EasyHarvest;
-use easy_harvest_core::holidays::effective_holiday_days;
+use super::pensum::old_percentage;
+use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::time::Date;
 
@@ -42,23 +45,57 @@ impl EasyHarvest {
             .map_or(Person::Own, |m| Person::Member(m.harvest_user_id))
     }
 
-    /// The full-time week of the settings with the person's pensum.
+    /// The full-time week of the settings with the person's pensum history.
     ///
-    /// A percentage of 0 or out of range, and a member who does not exist, count as 100 %.
+    /// Without an entry there, or while it cannot be used, the percentage of the old field
+    /// holds for every date; a member who does not exist counts as 100 %.
     pub(crate) fn work_hours(&self, who: Person) -> WorkHours {
-        let share = match who {
-            Person::Own => Some(self.settings.work_percentage),
-            Person::Member(id) => self.team_settings.member(id).map(|m| m.work_percentage),
+        let old_field = || {
+            let share = match who {
+                Person::Own => Some(self.settings.work_percentage),
+                Person::Member(id) => self.team_settings.member(id).map(|m| m.work_percentage),
+            };
+            Pensum::constant(share.map_or(Percentage::FULL, old_percentage))
         };
-        let percentage = share.and_then(Percentage::new).unwrap_or(Percentage::FULL);
         WorkHours {
             weekly: self.settings.total_weekly_hours,
-            pensum: Pensum::constant(percentage),
+            pensum: self
+                .person_pensum(who)
+                .map_or_else(old_field, |person| person.pensum.clone()),
         }
     }
 
-    /// `None` when the member does not exist.
+    /// What `who` carries into `year`: the typed entry, else the computed one, else nothing.
+    /// Of a person without an entry in the history every entry of the old field counts.
+    fn carried_into(
+        &self,
+        who: Person,
+        year: i32,
+        old: &BTreeMap<i32, YearCarryover>,
+        hours: &WorkHours,
+    ) -> Carried {
+        let person = self.person_pensum(who);
+        let old = old
+            .get(&year)
+            .filter(|entry| entry.is_user_defined || person.is_none());
+        let computed = person.and_then(|p| p.carryover.get(&year));
+        let (vacation_days, overtime_hours) = match (old, computed) {
+            (Some(entry), _) => (entry.vacation_days(year, hours), entry.overtime_hours),
+            (None, Some(computed)) => (computed.vacation_days, computed.overtime_hours),
+            (None, None) => (0.0, 0.0),
+        };
+        Carried {
+            vacation_days,
+            overtime_hours,
+        }
+    }
+
+    /// `None` when the member does not exist and while the pensum history cannot be used: then
+    /// no balance and no vacation is right.
     pub(super) fn year_inputs(&self, who: Person, year: i32) -> Option<YearInputs> {
+        if !self.has_usable_history() {
+            return None;
+        }
         let hours = self.work_hours(who);
         let (user_id, days_per_year, first_work_day, carryover, holiday_task_ids, adjustments) =
             match who {
@@ -82,16 +119,7 @@ impl EasyHarvest {
                     )
                 }
             };
-        let carried = carryover.get(&year).map_or(
-            Carried {
-                vacation_days: 0.0,
-                overtime_hours: 0.0,
-            },
-            |entry| Carried {
-                vacation_days: entry.vacation_days(year, &hours),
-                overtime_hours: entry.overtime_hours,
-            },
-        );
+        let carried = self.carried_into(who, year, carryover, &hours);
         Some(YearInputs {
             user_id,
             total_holiday_days: effective_holiday_days(

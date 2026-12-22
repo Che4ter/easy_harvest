@@ -1,6 +1,7 @@
 //! The one way the app saves `settings.json`: only what this session changed, and
 //! never while the file could not be read at startup.
 
+use super::startup::append_banner_once;
 use super::{EasyHarvest, append_banner, append_problem_banner};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
@@ -71,6 +72,7 @@ impl EasyHarvest {
             &mut self.settings_seen,
         )?;
         append_problem_banner(&mut self.error_banner, corrupt.map(LoadProblem::Corrupt));
+        self.reread_history_if_changed_outside();
         // Another computer changed the profile meanwhile: show and use its values.
         if profile_of(&self.settings) != profile {
             self.fill_profile_form();
@@ -82,13 +84,7 @@ impl EasyHarvest {
 
     /// Add [`SETTINGS_UNREADABLE`] to the error banner unless it shows already.
     pub(super) fn warn_settings_blocked(&mut self) {
-        if !self
-            .error_banner
-            .as_deref()
-            .is_some_and(|b| b.lines().any(|line| line == SETTINGS_UNREADABLE))
-        {
-            append_banner(&mut self.error_banner, SETTINGS_UNREADABLE.to_owned());
-        }
+        append_banner_once(&mut self.error_banner, SETTINGS_UNREADABLE);
     }
 
     /// [`Self::save_settings`]; a write error is added to the error banner.

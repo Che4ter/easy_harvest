@@ -326,11 +326,11 @@ impl EasyHarvest {
                 Task::done(Message::Settings(SettingsMsg::CarryoverSave))
             }
 
-            SettingsMsg::CarryoverDelete(year) => self.on_settings_carryover_delete(year),
+            SettingsMsg::CarryoverDelete(year) => self.on_carryover_delete(Person::Own, year),
 
-            SettingsMsg::CarryoverReset => self.on_settings_carryover_reset(),
+            SettingsMsg::CarryoverReset => self.on_carryover_reset(Person::Own),
 
-            SettingsMsg::CarryoverSyncStart => self.on_settings_carryover_sync_start(),
+            SettingsMsg::CarryoverSyncStart => self.start_carryover_sync(Person::Own),
 
             SettingsMsg::CarryoverSyncLoaded(r#gen, year, result) => {
                 self.on_settings_carryover_sync_loaded(r#gen, year, result)
@@ -600,7 +600,7 @@ impl EasyHarvest {
                 self.harvest_user_id = None;
                 let task = self.load_profile();
                 // Pre-fill wizard profile form from current settings defaults.
-                let eff = self.settings.total_weekly_hours * self.settings.work_percentage;
+                let eff = self.work_hours(Person::Own).weekly_hours(self.now.date());
                 self.fill_profile_form();
                 self.settings_form.weekly_hours_input = field_text(eff);
                 self.settings_form.wizard_hours_manual = false;
@@ -668,7 +668,8 @@ impl EasyHarvest {
                 return Task::none();
             }
         };
-        let work_percentage = pensum / 100.0;
+        let work_percentage =
+            self.own_percentage_value(&self.settings_form.percentage_input, pensum / 100.0);
         // The field shows the hours of the part-time week, rounded: unless other hours were
         // typed, the full-time week stays exactly as it is.
         let full_time = self.settings.total_weekly_hours;
@@ -696,28 +697,25 @@ impl EasyHarvest {
                 Some("Vacation days must be a whole number (0–365).".into());
             return Task::none();
         };
-        let fwd_changed = self.settings.first_work_day != first_work_day;
-        self.settings.total_weekly_hours = total_weekly_hours;
-        self.settings.work_percentage = work_percentage;
-        self.settings.first_work_day = first_work_day;
-        self.settings.total_holiday_days_per_year = holidays;
         let web_address = normalize_web_address(&self.settings_form.web_address_input);
         self.settings_form.web_address_input = web_address.clone().unwrap_or_default();
         self.settings.harvest_web_address = web_address;
-        // Sync form inputs so the Settings page shows the correct values.
-        self.fill_profile_form();
-        if let Err(e) = self.save_settings() {
-            self.settings_form.profile_error = Some(format!("Save failed: {e}"));
-            return Task::none();
-        }
-        self.recompute_expected_hours();
-        self.recompute_vacation_summary();
-        self.wizard_step = 1; // clear wizard flag (client is set, so step 1 never shows)
-        let carryover = if fwd_changed {
-            self.update_settings(SettingsMsg::CarryoverReset)
-        } else {
-            Task::none()
+        let saved = self.store_profile(&ValidatedProfile {
+            weekly_hours: total_weekly_hours,
+            percentage: work_percentage,
+            holidays,
+            first_work_day,
+        });
+        let carryover = match saved {
+            Ok(task) => task,
+            Err(e) => {
+                self.settings_form.profile_error = Some(format!("Save failed: {e}"));
+                return Task::none();
+            }
         };
+        // The Settings page shows the values as they are saved.
+        self.fill_profile_form();
+        self.wizard_step = 1; // clear wizard flag (client is set, so step 1 never shows)
         Task::batch([self.open_day_page(), carryover])
     }
 
@@ -777,95 +775,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Removes the year's carryover and saves the settings.
-    fn on_settings_carryover_delete(&mut self, year: i32) -> Task<Message> {
-        self.settings.carryover.remove(&year);
-        self.save_settings_or_warn();
-        self.recompute_vacation_summary();
-        Task::none()
-    }
-
-    /// Drops the auto-computed carryovers and restarts the background sync.
-    fn on_settings_carryover_reset(&mut self) -> Task<Message> {
-        // Keep only user-defined entries; clear all auto-computed ones.
-        self.settings.carryover.retain(|_, v| v.is_user_defined);
-        // Re-seed the first-year zero entry so the auto-compute chain has a
-        // known starting point — but only if it doesn't already exist as
-        // a user-defined entry.
-        if let Some(fwd) = self.settings.first_work_day {
-            self.settings.carryover.entry(fwd.year()).or_default();
-        }
-        self.save_settings_or_warn();
-        self.recompute_vacation_summary();
-        // Starting a fresh chain invalidates any chain already in flight.
-        self.carryover_sync_gen += 1;
-        // Re-run background sync for all past years.
-        self.update_settings(SettingsMsg::CarryoverSyncStart)
-    }
-
-    /// Starts loading the first year without a carryover; later years chain from each result.
-    fn on_settings_carryover_sync_start(&mut self) -> Task<Message> {
-        let current_year = self.now.date().year();
-        let Some(fwd) = self.settings.first_work_day else {
-            return Task::none();
-        };
-        let start = fwd.year();
-        // Years must be loaded sequentially: carryover[N] depends on the
-        // computed result of year N-1.  Fire only the first missing year;
-        // CarryoverSyncLoaded will chain to the next one when it arrives.
-        if let Some(first_missing) = easy_harvest_core::stats::first_missing_carryover_year(
-            &self.settings.carryover,
-            start,
-            current_year,
-        ) {
-            self.load_carryover_sync_task(first_missing, self.carryover_sync_gen)
-        } else {
-            Task::none()
-        }
-    }
-
-    /// Stores the next year's carryover unless the user defined it, then continues the chain.
-    /// A failed request stores nothing and ends the chain; the next start tries again.
-    fn on_settings_carryover_sync_loaded(
-        &mut self,
-        r#gen: u64,
-        year: i32,
-        result: Result<(YearBalance, HolidayStats), String>,
-    ) -> Task<Message> {
-        if r#gen != self.carryover_sync_gen {
-            // Superseded by a newer CarryoverReset — discard.
-            return Task::none();
-        }
-        let next = year + 1;
-        match result {
-            Ok((balance, holidays)) => {
-                // skip overwrite when the user has manually
-                // defined a carryover for `next` — preserve their value.
-                let user_defined = self
-                    .settings
-                    .carryover
-                    .get(&next)
-                    .is_some_and(|c| c.is_user_defined);
-                if !user_defined {
-                    let hours = self.work_hours(Person::Own);
-                    self.settings.carryover.insert(
-                        next,
-                        YearCarryover::from_previous_year(next, &balance, &holidays, &hours),
-                    );
-                    self.save_settings_or_warn();
-                    self.recompute_vacation_summary();
-                }
-            }
-            Err(e) => {
-                self.warn_carryover_failed(next, &e);
-                return Task::none();
-            }
-        }
-        // Chain to the next missing year (if any).
-        self.update_settings(SettingsMsg::CarryoverSyncStart)
-    }
-
-    /// Saves the profile; resets the personal carryover if the first work day changed and the team carryovers if the weekly hours changed.
+    /// Validates and saves the profile.
     fn on_settings_save_profile(&mut self) -> Task<Message> {
         let mut profile = match self.settings_form.validate_profile() {
             Ok(p) => p,
@@ -879,45 +789,18 @@ impl EasyHarvest {
             profile.weekly_hours,
             self.settings.total_weekly_hours,
         );
-        let percentage = self.settings.work_percentage;
-        if self.settings_form.percentage_input.trim() == field_text(percentage * 100.0) {
-            profile.percentage = percentage;
-        }
-        let fwd_changed = self.settings.first_work_day != profile.first_work_day;
-        let weekly_hours_changed =
-            self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();
-        self.settings.total_weekly_hours = profile.weekly_hours;
-        self.settings.work_percentage = profile.percentage;
-        self.settings.total_holiday_days_per_year = profile.holidays;
-        self.settings.first_work_day = profile.first_work_day;
-        match self.save_settings() {
-            Ok(()) => {
+        profile.percentage =
+            self.own_percentage_value(&self.settings_form.percentage_input, profile.percentage);
+        match self.store_profile(&profile) {
+            Ok(task) => {
                 self.settings_form.saved.profile = true;
                 self.settings_form.profile_error = None;
-                self.recompute_expected_hours();
-                self.recompute_vacation_summary();
+                task
             }
             Err(e) => {
                 self.settings_form.profile_error = Some(format!("Save failed: {e}"));
+                Task::none()
             }
-        }
-        let personal_reset = fwd_changed.then(|| {
-            // Re-seed and re-sync so any carryover entries computed before
-            // first_work_day was configured (or for a different start date)
-            // don't carry incorrect values forward.
-            self.update_settings(SettingsMsg::CarryoverReset)
-        });
-        let team_reset = weekly_hours_changed.then(|| {
-            // Every team member's stored carryover was computed using
-            // this weekly-hours value as their baseline — see
-            // `reset_all_team_carryovers`.
-            self.reset_all_team_carryovers()
-        });
-        match (personal_reset, team_reset) {
-            (Some(a), Some(b)) => Task::batch([a, b]),
-            (Some(a), None) => a,
-            (None, Some(b)) => b,
-            (None, None) => Task::none(),
         }
     }
 

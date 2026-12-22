@@ -305,9 +305,9 @@ fn write_split(
 }
 
 impl EasyHarvest {
-    /// After each clock read: a forward date change makes the split pending,
-    /// and a pending split runs unless an edit is open on a date it would
-    /// write. A backward change only updates the last-seen date. Returns the
+    /// After each clock read: a forward date change puts a planned pensum
+    /// change in force and makes the split pending, and a pending split runs
+    /// unless an edit is open on a date it would write. A backward change only updates the last-seen date. Returns the
     /// date before a forward change; the view follows it after the message
     /// (`follow_midnight`), so the message acts on the day the user saw.
     ///
@@ -319,6 +319,7 @@ impl EasyHarvest {
         let moved_forward = today > previous;
         if moved_forward {
             self.midnight.pending = true;
+            self.follow_pensum_since(previous);
         }
         if !self.midnight.pending {
             return None;

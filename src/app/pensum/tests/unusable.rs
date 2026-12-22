@@ -1,0 +1,349 @@
+//! A history that cannot be used: nothing is calculated from it and nothing writes its file.
+
+use super::*;
+
+/// How the history of a folder that had one cannot be used.
+const WAYS: [&str; 3] = ["missing", "damaged", "unreadable"];
+
+/// A folder that was used by this version, whose history then went the given way.
+fn folder(way: &str) -> tempfile::TempDir {
+    let dir = old_folder();
+    drop(started(dir.path()));
+    let file = dir.path().join(HISTORY);
+    std::fs::remove_file(&file).unwrap();
+    match way {
+        "damaged" => std::fs::write(&file, "{ \"own\": {").unwrap(),
+        // Reading a folder as a file fails for every user, root included.
+        "unreadable" => std::fs::create_dir(&file).unwrap(),
+        _ => {}
+    }
+    dir
+}
+
+/// What lies at the path of the history: nothing, a folder or the bytes of a file.
+fn at_history(dir: &Path) -> (bool, Option<Vec<u8>>) {
+    let file = dir.join(HISTORY);
+    (file.is_dir(), std::fs::read(file).ok())
+}
+
+#[test]
+fn it_shows_no_balance_and_no_vacation_and_says_so() {
+    for way in WAYS {
+        let dir = folder(way);
+        let mut app = started(dir.path());
+        assert!(!app.has_usable_history(), "{way}");
+        let banner = app.error_banner.clone().unwrap();
+        assert!(
+            banner.lines().any(|line| line == HISTORY_UNUSABLE),
+            "{way}: {banner}"
+        );
+        assert!(app.history_problem().unwrap().contains(HISTORY), "{way}");
+        for who in [Person::Own, SAM] {
+            assert!(app.year_inputs(who, 2025).is_none(), "{way}");
+        }
+        app.recompute_vacation_summary();
+        assert!(app.vacation.summary.is_none(), "{way}");
+        assert_eq!(app.pensum_changed_outside(Person::Own), None, "{way}");
+        // The day view goes on with the old field.
+        assert!((app.cached_expected_hours - 6.56).abs() < 1e-9, "{way}");
+    }
+}
+
+#[tokio::test]
+async fn the_statistics_page_ends_loading_with_the_reason() {
+    let dir = folder("missing");
+    let mut app = started(dir.path());
+    app.error_banner = None;
+    app.loading = true;
+    let task = app.load_stats_task();
+    for message in super::super::super::harvest_stub::messages(task).await {
+        send(&mut app, message);
+    }
+    assert!(!app.loading);
+    assert_eq!(app.error_banner.as_deref(), Some(HISTORY_UNUSABLE));
+}
+
+/// What an action is called, and the action.
+type Action = (&'static str, fn(&mut EasyHarvest));
+
+/// Every action that saves the history when it can be used.
+fn saving_actions() -> Vec<Action> {
+    vec![
+        ("save the profile", |app| {
+            app.settings_form.percentage_input = "60".into();
+            app.settings_form.first_work_day_input = "01.02.2023".into();
+            app.settings_form.weekly_hours_input = "42".into();
+            send(app, Message::Settings(SettingsMsg::SaveProfile));
+        }),
+        ("finish the wizard", |app| {
+            app.settings_form.percentage_input = "60".into();
+            app.settings_form.weekly_hours_input = "24".into();
+            send(app, Message::Settings(SettingsMsg::WizardProfileContinue));
+        }),
+        ("toggle a setting", |app| {
+            send(app, Message::Settings(SettingsMsg::TeamLeadModeToggle));
+        }),
+        ("delete a carryover", |app| {
+            send(app, Message::Settings(SettingsMsg::CarryoverDelete(2025)));
+            send(app, Message::Team(TeamMsg::CarryoverDelete(9, 2025)));
+        }),
+        ("recalculate", |app| {
+            send(app, Message::Settings(SettingsMsg::CarryoverReset));
+            send(app, Message::Team(TeamMsg::CarryoverReset(9)));
+        }),
+        ("receive a carryover", |app| {
+            let r#gen = app.carryover_sync_gen;
+            let own = SettingsMsg::CarryoverSyncLoaded(r#gen, 2025, Ok(year_result()));
+            send(app, Message::Settings(own));
+            let sam = TeamMsg::CarryoverSyncLoaded(9, 0, 2025, Ok(year_result()));
+            send(app, Message::Team(sam));
+        }),
+        ("receive the statistics of a past year", |app| {
+            app.settings.carryover.remove(&2025);
+            app.overtime_year = 2024;
+            let (balance, holidays) = year_result();
+            let loaded = StatsMsg::Loaded(app.stats_gen, Ok((balance, holidays, Vec::new())));
+            send(app, Message::Stats(loaded));
+        }),
+        ("save a member", |app| {
+            app.team.work_percentage_inputs.insert(9, "80".into());
+            app.team
+                .first_work_day_inputs
+                .insert(9, "01.02.2024".into());
+            send(app, Message::Team(TeamMsg::MemberSave(9)));
+        }),
+        ("add a member", |app| {
+            app.team.add_form.id_input = "10".into();
+            app.team.add_form.name_input = "Kim".into();
+            send(app, Message::Team(TeamMsg::AddMember));
+        }),
+        ("remove a member", |app| {
+            send(app, Message::Team(TeamMsg::RemoveMember(9)));
+        }),
+        ("pass midnight", |app| read_clock_on(app, d(2025, 1, 16))),
+        ("sign in", |app| {
+            app.settings.zero_carryovers_checked = None;
+            let user = super::super::super::CurrentUserInfo {
+                id: 1,
+                is_admin: false,
+            };
+            send(app, Message::CurrentUserLoaded(Ok(user)));
+        }),
+        ("ignore a change", |app| {
+            app.settings.work_percentage = 0.6;
+            send(app, Message::Pensum(PensumMsg::IgnoreOutside(Person::Own)));
+        }),
+        ("try again", |app| {
+            send(app, Message::Pensum(PensumMsg::TryAgain));
+        }),
+        ("log out", |app| {
+            send(app, Message::Settings(SettingsMsg::Disconnect));
+        }),
+    ]
+}
+
+#[test]
+fn no_action_that_saves_touches_its_file() {
+    for way in WAYS {
+        let dir = folder(way);
+        let before = at_history(dir.path());
+        for (name, action) in saving_actions() {
+            let mut app = started(dir.path());
+            action(&mut app);
+            assert_eq!(at_history(dir.path()), before, "{way}: {name}");
+            assert!(!app.has_usable_history(), "{way}: {name}");
+        }
+    }
+}
+
+#[test]
+fn no_carryover_is_stored_and_no_pensum_changed() {
+    for way in WAYS {
+        let dir = folder(way);
+        let settings = json(dir.path(), "settings.json");
+        let team = read(dir.path(), "team_settings.json");
+        for (name, action) in saving_actions() {
+            if name == "remove a member" {
+                continue;
+            }
+            let mut app = started(dir.path());
+            app.settings.zero_carryovers_checked = None;
+            action(&mut app);
+            let now = json(dir.path(), "settings.json");
+            for field in [
+                "carryover",
+                "work_percentage",
+                "first_work_day",
+                "total_weekly_hours",
+            ] {
+                assert_eq!(now[field], settings[field], "{way}: {name}: {field}");
+            }
+            assert_eq!(
+                read(dir.path(), "team_settings.json"),
+                team,
+                "{way}: {name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_profile_change_that_needs_it_is_refused_with_the_reason() {
+    let dir = folder("missing");
+    let mut app = started(dir.path());
+    app.settings_form.percentage_input = "60".into();
+    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
+    let error = app.settings_form.profile_error.clone().unwrap();
+    assert!(error.contains(HISTORY_UNUSABLE), "{error}");
+    assert_eq!(app.settings.work_percentage, 0.8);
+
+    // The vacation days do not need it.
+    app.settings_form.percentage_input = "80".into();
+    app.settings_form.holidays_input = "30".into();
+    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
+    assert_eq!(app.settings_form.profile_error, None);
+    assert_eq!(
+        json(dir.path(), "settings.json")["total_holiday_days_per_year"],
+        30
+    );
+}
+
+#[test]
+fn booking_vacation_is_refused_with_the_reason() {
+    let dir = folder("missing");
+    let mut app = started(dir.path());
+    let mut form = super::super::super::VacationForm::new();
+    form.from_input = "03.03.2025".into();
+    form.to_input = "04.03.2025".into();
+    form.selected_task_id = Some(99);
+    app.vacation.form = Some(form);
+    let task = app.update(Message::Vacation(VacationMsg::FormSubmit));
+    assert_eq!(task.units(), 0);
+    let form = app.vacation.form.as_ref().unwrap();
+    assert_eq!(form.error.as_deref(), Some(HISTORY_UNUSABLE));
+}
+
+#[test]
+fn try_again_shows_the_balance_once_the_file_arrived() {
+    for way in WAYS {
+        let dir = old_folder();
+        let mut app = started(dir.path());
+        plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
+        let history = read(dir.path(), HISTORY);
+        let file = dir.path().join(HISTORY);
+        std::fs::remove_file(&file).unwrap();
+        match way {
+            "damaged" => std::fs::write(&file, "{").unwrap(),
+            "unreadable" => std::fs::create_dir(&file).unwrap(),
+            _ => {}
+        }
+        let mut app = started(dir.path());
+        send(&mut app, Message::Pensum(PensumMsg::TryAgain));
+        assert!(!app.has_usable_history(), "{way}");
+        assert_eq!(
+            app.error_banner
+                .as_deref()
+                .unwrap()
+                .matches(HISTORY_UNUSABLE)
+                .count(),
+            1
+        );
+
+        match way {
+            "damaged" => std::fs::remove_file(&file).unwrap(),
+            "unreadable" => std::fs::remove_dir(&file).unwrap(),
+            _ => {}
+        }
+        std::fs::write(&file, &history).unwrap();
+        send(&mut app, Message::Pensum(PensumMsg::TryAgain));
+        assert_eq!(app.error_banner, None, "{way}");
+        assert_eq!(app.pensum_today(Person::Own), pct(60.0), "{way}");
+        assert!(app.year_inputs(Person::Own, 2025).is_some(), "{way}");
+        assert!(app.vacation.summary.is_some(), "{way}");
+        assert!((app.cached_expected_hours - 4.92).abs() < 1e-9, "{way}");
+        assert_eq!(read(dir.path(), HISTORY), history, "{way}");
+    }
+}
+
+#[test]
+fn a_new_history_starts_with_the_old_fields() {
+    for way in ["missing", "damaged"] {
+        let dir = folder(way);
+        let mut app = started(dir.path());
+        send(&mut app, Message::Pensum(PensumMsg::StartNew));
+        // Only where the kept copy of the damaged file is.
+        let banner = app.error_banner.clone().unwrap_or_default();
+        assert_eq!(
+            banner.contains(".corrupt"),
+            way == "damaged",
+            "{way}: {banner}"
+        );
+        assert!(!banner.contains(HISTORY_UNUSABLE), "{way}: {banner}");
+        assert_eq!(app.pensum_today(Person::Own), pct(80.0), "{way}");
+        assert_eq!(app.pensum_today(SAM), pct(50.0), "{way}");
+        assert_eq!(json(dir.path(), HISTORY)["own"]["initial"], 0.8, "{way}");
+        let backups = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|file| file.unwrap())
+            .filter(|file| file.file_name().to_string_lossy().contains("json.corrupt"))
+            .filter(|file| std::fs::read(file.path()).unwrap() == b"{ \"own\": {")
+            .count();
+        assert_eq!(
+            backups,
+            usize::from(way == "damaged"),
+            "the damaged file is kept once"
+        );
+    }
+}
+
+#[test]
+fn no_new_history_starts_where_the_file_cannot_be_written() {
+    let dir = folder("unreadable");
+    let mut app = started(dir.path());
+    let before = state_of(dir.path());
+    send(&mut app, Message::Pensum(PensumMsg::StartNew));
+    assert!(!app.has_usable_history());
+    let banner = app.error_banner.clone().unwrap();
+    assert!(
+        banner.starts_with("No new pensum history was started"),
+        "{banner}"
+    );
+    assert_eq!(state_of(dir.path()), before);
+}
+
+/// The history is saved first; when that fails nothing else is.
+#[test]
+fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    // The file vanished for a folder: neither read nor written, whoever runs the test.
+    std::fs::remove_file(dir.path().join(HISTORY)).unwrap();
+    std::fs::create_dir(dir.path().join(HISTORY)).unwrap();
+    let before = state_of(dir.path());
+    let history = app.person_pensum(Person::Own).cloned();
+    app.settings_form.percentage_input = "60".into();
+    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
+    let error = app.settings_form.profile_error.clone().unwrap();
+    assert!(error.starts_with("Save failed: "), "{error}");
+    assert_eq!(app.settings.work_percentage, 0.8);
+    assert_eq!(app.person_pensum(Person::Own).cloned(), history);
+
+    app.team.work_percentage_inputs.insert(9, "70".into());
+    send(&mut app, Message::Team(TeamMsg::MemberSave(9)));
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
+    app.team.add_form.id_input = "10".into();
+    app.team.add_form.name_input = "Kim".into();
+    send(&mut app, Message::Team(TeamMsg::AddMember));
+    let ids: Vec<_> = app
+        .team_settings
+        .members
+        .iter()
+        .map(|m| m.harvest_user_id)
+        .collect();
+    assert_eq!(ids, [9]);
+    let r#gen = app.carryover_sync_gen;
+    let synced = SettingsMsg::CarryoverSyncLoaded(r#gen, 2025, Ok(year_result()));
+    let task = app.update_settings(synced);
+    assert_eq!(task.units(), 0, "the chain ends");
+    assert_eq!(state_of(dir.path()), before);
+}

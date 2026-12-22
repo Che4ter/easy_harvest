@@ -2,12 +2,11 @@ use super::account::AccountRequest;
 use super::profile::parse_first_work_day;
 use super::{
     EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
-    Task, YearBalance,
+    Person, Task, YearBalance,
 };
 use easy_harvest_core::models::User;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::{cache::UserDirectoryCache, team::TeamMember};
-use easy_harvest_core::stats::first_missing_carryover_year;
 use easy_harvest_core::time::Date;
 use easy_harvest_store as store;
 use std::collections::{BTreeMap, HashMap};
@@ -136,7 +135,10 @@ impl EasyHarvest {
             &self.settings.data_dir,
             &mut self.error_banner,
         ) {
-            Ok(()) => true,
+            Ok(()) => {
+                self.reread_history_if_changed_outside();
+                true
+            }
             Err(e) => {
                 self.error_banner = Some(format!("Failed to save team settings: {e}"));
                 false
@@ -158,40 +160,6 @@ impl EasyHarvest {
             .iter()
             .map(|m| m.harvest_user_id)
             .collect();
-        Task::batch(
-            ids.into_iter()
-                .map(|id| self.update_team(TeamMsg::CarryoverSyncStart(id)))
-                .collect::<Vec<_>>(),
-        )
-    }
-
-    /// Every member's stored carryover was computed with the *lead's*
-    /// full-time week (see `work_hours`), not the member's own. When the
-    /// lead corrects their own weekly hours, every member's cached
-    /// auto-computed carryover silently becomes wrong and would otherwise
-    /// never be revisited (the gap-fill sync only ever fills in *missing*
-    /// years). Purge and re-sync the whole roster, mirroring
-    /// `SettingsMsg::CarryoverReset` for the personal path.
-    pub(super) fn reset_all_team_carryovers(&mut self) -> Task<Message> {
-        if !self.settings.team_lead_mode {
-            return Task::none();
-        }
-        let ids: Vec<i64> = self
-            .team_settings
-            .members
-            .iter()
-            .map(|m| m.harvest_user_id)
-            .collect();
-        for &id in &ids {
-            if let Some(member) = self.team_settings.member_mut(id) {
-                member.carryover.retain(|_, v| v.is_user_defined);
-                if let Some(fwd) = member.first_work_day {
-                    member.carryover.entry(fwd.year()).or_default();
-                }
-            }
-            *self.team.carryover_sync_gen.entry(id).or_default() += 1;
-        }
-        self.save_team_or_warn();
         Task::batch(
             ids.into_iter()
                 .map(|id| self.update_team(TeamMsg::CarryoverSyncStart(id)))
@@ -247,11 +215,13 @@ impl EasyHarvest {
 
             TeamMsg::WorkPercentageSave(id) => self.on_team_work_percentage_save(id),
 
-            TeamMsg::CarryoverDelete(id, year) => self.on_team_carryover_delete(id, year),
+            TeamMsg::CarryoverDelete(id, year) => {
+                self.on_carryover_delete(Person::Member(id), year)
+            }
 
-            TeamMsg::CarryoverReset(id) => self.on_team_carryover_reset(id),
+            TeamMsg::CarryoverReset(id) => self.on_carryover_reset(Person::Member(id)),
 
-            TeamMsg::CarryoverSyncStart(id) => self.on_team_carryover_sync_start(id),
+            TeamMsg::CarryoverSyncStart(id) => self.start_carryover_sync(Person::Member(id)),
 
             TeamMsg::CarryoverSyncLoaded(id, r#gen, year, result) => {
                 self.on_team_carryover_sync_loaded(id, r#gen, year, result)
@@ -354,6 +324,9 @@ impl EasyHarvest {
                 Some("A team member with this Harvest user ID already exists.".into());
             return Task::none();
         }
+        if !self.add_member_pensum(harvest_user_id) {
+            return Task::none();
+        }
         self.team_settings.members.push(TeamMember {
             harvest_user_id,
             display_name: name,
@@ -373,6 +346,7 @@ impl EasyHarvest {
                 .members
                 .retain(|m| m.harvest_user_id != harvest_user_id);
             self.error_banner = Some(format!("Failed to save team roster: {e}"));
+            self.remove_member_pensum(harvest_user_id);
             return Task::none();
         }
         self.team.add_form = TeamMemberForm::default();
@@ -385,6 +359,9 @@ impl EasyHarvest {
 
     /// Removes the member and their cached state, leaving impersonation if it was theirs.
     fn on_team_remove_member(&mut self, id: i64) -> Task<Message> {
+        if !self.remove_member_pensum(id) {
+            return Task::none();
+        }
         self.team_settings
             .members
             .retain(|m| m.harvest_user_id != id);
@@ -466,7 +443,7 @@ impl EasyHarvest {
         ])
     }
 
-    /// Saves the member's first work day, resetting the auto-computed carryover if it changed, and restarts their sync.
+    /// Saves the member's first work day.
     fn on_team_first_work_day_save(&mut self, id: i64) -> Task<Message> {
         // Falls back to the member's stored value (formatted the same way the
         // field displays it) when nothing was typed, so clicking Save without
@@ -489,26 +466,7 @@ impl EasyHarvest {
                 return Task::none();
             }
         };
-        let Some(member) = self.team_settings.member_mut(id) else {
-            return Task::none();
-        };
-        let fwd_changed = member.first_work_day != parsed;
-        member.first_work_day = parsed;
-        if fwd_changed {
-            // Mirrors the personal path's CarryoverReset-on-change: a
-            // corrected first_work_day invalidates any auto-computed
-            // carryover entries from the old date, which would otherwise
-            // sit as stale entries that block first_missing_carryover_year
-            // from ever resyncing those years.
-            member.carryover.retain(|_, v| v.is_user_defined);
-            *self.team.carryover_sync_gen.entry(id).or_default() += 1;
-        }
-        if let Some(fwd) = parsed {
-            member.carryover.entry(fwd.year()).or_default();
-        }
-        self.save_team_or_warn();
-        self.team.first_work_day_inputs.remove(&id);
-        self.update_team(TeamMsg::CarryoverSyncStart(id))
+        self.set_member_first_work_day(id, parsed)
     }
 
     /// Saves whichever of the member's work percentage and first work day have pending edits.
@@ -523,102 +481,20 @@ impl EasyHarvest {
         Task::batch(tasks)
     }
 
-    /// Stores the detected first work day and restarts the member's carryover sync; no entries yet is not an error.
+    /// Stores the detected first work day; no entries yet is not an error.
     fn on_team_first_work_day_detected(
         &mut self,
         id: i64,
         result: Result<Option<Date>, String>,
     ) -> Task<Message> {
         match result {
-            Ok(Some(date)) => {
-                let Some(member) = self.team_settings.member_mut(id) else {
-                    return Task::none();
-                };
-                if member.first_work_day != Some(date) {
-                    member.carryover.retain(|_, c| c.is_user_defined);
-                    *self.team.carryover_sync_gen.entry(id).or_default() += 1;
-                }
-                member.first_work_day = Some(date);
-                member.carryover.entry(date.year()).or_default();
-                self.save_team_or_warn();
-                self.update_team(TeamMsg::CarryoverSyncStart(id))
-            }
+            Ok(Some(date)) => self.set_member_first_work_day(id, Some(date)),
             // No entries yet — expected for a brand-new hire, not an error.
             Ok(None) => Task::none(),
             Err(e) => {
                 self.error_banner = Some(format!("Auto-detect first work day failed: {e}"));
                 Task::none()
             }
-        }
-    }
-
-    fn on_team_work_percentage_save(&mut self, id: i64) -> Task<Message> {
-        // Same fallback as FirstWorkDaySave: use the member's stored value
-        // when nothing was typed, so an untouched field can't be blanked
-        // into a parse error or an unintended overwrite.
-        let raw = self
-            .team
-            .work_percentage_inputs
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| {
-                self.team_settings
-                    .member(id)
-                    .map_or_default(|m| format!("{:.0}", m.work_percentage * 100.0))
-            });
-        let percentage = match raw.trim().replace(',', ".").parse::<f64>() {
-            Ok(v) if v > 0.0 && v <= 100.0 => v / 100.0,
-            _ => {
-                self.error_banner = Some("Invalid work percentage (1–100).".into());
-                return Task::none();
-            }
-        };
-        let Some(member) = self.team_settings.member_mut(id) else {
-            return Task::none();
-        };
-        member.work_percentage = percentage;
-        self.save_team_or_warn();
-        self.recompute_expected_hours();
-        self.team.work_percentage_inputs.remove(&id);
-        Task::none()
-    }
-
-    /// Removes the year's carryover from the member and saves the roster.
-    fn on_team_carryover_delete(&mut self, id: i64, year: i32) -> Task<Message> {
-        if let Some(member) = self.team_settings.member_mut(id) {
-            member.carryover.remove(&year);
-        }
-        self.save_team_or_warn();
-        Task::none()
-    }
-
-    /// Drops the member's auto-computed carryovers and restarts their sync.
-    fn on_team_carryover_reset(&mut self, id: i64) -> Task<Message> {
-        if let Some(member) = self.team_settings.member_mut(id) {
-            member.carryover.retain(|_, v| v.is_user_defined);
-            if let Some(fwd) = member.first_work_day {
-                member.carryover.entry(fwd.year()).or_default();
-            }
-        }
-        self.save_team_or_warn();
-        *self.team.carryover_sync_gen.entry(id).or_default() += 1;
-        self.update_team(TeamMsg::CarryoverSyncStart(id))
-    }
-
-    /// Starts loading the member's first year without a carryover; later years chain from each result.
-    fn on_team_carryover_sync_start(&mut self, id: i64) -> Task<Message> {
-        let current_year = self.now.date().year();
-        let Some(member) = self.team_settings.member(id) else {
-            return Task::none();
-        };
-        let Some(fwd) = member.first_work_day else {
-            return Task::none();
-        };
-        let start = fwd.year();
-        let r#gen = *self.team.carryover_sync_gen.entry(id).or_default();
-        match first_missing_carryover_year(&member.carryover, start, current_year) {
-            Some(first_missing) => self.load_team_carryover_sync_task(id, first_missing, r#gen),
-            None => Task::none(),
         }
     }
 

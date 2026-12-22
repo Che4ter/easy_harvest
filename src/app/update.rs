@@ -79,6 +79,9 @@ impl EasyHarvest {
             // ── Team ──
             Message::Team(msg) => self.update_team(msg),
 
+            // ── Pensum history ──
+            Message::Pensum(msg) => self.update_pensum(msg),
+
             // ── Unsubmitted-weeks warning ──
             Message::Unsubmitted(msg) => self.update_unsubmitted(msg),
 

@@ -1,6 +1,6 @@
 use super::tasks::build_vacation_entries;
 use super::vacation_booking::VacationBookingError;
-use super::{EasyHarvest, Message, Person, Task, TimeEntry};
+use super::{EasyHarvest, HISTORY_UNUSABLE, Message, Person, Task, TimeEntry};
 use easy_harvest_core::time::Date;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
@@ -302,10 +302,15 @@ impl EasyHarvest {
             return Task::none();
         }
         let work_hours = self.work_hours(Person::Own);
+        let is_pensum_known = self.has_usable_history();
         let Some(form) = &mut self.vacation.form else {
             return Task::none();
         };
         if form.submitting {
+            return Task::none();
+        }
+        if !is_pensum_known {
+            form.error = Some(HISTORY_UNUSABLE.to_owned());
             return Task::none();
         }
         let from = form.first_day();
@@ -430,6 +435,41 @@ impl EasyHarvest {
             Err(e) => self.error_banner = Some(e),
         }
         Task::none()
+    }
+
+    /// Counts the year's vacation of the shown person; none while their pensum is not known.
+    pub(super) fn recompute_vacation_summary(&mut self) {
+        let Some(inputs) = self.year_inputs(self.shown_person(), self.vacation.year) else {
+            self.vacation.summary = None;
+            return;
+        };
+        let today = self.now.date();
+
+        // Single pass: parse the date once per entry and bucket into used vs booked.
+        let entries = &self.vacation.entries;
+        let (used_days, booked_days) = entries
+            .iter()
+            .filter(|e| inputs.holiday_task_ids.contains(&e.task.id))
+            .filter_map(|e| {
+                Date::parse_iso(&e.spent_date).map(|d| (d, inputs.hours.days(e.hours, d)))
+            })
+            .fold((0.0_f64, 0.0_f64), |(used, booked), (d, days)| {
+                if d <= today {
+                    (used + days, booked)
+                } else {
+                    (used, booked + days)
+                }
+            });
+
+        let total_days = inputs.total_holiday_days;
+        let days_remaining = total_days - used_days - booked_days;
+        self.vacation.summary = Some(VacationSummary {
+            used_days,
+            booked_days,
+            days_remaining,
+            total_days,
+            carryover_days: inputs.carried.vacation_days,
+        });
     }
 }
 

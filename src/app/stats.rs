@@ -1,5 +1,4 @@
 use super::{EasyHarvest, HolidayStats, Message, Person, Task, YearBalance};
-use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
@@ -181,15 +180,12 @@ impl EasyHarvest {
         self.loading = false;
         match result {
             Ok((balance, holidays, months)) => {
-                self.year_balance = Some(balance);
-                self.holiday_stats = Some(holidays);
-                self.month_summaries = Some(months);
-                // Persist derived carryover into settings.json so the next year
-                // picks it up automatically.  Past years are immutable so this
-                // only needs to run once; existing (manual) entries are preserved.
+                // Persist derived carryover so the next year picks it up automatically.
+                // Past years are immutable so this only needs to run once; existing
+                // (manual) entries are preserved.
                 // Skip entirely while impersonating: the loaded balance/holidays are
                 // the impersonated member's, not the lead's, and must never be written
-                // into the lead's own settings.json.
+                // into the lead's own files.
                 // Without a first work day the year may hold months before the
                 // employment, so its balance is only shown.
                 let year = self.overtime_year;
@@ -200,17 +196,13 @@ impl EasyHarvest {
                 if self.impersonating.is_none() && year < self.now.date().year() && after_employment
                 {
                     let next = year + 1;
-                    if !self.settings.carryover.contains_key(&next)
-                        && let (Some(bal), Some(hols)) = (&self.year_balance, &self.holiday_stats)
-                    {
-                        let hours = self.work_hours(Person::Own);
-                        self.settings.carryover.insert(
-                            next,
-                            YearCarryover::from_previous_year(next, bal, hols, &hours),
-                        );
-                        self.save_settings_or_warn();
+                    if !self.settings.carryover.contains_key(&next) {
+                        self.store_carryover(Person::Own, next, &balance, &holidays);
                     }
                 }
+                self.year_balance = Some(balance);
+                self.holiday_stats = Some(holidays);
+                self.month_summaries = Some(months);
             }
             Err(e) => self.error_banner = Some(e),
         }

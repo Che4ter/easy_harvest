@@ -420,7 +420,7 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
                 "h (100%)",
             ),
             numeric_row(
-                "Work percentage",
+                "Pensum",
                 &state.settings_form.percentage_input,
                 "100",
                 |v| Message::Settings(SettingsMsg::PercentageChanged(v)),
@@ -433,6 +433,8 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
                 |v| Message::Settings(SettingsMsg::HolidaysChanged(v)),
                 "days (100%)",
             ),
+            super::pensum_view::outside_notice(state, Person::Own),
+            super::pensum_view::problem_notice(state),
             first_work_day_row(state),
             summary,
             save_row,
@@ -1099,7 +1101,8 @@ fn team_member_settings_card<'a>(
 
     let mut body = column![
         member_header(member, id),
-        member_work_percentage_row(state, member, id),
+        super::pensum_view::member_row(state, id),
+        super::pensum_view::outside_notice(state, Person::Member(id)),
         member_first_work_day_row(state, member, id),
         caption("Carryover"),
         member_carryover_list(member, id),
@@ -1162,33 +1165,6 @@ fn member_first_work_day_row<'a>(
             .padding([6, 10])
             .style(input_style)
             .width(Length::Fixed(120.0)),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
-}
-
-/// Team member card: the work-percentage input row with its save button.
-fn member_work_percentage_row<'a>(
-    state: &'a EasyHarvest,
-    member: &'a TeamMember,
-    id: i64,
-) -> Row<'a, Message> {
-    let wp_display = state
-        .team
-        .work_percentage_inputs
-        .get(&id)
-        .cloned()
-        .unwrap_or_else(|| format!("{:.0}", member.work_percentage * 100.0));
-    row![
-        field_label("Work %"),
-        text_input("100", &wp_display)
-            .on_input(move |v| Message::Team(TeamMsg::WorkPercentageInputChanged(id, v)))
-            .size(13)
-            .padding([6, 10])
-            .style(input_style)
-            .width(Length::Fixed(80.0)),
-        Space::new().width(Length::Fill),
-        outline_btn_sm("Save").on_press(Message::Team(TeamMsg::MemberSave(id))),
     ]
     .spacing(8)
     .align_y(Alignment::Center)

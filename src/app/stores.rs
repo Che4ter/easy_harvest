@@ -74,5 +74,6 @@ impl EasyHarvest {
         self.team_settings = team_settings;
         problems.extend(problem);
         append_problem_banner(&mut self.error_banner, problems);
+        self.reload_history();
     }
 }

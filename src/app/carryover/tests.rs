@@ -1,4 +1,4 @@
-use super::super::{CurrentUserInfo, HarvestClient, SettingsMsg, StatsMsg};
+use super::super::{CurrentUserInfo, HarvestClient, SettingsMsg, StatsMsg, TeamMsg};
 use super::*;
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::team::TeamMember;

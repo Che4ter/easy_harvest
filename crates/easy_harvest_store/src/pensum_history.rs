@@ -194,6 +194,26 @@ mod tests {
         assert_eq!(*loaded(dir.path()), expected);
     }
 
+    #[test]
+    fn an_edited_start_and_its_mirror_reach_the_file_and_a_later_save_keeps_them() {
+        let dir = folder();
+        let (mut a, mut b) = (loaded(dir.path()), loaded(dir.path()));
+        let mut edited = full_time();
+        edited.pensum.initial = pct(0.8);
+        edited.mirrored = pct(0.8);
+        a.own = Some(edited.clone());
+        a.members.insert(7, edited.clone());
+        a.save(dir.path()).unwrap();
+        change(b.own.as_mut().unwrap(), 7, 0.6);
+        b.save(dir.path()).unwrap();
+
+        let file = loaded(dir.path());
+        assert_eq!(file.members[&7], edited);
+        let own = file.own.as_ref().unwrap();
+        assert_eq!((own.pensum.initial, own.mirrored), (pct(0.8), pct(0.8)));
+        assert_eq!(own.pensum.at(date(8)), pct(0.6));
+    }
+
     /// Both started without a file, so neither had seen an entry for the user.
     #[test]
     fn the_first_entries_of_two_sessions_are_joined() {
