@@ -2,6 +2,7 @@ pub mod cache;
 pub mod favorites;
 pub mod midnight_split;
 pub mod overtime_adjustments;
+pub mod pensum_history;
 pub mod project_budgets;
 pub mod project_tracking_layout;
 pub mod settings;

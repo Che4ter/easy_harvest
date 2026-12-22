@@ -7,7 +7,7 @@ use super::StoreError;
 use super::io;
 
 /// The data files besides the months in `work_days/`.
-const FILES: [&str; 7] = [
+const FILES: [&str; 8] = [
     "settings.json",
     "favorites.json",
     "templates.json",
@@ -15,6 +15,7 @@ const FILES: [&str; 7] = [
     "project_budgets.json",
     "team_settings.json",
     "project_tracking_layout.json",
+    "pensum_history.json",
 ];
 
 const WORK_DAYS: &str = "work_days";

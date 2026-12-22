@@ -84,22 +84,39 @@ impl<T: Stored> Tracked<T> {
     /// Load the store from its file in `data_dir`, or the empty store when the file is missing
     /// or cannot be used; the second value says why it cannot.
     pub(crate) fn load(data_dir: &Path, today: Option<Date>) -> (Self, Option<LoadProblem>) {
+        let empty = Self {
+            today,
+            ..Self::default()
+        };
+        match Self::load_existing(data_dir, today) {
+            Ok(found) => (found.unwrap_or(empty), None),
+            Err(problem) => (empty, Some(problem)),
+        }
+    }
+
+    /// Load the store from its file in `data_dir`, `None` when there is no file.
+    ///
+    /// # Errors
+    ///
+    /// - Returns the [`LoadProblem`] when the file exists but cannot be used.
+    pub(crate) fn load_existing(
+        data_dir: &Path,
+        today: Option<Date>,
+    ) -> Result<Option<Self>, LoadProblem> {
         let path = data_dir.join(T::FILE_NAME);
-        let (value, problem) = match read_file(&path, |text| T::from_old_format(text, today)) {
-            Ok(File::Missing) => (T::default(), None),
-            Ok(File::Found(_, value)) => (value, None),
-            Ok(File::Corrupt(corrupt)) => (T::default(), Some(LoadProblem::Corrupt(corrupt))),
+        match read_file(&path, |text| T::from_old_format(text, today)) {
+            Ok(File::Missing) => Ok(None),
+            Ok(File::Found(_, value)) => Ok(Some(Self {
+                seen: Seen::of(&value),
+                value,
+                today,
+            })),
+            Ok(File::Corrupt(corrupt)) => Err(LoadProblem::Corrupt(corrupt)),
             Err(e) => {
                 tracing::warn!(path = %path.display(), error = %e, "failed to read file, showing no data");
-                (T::default(), Some(LoadProblem::Unreadable(e)))
+                Err(LoadProblem::Unreadable(e))
             }
-        };
-        let tracked = Self {
-            seen: Seen::of(&value),
-            value,
-            today,
-        };
-        (tracked, problem)
+        }
     }
 
     /// Save this session's changes to the store's file in `data_dir`. Afterwards the store also

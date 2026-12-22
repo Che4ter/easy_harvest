@@ -76,8 +76,14 @@ fn merge_fields(
         *found = match key.as_str() {
             "next_id" => found.as_u64().max(after.as_u64()).into(),
             "use_count" => added_uses(before, after, found),
+            "recalculate_from" => earliest_mark(before, after, found),
             // One result: its fields belong together.
-            _ if after.get("is_user_defined").is_some() => after.clone(),
+            _ if ["is_user_defined", "vacation_days"]
+                .iter()
+                .any(|field| after.get(field).is_some()) =>
+            {
+                after.clone()
+            }
             _ => merge(&or_empty(before, after), after, found.take()),
         };
     }
@@ -108,6 +114,16 @@ fn added_uses(before: Option<&Value>, after: &Value, theirs: &Value) -> Value {
         .saturating_add(added)
         .min(u64::from(u32::MAX))
         .into()
+}
+
+/// The first year to calculate again: the earlier one of both computers. Clearing it here
+/// removes only the mark seen here, not another one set there meanwhile.
+fn earliest_mark(before: Option<&Value>, after: &Value, theirs: &Value) -> Value {
+    match (after.as_i64(), theirs.as_i64()) {
+        (Some(mine), Some(theirs)) => mine.min(theirs).into(),
+        (None, Some(_)) if before != Some(theirs) => theirs.clone(),
+        _ => after.clone(),
+    }
 }
 
 /// The records of a store with running ids (`next_id` and `years`).

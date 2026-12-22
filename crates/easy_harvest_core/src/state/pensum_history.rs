@@ -1,0 +1,43 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::pensum::{Pensum, Percentage};
+
+/// The pensum history of the user and of each team member.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PensumHistory {
+    /// Left out of the file while there is none: a `null` in its place would let the first entry
+    /// of one computer replace that of another as a whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<PersonPensum>,
+    /// By Harvest user id.
+    #[serde(default)]
+    pub members: BTreeMap<i64, PersonPensum>,
+}
+
+/// One person's pensum and what was calculated from it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PersonPensum {
+    #[serde(flatten)]
+    pub pensum: Pensum,
+    /// The percentage this app last wrote into the old field `work_percentage`.
+    pub mirrored: Percentage,
+    /// The computed carryover by the year it is carried into.
+    #[serde(default)]
+    pub carryover: BTreeMap<i32, ComputedCarryover>,
+    /// The first year to calculate again after a change, `None` when nothing is pending.
+    #[serde(default)]
+    pub recalculate_from: Option<i32>,
+}
+
+/// What a year starts with, calculated from the year before it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ComputedCarryover {
+    pub vacation_days: f64,
+    pub overtime_hours: f64,
+    /// Taken over from the old files: replaced only by a recalculation the user starts or a
+    /// pensum change that affects it.
+    #[serde(default)]
+    pub adopted: bool,
+}

@@ -1,0 +1,295 @@
+//! `pensum_history.json` in the data folder.
+
+use std::path::Path;
+
+use super::io::LoadProblem;
+use super::tracked::{Stored, Tracked};
+use easy_harvest_core::state::pensum_history::PensumHistory;
+
+impl Stored for PensumHistory {
+    const FILE_NAME: &'static str = "pensum_history.json";
+}
+
+/// How [`load`] found `pensum_history.json`.
+#[derive(Debug)]
+pub enum HistoryFile {
+    /// The file was read; the history is its contents.
+    Found,
+    /// No file exists; the history is empty.
+    Missing,
+    /// The file exists but cannot be used; the history is empty.
+    Unusable(LoadProblem),
+}
+
+/// Load the pensum history from `pensum_history.json` in `data_dir`, and how the file was found.
+///
+/// An empty history that is [`HistoryFile::Unusable`] says nothing about the person's pensum.
+/// Do not save it: [`Tracked::save`] replaces a corrupt file after a backup, and the history
+/// would be gone from the app without a word.
+pub fn load(data_dir: &Path) -> (Tracked<PensumHistory>, HistoryFile) {
+    match Tracked::load_existing(data_dir, None) {
+        Ok(Some(history)) => (history, HistoryFile::Found),
+        Ok(None) => (Tracked::default(), HistoryFile::Missing),
+        Err(problem) => (Tracked::default(), HistoryFile::Unusable(problem)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::migrate::{copy_data_files, holds_data};
+    use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
+    use easy_harvest_core::state::pensum_history::{ComputedCarryover, PersonPensum};
+    use easy_harvest_core::time::Date;
+
+    fn pct(share: f64) -> Percentage {
+        Percentage::new(share).unwrap()
+    }
+
+    fn date(month: u32) -> Date {
+        Date::new(2026, month, 1).unwrap()
+    }
+
+    fn full_time() -> PersonPensum {
+        PersonPensum {
+            pensum: Pensum::constant(Percentage::FULL),
+            mirrored: Percentage::FULL,
+            carryover: BTreeMap::new(),
+            recalculate_from: None,
+        }
+    }
+
+    fn computed(vacation_days: f64, overtime_hours: f64) -> ComputedCarryover {
+        ComputedCarryover {
+            vacation_days,
+            overtime_hours,
+            adopted: false,
+        }
+    }
+
+    fn change(person: &mut PersonPensum, month: u32, share: f64) {
+        let percentage = pct(share);
+        person
+            .pensum
+            .changes
+            .insert(date(month), PensumChange { percentage });
+    }
+
+    /// A folder whose file holds a full-time user and member 7.
+    fn folder() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = Tracked::<PensumHistory>::default();
+        history.own = Some(full_time());
+        history.members.insert(7, full_time());
+        history.save(dir.path()).unwrap();
+        dir
+    }
+
+    fn loaded(dir: &Path) -> Tracked<PensumHistory> {
+        let (history, file) = load(dir);
+        assert!(matches!(file, HistoryFile::Found), "{file:?}");
+        history
+    }
+
+    fn write(dir: &Path, text: &str) {
+        std::fs::write(dir.join(PensumHistory::FILE_NAME), text).unwrap();
+    }
+
+    fn json_in(dir: &Path) -> Value {
+        serde_json::from_slice(&std::fs::read(dir.join(PensumHistory::FILE_NAME)).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn found_missing_and_unusable_are_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let (history, file) = load(dir.path());
+        assert!(matches!(file, HistoryFile::Missing), "{file:?}");
+        assert_eq!(*history, PensumHistory::default());
+
+        // A file that holds nobody is still a file.
+        write(dir.path(), "{}");
+        assert_eq!(*loaded(dir.path()), PensumHistory::default());
+
+        write(dir.path(), "damaged");
+        let (_, file) = load(dir.path());
+        assert!(
+            matches!(file, HistoryFile::Unusable(LoadProblem::Corrupt(_))),
+            "{file:?}"
+        );
+
+        // Not text, so it cannot be read, like a file locked by a sync.
+        std::fs::write(dir.path().join(PensumHistory::FILE_NAME), [0xff, 0xfe]).unwrap();
+        let (_, file) = load(dir.path());
+        assert!(
+            matches!(file, HistoryFile::Unusable(LoadProblem::Unreadable(_))),
+            "{file:?}"
+        );
+    }
+
+    #[test]
+    fn a_percentage_out_of_range_makes_the_file_corrupt() {
+        let dir = tempfile::tempdir().unwrap();
+        for share in ["0", "1.5"] {
+            for text in [
+                format!(r#"{{"own": {{"initial": {share}, "mirrored": 1.0}}}}"#),
+                format!(r#"{{"own": {{"initial": 1.0, "mirrored": {share}}}}}"#),
+                format!(
+                    r#"{{"members": {{"7": {{"initial": 1.0, "mirrored": 1.0,
+                        "changes": {{"2026-07-01": {{"percentage": {share}}}}}}}}}}}"#
+                ),
+            ] {
+                write(dir.path(), &text);
+                let (_, file) = load(dir.path());
+                assert!(
+                    matches!(file, HistoryFile::Unusable(LoadProblem::Corrupt(_))),
+                    "{text}: {file:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_shortened_file_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            r#"{"own": {"initial": 1, "mirrored": 1,
+                "carryover": {"2026": {"vacation_days": 3, "overtime_hours": 12.5}}}}"#,
+        );
+        let mut own = full_time();
+        own.carryover.insert(2026, computed(3.0, 12.5));
+        let expected = PensumHistory {
+            own: Some(own),
+            members: BTreeMap::new(),
+        };
+        assert_eq!(*loaded(dir.path()), expected);
+    }
+
+    #[test]
+    fn changes_of_two_sessions_are_both_kept() {
+        let dir = folder();
+        let (mut a, mut b) = (loaded(dir.path()), loaded(dir.path()));
+        change(a.own.as_mut().unwrap(), 7, 0.8);
+        change(a.members.get_mut(&7).unwrap(), 3, 0.5);
+        a.save(dir.path()).unwrap();
+        change(b.own.as_mut().unwrap(), 10, 0.6);
+        change(b.members.get_mut(&7).unwrap(), 4, 0.4);
+        b.save(dir.path()).unwrap();
+
+        let mut expected = PensumHistory {
+            own: Some(full_time()),
+            members: BTreeMap::from([(7, full_time())]),
+        };
+        let own = expected.own.as_mut().unwrap();
+        change(own, 7, 0.8);
+        change(own, 10, 0.6);
+        let member = expected.members.get_mut(&7).unwrap();
+        change(member, 3, 0.5);
+        change(member, 4, 0.4);
+        assert_eq!(*b, expected);
+        assert_eq!(*loaded(dir.path()), expected);
+    }
+
+    /// Both started without a file, so neither had seen an entry for the user.
+    #[test]
+    fn the_first_entries_of_two_sessions_are_joined() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut a, mut b) = (load(dir.path()).0, load(dir.path()).0);
+        a.own = Some(full_time());
+        change(a.own.as_mut().unwrap(), 7, 0.8);
+        a.own.as_mut().unwrap().recalculate_from = Some(2026);
+        a.save(dir.path()).unwrap();
+        b.own = Some(full_time());
+        b.save(dir.path()).unwrap();
+        assert_eq!(*loaded(dir.path()), *a);
+    }
+
+    #[test]
+    fn a_year_two_sessions_computed_is_one_whole_result() {
+        let dir = folder();
+        let mut first = loaded(dir.path());
+        let years = &mut first.own.as_mut().unwrap().carryover;
+        years.insert(2026, computed(1.0, 1.0));
+        first.save(dir.path()).unwrap();
+
+        let (mut a, mut b) = (loaded(dir.path()), loaded(dir.path()));
+        let set = |history: &mut PensumHistory, result| {
+            let years = &mut history.own.as_mut().unwrap().carryover;
+            years.insert(2026, result);
+        };
+        set(&mut a, computed(2.0, 1.0));
+        a.save(dir.path()).unwrap();
+        set(&mut b, computed(1.0, 5.0));
+        b.save(dir.path()).unwrap();
+        let left = loaded(dir.path());
+        assert_eq!(
+            left.own.as_ref().unwrap().carryover[&2026],
+            computed(1.0, 5.0)
+        );
+    }
+
+    #[test]
+    fn a_different_mark_of_another_session_is_kept() {
+        // The mark this session has seen, the one it saves, the one in the file by then, the result.
+        for (seen, mine, theirs, left) in [
+            (None, Some(2025), Some(2024), Some(2024)),
+            (None, Some(2024), Some(2025), Some(2024)),
+            (Some(2025), Some(2024), None, Some(2024)),
+            (Some(2025), None, Some(2025), None),
+            (Some(2025), None, Some(2024), Some(2024)),
+            (Some(2025), None, Some(2026), Some(2026)),
+            (Some(2025), None, None, None),
+        ] {
+            let dir = folder();
+            // Written directly: how the other session got there does not matter here.
+            let write_mark = |mark: Option<i32>| {
+                let mut file = json_in(dir.path());
+                file["own"]["recalculate_from"] = json!(mark);
+                write(dir.path(), &file.to_string());
+            };
+            write_mark(seen);
+            let mut history = loaded(dir.path());
+            write_mark(theirs);
+            history.own.as_mut().unwrap().recalculate_from = mine;
+            history.save(dir.path()).unwrap();
+            let mark = loaded(dir.path()).own.as_ref().unwrap().recalculate_from;
+            assert_eq!(mark, left, "{seen:?} {mine:?} {theirs:?}");
+        }
+    }
+
+    #[test]
+    fn fields_of_a_newer_version_survive_a_save() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            r#"{"own": {"initial": 1.0, "mirrored": 1.0, "note": "n",
+                "changes": {"2026-07-01": {"percentage": 0.8, "weekly_hours": 40.0}}},
+              "from_v9": [1]}"#,
+        );
+        let mut history = loaded(dir.path());
+        change(history.own.as_mut().unwrap(), 7, 0.6);
+        change(history.own.as_mut().unwrap(), 10, 0.5);
+        history.save(dir.path()).unwrap();
+        let saved = json_in(dir.path());
+        assert_eq!(saved["from_v9"], json!([1]));
+        assert_eq!(saved["own"]["note"], "n");
+        assert_eq!(
+            saved["own"]["changes"],
+            json!({"2026-07-01": {"percentage": 0.6, "weekly_hours": 40.0},
+                   "2026-10-01": {"percentage": 0.5}})
+        );
+    }
+
+    #[test]
+    fn the_file_is_data_and_moves_with_the_folder() {
+        let dir = folder();
+        assert!(holds_data(dir.path()).unwrap());
+        let target = tempfile::tempdir().unwrap();
+        let _copied = copy_data_files(dir.path(), target.path()).unwrap();
+        assert_eq!(json_in(target.path()), json_in(dir.path()));
+    }
+}

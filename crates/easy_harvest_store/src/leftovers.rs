@@ -53,6 +53,7 @@ fn is_temp_name(name: &str) -> bool {
                     | "project_budgets"
                     | "team_settings"
                     | "project_tracking_layout"
+                    | "pensum_history"
                     | "project_assignments"
                     | "company_users"
             )
@@ -73,6 +74,7 @@ mod tests {
         std::fs::create_dir(&months).unwrap();
         let temp = [
             dir.path().join("settings.0.tmp"),
+            dir.path().join("pensum_history.0.tmp"),
             months.join("2025-01.4711-3.tmp"),
         ];
         let kept = [

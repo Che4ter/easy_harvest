@@ -5,7 +5,8 @@
 //! a time library, a serde attribute or a store leaves the bytes on disk identical, because the
 //! files sync over OneDrive between machines on different app versions.
 //! `work_days/2026-10.json` (a split day, a split break, offsets across the October DST night)
-//! was written once by `generate_split_fixture` in the commit that added it.
+//! was written once by `generate_split_fixture` in the commit that added it, and
+//! `pensum_history.json` by `generate_pensum_history_fixture`.
 //!
 //! All values are synthetic. The API token lives in the OS keyring, never in a file, so no
 //! fixture holds one.
@@ -39,6 +40,7 @@ use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::cache::{ProjectCache, UserDirectoryCache};
 use easy_harvest_core::state::favorites::Favorites;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
+use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_core::state::project_budgets::ProjectBudgetStore;
 use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest_core::state::settings::{Settings, UpdateChannel};
@@ -48,6 +50,7 @@ use easy_harvest_core::state::work_day::DayEnd;
 use easy_harvest_core::time::{Date, Time, Zone};
 use easy_harvest_store::Tracked;
 use easy_harvest_store::bootstrap::BootstrapConfig;
+use easy_harvest_store::pensum_history::HistoryFile;
 use easy_harvest_store::persistence::WorkDayStore;
 use serde::de::DeserializeOwned;
 
@@ -267,6 +270,22 @@ const TEAM: &str = r#"{
   ]
 }"#;
 
+const PENSUM_HISTORY: &str = r#"{
+  "own": {
+    "initial": 1.0,
+    "changes": { "2025-03-01": { "percentage": 0.9 }, "2026-07-01": { "percentage": 0.8 } },
+    "mirrored": 0.8,
+    "carryover": {
+      "2025": { "vacation_days": 2.5, "overtime_hours": -3.25, "adopted": true },
+      "2026": { "vacation_days": 3.0, "overtime_hours": 12.5, "adopted": false }
+    },
+    "recalculate_from": null
+  },
+  "members": {
+    "4001": { "initial": 0.6, "changes": {}, "mirrored": 0.6, "carryover": {}, "recalculate_from": 2025 }
+  }
+}"#;
+
 const PROJECT_CACHE: &str = r#"{
   "assignments": [
     {
@@ -393,6 +412,14 @@ fn generate_split_fixture() {
     work_days.save(&dir).unwrap();
 }
 
+#[test]
+#[ignore = "writes the pensum fixture; run once, never again (its bytes are the contract)"]
+fn generate_pensum_history_fixture() {
+    Tracked::from(from_json::<PensumHistory>(PENSUM_HISTORY))
+        .save(&fixture_dir())
+        .unwrap();
+}
+
 // ---------------------------------------------------------------------------
 // Round trip
 // ---------------------------------------------------------------------------
@@ -450,6 +477,12 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
         note_corrupt("project_tracking_layout.json", backup.is_some(), &mut bad);
         layout.save(out).unwrap();
     }
+    if src.join("pensum_history.json").exists() {
+        let (mut history, file) = easy_harvest_store::pensum_history::load(src);
+        let found = matches!(file, HistoryFile::Found);
+        note_corrupt("pensum_history.json", !found, &mut bad);
+        history.save(out).unwrap();
+    }
     if src.join("settings.json").exists() {
         let (mut settings, backup) = easy_harvest_store::settings::load(src);
         note_corrupt("settings.json", backup.is_some(), &mut bad);
@@ -488,6 +521,7 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
         "favorites.json",
         "templates.json",
         "overtime_adjustments.json",
+        "pensum_history.json",
         "project_budgets.json",
         "project_tracking_layout.json",
         "team_settings.json",
@@ -537,6 +571,7 @@ fn persisted_files_round_trip_byte_identical() {
             "cache",
             "favorites.json",
             "overtime_adjustments.json",
+            "pensum_history.json",
             "project_budgets.json",
             "project_tracking_layout.json",
             "settings.json",

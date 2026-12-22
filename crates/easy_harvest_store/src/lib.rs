@@ -14,6 +14,7 @@ pub mod leftovers;
 mod merge;
 pub mod migrate;
 pub mod overtime_adjustments;
+pub mod pensum_history;
 pub mod persistence;
 pub mod project_budgets;
 pub mod project_tracking_layout;
