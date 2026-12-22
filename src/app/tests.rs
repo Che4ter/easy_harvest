@@ -1191,7 +1191,8 @@ fn work_day_resume_clears_the_midnight_flag() {
 }
 
 /// `EditSave` keeps an unchanged start as stored; a changed 24:00 end and a
-/// new break get the zone's offset, and the end loses the 24:00 flag.
+/// new break get the offset of the other time zone the day was recorded in,
+/// and the end loses the 24:00 flag.
 #[test]
 fn work_day_edit_save_keeps_unchanged_fields_and_resolves_typed_ones() {
     use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
@@ -1218,18 +1219,12 @@ fn work_day_edit_save_keeps_unchanged_fields_and_resolves_typed_ones() {
     let saved = app.work_day_store.get_or_default(app.current_date);
     assert!(!app.work_day_edit.edit_mode);
     assert_eq!(saved.start_stamp(), day.start_stamp());
-    let typed_offset = app
-        .zone
-        .offset_of_wall_time(app.current_date, Time::new(17, 0, 0).unwrap());
     assert_eq!(
         saved.end_stamp(),
-        Some(Stamp::new(
-            DayEnd::At(Time::new(17, 0, 0).unwrap()),
-            typed_offset
-        ))
+        Some(Stamp::new(DayEnd::At(Time::new(17, 0, 0).unwrap()), stored))
     );
     assert!(!saved.ends_at_midnight);
-    assert_eq!(saved.breaks[0].start_offset, typed_offset);
+    assert_eq!(saved.breaks[0].start_offset, stored);
 }
 
 /// `Resume` compares instants: an end recorded in the first pass of the
