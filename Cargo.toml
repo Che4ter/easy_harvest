@@ -44,9 +44,9 @@ iced = { version = "0.14", features = ["tokio", "image", "advanced"] }
 rfd = "0.18"
 
 # Open URLs in the default browser
-open = "5"
+# On Windows through the shell API, not a hidden PowerShell (which security software flags).
+open = { version = "5", features = ["shellexecute-on-windows"] }
 sha2 = "0.11.1"
-self-replace = "1.5.1"
 
 # Structured log events, the file subscriber and the daily rolling file writer (ADR-0004)
 tracing = { version = "0.1", default-features = false, features = ["std"] }

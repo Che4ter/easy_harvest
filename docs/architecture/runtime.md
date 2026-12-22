@@ -67,12 +67,11 @@ Editing an entry takes the same path through `update_time_entry` and
 3. `Message::UpdateDownloaded` checks the bytes against the release's SHA-256
    digest. A mismatch ends in `UpdateState::Failed`; a match moves to
    `Installing`.
-4. `install_and_relaunch` writes a temporary file next to the executable,
-   swaps it in with `self_replace` and starts the new process; on success the
-   app exits (`UpdateInstalled(Ok)`). A failure before the swap returns to a
-   retryable `Failed` state.
-   If the swap succeeded but the new process does not start
-   (`InstallError::RelaunchFailed`), the state is
-   `UpdateState::InstalledNeedsManualRestart`: the new binary is already in
-   place, so there is no retry-download button and the user restarts the app
-   by hand (`src/app/update.rs`).
+4. `install_and_relaunch` writes and syncs a temporary file next to the executable, swaps
+   it in by renaming (`easy_harvest_update::swap`; the previous version stays as
+   `<name>.old`), starts the new process and watches it for three seconds; on success the
+   app exits (`UpdateInstalled(Ok)`). If any step fails, or the new version ends with a
+   failure in that time, the previous version is put back and the state is a retryable
+   `Failed`. Only if it cannot be put back (`InstallError::RelaunchFailed`) is the state
+   `UpdateState::InstalledNeedsManualRestart` (`src/app/update.rs`). Unix removes the kept
+   version at once, Windows at the next start (`remove_replaced_version`).

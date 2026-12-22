@@ -8,6 +8,7 @@ use crate::ui::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, SURFACE, SURFACE_RAISED, TEXT_MUTED,
     WARNING,
 };
+use easy_harvest_core::unsubmitted::harvest_site;
 use iced::widget::column;
 
 // ── View ──────────────────────────────────────────────────────────────────────
@@ -230,7 +231,8 @@ fn impersonation_banner(name: &str) -> Element<'static, Message> {
 fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
     let today = state.now.date();
     let mut actions = Vec::new();
-    let label = if state.settings.harvest_web_address.is_some() {
+    let address = state.settings.harvest_web_address.as_deref();
+    let label = if address.and_then(harvest_site).is_some() {
         "Open in Harvest"
     } else {
         "Set Harvest address"

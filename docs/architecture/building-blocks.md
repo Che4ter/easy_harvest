@@ -73,7 +73,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`self_replace`) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` |
+| `installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`swap`: by renaming, the previous version is put back if the new one does not start) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` |
 | `release` | checks GitHub for a newer release on a channel: `Stable` reads `/releases/latest` and never offers a pre-release; `Test` reads the release list and offers the highest `vX.Y.Z` or `vX.Y.Z-beta.N` tag. `Version` orders a beta below its own stable release. The crate reads no `env!`; the app passes its version and repository URL | `Version` (`parse_semver`), `Channel`, `release_url`, `newer_release` |
 
 ## Invariants

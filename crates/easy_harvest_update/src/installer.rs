@@ -186,41 +186,70 @@ fn replace_failed(e: impl std::error::Error) -> InstallError {
     InstallError::ReplaceFailed(e.to_string())
 }
 
+/// How long the new version is watched after it started. A binary the system cannot load ends
+/// at once; past this the update counts as good.
+const START_WATCH: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Install `bytes` as the running executable and relaunch it.
 ///
-/// Writes `bytes` to a temp file next to the running executable, swaps it into
-/// place via `self_replace`, then spawns a new process from the (now-updated)
-/// executable path. `self_replace` preserves the running exe's permission
-/// bits onto the replacement itself, so no manual chmod is needed here; it
-/// also copies from (rather than consumes) the temp file, so it must be
-/// cleaned up here regardless of whether the replace succeeded.
+/// The new file is staged next to the executable and swapped in by renaming ([`crate::swap`]).
+/// If the new version cannot be started, or fails within [`START_WATCH`], the previous one is
+/// put back.
 ///
 /// # Errors
 ///
-/// - [`InstallError::ReplaceFailed`] if the executable path cannot be determined or has no parent directory, if the temporary file cannot be written, or if `self_replace` cannot swap it in.
-/// - [`InstallError::RelaunchFailed`] if the binary was replaced but the new process cannot be started.
+/// - [`InstallError::ReplaceFailed`] if the executable path cannot be determined, if the new file cannot be written or swapped in, or if the new version did not start and the previous one was put back.
+/// - [`InstallError::RelaunchFailed`] if the new version did not start and the previous one could not be put back.
 pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
-    let current_exe = std::env::current_exe().map_err(replace_failed)?;
-    let dir = current_exe.parent().ok_or_else(|| {
-        InstallError::ReplaceFailed("executable has no parent directory".to_string())
-    })?;
-    let tmp_path = dir.join(format!(".easy_harvest-update-{}.tmp", std::process::id()));
-
-    std::fs::write(&tmp_path, bytes).map_err(replace_failed)?;
-
-    let replace_result = self_replace::self_replace(&tmp_path).map_err(replace_failed);
-    if let Err(e) = std::fs::remove_file(&tmp_path) {
-        tracing::warn!(error = %e, "could not remove the temporary update file");
+    let exe = std::env::current_exe()
+        .and_then(|exe| exe.canonicalize())
+        .map_err(replace_failed)?;
+    crate::swap::replace(&exe, bytes).map_err(replace_failed)?;
+    if let Err(e) = start_and_watch(&exe, START_WATCH) {
+        tracing::warn!(error = %e, "the new version did not start");
+        return Err(match crate::swap::roll_back(&exe) {
+            Ok(()) => InstallError::ReplaceFailed(format!(
+                "the new version did not start ({e}); the previous version was kept"
+            )),
+            Err(back) => {
+                tracing::warn!(error = %back, "could not put the previous version back");
+                InstallError::RelaunchFailed(e.to_string())
+            }
+        });
     }
-    replace_result?;
-
-    std::process::Command::new(&current_exe)
-        .spawn()
-        .map_err(|e| {
-            tracing::warn!(error = %e, "could not relaunch after the update");
-            InstallError::RelaunchFailed(e.to_string())
-        })?;
+    // Windows keeps this process's own file open; the next start removes it there.
+    #[cfg(unix)]
+    crate::swap::remove_previous(&exe);
     Ok(())
+}
+
+/// Starts `exe`; an error if it cannot be started or exits with a failure within `watch`.
+fn start_and_watch(exe: &std::path::Path, watch: std::time::Duration) -> std::io::Result<()> {
+    let mut child = std::process::Command::new(exe).spawn()?;
+    let (exited, exit) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("update-watch".to_owned())
+        .spawn(move || exited.send(child.wait()))?;
+    match exit.recv_timeout(watch) {
+        Ok(status) => {
+            let status = status?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err(std::io::Error::other(status.to_string()))
+            }
+        }
+        Err(_) => Ok(()),
+    }
+}
+
+/// Deletes the version an earlier update replaced. Call it once at start-up: on Windows the
+/// updating process cannot delete its own file.
+pub fn remove_replaced_version() {
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe().and_then(|exe| exe.canonicalize()) {
+        crate::swap::remove_previous(&exe);
+    }
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -280,6 +309,40 @@ mod tests {
             panic!("expected ReplaceFailed");
         };
         assert_eq!(text, "nope");
+    }
+
+    #[cfg(unix)]
+    mod start {
+        use super::super::*;
+        use std::os::unix::fs::PermissionsExt as _;
+
+        fn script(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+            let dir = tempfile::tempdir().unwrap();
+            let exe = dir.path().join("app");
+            std::fs::write(&exe, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+            (dir, exe)
+        }
+
+        #[test]
+        fn a_version_that_fails_at_once_is_an_error() {
+            let (_dir, exe) = script("exit 127");
+            let err = start_and_watch(&exe, START_WATCH).unwrap_err();
+            assert!(err.to_string().contains("127"), "{err}");
+        }
+
+        #[test]
+        fn a_version_that_keeps_running_is_good() {
+            let (_dir, exe) = script("exec sleep 2");
+            start_and_watch(&exe, std::time::Duration::from_millis(100)).unwrap();
+        }
+
+        #[test]
+        fn a_file_that_cannot_run_is_an_error() {
+            let dir = tempfile::tempdir().unwrap();
+            let err = start_and_watch(&dir.path().join("missing"), START_WATCH).unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        }
     }
 
     #[test]

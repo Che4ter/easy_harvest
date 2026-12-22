@@ -608,6 +608,7 @@ impl EasyHarvest {
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         // After logging starts, so a failed refresh reaches the log.
         refresh_autostart_entry();
+        easy_harvest_update::installer::remove_replaced_version();
         let (now_stamp, zone, now) = Clock::System.read();
         let today = now.date();
         let at = (now_stamp, &zone);

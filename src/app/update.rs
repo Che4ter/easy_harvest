@@ -504,8 +504,7 @@ impl EasyHarvest {
 ///
 /// A `JoinError` means the blocking task panicked or was cancelled. We cannot
 /// know whether the replace itself happened, so treat it as the retryable case
-/// (safe default: `self_replace` and our own file swap are both effectively
-/// idempotent to redo).
+/// (safe default: the file swap can be redone).
 pub(super) fn install_join_failure(
     e: &tokio::task::JoinError,
 ) -> Result<(), easy_harvest_update::installer::InstallError> {

@@ -60,6 +60,45 @@ pub fn disable() -> Result<(), AutostartError> {
     platform::disable()
 }
 
+/// The `Exec=` value that starts `exe`, quoted per the desktop entry specification: inside the
+/// quotes `"`, `` ` ``, `$` and `\\` are escaped, every backslash is doubled again because the value
+/// is itself an escaped string, and `%` starts a field code. A control character could end the
+/// line and add keys, so such a path is refused.
+#[cfg(any(target_os = "linux", test))]
+fn desktop_exec(exe: &str) -> std::io::Result<String> {
+    if exe.chars().any(char::is_control) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the program path holds a control character",
+        ));
+    }
+    let mut value = String::from("\"");
+    for c in exe.chars() {
+        match c {
+            '"' | '`' | '$' => value.extend(['\\', '\\', c]),
+            '\\' => value.push_str(r"\\\\"),
+            '%' => value.push_str("%%"),
+            _ => value.push(c),
+        }
+    }
+    value.push('"');
+    Ok(value)
+}
+
+/// `text` as XML character data.
+#[cfg(any(target_os = "macos", test))]
+fn xml_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// The `Run` value that starts `exe`: quoted, so a space does not end the program path.
+#[cfg(any(target_os = "windows", test))]
+fn run_command(exe: &str) -> String {
+    format!("\"{exe}\"")
+}
+
 // ── Linux ─────────────────────────────────────────────────────────────────────
 
 #[cfg(target_os = "linux")]
@@ -87,18 +126,18 @@ mod platform {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(AutostartError::CreateDir)?;
         }
+        let exec = super::desktop_exec(&exe.to_string_lossy()).map_err(AutostartError::Write)?;
         let content = format!(
             "[Desktop Entry]\n\
              Type=Application\n\
              Name=Easy Harvest\n\
              Comment=Book and review Harvest time entries without opening the web UI\n\
-             Exec=\"{}\"\n\
+             Exec={exec}\n\
              Icon=easy_harvest\n\
              Categories=Office;ProjectManagement;\n\
              Keywords=harvest;time;tracking;\n\
              Hidden=false\n\
-             X-GNOME-Autostart-enabled=true\n",
-            exe.display()
+             X-GNOME-Autostart-enabled=true\n"
         );
         std::fs::write(&path, content).map_err(AutostartError::Write)
     }
@@ -164,7 +203,7 @@ mod platform {
 
     pub(super) fn enable() -> Result<(), AutostartError> {
         let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
-        let exe_str = exe.to_string_lossy().into_owned();
+        let exe_str = super::run_command(&exe.to_string_lossy());
         RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
             .and_then(|key| key.set_value(VALUE_NAME, &exe_str))
@@ -209,7 +248,7 @@ mod platform {
 
     pub(super) fn enable() -> Result<(), AutostartError> {
         let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
-        let exe_str = exe.to_string_lossy();
+        let exe_str = super::xml_text(&exe.to_string_lossy());
         let path = plist_path();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(AutostartError::CreateDir)?;
@@ -267,6 +306,37 @@ mod tests {
 
     fn io_error() -> std::io::Error {
         std::io::Error::other("disk on fire")
+    }
+
+    #[test]
+    fn desktop_exec_escapes_what_the_specification_names() {
+        assert_eq!(
+            desktop_exec("/opt/My Tools/app").unwrap(),
+            "\"/opt/My Tools/app\""
+        );
+        assert_eq!(
+            desktop_exec(r#"/a"b$c`d\e%f"#).unwrap(),
+            r#""/a\\"b\\$c\\`d\\\\e%%f""#
+        );
+    }
+
+    #[test]
+    fn desktop_exec_refuses_a_line_break() {
+        let err = desktop_exec("/opt/a\nHidden=true/app").unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn run_command_keeps_a_path_with_spaces_together() {
+        assert_eq!(
+            run_command(r"D:\My Tools\easy_harvest.exe"),
+            r#""D:\My Tools\easy_harvest.exe""#
+        );
+    }
+
+    #[test]
+    fn xml_text_escapes_markup() {
+        assert_eq!(xml_text("/A & B/<x>"), "/A &amp; B/&lt;x&gt;");
     }
 
     #[test]

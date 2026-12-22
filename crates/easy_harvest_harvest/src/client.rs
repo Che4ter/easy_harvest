@@ -46,12 +46,15 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// instead of after the whole-request limit.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The builder of every Harvest HTTP client: request and connect timeouts, HTTPS only.
+/// The builder of every Harvest HTTP client: request and connect timeouts, HTTPS only, no
+/// redirects (the API sends none, and following one would hand the body and account ID to
+/// another host).
 fn client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .connect_timeout(CONNECT_TIMEOUT)
         .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
 }
 
 /// The longest wait on a 429 `Retry-After` before the next try. The value comes from the

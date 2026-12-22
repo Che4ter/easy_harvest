@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 use super::settings_save::SettingsSaveError;
 use super::{EasyHarvest, Message, NavMsg, Page, Task};
 use easy_harvest_core::unsubmitted::{
-    UnsubmittedWeek, normalize_web_address, submission_cutoff, unsubmitted_weeks, week_url,
+    UnsubmittedWeek, harvest_site, normalize_web_address, submission_cutoff, unsubmitted_weeks,
+    week_url,
 };
 
 /// Minimum gap between non-forced checks (window re-opened from the tray).
@@ -101,14 +102,17 @@ impl EasyHarvest {
             }
             UnsubmittedMsg::OpenInHarvest => {
                 let (Some(base), Some(oldest)) = (
-                    &self.settings.harvest_web_address,
+                    self.settings
+                        .harvest_web_address
+                        .as_deref()
+                        .and_then(harvest_site),
                     self.unsubmitted_weeks.first(),
                 ) else {
-                    // No address known (non-admins can't look it up): ask for it.
+                    // No usable address (non-admins can't look it up): ask for it.
                     return Task::done(Message::Nav(NavMsg::PageChanged(Page::Settings)))
                         .chain(iced::widget::operation::focus(WEB_ADDRESS_INPUT_ID));
                 };
-                if let Err(e) = open::that_detached(week_url(base, oldest.monday)) {
+                if let Err(e) = open::that_detached(week_url(&base, oldest.monday)) {
                     tracing::warn!(error = %e, "could not open Harvest in the browser");
                 }
                 Task::none()

@@ -85,3 +85,31 @@ async fn running_entry_request_asks_for_the_users_running_timer() {
         "{first}"
     );
 }
+
+/// A redirect would hand the request body and the account ID to another host.
+#[tokio::test]
+async fn a_redirect_is_not_followed() {
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    target.set_nonblocking(true).unwrap();
+    let location = format!("http://{}/users/me", target.local_addr().unwrap());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut head = BufReader::new(stream.try_clone().unwrap()).lines();
+        while head.next().is_some_and(|line| !line.unwrap().is_empty()) {}
+        let reply = format!(
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(reply.as_bytes()).unwrap();
+    });
+    let client = HarvestClient::for_stub(&ApiToken::new("tok-1"), "4242", &url).unwrap();
+
+    let err = client.get_current_user().await.unwrap_err();
+
+    assert_eq!(err.to_string(), "API error (307)");
+    assert!(
+        target.accept().is_err(),
+        "the redirect target was contacted"
+    );
+}

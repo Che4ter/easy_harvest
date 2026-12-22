@@ -146,6 +146,22 @@ pub fn normalize_web_address(input: &str) -> Option<String> {
     }
 }
 
+/// The address if it is a Harvest site, `None` otherwise.
+///
+/// A site is `https` with the host `harvestapp.com` or a name below it, and nothing else. The
+/// stored address comes from a file other machines can write, so it is checked before use.
+pub fn harvest_site(address: &str) -> Option<String> {
+    let address = normalize_web_address(address)?.to_ascii_lowercase();
+    let host = address
+        .strip_prefix("https://")
+        .or_else(|| address.strip_prefix("http://"))?;
+    let plain = host
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'));
+    (plain && (host == "harvestapp.com" || host.ends_with(".harvestapp.com")))
+        .then(|| format!("https://{host}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,6 +350,26 @@ mod tests {
             week_url("https://acme.harvestapp.com/", d(2026, 7, 6)),
             "https://acme.harvestapp.com/time/week/2026/07/06",
         );
+    }
+
+    #[test]
+    fn harvest_site_accepts_harvest_addresses_only() {
+        let want = Some("https://acme.harvestapp.com".to_string());
+        assert_eq!(harvest_site("https://acme.harvestapp.com"), want);
+        assert_eq!(harvest_site("http://Acme.harvestapp.com/"), want);
+        assert_eq!(harvest_site("acme.harvestapp.com"), want);
+        for bad in [
+            "",
+            r"\\host.example\share",
+            "https://acme.harvestapp.com.evil.example",
+            "https://evilharvestapp.com",
+            "https://acme.harvestapp.com@evil.example",
+            "https://evil.example/acme.harvestapp.com",
+            "https://evil.example#.harvestapp.com",
+            "file:///etc/passwd",
+        ] {
+            assert_eq!(harvest_site(bad), None, "{bad}");
+        }
     }
 
     #[test]

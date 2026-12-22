@@ -5,6 +5,7 @@
 
 pub mod installer;
 pub mod release;
+mod swap;
 
 /// The `User-Agent` of every request: the app's name and the version the app passed.
 fn user_agent(app_version: &str) -> String {
