@@ -10,11 +10,14 @@ pub struct UpdateAssets {
     pub size: Option<u64>,
 }
 
+const LINUX_ASSET: &str = "easy_harvest-linux-x86_64";
+const WINDOWS_ASSET: &str = "easy_harvest-windows-x86_64.exe";
+
 fn platform_asset_name() -> Option<&'static str> {
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        Some("easy_harvest-linux-x86_64")
+        Some(LINUX_ASSET)
     } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-        Some("easy_harvest-windows-x86_64.exe")
+        Some(WINDOWS_ASSET)
     } else {
         None
     }
@@ -280,6 +283,18 @@ mod tests {
             .get("https://")
             .build()
             .expect_err("an empty host is not a valid URL")
+    }
+
+    /// Another name than the release's would end the updates of that platform without a word.
+    #[test]
+    fn asset_names_are_those_the_release_workflow_uploads() {
+        let workflow = include_str!("../../../.github/workflows/release.yml");
+        let uploaded: Vec<&str> = workflow
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("asset: "))
+            .collect();
+        assert!(uploaded.contains(&LINUX_ASSET), "{uploaded:?}");
+        assert!(uploaded.contains(&WINDOWS_ASSET), "{uploaded:?}");
     }
 
     #[test]

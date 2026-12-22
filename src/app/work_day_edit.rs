@@ -1,12 +1,14 @@
 //! Work-day edit mode (midnight-split spec, "Edit mode"): each field keeps the
 //! stored value it was opened with, so an unchanged field saves as it was;
-//! a changed field is parsed and gets the offset of its wall time in the zone.
+//! a changed field is parsed and gets the offset of its wall time in the zone,
+//! or the stored offset on a day recorded in another time zone.
+//! The form shows whole minutes, so the checks ignore a difference in seconds.
 
 use std::fmt;
 
 use easy_harvest_core::state::midnight_split::midnight_offset;
 use easy_harvest_core::state::work_day::{Break, DayEnd, Stamp, WorkDay};
-use easy_harvest_core::time::{Date, Time, Timestamp, Zone};
+use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
 
 /// The text an end field takes for a day or break ending at midnight.
 const MIDNIGHT_INPUT: &str = "24:00";
@@ -56,7 +58,8 @@ impl EditField {
     }
 
     /// The value this field saves on `date`: the stored value while unchanged,
-    /// `None` when empty, otherwise the typed time with its offset in `zone`.
+    /// `None` when empty, otherwise the typed time with its offset in `zone`,
+    /// or at `away`, the offset of a day recorded in another time zone.
     /// `"24:00"` is accepted only in an end field.
     ///
     /// # Errors
@@ -67,6 +70,7 @@ impl EditField {
         kind: FieldKind,
         date: Date,
         zone: &Zone,
+        away: Option<UtcOffset>,
     ) -> Result<Option<Stamp<DayEnd>>, EditError> {
         if self.is_unchanged() {
             return Ok(self.origin);
@@ -74,10 +78,15 @@ impl EditField {
         if self.input.is_empty() {
             return Ok(None);
         }
+        // What this field itself was recorded at counts more than the rest of the day.
+        let away = match self.origin {
+            Some(origin) => foreign_offset(origin, date, zone),
+            None => away,
+        };
         if kind == FieldKind::End && self.input == MIDNIGHT_INPUT {
             return Ok(Some(Stamp::new(
                 DayEnd::Midnight,
-                midnight_offset(zone, date),
+                away.or_else(|| midnight_offset(zone, date)),
             )));
         }
         let invalid = || {
@@ -87,15 +96,20 @@ impl EditField {
             }])
         };
         let time = Time::parse_hh_mm(&self.input).ok_or_else(invalid)?;
-        let offset = zone
-            .offset_of_wall_time(date, time)
+        let offset = away
+            .or_else(|| zone.offset_of_wall_time(date, time))
             .ok_or(EditError::SkippedByDst { date, time })?;
         Ok(Some(Stamp::new(DayEnd::At(time), Some(offset))))
     }
 
     /// [`Self::resolve`] for a start field, which never yields 24:00.
-    fn resolve_start(&self, date: Date, zone: &Zone) -> Result<Option<Stamp<Time>>, EditError> {
-        match self.resolve(FieldKind::Start, date, zone)? {
+    fn resolve_start(
+        &self,
+        date: Date,
+        zone: &Zone,
+        away: Option<UtcOffset>,
+    ) -> Result<Option<Stamp<Time>>, EditError> {
+        match self.resolve(FieldKind::Start, date, zone, away)? {
             None => Ok(None),
             Some(Stamp {
                 value: DayEnd::At(time),
@@ -145,6 +159,31 @@ impl WorkDayEditState {
     }
 }
 
+/// The offset of a stored value that `zone` does not have there: the value was
+/// recorded in another time zone.
+fn foreign_offset(stamp: Stamp<DayEnd>, date: Date, zone: &Zone) -> Option<UtcOffset> {
+    let stored = stamp.offset?;
+    let own = match stamp.value {
+        DayEnd::Midnight => midnight_offset(zone, date)?,
+        DayEnd::At(_) => zone.offset_at(stamp.instant(date, zone)?),
+    };
+    (stored != own).then_some(stored)
+}
+
+/// The offset for times added to `day` when it was recorded in another time zone.
+fn day_foreign_offset(day: &WorkDay, zone: &Zone) -> Option<UtcOffset> {
+    let start = day.start_stamp().map(start_as_end);
+    let breaks = day
+        .breaks
+        .iter()
+        .flat_map(|b| [Some(start_as_end(b.start_stamp())), b.end_stamp()]);
+    [start, day.end_stamp()]
+        .into_iter()
+        .chain(breaks)
+        .flatten()
+        .find_map(|stamp| foreign_offset(stamp, day.date, zone))
+}
+
 fn start_as_end(stamp: Stamp<Time>) -> Stamp<DayEnd> {
     Stamp::new(DayEnd::At(stamp.value), stamp.offset)
 }
@@ -157,6 +196,8 @@ pub enum EditError {
     InvalidBreaks,
     BreakStartOutsideDay,
     BreakEndAfterDayEnd,
+    OpenBreakInEndedDay,
+    OverlappingBreaks,
     SkippedByDst { date: Date, time: Time },
 }
 
@@ -172,6 +213,12 @@ impl fmt::Display for EditError {
             Self::BreakEndAfterDayEnd => {
                 f.write_str("Break end time must not exceed the work day end time")
             }
+            Self::OpenBreakInEndedDay => {
+                f.write_str("The work day has ended: enter an end time for each break")
+            }
+            Self::OverlappingBreaks => {
+                f.write_str("Two breaks overlap: change their times or delete one")
+            }
             Self::SkippedByDst { date, time } => write!(
                 f,
                 "{} does not exist on {}: the clocks skip that hour (daylight saving time)",
@@ -182,10 +229,11 @@ impl fmt::Display for EditError {
     }
 }
 
-/// `day` with the edited times and breaks. Checks run in order: field
-/// syntax and DST, end after start, each break, breaks within the day; every
-/// comparison is between instants on `day.date`. A zero-length break is
-/// dropped.
+/// `day` with the edited times and breaks, the breaks in order of time. Checks
+/// run in order: field syntax and DST, end after start, each break, breaks
+/// within the day, open breaks in an ended day, overlaps; every comparison is
+/// between instants on `day.date`. A break time in the same minute as the limit
+/// it crosses takes that limit's stored seconds. A zero-length break is dropped.
 ///
 /// # Errors
 /// The first [`EditError`] found.
@@ -195,7 +243,8 @@ pub(crate) fn apply_edit(
     zone: &Zone,
 ) -> Result<WorkDay, EditError> {
     let date = day.date;
-    let (start, end) = resolve_envelope(edit, date, zone)?;
+    let away = day_foreign_offset(day, zone);
+    let (start, end) = resolve_envelope(edit, date, zone, away)?;
     let start_at = start.and_then(|s| s.instant(date, zone));
     let end_at = end.and_then(|e| e.instant(date, zone));
     if let (Some(s), Some(e)) = (start_at, end_at)
@@ -206,31 +255,117 @@ pub(crate) fn apply_edit(
 
     let mut breaks = Vec::with_capacity(edit.breaks.len());
     for fields in &edit.breaks {
-        if let Some(b) = resolve_break(fields, date, zone)? {
-            breaks.push(b);
-        }
+        breaks.extend(resolve_break(fields, date, zone, away)?);
     }
 
-    if let (Some(ws), Some(we)) = (start_at, end_at) {
+    if let (Some(start), Some(end), Some(ws), Some(we)) = (start, end, start_at, end_at) {
+        let (from, to) = ((start_as_end(start), ws), (end, we));
+        for b in &mut breaks {
+            b.raise_start(from, zone);
+            b.lower_to(to, zone);
+        }
+        breaks.retain(|b| !b.is_empty());
         for b in &breaks {
-            let bs = b.start_stamp().instant(date, zone);
-            if bs.is_none_or(|bs| bs < ws || bs >= we) {
+            if b.start.1 < ws || b.start.1 >= we {
                 return Err(EditError::BreakStartOutsideDay);
             }
-            if b.end_stamp()
-                .and_then(|e| e.instant(date, zone))
-                .is_some_and(|be| be > we)
-            {
+            if b.end.is_some_and(|(_, be)| be > we) {
                 return Err(EditError::BreakEndAfterDayEnd);
             }
         }
+    }
+    if end.is_some() && breaks.iter().any(|b| b.end.is_none()) {
+        return Err(EditError::OpenBreakInEndedDay);
     }
 
     let mut saved = day.clone();
     saved.set_start(start);
     saved.set_end(end);
-    saved.breaks = breaks;
+    saved.breaks = in_order(breaks, zone)?
+        .into_iter()
+        .filter_map(EditedBreak::into_break)
+        .collect();
     Ok(saved)
+}
+
+/// A stored or typed value and its instant.
+type Moment = (Stamp<DayEnd>, Timestamp);
+
+/// One break of the form with its instants.
+struct EditedBreak {
+    start: Moment,
+    end: Option<Moment>,
+}
+
+impl EditedBreak {
+    fn is_empty(&self) -> bool {
+        self.end.is_some_and(|(_, end)| end == self.start.1)
+    }
+
+    /// Moves a start just before `limit`, in the same minute, to it.
+    fn raise_start(&mut self, limit: Moment, zone: &Zone) {
+        if self.start.1 < limit.1 && same_minute(self.start.1, limit.1, zone) {
+            self.start = limit;
+            // The end may lie in that minute, too.
+            self.end = self
+                .end
+                .map(|end| if end.1 < limit.1 { limit } else { end });
+        }
+    }
+
+    /// Moves times just after `limit`, in the same minute, to it.
+    fn lower_to(&mut self, limit: Moment, zone: &Zone) {
+        let lower = |at: Moment| {
+            if at.1 > limit.1 && same_minute(at.1, limit.1, zone) {
+                limit
+            } else {
+                at
+            }
+        };
+        // A break that starts at the limit is outside the day unless it is empty there.
+        self.end = self.end.map(lower);
+        self.start = lower(self.start);
+    }
+
+    /// `None` for a start at 24:00, which `resolve_break` never yields.
+    fn into_break(self) -> Option<Break> {
+        let (start, _) = self.start;
+        match start.value {
+            DayEnd::At(time) => Some(Break::new(
+                Stamp::new(time, start.offset),
+                self.end.map(|(end, _)| end),
+            )),
+            DayEnd::Midnight => None,
+        }
+    }
+}
+
+/// Both read the same in the form.
+fn same_minute(a: Timestamp, b: Timestamp, zone: &Zone) -> bool {
+    a.seconds_since(b).abs() < 60 && zone.local(a).time().hh_mm() == zone.local(b).time().hh_mm()
+}
+
+/// The breaks sorted by start.
+///
+/// # Errors
+/// [`EditError::OverlappingBreaks`] when one starts before the one before it
+/// has ended; an open break has no end.
+fn in_order(mut breaks: Vec<EditedBreak>, zone: &Zone) -> Result<Vec<EditedBreak>, EditError> {
+    breaks.sort_by_key(|b| b.start.1);
+    let mut ordered: Vec<EditedBreak> = Vec::with_capacity(breaks.len());
+    for mut b in breaks {
+        if let Some(previous) = ordered.last() {
+            let end = previous.end.ok_or(EditError::OverlappingBreaks)?;
+            b.raise_start(end, zone);
+            if b.start.1 < end.1 {
+                return Err(EditError::OverlappingBreaks);
+            }
+        }
+        if !b.is_empty() {
+            ordered.push(b);
+        }
+    }
+    Ok(ordered)
 }
 
 /// The resolved start and end of the day.
@@ -242,10 +377,11 @@ fn resolve_envelope(
     edit: &WorkDayEditState,
     date: Date,
     zone: &Zone,
+    away: Option<UtcOffset>,
 ) -> Result<Envelope, EditError> {
     match (
-        edit.start.resolve_start(date, zone),
-        edit.end.resolve(FieldKind::End, date, zone),
+        edit.start.resolve_start(date, zone, away),
+        edit.end.resolve(FieldKind::End, date, zone, away),
     ) {
         (Ok(start), Ok(end)) => Ok((start, end)),
         (Err(EditError::InvalidTimes(mut a)), Err(EditError::InvalidTimes(b))) => {
@@ -265,30 +401,39 @@ fn resolve_break(
     fields: &BreakFields,
     date: Date,
     zone: &Zone,
-) -> Result<Option<Break>, EditError> {
+    away: Option<UtcOffset>,
+) -> Result<Option<EditedBreak>, EditError> {
     let as_break_error = |e: EditError| match e {
         EditError::InvalidTimes(_) => EditError::InvalidBreaks,
         other => other,
     };
+    let moment = |stamp: Stamp<DayEnd>| {
+        let at = stamp.instant(date, zone).ok_or(EditError::InvalidBreaks)?;
+        Ok((stamp, at))
+    };
     let start = fields
         .start
-        .resolve_start(date, zone)
+        .resolve_start(date, zone, away)
         .map_err(as_break_error)?
         .ok_or(EditError::InvalidBreaks)?;
+    let start = moment(start_as_end(start))?;
     let end = fields
         .end
-        .resolve(FieldKind::End, date, zone)
-        .map_err(as_break_error)?;
-    if let Some(end) = end {
-        let span: Option<(Timestamp, Timestamp)> =
-            start.instant(date, zone).zip(end.instant(date, zone));
-        match span {
-            Some((s, e)) if s == e => return Ok(None),
-            Some((s, e)) if s < e => {}
-            _ => return Err(EditError::InvalidBreaks),
+        .resolve(FieldKind::End, date, zone, away)
+        .map_err(as_break_error)?
+        .map(moment)
+        .transpose()?;
+    match end {
+        Some((_, end)) if end == start.1 => Ok(None),
+        Some((_, end)) if end < start.1 => {
+            if same_minute(start.1, end, zone) {
+                Ok(None)
+            } else {
+                Err(EditError::InvalidBreaks)
+            }
         }
+        _ => Ok(Some(EditedBreak { start, end })),
     }
-    Ok(Some(Break::new(start, end)))
 }
 
 // ---------------------------------------------------------------------------
@@ -298,7 +443,6 @@ fn resolve_break(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use easy_harvest_core::time::UtcOffset;
 
     fn zurich() -> Zone {
         Zone::named("Europe/Zurich").unwrap()
@@ -505,5 +649,147 @@ mod tests {
         );
         edit.breaks[0] = typed_break("12:00", "12:00");
         assert!(apply_edit(&edit, &day, &utc()).unwrap().breaks.is_empty());
+    }
+
+    fn london() -> Zone {
+        Zone::named("Europe/London").unwrap()
+    }
+
+    /// 08:00:`second` to 18:00 at +01:00, recorded in Zurich on a winter day.
+    fn zurich_day(second: u32) -> WorkDay {
+        let mut day = WorkDay::new(d(2026, 11, 20));
+        let start = Time::new(8, 0, second).unwrap();
+        day.set_start(Some(Stamp::new(start, Some(off(1)))));
+        day.set_end(Some(Stamp::new(DayEnd::At(t(18, 0)), Some(off(1)))));
+        day
+    }
+
+    fn hours(day: &WorkDay, zone: &Zone) -> f64 {
+        let later = zone.instant(d(2026, 11, 23), t(9, 0), None).unwrap();
+        day.worked_hours(later, zone)
+    }
+
+    #[test]
+    fn a_day_recorded_in_another_zone_keeps_its_offset_when_edited() {
+        let day = zurich_day(0);
+        let mut edit = WorkDayEditState::open(&day);
+        edit.end.input = "17:00".into();
+        edit.breaks.push(typed_break("12:00", "12:30"));
+        let saved = apply_edit(&edit, &day, &london()).unwrap();
+        assert_eq!(saved.end_offset, Some(off(1)));
+        assert_eq!(saved.breaks[0].start_offset, Some(off(1)));
+        assert_eq!(hours(&saved, &london()), 8.5, "08:00 to 17:00 less 0:30");
+
+        // Typing another text and the first one again changes nothing.
+        edit.end.input = "24:00".into();
+        let saved = apply_edit(&edit, &day, &london()).unwrap();
+        assert_eq!(saved.end_offset, Some(off(1)));
+    }
+
+    #[test]
+    fn a_time_recorded_here_keeps_the_zone_on_a_travel_day() {
+        let mut day = zurich_day(0);
+        day.set_end(Some(Stamp::new(DayEnd::At(t(18, 0)), Some(off(0)))));
+        let mut edit = WorkDayEditState::open(&day);
+        edit.end.input = "17:00".into();
+        let saved = apply_edit(&edit, &day, &london()).unwrap();
+        assert_eq!(saved.end_offset, Some(off(0)));
+        assert_eq!(hours(&saved, &london()), 10.0);
+    }
+
+    #[test]
+    fn times_in_the_shown_minute_of_a_limit_are_accepted() {
+        let mut day = zurich_day(40);
+        day.breaks.push(Break::new(
+            Stamp::new(Time::new(12, 0, 5).unwrap(), Some(off(1))),
+            Some(Stamp::new(
+                DayEnd::At(Time::new(12, 30, 20).unwrap()),
+                Some(off(1)),
+            )),
+        ));
+        day.breaks.push(Break::new(
+            Stamp::new(Time::new(16, 0, 0).unwrap(), Some(off(1))),
+            Some(Stamp::new(
+                DayEnd::At(Time::new(16, 30, 20).unwrap()),
+                Some(off(1)),
+            )),
+        ));
+        let mut edit = WorkDayEditState::open(&day);
+        // At the start of the day, right after the first break, and an end at the last break's.
+        edit.breaks.push(typed_break("08:00", "08:15"));
+        edit.breaks.push(typed_break("12:30", "12:45"));
+        edit.end.input = "16:30".into();
+        let saved = apply_edit(&edit, &day, &zurich()).unwrap();
+        let shown: Vec<_> = saved
+            .breaks
+            .iter()
+            .map(|b| (b.start.hh_mm(), b.end.unwrap().hh_mm()))
+            .collect();
+        let want = [
+            ("08:00", "08:15"),
+            ("12:00", "12:30"),
+            ("12:30", "12:45"),
+            ("16:00", "16:30"),
+        ];
+        assert_eq!(
+            shown,
+            want.map(|(start, end)| (start.to_owned(), end.to_owned()))
+        );
+        assert_eq!(saved.breaks[0].start, saved.start_time.unwrap());
+        assert_eq!(saved.breaks[2].start, saved.breaks[1].end.unwrap());
+        assert_eq!(saved.breaks[3].end, saved.end_time);
+    }
+
+    #[test]
+    fn a_break_that_shows_one_minute_twice_is_dropped() {
+        let mut day = zurich_day(0);
+        day.breaks.push(Break::new(
+            Stamp::new(Time::new(12, 0, 42).unwrap(), Some(off(1))),
+            Some(Stamp::new(DayEnd::At(t(12, 30)), Some(off(1)))),
+        ));
+        let mut edit = WorkDayEditState::open(&day);
+        edit.breaks[0].end.input = "12:00".into();
+        let saved = apply_edit(&edit, &day, &zurich()).unwrap();
+        assert!(saved.breaks.is_empty());
+    }
+
+    #[test]
+    fn overlapping_breaks_and_open_breaks_in_an_ended_day_are_refused() {
+        let day = WorkDay::new(d(2026, 11, 20));
+        let apply = |end: &str, breaks: &[(&str, &str)]| {
+            let mut edit = typed("08:00", end);
+            edit.breaks = breaks.iter().map(|(s, e)| typed_break(s, e)).collect();
+            apply_edit(&edit, &day, &utc())
+        };
+        for end in ["17:00", ""] {
+            for breaks in [
+                [("12:00", "13:00"), ("12:30", "13:30")],
+                [("12:30", "13:30"), ("12:00", "13:00")],
+                [("12:00", "13:00"), ("12:10", "12:20")],
+            ] {
+                let err = apply(end, &breaks).unwrap_err();
+                assert_eq!(err, EditError::OverlappingBreaks, "{end} {breaks:?}");
+            }
+        }
+        let open = apply("17:00", &[("12:00", "")]).unwrap_err();
+        assert_eq!(open, EditError::OpenBreakInEndedDay);
+        let open_first = apply("", &[("12:00", ""), ("13:00", "13:10")]).unwrap_err();
+        assert_eq!(open_first, EditError::OverlappingBreaks);
+
+        let touching = apply("17:00", &[("12:00", "13:00"), ("13:00", "13:30")]).unwrap();
+        assert_eq!(hours(&touching, &utc()), 7.5);
+    }
+
+    #[test]
+    fn a_forgotten_earlier_break_does_not_end_the_running_one() {
+        use easy_harvest_core::state::work_day::WorkPhase;
+        let mut day = WorkDay::new(d(2026, 11, 20));
+        day.start(t(8, 0), off(0));
+        day.start_break(t(12, 0), off(0));
+        let mut edit = WorkDayEditState::open(&day);
+        edit.breaks.push(typed_break("10:00", "10:15"));
+        let saved = apply_edit(&edit, &day, &utc()).unwrap();
+        assert_eq!(saved.phase(), WorkPhase::OnBreak);
+        assert_eq!(saved.breaks[0].start, t(10, 0));
     }
 }

@@ -126,6 +126,8 @@ pub struct ProjectTrackingPageState {
     pub layout: ProjectTrackingLayout,
     pub show_hidden: bool,
     pub drag: Option<DragState>,
+    /// Something was booked since the entries and budgets were loaded.
+    pub stale: bool,
 }
 
 impl ProjectTrackingPageState {
@@ -401,7 +403,10 @@ impl EasyHarvest {
                 self.project_tracking.entries = entries;
                 self.recompute_project_tracking_summaries();
             }
-            Err(e) => self.error_banner = Some(e),
+            Err(e) => {
+                self.project_tracking.stale = true;
+                self.error_banner = Some(e);
+            }
         }
         Task::none()
     }
@@ -509,17 +514,7 @@ impl EasyHarvest {
             .iter()
             .find(|b| b.id == id)
         {
-            let selected_projects: Vec<(i64, String, String)> = budget
-                .project_ids
-                .iter()
-                .filter_map(|&pid| {
-                    self.assignments
-                        .iter()
-                        .find(|a| a.project.id == pid)
-                        .map(|a| (a.project.id, a.project.name.clone(), a.client.name.clone()))
-                })
-                .collect();
-
+            let selected_projects = self.budget_form_projects(&budget.project_ids);
             self.project_tracking.form = Some(BudgetForm {
                 name_input: budget.name.clone(),
                 budget_hours_input: format!("{}", budget.budget_hours),
@@ -793,8 +788,9 @@ impl EasyHarvest {
     /// Bumps the managed generation and starts loading managed budgets when a
     /// client is configured. Manual budgets are irrelevant to this load.
     pub(super) fn start_managed_budgets_load(&mut self) -> Task<Message> {
-        if self.client.is_none() {
-            return Task::none();
+        // A personal budget counts the user's own hours only.
+        if let Err(profile_first) = self.own_requests(self.harvest_user_id) {
+            return profile_first;
         }
         self.managed_budgets_gen += 1;
         self.project_tracking.managed_loading = true;

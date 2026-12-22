@@ -1,7 +1,5 @@
-use super::{
-    CreateTimeEntry, EasyHarvest, Message, ProjectAssignment, RunningSince, Task, TimeEntry,
-    UpdateTimeEntry,
-};
+use super::entry_save::{CreatedEntry, SaveError, SaveRequest};
+use super::{EasyHarvest, Message, ProjectAssignment, RunningSince, Task, TimeEntry};
 
 // ── Entry form ──────────────────────────────────────────────────────────────
 
@@ -15,6 +13,9 @@ pub struct EntryForm {
     /// refresh — preferred over the index in Submit to avoid stale-index bugs.
     pub selected_project_key: Option<(i64, i64)>,
     pub hours_input: String,
+    /// The hours first shown for the entry being edited; while the input still reads like this,
+    /// the hours are left out of the update.
+    pub hours_shown: Option<String>,
     /// `(project_id, hours)` of the entry being edited, so the budget preview
     /// only counts the change in hours.
     pub original: Option<(i64, f64)>,
@@ -23,6 +24,11 @@ pub struct EntryForm {
     /// True while an API create/update request is in flight — disables the
     /// submit button to prevent double-submit.
     pub submitting: bool,
+    /// The number of this form's last request; the result of any other request is not for it.
+    pub request: u64,
+    /// The last create request got no usable answer, so the entry may exist: the day's entries
+    /// are listed below the form.
+    pub check_day: bool,
 }
 
 impl EntryForm {
@@ -33,15 +39,20 @@ impl EntryForm {
             selected_project_idx: None,
             selected_project_key: None,
             hours_input: String::new(),
+            hours_shown: None,
             original: None,
             notes_input: String::new(),
             error: None,
             submitting: false,
+            request: 0,
+            check_day: false,
         }
     }
 
+    /// The form for `entry`, which stands at `hours` now.
     pub fn for_entry(
         entry: &TimeEntry,
+        hours: f64,
         options: &[easy_harvest_core::state::favorites::ProjectOption],
     ) -> Self {
         let display = format!(
@@ -54,17 +65,26 @@ impl EntryForm {
             .find(|(_, o)| o.project_id == entry.project.id && o.task_id == entry.task.id);
         let idx = found.map(|(i, _)| i);
         let key = Some((entry.project.id, entry.task.id));
+        let shown = crate::ui::format_hhmm(hours);
         Self {
             editing_id: Some(entry.id),
             project_query: found.map_or(display, |(_, o)| o.search_text.clone()),
             selected_project_idx: idx,
             selected_project_key: key,
-            hours_input: crate::ui::format_hhmm(entry.hours),
-            original: Some((entry.project.id, entry.hours)),
+            hours_input: shown.clone(),
+            hours_shown: Some(shown),
+            original: Some((entry.project.id, hours)),
             notes_input: entry.notes.clone().unwrap_or_default(),
             error: None,
             submitting: false,
+            request: 0,
+            check_day: false,
         }
+    }
+
+    /// The hours still read as they were first shown for the entry being edited.
+    pub(super) fn hours_unchanged(&self) -> bool {
+        self.hours_shown.as_deref() == Some(self.hours_input.trim())
     }
 }
 
@@ -106,8 +126,8 @@ pub enum EntryMsg {
     Submit,
     /// Create the new entry with a running timer instead of fixed hours.
     StartTimer,
-    Created(Result<TimeEntry, String>),
-    Updated(Result<TimeEntry, String>),
+    Created(SaveRequest, Result<CreatedEntry, SaveError>),
+    Updated(SaveRequest, Result<TimeEntry, SaveError>),
     DeleteRequest(i64),
     DeleteCancel,
     Delete(i64),
@@ -148,14 +168,21 @@ impl EasyHarvest {
                     return Task::none();
                 }
                 if let Some(entry) = self.entries.iter().find(|e| e.id == id) {
-                    self.entry_form =
-                        Some(EntryForm::for_entry(entry, &self.cached_project_options));
+                    self.entry_form = Some(EntryForm::for_entry(
+                        entry,
+                        self.live_hours(entry),
+                        &self.cached_project_options,
+                    ));
                 }
                 Task::none()
             }
 
             EntryMsg::CancelForm => {
                 if self.impersonating.is_some() {
+                    return Task::none();
+                }
+                // A running request creates or changes the entry all the same.
+                if self.entry_form.as_ref().is_some_and(|f| f.submitting) {
                     return Task::none();
                 }
                 self.entry_form = None;
@@ -204,9 +231,9 @@ impl EasyHarvest {
 
             EntryMsg::StartTimer => self.submit_entry(true),
 
-            EntryMsg::Created(result) => self.on_created(result),
+            EntryMsg::Created(request, result) => self.on_created(request, result),
 
-            EntryMsg::Updated(result) => self.on_updated(result),
+            EntryMsg::Updated(request, result) => self.on_updated(request, result),
 
             EntryMsg::DeleteRequest(id) => {
                 if self.impersonating.is_some() {
@@ -253,7 +280,10 @@ impl EasyHarvest {
         self.loading = false;
         self.pending_delete = None;
         match result {
-            Ok(entries) => self.entries = entries,
+            Ok(entries) => {
+                self.entries = entries;
+                self.booking.hours_read_at = self.now_stamp;
+            }
             Err(e) => {
                 self.error_banner = Some(e);
                 return Task::none();
@@ -308,66 +338,7 @@ impl EasyHarvest {
                 // also store the stable key so Submit can re-resolve
                 // after an assignments refresh invalidates the index.
                 form.selected_project_key = Some((opt.project_id, opt.task_id));
-            }
-        }
-        Task::none()
-    }
-
-    /// Applies the created entry to the budget bookings, and adds it to the day's list unless the user left that date.
-    fn on_created(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
-        // A create submitted as the lead can still be in flight when
-        // impersonation starts; without this guard the response would
-        // push the lead's own entry into the member's displayed list.
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
-        match result {
-            Ok(entry) => {
-                self.apply_booking_to_budgets(None, Some(&entry));
-                // Harvest stops any other timer when a new one starts.
-                if entry.is_running {
-                    for e in &mut self.entries {
-                        e.is_running = false;
-                    }
-                }
-                // the user may have navigated to another day
-                // while the request was in flight.
-                if entry.spent_date == self.current_date.iso() {
-                    self.entries.push(entry);
-                }
-                self.entry_form = None;
-            }
-            Err(e) => {
-                // clear submitting flag so the user can retry.
-                if let Some(f) = &mut self.entry_form {
-                    f.submitting = false;
-                    f.error = Some(e);
-                }
-            }
-        }
-        Task::none()
-    }
-
-    /// Replaces the entry in the day's list and updates the budget bookings.
-    fn on_updated(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
-        match result {
-            Ok(updated) => {
-                let old = self.entries.iter().find(|e| e.id == updated.id).cloned();
-                self.apply_booking_to_budgets(old.as_ref(), Some(&updated));
-                if let Some(slot) = self.entries.iter_mut().find(|e| e.id == updated.id) {
-                    *slot = updated;
-                }
-                self.entry_form = None;
-            }
-            Err(e) => {
-                // clear submitting flag so the user can retry.
-                if let Some(f) = &mut self.entry_form {
-                    f.submitting = false;
-                    f.error = Some(e);
-                }
+                form.error = None;
             }
         }
         Task::none()
@@ -401,6 +372,7 @@ impl EasyHarvest {
         }
         match result {
             Ok(id) => {
+                self.mark_booked_pages_stale();
                 let old = self.entries.iter().find(|e| e.id == id).cloned();
                 self.apply_booking_to_budgets(old.as_ref(), None);
                 self.entries.retain(|e| e.id != id);
@@ -450,6 +422,7 @@ impl EasyHarvest {
         }
         match result {
             Ok(updated) => {
+                self.mark_booked_pages_stale();
                 // discard responses for entries that belong to a
                 // different date — the user navigated away while the request
                 // was in flight, so these entries are no longer displayed.
@@ -457,6 +430,7 @@ impl EasyHarvest {
                 if updated.spent_date != current {
                     return Task::none();
                 }
+                self.booking.hours_read_at = self.now_stamp;
                 // Harvest allows only one running timer at a time;
                 // clear is_running on all other entries so the UI stays
                 // consistent with the server state.
@@ -480,6 +454,7 @@ impl EasyHarvest {
         }
         match result {
             Ok(updated) => {
+                self.mark_booked_pages_stale();
                 // discard stale responses for a different date.
                 let current = self.current_date.iso();
                 if updated.spent_date != current {
@@ -502,23 +477,7 @@ impl EasyHarvest {
         if self.entry_form.is_none() {
             return Task::none();
         }
-        let booked: f64 = self.entries.iter().map(|e| e.hours).sum();
-        // If editing an existing entry, exclude its hours from booked so
-        // the fill amount is the true gap, not double-counting.
-        let editing_hours = self
-            .entry_form
-            .as_ref()
-            .and_then(|f| f.editing_id)
-            .and_then(|id| self.entries.iter().find(|e| e.id == id))
-            .map_or(0.0, |e| e.hours);
-        // Target the work-day timer's clocked hours, not the expected
-        // daily-hours setting — bookings should end up matching what
-        // the timer actually recorded, whether that's under or over
-        // the configured daily target.
-        let remaining = self
-            .work_day_store
-            .get_or_default(self.current_date)
-            .unbooked_hours(booked - editing_hours, self.now_stamp, &self.zone);
+        let remaining = self.hours_to_fill();
         let total_mins = easy_harvest_core::state::work_day::hours_to_minutes(remaining);
         let h = total_mins / 60;
         let m = total_mins % 60;
@@ -550,6 +509,16 @@ impl EasyHarvest {
             form.selected_project_idx = Some(p);
             // store stable key alongside the index.
             form.selected_project_key = Some((opt.project_id, opt.task_id));
+            form.error = None;
+        } else {
+            // Never keep an earlier choice: the template's hours and note are not for it.
+            form.project_query.clear();
+            form.selected_project_idx = None;
+            form.selected_project_key = None;
+            form.error = Some(
+                "The project of this template is not in your project list. Select a project."
+                    .into(),
+            );
         }
         form.hours_input.clone_from(&tpl.hours);
         form.notes_input = tpl.notes;
@@ -562,148 +531,6 @@ impl EasyHarvest {
             .as_ref()
             .is_some_and(|f| f.editing_id.is_none())
             && self.current_date == self.now.date()
-    }
-
-    /// Create or update the entry in the form. With `start_timer` the new
-    /// entry is created without hours, so Harvest starts its timer.
-    fn submit_entry(&mut self, start_timer: bool) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
-        let Some(form) = &self.entry_form else {
-            return Task::none();
-        };
-        // The view disables the buttons while a request is in flight; this
-        // also covers Enter in the notes field.
-        if form.submitting {
-            return Task::none();
-        }
-        if start_timer && !self.can_start_timer() {
-            if let Some(f) = &mut self.entry_form {
-                f.error = Some("A timer can only be started today".into());
-            }
-            return Task::none();
-        }
-        let hours = match entry_hours(&form.hours_input, start_timer) {
-            Ok(h) => h,
-            Err(msg) => {
-                if let Some(f) = &mut self.entry_form {
-                    f.error = Some(msg.into());
-                }
-                return Task::none();
-            }
-        };
-
-        let options = self.cached_project_options.clone();
-        // prefer the stable (project_id, task_id) key — it survives
-        // an assignments refresh that would invalidate the stored index.
-        let opt = match form.selected_project_key {
-            Some((project_id, task_id)) => options
-                .iter()
-                .find(|o| o.project_id == project_id && o.task_id == task_id)
-                .cloned(),
-            None => form
-                .selected_project_idx
-                .and_then(|idx| options.get(idx).cloned())
-                .or_else(|| {
-                    options
-                        .iter()
-                        .find(|o| o.search_text.to_lowercase() == form.project_query.to_lowercase())
-                        .cloned()
-                }),
-        };
-
-        let Some(opt) = opt else {
-            if let Some(f) = &mut self.entry_form {
-                f.error = Some("Select a project and task".into());
-            }
-            return Task::none();
-        };
-
-        let notes = form.notes_input.trim().to_string();
-        let notes_opt = if notes.is_empty() { None } else { Some(notes) };
-        let editing_id = form.editing_id;
-        let date = self.current_date.iso();
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-
-        // mark the form as submitting before the async call so the
-        // view can disable the submit button and prevent double-submit.
-        if let Some(f) = &mut self.entry_form {
-            f.submitting = true;
-        }
-
-        // Record usage in favorites
-        self.favorites.record_use(opt.project_id, opt.task_id);
-        if let Err(e) =
-            easy_harvest_store::favorites::save(&self.favorites, &self.settings.data_dir)
-        {
-            self.error_banner = Some(format!("Failed to save favorites: {e}"));
-        }
-        self.recompute_project_options();
-
-        if let Some(edit_id) = editing_id {
-            let update = UpdateTimeEntry {
-                project_id: Some(opt.project_id),
-                task_id: Some(opt.task_id),
-                spent_date: Some(date),
-                hours,
-                notes: notes_opt,
-            };
-            Self::update_entry_task(client, edit_id, update)
-        } else {
-            let create = CreateTimeEntry {
-                project_id: opt.project_id,
-                task_id: opt.task_id,
-                spent_date: date,
-                hours,
-                notes: notes_opt,
-            };
-            Self::create_entry_task(client, create, start_timer)
-        }
-    }
-
-    fn update_entry_task(
-        client: easy_harvest_harvest::client::HarvestClient,
-        edit_id: i64,
-        update: UpdateTimeEntry,
-    ) -> Task<Message> {
-        Task::perform(
-            async move {
-                client
-                    .update_time_entry(edit_id, &update)
-                    .await
-                    .map_err(|e| super::report(&e))
-            },
-            |result| Message::Entry(Box::new(EntryMsg::Updated(result))),
-        )
-    }
-
-    fn create_entry_task(
-        client: easy_harvest_harvest::client::HarvestClient,
-        create: CreateTimeEntry,
-        start_timer: bool,
-    ) -> Task<Message> {
-        Task::perform(
-            async move {
-                let created = client
-                    .create_time_entry(&create)
-                    .await
-                    .map_err(|e| super::report(&e))?;
-                // Typed hours: Harvest only starts a timer on a blank entry, so
-                // continue from the typed time like its web timesheet does.
-                if start_timer && !created.is_running {
-                    client
-                        .restart_timer(created.id)
-                        .await
-                        .map_err(|e| super::report(&e))
-                } else {
-                    Ok(created)
-                }
-            },
-            |result| Message::Entry(Box::new(EntryMsg::Created(result))),
-        )
     }
 }
 

@@ -34,9 +34,26 @@ pub enum NavMsg {
 // ── Update ────────────────────────────────────────────────────────────────────
 
 impl EasyHarvest {
+    /// Handles `message`. The midnight split runs before it; the day view moves to the new day
+    /// only after it, so a click acts on the day the user saw.
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
-        let midnight = self.refresh_now();
-        let task = match message {
+        let Some(previous) = self.refresh_now() else {
+            return self.handle(message);
+        };
+        // Planned vacation turns into used vacation, and so on.
+        self.mark_booked_pages_stale();
+        let may_follow = self.shows_idle_day(previous) && !chooses_date(&message);
+        let task = self.handle(message);
+        let follow = if may_follow {
+            self.follow_midnight(previous)
+        } else {
+            Task::none()
+        };
+        Task::batch([task, follow, self.reload_stale_page()])
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
+        match message {
             // ── Navigation / Date ──
             Message::Nav(msg) => self.update_navigation(msg),
 
@@ -154,7 +171,7 @@ impl EasyHarvest {
                 // Installing state so "Update now" can retry the download.
                 let assets = match &self.update_state {
                     UpdateState::Installing { assets } => assets.clone(),
-                    _ => return midnight,
+                    _ => return Task::none(),
                 };
                 self.update_state = UpdateState::Failed { reason, assets };
                 Task::none()
@@ -165,16 +182,20 @@ impl EasyHarvest {
                 self.update_state = UpdateState::InstalledNeedsManualRestart(reason);
                 Task::none()
             }
-        };
-        Task::batch([midnight, task])
+        }
     }
 
     /// Stores the user and starts the page load plus the background carryover sync, unsubmitted check, company and budget loads.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
         match result {
             Ok(info) => {
+                let known = self.harvest_user_id == Some(info.id);
                 self.harvest_user_id = Some(info.id);
                 self.harvest_user_is_admin = info.is_admin;
+                if known {
+                    // A second load asked for the profile while the first request ran.
+                    return Task::none();
+                }
                 // Now that the user ID is known, (re-)dispatch the load
                 // for whichever page is currently active — this covers
                 // both the startup load (initial page is always Day)
@@ -231,9 +252,16 @@ impl EasyHarvest {
             let (new_id, open_task) = window::open(window_settings());
             self.window_id = Some(new_id);
             self.window.visible = true;
+            // A timer may have been started or stopped elsewhere meanwhile.
+            let day = if self.page == Page::Day && self.harvest_user_id.is_some() {
+                self.reload_day()
+            } else {
+                Task::none()
+            };
             Task::batch([
                 open_task.map(|id| Message::WindowIdReceived(Some(id))),
                 self.update_unsubmitted(UnsubmittedMsg::Check { force: false }),
+                day,
             ])
         }
     }
@@ -301,34 +329,41 @@ impl EasyHarvest {
 
     /// Fire the background load task appropriate for `page`, bumping that
     /// page's generation counter so stale in-flight responses are discarded.
-    /// Callers must ensure `self.harvest_user_id` has resolved whenever
-    /// `self.client.is_some()`, so manager-role accounts never fetch
-    /// unfiltered time entries.
+    /// Without a known user the load asks for the profile instead (see
+    /// `own_requests`), which dispatches this again.
     pub(super) fn dispatch_page_load(&mut self, page: &Page) -> Task<Message> {
         match page {
             Page::Day => {
-                self.loading = true;
+                self.loading = self.client.is_some();
                 self.entries_gen += 1;
                 self.assignments_gen += 1;
                 Task::batch([self.load_entries_task(), self.load_assignments_task()])
             }
             Page::Stats => {
-                self.loading = true;
+                self.loading = self.client.is_some();
                 self.stats_gen += 1;
                 self.load_stats_task()
             }
             Page::Settings => self.update_team(TeamMsg::DirectoryEnsureLoaded),
             Page::Vacation => {
-                if self.vacation.entries.is_empty() && self.client.is_some() {
+                let reload = self.vacation.entries.is_empty() || self.vacation.stale;
+                if reload && self.client.is_some() {
+                    self.vacation.stale = false;
                     self.loading = true;
                     self.vacation_gen += 1;
                     self.load_vacation_task()
                 } else {
+                    // The holiday tasks or the work percentage may have changed.
+                    if self.vacation.summary.is_some() {
+                        self.recompute_vacation_summary();
+                    }
                     Task::none()
                 }
             }
             Page::Billable => {
-                if self.billable.entries.is_empty() && self.client.is_some() {
+                let reload = self.billable.entries.is_empty() || self.billable.stale;
+                if reload && self.client.is_some() {
+                    self.billable.stale = false;
                     self.loading = true;
                     self.billable_gen += 1;
                     self.load_billable_task()
@@ -338,7 +373,8 @@ impl EasyHarvest {
             }
             Page::ProjectTracking => {
                 let year = self.project_tracking.year;
-                let manual = if self.project_tracking.entries.is_empty()
+                let stale = std::mem::take(&mut self.project_tracking.stale);
+                let manual = if (self.project_tracking.entries.is_empty() || stale)
                     && self.client.is_some()
                     && !self.project_tracking.budgets.budgets_for(year).is_empty()
                 {
@@ -348,8 +384,9 @@ impl EasyHarvest {
                 } else {
                     Task::none()
                 };
-                let managed = if self.project_tracking.managed.is_empty()
-                    && !self.project_tracking.managed_loading
+                let managed = if stale
+                    || (self.project_tracking.managed.is_empty()
+                        && !self.project_tracking.managed_loading)
                 {
                     self.start_managed_budgets_load()
                 } else {
@@ -433,7 +470,7 @@ impl EasyHarvest {
                 self.entries.clear();
                 self.entry_form = None;
                 self.work_day_edit = WorkDayEditState::default();
-                self.loading = true;
+                self.loading = self.client.is_some();
                 self.entries_gen += 1;
                 self.load_entries_task()
             }
@@ -445,7 +482,7 @@ impl EasyHarvest {
                 self.entries.clear();
                 self.entry_form = None;
                 self.work_day_edit = WorkDayEditState::default();
-                self.loading = true;
+                self.loading = self.client.is_some();
                 self.entries_gen += 1;
                 self.load_entries_task()
             }
@@ -457,7 +494,7 @@ impl EasyHarvest {
                 self.entries.clear();
                 self.entry_form = None;
                 self.work_day_edit = WorkDayEditState::default();
-                self.loading = true;
+                self.loading = self.client.is_some();
                 self.entries_gen += 1;
                 self.load_entries_task()
             }
@@ -492,12 +529,22 @@ impl EasyHarvest {
                 self.entries.clear();
                 self.entry_form = None;
                 self.work_day_edit = WorkDayEditState::default();
-                self.loading = true;
+                self.loading = self.client.is_some();
                 self.entries_gen += 1;
                 self.load_entries_task()
             }
         }
     }
+}
+
+/// The message itself moves the day view, so the view does not move again after it.
+fn chooses_date(message: &Message) -> bool {
+    matches!(
+        message,
+        Message::Nav(
+            NavMsg::DatePrev | NavMsg::DateNext | NavMsg::DateToday | NavMsg::DatePickerSelect(_)
+        )
+    )
 }
 
 /// Maps a failed `spawn_blocking` join to the retryable install error.

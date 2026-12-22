@@ -15,12 +15,8 @@ use super::{EasyHarvest, Message, ProjectTrackingMsg, Subscription, WorkDayMsg, 
 
 impl EasyHarvest {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
-        let tick = if self.window.visible {
-            iced::time::every(std::time::Duration::from_secs(30))
-                .map(|_| Message::WorkDay(WorkDayMsg::Tick))
-        } else {
-            Subscription::none()
-        };
+        let tick = iced::time::every(tick_period(self.window.visible))
+            .map(|_| Message::WorkDay(WorkDayMsg::Tick));
 
         let tab = keyboard::listen().filter_map(|event| match event {
             keyboard::Event::KeyPressed {
@@ -67,6 +63,12 @@ impl EasyHarvest {
             Subscription::batch([tick, tab, rescaled, drag])
         }
     }
+}
+
+/// How often the clock is read. While only the tray icon is left, once a minute is enough to
+/// give its menu the new day soon after midnight or a wake-up.
+pub(super) fn tick_period(visible: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(if visible { 30 } else { 60 })
 }
 
 #[expect(

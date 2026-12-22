@@ -30,6 +30,15 @@ fn safe_test_date() -> String {
     date.iso()
 }
 
+/// The id of the token's own user.
+async fn my_id(client: &HarvestClient) -> i64 {
+    client
+        .get_current_user()
+        .await
+        .expect("get_current_user failed")
+        .id
+}
+
 /// Find an active project + task from assignments, or panic with a clear message.
 async fn active_project_and_task(
     client: &HarvestClient,
@@ -126,7 +135,7 @@ async fn test_project_assignments() {
 async fn test_today_entries() {
     let today = today().iso();
     let entries = client()
-        .list_all_time_entries(None, &today, &today)
+        .list_all_time_entries(my_id(&client()).await, &today, &today)
         .await
         .expect("list_all_time_entries failed");
 
@@ -229,7 +238,7 @@ async fn test_create_update_delete_entry() {
 
     // --- Verify deletion ---
     let entries_after = client
-        .list_all_time_entries(None, &test_date, &test_date)
+        .list_all_time_entries(my_id(&client).await, &test_date, &test_date)
         .await
         .expect("list after delete failed");
 
@@ -279,7 +288,7 @@ async fn test_stats_current_month() {
     let (from, to) = stats::month_bounds(today.year(), today.month()).unwrap();
 
     let entries = client()
-        .list_all_time_entries(None, &from.to_string(), &to.to_string())
+        .list_all_time_entries(my_id(&client()).await, &from.to_string(), &to.to_string())
         .await
         .expect("list_all_time_entries failed");
 
@@ -317,7 +326,7 @@ async fn test_stats_holiday_year() {
     let (from, to) = easy_harvest_core::time::Date::year_bounds(year).unwrap();
 
     let entries = client()
-        .list_all_time_entries(None, &from.iso(), &to.iso())
+        .list_all_time_entries(my_id(&client()).await, &from.iso(), &to.iso())
         .await
         .expect("list_all_time_entries failed");
 
@@ -405,7 +414,7 @@ async fn test_date_range_boundaries() {
     let to_str = to.iso();
 
     let entries = client()
-        .list_all_time_entries(None, &from_str, &to_str)
+        .list_all_time_entries(my_id(&client()).await, &from_str, &to_str)
         .await
         .expect("list_all_time_entries failed");
 
@@ -429,7 +438,7 @@ async fn test_single_day_range() {
     let today = today().iso();
 
     let entries = client()
-        .list_all_time_entries(None, &today, &today)
+        .list_all_time_entries(my_id(&client()).await, &today, &today)
         .await
         .expect("list_all_time_entries failed");
 
@@ -457,7 +466,7 @@ async fn test_entry_fields_are_valid() {
     let to_str = today.iso();
 
     let entries = client()
-        .list_all_time_entries(None, &from_str, &to_str)
+        .list_all_time_entries(my_id(&client()).await, &from_str, &to_str)
         .await
         .expect("list_all_time_entries failed");
 
@@ -526,7 +535,7 @@ async fn test_notes_round_trip() {
 
     // Verify the notes survive a round-trip through the list endpoint
     let listed = client
-        .list_all_time_entries(None, &test_date, &test_date)
+        .list_all_time_entries(my_id(&client).await, &test_date, &test_date)
         .await
         .expect("list failed");
 
@@ -676,7 +685,7 @@ async fn test_pagination_total_hours_consistent() {
     let to_str = to.iso();
 
     let entries = client()
-        .list_all_time_entries(None, &from_str, &to_str)
+        .list_all_time_entries(my_id(&client()).await, &from_str, &to_str)
         .await
         .expect("list_all_time_entries failed");
 
@@ -724,7 +733,7 @@ async fn test_month_summaries_match_ytd_total() {
     let (from, to) = easy_harvest_core::time::Date::year_bounds(year).unwrap();
 
     let entries = client()
-        .list_all_time_entries(None, &from.iso(), &to.iso())
+        .list_all_time_entries(my_id(&client()).await, &from.iso(), &to.iso())
         .await
         .expect("list_all_time_entries failed");
 

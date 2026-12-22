@@ -1,0 +1,84 @@
+//! The hours booked on the shown day while a Harvest timer may be running, and which pages must
+//! reload after a booking.
+
+use super::{EasyHarvest, Message, Page, Task, TimeEntry};
+use easy_harvest_core::time::Timestamp;
+
+#[cfg(test)]
+mod tests;
+
+/// Booking state of the day page.
+#[derive(Debug, Clone, Copy)]
+pub struct BookingState {
+    /// The number of the last create or update request; only ever increased.
+    pub last_request: u64,
+    /// When the hours of the running entry were last read from Harvest.
+    pub hours_read_at: Timestamp,
+}
+
+impl BookingState {
+    #[must_use]
+    pub fn new(now: Timestamp) -> Self {
+        Self {
+            last_request: 0,
+            hours_read_at: now,
+        }
+    }
+}
+
+impl EasyHarvest {
+    /// The hours of `entry` now: a running one has grown since Harvest sent its hours.
+    pub(crate) fn live_hours(&self, entry: &TimeEntry) -> f64 {
+        if !entry.is_running {
+            return entry.hours;
+        }
+        let seconds = self
+            .now_stamp
+            .seconds_since(self.booking.hours_read_at)
+            .max(0);
+        // Saturates after 68 years; avoids a cast.
+        entry.hours + f64::from(i32::try_from(seconds).unwrap_or(i32::MAX)) / 3600.0
+    }
+
+    /// The hours booked on the shown day, a running timer included.
+    pub(crate) fn booked_hours(&self) -> f64 {
+        self.entries.iter().map(|e| self.live_hours(e)).sum()
+    }
+
+    /// The recorded work time of the shown day that no entry covers yet, leaving out the entry
+    /// being edited. It follows the work-day timer, not the expected daily hours: bookings
+    /// should match what was worked.
+    pub(crate) fn hours_to_fill(&self) -> f64 {
+        let editing = self.entry_form.as_ref().and_then(|f| f.editing_id);
+        let booked = self
+            .entries
+            .iter()
+            .filter(|e| Some(e.id) != editing)
+            .map(|e| self.live_hours(e))
+            .sum();
+        self.work_day_store
+            .get_or_default(self.current_date)
+            .unbooked_hours(booked, self.now_stamp, &self.zone)
+    }
+
+    /// After a booking, or a new day: the Vacation, Billable and Projects pages load again when
+    /// they are next opened.
+    pub(super) fn mark_booked_pages_stale(&mut self) {
+        self.vacation.stale = true;
+        self.billable.stale = true;
+        self.project_tracking.stale = true;
+    }
+
+    /// Reloads the open page if it is one of those and stale.
+    pub(super) fn reload_stale_page(&mut self) -> Task<Message> {
+        let page = self.page.clone();
+        match page {
+            Page::Vacation | Page::Billable | Page::ProjectTracking
+                if self.harvest_user_id.is_some() =>
+            {
+                self.dispatch_page_load(&page)
+            }
+            _ => Task::none(),
+        }
+    }
+}

@@ -1,6 +1,6 @@
 use super::tasks::{
-    book_all_or_undo, build_vacation_entries, compute_budget_summaries, dedup_entries_by_id,
-    load_project_cache, on_blocking_pool, save_project_cache,
+    build_vacation_entries, compute_budget_summaries, dedup_entries_by_id, load_project_cache,
+    on_blocking_pool, save_project_cache,
 };
 use super::work_day_edit::{BreakFields, EditField};
 use super::*;
@@ -1191,7 +1191,8 @@ fn work_day_resume_clears_the_midnight_flag() {
 }
 
 /// `EditSave` keeps an unchanged start as stored; a changed 24:00 end and a
-/// new break get the zone's offset, and the end loses the 24:00 flag.
+/// new break get the offset of the other time zone the day was recorded in,
+/// and the end loses the 24:00 flag.
 #[test]
 fn work_day_edit_save_keeps_unchanged_fields_and_resolves_typed_ones() {
     use easy_harvest_core::state::work_day::{DayEnd, Stamp, WorkDay};
@@ -1218,18 +1219,12 @@ fn work_day_edit_save_keeps_unchanged_fields_and_resolves_typed_ones() {
     let saved = app.work_day_store.get_or_default(app.current_date);
     assert!(!app.work_day_edit.edit_mode);
     assert_eq!(saved.start_stamp(), day.start_stamp());
-    let typed_offset = app
-        .zone
-        .offset_of_wall_time(app.current_date, Time::new(17, 0, 0).unwrap());
     assert_eq!(
         saved.end_stamp(),
-        Some(Stamp::new(
-            DayEnd::At(Time::new(17, 0, 0).unwrap()),
-            typed_offset
-        ))
+        Some(Stamp::new(DayEnd::At(Time::new(17, 0, 0).unwrap()), stored))
     );
     assert!(!saved.ends_at_midnight);
-    assert_eq!(saved.breaks[0].start_offset, typed_offset);
+    assert_eq!(saved.breaks[0].start_offset, stored);
 }
 
 /// `Resume` compares instants: an end recorded in the first pass of the
@@ -1253,7 +1248,7 @@ fn work_day_resume_compares_instants_in_the_repeated_hour() {
         .unwrap();
     app.clock = super::Clock::FixedIn(now, zone);
     app.current_date = oct25;
-    drop(app.refresh_now());
+    let _: Option<Date> = app.refresh_now();
     let summer = UtcOffset::from_seconds(2 * 3600);
     let mut day = WorkDay::new(oct25);
     day.set_start(Some(Stamp::new(Time::new(1, 0, 0).unwrap(), summer)));
@@ -1461,6 +1456,22 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
 
 // ── EntryForm.submitting is cleared on Created/Updated error ───────────
 
+/// The request of a form that was opened as sent, without a submit.
+fn first_request(app: &EasyHarvest) -> SaveRequest {
+    SaveRequest {
+        number: 0,
+        date: app.current_date,
+    }
+}
+
+fn created(app: &EasyHarvest, entry: TimeEntry) -> EntryMsg {
+    let entry = CreatedEntry {
+        entry,
+        timer_error: None,
+    };
+    EntryMsg::Created(first_request(app), Ok(entry))
+}
+
 /// When an API response arrives with an error, the submitting flag must
 /// be cleared so the user can retry without dismissing the form.
 #[test]
@@ -1473,8 +1484,9 @@ fn entry_form_submitting_cleared_on_created_error() {
     form.submitting = true;
     app.entry_form = Some(form);
 
-    // Simulate a network error response for a create attempt.
-    drop(app.update_entries(EntryMsg::Created(Err("network timeout".into()))));
+    // Simulate a refused create attempt.
+    let refused = Err(SaveError::Refused("API error (422)".into()));
+    drop(app.update_entries(EntryMsg::Created(first_request(&app), refused)));
 
     let f = app
         .entry_form
@@ -1501,7 +1513,8 @@ fn entry_form_submitting_cleared_on_updated_error() {
     form.submitting = true;
     app.entry_form = Some(form);
 
-    drop(app.update_entries(EntryMsg::Updated(Err("server error".into()))));
+    let refused = Err(SaveError::Refused("server error".into()));
+    drop(app.update_entries(EntryMsg::Updated(first_request(&app), refused)));
 
     let f = app
         .entry_form
@@ -2048,33 +2061,6 @@ fn page_changed_to_billable_still_works_when_not_impersonating() {
 // ── Task 3: Day page re-scoping + entry-mutation guards ──────────────────────
 
 #[test]
-fn load_entries_task_is_noop_without_client_regardless_of_impersonation() {
-    // load_entries_task always short-circuits on `self.client.is_none()`
-    // (test_instance has no client), so the fetch itself can't be observed
-    // here. What *is* observable is the id the task would fetch for — see
-    // `effective_user_id_prefers_impersonated_member` for the direct
-    // coverage of that resolution.
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.team_settings.members.push(team_member(9, "Sam"));
-    app.harvest_user_id = Some(1);
-    app.impersonating = Some(9);
-
-    assert_eq!(
-        app.effective_user_id(),
-        Some(9),
-        "with a client, this task would fetch the impersonated member's entries"
-    );
-
-    drop(app.load_entries_task());
-
-    assert!(
-        app.entries.is_empty(),
-        "no client ⇒ nothing is fetched or applied"
-    );
-}
-
-#[test]
 fn entry_show_form_no_ops_while_impersonating() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
@@ -2125,35 +2111,6 @@ fn entry_delete_request_no_ops_while_impersonating() {
     assert!(app.pending_delete.is_none());
 }
 
-#[test]
-fn entry_delete_no_ops_while_impersonating() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.impersonating = Some(9);
-    app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
-
-    drop(app.update_entries(EntryMsg::Delete(1)));
-
-    assert_eq!(
-        app.entries.len(),
-        1,
-        "entry must not be locally removed pre-confirm while impersonating"
-    );
-}
-
-#[test]
-fn entry_timer_start_stop_no_op_while_impersonating() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.impersonating = Some(9);
-    app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
-
-    drop(app.update_entries(EntryMsg::TimerStart(1)));
-    drop(app.update_entries(EntryMsg::TimerStop(1)));
-
-    assert!(!app.entries[0].is_running);
-}
-
 // A lead-initiated Submit can still be in flight (Created not yet delivered)
 // when the lead clicks Impersonate. Without a guard on the *response* arm the
 // lead's own new entry is pushed into what is now the impersonated member's
@@ -2165,7 +2122,8 @@ fn entry_created_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    drop(app.update_entries(EntryMsg::Created(Ok(make_entry(77, 10, 1, 3.0, false)))));
+    let msg = created(&app, make_entry(77, 10, 1, 3.0, false));
+    drop(app.update_entries(msg));
 
     assert!(
         app.entries.is_empty(),
@@ -2215,27 +2173,6 @@ fn entry_show_form_works_when_not_impersonating() {
 }
 
 // ── Task 4: Stats page re-scoping / overtime-adjustment guards ────────────────
-
-#[test]
-fn stats_config_resolution_uses_member_when_impersonating() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.total_weekly_hours = 40.0;
-    let mut member = team_member(9, "Sam");
-    member.work_percentage = 0.5;
-    member.total_holiday_days_per_year = 20;
-    app.team_settings.members.push(member);
-    app.impersonating = Some(9);
-
-    let m = app.impersonated_member().expect("member must resolve");
-    assert_eq!(
-        m.expected_hours_per_day(app.settings.total_weekly_hours),
-        4.0
-    );
-
-    app.impersonating = None;
-    assert!(app.impersonated_member().is_none());
-}
 
 #[test]
 fn stats_show_adj_form_no_ops_while_impersonating() {
@@ -2316,10 +2253,9 @@ fn stats_show_adj_form_works_when_not_impersonating() {
 fn stats_loaded_does_not_persist_carryover_while_impersonating() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    // test_instance sets overtime_year = 2025 and first_work_day = None; the
-    // real wall-clock year is > 2025, so the persistence branch's year/
-    // after_employment conditions are satisfied and only the impersonation
-    // guard is what should prevent the write.
+    // A past year after the first work day: without impersonation it is stored.
+    app.settings.first_work_day = Date::new(2020, 1, 1);
+    app.overtime_year = 2024;
     app.impersonating = Some(9);
     let r#gen = app.stats_gen;
 
@@ -2336,7 +2272,7 @@ fn stats_loaded_does_not_persist_carryover_while_impersonating() {
         "member's stats must still populate for display"
     );
     assert!(
-        !app.settings.carryover.contains_key(&2026),
+        !app.settings.carryover.contains_key(&2025),
         "member's balance must never be persisted into the lead's own settings.json"
     );
 }
@@ -2860,17 +2796,6 @@ fn dispatch_page_load_team_does_not_panic_without_client() {
     assert!(!app.team.stats.get(&1).is_some_and(|s| s.loading));
 }
 
-#[test]
-fn start_all_team_carryover_syncs_noop_when_team_lead_mode_off() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.team_lead_mode = false;
-    app.team_settings.members.push(team_member(1, "X"));
-    // Should not panic; with client: None every branch resolves to Task::none()
-    // regardless, but this also documents that the gate exists.
-    drop(app.start_all_team_carryover_syncs());
-}
-
 // ── Company user directory (roster picker) ────────────────────────────────
 
 fn dummy_directory_user(id: i64, first: &str, last: &str) -> easy_harvest_core::models::User {
@@ -3000,27 +2925,6 @@ fn vacation_form_submit_no_ops_while_impersonating() {
     // rather than `submitting`) — assert `error` stays None too so this test
     // actually discriminates on the guard rather than passing vacuously.
     assert!(app.vacation.form.as_ref().unwrap().error.is_none());
-}
-
-#[test]
-fn vacation_delete_entry_no_ops_while_impersonating() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.vacation.entries = vec![make_entry(1, 1, 1, 8.0, false)];
-    app.impersonating = Some(9);
-
-    drop(app.update_vacation(VacationMsg::DeleteEntry(1)));
-
-    // Pins the invariant that DeleteEntry never removes locally — it only
-    // fires the request; removal happens in EntryDeleted. Note this cannot
-    // discriminate on the impersonation guard itself (DeleteEntry touches no
-    // local state either way, and test_instance has no client); the guard is
-    // covered by `vacation_entry_deleted_no_ops_while_impersonating` below.
-    assert_eq!(
-        app.vacation.entries.len(),
-        1,
-        "DeleteEntry must not optimistically remove the entry locally"
-    );
 }
 
 #[test]
@@ -3346,7 +3250,8 @@ fn created_running_entry_stops_other_timers() {
     new.is_running = true;
     new.spent_date = app.current_date.iso();
 
-    drop(app.update_entries(EntryMsg::Created(Ok(new))));
+    let msg = created(&app, new);
+    drop(app.update_entries(msg));
 
     assert!(
         !app.entries[0].is_running,
@@ -3390,11 +3295,14 @@ fn submit_ignored_while_request_in_flight() {
 fn created_entry_for_another_day_is_not_listed() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.entry_form = Some(EntryForm::new());
+    let mut form = EntryForm::new();
+    form.submitting = true;
+    app.entry_form = Some(form);
     let mut other_day = make_entry(2, 10, 1, 1.0, false);
     other_day.spent_date = "2025-01-14".into(); // test_instance shows 2025-01-15
 
-    drop(app.update_entries(EntryMsg::Created(Ok(other_day))));
+    let msg = created(&app, other_day);
+    drop(app.update_entries(msg));
 
     assert!(
         app.entries.is_empty(),
@@ -4403,79 +4311,6 @@ fn overflow_list_rebuilt_after_add() {
     assert_eq!(overflow_labels(&app), ["T9", "New"]);
 }
 
-/// Local stand-in for Harvest: the first POST creates an entry, later POSTs
-/// answer 500, DELETE answers with `delete_status`. Returns the base URL.
-fn stub_harvest(delete_status: u16) -> String {
-    use std::io::{Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    // Intentionally detached: the listener thread ends with the test process.
-    std::thread::spawn(move || {
-        let mut posts = 0;
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut buf = Vec::new();
-            let mut chunk = [0u8; 1024];
-            let head_end = loop {
-                let n = stream.read(&mut chunk).unwrap_or(0);
-                if n == 0 {
-                    break buf.len();
-                }
-                buf.extend_from_slice(&chunk[..n]);
-                if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                    break p + 4;
-                }
-            };
-            let head = String::from_utf8_lossy(&buf[..head_end]).to_lowercase();
-            let want: usize = head
-                .lines()
-                .find_map(|l| l.strip_prefix("content-length:"))
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(0);
-            let mut have = buf.len() - head_end;
-            while have < want {
-                let n = stream.read(&mut chunk).unwrap_or(0);
-                if n == 0 {
-                    break;
-                }
-                have += n;
-            }
-            let (status, body) = if head.starts_with("post") {
-                posts += 1;
-                if posts == 1 {
-                    (
-                        201,
-                        r#"{"id":7,"spent_date":"2025-06-02","hours":8.0,"hours_without_timer":null,"rounded_hours":null,"notes":null,"is_locked":false,"is_running":false,"is_billed":false,"timer_started_at":null,"project":{"id":1,"name":"P","code":null},"task":{"id":1,"name":"T"},"client":{"id":1,"name":"C"},"user":{"id":1,"name":null},"created_at":"x","updated_at":"x"}"#,
-                    )
-                } else {
-                    (500, "{}")
-                }
-            } else {
-                (delete_status, "{}")
-            };
-            let reply = format!(
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            drop(stream.write_all(reply.as_bytes()));
-        }
-    });
-    url
-}
-
-fn two_vacation_entries() -> Vec<easy_harvest_core::models::CreateTimeEntry> {
-    ["2025-06-02", "2025-06-03"]
-        .into_iter()
-        .map(|d| easy_harvest_core::models::CreateTimeEntry {
-            project_id: 1,
-            task_id: 1,
-            spent_date: d.to_owned(),
-            hours: Some(8.0),
-            notes: None,
-        })
-        .collect()
-}
-
 #[tokio::test]
 async fn a_panicking_install_task_becomes_a_retryable_error() {
     let joined = tokio::task::spawn_blocking(
@@ -4491,39 +4326,6 @@ async fn a_panicking_install_task_becomes_a_retryable_error() {
         }
         other => panic!("expected ReplaceFailed, got {other:?}"),
     }
-}
-
-#[tokio::test]
-async fn vacation_rollback_reports_booking_error_when_undone() {
-    let client = easy_harvest_harvest::client::HarvestClient::for_stub(
-        &ApiToken::new("t"),
-        "1",
-        &stub_harvest(200),
-    )
-    .unwrap();
-    let err = book_all_or_undo(&client, two_vacation_entries())
-        .await
-        .unwrap_err();
-    assert!(err.contains("500"), "{err}");
-    assert!(!err.contains("check Harvest"), "{err}");
-}
-
-#[tokio::test]
-async fn vacation_rollback_reports_partial_undo() {
-    let client = easy_harvest_harvest::client::HarvestClient::for_stub(
-        &ApiToken::new("t"),
-        "1",
-        &stub_harvest(500),
-    )
-    .unwrap();
-    let err = book_all_or_undo(&client, two_vacation_entries())
-        .await
-        .unwrap_err();
-    assert!(
-        err.ends_with(" — some days could not be removed again; check Harvest."),
-        "{err}"
-    );
-    assert!(err.contains("500"), "{err}");
 }
 
 fn write_corrupt_month(dir: &std::path::Path, name: &str) {
@@ -5677,4 +5479,203 @@ fn tray_phase_follows_transitions_while_the_view_shows_another_month() {
         Some("12:20")
     );
     assert!(app.work_day_store.get(today).is_none());
+}
+
+// ── What the app asks of Harvest and shows from it ─────────────────────────
+
+/// The balance the statistics page shows for `year` when Harvest holds `entries`.
+async fn shown_balance(app: &mut EasyHarvest, entries: &[String]) -> YearBalance {
+    use super::harvest_stub::{client, entry_list, run, stub};
+    let entries = entries.to_vec();
+    let (url, _) = stub(move |_, _| entry_list(&entries));
+    app.client = Some(client(&url));
+    app.harvest_user_id = Some(1);
+    run(app, Message::Stats(StatsMsg::Refresh)).await;
+    app.year_balance.clone().unwrap()
+}
+
+#[tokio::test]
+async fn the_balance_holds_the_carryover_and_todays_entries() {
+    use super::harvest_stub::entry_json;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    // Monday 13 January to today, Wednesday the 15th.
+    app.settings.first_work_day = Date::new(2025, 1, 13);
+    app.settings.carryover.insert(
+        2025,
+        YearCarryover {
+            overtime_hours: 12.0,
+            ..YearCarryover::default()
+        },
+    );
+    let full = app.settings.expected_hours_per_day();
+    let entries = [
+        entry_json(1, "2025-01-13", full, 1, false),
+        entry_json(2, "2025-01-14", full, 1, false),
+        entry_json(3, "2025-01-15", full + 1.0, 1, false),
+        entry_json(4, "2025-01-16", 5.0, 1, false),
+    ];
+    let balance = shown_balance(&mut app, &entries).await;
+    assert!((balance.total_balance - 13.0).abs() < 1e-9, "{balance:?}");
+}
+
+#[tokio::test]
+async fn viewing_a_member_loads_their_entries_with_their_pensum() {
+    use super::harvest_stub::{connected, entry_json, entry_list, run, stub};
+    let dir = tempfile::tempdir().unwrap();
+    // Four hours on Monday, half a full-time day.
+    let (url, log) = stub(|_, _| entry_list(&[entry_json(1, "2025-01-13", 4.0, 1, false)]));
+    let mut app = connected(dir.path(), &url);
+    app.settings.total_weekly_hours = 40.0;
+    // Monday 13 January, 12:00 UTC.
+    let monday = Timestamp::from_unix_seconds(1_736_769_600).unwrap();
+    app.clock = super::Clock::Fixed(monday);
+    let mut member = team_member(9, "Sam");
+    member.work_percentage = 0.5;
+    member.first_work_day = Date::new(2025, 1, 13);
+    app.team_settings.members.push(member);
+    app.impersonating = Some(9);
+    run(&mut app, Message::Nav(NavMsg::DateToday)).await;
+    run(&mut app, Message::Stats(StatsMsg::Refresh)).await;
+
+    let requests: Vec<String> = log.all().into_iter().map(|r| r.path).collect();
+    let entries = requests.iter().filter(|p| p.starts_with("/time_entries"));
+    assert!(entries.clone().count() >= 2, "{requests:?}");
+    for path in entries {
+        let query = path.split(['?', '&']).any(|part| part == "user_id=9");
+        assert!(query, "{path}");
+    }
+    assert_eq!(app.year_balance.unwrap().total_balance, 0.0);
+}
+
+#[test]
+fn members_carryovers_load_only_in_team_lead_mode() {
+    use super::harvest_stub::{NOBODY, connected};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let mut member = team_member(9, "Sam");
+    member.first_work_day = Date::new(2024, 1, 1);
+    app.team_settings.members.push(member);
+    app.settings.team_lead_mode = false;
+    assert_eq!(app.start_all_team_carryover_syncs().units(), 0);
+    app.settings.team_lead_mode = true;
+    assert!(app.start_all_team_carryover_syncs().units() > 0);
+}
+
+#[tokio::test]
+async fn years_outside_the_employment_have_no_deficit_and_store_none() {
+    use super::harvest_stub::entry_json;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.first_work_day = Date::new(2025, 1, 13);
+    for year in [2024, 2026] {
+        app.overtime_year = year;
+        let vacation = entry_json(1, &format!("{year}-07-01"), 8.2, 1, false);
+        let balance = shown_balance(&mut app, &[vacation]).await;
+        assert_eq!(balance.total_balance, 0.0, "{year}");
+        let shown = app.month_summaries.as_ref().unwrap();
+        assert!(
+            shown.iter().all(|m| m.balance_hours.abs() < 1e-9),
+            "{year}: {shown:?}"
+        );
+    }
+    assert!(app.settings.carryover.is_empty());
+}
+
+#[tokio::test]
+async fn a_past_year_is_stored_only_with_a_first_work_day() {
+    use super::harvest_stub::entry_json;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.overtime_year = 2024;
+    let entries = [entry_json(1, "2024-12-31", 8.2, 1, false)];
+    let _: YearBalance = shown_balance(&mut app, &entries).await;
+    assert!(app.settings.carryover.is_empty());
+
+    app.settings.first_work_day = Date::new(2024, 12, 31);
+    let balance = shown_balance(&mut app, &entries).await;
+    let stored = app.settings.overtime_carryover_for(2025);
+    assert!((stored - balance.total_balance).abs() < 1e-9);
+    assert!((stored - 4.1).abs() < 1e-9, "31 December is a half holiday");
+}
+
+#[test]
+fn the_day_view_expects_half_a_day_on_a_half_holiday() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let full = app.settings.expected_hours_per_day();
+    assert!(full > 0.0);
+    for (day, want) in [
+        ((2025, 1, 15), full),
+        ((2025, 12, 24), full / 2.0),
+        ((2025, 12, 25), 0.0),
+        ((2025, 1, 18), 0.0),
+    ] {
+        app.current_date = Date::new(day.0, day.1, day.2).unwrap();
+        app.recompute_expected_hours();
+        assert_eq!(app.cached_expected_hours, want, "{day:?}");
+    }
+}
+
+fn update_assets(sha256: &str) -> UpdateAssets {
+    UpdateAssets {
+        binary_url: "https://example.com/bin".into(),
+        expected_sha256: sha256.into(),
+        size: None,
+    }
+}
+
+/// The checksum is what stands between a download and the running program.
+#[test]
+fn a_download_with_another_checksum_is_not_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.update_state = UpdateState::Downloading {
+        assets: update_assets(&"0".repeat(64)),
+    };
+    let task = app.update(Message::UpdateDownloaded(Ok(b"not the release".to_vec())));
+    assert_eq!(task.units(), 0, "nothing is installed");
+    let UpdateState::Failed { reason, .. } = &app.update_state else {
+        panic!("{:?}", app.update_state);
+    };
+    assert!(reason.contains("failed verification"), "{reason}");
+}
+
+#[test]
+fn a_new_version_that_did_not_start_asks_for_a_restart() {
+    use super::InstallError;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.update_state = UpdateState::Installing {
+        assets: update_assets("aa"),
+    };
+    let failed = Err(InstallError::RelaunchFailed("no such file".into()));
+    drop(app.update(Message::UpdateInstalled(failed)));
+    assert!(matches!(
+        &app.update_state,
+        UpdateState::InstalledNeedsManualRestart(reason) if reason == "no such file"
+    ));
+    // A release check that ends now does not hide the notice.
+    drop(app.update(Message::UpdateCheckResult(Channel::Stable, None)));
+    assert!(matches!(
+        app.update_state,
+        UpdateState::InstalledNeedsManualRestart(_)
+    ));
+}
+
+#[test]
+fn a_check_result_during_a_download_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let assets = || update_assets("aa");
+    for state in [
+        UpdateState::Downloading { assets: assets() },
+        UpdateState::Installing { assets: assets() },
+    ] {
+        let before = format!("{state:?}");
+        app.update_state = state;
+        let newer = Some(("v9.0.0".into(), None));
+        drop(app.update(Message::UpdateCheckResult(Channel::Stable, newer)));
+        assert_eq!(format!("{:?}", app.update_state), before);
+    }
 }

@@ -832,3 +832,105 @@ fn edit_save_in_the_missing_hour_shows_the_dst_banner() {
         None
     );
 }
+
+/// The view idly shows 14 January; the laptop sleeps and wakes on 15 January 08:00, so the
+/// next message is the first one of the new day.
+fn asleep_over_midnight(dir: &Path) -> EasyHarvest {
+    let mut app = EasyHarvest::test_instance(dir);
+    app.clock = at_utc(d(2025, 1, 14), 21, 0);
+    app.current_date = d(2025, 1, 14);
+    tick(&mut app);
+    app.clock = at_utc(d(2025, 1, 15), 8, 0);
+    app
+}
+
+fn entry_click(msg: crate::app::EntryMsg) -> Message {
+    Message::Entry(Box::new(msg))
+}
+
+#[test]
+fn a_form_opened_by_the_first_click_after_midnight_books_on_the_shown_day() {
+    use crate::app::EntryMsg;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = asleep_over_midnight(dir.path());
+    drop(app.update(entry_click(EntryMsg::ShowForm)));
+    assert!(app.entry_form.is_some());
+    assert_eq!(app.current_date, d(2025, 1, 14));
+    tick(&mut app);
+    assert_eq!(app.current_date, d(2025, 1, 14), "the open form keeps it");
+}
+
+#[test]
+fn a_delete_question_after_midnight_stays_on_the_shown_day() {
+    use crate::app::EntryMsg;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = asleep_over_midnight(dir.path());
+    drop(app.update(entry_click(EntryMsg::DeleteRequest(5))));
+    assert_eq!(app.pending_delete, Some(5));
+    assert_eq!(app.current_date, d(2025, 1, 14));
+}
+
+#[test]
+fn a_date_chosen_after_midnight_counts_from_the_shown_day() {
+    for (msg, want) in [
+        (NavMsg::DatePrev, d(2025, 1, 13)),
+        (NavMsg::DateNext, d(2025, 1, 15)),
+        (NavMsg::DateToday, d(2025, 1, 15)),
+        (NavMsg::DatePickerSelect(d(2025, 1, 14)), d(2025, 1, 14)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = asleep_over_midnight(dir.path());
+        let name = format!("{msg:?}");
+        drop(app.update(Message::Nav(msg)));
+        assert_eq!(app.current_date, want, "{name}");
+    }
+}
+
+#[test]
+fn a_finished_edit_after_midnight_saves_the_shown_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.clock = at_utc(d(2025, 1, 14), 21, 0);
+    app.current_date = d(2025, 1, 14);
+    send(&mut app, WorkDayMsg::EditStart);
+    send(&mut app, WorkDayMsg::StartInputChanged("08:00".into()));
+    send(&mut app, WorkDayMsg::EndInputChanged("17:00".into()));
+    app.clock = at_utc(d(2025, 1, 15), 8, 0);
+    send(&mut app, WorkDayMsg::EditSave);
+    let saved = disk(dir.path(), d(2025, 1, 14)).get_or_default(d(2025, 1, 14));
+    assert_eq!(hh_mm(&saved), span("08:00", "17:00"));
+}
+
+#[test]
+fn a_hidden_window_still_reads_the_clock() {
+    use crate::app::subscription::tick_period;
+    assert!(tick_period(false) <= std::time::Duration::from_secs(60));
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = asleep_over_midnight(dir.path());
+    app.window.visible = false;
+    app.settings.first_work_day = Some(d(2024, 1, 1));
+    tick(&mut app);
+    assert_eq!(app.current_date, d(2025, 1, 15));
+    assert_eq!(
+        app.unsubmitted_checked_at, None,
+        "no Harvest check in the tray"
+    );
+}
+
+/// The tray menu still offers yesterday's "Resume Day" when the first click after midnight
+/// arrives.
+#[test]
+fn resume_on_a_day_that_was_not_started_starts_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.current_date = d(2025, 1, 14);
+    app.clock = at_utc(d(2025, 1, 14), 21, 0);
+    app.work_day_store
+        .set(ended(d(2025, 1, 14), (8, 0), (17, 0)));
+    tick(&mut app);
+    app.clock = at_utc(d(2025, 1, 15), 8, 0);
+    send(&mut app, WorkDayMsg::Resume);
+    let today = disk(dir.path(), d(2025, 1, 15)).get_or_default(d(2025, 1, 15));
+    assert_eq!(today.phase(), WorkPhase::Working);
+    assert_eq!(hh_mm(&today).0.as_deref(), Some("08:00"));
+}

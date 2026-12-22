@@ -1,0 +1,181 @@
+//! Test support: a local stand-in for Harvest, an app connected to it, and a way to run a
+//! handler's task to its messages.
+
+use super::{EasyHarvest, EntryMsg, HarvestClient, Message, ProjectAssignment, Task, TimeEntry};
+use easy_harvest_core::secret::ApiToken;
+use iced::futures::StreamExt;
+use std::io::{BufRead, BufReader, Write};
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// One request the stub received.
+#[derive(Debug, Clone)]
+pub(super) struct Request {
+    pub(super) method: String,
+    pub(super) path: String,
+    pub(super) body: String,
+}
+
+impl Request {
+    pub(super) fn json(&self) -> serde_json::Value {
+        serde_json::from_str(&self.body).unwrap()
+    }
+
+    /// `METHOD /path`.
+    pub(super) fn line(&self) -> String {
+        format!("{} {}", self.method, self.path)
+    }
+}
+
+/// The requests the stub received so far.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Log(Arc<Mutex<Vec<Request>>>);
+
+impl Log {
+    fn push(&self, request: Request) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(request);
+    }
+
+    pub(super) fn all(&self) -> Vec<Request> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(super) fn count(&self, method: &str) -> usize {
+        self.all().iter().filter(|r| r.method == method).count()
+    }
+}
+
+/// The answer of a stub that closes the connection without one.
+pub(super) const NO_ANSWER: (u16, String) = (0, String::new());
+
+pub(super) fn no_entries() -> (u16, String) {
+    entry_list(&[])
+}
+
+pub(super) fn entry_list(entries: &[String]) -> (u16, String) {
+    let entries = entries.join(",");
+    (
+        200,
+        format!(r#"{{"time_entries":[{entries}],"total_pages":1}}"#),
+    )
+}
+
+fn read_request(reader: &mut impl BufRead) -> Request {
+    let mut first = String::new();
+    reader.read_line(&mut first).unwrap();
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap();
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    let mut words = first.split_whitespace().map(str::to_owned);
+    Request {
+        method: words.next().unwrap(),
+        path: words.next().unwrap(),
+        body: String::from_utf8(body).unwrap(),
+    }
+}
+
+/// Starts the stub. `reply` gets each request and how many of its method arrived, this one
+/// included, and gives the status and body.
+pub(super) fn stub(
+    reply: impl Fn(&Request, usize) -> (u16, String) + Send + 'static,
+) -> (String, Log) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let log = Log::default();
+    let seen = log.clone();
+    // Detached: the thread ends with the test process.
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut reader = BufReader::new(stream.unwrap());
+            let request = read_request(&mut reader);
+            seen.push(request.clone());
+            let (status, body) = reply(&request, seen.count(&request.method));
+            if status != 0 {
+                drop(write!(
+                    reader.get_mut(),
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                ));
+            }
+        }
+    });
+    (url, log)
+}
+
+pub(super) fn client(url: &str) -> HarvestClient {
+    HarvestClient::for_stub(&ApiToken::new("t"), "1", url).unwrap()
+}
+
+/// A URL nobody answers on, for tests that only count or drop tasks.
+pub(super) const NOBODY: &str = "http://127.0.0.1:9";
+
+/// The app of `test_instance` connected to `url` as user 1, assigned to project 10, task 1.
+pub(super) fn connected(dir: &std::path::Path, url: &str) -> EasyHarvest {
+    let mut app = EasyHarvest::test_instance(dir);
+    app.client = Some(client(url));
+    app.harvest_user_id = Some(1);
+    app.assignments = vec![assignment(10, "Alpha", 1)];
+    app.recompute_project_options();
+    app
+}
+
+/// Runs `task` to its end and returns the messages it sent.
+pub(super) async fn messages(task: Task<Message>) -> Vec<Message> {
+    let Some(stream) = iced_runtime::task::into_stream(task) else {
+        return Vec::new();
+    };
+    stream
+        .filter_map(|action| async {
+            match action {
+                iced_runtime::Action::Output(message) => Some(message),
+                _ => None,
+            }
+        })
+        .collect()
+        .await
+}
+
+/// Sends `message` and everything that follows from it, until no task is left.
+pub(super) async fn run(app: &mut EasyHarvest, message: Message) {
+    let mut waiting = vec![message];
+    while let Some(message) = waiting.pop() {
+        let task = app.update(message);
+        waiting.extend(messages(task).await);
+    }
+}
+
+pub(super) fn entry_msg(msg: EntryMsg) -> Message {
+    Message::Entry(Box::new(msg))
+}
+
+/// The JSON of an entry of user 1 on project 10 with the note "old note".
+pub(super) fn entry_json(id: i64, date: &str, hours: f64, task: i64, running: bool) -> String {
+    format!(
+        r#"{{"id":{id},"spent_date":"{date}","hours":{hours},"hours_without_timer":null,"rounded_hours":null,"notes":"old note","is_locked":false,"is_running":{running},"is_billed":false,"timer_started_at":null,"project":{{"id":10,"name":"Alpha","code":null}},"task":{{"id":{task},"name":"T"}},"client":{{"id":1,"name":"C"}},"user":{{"id":1,"name":null}},"created_at":"x","updated_at":"x"}}"#
+    )
+}
+
+pub(super) fn entry(id: i64, date: &str, hours: f64, task: i64, running: bool) -> TimeEntry {
+    serde_json::from_str(&entry_json(id, date, hours, task, running)).unwrap()
+}
+
+pub(super) fn assignment(project: i64, name: &str, task: i64) -> ProjectAssignment {
+    serde_json::from_str(&format!(
+        r#"{{"id":{project},"project":{{"id":{project},"name":"{name}","code":null}},"client":{{"id":1,"name":"C"}},"is_active":true,"task_assignments":[{{"id":{project},"task":{{"id":{task},"name":"T{task}"}},"is_active":true,"billable":false}}]}}"#
+    ))
+    .unwrap()
+}

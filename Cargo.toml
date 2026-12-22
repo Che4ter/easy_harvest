@@ -40,6 +40,9 @@ dirs = "7"
 # UI
 iced = { version = "0.14", features = ["tokio", "image", "advanced"] }
 
+# Test-only: runs an iced `Task` to its messages. The same crate `iced` is built on.
+iced_runtime = "0.14"
+
 # Native file/folder picker dialogs
 rfd = "0.18"
 
@@ -216,6 +219,9 @@ easy_harvest_store = { workspace = true, features = ["test-utils"] }
 easy_harvest_harvest = { workspace = true, features = ["test-utils"] }
 # The update download and release check against a plain-HTTP stub server on 127.0.0.1.
 easy_harvest_update = { workspace = true, features = ["test-utils"] }
+# Runs a handler's task against the stub server.
+iced_runtime = { workspace = true }
+serde_json = { workspace = true }
 # The live keyring check in tests/harvest_api.rs.
 keyring = { workspace = true }
 tempfile = { workspace = true }

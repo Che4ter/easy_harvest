@@ -1,4 +1,5 @@
 use super::tasks::build_vacation_entries;
+use super::vacation_booking::VacationBookingError;
 use super::{EasyHarvest, Message, Task, TimeEntry};
 use easy_harvest_core::time::Date;
 
@@ -14,6 +15,8 @@ pub struct VacationForm {
     pub selected_task_id: Option<i64>,
     pub error: Option<String>,
     pub submitting: bool,
+    /// The user saw which days are booked already; the next submit books them again.
+    pub allow_double: bool,
 }
 
 impl VacationForm {
@@ -25,6 +28,7 @@ impl VacationForm {
             selected_task_id: None,
             error: None,
             submitting: false,
+            allow_double: false,
         }
     }
 }
@@ -50,6 +54,10 @@ pub struct VacationPageState {
     pub year: i32,
     pub form: Option<VacationForm>,
     pub summary: Option<VacationSummary>,
+    /// Something was booked since the entries were loaded.
+    pub stale: bool,
+    /// A booking request is running, whether or not its form is still open.
+    pub booking: bool,
 }
 
 impl VacationPageState {
@@ -59,6 +67,8 @@ impl VacationPageState {
             year,
             form: None,
             summary: None,
+            stale: false,
+            booking: false,
         }
     }
 }
@@ -85,7 +95,7 @@ pub enum VacationMsg {
     DayTypeHalf,
     TaskSelected(i64),
     FormSubmit,
-    EntriesCreated(Result<Vec<TimeEntry>, String>),
+    EntriesCreated(Result<Vec<TimeEntry>, VacationBookingError>),
     DeleteEntry(i64),
     EntryDeleted(Result<i64, String>),
 }
@@ -187,7 +197,10 @@ impl EasyHarvest {
                 self.vacation.entries = entries;
                 self.recompute_vacation_summary();
             }
-            Err(e) => self.error_banner = Some(e),
+            Err(e) => {
+                self.vacation.stale = true;
+                self.error_banner = Some(e);
+            }
         }
         Task::none()
     }
@@ -207,6 +220,10 @@ impl EasyHarvest {
         if self.impersonating.is_some() {
             return Task::none();
         }
+        // A running booking goes on; its form stays to show the result.
+        if self.vacation.form.as_ref().is_some_and(|f| f.submitting) {
+            return Task::none();
+        }
         self.vacation.form = None;
         Task::none()
     }
@@ -218,6 +235,7 @@ impl EasyHarvest {
         if let Some(f) = &mut self.vacation.form {
             f.from_input = v;
             f.error = None;
+            f.allow_double = false;
         }
         Task::none()
     }
@@ -229,6 +247,7 @@ impl EasyHarvest {
         if let Some(f) = &mut self.vacation.form {
             f.to_input = v;
             f.error = None;
+            f.allow_double = false;
         }
         Task::none()
     }
@@ -239,6 +258,7 @@ impl EasyHarvest {
         }
         if let Some(f) = &mut self.vacation.form {
             f.full_day = true;
+            f.allow_double = false;
         }
         Task::none()
     }
@@ -249,6 +269,7 @@ impl EasyHarvest {
         }
         if let Some(f) = &mut self.vacation.form {
             f.full_day = false;
+            f.allow_double = false;
         }
         Task::none()
     }
@@ -260,6 +281,7 @@ impl EasyHarvest {
         if let Some(f) = &mut self.vacation.form {
             f.selected_task_id = Some(task_id);
             f.error = None;
+            f.allow_double = false;
         }
         Task::none()
     }
@@ -272,6 +294,9 @@ impl EasyHarvest {
         let Some(form) = &mut self.vacation.form else {
             return Task::none();
         };
+        if form.submitting {
+            return Task::none();
+        }
         let parse = |s: &str| Date::parse_swiss(s.trim()).or_else(|| Date::parse_iso(s.trim()));
         let from = parse(&form.from_input.clone());
         let to_str = if form.to_input.trim().is_empty() {
@@ -304,11 +329,7 @@ impl EasyHarvest {
                 return Task::none();
             };
             match build_vacation_entries(from, to, self.vacation.year, hours, project_id, task_id) {
-                Ok(entries_to_create) => {
-                    form.submitting = true;
-                    form.error = None;
-                    self.submit_vacation_task(entries_to_create)
-                }
+                Ok(entries_to_create) => self.start_vacation_booking(entries_to_create, hours_full),
                 Err(e) => {
                     form.error = Some(e.to_string());
                     Task::none()
@@ -327,17 +348,15 @@ impl EasyHarvest {
     /// Adds the created entries that belong to the shown year, skipping ones already listed.
     fn on_vacation_entries_created(
         &mut self,
-        result: Result<Vec<TimeEntry>, String>,
+        result: Result<Vec<TimeEntry>, VacationBookingError>,
     ) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
-        if let Some(f) = &mut self.vacation.form {
-            f.submitting = false;
-        }
+        self.vacation.booking = false;
+        self.mark_booked_pages_stale();
         match result {
+            Ok(_) if self.impersonating.is_some() => {}
             Ok(new_entries) => {
-                self.vacation.form = None;
+                // Another form may be open by now.
+                self.vacation.form.take_if(|f| f.submitting);
                 // Only apply entries that match the currently displayed year;
                 // discard stale results that arrived after a year navigation.
                 // Also drop any entry whose id we already have: if a
@@ -363,11 +382,7 @@ impl EasyHarvest {
                     self.recompute_vacation_summary();
                 }
             }
-            Err(e) => {
-                if let Some(f) = &mut self.vacation.form {
-                    f.error = Some(e);
-                }
-            }
+            Err(e) => return self.on_vacation_booking_failed(&e),
         }
         Task::none()
     }
@@ -394,6 +409,7 @@ impl EasyHarvest {
 
     /// Removes the entry and recomputes the vacation summary.
     fn on_vacation_entry_deleted(&mut self, result: Result<i64, String>) -> Task<Message> {
+        self.mark_booked_pages_stale();
         if self.impersonating.is_some() {
             return Task::none();
         }

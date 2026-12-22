@@ -43,8 +43,13 @@ pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
 
 mod assignments;
 mod billable;
+mod booked_hours;
+mod budget_form;
 mod clock;
 mod entries;
+mod entry_save;
+#[cfg(test)]
+mod harvest_stub;
 mod midnight;
 mod project_tracking;
 mod running_timer;
@@ -60,20 +65,20 @@ mod unsubmitted_warning;
 mod update;
 mod update_check;
 mod vacation;
+mod vacation_booking;
 mod view;
 mod work_day;
 mod work_day_edit;
 mod work_day_save;
 
-pub use billable::BillableMsg;
-pub use billable::{BillablePageState, BillableSummary};
-pub use entries::EntryForm;
-pub use entries::EntryMsg;
+pub use billable::{BillableMsg, BillablePageState, BillableSummary};
+pub use booked_hours::BookingState;
 pub(crate) use entries::template_choice_message;
+pub use entries::{EntryForm, EntryMsg};
+pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
 pub use midnight::MidnightState;
-pub use project_tracking::ProjectTrackingMsg;
 pub use project_tracking::{
-    BudgetForm, BudgetSummary, DragState, ProjectTrackingPageState, SplitState,
+    BudgetForm, BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };
 pub(crate) use project_tracking::{budget_preview, managed_card_title, visible_and_hidden_cards};
 pub use running_timer::RunningSince;
@@ -82,14 +87,12 @@ pub use settings::{
     SavedNotices, SettingsFormState, TemplateFormState, ValidatedCarryover, ValidatedProfile,
 };
 pub use settings_save::SettingsWrites;
-pub use stats::OvertimeAdjustmentForm;
-pub use stats::StatsMsg;
+pub use stats::{OvertimeAdjustmentForm, StatsMsg};
 pub use team::{TeamMemberForm, TeamMemberStats, TeamMsg, TeamPageState};
 pub use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
-pub use update::DatePickerState;
-pub use update::NavMsg;
-pub use vacation::VacationMsg;
-pub use vacation::{VacationForm, VacationPageState, VacationSummary};
+pub use update::{DatePickerState, NavMsg};
+pub use vacation::{VacationForm, VacationMsg, VacationPageState, VacationSummary};
+pub use vacation_booking::VacationBookingError;
 pub use work_day::WorkDayMsg;
 pub use work_day_edit::WorkDayEditState;
 
@@ -271,6 +274,8 @@ pub struct EasyHarvest {
     pub current_date: Date,
     pub entries: Vec<TimeEntry>,
     pub entry_form: Option<EntryForm>,
+    /// Request numbers and the age of the running entry's hours.
+    pub booking: BookingState,
     pub pending_delete: Option<i64>,
     pub work_day_store: WorkDayStore,
     pub year_balance: Option<YearBalance>,
@@ -594,9 +599,9 @@ fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState 
 }
 
 impl EasyHarvest {
-    /// Re-read the clock; called at the top of every `update`. The task moves
-    /// the day view when midnight passed while it showed the previous day.
-    pub(super) fn refresh_now(&mut self) -> Task<Message> {
+    /// Re-read the clock; called at the top of every `update`. Returns the date before a forward
+    /// date change.
+    pub(super) fn refresh_now(&mut self) -> Option<Date> {
         (self.now_stamp, self.zone, self.now) = self.clock.read();
         self.on_clock_read()
     }
@@ -653,6 +658,7 @@ impl EasyHarvest {
             current_date: today,
             entries: Vec::new(),
             entry_form: None,
+            booking: BookingState::new(now_stamp),
             pending_delete: None,
             work_day_store,
             year_balance: None,
@@ -706,9 +712,7 @@ impl EasyHarvest {
         };
 
         state.apply_token_load(loaded_token);
-        let initial_page = state.page.clone();
-
-        let task = state.open_window_and_start_load(&initial_page);
+        let task = state.open_window_and_start_load();
 
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
@@ -716,8 +720,8 @@ impl EasyHarvest {
         (state, task)
     }
 
-    /// Open the first window and queue the startup loads for `initial_page`.
-    fn open_window_and_start_load(&mut self, initial_page: &Page) -> Task<Message> {
+    /// Open the first window and queue the startup loads of the first page.
+    fn open_window_and_start_load(&mut self) -> Task<Message> {
         self.refresh_template_overflow();
         // Open the initial window.  With `iced::daemon` windows must be opened
         // manually; the daemon does not create one automatically.
@@ -728,7 +732,7 @@ impl EasyHarvest {
         let update_task = EasyHarvest::check_for_update_task(Channel::from_setting(
             self.settings.update_channel == UpdateChannel::Test,
         ));
-        if *initial_page == Page::Day {
+        if self.page == Page::Day {
             self.loading = true;
             Task::batch([
                 self.load_current_user_task(),
@@ -829,6 +833,7 @@ impl EasyHarvest {
             current_date: today,
             entries: Vec::new(),
             entry_form: None,
+            booking: BookingState::new(now_stamp),
             pending_delete: None,
             work_day_store,
             year_balance: None,

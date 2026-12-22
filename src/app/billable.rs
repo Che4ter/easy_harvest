@@ -18,6 +18,8 @@ pub struct BillablePageState {
     /// None = full year view; Some(m) = single month 1–12
     pub month: Option<u32>,
     pub summary: Option<BillableSummary>,
+    /// Something was booked since the entries were loaded.
+    pub stale: bool,
 }
 
 impl BillablePageState {
@@ -27,6 +29,7 @@ impl BillablePageState {
             year,
             month: None,
             summary: None,
+            stale: false,
         }
     }
 }
@@ -105,7 +108,10 @@ impl EasyHarvest {
                         self.billable.entries = entries;
                         self.recompute_billable_summary();
                     }
-                    Err(e) => self.error_banner = Some(e),
+                    Err(e) => {
+                        self.billable.stale = true;
+                        self.error_banner = Some(e);
+                    }
                 }
                 Task::none()
             }

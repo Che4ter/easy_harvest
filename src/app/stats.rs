@@ -121,7 +121,7 @@ impl EasyHarvest {
 
     /// Clears the cached statistics and reloads them.
     fn on_stats_refresh(&mut self) -> Task<Message> {
-        self.loading = true;
+        self.loading = self.client.is_some();
         self.year_balance = None;
         self.holiday_stats = None;
         self.month_summaries = None;
@@ -189,11 +189,13 @@ impl EasyHarvest {
                 // Skip entirely while impersonating: the loaded balance/holidays are
                 // the impersonated member's, not the lead's, and must never be written
                 // into the lead's own settings.json.
+                // Without a first work day the year may hold months before the
+                // employment, so its balance is only shown.
                 let year = self.overtime_year;
                 let after_employment = self
                     .settings
                     .first_work_day
-                    .is_none_or(|d| year >= d.year());
+                    .is_some_and(|d| year >= d.year());
                 if self.impersonating.is_none() && year < self.now.date().year() && after_employment
                 {
                     let next = year + 1;
