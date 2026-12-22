@@ -102,10 +102,11 @@ fn year_nav_row(state: &EasyHarvest, impersonating: bool) -> Row<'_, Message> {
     } else {
         "+ Add"
     };
-    let add_msg = if state.vacation.form.is_some() {
-        Message::Vacation(VacationMsg::HideForm)
-    } else {
-        Message::Vacation(VacationMsg::ShowForm)
+    // While a booking runs its form stays, so its result has a place.
+    let add_msg = match &state.vacation.form {
+        Some(form) if form.submitting => None,
+        Some(_) => Some(Message::Vacation(VacationMsg::HideForm)),
+        None => Some(Message::Vacation(VacationMsg::ShowForm)),
     };
 
     let mut year_row = row![
@@ -128,7 +129,7 @@ fn year_nav_row(state: &EasyHarvest, impersonating: bool) -> Row<'_, Message> {
     if !impersonating {
         year_row = year_row
             .push(Space::new().width(8).height(8))
-            .push(primary_btn(add_label).on_press(add_msg));
+            .push(primary_btn(add_label).on_press_maybe(add_msg));
     }
     year_row
 }
@@ -259,6 +260,8 @@ fn vacation_form_view<'a>(
 
     let submit_label = if form.submitting {
         "Adding…"
+    } else if form.allow_double {
+        "Book anyway"
     } else {
         "Add vacation"
     };

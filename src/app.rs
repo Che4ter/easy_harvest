@@ -65,6 +65,7 @@ mod unsubmitted_warning;
 mod update;
 mod update_check;
 mod vacation;
+mod vacation_booking;
 mod view;
 mod work_day;
 mod work_day_edit;
@@ -91,6 +92,7 @@ pub use team::{TeamMemberForm, TeamMemberStats, TeamMsg, TeamPageState};
 pub use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
 pub use update::{DatePickerState, NavMsg};
 pub use vacation::{VacationForm, VacationMsg, VacationPageState, VacationSummary};
+pub use vacation_booking::VacationBookingError;
 pub use work_day::WorkDayMsg;
 pub use work_day_edit::WorkDayEditState;
 

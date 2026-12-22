@@ -52,36 +52,6 @@ pub(super) async fn save_project_cache(cache: ProjectCache, data_dir: std::path:
     }
 }
 
-/// Book every entry. When one fails, delete the ones already created so no
-/// partial booking stays behind. The error is the booking error; when a
-/// deletion fails too, it also says that some days remain in Harvest.
-pub(super) async fn book_all_or_undo(
-    client: &easy_harvest_harvest::client::HarvestClient,
-    entries: Vec<easy_harvest_core::models::CreateTimeEntry>,
-) -> Result<Vec<easy_harvest_core::models::TimeEntry>, String> {
-    let mut created = Vec::new();
-    for entry in entries {
-        match client.create_time_entry(&entry).await {
-            Ok(e) => created.push(e),
-            Err(e) => {
-                let mut undone = true;
-                for created_entry in &created {
-                    if client.delete_time_entry(created_entry.id).await.is_err() {
-                        undone = false;
-                    }
-                }
-                let text = super::report(&e);
-                return Err(if undone {
-                    text
-                } else {
-                    format!("{text} — some days could not be removed again; check Harvest.")
-                });
-            }
-        }
-    }
-    Ok(created)
-}
-
 impl EasyHarvest {
     /// Fetch the current user's Harvest ID and store it in `harvest_user_id`.
     /// This must be resolved before any time-entry listing task so that
@@ -473,19 +443,6 @@ impl EasyHarvest {
                     .map_err(|e| super::report(&e))
             },
             move |result| Message::Billable(BillableMsg::EntriesLoaded(r#gen, result)),
-        )
-    }
-
-    pub(super) fn submit_vacation_task(
-        &self,
-        entries: Vec<easy_harvest_core::models::CreateTimeEntry>,
-    ) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-        Task::perform(
-            async move { book_all_or_undo(&client, entries).await },
-            |result| Message::Vacation(VacationMsg::EntriesCreated(result)),
         )
     }
 
