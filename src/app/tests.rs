@@ -777,40 +777,8 @@ fn carryover_sync_loaded_skips_user_defined() {
     );
 }
 
-/// `CarryoverSyncLoaded` (Err path) must insert a zero tombstone for
-/// `year + 1` so that `CarryoverSyncStart` does not re-fire the same year
-/// indefinitely.
-#[test]
-fn carryover_sync_loaded_err_inserts_tombstone() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(easy_harvest_core::time::Date::new(2025, 1, 1).unwrap());
-
-    // No carryover for 2026 yet.
-    assert!(!app.settings.carryover.contains_key(&2026));
-
-    // Simulate a network failure while syncing year 2025.
-    drop(app.update_settings(SettingsMsg::CarryoverSyncLoaded(
-        app.carryover_sync_gen,
-        2025,
-        Err("network error".to_string()),
-    )));
-
-    // A tombstone (zero-value, auto-computed) entry must be inserted for 2026
-    // so the sync chain can advance past this year.
-    assert!(
-        app.settings.carryover.contains_key(&2026),
-        "tombstone must be inserted for year+1 on sync failure"
-    );
-    let tombstone = &app.settings.carryover[&2026];
-    assert!(
-        !tombstone.is_user_defined,
-        "tombstone must not be marked is_user_defined so future syncs can overwrite it"
-    );
-}
-
 /// Edge case: `CarryoverSyncLoaded` Err must NOT overwrite an existing
-/// user-defined entry with a zero tombstone.
+/// user-defined entry.
 #[test]
 fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -835,11 +803,11 @@ fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
         Err("timeout".to_string()),
     )));
 
-    // The user's value must be untouched — zero tombstone must NOT replace it.
+    // The user's value must be untouched.
     let entry = &app.settings.carryover[&2026];
     assert_eq!(
         entry.holiday_hours, 20.0,
-        "sync error tombstone must not overwrite user-defined entry"
+        "a sync error must not overwrite a user-defined entry"
     );
     assert!(entry.is_user_defined);
 }

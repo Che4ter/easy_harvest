@@ -814,6 +814,7 @@ impl EasyHarvest {
     }
 
     /// Stores the next year's carryover unless the user defined it, then continues the chain.
+    /// A failed request stores nothing and ends the chain; the next start tries again.
     fn on_settings_carryover_sync_loaded(
         &mut self,
         r#gen: u64,
@@ -848,18 +849,9 @@ impl EasyHarvest {
                     self.recompute_vacation_summary();
                 }
             }
-            Err(_e) => {
-                // insert a zero-value tombstone so CarryoverSyncStart
-                // does not loop on this year indefinitely.  Without the
-                // tombstone the chain re-fires for the same year forever.
-                // Only insert if no entry already exists (don't overwrite
-                // a user-defined value with a zero tombstone).
-                if let std::collections::btree_map::Entry::Vacant(e) =
-                    self.settings.carryover.entry(next)
-                {
-                    e.insert(YearCarryover::default());
-                    self.save_settings_or_warn();
-                }
+            Err(e) => {
+                self.warn_carryover_failed(next, &e);
+                return Task::none();
             }
         }
         // Chain to the next missing year (if any).

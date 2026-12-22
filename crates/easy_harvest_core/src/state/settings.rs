@@ -108,6 +108,11 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midnight_split_since: Option<Date>,
 
+    /// The day year carryovers of zero were removed to be calculated again: versions before 1.14
+    /// stored a zero when the request for a year failed. Written once; absent until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zero_carryovers_checked: Option<Date>,
+
     /// Whether the app is registered to launch at login.
     /// Runtime-only: `store::settings::load` leaves it `false`; the app sets it from the OS
     /// autostart state at start-up. Not persisted to JSON.
@@ -196,6 +201,7 @@ impl Settings {
             harvest_web_address: None,
             update_channel: UpdateChannel::Stable,
             midnight_split_since: None,
+            zero_carryovers_checked: None,
             autostart: false,
         }
     }

@@ -181,6 +181,7 @@ impl EasyHarvest {
                 // both the startup load (initial page is always Day)
                 // and any page the user navigated to while this fetch
                 // was still in flight (see the PageChanged deferral).
+                self.recheck_zero_carryovers();
                 let company = self.load_company_task();
                 Task::batch([
                     self.dispatch_page_load(&self.page.clone()),
