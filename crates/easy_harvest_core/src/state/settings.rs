@@ -113,6 +113,12 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zero_carryovers_checked: Option<Date>,
 
+    /// The day `pensum_history.json` was first written; from then on a missing file is
+    /// noticed. Written once; absent from the file while unset, so files written before stay
+    /// unchanged. Versions before 1.14 drop it when they save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pensum_history_since: Option<Date>,
+
     /// Whether the app is registered to launch at login.
     /// Runtime-only: `store::settings::load` leaves it `false`; the app sets it from the OS
     /// autostart state at start-up. Not persisted to JSON.
@@ -176,6 +182,7 @@ impl Settings {
             update_channel: UpdateChannel::Stable,
             midnight_split_since: None,
             zero_carryovers_checked: None,
+            pensum_history_since: None,
             autostart: false,
         }
     }

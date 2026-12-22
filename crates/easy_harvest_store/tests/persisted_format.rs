@@ -815,6 +815,67 @@ fn midnight_split_since_round_trips_and_is_absent_when_unset() {
 }
 
 #[test]
+fn pensum_history_since_round_trips_and_is_absent_when_unset() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = sample_settings(dir.path());
+    settings.pensum_history_since = Date::new(2026, 12, 22);
+    easy_harvest_store::settings::save(&settings).unwrap();
+    let text = fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(
+        text.contains(r#""pensum_history_since": "2026-12-22""#),
+        "{text}"
+    );
+    let (loaded, problem) = easy_harvest_store::settings::load(dir.path());
+    assert!(problem.is_none());
+    assert_eq!(loaded.pensum_history_since, Date::new(2026, 12, 22));
+
+    settings.pensum_history_since = None;
+    easy_harvest_store::settings::save(&settings).unwrap();
+    assert_eq!(
+        fs::read(dir.path().join("settings.json")).unwrap(),
+        fs::read(fixture_dir().join("settings.json")).unwrap()
+    );
+}
+
+/// v1.13.0 reads settings with the marker and saves them: only the marker is gone.
+#[test]
+fn an_older_version_drops_only_pensum_history_since() {
+    /// The fields v1.13.0 writes, in its order.
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct OldSettings {
+        account_id: String,
+        total_weekly_hours: f64,
+        work_percentage: f64,
+        default_break_minutes: u32,
+        total_holiday_days_per_year: u32,
+        carryover: std::collections::BTreeMap<i32, YearCarryover>,
+        holiday_task_ids: Vec<i64>,
+        first_work_day: Option<Date>,
+        team_lead_mode: bool,
+        admin_hint_dismissed: bool,
+        harvest_web_address: Option<String>,
+        #[serde(default, skip_serializing_if = "UpdateChannel::is_stable")]
+        update_channel: UpdateChannel,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        midnight_split_since: Option<Date>,
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut settings = sample_settings(dir.path());
+    settings.update_channel = UpdateChannel::Test;
+    settings.midnight_split_since = Date::new(2026, 12, 17);
+    easy_harvest_store::settings::save(&settings).unwrap();
+    let without = fs::read_to_string(&path).unwrap();
+    settings.pensum_history_since = Date::new(2026, 12, 22);
+    easy_harvest_store::settings::save(&settings).unwrap();
+    let with = fs::read_to_string(&path).unwrap();
+    assert_ne!(with, without);
+
+    let old: OldSettings = from_json(&with);
+    assert_eq!(serde_json::to_string_pretty(&old).unwrap(), without);
+}
+
+#[test]
 fn settings_without_optional_fields_round_trip() {
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
