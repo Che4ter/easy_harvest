@@ -11,7 +11,7 @@ easy_harvest (root package: main.rs, lib.rs)
      |-> easy_harvest_store     JSON load/save, token storage -> core
      |-> easy_harvest_platform  tray, autostart              -> core (not on macOS)
      |-> easy_harvest_update    release check, installer
-     |-> easy_harvest_core      time, secret, models, holidays, stats, unsubmitted,
+     |-> easy_harvest_core      time, secret, models, holidays, pensum, stats, unsubmitted,
                                 budget_split, state (pure code and persisted data types)
 ```
 
@@ -42,6 +42,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `secret` | the API token newtype that redacts itself ([ADR-0004](../decisions/0004-error-handling.md)) | `ApiToken` |
 | `models` | serde types of the Harvest v2 API | `TimeEntry`, `User`, `ProjectAssignment` |
 | `holidays` | Swiss public holidays (Easter computus), the year carryover and the vacation entitlement | `PublicHoliday`, `swiss_public_holidays`, `YearCarryover`, `effective_holiday_days` |
+| `pensum` | the pensum with its dated changes and the hours it gives per date | `Percentage`, `Pensum`, `WorkHours` |
 | `stats` | pure statistics over entries: periods, holidays, year to date, month and day summaries | `PeriodStats`, `HolidayStats`, `YearBalance`, `YearBalanceInput` |
 | `unsubmitted` | pure detection of past weeks with unsubmitted time | `UnsubmittedWeek`, `banner_text` |
 | `budget_split` | budget hours per project and per person | `ManagedBudget`, `PersonSplit`, `Segment`, `compute_person_split` |

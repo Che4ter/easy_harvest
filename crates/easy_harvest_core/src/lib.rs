@@ -5,6 +5,7 @@
 pub mod budget_split;
 pub mod holidays;
 pub mod models;
+pub mod pensum;
 pub mod secret;
 pub mod state;
 pub mod stats;
