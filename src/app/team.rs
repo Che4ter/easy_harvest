@@ -392,7 +392,8 @@ impl EasyHarvest {
         self.team.adjustment_forms.remove(&id);
         self.team.first_work_day_inputs.remove(&id);
         self.team.work_percentage_inputs.remove(&id);
-        self.team.carryover_sync_gen.remove(&id);
+        // Not removed: an answer on its way must not match if the member is added again.
+        *self.team.carryover_sync_gen.entry(id).or_default() += 1;
         self.team.r#gen += 1;
         self.invalidate_project_tracking_entries();
         // Delegate to the real exit path: clearing the flag alone would

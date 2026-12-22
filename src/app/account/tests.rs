@@ -1,0 +1,114 @@
+use super::super::{CurrentUserInfo, EntryMsg, HarvestClient, SettingsMsg};
+use super::*;
+use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
+use easy_harvest_core::secret::ApiToken;
+
+fn signed_in(dir: &std::path::Path) -> EasyHarvest {
+    let mut app = EasyHarvest::test_instance(dir);
+    // Nothing listens there, and no test runs the tasks.
+    app.client = HarvestClient::for_stub(&ApiToken::new("t"), "1", "http://127.0.0.1:9").ok();
+    app
+}
+
+fn send(app: &mut EasyHarvest, msg: Message) {
+    drop(app.update(msg));
+}
+
+fn user(id: i64, is_admin: bool) -> Message {
+    Message::CurrentUserLoaded(Ok(CurrentUserInfo { id, is_admin }))
+}
+
+fn entry(id: i64) -> TimeEntry {
+    TimeEntry {
+        id,
+        spent_date: "2025-01-15".into(),
+        hours: 8.0,
+        hours_without_timer: None,
+        rounded_hours: None,
+        notes: None,
+        is_locked: false,
+        is_running: false,
+        is_billed: false,
+        approval_status: None,
+        billable: false,
+        timer_started_at: None,
+        project: ProjectRef {
+            id: 1,
+            name: "P".into(),
+            code: None,
+        },
+        task: TaskRef {
+            id: 1,
+            name: "T".into(),
+        },
+        client: ClientRef {
+            id: 1,
+            name: "C".into(),
+        },
+        user: UserRef { id: 1, name: None },
+        created_at: String::new(),
+        updated_at: String::new(),
+    }
+}
+
+#[test]
+fn an_answer_for_the_old_account_is_dropped_after_logout() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = signed_in(dir.path());
+    send(&mut app, user(1, true));
+    let old = app.entries_gen;
+    send(&mut app, Message::Settings(SettingsMsg::Disconnect));
+    assert!(app.entries_gen > old);
+    app.client = signed_in(dir.path()).client;
+    app.page = Page::Day;
+    send(&mut app, user(2, false));
+    send(
+        &mut app,
+        Message::Entry(Box::new(EntryMsg::Loaded(old, Ok(vec![entry(1)])))),
+    );
+    assert!(app.entries.is_empty());
+}
+
+#[test]
+fn logout_stops_requests_and_forgets_what_the_account_could_see() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = signed_in(dir.path());
+    send(&mut app, user(1, true));
+    let request = app.account_requests[&AccountRequest::Company].clone();
+    assert!(!request.is_aborted());
+    app.impersonating = Some(99);
+    app.month_summaries = Some(Vec::new());
+    app.team.carryover_sync_gen.insert(99, 4);
+    app.team.directory_query = "someone".into();
+    easy_harvest_store::cache::save_projects(
+        &super::super::ProjectCache::new(Vec::new(), app.now_stamp),
+        dir.path(),
+    )
+    .unwrap();
+
+    send(&mut app, Message::Settings(SettingsMsg::Disconnect));
+    assert!(request.is_aborted());
+    assert_eq!(app.impersonating, None);
+    assert!(!app.harvest_user_is_admin);
+    assert!(app.month_summaries.is_none());
+    assert_eq!(app.team.carryover_sync_gen[&99], 5);
+    assert!(app.team.directory_query.is_empty());
+    let cache = dir.path().join("cache").join("project_assignments.json");
+    assert!(!cache.exists());
+}
+
+#[test]
+fn templates_stay_after_logout() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = signed_in(dir.path());
+    let template = easy_harvest_core::state::templates::EntryTemplate {
+        label: "Standup".into(),
+        project_id: 1,
+        task_id: 1,
+        hours: String::new(),
+        notes: String::new(),
+    };
+    app.templates.entries.push(template);
+    send(&mut app, Message::Settings(SettingsMsg::Disconnect));
+    assert_eq!(app.templates.entries.len(), 1);
+}

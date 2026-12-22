@@ -1,11 +1,13 @@
-//! Leaving one Harvest account.
+//! Leaving one Harvest account, so that nothing of it reaches the next one.
 
 use super::{
-    BillablePageState, EasyHarvest, Message, Page, ProjectTrackingPageState, Task,
+    BillablePageState, EasyHarvest, Message, Page, ProjectTrackingPageState, Task, TeamPageState,
     TemplateFormState, VacationPageState, append_problem_banner, startup,
 };
-use easy_harvest_core::state::templates::Templates;
-use easy_harvest_store::{Tracked, token};
+use easy_harvest_store::{cache, token};
+
+#[cfg(test)]
+mod tests;
 
 /// Requests whose answer carries no request number; one of each kind runs at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,15 +35,30 @@ impl EasyHarvest {
     }
 
     /// Clears the token and all per-account state, then returns to the setup wizard.
+    ///
+    /// The request numbers only go up: an answer for the old account that is still on its way
+    /// must not match the first request of the next one.
     pub(super) fn on_settings_disconnect(&mut self) -> Task<Message> {
+        for (_, request) in self.account_requests.drain() {
+            request.abort();
+        }
         // Clear token from the credential store and any legacy file.
         let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
         self.settings.account_id = String::new();
         self.reset_unsubmitted();
         self.error_banner = None;
         self.save_settings_or_warn();
+        if let Err(e) = cache::clear(&self.settings.data_dir) {
+            super::append_banner(
+                &mut self.error_banner,
+                format!("The saved project and user lists could not be removed: {e}"),
+            );
+        }
         self.client = None;
         self.harvest_user_id = None;
+        self.harvest_user_is_admin = false;
+        self.impersonating = None;
+        self.running_since = None;
         self.assignments = Vec::new();
         self.entries = Vec::new();
         let cur_today = self.now.date();
@@ -54,22 +71,32 @@ impl EasyHarvest {
         self.template_form = TemplateFormState::default();
         self.year_balance = None;
         self.holiday_stats = None;
+        self.month_summaries = None;
         self.overtime_adj_form = None;
         self.entry_form = None;
         self.pending_delete = None;
-        self.set_templates(Tracked::<Templates>::default());
         self.cached_project_options = Vec::new();
-        self.team.stats.clear();
         // A failed removal stays in the token notice; the banner keeps a save error.
         append_problem_banner(&mut self.error_banner, problems);
         self.token_notice = clear_result.err().map(|e| super::report(&e));
         self.loading = false;
-        self.entries_gen = 0;
-        self.vacation_gen = 0;
-        self.billable_gen = 0;
-        self.stats_gen = 0;
-        self.project_tracking_gen = 0;
-        self.team.r#gen = 0;
+        self.entries_gen += 1;
+        self.assignments_gen += 1;
+        self.vacation_gen += 1;
+        self.billable_gen += 1;
+        self.stats_gen += 1;
+        self.project_tracking_gen += 1;
+        self.managed_budgets_gen += 1;
+        self.carryover_sync_gen += 1;
+        let mut carryover_sync_gen = std::mem::take(&mut self.team.carryover_sync_gen);
+        for r#gen in carryover_sync_gen.values_mut() {
+            *r#gen += 1;
+        }
+        self.team = TeamPageState {
+            r#gen: self.team.r#gen + 1,
+            carryover_sync_gen,
+            ..TeamPageState::new()
+        };
         // Determine wizard step: skip data-folder step if bootstrap exists.
         self.wizard_step = startup::first_wizard_step();
         self.page = Page::Settings;
