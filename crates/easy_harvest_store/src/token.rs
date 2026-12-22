@@ -379,6 +379,22 @@ mod tests {
         assert!(!legacy_file_path(dir.path()).exists());
     }
 
+    /// Another name would lose the saved token of every user.
+    #[test]
+    fn the_name_of_the_keyring_entry_stays() {
+        assert_eq!((SERVICE, USER), ("easy_harvest", "harvest_api_token"));
+    }
+
+    #[test]
+    fn save_removes_a_legacy_plaintext_file() {
+        let dir = tempfile::tempdir().unwrap();
+        write_legacy(dir.path(), "old");
+        let store = MemoryStore::default();
+        save(&store, &ApiToken::new("new"), dir.path()).unwrap();
+        assert_eq!(store.stored().as_deref(), Some("new"));
+        assert!(!legacy_file_path(dir.path()).exists());
+    }
+
     #[test]
     fn load_migrates_legacy_file_into_working_store() {
         let dir = tempfile::tempdir().unwrap();
