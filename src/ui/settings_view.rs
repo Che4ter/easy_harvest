@@ -1561,7 +1561,7 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
         .iter()
         .enumerate()
         .filter(|(_, o)| {
-            state.template_form.project_idx.is_none()
+            state.template_form.project.is_none()
                 && o.matches_query(&query)
                 && !state.template_form.project_query.is_empty()
         })

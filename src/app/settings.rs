@@ -187,7 +187,8 @@ pub struct TemplateFormState {
     pub open: bool,
     pub label: String,
     pub project_query: String,
-    pub project_idx: Option<usize>,
+    /// Project and task id of the choice; a position in the list would change with its order.
+    pub project: Option<(i64, i64)>,
     pub hours: String,
     pub notes: String,
     pub error: Option<String>,
@@ -491,7 +492,7 @@ impl EasyHarvest {
 
     fn on_settings_template_add_project_query_changed(&mut self, v: String) -> Task<Message> {
         self.template_form.project_query = v;
-        self.template_form.project_idx = None;
+        self.template_form.project = None;
         Task::none()
     }
 
@@ -960,7 +961,7 @@ impl EasyHarvest {
         self.template_form.open = true;
         self.template_form.label = String::new();
         self.template_form.project_query = String::new();
-        self.template_form.project_idx = None;
+        self.template_form.project = None;
         self.template_form.hours = String::new();
         self.template_form.notes = String::new();
         self.template_form.error = None;
@@ -968,13 +969,12 @@ impl EasyHarvest {
     }
 
     fn on_settings_template_add_project_selected(&mut self, idx: usize) -> Task<Message> {
-        let opts = self.cached_project_options.clone();
-        if let Some(opt) = opts.get(idx) {
+        if let Some(opt) = self.cached_project_options.get(idx) {
             self.template_form.project_query = format!(
                 "{} \u{203a} {} \u{2014} {}",
                 opt.client_name, opt.project_name, opt.task_name
             );
-            self.template_form.project_idx = Some(idx);
+            self.template_form.project = Some((opt.project_id, opt.task_id));
         }
         Task::none()
     }
@@ -986,19 +986,14 @@ impl EasyHarvest {
             self.template_form.error = Some("Please enter a name.".into());
             return Task::none();
         }
-        let Some(idx) = self.template_form.project_idx else {
+        let Some((project_id, task_id)) = self.template_form.project else {
             self.template_form.error = Some("Please select a project and task.".into());
-            return Task::none();
-        };
-        let opts = self.cached_project_options.clone();
-        let Some(opt) = opts.get(idx) else {
-            self.template_form.error = Some("Project not found.".into());
             return Task::none();
         };
         let tpl = easy_harvest_core::state::templates::EntryTemplate {
             label,
-            project_id: opt.project_id,
-            task_id: opt.task_id,
+            project_id,
+            task_id,
             hours: self.template_form.hours.trim().to_owned(),
             notes: self.template_form.notes.trim().to_owned(),
         };

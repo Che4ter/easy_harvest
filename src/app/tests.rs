@@ -5721,3 +5721,31 @@ fn a_two_digit_year_is_refused_everywhere() {
     drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(9))));
     assert!(app.error_banner.unwrap().starts_with(text));
 }
+
+#[test]
+fn a_template_keeps_the_picked_project_when_the_list_is_sorted_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let option = |project_id: i64| ProjectOption {
+        project_id,
+        task_id: 1,
+        client_name: "C".into(),
+        project_name: format!("P{project_id}"),
+        task_name: "T".into(),
+        is_pinned: false,
+        use_count: 0,
+        search_text: String::new(),
+        search_text_lower: String::new(),
+    };
+    app.cached_project_options = vec![option(10), option(20)];
+    for msg in [
+        SettingsMsg::TemplateAddOpen,
+        SettingsMsg::TemplateAddLabelChanged("Standup".into()),
+        SettingsMsg::TemplateAddProjectSelected(0),
+    ] {
+        drop(app.update(Message::Settings(msg)));
+    }
+    app.cached_project_options.reverse();
+    drop(app.update(Message::Settings(SettingsMsg::TemplateAddSave)));
+    assert_eq!(app.templates.entries[0].project_id, 10);
+}
