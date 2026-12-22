@@ -5479,11 +5479,10 @@ async fn the_balance_holds_the_carryover_and_todays_entries() {
             ..YearCarryover::default()
         },
     );
-    let full = app.work_hours(Person::Own).daily_hours(app.now.date());
     let entries = [
-        entry_json(1, "2025-01-13", full, 1, false),
-        entry_json(2, "2025-01-14", full, 1, false),
-        entry_json(3, "2025-01-15", full + 1.0, 1, false),
+        entry_json(1, "2025-01-13", 8.2, 1, false),
+        entry_json(2, "2025-01-14", 8.2, 1, false),
+        entry_json(3, "2025-01-15", 9.2, 1, false),
         entry_json(4, "2025-01-16", 5.0, 1, false),
     ];
     let balance = shown_balance(&mut app, &entries).await;
@@ -5574,11 +5573,9 @@ async fn a_past_year_is_stored_only_with_a_first_work_day() {
 fn the_day_view_expects_half_a_day_on_a_half_holiday() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    let full = app.work_hours(Person::Own).daily_hours(app.now.date());
-    assert!(full > 0.0);
     for (day, want) in [
-        ((2025, 1, 15), full),
-        ((2025, 12, 24), full / 2.0),
+        ((2025, 1, 15), 8.2),
+        ((2025, 12, 24), 4.1),
         ((2025, 12, 25), 0.0),
         ((2025, 1, 18), 0.0),
     ] {

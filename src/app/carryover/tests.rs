@@ -144,11 +144,9 @@ fn a_calculated_carryover_keeps_the_earlier_years() {
         2023,
         Ok(year_result()),
     )));
-    let new_year = Date::new(2024, 1, 1).unwrap();
-    let epd = app.work_hours(Person::Own).daily_hours(new_year);
     let expected = YearCarryover {
         overtime_hours: 10.0,
-        holiday_hours: 5.0 * epd,
+        holiday_hours: 41.0, // 5 days of 8.2 h
         ..Default::default()
     };
     let text = |c: &YearCarryover| format!("{c:?}");
@@ -167,4 +165,16 @@ fn a_calculated_carryover_keeps_the_earlier_years() {
         [&2023, &2024, &2025]
     );
     assert_eq!(text(&saved.carryover[&2025]), text(&expected));
+}
+
+#[test]
+fn a_members_carryover_is_stored_with_their_own_pensum() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), 2023);
+    app.team_settings.member_mut(9).unwrap().work_percentage = 0.5;
+    drop(app.update_team(TeamMsg::CarryoverSyncLoaded(9, 0, 2023, Ok(year_result()))));
+    let stored = &app.team_settings.member(9).unwrap().carryover[&2024];
+    assert_eq!(stored.overtime_hours, 10.0);
+    // 5 days of 4.1 h.
+    assert!((stored.holiday_hours - 20.5).abs() < 1e-9, "{stored:?}");
 }
