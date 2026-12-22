@@ -1,14 +1,17 @@
 use super::super::harvest_stub::{
-    NOBODY, asked, carryover_answer, connected, entry_json, entry_list, finish, messages, run, stub,
+    Log, NOBODY, asked, carryover_answer, connected, entry_json, entry_list, finish, messages, run,
+    stub,
 };
 use super::super::tasks::balance_end_for_year;
-use super::super::{SettingsMsg, StatsMsg, TeamMsg};
+use super::super::{Clock, NavMsg, SettingsMsg, StatsMsg, TeamMsg, WorkDayMsg};
 use super::*;
 use easy_harvest_core::holidays::{YearCarryover, swiss_public_holidays};
 use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage, WorkHours};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::team::TeamMember;
+use easy_harvest_core::time::{Time, Zone};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const SAM: Person = Person::Member(9);
 const BOTH: [Person; 2] = [Person::Own, SAM];
@@ -387,11 +390,91 @@ async fn a_failure_is_said_once_per_person_and_once_for_the_team() {
     assert_eq!(lines.len(), 2, "{banner}");
     assert!(
         lines[0].starts_with("The carryover into 2024 could not be calculated (")
-            && lines[0].ends_with("), so your balance is not complete. It is tried again at the next start, or now with \"Recalculate All\" in the settings."),
+            && lines[0].ends_with("), so your balance is not complete. It is tried again tomorrow and at the next start."),
         "{banner}"
     );
     assert_eq!(lines[1], TEAM_CARRYOVER_FAILED);
+    let when = "It is tried again tomorrow and at the next start.";
+    assert!(lines[1].ends_with(when), "{banner}");
     assert!(app.settings.carryover.keys().all(|year| *year == 2023));
+}
+
+/// The clock is read at noon on `day` January 2025; what follows from it runs.
+async fn read_clock(app: &mut EasyHarvest, day: u32) {
+    let noon = Time::new(12, 0, 0).unwrap();
+    let at = Zone::utc().instant(d(2025, 1, day), noon, None).unwrap();
+    app.clock = Clock::Fixed(at);
+    run(app, Message::WorkDay(WorkDayMsg::Tick)).await;
+}
+
+/// The whole years asked for since `from` requests: only the carryover jobs ask for them on
+/// the day page.
+fn years_asked(log: &Log, from: usize) -> Vec<(i64, i32)> {
+    let requests = &log.all()[from..];
+    let whole_years = requests.iter().filter(|r| r.path.contains("-12-31"));
+    whole_years.map(asked).collect()
+}
+
+/// A stub that fails for the user until the returned switch is off.
+fn offline_for_the_user() -> (String, Log, Arc<AtomicBool>) {
+    let is_offline = Arc::new(AtomicBool::new(true));
+    let switch = Arc::clone(&is_offline);
+    let (url, log) = stub(move |request, _| {
+        if request.path.contains("user_id=1&") && is_offline.load(Ordering::SeqCst) {
+            (500, String::new())
+        } else {
+            entry_list(&[])
+        }
+    });
+    (url, log, switch)
+}
+
+/// The computer can wake up on a new day before the network is there.
+#[tokio::test]
+async fn a_failed_job_is_tried_again_once_on_each_new_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, is_offline) = offline_for_the_user();
+    let mut app = app(dir.path(), &url, 2023);
+    let jobs = app.start_carryover_jobs();
+    finish(&mut app, jobs).await;
+    let everyone = [(1, 2023), (9, 2023), (9, 2024)];
+    let mut first = years_asked(&log, 0);
+    first.sort_unstable();
+    assert_eq!(first, everyone);
+
+    let (nothing, failed): (Vec<_>, _) = (Vec::new(), vec![(1, 2023)]);
+    for (day, will_answer, expected) in [
+        (15, false, nothing.clone()),
+        (16, false, failed.clone()),
+        (16, false, nothing.clone()),
+        (18, true, vec![(1, 2023), (1, 2024)]),
+        (19, true, nothing),
+    ] {
+        is_offline.store(!will_answer, Ordering::SeqCst);
+        let before = log.all().len();
+        read_clock(&mut app, day).await;
+        run(&mut app, Message::Nav(NavMsg::PageChanged(Page::Day))).await;
+        assert_eq!(years_asked(&log, before), expected, "{day} January");
+    }
+    assert!(stored(&app, Person::Own).carryover.contains_key(&2025));
+}
+
+#[tokio::test]
+async fn log_out_forgets_a_failed_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, _) = offline_for_the_user();
+    let mut app = app(dir.path(), &url, 2023);
+    calculate(&mut app, Person::Own).await;
+    assert_eq!(years_asked(&log, 0), [(1, 2023)]);
+    let client = app.client.clone();
+    drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    let before = log.all().len();
+    read_clock(&mut app, 16).await;
+    // Someone is signed in again; their own start does what is needed.
+    app.client = client;
+    app.harvest_user_id = Some(1);
+    read_clock(&mut app, 17).await;
+    assert_eq!(years_asked(&log, before), []);
 }
 
 // ── Which answer counts ──────────────────────────────────────────────────────

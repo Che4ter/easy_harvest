@@ -50,13 +50,7 @@ impl EasyHarvest {
         } else {
             Task::none()
         };
-        // The year that ended is a past one now.
-        let is_new_year = self.now.date().year() > previous.year();
-        let jobs = if is_new_year && self.harvest_user_id.is_some() {
-            self.start_carryover_jobs()
-        } else {
-            Task::none()
-        };
+        let jobs = self.follow_day_with_carryover_jobs(previous);
         Task::batch([task, follow, self.reload_stale_page(), jobs])
     }
 

@@ -62,15 +62,16 @@ waited for by the client.
 3. The answer replaces all its years together with `computed_for` and removes the mark. An answer
    counts only for the job that runs now: a newer job, log out, another data folder and removing
    the member stop the requests and drop the answer. After an error nothing is stored, the mark
-   stays, the banner says so and the next start tries again.
+   stays and the banner says so. The next start tries again, and while the app runs each new day
+   does so once for the persons whose last job failed.
 4. The save also reads what another computer wrote meanwhile: the history, the settings and the
    team. When the pensum, the first work day, the full-time week or a typed carryover is not what
    the job used, the years are marked and the job runs once more, not a third time.
 
 Each computed carryover holds the vacation days per year it was calculated with, and `year_inputs`
-(`src/app/person.rs`) uses that number for its year again. Another number in the settings thus
-counts from the current year on; only "Recalculate All" and deleting a carryover use it for past
-years.
+(`src/app/person.rs`) uses that number for its year again once the year is past. Another number in
+the settings thus counts from the current year on; only "Recalculate All" and deleting a carryover
+use it for past years.
 
 Until the answer arrives the old values are shown with "Carryover is being updated".
 
@@ -80,8 +81,9 @@ Until the answer arrives the old values are shown with "Carryover is being updat
 now in force into the fields older versions read (`follow_pensum_since`), runs the midnight
 split, then the message, and only then moves an idle day view to the new day, so a click acts on
 the day the user saw. The view stays when a form, an edit or a delete question is open or the
-message chose a date itself. When the year changed, the carryover jobs start last. The clock tick
-also runs while only the tray icon is shown (once a minute), so the tray menu follows the new day.
+message chose a date itself. When the year changed, the carryover jobs start last; on any other
+new day only the failed ones do. The clock tick also runs while only the tray icon is shown (once a
+minute), so the tray menu follows the new day.
 
 ## Booking time (new entry)
 

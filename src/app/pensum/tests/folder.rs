@@ -158,6 +158,21 @@ fn an_answer_for_a_member_of_the_old_folder_is_dropped() {
     assert_eq!(sam["carryover"].get("2026"), None);
 }
 
+/// The new folder has started its own jobs.
+#[test]
+fn a_failed_job_of_the_old_folder_is_not_tried_again() {
+    let (old, new) = (old_folder(), old_folder());
+    let mut app = started_on(old.path(), d(2026, 1, 15));
+    drop(app.start_carryover_job(Person::Own));
+    let number = app.carryover_jobs.last_number;
+    let failed = Message::CarryoverComputed(Person::Own, number, Err("offline".into()));
+    send(&mut app, failed);
+    go(&mut app, new.path());
+    let number = app.carryover_jobs.last_number;
+    read_clock_on(&mut app, d(2026, 1, 16));
+    assert_eq!(app.carryover_jobs.last_number, number);
+}
+
 /// Its settings in memory are older than the ones it copies.
 #[test]
 fn a_copied_folder_keeps_what_another_computer_calculated() {

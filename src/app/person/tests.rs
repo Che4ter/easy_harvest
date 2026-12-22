@@ -147,3 +147,30 @@ async fn a_team_card_shows_the_members_balance() {
     let balance = app.team.stats[&9].year_balance.as_ref().unwrap();
     assert!((balance.total_balance - 1.0).abs() < 1e-9, "{balance:?}");
 }
+
+/// A clock that was wrong for a while can leave a result into next year.
+#[test]
+fn only_a_past_year_keeps_the_vacation_days_it_was_calculated_with() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    app.settings.total_holiday_days_per_year = 27;
+    app.team_settings.members[0].total_holiday_days_per_year = 27;
+    let result = ComputedCarryover {
+        vacation_days: 0.0,
+        overtime_hours: 0.0,
+        adopted: false,
+        vacation_days_per_year: Some(25),
+    };
+    app.change_history(|history| {
+        let own = history.own.as_mut().unwrap();
+        for person in [own, history.members.get_mut(&9).unwrap()] {
+            person.carryover = [2025, 2026, 2027].map(|year| (year, result)).into();
+        }
+    })
+    .unwrap();
+    for who in [Person::Own, Person::Member(9)] {
+        let days = [2024, 2025, 2026]
+            .map(|year| app.year_inputs(who, year).unwrap().holiday_days_per_year);
+        assert_eq!(days, [25, 27, 27], "{who:?}");
+    }
+}

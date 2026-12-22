@@ -27,7 +27,7 @@ pub(super) struct YearInputs {
     pub(super) hours: WorkHours,
     pub(super) carried: Carried,
     pub(super) holiday_task_ids: Vec<i64>,
-    /// For a calculated year the number it was calculated with, otherwise today's.
+    /// For a calculated past year the number it was calculated with, otherwise today's.
     pub(super) holiday_days_per_year: u32,
     pub(super) first_work_day: Option<Date>,
     /// The sum of the manual overtime adjustments.
@@ -157,7 +157,10 @@ impl EasyHarvest {
                 }
             };
         let carried = self.carried_into(who, year, carryover, &hours);
-        let result = self.computed_into(who, year + 1, carryover);
+        let is_past = year < self.now.date().year();
+        let result = self
+            .computed_into(who, year + 1, carryover)
+            .filter(|_| is_past);
         Some(YearInputs {
             year,
             user_id,

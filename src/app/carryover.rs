@@ -2,7 +2,7 @@
 //! all years it needs in one task, and its answer replaces them together. Results are kept in the
 //! pensum history; the settings and the team get a copy.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use tokio::sync::Semaphore;
@@ -24,7 +24,7 @@ use easy_harvest_core::time::Date;
 mod tests;
 
 /// The banner for team members; one line for all of them, since one cause fails them all.
-const TEAM_CARRYOVER_FAILED: &str = "The carryover of some team members could not be calculated, so their balances are not complete. It is tried again at the next start.";
+const TEAM_CARRYOVER_FAILED: &str = "The carryover of some team members could not be calculated, so their balances are not complete. It is tried again tomorrow and at the next start.";
 
 /// Whether a job runs again when the history changed on another computer meanwhile. Only once per
 /// answer, so two computers never keep each other busy.
@@ -51,6 +51,8 @@ pub(super) struct CarryoverJobs {
     /// Only goes up, so an answer never matches a later job.
     pub(super) last_number: u64,
     running: HashMap<Person, Job>,
+    /// Whose last job failed; it is tried again on the next day.
+    failed: HashSet<Person>,
     /// Members are calculated one after the other: Harvest allows 100 requests in 15 seconds, and
     /// a team has many years to load.
     team_turn: Arc<Semaphore>,
@@ -61,6 +63,7 @@ impl Default for CarryoverJobs {
         Self {
             last_number: 0,
             running: HashMap::new(),
+            failed: HashSet::new(),
             team_turn: Arc::new(Semaphore::new(1)),
         }
     }
@@ -72,9 +75,10 @@ impl CarryoverJobs {
         self.running.remove(&who);
     }
 
-    /// Stops every job.
+    /// Stops every job and forgets the failed ones.
     pub(super) fn stop_all(&mut self) {
         self.running.clear();
+        self.failed.clear();
     }
 
     /// The job this answer belongs to, `None` for one that was stopped or replaced.
@@ -181,12 +185,12 @@ impl EasyHarvest {
             .is_some_and(|job| job.is_correction)
     }
 
-    /// Says that the years of `who` could not be calculated; nothing was stored, so the next
-    /// start tries again.
+    /// Says that the years of `who` could not be calculated; nothing was stored, so the next day
+    /// and the next start try again.
     fn warn_carryover_failed(&mut self, who: Person, cause: &str) {
         let banner = match who {
             Person::Own => &format!(
-                "{cause}, so your balance is not complete. It is tried again at the next start, or now with \"Recalculate All\" in the settings."
+                "{cause}, so your balance is not complete. It is tried again tomorrow and at the next start."
             ),
             Person::Member(_) => TEAM_CARRYOVER_FAILED,
         };
@@ -323,11 +327,29 @@ impl EasyHarvest {
     /// user is known.
     pub(super) fn start_carryover_jobs(&mut self) -> Task<Message> {
         self.recheck_zero_carryovers();
+        self.start_carryover_jobs_of(|_| true)
+    }
+
+    /// After the date moved forward from `previous`: a new year makes the last one a past year
+    /// for everyone, and on any other day the failed jobs are tried again.
+    pub(super) fn follow_day_with_carryover_jobs(&mut self, previous: Date) -> Task<Message> {
+        if self.harvest_user_id.is_none() {
+            return Task::none();
+        }
+        if self.now.date().year() > previous.year() {
+            return self.start_carryover_jobs();
+        }
+        let failed = self.carryover_jobs.failed.clone();
+        self.start_carryover_jobs_of(|who| failed.contains(who))
+    }
+
+    fn start_carryover_jobs_of(&mut self, is_wanted: impl Fn(&Person) -> bool) -> Task<Message> {
         let mut people = vec![Person::Own];
         if self.settings.team_lead_mode {
             let members = self.team_settings.members.iter();
             people.extend(members.map(|m| Person::Member(m.harvest_user_id)));
         }
+        people.retain(is_wanted);
         let jobs = people.into_iter().map(|who| self.start_carryover_job(who));
         Task::batch(jobs.collect::<Vec<_>>())
     }
@@ -416,6 +438,7 @@ impl EasyHarvest {
         match result {
             Ok(years) => self.store_carryovers(who, years, &job.basis, job.repeat),
             Err(cause) => {
+                self.carryover_jobs.failed.insert(who);
                 self.warn_carryover_failed(who, &cause);
                 Task::none()
             }
@@ -443,6 +466,7 @@ impl EasyHarvest {
         if !saved {
             return Task::none();
         }
+        self.carryover_jobs.failed.remove(&who);
         // Saved without a change too: that reads what another computer typed or set meanwhile.
         self.mark_old_fields_unsaved(Person::Own);
         self.mark_old_fields_unsaved(who);
