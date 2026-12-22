@@ -11,8 +11,11 @@ use crate::time::Date;
 // ---------------------------------------------------------------------------
 
 /// Which releases the update check offers.
+///
+/// A value this version does not know reads as `Stable`: a newer version on another computer may
+/// write one, and the rest of the settings must stay usable.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "lowercase", from = "String")]
 pub enum UpdateChannel {
     /// Stable releases only.
     #[default]
@@ -25,6 +28,15 @@ impl UpdateChannel {
     /// Whether this is the default channel (used to omit it from the saved file).
     pub const fn is_stable(&self) -> bool {
         matches!(self, Self::Stable)
+    }
+}
+
+impl From<String> for UpdateChannel {
+    fn from(name: String) -> Self {
+        match name.as_str() {
+            "test" => Self::Test,
+            _ => Self::Stable,
+        }
     }
 }
 
@@ -607,6 +619,24 @@ mod tests {
         assert!(s.mark_split_since(Date::new(2026, 12, 17).unwrap()));
         assert!(!s.mark_split_since(Date::new(2026, 12, 18).unwrap()));
         assert_eq!(s.midnight_split_since, Date::new(2026, 12, 17));
+    }
+
+    #[test]
+    fn an_unknown_update_channel_reads_as_stable_and_keeps_the_other_settings() {
+        let read = |channel: &str| -> Settings {
+            serde_json::from_value(serde_json::json!({
+                "account_id": "4711",
+                "default_break_minutes": 60,
+                "holiday_task_ids": [],
+                "total_weekly_hours": 38.5,
+                "update_channel": channel,
+            }))
+            .unwrap()
+        };
+        let unknown = read("nightly");
+        assert_eq!(unknown.update_channel, UpdateChannel::Stable);
+        assert_eq!(unknown.total_weekly_hours, 38.5);
+        assert_eq!(read("test").update_channel, UpdateChannel::Test);
     }
 
     #[test]
