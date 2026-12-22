@@ -2,6 +2,8 @@ use super::*;
 use crate::app::harvest_stub::{
     Log, NO_ANSWER, NOBODY, client, connected, entry, entry_json, entry_list, no_entries, run, stub,
 };
+use crate::app::tasks::year_balance_and_holidays;
+use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
 use std::sync::{Arc, Mutex};
 
 const DAYS: [&str; 2] = ["2025-06-02", "2025-06-03"];
@@ -24,7 +26,7 @@ fn two_days() -> VacationBooking {
             .collect(),
         user_id: 1,
         holiday_task_ids: vec![1],
-        full_day_hours: 8.0,
+        day_limits: DAYS.into_iter().map(|day| (day.to_owned(), 8.0)).collect(),
         allow_double: false,
     }
 }
@@ -117,6 +119,47 @@ async fn days_that_cannot_be_checked_are_named_as_possible() {
         panic!("the unchecked day is not named");
     };
     assert_eq!(days, vec![d(DAYS[0])]);
+}
+
+/// The entries of `from` to `to` for someone with 41 hours a week.
+fn built(from: &str, to: &str) -> Result<Vec<CreateTimeEntry>, VacationEntriesError> {
+    let hours = WorkHours {
+        weekly: 41.0,
+        pensum: Pensum::constant(Percentage::FULL),
+    };
+    let rule = DayRule {
+        hours: &hours,
+        first_work_day: None,
+        full_day: true,
+    };
+    build_vacation_entries(d(from), d(to), 2025, &rule, 1, 1)
+}
+
+#[test]
+fn build_vacation_entries_skips_weekends_and_full_holidays() {
+    // Monday to Sunday.
+    assert_eq!(built("2025-06-16", "2025-06-22").unwrap().len(), 4); // 19 June is Fronleichnam
+    // 1 August is the national day.
+    let entries = built("2025-07-31", "2025-08-01").unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].spent_date, "2025-07-31");
+}
+
+#[test]
+fn vacation_entries_error_texts_are_unchanged() {
+    let text = |from, to| built(from, to).unwrap_err().to_string();
+    assert_eq!(
+        text("2025-12-30", "2026-01-02"),
+        "Dates must be in the year 2025."
+    );
+    assert_eq!(
+        text("2025-06-09", "2025-06-06"),
+        "From date must be before or equal to To date."
+    );
+    assert_eq!(
+        text("2025-06-07", "2025-06-08"),
+        "No workdays in selected range (weekends and holidays excluded)."
+    );
 }
 
 #[test]
@@ -251,4 +294,169 @@ fn a_failed_booking_reloads_the_list_when_days_may_be_left() {
     assert!(task.units() > 0);
     let form = app.vacation.form.as_ref().unwrap();
     assert!(!form.submitting && form.error.is_some());
+}
+
+// ── Half holidays ───────────────────────────────────────────────────────────
+
+/// The app with the form filled in for `from` to `to` of 2026, and a Harvest that holds `booked`
+/// and stores whatever is posted.
+fn form_2026(dir: &std::path::Path, from: &str, to: &str, booked: &[String]) -> (EasyHarvest, Log) {
+    let booked = booked.to_vec();
+    let (url, log) = stub(move |r, n| {
+        if r.method == "GET" {
+            return entry_list(&booked);
+        }
+        let day = r.json()["spent_date"].as_str().unwrap().to_owned();
+        let hours = r.json()["hours"].as_f64().unwrap();
+        let id = 100 + i64::try_from(n).unwrap();
+        (201, entry_json(id, &day, hours, 1, false))
+    });
+    let mut app = with_form(dir, &url);
+    app.vacation.year = 2026;
+    for msg in [
+        VacationMsg::FromChanged(from.into()),
+        VacationMsg::ToChanged(to.into()),
+    ] {
+        drop(app.update(Message::Vacation(msg)));
+    }
+    (app, log)
+}
+
+/// The day and hours of every posted entry.
+fn posted(log: &Log) -> Vec<(String, f64)> {
+    log.all()
+        .iter()
+        .filter(|r| r.method == "POST")
+        .map(|r| {
+            let body = r.json();
+            let day = body["spent_date"].as_str().unwrap().to_owned();
+            (day, body["hours"].as_f64().unwrap())
+        })
+        .collect()
+}
+
+fn assert_booked(log: &Log, expected: &[(&str, f64)]) {
+    let booked = posted(log);
+    assert_eq!(booked.len(), expected.len(), "{booked:?}");
+    for ((day, hours), (expected_day, expected_hours)) in booked.iter().zip(expected) {
+        assert_eq!(day, expected_day, "{booked:?}");
+        assert!((hours - expected_hours).abs() < 1e-9, "{booked:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_half_holiday_is_booked_with_half_a_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, log) = form_2026(dir.path(), "23.12.2026", "28.12.2026", &[]);
+    run(&mut app, submit()).await;
+    // 25 December is a holiday, 26 and 27 a weekend.
+    assert_booked(
+        &log,
+        &[
+            ("2026-12-23", 8.2),
+            ("2026-12-24", 4.1),
+            ("2026-12-28", 8.2),
+        ],
+    );
+}
+
+#[tokio::test]
+async fn a_half_day_on_a_half_holiday_is_the_same_half_a_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, log) = form_2026(dir.path(), "23.12.2026", "24.12.2026", &[]);
+    drop(app.update(Message::Vacation(VacationMsg::DayTypeHalf)));
+    run(&mut app, submit()).await;
+    assert_booked(&log, &[("2026-12-23", 4.1), ("2026-12-24", 4.1)]);
+}
+
+#[tokio::test]
+async fn each_day_of_a_range_has_the_hours_of_its_pensum() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, log) = form_2026(dir.path(), "30.06.2026", "01.07.2026", &[]);
+    let from = d("2026-07-01");
+    let percentage = Percentage::new(0.8).unwrap();
+    app.change_history(|history| {
+        let own = history.own.as_mut().unwrap();
+        own.pensum.changes.insert(from, PensumChange { percentage });
+    })
+    .unwrap();
+    run(&mut app, submit()).await;
+    assert_booked(&log, &[("2026-06-30", 8.2), ("2026-07-01", 6.56)]);
+}
+
+#[tokio::test]
+async fn days_before_the_first_work_day_are_not_booked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, log) = form_2026(dir.path(), "23.12.2026", "28.12.2026", &[]);
+    app.settings.first_work_day = Some(d("2026-12-24"));
+    run(&mut app, submit()).await;
+    assert_booked(&log, &[("2026-12-24", 4.1), ("2026-12-28", 8.2)]);
+}
+
+#[tokio::test]
+async fn a_booked_half_holiday_is_full_with_half_a_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let booked = [entry_json(1, "2026-12-24", 4.1, 1, false)];
+    let (mut app, log) = form_2026(dir.path(), "24.12.2026", "24.12.2026", &booked);
+    drop(app.update(Message::Vacation(VacationMsg::DayTypeHalf)));
+    run(&mut app, submit()).await;
+    assert_eq!(log.count("POST"), 0);
+    let error = app.vacation.form.as_ref().unwrap().error.clone().unwrap();
+    assert!(error.contains("already booked on 24.12.2026"), "{error}");
+}
+
+#[tokio::test]
+async fn a_booked_half_holiday_counts_half_a_day_and_leaves_no_balance() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, log) = form_2026(dir.path(), "24.12.2026", "24.12.2026", &[]);
+    app.settings.first_work_day = Some(d("2026-12-24"));
+    run(&mut app, submit()).await;
+    let booked = posted(&log);
+    let entries: Vec<TimeEntry> = booked
+        .iter()
+        .map(|(day, hours)| entry(1, day, *hours, 1, false))
+        .collect();
+
+    let inputs = app.year_inputs(Person::Own, 2026).unwrap();
+    let (balance, holidays) = year_balance_and_holidays(&entries, 2026, d("2026-12-24"), &inputs);
+    assert!(balance.period.balance_hours.abs() < 1e-9, "{balance:?}");
+    assert!((holidays.days_taken - 0.5).abs() < 1e-9, "{holidays:?}");
+
+    app.vacation.entries = entries;
+    app.recompute_vacation_summary();
+    let summary = app.vacation.summary.unwrap();
+    let days = summary.used_days + summary.booked_days;
+    assert!((days - 0.5).abs() < 1e-9, "{summary:?}");
+}
+
+#[test]
+fn the_form_announces_what_will_be_booked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = form_2026(dir.path(), "23.12.2026", "28.12.2026", &[]);
+    let text = |app: &EasyHarvest| app.planned_vacation().map(|p| p.to_string());
+    assert_eq!(
+        text(&app).unwrap(),
+        "Books 2.50 days (20.50h) in 3 entries."
+    );
+    drop(app.update(Message::Vacation(VacationMsg::DayTypeHalf)));
+    assert_eq!(
+        text(&app).unwrap(),
+        "Books 1.50 days (12.30h) in 3 entries."
+    );
+    for msg in [
+        VacationMsg::FromChanged("24.12.2026".into()),
+        VacationMsg::ToChanged(String::new()),
+        VacationMsg::DayTypeFull,
+    ] {
+        drop(app.update(Message::Vacation(msg)));
+    }
+    assert_eq!(text(&app).unwrap(), "Books 0.50 days (4.10h) in 1 entry.");
+    assert_eq!(
+        app.planned_vacation().unwrap().only_day,
+        Some(d("2026-12-24"))
+    );
+    // A weekend books nothing.
+    let saturday = VacationMsg::FromChanged("26.12.2026".into());
+    drop(app.update(Message::Vacation(saturday)));
+    assert_eq!(text(&app), None);
 }

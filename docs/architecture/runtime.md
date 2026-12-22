@@ -116,8 +116,11 @@ opened.
 
 ## Booking vacation
 
-`book_all_or_undo` (`src/app/vacation_booking.rs`) reads the range first. Days that would hold more
-than a full day of vacation are named, and nothing is booked until the user presses "Book anyway".
+`days_to_book` (`src/app/vacation_booking.rs`) lists the days of the range with their hours: those
+from the first work day on that expect work, so a half holiday is booked with half a day. The form
+announces this list and the booking sends it. `book_all_or_undo` reads the range first. Days that
+would hold more vacation than their target are named, and nothing is booked until the user presses
+"Book anyway".
 Then it creates one entry per day. When one fails it deletes the created ones, reads the range again
 and names the days that are left. One booking runs at a time, whatever form is open.
 

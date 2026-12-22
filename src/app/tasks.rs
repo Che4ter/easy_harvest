@@ -648,62 +648,6 @@ pub(super) fn compute_budget_summaries(
         .collect()
 }
 
-// ── Vacation entry builder (pure, testable) ─────────────────────────────────
-
-/// Why a vacation booking range was rejected. `Display` is the text the form shows.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum VacationEntriesError {
-    #[error("Dates must be in the year {vacation_year}.")]
-    WrongYear { vacation_year: i32 },
-    #[error("From date must be before or equal to To date.")]
-    FromAfterTo,
-    #[error("No workdays in selected range (weekends and holidays excluded).")]
-    NoWorkdays,
-}
-
-pub(super) fn build_vacation_entries(
-    from: Date,
-    to: Date,
-    vacation_year: i32,
-    hours: f64,
-    project_id: i64,
-    task_id: i64,
-) -> Result<Vec<easy_harvest_core::models::CreateTimeEntry>, VacationEntriesError> {
-    use easy_harvest_core::time::Weekday;
-
-    if from.year() != vacation_year || to.year() != vacation_year {
-        return Err(VacationEntriesError::WrongYear { vacation_year });
-    }
-    if from > to {
-        return Err(VacationEntriesError::FromAfterTo);
-    }
-
-    let holidays = swiss_public_holidays(from.year());
-    let mut entries = Vec::new();
-    let mut d = from;
-    while d <= to {
-        let is_weekend = matches!(d.weekday(), Weekday::Saturday | Weekday::Sunday);
-        let is_holiday = holidays.iter().any(|h| h.date == d);
-        if !is_weekend && !is_holiday {
-            entries.push(easy_harvest_core::models::CreateTimeEntry {
-                project_id,
-                task_id,
-                spent_date: d.iso(),
-                hours: Some(hours),
-                notes: None,
-            });
-        }
-        let Some(next) = d.add_days(1) else {
-            break;
-        };
-        d = next;
-    }
-    if entries.is_empty() {
-        return Err(VacationEntriesError::NoWorkdays);
-    }
-    Ok(entries)
-}
-
 /// The last date that counts toward `year`'s balance: today, or 31 December of a past year. A
 /// year that has not begun ends before it starts, so it has no expected hours and no balance yet;
 /// vacation planned in it still counts in the holiday statistics, which read every entry.

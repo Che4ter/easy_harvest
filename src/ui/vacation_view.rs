@@ -9,6 +9,7 @@ use super::{
     toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{EasyHarvest, Message, VacationForm, VacationMsg};
+use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::time::Date;
@@ -76,10 +77,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
     // Add form
     let form_el: Element<Message> = match &state.vacation.form {
-        Some(form) => {
-            let first_day = form.first_day().unwrap_or(today);
-            vacation_form_view(form, hours.daily_hours(first_day), state)
-        }
+        Some(form) => vacation_form_view(form, &hours, today, state),
         None => Space::new().into(),
     };
 
@@ -248,10 +246,28 @@ fn entries_list<'a>(
 
 fn vacation_form_view<'a>(
     form: &VacationForm,
-    daily_hours: f64,
+    hours: &WorkHours,
+    today: Date,
     state: &'a EasyHarvest,
 ) -> Element<'a, Message> {
-    let hint = caption("Weekends and public holidays are skipped automatically.");
+    let hint =
+        caption("Weekends and public holidays are skipped, a half holiday books half a day.");
+    let planned = state.planned_vacation();
+    // The buttons show the hours of a regular day, for a single date those of that date.
+    let (full_h, half_h) = if let Some(day) = planned.as_ref().and_then(|p| p.only_day) {
+        let holidays = swiss_public_holidays(day.year());
+        (
+            hours.vacation_hours(day, true, &holidays),
+            hours.vacation_hours(day, false, &holidays),
+        )
+    } else {
+        let daily = hours.daily_hours(form.first_day().unwrap_or(today));
+        (daily, daily / 2.0)
+    };
+    let planned_el: Element<Message> = match planned {
+        Some(planned) => caption(planned.to_string()).into(),
+        None => Space::new().into(),
+    };
 
     let error_el: Element<Message> = if let Some(err) = &form.error {
         text(err.clone())
@@ -281,9 +297,10 @@ fn vacation_form_view<'a>(
 
     let form_content = column![
         date_inputs(form),
-        day_type_row(form, daily_hours),
+        day_type_row(form, full_h, half_h),
         task_picker(form, state),
         hint,
+        planned_el,
         error_el,
         row![submit_btn].align_y(Alignment::Center),
     ]
@@ -298,10 +315,7 @@ fn vacation_form_view<'a>(
 }
 
 /// Vacation form: the full-day / half-day toggle.
-fn day_type_row(form: &VacationForm, daily_hours: f64) -> Row<'static, Message> {
-    let half_h = daily_hours / 2.0;
-    let full_h = daily_hours;
-
+fn day_type_row(form: &VacationForm, full_h: f64, half_h: f64) -> Row<'static, Message> {
     let full_label = format!("Full day  ({full_h:.2}h)");
     let half_label = format!("Half day  ({half_h:.2}h)");
     let full_day = form.full_day;

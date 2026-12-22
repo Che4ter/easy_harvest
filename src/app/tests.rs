@@ -1,6 +1,6 @@
 use super::tasks::{
-    build_vacation_entries, compute_budget_summaries, dedup_entries_by_id, load_project_cache,
-    on_blocking_pool, save_project_cache,
+    compute_budget_summaries, dedup_entries_by_id, load_project_cache, on_blocking_pool,
+    save_project_cache,
 };
 use super::work_day_edit::{BreakFields, EditField};
 use super::*;
@@ -10,41 +10,6 @@ use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::project_budgets::BudgetScope;
 use easy_harvest_core::stats::PeriodStats;
-
-#[test]
-fn build_vacation_entries_skips_weekends() {
-    // Mon June 2 to Sun June 8 2025: should produce 5 entries (Mon-Fri)
-    let mon = Date::new(2025, 6, 2).unwrap();
-    let sun = Date::new(2025, 6, 8).unwrap();
-    let result = build_vacation_entries(mon, sun, 2025, 8.0, 1, 1).unwrap();
-    assert_eq!(result.len(), 5);
-}
-
-#[test]
-fn build_vacation_entries_skips_holidays() {
-    // Thu Jul 31 + Fri Aug 1 (Bundesfeiertag / Swiss National Day) = only 1 workday
-    let thu = Date::new(2025, 7, 31).unwrap();
-    let fri = Date::new(2025, 8, 1).unwrap();
-    let result = build_vacation_entries(thu, fri, 2025, 8.0, 1, 1).unwrap();
-    assert_eq!(result.len(), 1);
-    assert_eq!(result[0].spent_date, "2025-07-31");
-}
-
-#[test]
-fn build_vacation_entries_rejects_cross_year() {
-    let dec = Date::new(2025, 12, 30).unwrap();
-    let jan = Date::new(2026, 1, 2).unwrap();
-    let result = build_vacation_entries(dec, jan, 2025, 8.0, 1, 1);
-    result.unwrap_err();
-}
-
-#[test]
-fn build_vacation_entries_rejects_weekend_only_range() {
-    let sat = Date::new(2025, 6, 7).unwrap();
-    let sun = Date::new(2025, 6, 8).unwrap();
-    let result = build_vacation_entries(sat, sun, 2025, 8.0, 1, 1);
-    result.unwrap_err();
-}
 
 // ── validate_profile tests ──────────────────────────────────────────────────
 
@@ -4175,28 +4140,6 @@ fn budget_error_texts_are_unchanged() {
         "Enter a valid positive number for budget hours."
     );
     assert_eq!(text("n", "1", false), "Select at least one project.");
-}
-
-#[test]
-fn vacation_entries_error_texts_are_unchanged() {
-    let d = |y, m, day| Date::new(y, m, day).unwrap();
-    let text = |from, to| {
-        build_vacation_entries(from, to, 2025, 8.0, 1, 1)
-            .unwrap_err()
-            .to_string()
-    };
-    assert_eq!(
-        text(d(2025, 12, 30), d(2026, 1, 2)),
-        "Dates must be in the year 2025."
-    );
-    assert_eq!(
-        text(d(2025, 6, 9), d(2025, 6, 6)),
-        "From date must be before or equal to To date."
-    );
-    assert_eq!(
-        text(d(2025, 6, 7), d(2025, 6, 8)),
-        "No workdays in selected range (weekends and holidays excluded)."
-    );
 }
 
 #[test]

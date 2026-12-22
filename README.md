@@ -6,7 +6,7 @@ A desktop app for quickly booking and reviewing time entries in [Harvest](https:
 
 - **Day view** — see and edit time entries for any day; a live progress bar tracks how much of your recorded work time has been booked into Harvest, with an indicator showing overtime or unbooked hours
 - **Work day tracker** — record start, break, and end times to track actual hours at work; past days can be edited at any time
-- **Vacation** — log vacation entries in bulk across a date range (weekends and public holidays skipped automatically)
+- **Vacation** — log vacation entries in bulk across a date range (weekends and public holidays skipped automatically, half holidays booked as half a day)
 - **Stats** — year-to-date balance, overtime, holiday days used and remaining; manual overtime adjustments
 - **Billable overview** — per-project billable breakdown for the year, filterable by month
 - **Project budgets** — define hour budgets across one or more projects and track usage with a live progress bar

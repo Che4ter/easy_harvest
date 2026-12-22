@@ -1,5 +1,4 @@
-use super::tasks::build_vacation_entries;
-use super::vacation_booking::VacationBookingError;
+use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
 use super::{EasyHarvest, HISTORY_UNUSABLE, Message, Person, Task, TimeEntry};
 use easy_harvest_core::time::Date;
 
@@ -35,6 +34,17 @@ impl VacationForm {
     /// The first day of the range, if it is a date.
     pub(crate) fn first_day(&self) -> Option<Date> {
         parse_day(&self.from_input)
+    }
+
+    /// The range, if both ends are dates; an empty "To" is a single day.
+    pub(super) fn range(&self) -> Option<(Date, Date)> {
+        let from = self.first_day()?;
+        let to = if self.to_input.trim().is_empty() {
+            from
+        } else {
+            parse_day(&self.to_input)?
+        };
+        Some((from, to))
     }
 }
 
@@ -313,19 +323,11 @@ impl EasyHarvest {
             form.error = Some(HISTORY_UNUSABLE.to_owned());
             return Task::none();
         }
-        let from = form.first_day();
-        let to = if form.to_input.trim().is_empty() {
-            from
-        } else {
-            parse_day(&form.to_input)
-        };
-        if let (Some(from), Some(to)) = (from, to) {
-            let full_day = form.full_day;
-            let hours_full = work_hours.daily_hours(from);
-            let hours = if full_day {
-                hours_full
-            } else {
-                hours_full / 2.0
+        if let Some((from, to)) = form.range() {
+            let rule = DayRule {
+                hours: &work_hours,
+                first_work_day: self.settings.first_work_day,
+                full_day: form.full_day,
             };
             // find project_id + task_id from assignments
             let Some(task_id) = form.selected_task_id else {
@@ -342,8 +344,9 @@ impl EasyHarvest {
                 );
                 return Task::none();
             };
-            match build_vacation_entries(from, to, self.vacation.year, hours, project_id, task_id) {
-                Ok(entries_to_create) => self.start_vacation_booking(entries_to_create, hours_full),
+            let year = self.vacation.year;
+            match build_vacation_entries(from, to, year, &rule, project_id, task_id) {
+                Ok(entries_to_create) => self.start_vacation_booking(entries_to_create),
                 Err(e) => {
                     form.error = Some(e.to_string());
                     Task::none()
