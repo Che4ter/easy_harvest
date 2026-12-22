@@ -68,6 +68,8 @@ The owner chose the visible design (list with dates) on 2026-12-22; approach 2 i
   midnight. If the old field matches neither `mirrored` nor the pensum before or after the latest change, something else changed it: the app
   keeps its history, leaves the old field alone and shows "Your pensum was changed to 60 % outside this version. Add it with its date under
   Settings → Pensum." with "Ignore".
+- **`computed_for`** (`first_work_day`, `weekly_hours`) says what the computed carryover was calculated with. If the settings differ at start,
+  someone corrected them in v1.13.0 or on another computer: the years are calculated again instead of the old values coming back.
 - **Unreadable is not empty.** With an unreadable or corrupt file the app shows no balance and writes no carryover; the Pensum section
   then offers "Try again" and "Start a new history". `settings.json` gets
   `pensum_history_since`, so that a file not yet synced is noticed as well (v1.13.0 drops the marker; then this one check is missing).
