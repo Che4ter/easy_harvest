@@ -109,7 +109,7 @@ impl EasyHarvest { fn shown_person(&self) -> Person; fn work_hours(&self, who: P
 
 ### Task 3: the file
 
-**Files:** create core `state/pensum_history.rs`, store `pensum_history.rs`; modify store `merge.rs`, `migrate.rs` (`FILES`), `lib.rs`, `tests/persisted_format.rs`; core `state/settings.rs` (`has_pensum_history: bool`, `skip_serializing_if` false).
+**Files:** create core `state/pensum_history.rs`, store `pensum_history.rs`; modify store `merge.rs`, `migrate.rs` (`FILES`), `lib.rs`, `tests/persisted_format.rs`; core `state/settings.rs` (`pensum_history_since: Option<Date>`, left out while `None`).
 
 **Interfaces — produces:**
 
@@ -142,7 +142,7 @@ impl EasyHarvest {
 }
 ```
 
-- Unusable: the file is corrupt or unreadable, or missing while `has_pensum_history` is set. Then `year_inputs` is `None` (no balance, no vacation summary, no booking, no carryover written), nothing is saved to it, and the day view and holiday list use the old field. Banner: "Your pensum history could not be read, so no balance is shown. See Settings → Pensum." In the section: "Try again" loads again; "Start a new history" adopts the old field.
+- Unusable: the file is corrupt or unreadable, or missing while `pensum_history_since` is set. Then `year_inputs` is `None` (no balance, no vacation summary, no booking, no carryover written), nothing is saved to it, and the day view and holiday list use the old field. Banner: "Your pensum history could not be read, so no balance is shown. See Settings → Pensum." In the section: "Try again" loads again; "Start a new history" adopts the old field.
 - Adoption only from files that were read. `vacation_days` = hours ÷ daily hours (or the legacy days), `adopted: true`; typed entries are not adopted. A percentage outside the range counts as 100 %. The wizard sets `own` when there is none.
 - Carryover of a year: the typed entry of the old file (hours ÷ daily hours on 1 January), else the computed one, else zero.
 - Changed outside: the old field differs by more than 1e-6 from `mirrored`, from today's pensum and from the one before the latest change. Then the old field is left alone and the notice shows until "Ignore" or until a change gives that pensum today.

@@ -70,7 +70,7 @@ The owner chose the visible design (list with dates) on 2026-12-22; approach 2 i
   Settings → Pensum." with "Ignore".
 - **Unreadable is not empty.** With an unreadable or corrupt file the app shows no balance and writes no carryover; the Pensum section
   then offers "Try again" and "Start a new history". `settings.json` gets
-  `has_pensum_history`, so that a file not yet synced is noticed as well (v1.13.0 drops the marker; then this one check is missing).
+  `pensum_history_since`, so that a file not yet synced is noticed as well (v1.13.0 drops the marker; then this one check is missing).
 - Common rules for data files apply: never saved over an unreadable file, re-read before saving. The file is added to the list that is copied when
   the data folder changes (`migrate.rs`) and to `reload_stores_from`. Deleting a team member deletes the entry.
 
