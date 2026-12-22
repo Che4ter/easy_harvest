@@ -4,11 +4,11 @@
 //! The test copies itself into a folder and starts the copy. The copy calls
 //! `install_and_relaunch` with the bytes of a new version, which starts that version in turn. A
 //! new version is this binary with a mark appended; the system's loader ignores the extra bytes.
-//! The copies print their own test results; the one "FAILED" among them is the version that
-//! fails on purpose.
+//! What the copies print is dropped: one of them fails on purpose, which would read like a real
+//! failure.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use easy_harvest_update::installer::{InstallError, install_and_relaunch, remove_replaced_version};
 
@@ -100,6 +100,8 @@ impl Installed {
     fn start(&self) {
         let status = Command::new(&self.exe)
             .env(FOLDER, self.folder())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .status()
             .unwrap();
         assert!(status.success(), "{status}");
