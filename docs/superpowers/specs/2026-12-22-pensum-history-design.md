@@ -1,7 +1,8 @@
 # Pensum history and half vacation days: design
 
 **Date:** 2026-12-22
-**Status:** reviewed and approved by the owner (2026-12-22)
+**Status:** reviewed and approved by the owner (2026-12-22); amended the same day while planning (changes as a map, adopted carryover, way out of
+an unusable file)
 **Size:** project
 
 ## Why
@@ -54,11 +55,12 @@ The owner chose the visible design (list with dates) on 2026-12-22; approach 2 i
 
 `pensum_history.json` in the data folder, one entry for the user, one per team member:
 
-    { "own": { "initial": 1.0, "changes": [ {"from": "2026-07-01", "percentage": 0.8} ], "mirrored": 0.8,
-               "carryover": { "2026": {"vacation_days": 3.0, "overtime_hours": 12.5} }, "recalculate_from": null },
+    { "own": { "initial": 1.0, "changes": { "2026-07-01": {"percentage": 0.8} }, "mirrored": 0.8,
+               "carryover": { "2026": {"vacation_days": 3.0, "overtime_hours": 12.5, "adopted": false} }, "recalculate_from": null },
       "members": { "4242": { ... } } }
 
-- `initial` applies before the first change. `changes` is sorted by date, one per date, 1 to 100 %.
+- `initial` applies before the first change. `changes` has one entry per date, 1 to 100 %. (A map, so that
+  changes made on two computers merge by date.)
 - **Computed carryover lives here, vacation in days.** v1.13.0 fills a missing year with today's pensum, so an unmarked value in the old
   files cannot be trusted once a change exists. The first start takes the existing values over (hours ÷ daily hours); after that only
   values typed by the user (`is_user_defined`) are read from the old files. The old files get a copy in hours (days × daily hours on 1 January).
@@ -66,7 +68,8 @@ The owner chose the visible design (list with dates) on 2026-12-22; approach 2 i
   midnight. If the old field matches neither `mirrored` nor the pensum before or after the latest change, something else changed it: the app
   keeps its history, leaves the old field alone and shows "Your pensum was changed to 60 % outside this version. Add it with its date under
   Settings → Pensum." with "Ignore".
-- **Unreadable is not empty.** With an unreadable or corrupt file the app shows no balance and writes no carryover. `settings.json` gets
+- **Unreadable is not empty.** With an unreadable or corrupt file the app shows no balance and writes no carryover; the Pensum section
+  then offers "Try again" and "Start a new history". `settings.json` gets
   `has_pensum_history`, so that a file not yet synced is noticed as well (v1.13.0 drops the marker; then this one check is missing).
 - Common rules for data files apply: never saved over an unreadable file, re-read before saving. The file is added to the list that is copied when
   the data folder changes (`migrate.rs`) and to `reload_stores_from`. Deleting a team member deletes the entry.
@@ -92,7 +95,9 @@ Two functions replace the single `expected_hours_per_day`, and are not mixed:
 from there to last year, starting with that year's existing carryover (no first work day needed), and replaces all years together at the end.
 Until then the old values stay, with the note "Carryover is being updated". After a failure or restart the mark is still there and it runs
 again. Results of requests started before the change are dropped, including the statistics page, which also writes carryover today.
-Last year is also computed again at each start, so that late bookings count.
+Last year is also computed again at each start, so that late bookings count. **Not for a value taken over from the old files** (`adopted`):
+someone who changed the old field in the past would get last year re-rated with today's pensum, a balance that moves although nobody
+changed anything. Such a value is replaced only by a recalculation the user starts, or by a pensum change that affects it.
 
 **What the user is told after saving a change**, because the app cannot know which is right:
 
