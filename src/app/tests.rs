@@ -2311,10 +2311,9 @@ fn stats_show_adj_form_works_when_not_impersonating() {
 fn stats_loaded_does_not_persist_carryover_while_impersonating() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    // test_instance sets overtime_year = 2025 and first_work_day = None; the
-    // real wall-clock year is > 2025, so the persistence branch's year/
-    // after_employment conditions are satisfied and only the impersonation
-    // guard is what should prevent the write.
+    // A past year after the first work day: without impersonation it is stored.
+    app.settings.first_work_day = Date::new(2020, 1, 1);
+    app.overtime_year = 2024;
     app.impersonating = Some(9);
     let r#gen = app.stats_gen;
 
@@ -2331,7 +2330,7 @@ fn stats_loaded_does_not_persist_carryover_while_impersonating() {
         "member's stats must still populate for display"
     );
     assert!(
-        !app.settings.carryover.contains_key(&2026),
+        !app.settings.carryover.contains_key(&2025),
         "member's balance must never be persisted into the lead's own settings.json"
     );
 }

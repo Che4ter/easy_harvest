@@ -170,8 +170,8 @@ pub struct YearBalanceInput<'a> {
 
 /// Year-to-date balance: period stats from `effective_start` (or Jan 1) to `as_of`, plus carryover.
 ///
-/// `effective_start` overrides the Jan 1 lower bound — pass `Some(first_work_day)` when the
-/// employee did not work the full year so expected hours are prorated from their start date.
+/// `effective_start` overrides the Jan 1 lower bound — pass the first work day, so expected hours
+/// are prorated from it. A year that ended before it has no expected hours and no entries.
 pub fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
     let YearBalanceInput {
         entries,
@@ -199,7 +199,7 @@ pub fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
         };
     };
     let from = effective_start
-        .filter(|d| d.year() == year && *d > year_start)
+        .filter(|d| *d > year_start)
         .unwrap_or(year_start);
     let period = period_stats(
         entries,

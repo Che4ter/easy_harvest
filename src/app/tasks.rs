@@ -197,14 +197,11 @@ impl EasyHarvest {
                     .await
                     .map_err(|e| super::report(&e))?;
 
-                // Use first_work_day as effective start when it falls in the target year so
-                // expected hours are not inflated by months the user wasn't employed yet.
-                let effective_start = first_work_day.filter(|d| d.year() == year);
                 let (balance, holidays) = year_balance_and_holidays(YearBalanceRequest {
                     all_entries: &all_entries,
                     year,
                     balance_end,
-                    effective_start,
+                    effective_start: first_work_day,
                     expected_hours_per_day: expected_per_day,
                     public_holidays: &public_holidays,
                     carryover,
@@ -219,7 +216,7 @@ impl EasyHarvest {
                 let months = month_summaries_ytd(
                     &all_entries,
                     year,
-                    effective_start,
+                    first_work_day,
                     expected_per_day,
                     &public_holidays,
                     balance_end,
@@ -256,12 +253,11 @@ impl EasyHarvest {
                     .await
                     .map_err(|e| super::report(&e))?;
 
-                let effective_start = first_work_day.filter(|d| d.year() == year);
                 let (balance, holidays) = year_balance_and_holidays(YearBalanceRequest {
                     all_entries: &all_entries,
                     year,
                     balance_end,
-                    effective_start,
+                    effective_start: first_work_day,
                     expected_hours_per_day: expected_per_day,
                     public_holidays: &public_holidays,
                     carryover,
@@ -309,12 +305,11 @@ impl EasyHarvest {
                     .list_all_time_entries(Some(user_id), &from, &to)
                     .await
                     .map_err(|e| super::report(&e))?;
-                let effective_start = first_work_day.filter(|d| d.year() == year);
                 Ok(year_balance_and_holidays(YearBalanceRequest {
                     all_entries: &all_entries,
                     year,
                     balance_end,
-                    effective_start,
+                    effective_start: first_work_day,
                     expected_hours_per_day: expected_per_day,
                     public_holidays: &public_holidays,
                     carryover,
@@ -360,12 +355,11 @@ impl EasyHarvest {
                     .list_all_time_entries(Some(user_id), &from, &to)
                     .await
                     .map_err(|e| super::report(&e))?;
-                let effective_start = first_work_day.filter(|d| d.year() == year);
                 Ok(year_balance_and_holidays(YearBalanceRequest {
                     all_entries: &all_entries,
                     year,
                     balance_end,
-                    effective_start,
+                    effective_start: first_work_day,
                     expected_hours_per_day: expected_per_day,
                     public_holidays: &public_holidays,
                     carryover,
@@ -668,7 +662,12 @@ impl EasyHarvest {
 
         let from = format!("{year}-01-01");
         let today = self.now.date();
-        let to = balance_end_for_year(year, today).iso();
+        // Another year in full: bookings planned for next year count against its budgets.
+        let to = if year == today.year() {
+            today.iso()
+        } else {
+            format!("{year}-12-31")
+        };
 
         // Collect all project IDs from this year's budgets.
         let all_project_ids: std::collections::HashSet<i64> = self
@@ -959,18 +958,11 @@ pub(super) fn build_vacation_entries(
     Ok(entries)
 }
 
-/// The last date entries count toward `year`'s balance: `today` for the
-/// current year, since only its elapsed portion has happened, and Dec 31
-/// for any other year — a past year is fully elapsed, and a future year
-/// hasn't started yet so there is no partial "elapsed portion" to clamp to
-/// (using `today`, which isn't even in that year, would wrongly exclude
-/// every entry booked in it, e.g. pre-booked future vacation).
+/// The last date that counts toward `year`'s balance: today, or 31 December of a past year. A
+/// year that has not begun ends before it starts, so it has no expected hours and no balance yet;
+/// vacation planned in it still counts in the holiday statistics, which read every entry.
 pub(super) fn balance_end_for_year(year: i32, today: Date) -> Date {
-    if year == today.year() {
-        today
-    } else {
-        Date::new(year, 12, 31).unwrap_or(today)
-    }
+    Date::new(year, 12, 31).map_or(today, |last| last.min(today))
 }
 
 /// Inputs of [`year_balance_and_holidays`].
