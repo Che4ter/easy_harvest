@@ -3,7 +3,7 @@
 use super::*;
 
 /// Changes to `dir`. The pointer to it is written to a folder of its own, not the user's.
-fn go(app: &mut EasyHarvest, dir: &Path) {
+pub(super) fn go(app: &mut EasyHarvest, dir: &Path) {
     let pointer = tempfile::tempdir().unwrap();
     app.settings_form.data_dir_input = dir.display().to_string();
     let task = app.change_data_folder(&pointer.path().join("bootstrap.json"));

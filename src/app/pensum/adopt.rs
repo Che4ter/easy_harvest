@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{HISTORY_UNUSABLE, is_same};
+use super::{HISTORY_UNUSABLE, Person, entry_mut, everyone, is_same};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::pensum_history::{
@@ -118,7 +118,7 @@ fn adopted(
         weekly: computed_for.weekly_hours,
         pensum: person.pensum.clone(),
     };
-    let carryover = carryover
+    let carryover: BTreeMap<_, _> = carryover
         .iter()
         .filter(|(_, entry)| !entry.is_user_defined)
         .map(|(&year, entry)| {
@@ -131,8 +131,8 @@ fn adopted(
         })
         .collect();
     PersonPensum {
+        computed_for: (!carryover.is_empty()).then_some(computed_for),
         carryover,
-        computed_for: Some(computed_for),
         ..person
     }
 }
@@ -167,33 +167,25 @@ fn basis(settings: &Settings, first_work_day: Option<Date>) -> ComputedFor {
     }
 }
 
-/// Everyone with an entry, with the settings their carryovers have to belong to and the old
-/// carryover field.
-fn everyone_mut<'a>(
-    history: &'a mut PensumHistory,
+/// What a carryover of `who` calculated now belongs to, and their old carryover field; `None` for
+/// someone who is not in the team.
+pub(super) fn old_carryover<'a>(
+    who: Person,
     settings: &'a Settings,
     team: &'a TeamSettings,
-) -> impl Iterator<
-    Item = (
-        &'a mut PersonPensum,
-        ComputedFor,
-        &'a BTreeMap<i32, YearCarryover>,
-    ),
-> {
-    let own = history.own.iter_mut().map(|person| {
-        let current = basis(settings, settings.first_work_day);
-        (person, current, &settings.carryover)
-    });
-    let members = history.members.iter_mut().filter_map(|(&id, person)| {
-        let member = team.member(id)?;
-        let current = basis(settings, member.first_work_day);
-        Some((person, current, &member.carryover))
-    });
-    own.chain(members)
+) -> Option<(ComputedFor, &'a BTreeMap<i32, YearCarryover>)> {
+    let (first_work_day, carryover) = match who {
+        Person::Own => (settings.first_work_day, &settings.carryover),
+        Person::Member(id) => {
+            let member = team.member(id)?;
+            (member.first_work_day, &member.carryover)
+        }
+    };
+    Some((basis(settings, first_work_day), carryover))
 }
 
 /// Whether the computed carryovers belong to other settings than `current`.
-fn is_outdated(person: &PersonPensum, current: ComputedFor) -> bool {
+pub(super) fn is_outdated(person: &PersonPensum, current: ComputedFor) -> bool {
     !person.carryover.is_empty()
         && person.computed_for.is_some_and(|then| {
             then.first_work_day != current.first_work_day
@@ -201,23 +193,22 @@ fn is_outdated(person: &PersonPensum, current: ComputedFor) -> bool {
         })
 }
 
-/// Whether [`mark_outdated`] would mark anyone.
-pub(super) fn has_outdated(
-    history: &mut PensumHistory,
-    settings: &Settings,
-    team: &TeamSettings,
-) -> bool {
-    everyone_mut(history, settings, team).any(|(person, current, _)| is_outdated(person, current))
-}
-
 /// Marks the computed carryovers of everyone whose first work day or full-time week was changed
 /// by an older version or on another computer: they are calculated again from the first year on.
-/// Notes the current values where nothing computed belongs to others.
+/// Without a note they count as calculated with the current values.
+///
+/// Only for settings and a team that were just read: older ones in memory would mark what another
+/// computer has already calculated again.
 pub(super) fn mark_outdated(history: &mut PensumHistory, settings: &Settings, team: &TeamSettings) {
-    for (person, current, old) in everyone_mut(history, settings, team) {
+    for who in everyone(history) {
+        let (Some(person), Some((current, old))) =
+            (entry_mut(history, who), old_carryover(who, settings, team))
+        else {
+            continue;
+        };
         if !is_outdated(person, current) {
-            if person.carryover.is_empty() || person.computed_for.is_none() {
-                person.computed_for = Some(current);
+            if !person.carryover.is_empty() {
+                person.computed_for.get_or_insert(current);
             }
             continue;
         }

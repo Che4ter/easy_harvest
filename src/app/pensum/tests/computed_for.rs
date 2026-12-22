@@ -20,6 +20,23 @@ fn current(first_work_day: &str, weekly_hours: f64) -> serde_json::Value {
     serde_json::json!({ "first_work_day": first_work_day, "weekly_hours": weekly_hours })
 }
 
+/// Two running apps with the same first work day.
+fn two_computers(dir: &Path, date: Date) -> [EasyHarvest; 2] {
+    [(); 2].map(|()| started_on(dir, date))
+}
+
+fn correct_first_work_day(app: &mut EasyHarvest) {
+    app.settings_form.first_work_day_input = "01.06.2024".into();
+    send(app, Message::Settings(SettingsMsg::SaveProfile));
+}
+
+/// The answer for `year` arrives, the carryover into the next one is stored.
+fn calculate(app: &mut EasyHarvest, year: i32) {
+    let r#gen = app.carryover_sync_gen;
+    let loaded = SettingsMsg::CarryoverSyncLoaded(r#gen, year, Ok(year_result()));
+    send(app, Message::Settings(loaded));
+}
+
 #[test]
 fn the_first_start_notes_what_the_carryovers_belong_to() {
     let dir = old_folder();
@@ -49,6 +66,16 @@ fn a_first_work_day_corrected_by_an_older_version_is_not_undone() {
     let mut app = started(dir.path());
     read_clock_on(&mut app, d(2025, 1, 16));
     assert_eq!(state_of(dir.path()), before, "and nothing more is written");
+}
+
+#[test]
+fn a_correction_by_an_older_version_is_noticed_when_the_folder_is_taken_over() {
+    let (old, new) = (old_folder(), corrected_folder());
+    let mut app = started(old.path());
+    folder::go(&mut app, new.path());
+    let own = &json(new.path(), HISTORY)["own"];
+    assert_eq!(own["recalculate_from"], 2023);
+    assert_eq!(own["computed_for"], current("2023-03-01", 41.0));
 }
 
 #[test]
@@ -131,9 +158,7 @@ fn recalculating_all_settles_the_mark() {
     let mut app = started(dir.path());
     let task = app.update_settings(SettingsMsg::CarryoverReset);
     assert_eq!(task.units(), 1);
-    let r#gen = app.carryover_sync_gen;
-    let loaded = SettingsMsg::CarryoverSyncLoaded(r#gen, 2024, Ok(year_result()));
-    send(&mut app, Message::Settings(loaded));
+    calculate(&mut app, 2024);
     let own = &json(dir.path(), HISTORY)["own"];
     assert_eq!(own["recalculate_from"], serde_json::Value::Null);
     assert_eq!(own["computed_for"], current("2024-06-01", 41.0));
@@ -145,8 +170,8 @@ fn recalculating_all_settles_the_mark() {
 fn a_first_work_day_changed_here_needs_no_mark() {
     let dir = old_folder();
     let mut app = started(dir.path());
-    app.settings_form.first_work_day_input = "01.06.2024".into();
-    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
+    correct_first_work_day(&mut app);
+    calculate(&mut app, 2024);
     app.team
         .first_work_day_inputs
         .insert(9, "01.08.2024".into());
@@ -173,8 +198,7 @@ fn a_first_work_day_changed_here_needs_no_mark() {
 fn a_first_work_day_changed_by_this_version_on_another_computer_needs_no_mark() {
     let dir = old_folder();
     let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
-    there.settings_form.first_work_day_input = "01.06.2024".into();
-    send(&mut there, Message::Settings(SettingsMsg::SaveProfile));
+    correct_first_work_day(&mut there);
     send(
         &mut here,
         Message::Settings(SettingsMsg::TeamLeadModeToggle),
@@ -183,6 +207,105 @@ fn a_first_work_day_changed_by_this_version_on_another_computer_needs_no_mark() 
     read_clock_on(&mut here, d(2025, 1, 16));
     let own = &json(dir.path(), HISTORY)["own"];
     assert_eq!(own["recalculate_from"], serde_json::Value::Null);
-    assert_eq!(own["computed_for"], current("2024-06-01", 41.0));
+    assert_eq!(own["computed_for"], serde_json::Value::Null);
     assert_eq!(own["carryover"], serde_json::json!({}));
+}
+
+#[test]
+fn adding_a_member_with_old_settings_marks_nobody() {
+    let dir = old_folder();
+    let [mut here, mut there] = two_computers(dir.path(), d(2025, 1, 15));
+    correct_first_work_day(&mut there);
+    calculate(&mut there, 2024);
+    let calculated = json(dir.path(), HISTORY)["own"].clone();
+    here.team.add_form.id_input = "10".into();
+    here.team.add_form.name_input = "Kim".into();
+    send(&mut here, Message::Team(TeamMsg::AddMember));
+    assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
+    drop(started(dir.path()));
+    assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
+}
+
+/// The other computer calculates the same values again, so this app has no reason to save, and
+/// with that to read, its settings.
+#[test]
+fn midnight_after_a_member_was_saved_with_old_settings_marks_nobody() {
+    let dir = old_folder();
+    let [mut here, mut there] = two_computers(dir.path(), d(2025, 1, 15));
+    let years = here.person_pensum(Person::Own).unwrap().carryover.clone();
+    correct_first_work_day(&mut there);
+    there
+        .change_history(|history| {
+            let own = history.own.as_mut().unwrap();
+            own.carryover = years;
+            own.computed_for = Some(ComputedFor {
+                first_work_day: Some(d(2024, 6, 1)),
+                weekly_hours: 41.0,
+            });
+        })
+        .unwrap();
+    there.copy_pensum_to_old_fields();
+    let calculated = json(dir.path(), HISTORY)["own"].clone();
+
+    here.team.work_percentage_inputs.insert(9, "70".into());
+    send(&mut here, Message::Team(TeamMsg::MemberSave(9)));
+    read_clock_on(&mut here, d(2025, 1, 16));
+    assert_eq!(here.settings.first_work_day, Some(d(2023, 3, 1)));
+    assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
+}
+
+#[test]
+fn without_a_computed_year_nothing_is_noted() {
+    let dir = old_folder();
+    edit(dir.path(), "settings.json", |settings| {
+        settings["carryover"] = serde_json::json!({});
+    });
+    edit(dir.path(), "team_settings.json", |team| {
+        team["members"][0]["first_work_day"] = serde_json::Value::Null;
+        team["members"][0]["carryover"] = serde_json::json!({});
+    });
+    let [mut here, mut there] = two_computers(dir.path(), d(2025, 1, 15));
+    correct_first_work_day(&mut there);
+    here.team.work_percentage_inputs.insert(9, "70".into());
+    send(&mut here, Message::Team(TeamMsg::MemberSave(9)));
+    read_clock_on(&mut here, d(2025, 1, 16));
+    let own = &json(dir.path(), HISTORY)["own"];
+    assert_eq!(own["computed_for"], serde_json::Value::Null);
+
+    let sam = &json(dir.path(), HISTORY)["members"]["9"];
+    assert_eq!(sam["computed_for"], serde_json::Value::Null);
+
+    calculate(&mut there, 2024);
+    let own = &json(dir.path(), HISTORY)["own"];
+    assert_eq!(own["computed_for"], current("2024-06-01", 41.0));
+}
+
+/// Its settings may be older than what it finds in the history now.
+#[test]
+fn try_again_does_not_compare() {
+    let dir = old_folder();
+    drop(started(dir.path()));
+    let history = read(dir.path(), HISTORY);
+    std::fs::write(dir.path().join(HISTORY), "{").unwrap();
+    let mut here = started(dir.path());
+    std::fs::write(dir.path().join(HISTORY), history).unwrap();
+    let mut there = started(dir.path());
+    correct_first_work_day(&mut there);
+    calculate(&mut there, 2024);
+    let calculated = json(dir.path(), HISTORY)["own"].clone();
+    send(&mut here, Message::Pensum(PensumMsg::TryAgain));
+    assert!(here.has_usable_history());
+    assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
+}
+
+/// The year would belong to other settings than the ones before it, and nothing would say so.
+#[test]
+fn an_app_with_old_settings_adds_no_year_to_those_of_another_computer() {
+    let dir = old_folder();
+    let [mut here, mut there] = two_computers(dir.path(), d(2026, 1, 15));
+    correct_first_work_day(&mut there);
+    calculate(&mut there, 2024);
+    let calculated = json(dir.path(), HISTORY)["own"].clone();
+    calculate(&mut here, 2025);
+    assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
 }

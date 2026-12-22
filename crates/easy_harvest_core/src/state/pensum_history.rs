@@ -30,7 +30,8 @@ pub struct PersonPensum {
     /// The first year to calculate again after a change, `None` when nothing is pending.
     #[serde(default)]
     pub recalculate_from: Option<i32>,
-    /// What the computed carryover was calculated with, `None` in a file without this note.
+    /// What the computed carryover was calculated with, `None` without any and in a file without
+    /// this note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub computed_for: Option<ComputedFor>,
 }
