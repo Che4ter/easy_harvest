@@ -218,3 +218,18 @@ fn a_profile_that_could_not_be_saved_is_reported_in_the_form() {
     assert!(error.starts_with("Save failed: "), "{error}");
     assert!(!app.settings_form.saved.profile);
 }
+
+#[test]
+fn the_log_does_not_quote_a_damaged_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.json"),
+        r#"{"account_id":"1","total_weekly_hours":"private"}"#,
+    )
+    .unwrap();
+    let log = crate::logging::capture::capture_log(|| {
+        drop(startup_stores(dir.path()));
+    });
+    assert!(log.contains("settings.json"), "{log}");
+    assert!(!log.contains("private"), "{log}");
+}
