@@ -602,28 +602,27 @@ fn budget_form_validate_rejects_infinity() {
     );
 }
 
-// ── effective_holiday_days_for returns 0 for pre-employment years ────
+// ── the vacation entitlement is 0 for pre-employment years ────
 
 #[test]
 fn effective_holiday_days_before_employment_returns_zero() {
-    use easy_harvest_core::state::settings::Settings;
-    let s = Settings {
-        total_holiday_days_per_year: 25,
-        first_work_day: Some(easy_harvest_core::time::Date::new(2025, 6, 1).unwrap()),
-        ..Default::default()
-    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.total_holiday_days_per_year = 25;
+    app.settings.first_work_day = Date::new(2025, 6, 1);
+    let entitlement = |year| app.vacation_entitlement(Person::Own, year).unwrap();
     // 2024 is entirely before employment started — must be 0.
     assert_eq!(
-        s.effective_holiday_days_for(2024),
+        entitlement(2024),
         0.0,
         "year before first_work_day must return 0 entitlement"
     );
     // 2023 also 0.
-    assert_eq!(s.effective_holiday_days_for(2023), 0.0);
+    assert_eq!(entitlement(2023), 0.0);
     // 2025 is the employment year — proration applies (non-zero).
-    assert!(s.effective_holiday_days_for(2025) > 0.0);
+    assert!(entitlement(2025) > 0.0);
     // 2026 is a full year — full entitlement.
-    assert_eq!(s.effective_holiday_days_for(2026), 25.0);
+    assert_eq!(entitlement(2026), 25.0);
 }
 
 // ── store::settings::load preserves valid fields even when numeric fields are out of range ──
@@ -892,18 +891,17 @@ fn vacation_submit_prefers_non_billable_project() {
     );
 }
 
-// ── recompute_vacation_summary with expected_per_day = 0.0 ─────────────
+// ── recompute_vacation_summary without weekly hours ─────────────
 
-/// When `work_percentage` is 0.0 the expected hours per day is 0.0.
-/// Division by `expected_per_day` must be guarded so `used_days` / `booked_days` are
+/// Without weekly hours a day has no hours.
+/// Division by them must be guarded so `used_days` / `booked_days` are
 /// 0.0, not NaN or ∞.
 #[test]
 fn vacation_summary_zero_epd_no_nan() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
 
-    // 0% work percentage → expected_hours_per_day() == 0.0
-    app.settings.work_percentage = 0.0;
+    app.settings.total_weekly_hours = 0.0;
     app.settings.holiday_task_ids = vec![99];
 
     // A holiday entry in the past (before test_instance's current_date 2025-01-15).
@@ -927,11 +925,11 @@ fn vacation_summary_zero_epd_no_nan() {
     );
     assert_eq!(
         summary.used_days, 0.0,
-        "used_days must be 0.0 when expected_per_day is 0 (guard against division by zero)"
+        "used_days must be 0.0 when a day has no hours (guard against division by zero)"
     );
     assert_eq!(
         summary.booked_days, 0.0,
-        "booked_days must be 0.0 when expected_per_day is 0"
+        "booked_days must be 0.0 when a day has no hours"
     );
 }
 
@@ -948,6 +946,7 @@ fn vacation_summary_zero_epd_no_nan() {
 #[test]
 fn month_summaries_excludes_future_entries() {
     use super::tasks::month_summaries_ytd;
+    use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 
     // balance_end = 2025-01-15 (matches test_instance's current_date).
     let balance_end = Date::new(2025, 1, 15).unwrap();
@@ -962,7 +961,11 @@ fn month_summaries_excludes_future_entries() {
 
     // Pass all_entries (unfiltered) — the helper must apply the ytd cap itself.
     let all_entries = vec![past, future];
-    let summaries = month_summaries_ytd(&all_entries, 2025, None, 8.0, &[], balance_end);
+    let hours = WorkHours {
+        weekly: 40.0,
+        pensum: Pensum::constant(Percentage::FULL),
+    };
+    let summaries = month_summaries_ytd(&all_entries, 2025, None, &hours, &[], balance_end);
 
     // July must have zero hours — the future entry must be excluded.
     let july = summaries
@@ -1511,7 +1514,7 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
 
     // Default settings (41h/week, 100%) give an 8.2h expected daily target,
     // comfortably larger than the ~1h17m worked so far.
-    assert!((app.settings.expected_hours_per_day() - 8.2).abs() < 1e-9);
+    assert!((app.cached_expected_hours - 8.2).abs() < 1e-9);
 
     // The test clock reads 12:00, so 77 minutes earlier is the same day.
     let now = app.now.time();
@@ -1539,11 +1542,11 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
     );
 }
 
-// ── vacation_row division guard when expected_per_day == 0.0 ──────────
+// ── vacation_row division guard when a day has no hours ──────────
 //
 // vacation_row is a view function (fn(&EasyHarvest) -> Element) that requires
 // a full Iced runtime and cannot be called in unit tests.  The state-level
-// guard (recompute_vacation_summary uses `if expected_per_day > 0.0 { … }`) is
+// guard (`WorkHours::days` gives 0) is
 // already exercised by `vacation_summary_zero_epd_no_nan` above.  The per-row
 // guard in vacation_view.rs is verified by code inspection.
 // Spec reference: docs/superpowers/specs — 06-ui.md F4.
@@ -5476,7 +5479,7 @@ async fn the_balance_holds_the_carryover_and_todays_entries() {
             ..YearCarryover::default()
         },
     );
-    let full = app.settings.expected_hours_per_day();
+    let full = app.work_hours(Person::Own).daily_hours(app.now.date());
     let entries = [
         entry_json(1, "2025-01-13", full, 1, false),
         entry_json(2, "2025-01-14", full, 1, false),
@@ -5571,7 +5574,7 @@ async fn a_past_year_is_stored_only_with_a_first_work_day() {
 fn the_day_view_expects_half_a_day_on_a_half_holiday() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    let full = app.settings.expected_hours_per_day();
+    let full = app.work_hours(Person::Own).daily_hours(app.now.date());
     assert!(full > 0.0);
     for (day, want) in [
         ((2025, 1, 15), full),

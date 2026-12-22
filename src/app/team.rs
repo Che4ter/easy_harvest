@@ -165,9 +165,8 @@ impl EasyHarvest {
         )
     }
 
-    /// Every member's stored carryover was computed via
-    /// `member.expected_hours_per_day(self.settings.total_weekly_hours)` —
-    /// the *lead's* weekly-hours baseline, not the member's own. When the
+    /// Every member's stored carryover was computed with the *lead's*
+    /// full-time week (see `work_hours`), not the member's own. When the
     /// lead corrects their own weekly hours, every member's cached
     /// auto-computed carryover silently becomes wrong and would otherwise
     /// never be revisited (the gap-fill sync only ever fills in *missing*
@@ -303,11 +302,11 @@ impl EasyHarvest {
                 .or_default()
                 .loading = true;
         }
-        let members: Vec<TeamMember> = self.team_settings.members.clone();
         Task::batch(
-            members
+            self.team_settings
+                .members
                 .iter()
-                .map(|m| self.load_team_member_stats_task(m))
+                .map(|m| self.load_team_member_stats_task(m.harvest_user_id))
                 .collect::<Vec<_>>(),
         )
     }
@@ -414,6 +413,7 @@ impl EasyHarvest {
     /// Switches to the member's data on the day page and reloads entries, statistics and vacation.
     fn on_team_impersonation_start(&mut self, id: i64) -> Task<Message> {
         self.impersonating = Some(id);
+        self.recompute_expected_hours();
         self.page = Page::Day;
         self.date_picker.open = false;
         self.entry_form = None;
@@ -442,6 +442,7 @@ impl EasyHarvest {
     /// Returns to the lead's own data and reloads entries, statistics and vacation.
     fn on_team_impersonation_exit(&mut self) -> Task<Message> {
         self.impersonating = None;
+        self.recompute_expected_hours();
         self.entry_form = None;
         self.pending_delete = None;
         self.overtime_adj_form = None;
@@ -577,6 +578,7 @@ impl EasyHarvest {
         };
         member.work_percentage = percentage;
         self.save_team_or_warn();
+        self.recompute_expected_hours();
         self.team.work_percentage_inputs.remove(&id);
         Task::none()
     }
@@ -615,7 +617,7 @@ impl EasyHarvest {
         let start = fwd.year();
         let r#gen = *self.team.carryover_sync_gen.entry(id).or_default();
         match first_missing_carryover_year(&member.carryover, start, current_year) {
-            Some(first_missing) => self.load_team_carryover_sync_task(member, first_missing, r#gen),
+            Some(first_missing) => self.load_team_carryover_sync_task(id, first_missing, r#gen),
             None => Task::none(),
         }
     }

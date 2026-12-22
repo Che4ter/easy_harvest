@@ -74,6 +74,25 @@ impl Pensum {
             .map_or(self.initial, |(_, change)| change.percentage)
     }
 
+    /// `from` to `to` cut at each change between them: one range per change, in order.
+    ///
+    /// Without a change inside, also for a reversed range, this is the range itself.
+    pub(crate) fn parts(&self, from: Date, to: Date) -> Vec<(Date, Date)> {
+        let mut parts = Vec::new();
+        let mut start = from;
+        for &change in self.changes.keys() {
+            if change > from
+                && change <= to
+                && let Some(last) = change.add_days(-1)
+            {
+                parts.push((start, last));
+                start = change;
+            }
+        }
+        parts.push((start, to));
+        parts
+    }
+
     /// The first date with another percentage in force, `None` if there is none.
     ///
     /// Another `initial` is always [`Difference::FromStart`], whatever the changes: it is in
@@ -101,9 +120,14 @@ pub struct WorkHours {
 }
 
 impl WorkHours {
+    /// The hours of a week at the pensum of `date`.
+    pub fn weekly_hours(&self, date: Date) -> f64 {
+        self.weekly * self.pensum.at(date).share()
+    }
+
     /// The hours of a working day on `date`, to convert between hours and days.
     pub fn daily_hours(&self, date: Date) -> f64 {
-        (self.weekly * self.pensum.at(date).share()) / 5.0
+        self.weekly_hours(date) / 5.0
     }
 
     /// The hours expected on `date`: none on a weekend, less on a public holiday.
@@ -115,18 +139,14 @@ impl WorkHours {
     pub fn expected(&self, from: Date, to: Date, holidays: &[PublicHoliday]) -> f64 {
         // Summed per part between two changes. Without a change inside the range this is one
         // product, so balances stay bit-identical to those of a single daily target.
-        let mut start = from;
-        let mut worked = 0.0;
-        for &change in self.pensum.changes.keys() {
-            if change > from
-                && change <= to
-                && let Some(last) = change.add_days(-1)
-            {
-                worked += f64::from(working_days_in_range(start, last)) * self.daily_hours(start);
-                start = change;
-            }
-        }
-        worked += f64::from(working_days_in_range(start, to)) * self.daily_hours(start);
+        let worked: f64 = self
+            .pensum
+            .parts(from, to)
+            .into_iter()
+            .map(|(start, last)| {
+                f64::from(working_days_in_range(start, last)) * self.daily_hours(start)
+            })
+            .sum();
 
         let credit: f64 = holidays
             .iter()
@@ -250,6 +270,8 @@ mod tests {
         let h = hours(1.0, &[(date(7, 1), 0.8)]);
         assert_hours(h.daily_hours(date(6, 30)), 8.2);
         assert_hours(h.daily_hours(date(7, 1)), 6.56);
+        assert_hours(h.weekly_hours(date(6, 30)), 41.0);
+        assert_hours(h.weekly_hours(date(7, 1)), 32.8);
         assert_hours(h.days(8.2, date(6, 30)), 1.0);
         assert_hours(h.days(8.2, date(7, 1)), 1.25);
         let none = WorkHours {

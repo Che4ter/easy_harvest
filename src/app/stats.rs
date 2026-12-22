@@ -1,4 +1,5 @@
-use super::{EasyHarvest, HolidayStats, Message, Task, YearBalance};
+use super::{EasyHarvest, HolidayStats, Message, Person, Task, YearBalance};
+use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
@@ -202,14 +203,10 @@ impl EasyHarvest {
                     if !self.settings.carryover.contains_key(&next)
                         && let (Some(bal), Some(hols)) = (&self.year_balance, &self.holiday_stats)
                     {
-                        let epd = self.settings.expected_hours_per_day();
+                        let hours = self.work_hours(Person::Own);
                         self.settings.carryover.insert(
                             next,
-                            easy_harvest_core::holidays::YearCarryover {
-                                overtime_hours: bal.total_balance,
-                                holiday_hours: hols.days_remaining * epd,
-                                ..Default::default()
-                            },
+                            YearCarryover::from_previous_year(next, bal, hols, &hours),
                         );
                         self.save_settings_or_warn();
                     }

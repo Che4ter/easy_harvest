@@ -13,7 +13,9 @@ use super::{
     section_heading, suggestion_btn_style, toggle_active_style, toggle_inactive_style,
 };
 use super::{data_folder_view, update_channel_view};
-use crate::app::{EasyHarvest, EntryMsg, Message, OvertimeAdjustmentForm, SettingsMsg, TeamMsg};
+use crate::app::{
+    EasyHarvest, EntryMsg, Message, OvertimeAdjustmentForm, Person, SettingsMsg, TeamMsg,
+};
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     if state.client.is_none() || state.wizard_step == 2 {
@@ -368,17 +370,15 @@ fn full_time_label(state: &EasyHarvest) -> String {
 // ── Work Profile section ──────────────────────────────────────────────────────
 
 fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
-    let year = state.now.date().year();
-    let hpd = state.settings.expected_hours_per_day();
-    let hpw = state.settings.expected_hours_per_week();
-    let eff_hols = state.settings.effective_holiday_days_for(year);
+    let today = state.now.date();
+    let hours = state.work_hours(Person::Own);
+    let daily = super::format_hhmm(hours.daily_hours(today));
+    let weekly = super::format_hhmm(hours.weekly_hours(today));
+    let vacation = state
+        .vacation_entitlement(Person::Own, today.year())
+        .map_or_default(|days| format!(" · {days:.1} holiday days"));
 
-    let summary = caption(format!(
-        "{}/day · {}/week · {:.1} holiday days",
-        super::format_hhmm(hpd),
-        super::format_hhmm(hpw),
-        eff_hols,
-    ));
+    let summary = caption(format!("{daily}/day · {weekly}/week{vacation}"));
 
     let save_row: Element<Message> = {
         let btn = primary_btn("Save").on_press(Message::Settings(SettingsMsg::SaveProfile));
@@ -566,7 +566,7 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
 fn holidays_section(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.settings_form.holiday_view_year;
     let holidays = &state.settings_form.cached_holidays;
-    let epd = state.settings.expected_hours_per_day();
+    let hours = state.work_hours(Person::Own);
 
     let year_nav = row![
         nav_arrow_btn("‹").on_press(Message::Settings(SettingsMsg::HolidayViewYearPrev)),
@@ -583,7 +583,7 @@ fn holidays_section(state: &EasyHarvest) -> Element<'_, Message> {
         .iter()
         .map(|h| {
             let date_str = format!("{:2} {}", h.date.day(), month_abbr(h.date.month()));
-            let credit = h.credit_hours(epd);
+            let credit = h.credit_hours(hours.daily_hours(h.date));
             let credit_str = if h.half_day {
                 format!("½ day  ({credit:.1}h)")
             } else {

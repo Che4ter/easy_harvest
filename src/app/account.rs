@@ -67,6 +67,7 @@ impl EasyHarvest {
         self.harvest_user_id = None;
         self.harvest_user_is_admin = false;
         self.impersonating = None;
+        self.recompute_expected_hours();
         self.running_since = None;
         self.assignments = Vec::new();
         self.entries = Vec::new();

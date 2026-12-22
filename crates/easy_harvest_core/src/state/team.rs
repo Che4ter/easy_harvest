@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use super::overtime_adjustments::OvertimeAdjustmentStore;
-use crate::holidays::{YearCarryover, effective_holiday_days};
+use crate::holidays::YearCarryover;
 
 fn default_work_percentage() -> f64 {
     1.0
@@ -26,24 +26,6 @@ pub struct TeamMember {
 }
 
 impl TeamMember {
-    /// Hours this member is expected to work per day, derived from the team
-    /// lead's own weekly-hours baseline (`Settings.total_weekly_hours`) and
-    /// this member's individual `work_percentage`. Mirrors
-    /// `Settings::expected_hours_per_day`.
-    pub fn expected_hours_per_day(&self, lead_weekly_hours: f64) -> f64 {
-        (lead_weekly_hours * self.work_percentage) / 5.0
-    }
-
-    pub fn effective_holiday_days_for(&self, year: i32, lead_weekly_hours: f64) -> f64 {
-        effective_holiday_days(
-            self.total_holiday_days_per_year,
-            self.first_work_day,
-            &self.carryover,
-            self.expected_hours_per_day(lead_weekly_hours),
-            year,
-        )
-    }
-
     pub fn overtime_carryover_for(&self, year: i32) -> f64 {
         self.carryover.get(&year).map_or(0.0, |c| c.overtime_hours)
     }
@@ -109,13 +91,6 @@ mod tests {
     fn overtime_carryover_for_defaults_to_zero() {
         let m = member(1);
         assert_eq!(m.overtime_carryover_for(2026), 0.0);
-    }
-
-    #[test]
-    fn expected_hours_per_day_scales_lead_weekly_hours_by_percentage() {
-        let mut m = member(1);
-        m.work_percentage = 0.5;
-        assert!((m.expected_hours_per_day(42.0) - 4.2).abs() < 1e-9);
     }
 
     #[test]

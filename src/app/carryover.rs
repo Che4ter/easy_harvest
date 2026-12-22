@@ -1,7 +1,9 @@
 //! The answers of the carryover sync for team members, and what becomes of a year carryover
 //! that could not be calculated.
 
-use super::{EasyHarvest, HolidayStats, Message, Task, TeamMsg, YearBalance, append_banner};
+use super::{
+    EasyHarvest, HolidayStats, Message, Person, Task, TeamMsg, YearBalance, append_banner,
+};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::stats::first_missing_carryover_year;
 use easy_harvest_core::time::Date;
@@ -94,21 +96,16 @@ impl EasyHarvest {
             return Task::none();
         };
         let next = year + 1;
-        let lead_weekly_hours = self.settings.total_weekly_hours;
+        let hours = self.work_hours(Person::Member(id));
         if let Some(member) = self.team_settings.member_mut(id) {
             let user_defined = member
                 .carryover
                 .get(&next)
                 .is_some_and(|c| c.is_user_defined);
             if !user_defined {
-                let epd = member.expected_hours_per_day(lead_weekly_hours);
                 member.carryover.insert(
                     next,
-                    YearCarryover {
-                        overtime_hours: balance.total_balance,
-                        holiday_hours: holidays.days_remaining * epd,
-                        ..Default::default()
-                    },
+                    YearCarryover::from_previous_year(next, &balance, &holidays, &hours),
                 );
             }
         }
@@ -127,11 +124,7 @@ impl EasyHarvest {
             })
         });
         if chain_finished {
-            let stats_task = match self.team_settings.member(id) {
-                Some(member) => self.load_team_member_stats_task(member),
-                None => Task::none(),
-            };
-            Task::batch([sync_task, stats_task])
+            Task::batch([sync_task, self.load_team_member_stats_task(id)])
         } else {
             sync_task
         }

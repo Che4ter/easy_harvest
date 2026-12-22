@@ -10,6 +10,7 @@
 //!   `HARVEST_TOKEN=<token> HARVEST_ACCOUNT_ID=<id> cargo test test_user -- --ignored`
 
 use easy_harvest_core::models::{CreateTimeEntry, UpdateTimeEntry};
+use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::stats;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
@@ -18,6 +19,14 @@ use easy_harvest_store::token;
 /// Today's date on the local wall clock (live tests need the real day).
 fn today() -> Date {
     easy_harvest::app::system_now().to_local().date()
+}
+
+/// 8 hours a day.
+fn full_time() -> WorkHours {
+    WorkHours {
+        weekly: 40.0,
+        pensum: Pensum::constant(Percentage::FULL),
+    }
 }
 
 /// Returns a Monday at least 30 days in the future, safe to use as a test date.
@@ -294,7 +303,7 @@ async fn test_stats_current_month() {
 
     println!("Entries for {from} – {to}: {}", entries.len());
 
-    let period = stats::period_stats(&entries, from, to, 8.0, &[], today);
+    let period = stats::period_stats(&entries, from, to, &full_time(), &[], today);
     println!("  Total hours:    {:.2}h", period.total_hours);
     println!("  Expected hours: {:.2}h", period.expected_hours);
     println!("  Balance:        {:+.2}h", period.balance_hours);
@@ -334,7 +343,7 @@ async fn test_stats_holiday_year() {
 
     // Holiday stats require full-year entries and configured holiday task IDs.
     // With no IDs configured the function returns zeros — useful as a smoke test.
-    let holiday = stats::holiday_stats(&entries, year, &[], 25.0, 8.0);
+    let holiday = stats::holiday_stats(&entries, year, &[], 25.0, &full_time());
     println!("  Holiday days taken:     {:.2}", holiday.days_taken);
     println!("  Holiday days remaining: {:.2}", holiday.days_remaining);
     println!("  Holiday total days:     {}", holiday.total_days);
@@ -350,7 +359,7 @@ async fn test_stats_holiday_year() {
         entries: &entries,
         year,
         effective_start: None,
-        expected_hours_per_day: 8.0,
+        hours: &full_time(),
         public_holidays: &[],
         carryover_hours: 0.0,
         manual_adjustments_hours: 0.0,
@@ -737,7 +746,7 @@ async fn test_month_summaries_match_ytd_total() {
         .await
         .expect("list_all_time_entries failed");
 
-    let months = stats::month_summaries(&entries, year, None, 8.0, &[], today);
+    let months = stats::month_summaries(&entries, year, None, &full_time(), &[], today);
     let month_total: f64 = months.iter().map(|m| m.total_hours).sum();
 
     // YTD uses the same entries filtered to today, which is the same set
@@ -746,7 +755,7 @@ async fn test_month_summaries_match_ytd_total() {
         entries: &entries,
         year,
         effective_start: None,
-        expected_hours_per_day: 8.0,
+        hours: &full_time(),
         public_holidays: &[],
         carryover_hours: 0.0,
         manual_adjustments_hours: 0.0,

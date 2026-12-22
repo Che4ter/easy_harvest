@@ -144,7 +144,8 @@ fn a_calculated_carryover_keeps_the_earlier_years() {
         2023,
         Ok(year_result()),
     )));
-    let epd = app.settings.expected_hours_per_day();
+    let new_year = Date::new(2024, 1, 1).unwrap();
+    let epd = app.work_hours(Person::Own).daily_hours(new_year);
     let expected = YearCarryover {
         overtime_hours: 10.0,
         holiday_hours: 5.0 * epd,

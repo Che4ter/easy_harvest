@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::Person;
 use crate::app::harvest_stub::{
     Log, NO_ANSWER, NOBODY, client, connected, entry, entry_json, entry_list, no_entries, run, stub,
 };
@@ -168,7 +169,8 @@ async fn half_days_are_sent_for_every_workday_of_the_range() {
         drop(app.update(Message::Vacation(msg)));
     }
     run(&mut app, submit()).await;
-    let half = app.settings.expected_hours_per_day() / 2.0;
+    let friday = Date::new(2025, 6, 13).unwrap();
+    let half = app.work_hours(Person::Own).daily_hours(friday) / 2.0;
     let booked: Vec<(String, f64)> = log
         .all()
         .iter()

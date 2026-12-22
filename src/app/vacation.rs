@@ -1,6 +1,6 @@
 use super::tasks::build_vacation_entries;
 use super::vacation_booking::VacationBookingError;
-use super::{EasyHarvest, Message, Task, TimeEntry};
+use super::{EasyHarvest, Message, Person, Task, TimeEntry};
 use easy_harvest_core::time::Date;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
@@ -31,6 +31,16 @@ impl VacationForm {
             allow_double: false,
         }
     }
+
+    /// The first day of the range, if it is a date.
+    pub(crate) fn first_day(&self) -> Option<Date> {
+        parse_day(&self.from_input)
+    }
+}
+
+/// A day typed as `DD.MM.YYYY` or `YYYY-MM-DD`.
+fn parse_day(text: &str) -> Option<Date> {
+    Date::parse_swiss(text.trim()).or_else(|| Date::parse_iso(text.trim()))
 }
 
 impl Default for VacationForm {
@@ -291,23 +301,22 @@ impl EasyHarvest {
         if self.impersonating.is_some() {
             return Task::none();
         }
+        let work_hours = self.work_hours(Person::Own);
         let Some(form) = &mut self.vacation.form else {
             return Task::none();
         };
         if form.submitting {
             return Task::none();
         }
-        let parse = |s: &str| Date::parse_swiss(s.trim()).or_else(|| Date::parse_iso(s.trim()));
-        let from = parse(&form.from_input.clone());
-        let to_str = if form.to_input.trim().is_empty() {
-            form.from_input.clone()
+        let from = form.first_day();
+        let to = if form.to_input.trim().is_empty() {
+            from
         } else {
-            form.to_input.clone()
+            parse_day(&form.to_input)
         };
-        let to = parse(&to_str);
         if let (Some(from), Some(to)) = (from, to) {
             let full_day = form.full_day;
-            let hours_full = self.settings.expected_hours_per_day();
+            let hours_full = work_hours.daily_hours(from);
             let hours = if full_day {
                 hours_full
             } else {

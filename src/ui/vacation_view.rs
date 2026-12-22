@@ -10,6 +10,7 @@ use super::{
 };
 use crate::app::{EasyHarvest, Message, VacationForm, VacationMsg};
 use easy_harvest_core::models::TimeEntry;
+use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::time::Date;
 
 const PLANNED_COLOR: Color = Color {
@@ -25,16 +26,9 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let impersonating = state.impersonating.is_some();
     let year_row = year_nav_row(state, impersonating);
 
-    let (expected_per_day, task_ids): (f64, Vec<i64>) = match state.impersonated_member() {
-        Some(member) => (
-            member.expected_hours_per_day(state.settings.total_weekly_hours),
-            member.holiday_task_ids.clone(),
-        ),
-        None => (
-            state.settings.expected_hours_per_day(),
-            state.settings.holiday_task_ids.clone(),
-        ),
-    };
+    let task_ids = state
+        .impersonated_member()
+        .map_or(&state.settings.holiday_task_ids, |m| &m.holiday_task_ids);
 
     // Guard: no holiday tasks configured
     if task_ids.is_empty() {
@@ -49,6 +43,9 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     }
 
     let today = state.now.date();
+    let hours = state.work_hours(state.shown_person());
+    // The totals have no date of their own: their hours are those of today.
+    let daily_hours = hours.daily_hours(today);
 
     // Filter and sort vacation entries for this year
     let mut vac_entries: Vec<&TimeEntry> = state
@@ -75,17 +72,20 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
     // Add form
     let form_el: Element<Message> = match &state.vacation.form {
-        Some(form) => vacation_form_view(form, expected_per_day, state),
+        Some(form) => {
+            let first_day = form.first_day().unwrap_or(today);
+            vacation_form_view(form, hours.daily_hours(first_day), state)
+        }
         None => Space::new().into(),
     };
 
     scrollable(
         column![
             year_row,
-            summary_row(used_days, booked_days, days_remaining, expected_per_day),
-            entitlement_caption(year, total_days, carryover_days, expected_per_day),
+            summary_row(used_days, booked_days, days_remaining, daily_hours),
+            entitlement_caption(year, total_days, carryover_days, daily_hours),
             form_el,
-            entries_list(&vac_entries, expected_per_day, today, impersonating),
+            entries_list(&vac_entries, &hours, today, impersonating),
         ]
         .spacing(SECTION_GAP)
         .padding(PAGE_PADDING_END),
@@ -153,7 +153,7 @@ fn summary_row(
     used_days: f64,
     booked_days: f64,
     days_remaining: f64,
-    expected_per_day: f64,
+    daily_hours: f64,
 ) -> Row<'static, Message> {
     let rem_color = if days_remaining <= 5.0 {
         DANGER
@@ -165,21 +165,21 @@ fn summary_row(
         stat_chip(
             "Used",
             format!("{used_days:.2}"),
-            format!("({:.2}h)", used_days * expected_per_day),
+            format!("({:.2}h)", used_days * daily_hours),
             ACCENT
         ),
         Space::new().width(8).height(8),
         stat_chip(
             "Planned",
             format!("{booked_days:.2}"),
-            format!("({:.2}h)", booked_days * expected_per_day),
+            format!("({:.2}h)", booked_days * daily_hours),
             PLANNED_COLOR
         ),
         Space::new().width(8).height(8),
         stat_chip(
             "Remaining",
             format!("{days_remaining:.2}"),
-            format!("({:.2}h)", days_remaining * expected_per_day),
+            format!("({:.2}h)", days_remaining * daily_hours),
             rem_color
         ),
     ]
@@ -190,13 +190,13 @@ fn entitlement_caption(
     year: i32,
     total_days: f64,
     carryover_days: f64,
-    expected_per_day: f64,
+    daily_hours: f64,
 ) -> Element<'static, Message> {
     let caption_text = if carryover_days == 0.0 {
         format!(
             "{:.2} days total entitlement  ({:.2}h)",
             total_days,
-            total_days * expected_per_day,
+            total_days * daily_hours,
         )
     } else {
         let base_days = total_days - carryover_days;
@@ -205,10 +205,10 @@ fn entitlement_caption(
             base_days,
             if carryover_days > 0.0 { "+ " } else { "- " },
             carryover_days.abs(),
-            carryover_days.abs() * expected_per_day,
+            carryover_days.abs() * daily_hours,
             year - 1,
             total_days,
-            total_days * expected_per_day,
+            total_days * daily_hours,
         )
     };
     caption(caption_text).into()
@@ -217,7 +217,7 @@ fn entitlement_caption(
 /// The year's vacation entries as rows, or a hint when there are none.
 fn entries_list<'a>(
     vac_entries: &[&'a TimeEntry],
-    expected_per_day: f64,
+    hours: &WorkHours,
     today: Date,
     impersonating: bool,
 ) -> Element<'a, Message> {
@@ -231,8 +231,9 @@ fn entries_list<'a>(
         let rows: Vec<Element<Message>> = vac_entries
             .iter()
             .map(|e| {
-                let is_future = Date::parse_iso(&e.spent_date).is_some_and(|d| d > today);
-                vacation_row(e, expected_per_day, is_future, impersonating)
+                let date = Date::parse_iso(&e.spent_date).unwrap_or(today);
+                let days = hours.days(e.hours, date);
+                vacation_row(e, days, date > today, impersonating)
             })
             .collect();
         column(rows).spacing(LIST_ROW_SPACING).into()
@@ -243,7 +244,7 @@ fn entries_list<'a>(
 
 fn vacation_form_view<'a>(
     form: &VacationForm,
-    expected_per_day: f64,
+    daily_hours: f64,
     state: &'a EasyHarvest,
 ) -> Element<'a, Message> {
     let hint = caption("Weekends and public holidays are skipped automatically.");
@@ -276,7 +277,7 @@ fn vacation_form_view<'a>(
 
     let form_content = column![
         date_inputs(form),
-        day_type_row(form, expected_per_day),
+        day_type_row(form, daily_hours),
         task_picker(form, state),
         hint,
         error_el,
@@ -293,9 +294,9 @@ fn vacation_form_view<'a>(
 }
 
 /// Vacation form: the full-day / half-day toggle.
-fn day_type_row(form: &VacationForm, expected_per_day: f64) -> Row<'static, Message> {
-    let half_h = expected_per_day / 2.0;
-    let full_h = expected_per_day;
+fn day_type_row(form: &VacationForm, daily_hours: f64) -> Row<'static, Message> {
+    let half_h = daily_hours / 2.0;
+    let full_h = daily_hours;
 
     let full_label = format!("Full day  ({full_h:.2}h)");
     let half_label = format!("Half day  ({half_h:.2}h)");
@@ -412,7 +413,7 @@ fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
 
 fn vacation_row(
     entry: &TimeEntry,
-    expected_per_day: f64,
+    days: f64,
     is_future: bool,
     impersonating: bool,
 ) -> Element<'_, Message> {
@@ -421,13 +422,6 @@ fn vacation_row(
         |d| format!("{:2} {}", d.day(), month_abbr(d.month())),
     );
 
-    // guard against division by zero when expected_hours_per_day == 0.0
-    // (e.g. work_percentage not yet configured).
-    let days = if expected_per_day > 0.001 {
-        entry.hours / expected_per_day
-    } else {
-        0.0
-    };
     let day_str = if (days - 1.0).abs() < 0.02 {
         format!("1 day  ({:.2}h)", entry.hours)
     } else if (days - 0.5).abs() < 0.02 {

@@ -1,5 +1,5 @@
 use super::profile::{field_text, field_value, parse_first_work_day, rounded};
-use super::{EasyHarvest, HarvestClient, Message, Page, Task};
+use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
 use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, swiss_public_holidays};
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::stats::{HolidayStats, YearBalance};
@@ -847,14 +847,10 @@ impl EasyHarvest {
                     .get(&next)
                     .is_some_and(|c| c.is_user_defined);
                 if !user_defined {
-                    let epd = self.settings.expected_hours_per_day();
+                    let hours = self.work_hours(Person::Own);
                     self.settings.carryover.insert(
                         next,
-                        YearCarryover {
-                            overtime_hours: balance.total_balance,
-                            holiday_hours: holidays.days_remaining * epd,
-                            ..Default::default()
-                        },
+                        YearCarryover::from_previous_year(next, &balance, &holidays, &hours),
                     );
                     self.save_settings_or_warn();
                     self.recompute_vacation_summary();

@@ -54,6 +54,7 @@ mod entry_save;
 #[cfg(test)]
 mod harvest_stub;
 mod midnight;
+mod person;
 mod profile;
 mod project_tracking;
 mod running_timer;
@@ -83,6 +84,7 @@ pub(crate) use entries::template_choice_message;
 pub use entries::{EntryForm, EntryMsg};
 pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
 pub use midnight::MidnightState;
+pub use person::Person;
 pub use project_tracking::{
     BudgetForm, BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };

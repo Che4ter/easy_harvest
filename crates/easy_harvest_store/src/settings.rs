@@ -103,7 +103,8 @@ pub fn save(settings: &Settings) -> Result<(), StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use easy_harvest_core::holidays::YearCarryover;
+    use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
+    use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 
     #[test]
     fn defaults_use_the_default_data_folder() {
@@ -180,7 +181,18 @@ mod tests {
         assert_eq!(loaded.account_id, "12345");
         assert_eq!(loaded.work_percentage, 0.8);
         assert_eq!(loaded.overtime_carryover_for(2026), 5.5);
-        assert!((loaded.effective_holiday_days_for(2026) - 27.0).abs() < 1e-9);
+        let hours = WorkHours {
+            weekly: loaded.total_weekly_hours,
+            pensum: Pensum::constant(Percentage::new(loaded.work_percentage).unwrap()),
+        };
+        let carried = loaded.carryover[&2026].vacation_days(2026, &hours);
+        let days = effective_holiday_days(
+            loaded.total_holiday_days_per_year,
+            loaded.first_work_day,
+            carried,
+            2026,
+        );
+        assert!((days - 27.0).abs() < 1e-9);
         assert_eq!(loaded.data_dir, dir.path());
     }
 

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::holidays::{YearCarryover, effective_holiday_days};
+use crate::holidays::YearCarryover;
 use crate::time::Date;
 
 // ---------------------------------------------------------------------------
@@ -133,32 +133,6 @@ fn default_holiday_days() -> u32 {
 }
 
 impl Settings {
-    /// Effective daily hours = (`total_weekly_hours` × `work_percentage`) / 5.
-    pub fn expected_hours_per_day(&self) -> f64 {
-        (self.total_weekly_hours * self.work_percentage) / 5.0
-    }
-
-    /// Effective weekly hours = `total_weekly_hours` × `work_percentage`.
-    pub fn expected_hours_per_week(&self) -> f64 {
-        self.total_weekly_hours * self.work_percentage
-    }
-
-    /// Total vacation days for the year, plus carryover.
-    ///
-    /// Part-time workers get the same number of vacation *days* as full-time;
-    /// only the hours per day differ (handled by `expected_hours_per_day`).
-    /// When `first_work_day` falls within `year`, entitlement is prorated by
-    /// the fraction of the year actually worked.
-    pub fn effective_holiday_days_for(&self, year: i32) -> f64 {
-        effective_holiday_days(
-            self.total_holiday_days_per_year,
-            self.first_work_day,
-            &self.carryover,
-            self.expected_hours_per_day(),
-            year,
-        )
-    }
-
     /// Overtime carryover hours for the given year (0.0 if not set).
     pub fn overtime_carryover_for(&self, year: i32) -> f64 {
         self.carryover.get(&year).map_or(0.0, |c| c.overtime_hours)
@@ -261,7 +235,27 @@ impl Default for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::holidays::days_as_f64;
+    use crate::holidays::{days_as_f64, effective_holiday_days};
+    use crate::pensum::{Pensum, Percentage, WorkHours};
+
+    fn hours(s: &Settings) -> WorkHours {
+        WorkHours {
+            weekly: s.total_weekly_hours,
+            pensum: Pensum::constant(Percentage::new(s.work_percentage).unwrap()),
+        }
+    }
+
+    /// The vacation days of `year` with what the settings carry into it.
+    fn entitlement(s: &Settings, year: i32) -> f64 {
+        let entry = s.carryover.get(&year);
+        let carried = entry.map_or(0.0, |c| c.vacation_days(year, &hours(s)));
+        effective_holiday_days(
+            s.total_holiday_days_per_year,
+            s.first_work_day,
+            carried,
+            year,
+        )
+    }
 
     #[test]
     fn test_expected_hours() {
@@ -270,8 +264,8 @@ mod tests {
             work_percentage: 0.8,
             ..Default::default()
         };
-        assert!((s.expected_hours_per_day() - 6.56).abs() < 1e-9);
-        assert!((s.expected_hours_per_week() - 32.8).abs() < 1e-9);
+        assert!((hours(&s).daily_hours(Date::new(2026, 1, 1).unwrap()) - 6.56).abs() < 1e-9);
+        assert!((hours(&s).weekly_hours(Date::new(2026, 1, 1).unwrap()) - 32.8).abs() < 1e-9);
     }
 
     #[test]
@@ -281,7 +275,7 @@ mod tests {
             work_percentage: 1.0,
             ..Default::default()
         };
-        assert!((s.expected_hours_per_day() - 8.2).abs() < 1e-9);
+        assert!((hours(&s).daily_hours(Date::new(2026, 1, 1).unwrap()) - 8.2).abs() < 1e-9);
     }
 
     #[test]
@@ -291,7 +285,7 @@ mod tests {
             work_percentage: 1.0,
             ..Default::default()
         };
-        assert_eq!(s.effective_holiday_days_for(2026), 25.0);
+        assert_eq!(entitlement(&s, 2026), 25.0);
     }
 
     #[test]
@@ -302,7 +296,7 @@ mod tests {
             ..Default::default()
         };
         // Part-time workers get the same number of vacation days.
-        assert_eq!(s.effective_holiday_days_for(2026), 25.0);
+        assert_eq!(entitlement(&s, 2026), 25.0);
     }
 
     #[test]
@@ -324,7 +318,7 @@ mod tests {
             carryover,
             ..Default::default()
         };
-        assert!((s.effective_holiday_days_for(2026) - 28.5).abs() < 1e-9);
+        assert!((entitlement(&s, 2026) - 28.5).abs() < 1e-9);
     }
 
     #[test]
@@ -338,7 +332,7 @@ mod tests {
             ..Default::default()
         };
         let expected = 25.0 * 47.0 / 365.0;
-        assert!((s.effective_holiday_days_for(2025) - expected).abs() < 1e-9);
+        assert!((entitlement(&s, 2025) - expected).abs() < 1e-9);
     }
 
     #[test]
@@ -350,9 +344,9 @@ mod tests {
             ..Default::default()
         };
         // Post-employment years get full entitlement regardless of work_percentage.
-        assert_eq!(s.effective_holiday_days_for(2026), 25.0);
+        assert_eq!(entitlement(&s, 2026), 25.0);
         // years before employment started must return 0, not full entitlement.
-        assert_eq!(s.effective_holiday_days_for(2024), 0.0);
+        assert_eq!(entitlement(&s, 2024), 0.0);
     }
 
     #[test]
@@ -363,7 +357,7 @@ mod tests {
             first_work_day: Some(Date::new(2026, 1, 1).unwrap()),
             ..Default::default()
         };
-        assert_eq!(s.effective_holiday_days_for(2026), 25.0);
+        assert_eq!(entitlement(&s, 2026), 25.0);
     }
 
     #[test]
@@ -418,10 +412,10 @@ mod tests {
             carryover,
             ..Default::default()
         };
-        assert_eq!(s.effective_holiday_days_for(2026), 25.0);
+        assert_eq!(entitlement(&s, 2026), 25.0);
         assert_eq!(s.overtime_carryover_for(2026), 0.0);
         // The 2025 entry is still intact.
-        assert!((s.effective_holiday_days_for(2025) - 30.0).abs() < 1e-9);
+        assert!((entitlement(&s, 2025) - 30.0).abs() < 1e-9);
         assert_eq!(s.overtime_carryover_for(2025), 10.0);
     }
 
@@ -453,9 +447,9 @@ mod tests {
             carryover,
             ..Default::default()
         };
-        assert!((s.effective_holiday_days_for(2025) - 27.0).abs() < 1e-9);
+        assert!((entitlement(&s, 2025) - 27.0).abs() < 1e-9);
         assert_eq!(s.overtime_carryover_for(2025), 8.0);
-        assert!((s.effective_holiday_days_for(2026) - 28.5).abs() < 1e-9);
+        assert!((entitlement(&s, 2026) - 28.5).abs() < 1e-9);
         assert_eq!(s.overtime_carryover_for(2026), -4.0);
     }
 
@@ -488,7 +482,7 @@ mod tests {
                 is_user_defined: false,
             },
         );
-        assert!((s.effective_holiday_days_for(2026) - 28.0).abs() < 1e-9);
+        assert!((entitlement(&s, 2026) - 28.0).abs() < 1e-9);
         assert_eq!(s.overtime_carryover_for(2026), 12.0);
         assert_eq!(s.carryover.len(), 1);
     }
@@ -524,7 +518,7 @@ mod tests {
             ..Default::default()
         };
         let expected_total = expected_base + 2.0;
-        assert!((s.effective_holiday_days_for(2025) - expected_total).abs() < 1e-9);
+        assert!((entitlement(&s, 2025) - expected_total).abs() < 1e-9);
     }
 
     #[test]
@@ -548,7 +542,7 @@ mod tests {
 
         // Legacy value should be used as-is in days; no EPD division.
         // 25 base + 2.5 legacy days = 27.5
-        assert!((s.effective_holiday_days_for(2025) - 27.5).abs() < 1e-9);
+        assert!((entitlement(&s, 2025) - 27.5).abs() < 1e-9);
         // Overtime carryover must still work normally.
         assert!((s.overtime_carryover_for(2025) - 4.0).abs() < 1e-9);
     }
@@ -573,11 +567,11 @@ mod tests {
         };
 
         // 25 + 2.0 days (converted from hours)
-        assert!((s.effective_holiday_days_for(2025) - 27.0).abs() < 1e-9);
+        assert!((entitlement(&s, 2025) - 27.0).abs() < 1e-9);
     }
 
     #[test]
-    fn effective_holiday_days_matches_method_for_prorated_first_year() {
+    fn carried_hours_count_as_days_in_a_prorated_first_year() {
         let mut carryover = BTreeMap::new();
         carryover.insert(
             2025,
@@ -587,7 +581,7 @@ mod tests {
             },
         );
         let fwd = Date::new(2025, 7, 1).unwrap();
-        let direct = effective_holiday_days(25, Some(fwd), &carryover, 8.2, 2025);
+        let direct = effective_holiday_days(25, Some(fwd), 13.12 / 8.2, 2025);
 
         let s = Settings {
             total_holiday_days_per_year: 25,
@@ -597,7 +591,7 @@ mod tests {
             work_percentage: 1.0,
             ..Default::default()
         };
-        assert!((direct - s.effective_holiday_days_for(2025)).abs() < 1e-9);
+        assert!((direct - entitlement(&s, 2025)).abs() < 1e-9);
     }
 
     #[test]
