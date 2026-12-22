@@ -2,45 +2,33 @@
 
 use std::path::Path;
 
-use super::StoreError;
-use super::io::CorruptFile;
+use super::io::LoadProblem;
+use super::tracked::{Stored, Tracked};
 use easy_harvest_core::state::project_budgets::{LegacyProjectBudgets, ProjectBudgetStore};
 use easy_harvest_core::time::Date;
 
-/// Load the budgets from `project_budgets.json` in `data_dir`, or the defaults when the file
-/// is missing or corrupt.
-///
-/// The second value is the corrupt-file report when the file was corrupt.
-/// A legacy flat file is filed under the year of `today`.
-pub fn load(data_dir: &Path, today: Date) -> (ProjectBudgetStore, Option<CorruptFile>) {
-    let path = data_dir.join("project_budgets.json");
-    // Try new year-keyed format first (silent failure — old format tried next).
-    if let Some(store) = super::io::try_load_json::<ProjectBudgetStore>(&path) {
-        return (store, None);
+impl Stored for ProjectBudgetStore {
+    const FILE_NAME: &'static str = "project_budgets.json";
+
+    /// The flat list before budgets were kept per year, filed under the year of `today`.
+    fn from_old_format(text: &str, today: Option<Date>) -> Option<Self> {
+        let old: LegacyProjectBudgets = serde_json::from_str(text).ok()?;
+        Some(old.into_store(today?))
     }
-    // Try migrating from the old flat format.
-    let (legacy, backup) = super::io::load_json::<LegacyProjectBudgets>(&path).into_parts();
-    if let Some(old) = legacy {
-        return (old.into_store(today), None);
-    }
-    (ProjectBudgetStore::default(), backup)
 }
 
-/// Persist the budgets to `project_budgets.json` in `data_dir`.
+/// Load the budgets from `project_budgets.json` in `data_dir`, or empty ones when the file is
+/// missing or cannot be used; the second value says why it cannot.
 ///
-/// # Errors
-///
-/// - Returns [`StoreError::Write`] from creating the directory or the atomic write of the file, or [`StoreError::Serialize`] when the value cannot be turned into JSON.
-pub fn save(budgets: &ProjectBudgetStore, data_dir: &Path) -> Result<(), StoreError> {
-    super::io::create_dir(data_dir)?;
-    let path = data_dir.join("project_budgets.json");
-    let json = super::io::to_json(&path, budgets)?;
-    super::io::atomic_write(&path, &json)
+/// A legacy flat file is filed under the year of `today`.
+pub fn load(data_dir: &Path, today: Date) -> (Tracked<ProjectBudgetStore>, Option<LoadProblem>) {
+    Tracked::load(data_dir, Some(today))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::io::CorruptFile;
     use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
     fn d(y: i32, m: u32, day: u32) -> Date {
@@ -68,7 +56,7 @@ mod tests {
             scope: BudgetScope::Me,
         });
         store.next_id = 3;
-        save(&store, dir.path()).unwrap();
+        Tracked::from(store).save(dir.path()).unwrap();
 
         let loaded = load(dir.path(), d(2026, 6, 15)).0;
         assert_eq!(loaded.next_id, 3);
@@ -133,12 +121,15 @@ mod tests {
         std::fs::write(&file, b"not json").unwrap();
         let (store, corrupt) = load(dir.path(), d(2026, 6, 15));
         assert!(store.budgets_for(2026).is_empty());
+        let Some(LoadProblem::Corrupt(corrupt)) = corrupt else {
+            panic!("expected a corrupt report");
+        };
         assert_eq!(
             corrupt,
-            Some(CorruptFile {
+            CorruptFile {
                 file,
                 backup: Some(dir.path().join("project_budgets.json.corrupt")),
-            })
+            }
         );
     }
 }

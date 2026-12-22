@@ -1,0 +1,209 @@
+//! What happens before the first frame: reading the stores, the banner of their problems, the
+//! token and the first contents of the settings form.
+
+use std::path::Path;
+
+use super::profile::field_text;
+use super::{
+    BootstrapConfig, Favorites, OvertimeAdjustmentStore, ProjectTrackingPageState,
+    SettingsFormState, SettingsWrites, Templates, WorkDayStore, midnight,
+};
+use easy_harvest_core::state::settings::Settings;
+use easy_harvest_core::state::team::TeamSettings;
+use easy_harvest_core::state::work_day::WorkDay;
+use easy_harvest_core::time::{Date, Timestamp, Zone};
+use easy_harvest_store::io::{LoadProblem, problem_banner};
+use easy_harvest_store::settings::SettingsFile;
+use easy_harvest_store::{Seen, Tracked};
+
+/// The stores read from the data directory at start-up, with one banner
+/// for every problem found.
+pub(super) struct StartupStores {
+    pub(super) settings: Settings,
+    pub(super) settings_seen: Seen,
+    pub(super) settings_writes: SettingsWrites,
+    pub(super) work_day_store: WorkDayStore,
+    pub(super) favorites: Tracked<Favorites>,
+    pub(super) templates: Tracked<Templates>,
+    pub(super) project_tracking: ProjectTrackingPageState,
+    pub(super) overtime_adjustments: Tracked<OvertimeAdjustmentStore>,
+    pub(super) team_settings: Tracked<TeamSettings>,
+    /// The days the midnight split wrote.
+    pub(super) split_days: Vec<WorkDay>,
+    pub(super) banner: Option<String>,
+}
+
+/// Add `banner` to the error banner on a new line, keeping what is there.
+pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
+    *slot = Some(match slot.take() {
+        Some(earlier) => format!("{earlier}\n{banner}"),
+        None => banner,
+    });
+}
+
+/// Append what is said about the `problems` of loads to the error banner, if any.
+pub(crate) fn append_problem_banner(
+    slot: &mut Option<String>,
+    problems: impl IntoIterator<Item = LoadProblem>,
+) {
+    let problems: Vec<_> = problems.into_iter().collect();
+    if let Some(banner) = problem_banner(&problems) {
+        append_banner(slot, banner);
+    }
+}
+
+/// Load every start-up store below the bootstrap's data directory, record
+/// today as the first day of splitting, then run the midnight split on the
+/// loaded work days at `now` in `zone`. The first day of splitting is saved
+/// only when `settings.json` was read; a missing file gets it with the
+/// wizard's save, and an unreadable or corrupt file is never written here.
+/// `bootstrap_problem` is the problem of the bootstrap load, which happens
+/// before this (it reads the OS config directory, not the data directory).
+/// `autostart_enabled` is the OS autostart state the settings page shows.
+pub(super) fn load_startup_stores(
+    bootstrap: &BootstrapConfig,
+    bootstrap_problem: Option<LoadProblem>,
+    (now, zone): (Timestamp, &Zone),
+    autostart_enabled: bool,
+) -> StartupStores {
+    let today = zone.local(now).date();
+    let mut problems = Vec::new();
+    let mut notices = prepare_folder(&bootstrap.data_dir, bootstrap_problem.is_none());
+    problems.extend(bootstrap_problem);
+    let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
+    settings.autostart = autostart_enabled;
+    let found = matches!(file, SettingsFile::Found);
+    let settings_writes = SettingsWrites::after(&file);
+    let mut settings_seen = easy_harvest_store::settings::seen(&settings);
+    match file {
+        SettingsFile::Found | SettingsFile::Missing => {}
+        SettingsFile::Corrupt(corrupt) => problems.push(corrupt.into()),
+        SettingsFile::Unreadable(e) => {
+            append_banner(&mut notices, format!("Failed to read settings: {e}"));
+        }
+    }
+    if settings.mark_split_since(today)
+        && found
+        && let Err(e) =
+            easy_harvest_store::settings::save_changes(&mut settings, &mut settings_seen)
+    {
+        append_banner(&mut notices, format!("Failed to save settings: {e}"));
+    }
+    let (mut work_day_store, problem) =
+        WorkDayStore::load(&settings.data_dir, today.year(), today.month());
+    // The split below reads the month again and reports it when it cannot.
+    let mut corrupt_months: Vec<_> = problem
+        .and_then(LoadProblem::into_corrupt)
+        .into_iter()
+        .collect();
+    let (favorites, problem) = easy_harvest_store::favorites::load(&settings.data_dir);
+    problems.extend(problem);
+    let (templates, problem) = easy_harvest_store::templates::load(&settings.data_dir);
+    problems.extend(problem);
+    let (project_tracking, problem) =
+        ProjectTrackingPageState::new(&settings.data_dir, today.year(), today);
+    problems.extend(problem);
+    let (overtime_adjustments, problem) =
+        easy_harvest_store::overtime_adjustments::load(&settings.data_dir);
+    problems.extend(problem);
+    let (team_settings, problem) = easy_harvest_store::team::load(&settings.data_dir);
+    problems.extend(problem);
+    let (split, split_days) = midnight::split_at_startup(
+        &settings,
+        &mut work_day_store,
+        now,
+        zone,
+        &mut corrupt_months,
+    );
+    problems.extend(corrupt_months.into_iter().map(LoadProblem::Corrupt));
+    let mut banner = problem_banner(&problems);
+    for notice in [notices, split].into_iter().flatten() {
+        append_banner(&mut banner, notice);
+    }
+    easy_harvest_store::leftovers::remove_stale_temp_files(&settings.data_dir, now);
+    StartupStores {
+        settings,
+        settings_seen,
+        settings_writes,
+        work_day_store,
+        favorites,
+        templates,
+        project_tracking,
+        overtime_adjustments,
+        team_settings,
+        split_days,
+        banner,
+    }
+}
+
+/// Creates the default data folder; a chosen one that is missing is only reported, because an
+/// empty folder in its place would hide the real one. `is_known` is false when the pointer to
+/// the folder could not be used, so the user may have chosen another one.
+fn prepare_folder(data_dir: &Path, is_known: bool) -> Option<String> {
+    if data_dir.is_dir() {
+        return None;
+    }
+    if is_known && data_dir == easy_harvest_store::bootstrap::default_data_dir() {
+        return easy_harvest_store::io::create_dir(data_dir).err().map(|e| {
+            format!(
+                "The data folder could not be created: {}",
+                super::report(&e)
+            )
+        });
+    }
+    Some(format!(
+        "The data folder {} is not available, so your data is not shown and nothing is saved. Connect its drive or start the sync program, then restart the app.",
+        data_dir.display()
+    ))
+}
+
+/// The first step of the setup wizard: the data folder, unless it was chosen before.
+pub(super) fn first_wizard_step() -> u8 {
+    u8::from(BootstrapConfig::config_path().exists())
+}
+
+/// The OS credential store and the token loaded from it. Migrates a legacy
+/// plaintext token file; the load is applied by `apply_token_load` (with no
+/// token the Settings page opens).
+pub(super) fn load_credentials(
+    data_dir: &Path,
+) -> (
+    Box<dyn easy_harvest_store::token::CredentialStore>,
+    easy_harvest_store::token::TokenLoad,
+) {
+    let credentials: Box<dyn easy_harvest_store::token::CredentialStore> =
+        Box::new(easy_harvest_store::token::OsKeyring);
+    let loaded = easy_harvest_store::token::load(&*credentials, data_dir);
+    (credentials, loaded)
+}
+
+/// The start-up banner: the corrupt-file report and the logging notice, if any.
+pub(super) fn join_notices(banner: Option<String>, logging_notice: Option<&str>) -> Option<String> {
+    match (banner, logging_notice) {
+        (Some(banner), Some(notice)) => Some(format!("{banner} {notice}")),
+        (Some(text), None) => Some(text),
+        (None, notice) => notice.map(str::to_owned),
+    }
+}
+
+/// Settings-page inputs prefilled from the loaded settings.
+pub(super) fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState {
+    let init_data_dir = settings.data_dir.display().to_string();
+    let init_weekly = field_text(settings.total_weekly_hours);
+    let init_pct = field_text(settings.work_percentage * 100.0);
+    let init_holidays = settings.total_holiday_days_per_year.to_string();
+    let init_first_work_day = settings
+        .first_work_day
+        .map_or_default(easy_harvest_core::time::Date::swiss);
+    let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
+    SettingsFormState {
+        weekly_hours_input: init_weekly,
+        percentage_input: init_pct,
+        holidays_input: init_holidays,
+        first_work_day_input: init_first_work_day,
+        holiday_view_year: today.year(),
+        data_dir_input: init_data_dir,
+        web_address_input: init_web_address,
+        ..SettingsFormState::new(today.year())
+    }
+}

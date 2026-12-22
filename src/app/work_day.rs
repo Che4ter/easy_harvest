@@ -1,9 +1,8 @@
 use super::work_day_edit::{BreakFields, apply_edit};
-use super::work_day_save::save_failed;
+use super::work_day_save::holds;
 use super::{EasyHarvest, Message, Task, UnsubmittedMsg, WorkDayEditState};
-use easy_harvest_core::state::work_day::{Break, DayEnd, Stamp, WorkDay};
+use easy_harvest_core::state::work_day::{Break, DayEnd, Stamp, WorkDay, WorkPhase};
 use easy_harvest_core::time::{Time, UtcOffset};
-use easy_harvest_store::persistence::WorkDayStore;
 
 // ── Work Day messages ───────────────────────────────────────────────────────
 
@@ -30,28 +29,32 @@ impl EasyHarvest {
     pub(super) fn update_work_day(&mut self, msg: WorkDayMsg) -> Task<Message> {
         match msg {
             WorkDayMsg::Start => {
-                self.change_today(WorkDay::start);
+                self.change_today(|p| p == WorkPhase::NotStarted, WorkDay::start);
                 Task::none()
             }
 
             WorkDayMsg::StartBreak => {
-                self.change_today(WorkDay::start_break);
+                self.change_today(|p| p == WorkPhase::Working, WorkDay::start_break);
                 Task::none()
             }
 
             WorkDayMsg::EndBreak => {
-                self.change_today(WorkDay::end_break);
+                self.change_today(|p| p == WorkPhase::OnBreak, WorkDay::end_break);
                 Task::none()
             }
 
             WorkDayMsg::End => {
-                self.change_today(WorkDay::end);
+                self.change_today(
+                    |p| matches!(p, WorkPhase::Working | WorkPhase::OnBreak),
+                    WorkDay::end,
+                );
                 Task::none()
             }
 
             WorkDayMsg::Resume => self.on_resume(),
 
             WorkDayMsg::Tick => {
+                self.recheck_split();
                 #[cfg(not(target_os = "macos"))]
                 self.sync_tray_phase();
                 // Throttled, so this re-checks every few minutes while visible.
@@ -112,84 +115,106 @@ impl EasyHarvest {
     /// Clears the end time, records the gap as a break, saves the day and syncs the tray.
     fn on_resume(&mut self) -> Task<Message> {
         let (zone, now_stamp) = (self.zone.clone(), self.now_stamp);
-        self.change_today(|day, now, offset| {
-            // Record the gap as a break only when the stored end is genuinely
-            // in the past, compared as instants — a manually entered future
-            // end time would produce an inverted break (start > end).
-            if let Some(
-                ended @ Stamp {
-                    value: DayEnd::At(ended_at),
-                    offset: ended_offset,
-                },
-            ) = day.end_stamp()
-                && ended
-                    .instant(day.date, &zone)
-                    .is_some_and(|at| at < now_stamp)
-            {
-                let resumed_at = Stamp::new(DayEnd::At(now), Some(offset));
-                day.breaks.push(Break::new(
-                    Stamp::new(ended_at, ended_offset),
-                    Some(resumed_at),
-                ));
-            }
-            day.set_end(None);
-        });
+        self.change_today(
+            |p| p == WorkPhase::Ended,
+            |day, now, offset| {
+                // Record the gap as a break only when the stored end is genuinely
+                // in the past, compared as instants — a manually entered future
+                // end time would produce an inverted break (start > end).
+                if let Some(
+                    ended @ Stamp {
+                        value: DayEnd::At(ended_at),
+                        offset: ended_offset,
+                    },
+                ) = day.end_stamp()
+                    && ended
+                        .instant(day.date, &zone)
+                        .is_some_and(|at| at < now_stamp)
+                {
+                    let resumed_at = Stamp::new(DayEnd::At(now), Some(offset));
+                    day.breaks.push(Break::new(
+                        Stamp::new(ended_at, ended_offset),
+                        Some(resumed_at),
+                    ));
+                }
+                day.set_end(None);
+            },
+        );
         Task::none()
     }
 
     /// Runs a pending midnight split, then applies a work-day transition to
-    /// today's record, whatever month the day view shows: the record is read
-    /// from `work_day_store` when it holds today's month and saved with
-    /// [`Self::save_work_days`], otherwise read from today's month file and
-    /// that month saved. `work_day_store` changes only when it holds today's
-    /// month. A save error is added to the error banner; the tray phase is
-    /// synced afterwards.
+    /// today's record, whatever month the day view shows: the record is the
+    /// one today's month file holds now. When another computer changed it
+    /// since it was shown and the transition no longer `fits` its phase,
+    /// nothing is saved: the view shows the record and the banner says so. So
+    /// a start from there is never replaced. A transition that does not fit
+    /// the shown record does nothing. A save error is added to the
+    /// error banner; the tray phase is synced afterwards.
     ///
     /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
     /// precedent `sync_tray_phase`.
-    fn change_today(&mut self, change: impl FnOnce(&mut WorkDay, Time, UtcOffset)) {
+    fn change_today(
+        &mut self,
+        fits: impl FnOnce(WorkPhase) -> bool,
+        change: impl FnOnce(&mut WorkDay, Time, UtcOffset),
+    ) {
         self.split_before_transition();
         let now = self.now;
         let today = now.date();
         let offset = self.zone.offset_at(self.now_stamp);
-        let shown =
-            self.work_day_store.year == today.year() && self.work_day_store.month == today.month();
-        if shown {
-            let mut day = self.work_day_store.get_or_default(today);
-            change(&mut day, now.time(), offset);
-            self.work_day_store.set(day);
-            self.save_work_days(&[today]);
-        } else {
-            // Read fresh just now: saved whole.
-            let (mut store, corrupt) =
-                WorkDayStore::load(&self.settings.data_dir, today.year(), today.month());
-            super::append_corrupt_banner(&mut self.error_banner, corrupt);
-            let mut day = store.get_or_default(today);
-            change(&mut day, now.time(), offset);
-            store.set(day);
-            if let Err(e) = store.save(&self.settings.data_dir) {
-                super::append_banner(&mut self.error_banner, save_failed(&e));
+        if let Some(mut month) = self.open_work_month(today) {
+            let mut day = month.get_or_default(today);
+            let is_as_shown = holds(&self.work_day_store, today)
+                && self.work_day_store.get_or_default(today) == day;
+            if fits(day.phase()) {
+                change(&mut day, now.time(), offset);
+                month.set(day);
+                self.save_work_month(month);
+            } else if !is_as_shown {
+                self.show_work_month(month);
+                super::append_banner(
+                    &mut self.error_banner,
+                    "Nothing was saved: today's work day was changed on another computer. Check it and try again.".to_owned(),
+                );
             }
         }
         #[cfg(not(target_os = "macos"))]
         self.sync_tray_phase();
     }
 
-    /// Validates the edited times and breaks, saves the day with
-    /// [`Self::save_work_days`], leaves edit mode and syncs the tray.
+    /// Validates the edited times and breaks, saves the day, leaves edit mode
+    /// and syncs the tray. A day another computer changed since the edit was
+    /// opened is not replaced: the edit opens again with that day. After a
+    /// failed save the edit stays open.
     fn on_edit_save(&mut self) -> Task<Message> {
-        let day = self.work_day_store.get_or_default(self.current_date);
-        match apply_edit(&self.work_day_edit, &day, &self.zone) {
-            Err(e) => self.error_banner = Some(e.to_string()),
-            Ok(day) => {
-                let date = day.date;
-                self.work_day_store.set(day);
-                self.save_work_days(&[date]);
-                self.work_day_edit = WorkDayEditState::default();
-                #[cfg(not(target_os = "macos"))]
-                self.sync_tray_phase();
+        let shown = self.work_day_store.get_or_default(self.current_date);
+        let edited = match apply_edit(&self.work_day_edit, &shown, &self.zone) {
+            Ok(day) => day,
+            Err(e) => {
+                self.error_banner = Some(e.to_string());
+                return Task::none();
             }
+        };
+        let Some(mut month) = self.open_work_month(self.current_date) else {
+            return Task::none();
+        };
+        let found = month.get_or_default(self.current_date);
+        if found == shown {
+            month.set(edited);
+            if self.save_work_month(month) {
+                self.work_day_edit = WorkDayEditState::default();
+            }
+        } else {
+            self.show_work_month(month);
+            self.work_day_edit = WorkDayEditState::open(&found);
+            super::append_banner(
+                &mut self.error_banner,
+                "Nothing was saved: this work day was changed on another computer. Its times are shown now; correct them and save again.".to_owned(),
+            );
         }
+        #[cfg(not(target_os = "macos"))]
+        self.sync_tray_phase();
         Task::none()
     }
 }

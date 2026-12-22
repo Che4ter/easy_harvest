@@ -485,9 +485,9 @@ impl EasyHarvest {
         let y = self.current_date.year();
         let m = self.current_date.month();
         if self.work_day_store.year != y || self.work_day_store.month != m {
-            let (store, corrupt) = WorkDayStore::load(&self.settings.data_dir, y, m);
+            let (store, problem) = WorkDayStore::load(&self.settings.data_dir, y, m);
             self.work_day_store = store;
-            super::append_corrupt_banner(&mut self.error_banner, corrupt);
+            super::append_problem_banner(&mut self.error_banner, problem);
         }
     }
 

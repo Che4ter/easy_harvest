@@ -1,7 +1,6 @@
-use super::{
-    BillablePageState, BootstrapConfig, EasyHarvest, HarvestClient, Message, Page,
-    ProjectTrackingPageState, Task, Templates, VacationPageState,
-};
+use super::account::AccountRequest;
+use super::profile::field_text;
+use super::{EasyHarvest, HarvestClient, Message, Page, Task};
 use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, swiss_public_holidays};
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::stats::{HolidayStats, YearBalance};
@@ -14,12 +13,6 @@ use easy_harvest_store::{self as store, token};
 enum TemplateMove {
     Up,
     Down,
-}
-
-/// Format an f64 for display in numeric fields: one decimal, trailing zeros stripped.
-fn fmt_hours(v: f64) -> String {
-    let s = format!("{v:.1}");
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 // ── Settings sub-state ──────────────────────────────────────────────────────
@@ -55,6 +48,8 @@ pub struct SettingsFormState {
     pub cached_holidays: Vec<PublicHoliday>,
     pub holiday_task_query: String,
     pub data_dir_input: String,
+    /// What the last change of the data folder did, when it was not a plain copy.
+    pub data_dir_note: Option<String>,
     /// Text field for `Settings::harvest_web_address`.
     pub web_address_input: String,
     /// Cached deduped task list for `holiday_tasks_section`: (`task_id`, `task_name`, context).
@@ -281,45 +276,6 @@ pub enum SettingsMsg {
 }
 
 impl EasyHarvest {
-    /// Replace every folder-backed store with the one read from `dir` and
-    /// append a corrupt-file banner for any file that had to be reset.
-    pub(super) fn reload_stores_from(&mut self, dir: &std::path::Path) {
-        let mut corrupt = Vec::new();
-        let (store, c) = store::persistence::WorkDayStore::load(
-            dir,
-            self.current_date.year(),
-            self.current_date.month(),
-        );
-        self.work_day_store = store;
-        corrupt.extend(c);
-        let (favorites, c) = store::favorites::load(dir);
-        self.favorites = favorites;
-        corrupt.extend(c);
-        let (templates, c) = store::templates::load(dir);
-        self.set_templates(templates);
-        corrupt.extend(c);
-        self.recompute_project_options();
-        // Clear stale API-fetched data
-        self.assignments.clear();
-        self.entries.clear();
-        self.vacation = VacationPageState::new(self.current_date.year());
-        self.billable = BillablePageState::new(self.current_date.year());
-        let (project_tracking, c) =
-            ProjectTrackingPageState::new(dir, self.current_date.year(), self.now.date());
-        self.project_tracking = project_tracking;
-        corrupt.extend(c);
-        self.year_balance = None;
-        self.holiday_stats = None;
-        let (overtime_adjustments, c) = store::overtime_adjustments::load(dir);
-        self.overtime_adjustments = overtime_adjustments;
-        corrupt.extend(c);
-        self.overtime_adj_form = None;
-        let (team_settings, c) = store::team::load(dir);
-        self.team_settings = team_settings;
-        corrupt.extend(c);
-        super::append_corrupt_banner(&mut self.error_banner, corrupt);
-    }
-
     pub(super) fn update_settings(&mut self, msg: SettingsMsg) -> Task<Message> {
         match msg {
             SettingsMsg::Disconnect => self.on_settings_disconnect(),
@@ -545,6 +501,7 @@ impl EasyHarvest {
     fn on_settings_data_dir_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.data_dir_input = v;
         self.settings_form.saved.data_dir = false;
+        self.settings_form.data_dir_note = None;
         Task::none()
     }
 
@@ -552,68 +509,6 @@ impl EasyHarvest {
     fn on_settings_dismiss_admin_hint(&mut self) -> Task<Message> {
         self.settings.admin_hint_dismissed = true;
         self.save_settings_or_warn();
-        Task::none()
-    }
-
-    /// Clears the token and all per-account state, then returns to the setup wizard.
-    fn on_settings_disconnect(&mut self) -> Task<Message> {
-        // Clear token from the credential store and any legacy file.
-        let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
-        self.settings.account_id = String::new();
-        self.reset_unsubmitted();
-        self.error_banner = None;
-        self.save_settings_or_warn();
-        self.client = None;
-        self.harvest_user_id = None;
-        self.assignments.clear();
-        self.assignments.shrink_to_fit();
-        self.entries.clear();
-        self.entries.shrink_to_fit();
-        let cur_today = self.now.date();
-        let cur_year = cur_today.year();
-        self.vacation = VacationPageState::new(cur_year);
-        self.billable = BillablePageState::new(cur_year);
-        let (project_tracking, corrupt) =
-            ProjectTrackingPageState::new(&self.settings.data_dir, cur_year, cur_today);
-        self.project_tracking = project_tracking;
-        self.template_form = TemplateFormState::default();
-        self.year_balance = None;
-        self.holiday_stats = None;
-        self.overtime_adj_form = None;
-        self.entry_form = None;
-        self.pending_delete = None;
-        self.set_templates(Templates::default());
-        self.cached_project_options = Vec::new();
-        self.team.stats.clear();
-        // A failed removal stays in the token notice; the banner keeps a save error.
-        super::append_corrupt_banner(&mut self.error_banner, corrupt);
-        self.token_notice = clear_result.err().map(|e| super::report(&e));
-        self.loading = false;
-        self.entries_gen = 0;
-        self.vacation_gen = 0;
-        self.billable_gen = 0;
-        self.stats_gen = 0;
-        self.project_tracking_gen = 0;
-        self.team.r#gen = 0;
-        // Determine wizard step: skip data-folder step if bootstrap exists.
-        self.wizard_step = u8::from(BootstrapConfig::config_path().exists());
-        self.page = Page::Settings;
-        Task::none()
-    }
-
-    /// Saves the chosen data folder as bootstrap config and advances to the
-    /// credentials step; while settings writes are blocked it writes nothing,
-    /// keeps the folder and stays on this step.
-    fn on_settings_wizard_next(&mut self) -> Task<Message> {
-        let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
-        if !self.save_bootstrap(&new_dir) {
-            return Task::none();
-        }
-        if new_dir != self.settings.data_dir {
-            self.settings.data_dir = new_dir;
-            self.save_settings_or_warn();
-        }
-        self.wizard_step = 1;
         Task::none()
     }
 
@@ -697,15 +592,11 @@ impl EasyHarvest {
                 // so every request is filtered to the current user.
                 self.harvest_user_id = None;
                 let task = self.load_current_user_task();
+                let task = self.for_account(AccountRequest::User, task);
                 // Pre-fill wizard profile form from current settings defaults.
                 let eff = self.settings.total_weekly_hours * self.settings.work_percentage;
-                let pct = self.settings.work_percentage * 100.0;
-                self.settings_form.weekly_hours_input = fmt_hours(eff);
-                self.settings_form.percentage_input = fmt_hours(pct);
-                self.settings_form.first_work_day_input =
-                    self.settings.first_work_day.map_or_default(Date::swiss);
-                self.settings_form.holidays_input =
-                    self.settings.total_holiday_days_per_year.to_string();
+                self.fill_profile_form();
+                self.settings_form.weekly_hours_input = field_text(eff);
                 self.settings_form.wizard_hours_manual = false;
                 self.settings_form.profile_error = None;
                 self.wizard_step = 2;
@@ -725,7 +616,7 @@ impl EasyHarvest {
             && pct > 0.0
         {
             let full_time = self.settings.total_weekly_hours;
-            self.settings_form.weekly_hours_input = fmt_hours(full_time * pct / 100.0);
+            self.settings_form.weekly_hours_input = field_text(full_time * pct / 100.0);
         }
         self.settings_form.percentage_input = v;
         self.settings_form.profile_error = None;
@@ -803,10 +694,7 @@ impl EasyHarvest {
         self.settings_form.web_address_input = web_address.clone().unwrap_or_default();
         self.settings.harvest_web_address = web_address;
         // Sync form inputs so the Settings page shows the correct values.
-        self.settings_form.weekly_hours_input = fmt_hours(total_weekly_hours);
-        self.settings_form.percentage_input = fmt_hours(pensum);
-        self.settings_form.first_work_day_input =
-            self.settings.first_work_day.map_or_default(Date::swiss);
+        self.fill_profile_form();
         if let Err(e) = self.save_settings() {
             self.settings_form.profile_error = Some(format!("Save failed: {e}"));
             return Task::none();
@@ -1102,10 +990,7 @@ impl EasyHarvest {
             notes: self.template_form.notes.trim().to_owned(),
         };
         self.templates.entries.push(tpl);
-        self.refresh_template_overflow();
-        if let Err(e) = store::templates::save(&self.templates, &self.settings.data_dir) {
-            self.error_banner = Some(format!("Failed to save template: {e}"));
-        }
+        self.save_templates_or_warn();
         self.template_form.open = false;
         Task::none()
     }
@@ -1114,10 +999,7 @@ impl EasyHarvest {
     fn on_settings_template_delete(&mut self, idx: usize) -> Task<Message> {
         if idx < self.templates.entries.len() {
             self.templates.entries.remove(idx);
-            self.refresh_template_overflow();
-            if let Err(e) = store::templates::save(&self.templates, &self.settings.data_dir) {
-                self.error_banner = Some(format!("Failed to save templates: {e}"));
-            }
+            self.save_templates_or_warn();
         }
         Task::none()
     }
@@ -1129,10 +1011,7 @@ impl EasyHarvest {
             TemplateMove::Down => self.templates.move_down(idx),
         };
         if moved {
-            self.refresh_template_overflow();
-            if let Err(e) = store::templates::save(&self.templates, &self.settings.data_dir) {
-                self.error_banner = Some(format!("Failed to save templates: {e}"));
-            }
+            self.save_templates_or_warn();
         }
         Task::none()
     }
@@ -1143,49 +1022,10 @@ impl EasyHarvest {
     ) -> Task<Message> {
         if let Some(path) = maybe_path {
             self.settings_form.data_dir_input = path.display().to_string();
+            self.settings_form.saved.data_dir = false;
+            self.settings_form.data_dir_note = None;
         }
         Task::none()
-    }
-
-    /// Points the bootstrap config at the new folder, copies the data files, reloads the stores and refetches the entries.
-    fn on_settings_save_data_dir(&mut self) -> Task<Message> {
-        let new_dir = std::path::PathBuf::from(self.settings_form.data_dir_input.trim());
-        if new_dir == self.settings.data_dir {
-            self.settings_form.saved.data_dir = true;
-            return Task::none();
-        }
-        // Blocked: moving would write the defaults into the new folder's settings.json.
-        if !self.save_bootstrap(&new_dir) {
-            return Task::none();
-        }
-        // The token lives in the OS credential store, which does not
-        // depend on the data folder, so there is nothing to copy.
-        // Copy all other data files so the folder change is non-destructive.
-        let old_dir = self.settings.data_dir.clone();
-        let migrate_errors = store::migrate::migrate_data_files(&old_dir, &new_dir);
-        if !migrate_errors.is_empty() {
-            let lines: Vec<String> = migrate_errors
-                .iter()
-                .map(|e| migration_error_text(&new_dir, e))
-                .collect();
-            self.error_banner = Some(format!(
-                "Data folder migration: some files could not be copied — {}",
-                lines.join("; ")
-            ));
-        }
-        // Move to new data dir
-        self.settings.data_dir.clone_from(&new_dir);
-        self.save_settings_or_warn();
-        self.reload_stores_from(&new_dir);
-        self.settings_form.saved.data_dir = true;
-        if self.client.is_some() {
-            self.loading = true;
-            self.entries_gen += 1;
-            self.assignments_gen += 1;
-            Task::batch([self.load_entries_task(), self.load_assignments_task()])
-        } else {
-            Task::none()
-        }
     }
 
     /// Enables or disables autostart in the OS and saves the setting on success.
@@ -1223,103 +1063,5 @@ impl EasyHarvest {
         self.settings.harvest_web_address = addr;
         self.save_settings_or_warn();
         Task::none()
-    }
-}
-
-/// Render one migration error as a banner line: the cause's text with the
-/// prefix naming the file (its path below `new_dir`, joined with `/`) or the
-/// failed directory step.
-fn migration_error_text(new_dir: &std::path::Path, e: &store::StoreError) -> String {
-    use store::StoreError;
-    let text = super::report(e);
-    match e {
-        StoreError::Write { path, .. } if path == new_dir => {
-            format!("create destination directory: {text}")
-        }
-        StoreError::Write { path, .. } if *path == new_dir.join("work_days") => {
-            format!("work_days/ (mkdir): {text}")
-        }
-        StoreError::Copy { to, .. } => {
-            let rel = to.strip_prefix(new_dir).unwrap_or(to);
-            let name: Vec<String> = rel
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            format!("{}: {text}", name.join("/"))
-        }
-        // Unreachable by construction: `store::migrate::migrate_data_files` only produces the
-        // `Write` and `Copy` cases above.
-        _ => text,
-    }
-}
-
-#[cfg(test)]
-mod migration_tests {
-    use super::migration_error_text;
-    use easy_harvest_store::migrate::migrate_data_files;
-
-    fn texts(old: &std::path::Path, new: &std::path::Path) -> Vec<String> {
-        migrate_data_files(old, new)
-            .iter()
-            .map(|e| migration_error_text(new, e))
-            .collect()
-    }
-
-    #[test]
-    fn copy_failures_are_prefixed_with_the_path_below_the_new_folder() {
-        let tmp = tempfile::tempdir().unwrap();
-        let old = tmp.path().join("old");
-        let new = tmp.path().join("new");
-        std::fs::create_dir_all(old.join("work_days")).unwrap();
-        std::fs::write(old.join("favorites.json"), "{}").unwrap();
-        std::fs::write(old.join("work_days").join("2026-01.json"), "{}").unwrap();
-        // A directory where the file belongs makes each copy fail.
-        std::fs::create_dir_all(new.join("favorites.json")).unwrap();
-        std::fs::create_dir_all(new.join("work_days").join("2026-01.json")).unwrap();
-
-        let want_fav = std::fs::copy(old.join("favorites.json"), new.join("favorites.json"))
-            .unwrap_err()
-            .to_string();
-        let want_wd = std::fs::copy(
-            old.join("work_days").join("2026-01.json"),
-            new.join("work_days").join("2026-01.json"),
-        )
-        .unwrap_err()
-        .to_string();
-        assert_eq!(
-            texts(&old, &new),
-            vec![
-                format!("favorites.json: {want_fav}"),
-                format!("work_days/2026-01.json: {want_wd}"),
-            ]
-        );
-    }
-
-    #[test]
-    fn directory_failures_have_their_own_prefix() {
-        let tmp = tempfile::tempdir().unwrap();
-        let old = tmp.path().join("old");
-        std::fs::create_dir_all(old.join("work_days")).unwrap();
-
-        // The new folder is a file: it cannot be created.
-        let blocked = tmp.path().join("blocked");
-        std::fs::write(&blocked, "x").unwrap();
-        let want = std::fs::create_dir_all(&blocked).unwrap_err().to_string();
-        assert_eq!(
-            texts(&old, &blocked),
-            vec![format!("create destination directory: {want}")]
-        );
-
-        // `work_days` in the new folder is a file: the subfolder cannot be created.
-        let new = tmp.path().join("new");
-        std::fs::create_dir_all(&new).unwrap();
-        std::fs::write(new.join("work_days"), "x").unwrap();
-        let want = std::fs::create_dir_all(new.join("work_days"))
-            .unwrap_err()
-            .to_string();
-        assert_eq!(
-            texts(&old, &new),
-            vec![format!("work_days/ (mkdir): {want}")]
-        );
     }
 }

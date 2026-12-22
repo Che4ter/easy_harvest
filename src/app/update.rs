@@ -1,3 +1,4 @@
+use super::account::AccountRequest;
 use super::{
     CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page, SettingsMsg, Task, TeamMsg,
     UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
@@ -180,13 +181,14 @@ impl EasyHarvest {
                 // both the startup load (initial page is always Day)
                 // and any page the user navigated to while this fetch
                 // was still in flight (see the PageChanged deferral).
+                let company = self.load_company_task();
                 Task::batch([
                     self.dispatch_page_load(&self.page.clone()),
                     // Background: compute any missing carryover entries.
                     self.update_settings(SettingsMsg::CarryoverSyncStart),
                     self.start_all_team_carryover_syncs(),
                     self.update_unsubmitted(UnsubmittedMsg::Check { force: true }),
-                    self.load_company_task(),
+                    self.for_account(AccountRequest::Company, company),
                     // Background: budgets, so the entry form can show
                     // what's left on the selected project.
                     if self.project_tracking.managed.is_empty()
@@ -392,18 +394,11 @@ impl EasyHarvest {
         self.project_tracking.drag = None;
         let task = if page == Page::Settings {
             // Refresh profile inputs from current settings
-            self.settings_form.weekly_hours_input = self.settings.total_weekly_hours.to_string();
-            self.settings_form.percentage_input =
-                format!("{:.1}", self.settings.work_percentage * 100.0);
-            self.settings_form.holidays_input =
-                self.settings.total_holiday_days_per_year.to_string();
-            self.settings_form.first_work_day_input = self
-                .settings
-                .first_work_day
-                .map_or_default(easy_harvest_core::time::Date::swiss);
+            self.fill_profile_form();
             self.settings_form.saved.profile = false;
             self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
             self.settings_form.saved.data_dir = false;
+            self.settings_form.data_dir_note = None;
             self.update_team(TeamMsg::DirectoryEnsureLoaded)
         } else if self.client.is_some() && self.harvest_user_id.is_none() {
             // The current-user fetch hasn't resolved yet. Firing this
@@ -414,7 +409,8 @@ impl EasyHarvest {
             // re-dispatches the load for whatever page is active once
             // the id is known.
             self.loading = true;
-            self.load_current_user_task()
+            let task = self.load_current_user_task();
+            self.for_account(AccountRequest::User, task)
         } else {
             self.dispatch_page_load(&page)
         };

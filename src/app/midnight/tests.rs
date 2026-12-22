@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::{Clock, WorkDayMsg};
-use easy_harvest_core::state::work_day::{DayEnd, WorkPhase};
+use easy_harvest_core::state::work_day::WorkPhase;
 use easy_harvest_core::time::{Time, UtcOffset};
 use std::path::Path;
 
@@ -121,14 +121,20 @@ fn startup_split_fills_every_missed_midnight() {
     };
     let mut store = disk(dir.path(), friday);
     let monday = d(2025, 1, 13);
-    let banner = split_at_startup(
+    let (banner, days) = split_at_startup(
         &settings,
         &mut store,
         instant_utc(monday, 8, 0),
         &Zone::utc(),
         &mut Vec::new(),
     );
-    assert_eq!(banner, None);
+    assert_eq!(
+        banner.as_deref(),
+        Some(
+            "The work day of 10.01.2025 was still open, so it was ended at midnight. If you ended it on another computer, wait for the sync; otherwise correct it in edit mode."
+        )
+    );
+    assert_eq!(days.len(), 4);
     for store in [&store, &disk(dir.path(), friday)] {
         assert_eq!(hh_mm(store.get(friday).unwrap()), span("22:00", "24:00"));
         for weekend in [d(2025, 1, 11), d(2025, 1, 12)] {
@@ -195,42 +201,38 @@ fn startup_never_writes_a_corrupt_settings_file() {
     assert_eq!(std::fs::read(&file).unwrap(), b"not json");
 }
 
-/// The permissions of `path` set to `mode` (Unix).
-#[cfg(unix)]
-fn chmod(path: &Path, mode: u32) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
-}
-
+/// Bytes that are not text cannot be read, for root either.
 #[test]
-#[cfg(unix)]
 fn startup_never_writes_an_unreadable_settings_file() {
     let dir = tempfile::tempdir().unwrap();
-    let saved = Settings {
-        account_id: "12345".into(),
-        ..Settings::new(dir.path().to_path_buf())
-    };
-    easy_harvest_store::settings::save(&saved).unwrap();
     let file = dir.path().join("settings.json");
-    let before = std::fs::read(&file).unwrap();
-    chmod(&file, 0o000);
+    std::fs::write(&file, [0xff, 0xfe]).unwrap();
     let stores = startup_at_jan13(dir.path());
-    chmod(&file, 0o600);
 
-    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(std::fs::read(&file).unwrap(), [0xff, 0xfe]);
     assert_eq!(stores.settings.midnight_split_since, Some(d(2025, 1, 13)));
     let text = stores.banner.unwrap_or_default();
     assert!(text.starts_with("Failed to read settings: "), "{text}");
 }
 
+/// The file can be read but nothing can be created beside it. Root is not
+/// bound by the mode, so there is nothing to test then.
 #[test]
 #[cfg(unix)]
 fn startup_reports_a_failed_settings_save() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
+    let mode = |mode| {
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
     easy_harvest_store::settings::save(&Settings::new(dir.path().to_path_buf())).unwrap();
-    chmod(dir.path(), 0o500);
+    mode(0o500);
+    if std::fs::write(dir.path().join("probe"), "x").is_ok() {
+        eprintln!("skipped: this user can write to a read-only folder (root)");
+        return;
+    }
     let stores = startup_at_jan13(dir.path());
-    chmod(dir.path(), 0o700);
+    mode(0o700);
     let text = stores.banner.unwrap_or_default();
     assert!(text.starts_with("Failed to save settings: "), "{text}");
 }
@@ -322,18 +324,18 @@ fn edit_of_an_unaffected_date_does_not_delay_the_split() {
 }
 
 #[test]
-#[cfg(unix)]
 fn a_failed_edit_save_keeps_the_split_banner_of_the_same_message() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = started_jan14(dir.path());
     app.settings.midnight_split_since = Some(d(2025, 1, 15));
-    app.current_date = d(2025, 1, 10);
+    // The edited month is not one the split reads; a folder in place of its
+    // file cannot be read or replaced.
+    app.current_date = d(2024, 11, 10);
+    app.work_day_store = disk(dir.path(), app.current_date);
     send(&mut app, WorkDayMsg::EditStart);
-    let work_days = dir.path().join("work_days");
-    chmod(&work_days, 0o500);
+    std::fs::create_dir(dir.path().join("work_days").join("2024-11.json")).unwrap();
     app.clock = fixed(JAN15_0030);
     send(&mut app, WorkDayMsg::EditSave);
-    chmod(&work_days, 0o700);
 
     let text = banner(&app);
     assert!(text.contains("14.01.2025 was never ended"), "{text}");
@@ -666,7 +668,9 @@ fn startup_stores_are_split_before_the_first_frame() {
     let stores = super::super::load_startup_stores(&bootstrap, None, (now, &Zone::utc()), false);
     let jan15 = stores.work_day_store.get(d(2025, 1, 15)).unwrap();
     assert_eq!(jan15.start_time, Some(t(0, 0)));
-    assert_eq!(stores.banner, None);
+    let banner = stores.banner.unwrap();
+    assert!(banner.contains("14.01.2025"), "{banner}");
+    assert_eq!(stores.split_days.len(), 2);
 }
 
 /// The app after a start-up at 08:00 on `today` with a work day running
@@ -688,7 +692,7 @@ fn started_after_gap(dir: &Path, open: Date, today: Date) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
     app.clock = at_utc(today, 8, 0);
     app.current_date = today;
-    app.midnight = MidnightState::new(today);
+    app.midnight = MidnightState::after_startup(today, stores.split_days);
     app.work_day_store = stores.work_day_store;
     (app.now_stamp, app.zone, app.now) = app.clock.read();
     #[cfg(not(target_os = "macos"))]
@@ -831,4 +835,79 @@ fn edit_save_in_the_missing_hour_shows_the_dst_banner() {
         disk(dir.path(), mar29).get_or_default(mar29).start_time,
         None
     );
+}
+
+/// The app after a start on 15 Jan at 08:00 whose split ended the open 14 Jan
+/// at midnight, while the other computer had ended it at 18:00.
+fn started_before_the_sync(dir: &Path) -> EasyHarvest {
+    started_after_gap(dir, d(2025, 1, 14), d(2025, 1, 15))
+}
+
+#[test]
+fn an_end_that_arrives_after_the_startup_split_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_before_the_sync(dir.path());
+    let (jan14, jan15) = (d(2025, 1, 14), d(2025, 1, 15));
+    assert!(app.work_day_store.get(jan15).is_some());
+    tick(&mut app);
+    assert_eq!(app.error_banner, None);
+
+    // The sync puts the other computer's end into the file; the invented
+    // continuation is still in it.
+    write(dir.path(), ended(jan14, (22, 0), (23, 0)));
+    tick(&mut app);
+    let store = disk(dir.path(), jan14);
+    assert_eq!(hh_mm(store.get(jan14).unwrap()), span("22:00", "23:00"));
+    assert!(store.get(jan15).is_none());
+    assert_eq!(app.work_day_store.get(jan14), store.get(jan14));
+    assert!(app.work_day_store.get(jan15).is_none());
+    assert_eq!(
+        banner(&app),
+        "The work day of 14.01.2025 was ended on another computer; that end is used instead of midnight. Check the days after it."
+    );
+
+    // Said once, and a start is a normal start again.
+    app.error_banner = None;
+    send(&mut app, WorkDayMsg::Start);
+    assert_eq!(app.error_banner, None);
+    let store = disk(dir.path(), jan15);
+    assert_eq!(store.get(jan15).unwrap().start_time, Some(t(8, 0)));
+}
+
+#[test]
+fn a_continued_day_the_user_changed_stays_when_the_end_arrives() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_before_the_sync(dir.path());
+    let jan15 = d(2025, 1, 15);
+    send(&mut app, WorkDayMsg::End);
+    write(dir.path(), ended(d(2025, 1, 14), (22, 0), (23, 0)));
+    tick(&mut app);
+    let store = disk(dir.path(), jan15);
+    assert_eq!(hh_mm(store.get(jan15).unwrap()), span("00:00", "08:00"));
+    assert!(banner(&app).contains("14.01.2025"));
+}
+
+/// The removed continuation was running; ending it must not leave an end without a start.
+#[test]
+fn an_end_pressed_as_the_other_end_arrives_ends_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_before_the_sync(dir.path());
+    let jan15 = d(2025, 1, 15);
+    write(dir.path(), ended(d(2025, 1, 14), (22, 0), (23, 0)));
+    send(&mut app, WorkDayMsg::End);
+    assert!(disk(dir.path(), jan15).get(jan15).is_none());
+    assert!(app.work_day_store.get(jan15).is_none());
+    assert!(banner(&app).starts_with("The work day of 14.01.2025 was ended on another computer"));
+}
+
+#[test]
+fn an_end_that_arrives_removes_the_continuation_in_the_next_month() {
+    let dir = tempfile::tempdir().unwrap();
+    let (jan31, feb1) = (d(2025, 1, 31), d(2025, 2, 1));
+    let mut app = started_after_gap(dir.path(), jan31, feb1);
+    assert!(disk(dir.path(), feb1).get(feb1).is_some());
+    write(dir.path(), ended(jan31, (22, 0), (23, 0)));
+    tick(&mut app);
+    assert!(disk(dir.path(), feb1).get(feb1).is_none());
+    assert!(app.work_day_store.get(feb1).is_none());
 }

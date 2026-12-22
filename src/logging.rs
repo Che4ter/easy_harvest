@@ -213,7 +213,7 @@ impl Logging {
 fn install(dir: &Path, on: Arc<AtomicBool>) -> bool {
     // The appender prunes old files before it creates the directory, and on a
     // missing one prints an error to stderr: create the directory first.
-    if std::fs::create_dir_all(dir).is_err() {
+    if easy_harvest_store::io::create_dir(dir).is_err() {
         return false;
     }
     let Ok(appender) = tracing_appender::rolling::RollingFileAppender::builder()

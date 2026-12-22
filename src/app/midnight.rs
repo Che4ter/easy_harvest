@@ -4,13 +4,13 @@
 
 use std::collections::BTreeSet;
 
-use super::work_day_save::{not_loaded, save_failed};
+use super::work_day_save::{holds, not_loaded, save_failed};
 use super::{EasyHarvest, Message, NavMsg, WorkDayEditState, append_banner};
 use easy_harvest_core::state::midnight_split::{SplitOutcome, latest_open_before, split_open_day};
 use easy_harvest_core::state::settings::Settings;
-use easy_harvest_core::state::work_day::WorkDay;
+use easy_harvest_core::state::work_day::{DayEnd, WorkDay};
 use easy_harvest_core::time::{Date, Timestamp, Zone};
-use easy_harvest_store::io::CorruptFile;
+use easy_harvest_store::io::{CorruptFile, LoadProblem, problem_banner};
 use easy_harvest_store::persistence::WorkDayStore;
 use iced::Task;
 
@@ -19,12 +19,15 @@ mod tests;
 
 /// When the app last read the clock, and whether a split is waiting for an
 /// edit to close.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct MidnightState {
     /// The local date of the last clock read.
     last_seen: Date,
     /// The date moved forward but the split has not run yet.
     pending: bool,
+    /// The days the last split wrote, the ended one first. The split may have
+    /// worked on a month file that was not synced yet, see `recheck_split`.
+    split_days: Vec<WorkDay>,
 }
 
 impl MidnightState {
@@ -34,8 +37,27 @@ impl MidnightState {
         Self {
             last_seen: today,
             pending: false,
+            split_days: Vec::new(),
         }
     }
+
+    /// The state after a startup at `today` whose split wrote `split_days`.
+    #[must_use]
+    pub fn after_startup(today: Date, split_days: Vec<WorkDay>) -> Self {
+        Self {
+            split_days,
+            ..Self::new(today)
+        }
+    }
+}
+
+/// What a split wrote.
+#[derive(Debug, Default)]
+pub(super) struct Written {
+    /// The (year, month) of each saved month.
+    months: Vec<(i32, u32)>,
+    /// The days, the ended one first; empty when not all of them were saved.
+    days: Vec<WorkDay>,
 }
 
 /// What a split attempt did.
@@ -43,7 +65,7 @@ pub(super) enum SplitRun {
     /// An edit is open on a date the split would write; nothing was written.
     Blocked,
     /// The split ran (or found nothing to do); the banner text, if any.
-    Ran(Option<String>),
+    Ran(Option<String>, Vec<WorkDay>),
 }
 
 /// [`split`] after a clock read or before a transition; a corrupt month file
@@ -59,20 +81,24 @@ pub(super) fn split_open_days(
     edit_date: Option<Date>,
 ) -> SplitRun {
     let mut corrupt = Vec::new();
-    let SplitRun::Ran(banner) = split(settings, in_memory, now, zone, edit_date, &mut corrupt)
+    let SplitRun::Ran(banner, days) =
+        split(settings, in_memory, now, zone, edit_date, &mut corrupt)
     else {
         return SplitRun::Blocked;
     };
-    let mut all = easy_harvest_store::io::corrupt_banner(&corrupt);
+    let corrupt: Vec<_> = corrupt.into_iter().map(LoadProblem::Corrupt).collect();
+    let mut all = problem_banner(&corrupt);
     if let Some(banner) = banner {
         append_banner(&mut all, banner);
     }
-    SplitRun::Ran(all)
+    SplitRun::Ran(all, days)
 }
 
 /// The split at startup, before the first frame: [`split`] with no edit
 /// open, so the startup banner lists a corrupt month file once; returns the
-/// rest of its banner.
+/// rest of its banner and the days it wrote. At startup the month file may
+/// still wait for the sync with the computer that ended the day, so the
+/// banner names the day.
 ///
 /// Synchronous at startup, in `EasyHarvest::new`: named exception to RSUI-08
 /// (midnight-split spec), precedent `sync_tray_phase`.
@@ -82,11 +108,21 @@ pub(super) fn split_at_startup(
     now: Timestamp,
     zone: &Zone,
     corrupt: &mut Vec<CorruptFile>,
-) -> Option<String> {
-    match split(settings, work_day_store, now, zone, None, corrupt) {
-        SplitRun::Ran(banner) => banner,
-        SplitRun::Blocked => None,
+) -> (Option<String>, Vec<WorkDay>) {
+    let SplitRun::Ran(mut banner, days) = split(settings, work_day_store, now, zone, None, corrupt)
+    else {
+        return (None, Vec::new());
+    };
+    if let Some(ended) = days.first() {
+        append_banner(
+            &mut banner,
+            format!(
+                "The work day of {} was still open, so it was ended at midnight. If you ended it on another computer, wait for the sync; otherwise correct it in edit mode.",
+                ended.date.swiss()
+            ),
+        );
     }
+    (banner, days)
 }
 
 /// Split the latest open record dated before today at every midnight up to
@@ -117,7 +153,7 @@ fn split(
 ) -> SplitRun {
     let today = zone.local(now).date();
     let mut stores = load_fresh(&settings.data_dir, today, corrupt);
-    let mut saved = Vec::new();
+    let mut written = Written::default();
     let run = split_stores(
         settings,
         &mut stores,
@@ -125,13 +161,13 @@ fn split(
         today,
         zone,
         edit_date,
-        &mut saved,
+        &mut written,
     );
     let month = (in_memory.year, in_memory.month);
-    if let SplitRun::Ran(_) = run
-        && let Some(fresh) = stores
-            .into_iter()
-            .find(|s| (s.year, s.month) == month && (s.was_read() || saved.contains(&month)))
+    if let SplitRun::Ran(..) = run
+        && let Some(fresh) = stores.into_iter().find(|s| {
+            (s.year, s.month) == month && (s.was_read() || written.months.contains(&month))
+        })
     {
         *in_memory = fresh;
     }
@@ -140,7 +176,7 @@ fn split(
 
 /// [`split`] on the fresh `stores`; afterwards `stores` holds only stores
 /// whose contents are on disk (a store whose save failed is dropped), and
-/// `saved` names the (year, month) of each store it saved.
+/// `written` names what it saved.
 fn split_stores(
     settings: &Settings,
     stores: &mut Vec<WorkDayStore>,
@@ -148,7 +184,7 @@ fn split_stores(
     today: Date,
     zone: &Zone,
     edit_date: Option<Date>,
-    saved: &mut Vec<(i32, u32)>,
+    written: &mut Written,
 ) -> SplitRun {
     let mut banner = None;
     let Some(open) = latest_open_before(stores.iter().flat_map(WorkDayStore::all_days), today)
@@ -157,14 +193,14 @@ fn split_stores(
         if let Some(unread) = stores.iter().find(|s| !s.is_loaded()) {
             append_banner(&mut banner, not_loaded(unread));
         }
-        return SplitRun::Ran(banner);
+        return SplitRun::Ran(banner, Vec::new());
     };
     let open = open.clone();
     if edit_date.is_some_and(|date| (open.date..=today).contains(&date)) {
         return SplitRun::Blocked;
     }
     let Some(split_since) = settings.midnight_split_since else {
-        return SplitRun::Ran(banner);
+        return SplitRun::Ran(banner, Vec::new());
     };
     let occupied: BTreeSet<Date> = stores
         .iter()
@@ -185,8 +221,11 @@ fn split_stores(
             days,
             stopped_before,
         } => {
-            let written = write_split(&days, stores, &settings.data_dir, &mut banner, saved);
-            if written && stopped_before.is_some() {
+            let all_saved = write_split(&days, stores, &settings.data_dir, &mut banner, written);
+            if all_saved {
+                written.days = days;
+            }
+            if all_saved && stopped_before.is_some() {
                 append_banner(
                     &mut banner,
                     format!(
@@ -197,7 +236,7 @@ fn split_stores(
             }
         }
     }
-    SplitRun::Ran(banner)
+    SplitRun::Ran(banner, std::mem::take(&mut written.days))
 }
 
 /// The previous month's and today's month store, read from disk; a corrupt
@@ -212,7 +251,7 @@ fn load_fresh(
         .flatten()
         .map(|month| {
             let (store, found) = WorkDayStore::load(data_dir, month.year(), month.month());
-            if let Some(file) = found
+            if let Some(LoadProblem::Corrupt(file)) = found
                 && !corrupt.iter().any(|known| known.file == file.file)
             {
                 corrupt.push(file);
@@ -222,27 +261,23 @@ fn load_fresh(
         .collect()
 }
 
-fn holds(store: &WorkDayStore, date: Date) -> bool {
-    store.year == date.year() && store.month == date.month()
-}
-
 /// Write each day into the store of its month and save every changed store;
 /// a store whose save failed is dropped from `stores`. Writes nothing when a
-/// receiving month could not be read. Each saved month is added to `saved`.
+/// receiving month could not be read. Each saved month is added to `written`.
 /// Returns whether every changed month was saved.
 fn write_split(
     days: &[WorkDay],
     stores: &mut Vec<WorkDayStore>,
     data_dir: &std::path::Path,
     banner: &mut Option<String>,
-    saved: &mut Vec<(i32, u32)>,
+    written: &mut Written,
 ) -> bool {
     let receives = |store: &WorkDayStore| days.iter().any(|day| holds(store, day.date));
     if let Some(unread) = stores.iter().find(|s| receives(s) && !s.is_loaded()) {
         append_banner(banner, not_loaded(unread));
         return false;
     }
-    let mut written = true;
+    let mut all_saved = true;
     stores.retain_mut(|store| {
         if !receives(store) {
             return true;
@@ -256,17 +291,17 @@ fn write_split(
         }
         match store.save(data_dir) {
             Ok(()) => {
-                saved.push((year, month));
+                written.months.push((year, month));
                 true
             }
             Err(e) => {
                 append_banner(banner, save_failed(&e));
-                written = false;
+                all_saved = false;
                 false
             }
         }
     });
-    written
+    all_saved
 }
 
 impl EasyHarvest {
@@ -294,8 +329,9 @@ impl EasyHarvest {
             &self.zone,
             edit_date,
         );
-        if let SplitRun::Ran(banner) = run {
+        if let SplitRun::Ran(banner, days) = run {
             self.midnight.pending = false;
+            self.midnight.split_days = days;
             if let Some(banner) = banner {
                 append_banner(&mut self.error_banner, banner);
             }
@@ -334,6 +370,7 @@ impl EasyHarvest {
     /// spec), precedent `sync_tray_phase`.
     pub(super) fn split_before_transition(&mut self) {
         if !self.midnight.pending {
+            self.recheck_split();
             return;
         }
         if self.work_day_edit.edit_mode {
@@ -351,8 +388,72 @@ impl EasyHarvest {
             None,
         );
         self.midnight.pending = false;
-        if let SplitRun::Ran(Some(banner)) = run {
-            append_banner(&mut self.error_banner, banner);
+        if let SplitRun::Ran(banner, days) = run {
+            self.midnight.split_days = days;
+            if let Some(banner) = banner {
+                append_banner(&mut self.error_banner, banner);
+            }
         }
+    }
+
+    /// Looks whether the month file came back from the sync with a real end
+    /// for the day the last split ended at midnight. That end stays; the
+    /// continuation the split invented for the days after it is removed where
+    /// nobody changed it, and the banner says so. Does nothing while a
+    /// work-day edit is open, and reads files only after a split.
+    ///
+    /// Synchronous in `update`: named exception to RSUI-08 (midnight-split
+    /// spec), precedent `sync_tray_phase`.
+    pub(super) fn recheck_split(&mut self) {
+        let Some((ended, continued)) = self.midnight.split_days.split_first() else {
+            return;
+        };
+        if self.work_day_edit.edit_mode {
+            return;
+        }
+        let data_dir = &self.settings.data_dir;
+        let read = |date: Date| WorkDayStore::load(data_dir, date.year(), date.month()).0;
+        let date = ended.date;
+        let mut months = vec![read(date)];
+        let is_replaced = months
+            .first()
+            .and_then(|m| m.get(date))
+            .is_some_and(|found| {
+                found != ended && !matches!(found.day_end(), None | Some(DayEnd::Midnight))
+            });
+        if !is_replaced {
+            return;
+        }
+        let continued = continued.to_vec();
+        for day in &continued {
+            if !months.iter().any(|m| holds(m, day.date)) {
+                months.push(read(day.date));
+            }
+        }
+        self.midnight.split_days.clear();
+        for mut month in months {
+            let before = month.all_days().count();
+            for day in &continued {
+                if month.get(day.date) == Some(day) {
+                    month.remove(day.date);
+                }
+            }
+            if month.all_days().count() == before {
+                if month.was_read() {
+                    self.show_work_month(month);
+                }
+            } else {
+                self.save_work_month(month);
+            }
+        }
+        append_banner(
+            &mut self.error_banner,
+            format!(
+                "The work day of {} was ended on another computer; that end is used instead of midnight. Check the days after it.",
+                date.swiss()
+            ),
+        );
+        #[cfg(not(target_os = "macos"))]
+        self.sync_tray_phase();
     }
 }

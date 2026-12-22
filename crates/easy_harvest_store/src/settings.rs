@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use super::StoreError;
-use super::io::{CorruptFile, Loaded};
+use super::io::{CorruptFile, LoadProblem, Loaded};
+use super::tracked::{Seen, write_changes};
 use easy_harvest_core::state::settings::Settings;
 
 fn settings_path(data_dir: &Path) -> PathBuf {
@@ -33,18 +34,15 @@ pub enum SettingsFile {
 /// Load `settings.json` from `data_dir`, or the [`defaults`] in `data_dir` when the file is
 /// missing, corrupt or unreadable. The result is [`Settings::normalized`] and names `data_dir`.
 ///
-/// The second value is the corrupt-file report when the file was corrupt.
-pub fn load(data_dir: &Path) -> (Settings, Option<CorruptFile>) {
+/// The second value says why an existing file could not be used.
+pub fn load(data_dir: &Path) -> (Settings, Option<LoadProblem>) {
     let (settings, file) = load_checked(data_dir);
-    let backup = match file {
-        SettingsFile::Corrupt(backup) => Some(backup),
-        SettingsFile::Unreadable(e) => {
-            tracing::warn!(path = ?e.path(), error = %e, "failed to read file, treating as missing");
-            None
-        }
+    let problem = match file {
+        SettingsFile::Corrupt(corrupt) => Some(LoadProblem::Corrupt(corrupt)),
+        SettingsFile::Unreadable(e) => Some(LoadProblem::Unreadable(e)),
         SettingsFile::Found | SettingsFile::Missing => None,
     };
-    (settings, backup)
+    (settings, problem)
 }
 
 /// [`load`], also saying how the file was found, so a caller can tell a
@@ -62,7 +60,35 @@ pub fn load_checked(data_dir: &Path) -> (Settings, SettingsFile) {
     (settings.normalized(), file)
 }
 
-/// Persist the settings to `settings.json` in their data folder.
+/// What [`save_changes`] takes as already saved: `settings` as they are now.
+#[must_use]
+pub fn seen(settings: &Settings) -> Seen {
+    Seen::of(settings)
+}
+
+/// Save what changed in `settings` since `seen` to `settings.json` in their data folder.
+///
+/// Afterwards both hold what the file holds, with the changes another session made meanwhile.
+/// Returns the report of a file that was corrupt; the settings then replaced it.
+///
+/// # Errors
+///
+/// As [`super::Tracked::save`]; nothing is written then and both values stay.
+pub fn save_changes(
+    settings: &mut Settings,
+    seen: &mut Seen,
+) -> Result<Option<CorruptFile>, StoreError> {
+    let path = settings_path(&settings.data_dir);
+    let (mut saved, corrupt) = write_changes::<Settings>(&path, seen, settings, |_| None)?;
+    saved.data_dir = std::mem::take(&mut settings.data_dir);
+    saved.autostart = settings.autostart;
+    *settings = saved.normalized();
+    *seen = Seen::of(settings);
+    Ok(corrupt)
+}
+
+/// Write all of the settings to `settings.json` in their data folder, creating the folder: for
+/// a folder that holds none yet. Everything else goes through [`save_changes`].
 ///
 /// # Errors
 ///
@@ -96,7 +122,7 @@ mod tests {
     fn load_without_a_file_gives_the_defaults_in_that_folder() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (loaded, backup) = load(dir.path());
-        assert_eq!(backup, None);
+        assert!(backup.is_none());
         assert_eq!(loaded.data_dir, dir.path());
         assert_eq!(
             serde_json::to_value(&loaded).unwrap(),
@@ -120,7 +146,10 @@ mod tests {
         let (settings, file) = load_checked(dir.path());
         assert!(matches!(file, SettingsFile::Unreadable(_)), "{file:?}");
         assert_eq!(settings.data_dir, dir.path());
-        assert_eq!(load(dir.path()).1, None);
+        assert!(matches!(
+            load(dir.path()).1,
+            Some(LoadProblem::Unreadable(_))
+        ));
     }
 
     #[test]

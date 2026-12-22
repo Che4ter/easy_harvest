@@ -2,28 +2,18 @@
 
 use std::path::Path;
 
-use super::StoreError;
-use super::io::CorruptFile;
+use super::io::LoadProblem;
+use super::tracked::{Stored, Tracked};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 
-/// Load the adjustments from `overtime_adjustments.json` in `data_dir`, or the defaults when
-/// the file is missing or corrupt.
-///
-/// The second value is the corrupt-file report when the file was corrupt.
-pub fn load(data_dir: &Path) -> (OvertimeAdjustmentStore, Option<CorruptFile>) {
-    super::io::load_or_default(&data_dir.join("overtime_adjustments.json"))
+impl Stored for OvertimeAdjustmentStore {
+    const FILE_NAME: &'static str = "overtime_adjustments.json";
 }
 
-/// Persist the adjustments to `overtime_adjustments.json` in `data_dir`.
-///
-/// # Errors
-///
-/// - Returns [`StoreError::Write`] from creating the directory or the atomic write of the file, or [`StoreError::Serialize`] when the value cannot be turned into JSON.
-pub fn save(adjustments: &OvertimeAdjustmentStore, data_dir: &Path) -> Result<(), StoreError> {
-    super::io::create_dir(data_dir)?;
-    let path = data_dir.join("overtime_adjustments.json");
-    let json = super::io::to_json(&path, adjustments)?;
-    super::io::atomic_write(&path, &json)
+/// Load the adjustments from `overtime_adjustments.json` in `data_dir`, or empty ones when the file is missing or
+/// cannot be used; the second value says why it cannot.
+pub fn load(data_dir: &Path) -> (Tracked<OvertimeAdjustmentStore>, Option<LoadProblem>) {
+    Tracked::load(data_dir, None)
 }
 
 #[cfg(test)]
@@ -46,7 +36,7 @@ mod tests {
             hours: -10.0,
             reason: "Hours payout".into(),
         });
-        save(&store, dir.path()).unwrap();
+        Tracked::from(store).save(dir.path()).unwrap();
 
         let loaded = load(dir.path()).0;
         assert_eq!(loaded.next_id, 3);

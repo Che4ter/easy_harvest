@@ -1,11 +1,11 @@
-//! The one way the app saves `settings.json`, and `bootstrap.json` that points
-//! at it: never while `settings.json` could not be read at startup.
+//! The one way the app saves `settings.json`: only what this session changed, and
+//! never while the file could not be read at startup.
 
-use std::path::Path;
-
-use super::{EasyHarvest, append_banner};
+use super::{EasyHarvest, append_banner, append_problem_banner};
+use easy_harvest_core::state::settings::Settings;
+use easy_harvest_core::time::Date;
 use easy_harvest_store::StoreError;
-use easy_harvest_store::bootstrap::BootstrapConfig;
+use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::settings::SettingsFile;
 
 #[cfg(test)]
@@ -46,6 +46,16 @@ pub(super) enum SettingsSaveError {
     Store(#[from] StoreError),
 }
 
+/// The values the profile form shows and the balances are computed from.
+fn profile_of(settings: &Settings) -> (u64, u64, u32, Option<Date>) {
+    (
+        settings.total_weekly_hours.to_bits(),
+        settings.work_percentage.to_bits(),
+        settings.total_holiday_days_per_year,
+        settings.first_work_day,
+    )
+}
+
 impl EasyHarvest {
     /// Save the settings to `settings.json`, unless the file could not be
     /// read at startup: then nothing is written and [`SETTINGS_UNREADABLE`]
@@ -55,25 +65,19 @@ impl EasyHarvest {
             self.warn_settings_blocked();
             return Err(SettingsSaveError::Blocked);
         }
-        Ok(easy_harvest_store::settings::save(&self.settings)?)
-    }
-
-    /// Point `bootstrap.json` at `dir`, unless settings writes are blocked
-    /// (the app would leave the unread `settings.json` behind): then nothing
-    /// is written, [`SETTINGS_UNREADABLE`] is added to the error banner (once)
-    /// and `false` is returned. A write error replaces the error banner.
-    pub(super) fn save_bootstrap(&mut self, dir: &Path) -> bool {
-        if self.settings_writes == SettingsWrites::Blocked {
-            self.warn_settings_blocked();
-            return false;
+        let profile = profile_of(&self.settings);
+        let corrupt = easy_harvest_store::settings::save_changes(
+            &mut self.settings,
+            &mut self.settings_seen,
+        )?;
+        append_problem_banner(&mut self.error_banner, corrupt.map(LoadProblem::Corrupt));
+        // Another computer changed the profile meanwhile: show and use its values.
+        if profile_of(&self.settings) != profile {
+            self.fill_profile_form();
+            self.recompute_expected_hours();
+            self.recompute_vacation_summary();
         }
-        let bootstrap = BootstrapConfig {
-            data_dir: dir.to_path_buf(),
-        };
-        if let Err(e) = bootstrap.save() {
-            self.error_banner = Some(format!("Failed to save bootstrap config: {e}"));
-        }
-        true
+        Ok(())
     }
 
     /// Add [`SETTINGS_UNREADABLE`] to the error banner unless it shows already.
@@ -88,12 +92,15 @@ impl EasyHarvest {
     }
 
     /// [`Self::save_settings`]; a write error is added to the error banner.
-    pub(super) fn save_settings_or_warn(&mut self) {
-        if let Err(SettingsSaveError::Store(e)) = self.save_settings() {
+    /// Returns whether the settings were saved.
+    pub(super) fn save_settings_or_warn(&mut self) -> bool {
+        let result = self.save_settings();
+        if let Err(SettingsSaveError::Store(e)) = &result {
             append_banner(
                 &mut self.error_banner,
                 format!("Failed to save settings: {e}"),
             );
         }
+        result.is_ok()
     }
 }

@@ -5,7 +5,6 @@ use easy_harvest_core::time::Date;
 use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
-use super::update_channel_view;
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
     SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, caption, card_style,
@@ -13,6 +12,7 @@ use super::{
     month_abbr, nav_arrow_btn, outline_btn, outline_btn_sm, outline_btn_style, primary_btn,
     section_heading, suggestion_btn_style, toggle_active_style, toggle_inactive_style,
 };
+use super::{data_folder_view, update_channel_view};
 use crate::app::{EasyHarvest, EntryMsg, Message, OvertimeAdjustmentForm, SettingsMsg, TeamMsg};
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -64,7 +64,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         sections = sections.push(team_management_section(state));
     }
 
-    sections = sections.push(data_dir_section(state));
+    sections = sections.push(data_folder_view::section(state));
     if !address_missing {
         sections = sections.push(unsubmitted_section(state));
     }
@@ -151,6 +151,7 @@ fn wizard_credentials(state: &EasyHarvest) -> Element<'_, Message> {
             .font(FONT_REGULAR)
             .size(12)
             .color(TEXT_MUTED),
+            data_folder_view::note(state),
             field_label("Personal Access Token"),
             token_input(state),
             field_label("Account ID"),
@@ -794,54 +795,6 @@ fn holiday_task_suggestions(state: &EasyHarvest) -> Element<'_, Message> {
                 .into()
         }
     }
-}
-
-// ── Data directory section ────────────────────────────────────────────────────
-
-fn data_dir_section(state: &EasyHarvest) -> Element<'_, Message> {
-    let browse_btn =
-        outline_btn_sm("Browse…").on_press(Message::Settings(SettingsMsg::PickDataDir));
-
-    let save_row: Element<Message> = {
-        let btn = primary_btn("Apply").on_press(Message::Settings(SettingsMsg::SaveDataDir));
-
-        let feedback: Element<Message> = if state.settings_form.saved.data_dir {
-            text("Applied! Please restart the app for the change to take effect.")
-                .font(FONT_MEDIUM)
-                .size(12)
-                .color(SUCCESS)
-                .into()
-        } else {
-            Space::new().into()
-        };
-
-        row![btn, Space::new().width(10).height(10), feedback]
-            .align_y(Alignment::Center)
-            .into()
-    };
-
-    container(
-        column![
-            section_heading("Data Folder"),
-            caption("Your settings and local work-day records are stored here. Point this to a OneDrive or cloud folder to sync across devices."),
-            row![
-                text_input("Path…", &state.settings_form.data_dir_input)
-                    .on_input(|v| Message::Settings(SettingsMsg::DataDirChanged(v)))
-                    .size(13)
-                    .padding([8, 10])
-                    .style(input_style),
-                Space::new().width(8).height(8),
-                browse_btn,
-            ]
-            .align_y(Alignment::Center),
-            save_row,
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
-    .into()
 }
 
 // ── Team Lead Mode toggle ──────────────────────────────────────────────────

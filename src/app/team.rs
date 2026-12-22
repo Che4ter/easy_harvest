@@ -1,8 +1,8 @@
+use super::account::AccountRequest;
 use super::{
     EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
     Task, YearBalance,
 };
-use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::models::User;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::{cache::UserDirectoryCache, team::TeamMember};
@@ -129,8 +129,12 @@ impl EasyHarvest {
     /// Returns `true` on success, so mutating handlers that need to roll
     /// back an in-memory change on failure (rather than leave displayed data
     /// diverged from disk) can check it.
-    fn save_team_or_warn(&mut self) -> bool {
-        match store::team::save(&self.team_settings, &self.settings.data_dir) {
+    pub(super) fn save_team_or_warn(&mut self) -> bool {
+        match super::stores::save_store(
+            &mut self.team_settings,
+            &self.settings.data_dir,
+            &mut self.error_banner,
+        ) {
             Ok(()) => true,
             Err(e) => {
                 self.error_banner = Some(format!("Failed to save team settings: {e}"));
@@ -360,7 +364,11 @@ impl EasyHarvest {
             carryover: BTreeMap::new(),
             overtime_adjustments: OvertimeAdjustmentStore::default(),
         });
-        if let Err(e) = store::team::save(&self.team_settings, &self.settings.data_dir) {
+        if let Err(e) = super::stores::save_store(
+            &mut self.team_settings,
+            &self.settings.data_dir,
+            &mut self.error_banner,
+        ) {
             self.team_settings
                 .members
                 .retain(|m| m.harvest_user_id != harvest_user_id);
@@ -612,69 +620,6 @@ impl EasyHarvest {
         }
     }
 
-    /// Stores the member's next-year carryover, continues the chain and refreshes their statistics once it is complete.
-    fn on_team_carryover_sync_loaded(
-        &mut self,
-        id: i64,
-        r#gen: u64,
-        year: i32,
-        result: Result<(YearBalance, HolidayStats), String>,
-    ) -> Task<Message> {
-        if self.team.carryover_sync_gen.get(&id).copied().unwrap_or(0) != r#gen {
-            // Superseded by a newer reset for this member — discard.
-            return Task::none();
-        }
-        let next = year + 1;
-        let lead_weekly_hours = self.settings.total_weekly_hours;
-        if let Some(member) = self.team_settings.member_mut(id) {
-            match result {
-                Ok((balance, holidays)) => {
-                    let user_defined = member
-                        .carryover
-                        .get(&next)
-                        .is_some_and(|c| c.is_user_defined);
-                    if !user_defined {
-                        let epd = member.expected_hours_per_day(lead_weekly_hours);
-                        member.carryover.insert(
-                            next,
-                            YearCarryover {
-                                overtime_hours: balance.total_balance,
-                                holiday_hours: holidays.days_remaining * epd,
-                                ..Default::default()
-                            },
-                        );
-                    }
-                }
-                Err(_) => {
-                    member.carryover.entry(next).or_default();
-                }
-            }
-        }
-        self.save_team_or_warn();
-        let sync_task = self.update_team(TeamMsg::CarryoverSyncStart(id));
-        // If that was the last missing year, the member's displayed
-        // stats (computed earlier against incomplete carryover, since
-        // this chain runs sequentially over potentially many years)
-        // are now stale — refresh them. Without this, a card can show
-        // wrong overtime/vacation numbers until the next manual
-        // Refresh or Team page revisit.
-        let current_year = self.now.date().year();
-        let chain_finished = self.team_settings.member(id).is_some_and(|m| {
-            m.first_work_day.is_some_and(|fwd| {
-                first_missing_carryover_year(&m.carryover, fwd.year(), current_year).is_none()
-            })
-        });
-        if chain_finished {
-            let stats_task = match self.team_settings.member(id) {
-                Some(member) => self.load_team_member_stats_task(member),
-                None => Task::none(),
-            };
-            Task::batch([sync_task, stats_task])
-        } else {
-            sync_task
-        }
-    }
-
     fn on_team_adj_show_form(&mut self, id: i64) -> Task<Message> {
         self.team
             .adjustment_forms
@@ -800,7 +745,8 @@ impl EasyHarvest {
         }
         self.team.directory_loading = true;
         self.team.directory_error = None;
-        self.load_team_directory_task()
+        let task = self.load_team_directory_task();
+        self.for_account(AccountRequest::Directory, task)
     }
 
     /// Reloads the user directory from Harvest, bypassing the cache.
@@ -810,7 +756,8 @@ impl EasyHarvest {
         }
         self.team.directory_loading = true;
         self.team.directory_error = None;
-        self.load_team_directory_task()
+        let task = self.load_team_directory_task();
+        self.for_account(AccountRequest::Directory, task)
     }
 
     /// Stores the user directory and writes it to the cache file.

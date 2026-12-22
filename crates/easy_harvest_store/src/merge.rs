@@ -1,0 +1,384 @@
+//! Putting this session's change onto a file another session may have changed meanwhile.
+//!
+//! A three-way merge on JSON: `seen` is what this session last read or wrote, `mine` is what it
+//! wants to save, `theirs` is what the file holds now. Only the difference between `seen` and
+//! `mine` is applied to `theirs`; everything else, also a field only a newer version knows,
+//! stays as it is there.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Map, Value};
+
+/// The fields that tell which record a list element is, per kind of record; the first set whose
+/// fields the element all has is used. In this order because a layout card has an `id` too.
+const IDENTITIES: [&[&str]; 5] = [
+    // Team member.
+    &["harvest_user_id"],
+    // Favorite.
+    &["project_id", "task_id", "use_count"],
+    // Entry template: it has no id, so an edited one counts as removed and added.
+    &["label", "project_id", "task_id", "hours", "notes"],
+    // Card of the Projects page.
+    &["kind", "id"],
+    // Overtime adjustment, project budget.
+    &["id"],
+];
+
+/// `theirs` with the changes from `seen` to `mine` applied.
+pub(crate) fn merge(seen: &Value, mine: &Value, theirs: Value) -> Value {
+    if seen == mine {
+        return theirs;
+    }
+    match (seen, mine, theirs) {
+        (Value::Object(seen), Value::Object(mine), Value::Object(theirs)) => {
+            Value::Object(merge_fields(seen, mine, theirs))
+        }
+        (Value::Array(seen), Value::Array(mine), Value::Array(theirs)) => {
+            Value::Array(merge_items(seen, mine, &theirs))
+        }
+        (_, mine, _) => mine.clone(),
+    }
+}
+
+/// What `seen` counts as when it has no value where `mine` has one: an empty value of its kind,
+/// so that what both sides added is kept.
+fn or_empty(seen: Option<&Value>, mine: &Value) -> Value {
+    match (seen, mine) {
+        (Some(seen), _) => seen.clone(),
+        (None, Value::Object(_)) => Value::Object(Map::new()),
+        (None, Value::Array(_)) => Value::Array(Vec::new()),
+        (None, _) => Value::Null,
+    }
+}
+
+fn merge_fields(
+    seen: &Map<String, Value>,
+    mine: &Map<String, Value>,
+    mut theirs: Map<String, Value>,
+) -> Map<String, Value> {
+    let renumbered = renumber_added(seen, mine, &theirs);
+    let mine = renumbered.as_ref().unwrap_or(mine);
+    let keys: BTreeSet<&String> = seen.keys().chain(mine.keys()).collect();
+    for key in keys {
+        let (before, after) = (seen.get(key), mine.get(key));
+        if before == after || keeps_users_carryover(before, after, theirs.get(key)) {
+            continue;
+        }
+        let Some(after) = after else {
+            theirs.shift_remove(key);
+            continue;
+        };
+        // In place, so the file keeps the order of its fields.
+        let Some(found) = theirs.get_mut(key) else {
+            theirs.insert(key.clone(), after.clone());
+            continue;
+        };
+        *found = match key.as_str() {
+            "next_id" => found.as_u64().max(after.as_u64()).into(),
+            "use_count" => added_uses(before, after, found),
+            // One result: its fields belong together.
+            _ if after.get("is_user_defined").is_some() => after.clone(),
+            _ => merge(&or_empty(before, after), after, found.take()),
+        };
+    }
+    theirs
+}
+
+/// Whether the year carryover in the file was typed by the user on another computer and the
+/// change here is only an automatic one.
+fn keeps_users_carryover(
+    before: Option<&Value>,
+    after: Option<&Value>,
+    theirs: Option<&Value>,
+) -> bool {
+    let typed = |value: Option<&Value>| {
+        value
+            .and_then(|v| v.get("is_user_defined"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    typed(theirs) && !typed(before) && !typed(after)
+}
+
+/// The use counter in the file plus the uses this session added.
+fn added_uses(before: Option<&Value>, after: &Value, theirs: &Value) -> Value {
+    let count = |value: &Value| value.as_u64().unwrap_or(0);
+    let added = count(after).saturating_sub(before.map_or(0, count));
+    count(theirs)
+        .saturating_add(added)
+        .min(u64::from(u32::MAX))
+        .into()
+}
+
+/// The records of a store with running ids (`next_id` and `years`).
+fn records(store: &Map<String, Value>) -> impl Iterator<Item = &Value> {
+    store
+        .get("years")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(Map::values)
+        .filter_map(Value::as_array)
+        .flatten()
+}
+
+/// Two sessions give their first new record the same id. A record added here whose id the file
+/// has meanwhile given to another one gets the next free id; `None` when nothing collides.
+fn renumber_added(
+    seen: &Map<String, Value>,
+    mine: &Map<String, Value>,
+    theirs: &Map<String, Value>,
+) -> Option<Map<String, Value>> {
+    let ids = |store| -> BTreeSet<u64> {
+        records(store)
+            .filter_map(|record| record.get("id")?.as_u64())
+            .collect()
+    };
+    let next_id = |store: &Map<String, Value>| store.get("next_id").and_then(Value::as_u64);
+    let mut next = next_id(mine)?.max(next_id(theirs)?);
+    let (seen, theirs) = (ids(seen), ids(theirs));
+    let taken: BTreeSet<u64> = ids(mine)
+        .into_iter()
+        .filter(|id| theirs.contains(id) && !seen.contains(id))
+        .collect();
+    if taken.is_empty() {
+        return None;
+    }
+    let mut mine = mine.clone();
+    let years = mine.get_mut("years").and_then(Value::as_object_mut)?;
+    for record in years
+        .values_mut()
+        .filter_map(Value::as_array_mut)
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        if record
+            .get("id")
+            .and_then(Value::as_u64)
+            .is_some_and(|id| taken.contains(&id))
+        {
+            record.insert("id".to_owned(), next.into());
+            next += 1;
+        }
+    }
+    mine.insert("next_id".to_owned(), next.into());
+    Some(mine)
+}
+
+/// Which record `item` is, as a text to compare.
+fn identity(item: &Value) -> String {
+    IDENTITIES
+        .iter()
+        .find_map(|fields| {
+            let values: Option<Vec<String>> = fields
+                .iter()
+                .map(|field| item.get(field).map(Value::to_string))
+                .collect();
+            // The counter only tells a favorite from a template; it is not part of the identity.
+            values.map(|values| {
+                let id = values
+                    .iter()
+                    .zip(*fields)
+                    .filter(|(_, f)| **f != "use_count");
+                id.map(|(value, _)| value.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+        })
+        .unwrap_or_else(|| item.to_string())
+}
+
+/// The items with their identity and, for equal ones, which of them it is.
+fn keyed(items: &[Value]) -> Vec<((String, usize), &Value)> {
+    let mut count: BTreeMap<String, usize> = BTreeMap::new();
+    items
+        .iter()
+        .map(|item| {
+            let id = identity(item);
+            let nth = count.entry(id.clone()).or_default();
+            *nth += 1;
+            ((id, *nth), item)
+        })
+        .collect()
+}
+
+fn merge_items(seen: &[Value], mine: &[Value], theirs: &[Value]) -> Vec<Value> {
+    let (seen, mine, theirs) = (keyed(seen), keyed(mine), keyed(theirs));
+    let before: BTreeMap<_, _> = seen.iter().map(|(key, item)| (key, *item)).collect();
+    let after: BTreeMap<_, _> = mine.iter().map(|(key, item)| (key, *item)).collect();
+    let found: BTreeMap<_, _> = theirs.iter().map(|(key, item)| (key, *item)).collect();
+
+    let result = |key: &(String, usize)| -> Option<Value> {
+        match (before.get(key), after.get(key), found.get(key)) {
+            // Removed here, or removed there and not changed here.
+            (Some(_), None, _) => None,
+            (Some(before), Some(after), None) if before == after => None,
+            (before, Some(after), Some(found)) => Some(merge(
+                &or_empty(before.copied(), after),
+                after,
+                (*found).clone(),
+            )),
+            (_, Some(after), None) => Some((*after).clone()),
+            (None, None, found) => found.map(|found| (*found).clone()),
+        }
+    };
+
+    // Unless this session changed the order, the order in the file stays.
+    let kept = seen
+        .iter()
+        .map(|(key, _)| key)
+        .filter(|k| after.contains_key(k));
+    let old_ones = mine.iter().map(|(key, _)| key).take(kept.clone().count());
+    let (first, second) = if kept.eq(old_ones) {
+        (&theirs, &mine)
+    } else {
+        (&mine, &theirs)
+    };
+    let in_first: BTreeSet<_> = first.iter().map(|(key, _)| key).collect();
+    first
+        .iter()
+        .chain(second.iter().filter(|(key, _)| !in_first.contains(key)))
+        .filter_map(|(key, _)| result(key))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_changed_fields_are_applied() {
+        let seen = json!({"a": 1, "b": 1, "c": 1});
+        let mine = json!({"a": 2, "b": 1});
+        let theirs = json!({"new_field": true, "a": 1, "c": 1, "b": 5});
+        // Compared as text: the order of the fields stays too.
+        assert_eq!(
+            merge(&seen, &mine, theirs).to_string(),
+            r#"{"new_field":true,"a":2,"b":5}"#
+        );
+    }
+
+    #[test]
+    fn both_additions_to_a_set_are_kept_and_a_removal_is_applied() {
+        assert_eq!(
+            merge(&json!([1, 2]), &json!([2, 3]), json!([1, 2, 4])),
+            json!([2, 4, 3])
+        );
+    }
+
+    fn adjustment(id: u64, reason: &str) -> Value {
+        json!({"id": id, "date": "2025-01-10", "hours": 1.0, "reason": reason})
+    }
+
+    #[test]
+    fn two_new_records_with_the_same_id_are_both_kept_with_their_own_id() {
+        let seen = json!({"next_id": 0, "years": {}});
+        let mine = json!({"next_id": 1, "years": {"2025": [adjustment(0, "mine")]}});
+        let theirs = json!({"next_id": 1, "years": {"2025": [adjustment(0, "theirs")]}});
+        assert_eq!(
+            merge(&seen, &mine, theirs),
+            json!({"next_id": 2, "years": {"2025": [adjustment(0, "theirs"), adjustment(1, "mine")]}})
+        );
+    }
+
+    #[test]
+    fn a_deleted_record_is_deleted_and_the_others_stay() {
+        let seen =
+            json!({"next_id": 2, "years": {"2025": [adjustment(0, "a"), adjustment(1, "b")]}});
+        let mine = json!({"next_id": 2, "years": {"2025": [adjustment(1, "b")]}});
+        let theirs = json!({"next_id": 3, "years": {
+            "2025": [adjustment(0, "a"), adjustment(1, "b"), adjustment(2, "c")]
+        }});
+        assert_eq!(
+            merge(&seen, &mine, theirs),
+            json!({"next_id": 3, "years": {"2025": [adjustment(1, "b"), adjustment(2, "c")]}})
+        );
+    }
+
+    #[test]
+    fn a_record_deleted_there_stays_deleted_unless_it_was_changed_here() {
+        let seen = json!([{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]);
+        let mine = json!([{"id": 1, "name": "a"}, {"id": 2, "name": "changed"}]);
+        assert_eq!(
+            merge(&seen, &mine, json!([])),
+            json!([{"id": 2, "name": "changed"}])
+        );
+    }
+
+    #[test]
+    fn uses_of_a_favorite_add_up() {
+        let favorite = |count: u32, pinned: bool| json!([{"project_id": 1, "task_id": 2, "is_pinned": pinned, "use_count": count}]);
+        assert_eq!(
+            merge(&favorite(3, false), &favorite(4, false), favorite(8, true)),
+            favorite(9, true)
+        );
+        assert_eq!(
+            merge(&json!([]), &favorite(1, false), favorite(8, true))[0]["use_count"],
+            9
+        );
+    }
+
+    fn template(label: &str) -> Value {
+        json!({"label": label, "project_id": 1, "task_id": 2, "hours": "", "notes": ""})
+    }
+
+    #[test]
+    fn a_new_order_is_kept_with_the_others_additions_at_the_end() {
+        let (a, b, c) = (template("a"), template("b"), template("c"));
+        assert_eq!(
+            merge(&json!([a, b]), &json!([b, a]), json!([a, b, c])),
+            json!([b, a, c])
+        );
+        // An item put in front of the others is a new order too.
+        assert_eq!(
+            merge(&json!([a, b]), &json!([c, a, b]), json!([a, b])),
+            json!([c, a, b])
+        );
+    }
+
+    #[test]
+    fn adding_and_removing_leaves_the_order_of_the_file() {
+        let (a, b, c) = (template("a"), template("b"), template("c"));
+        assert_eq!(
+            merge(&json!([a, b]), &json!([b, c]), json!([b, a])),
+            json!([b, c])
+        );
+        // Two equal templates are two templates.
+        assert_eq!(
+            merge(&json!([a, a]), &json!([a]), json!([a, a, b])),
+            json!([a, b])
+        );
+    }
+
+    #[test]
+    fn an_automatic_carryover_never_replaces_a_typed_one_from_another_computer() {
+        let entry =
+            |hours: f64, typed: bool| json!({"overtime_hours": hours, "is_user_defined": typed});
+        let typed = json!({"2025": entry(7.0, true)});
+        for (seen, mine) in [
+            (json!({}), json!({"2025": entry(1.0, false)})),
+            (json!({"2025": entry(1.0, false)}), json!({})),
+        ] {
+            assert_eq!(merge(&seen, &mine, typed.clone()), typed);
+        }
+        // The user's own new value wins, whole.
+        let mine = json!({"2025": entry(9.0, true)});
+        assert_eq!(merge(&json!({}), &mine, typed), mine);
+    }
+
+    #[test]
+    fn a_nested_store_of_a_member_is_merged_too() {
+        let member = |percentage: f64, adjustments: Value| {
+            json!([{"harvest_user_id": 7, "work_percentage": percentage,
+                    "overtime_adjustments": {"next_id": 1, "years": {"2025": adjustments}}}])
+        };
+        assert_eq!(
+            merge(
+                &member(1.0, json!([])),
+                &member(0.8, json!([])),
+                member(1.0, json!([adjustment(0, "theirs")]))
+            ),
+            member(0.8, json!([adjustment(0, "theirs")]))
+        );
+    }
+}

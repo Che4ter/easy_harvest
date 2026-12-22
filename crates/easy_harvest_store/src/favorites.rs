@@ -2,34 +2,24 @@
 
 use std::path::Path;
 
-use super::StoreError;
-use super::io::CorruptFile;
+use super::io::LoadProblem;
+use super::tracked::{Stored, Tracked};
 use easy_harvest_core::state::favorites::Favorites;
 
-/// Load the favorites from `favorites.json` in `data_dir`, or the defaults when the file is
-/// missing or corrupt.
-///
-/// The second value is the corrupt-file report when the file was corrupt.
-pub fn load(data_dir: &Path) -> (Favorites, Option<CorruptFile>) {
-    let path = data_dir.join("favorites.json");
-    super::io::load_or_default(&path)
+impl Stored for Favorites {
+    const FILE_NAME: &'static str = "favorites.json";
 }
 
-/// Persist the favorites to `favorites.json` in `data_dir`.
-///
-/// # Errors
-///
-/// - Returns [`StoreError::Write`] from creating the directory or the atomic write of the file, or [`StoreError::Serialize`] when the value cannot be turned into JSON.
-pub fn save(favorites: &Favorites, data_dir: &Path) -> Result<(), StoreError> {
-    super::io::create_dir(data_dir)?;
-    let path = data_dir.join("favorites.json");
-    let json = super::io::to_json(&path, favorites)?;
-    super::io::atomic_write(&path, &json)
+/// Load the favorites from `favorites.json` in `data_dir`, or empty ones when the file is missing or
+/// cannot be used; the second value says why it cannot.
+pub fn load(data_dir: &Path) -> (Tracked<Favorites>, Option<LoadProblem>) {
+    Tracked::load(data_dir, None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::io::CorruptFile;
 
     #[test]
     fn test_save_and_load_roundtrip() {
@@ -38,10 +28,10 @@ mod tests {
         fav.record_use(10, 200);
         fav.record_use(10, 200);
         fav.toggle_pin(11, 202);
-        save(&fav, dir.path()).expect("save failed");
+        Tracked::from(fav).save(dir.path()).expect("save failed");
 
         // `entries` is private to core: read the loaded value through its JSON form.
-        let loaded = serde_json::to_value(load(dir.path()).0).unwrap();
+        let loaded = serde_json::to_value(&*load(dir.path()).0).unwrap();
         let entries = loaded["entries"].as_array().unwrap();
         assert_eq!(entries.len(), 2);
         let backend = entries.iter().find(|e| e["task_id"] == 200).unwrap();
@@ -53,7 +43,7 @@ mod tests {
     #[test]
     fn test_load_returns_default_for_missing_file() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let fav = serde_json::to_value(load(dir.path()).0).unwrap();
+        let fav = serde_json::to_value(&*load(dir.path()).0).unwrap();
         assert_eq!(fav["entries"], serde_json::json!([]));
     }
 
@@ -63,28 +53,33 @@ mod tests {
         let file = dir.path().join("favorites.json");
         std::fs::write(&file, b"not json").unwrap();
         let (_, corrupt) = load(dir.path());
+        let Some(LoadProblem::Corrupt(corrupt)) = corrupt else {
+            panic!("expected a corrupt report");
+        };
         assert_eq!(
             corrupt,
-            Some(CorruptFile {
+            CorruptFile {
                 file,
                 backup: Some(dir.path().join("favorites.json.corrupt")),
-            })
+            }
         );
     }
 
     #[test]
     fn load_of_a_missing_file_reports_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(load(dir.path()).1, None);
+        assert!(load(dir.path()).1.is_none());
     }
 
     #[test]
-    fn save_into_a_data_dir_that_is_a_file_is_a_write_error_naming_it() {
+    fn save_into_a_data_dir_that_is_a_file_is_an_error_naming_it() {
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().join("data");
         std::fs::write(&data_dir, b"x").unwrap();
-        let err = save(&Favorites::default(), &data_dir).unwrap_err();
-        assert!(matches!(err, StoreError::Write { .. }));
+        let err = Tracked::from(Favorites::default())
+            .save(&data_dir)
+            .unwrap_err();
+        assert!(matches!(err, crate::StoreError::FolderMissing { .. }));
         assert_eq!(err.path(), Some(data_dir.as_path()));
     }
 }

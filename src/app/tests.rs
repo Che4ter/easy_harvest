@@ -1167,6 +1167,7 @@ fn work_day_resume_clears_the_midnight_flag() {
     day.set_start(Some(Stamp::new(Time::new(9, 0, 0).unwrap(), offset)));
     day.set_end(Some(Stamp::new(DayEnd::Midnight, offset)));
     app.work_day_store.set(day.clone());
+    app.work_day_store.save(dir.path()).unwrap();
 
     drop(app.update_work_day(WorkDayMsg::Resume));
     let resumed = app.work_day_store.get_or_default(app.now.date());
@@ -1177,6 +1178,7 @@ fn work_day_resume_clears_the_midnight_flag() {
     let ended_at = Time::new(10, 0, 0).unwrap();
     day.set_end(Some(Stamp::new(DayEnd::At(ended_at), offset)));
     app.work_day_store.set(day);
+    app.work_day_store.save(dir.path()).unwrap();
     drop(app.update_work_day(WorkDayMsg::Resume));
     let resumed = app.work_day_store.get_or_default(app.now.date());
     assert_eq!(resumed.breaks.len(), 1);
@@ -2822,10 +2824,7 @@ fn adj_delete_rolls_back_on_save_failure() {
     app.team_settings.members.push(m);
     // Save the initial state successfully first, then block the data dir so
     // only the delete's save fails.
-    drop(easy_harvest_store::team::save(
-        &app.team_settings,
-        &app.settings.data_dir,
-    ));
+    app.team_settings.save(&app.settings.data_dir).unwrap();
     let blocked = dir.path().join("blocked");
     std::fs::write(&blocked, b"not a directory").unwrap();
     app.settings.data_dir = blocked;
@@ -4268,7 +4267,7 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
                 notes: format!("note {i}"),
             });
     }
-    easy_harvest_store::templates::save(&app.templates, dir).unwrap();
+    app.templates.save(dir).unwrap();
     // Load as startup / a data-folder change does, so the list is built from disk.
     app.set_templates(easy_harvest_store::templates::load(dir).0);
     app
@@ -4825,7 +4824,8 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
         data_dir: dir.path().to_path_buf(),
     };
     let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
-    let banner = load_startup_stores(&bootstrap, Some(report), (now, &Zone::utc()), false).banner;
+    let banner =
+        load_startup_stores(&bootstrap, Some(report.into()), (now, &Zone::utc()), false).banner;
     assert_eq!(
         banner,
         Some(format!(

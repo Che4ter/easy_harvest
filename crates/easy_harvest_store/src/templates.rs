@@ -2,29 +2,18 @@
 
 use std::path::Path;
 
-use super::StoreError;
-use super::io::CorruptFile;
+use super::io::LoadProblem;
+use super::tracked::{Stored, Tracked};
 use easy_harvest_core::state::templates::Templates;
 
-/// Load the templates from `templates.json` in `data_dir`, or the defaults when the file is
-/// missing or corrupt.
-///
-/// The second value is the corrupt-file report when the file was corrupt.
-pub fn load(data_dir: &Path) -> (Templates, Option<CorruptFile>) {
-    let path = data_dir.join("templates.json");
-    super::io::load_or_default(&path)
+impl Stored for Templates {
+    const FILE_NAME: &'static str = "templates.json";
 }
 
-/// Persist the templates to `templates.json` in `data_dir`.
-///
-/// # Errors
-///
-/// - Returns [`StoreError::Write`] from creating the directory or the atomic write of the file, or [`StoreError::Serialize`] when the value cannot be turned into JSON.
-pub fn save(templates: &Templates, data_dir: &Path) -> Result<(), StoreError> {
-    super::io::create_dir(data_dir)?;
-    let path = data_dir.join("templates.json");
-    let json = super::io::to_json(&path, templates)?;
-    super::io::atomic_write(&path, &json)
+/// Load the templates from `templates.json` in `data_dir`, or empty ones when the file is missing or
+/// cannot be used; the second value says why it cannot.
+pub fn load(data_dir: &Path) -> (Tracked<Templates>, Option<LoadProblem>) {
+    Tracked::load(data_dir, None)
 }
 
 #[cfg(test)]
@@ -57,7 +46,7 @@ mod tests {
             hours: String::new(),
             notes: String::new(),
         });
-        save(&t, dir.path()).unwrap();
+        Tracked::from(t).save(dir.path()).unwrap();
 
         let loaded = load(dir.path()).0;
         assert_eq!(loaded.entries.len(), 2);
@@ -79,7 +68,7 @@ mod tests {
             hours: String::new(),
             notes: String::new(),
         });
-        save(&t, dir.path()).unwrap();
+        Tracked::from(t).save(dir.path()).unwrap();
 
         let mut t2 = Templates::default();
         t2.entries.push(EntryTemplate {
@@ -89,7 +78,9 @@ mod tests {
             hours: String::new(),
             notes: String::new(),
         });
-        save(&t2, dir.path()).unwrap();
+        let mut saved = load(dir.path()).0;
+        *saved = t2;
+        saved.save(dir.path()).unwrap();
 
         let loaded = load(dir.path()).0;
         assert_eq!(loaded.entries.len(), 1);

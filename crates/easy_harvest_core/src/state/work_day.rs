@@ -137,7 +137,7 @@ fn span(from: Option<Timestamp>, to: Option<Timestamp>) -> Duration {
 ///
 /// Write the end through [`Break::set_end`], which keeps `ends_at_midnight`
 /// set only while `end` is `Some`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Break {
     pub start: Time,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -200,7 +200,7 @@ impl Break {
 /// `store::persistence::WorkDayStore`. Each time carries the UTC offset it
 /// was recorded at when known; write times through the setters, which keep
 /// `ends_at_midnight` set only while `end_time` is `Some`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkDay {
     pub date: Date,
     pub start_time: Option<Time>,

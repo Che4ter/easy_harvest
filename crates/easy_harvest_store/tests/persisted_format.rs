@@ -46,6 +46,7 @@ use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::state::templates::Templates;
 use easy_harvest_core::state::work_day::DayEnd;
 use easy_harvest_core::time::{Date, Time, Zone};
+use easy_harvest_store::Tracked;
 use easy_harvest_store::bootstrap::BootstrapConfig;
 use easy_harvest_store::persistence::WorkDayStore;
 use serde::de::DeserializeOwned;
@@ -339,24 +340,24 @@ fn generate_persisted_fixtures() {
     }
     work_days.save(&dir).unwrap();
 
-    easy_harvest_store::favorites::save(&from_json::<Favorites>(FAVORITES), &dir).unwrap();
-    easy_harvest_store::templates::save(&from_json::<Templates>(TEMPLATES), &dir).unwrap();
-    easy_harvest_store::overtime_adjustments::save(
-        &from_json::<OvertimeAdjustmentStore>(OVERTIME_ADJUSTMENTS),
-        &dir,
-    )
-    .unwrap();
-    easy_harvest_store::project_budgets::save(
-        &from_json::<ProjectBudgetStore>(PROJECT_BUDGETS),
-        &dir,
-    )
-    .unwrap();
-    easy_harvest_store::project_tracking_layout::save(
-        &from_json::<ProjectTrackingLayout>(TRACKING_LAYOUT),
-        &dir,
-    )
-    .unwrap();
-    easy_harvest_store::team::save(&from_json::<TeamSettings>(TEAM), &dir).unwrap();
+    Tracked::from(from_json::<Favorites>(FAVORITES))
+        .save(&dir)
+        .unwrap();
+    Tracked::from(from_json::<Templates>(TEMPLATES))
+        .save(&dir)
+        .unwrap();
+    Tracked::from(from_json::<OvertimeAdjustmentStore>(OVERTIME_ADJUSTMENTS))
+        .save(&dir)
+        .unwrap();
+    Tracked::from(from_json::<ProjectBudgetStore>(PROJECT_BUDGETS))
+        .save(&dir)
+        .unwrap();
+    Tracked::from(from_json::<ProjectTrackingLayout>(TRACKING_LAYOUT))
+        .save(&dir)
+        .unwrap();
+    Tracked::from(from_json::<TeamSettings>(TEAM))
+        .save(&dir)
+        .unwrap();
     easy_harvest_store::cache::save_projects(&from_json::<ProjectCache>(PROJECT_CACHE), &dir)
         .unwrap();
     easy_harvest_store::cache::save_user_directory(
@@ -428,9 +429,9 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     macro_rules! store {
         ($module:ident, $rel:expr) => {
             if src.join($rel).exists() {
-                let (value, backup) = easy_harvest_store::$module::load(src);
+                let (mut value, backup) = easy_harvest_store::$module::load(src);
                 note_corrupt($rel, backup.is_some(), &mut bad);
-                easy_harvest_store::$module::save(&value, out).unwrap();
+                value.save(out).unwrap();
             }
         };
     }
@@ -439,15 +440,15 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     store!(overtime_adjustments, "overtime_adjustments.json");
     if src.join("project_budgets.json").exists() {
         let today = easy_harvest_core::time::Date::new(2026, 12, 31).unwrap();
-        let (value, backup) = easy_harvest_store::project_budgets::load(src, today);
+        let (mut value, backup) = easy_harvest_store::project_budgets::load(src, today);
         note_corrupt("project_budgets.json", backup.is_some(), &mut bad);
-        easy_harvest_store::project_budgets::save(&value, out).unwrap();
+        value.save(out).unwrap();
     }
     store!(team, "team_settings.json");
     if src.join("project_tracking_layout.json").exists() {
-        let (layout, backup) = easy_harvest_store::project_tracking_layout::load(src);
+        let (mut layout, backup) = easy_harvest_store::project_tracking_layout::load(src);
         note_corrupt("project_tracking_layout.json", backup.is_some(), &mut bad);
-        easy_harvest_store::project_tracking_layout::save(&layout, out).unwrap();
+        layout.save(out).unwrap();
     }
     if src.join("settings.json").exists() {
         let (mut settings, backup) = easy_harvest_store::settings::load(src);
@@ -636,7 +637,7 @@ fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
     let work = tempfile::tempdir().unwrap();
     copy_tree(&legacy_fixture_dir(), work.path());
 
-    let (store, backup) = easy_harvest_store::project_budgets::load(
+    let (mut store, backup) = easy_harvest_store::project_budgets::load(
         work.path(),
         easy_harvest_core::time::Date::new(2026, 12, 31).unwrap(),
     );
@@ -652,7 +653,7 @@ fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
     assert_eq!(budgets[0].task_ids, [2001]);
     assert_eq!(budgets[1].task_ids, Vec::<i64>::new());
 
-    easy_harvest_store::project_budgets::save(&store, work.path()).unwrap();
+    store.save(work.path()).unwrap();
     let rewritten: serde_json::Value =
         serde_json::from_slice(&fs::read(work.path().join("project_budgets.json")).unwrap())
             .unwrap();

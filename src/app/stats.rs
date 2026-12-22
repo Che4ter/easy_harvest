@@ -297,9 +297,10 @@ impl EasyHarvest {
                 reason: validated.reason,
             },
         );
-        if let Err(e) = easy_harvest_store::overtime_adjustments::save(
-            &self.overtime_adjustments,
+        if let Err(e) = super::stores::save_store(
+            &mut self.overtime_adjustments,
             &self.settings.data_dir,
+            &mut self.error_banner,
         ) {
             // Roll back the in-memory change so displayed data matches disk,
             // and leave the form open so the user can retry.
@@ -332,9 +333,10 @@ impl EasyHarvest {
         self.overtime_adjustments
             .adjustments_for_mut(year)
             .retain(|a| a.id != id);
-        if let Err(e) = easy_harvest_store::overtime_adjustments::save(
-            &self.overtime_adjustments,
+        if let Err(e) = super::stores::save_store(
+            &mut self.overtime_adjustments,
             &self.settings.data_dir,
+            &mut self.error_banner,
         ) {
             // Roll back so displayed data matches disk.
             self.overtime_adjustments

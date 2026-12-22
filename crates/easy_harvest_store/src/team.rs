@@ -1,33 +1,19 @@
 //! `team_settings.json` in the data folder.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use super::StoreError;
-use super::io::CorruptFile;
+use super::io::LoadProblem;
+use super::tracked::{Stored, Tracked};
 use easy_harvest_core::state::team::TeamSettings;
 
-fn path(data_dir: &Path) -> PathBuf {
-    data_dir.join("team_settings.json")
+impl Stored for TeamSettings {
+    const FILE_NAME: &'static str = "team_settings.json";
 }
 
-/// Load the team settings from `team_settings.json` in `data_dir`, or the defaults when the
-/// file is missing or corrupt.
-///
-/// The second value is the corrupt-file report when the file was corrupt.
-pub fn load(data_dir: &Path) -> (TeamSettings, Option<CorruptFile>) {
-    super::io::load_or_default(&path(data_dir))
-}
-
-/// Persist the team settings in `data_dir`.
-///
-/// # Errors
-///
-/// - Returns [`StoreError::Write`] from creating the directory or the atomic write of the file, or [`StoreError::Serialize`] when the value cannot be turned into JSON.
-pub fn save(team_settings: &TeamSettings, data_dir: &Path) -> Result<(), StoreError> {
-    super::io::create_dir(data_dir)?;
-    let path = path(data_dir);
-    let json = super::io::to_json(&path, team_settings)?;
-    super::io::atomic_write(&path, &json)
+/// Load the team settings from `team_settings.json` in `data_dir`, or empty ones when the file is missing or
+/// cannot be used; the second value says why it cannot.
+pub fn load(data_dir: &Path) -> (Tracked<TeamSettings>, Option<LoadProblem>) {
+    Tracked::load(data_dir, None)
 }
 
 #[cfg(test)]
@@ -61,7 +47,7 @@ mod tests {
             carryover,
             overtime_adjustments: OvertimeAdjustmentStore::default(),
         });
-        save(&ts, dir.path()).unwrap();
+        Tracked::from(ts).save(dir.path()).unwrap();
 
         let loaded = load(dir.path()).0;
         assert_eq!(loaded.members.len(), 1);

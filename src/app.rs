@@ -19,7 +19,7 @@ use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_platform::autostart;
 use easy_harvest_store::bootstrap::BootstrapConfig;
 use easy_harvest_store::persistence::WorkDayStore;
-use easy_harvest_store::settings::SettingsFile;
+use easy_harvest_store::{Seen, Tracked};
 use easy_harvest_update::installer::{InstallError, UpdateAssets};
 use easy_harvest_update::release::Channel;
 
@@ -41,16 +41,22 @@ pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
     e.to_string()
 }
 
+mod account;
 mod assignments;
 mod billable;
+mod carryover;
 mod clock;
+mod data_folder;
 mod entries;
 mod midnight;
+mod profile;
 mod project_tracking;
 mod running_timer;
 mod settings;
 mod settings_save;
+mod startup;
 mod stats;
+mod stores;
 mod subscription;
 
 pub use clock::{Clock, system_now};
@@ -82,6 +88,10 @@ pub use settings::{
     SavedNotices, SettingsFormState, TemplateFormState, ValidatedCarryover, ValidatedProfile,
 };
 pub use settings_save::SettingsWrites;
+#[cfg(test)]
+use startup::StartupStores;
+pub(crate) use startup::{append_banner, append_problem_banner};
+use startup::{initial_settings_form, join_notices, load_credentials, load_startup_stores};
 pub use stats::OvertimeAdjustmentForm;
 pub use stats::StatsMsg;
 pub use team::{TeamMemberForm, TeamMemberStats, TeamMsg, TeamPageState};
@@ -253,6 +263,8 @@ pub struct EasyHarvest {
     /// The clock's time zone as of the current message; durations and offsets use it.
     pub zone: Zone,
     pub settings: Settings,
+    /// What `settings.json` held when it was last read or written; a save writes the difference.
+    pub settings_seen: Seen,
     /// Whether settings saves may write `settings.json` (not after an unreadable startup load).
     pub settings_writes: SettingsWrites,
     pub client: Option<HarvestClient>,
@@ -262,12 +274,14 @@ pub struct EasyHarvest {
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
     pub harvest_user_id: Option<i64>,
+    /// Requests to stop when the user logs out.
+    account_requests: std::collections::HashMap<account::AccountRequest, iced::task::Handle>,
     /// Whether the authenticated account has Harvest Administrator access.
     /// Resolved from `/v2/users/me` on each connect; not persisted, since it
     /// depends on the live token rather than a saved preference.
     pub harvest_user_is_admin: bool,
     pub assignments: Vec<ProjectAssignment>,
-    pub favorites: Favorites,
+    pub favorites: Tracked<Favorites>,
     pub current_date: Date,
     pub entries: Vec<TimeEntry>,
     pub entry_form: Option<EntryForm>,
@@ -319,7 +333,7 @@ pub struct EasyHarvest {
     pub vacation: VacationPageState,
     pub billable: BillablePageState,
     pub project_tracking: ProjectTrackingPageState,
-    pub team_settings: easy_harvest_core::state::team::TeamSettings,
+    pub team_settings: Tracked<easy_harvest_core::state::team::TeamSettings>,
     pub team: TeamPageState,
     pub date_picker: DatePickerState,
 
@@ -338,14 +352,14 @@ pub struct EasyHarvest {
     pub wizard_step: u8,
 
     // Templates
-    pub templates: Templates,
+    pub templates: Tracked<Templates>,
     /// Searchable "More" list for templates past the visible chips.  Rebuilt
     /// by `refresh_template_overflow` whenever `templates` changes.
     pub template_overflow: iced::widget::combo_box::State<TemplateChoice>,
 
     // Overtime tab
     pub overtime_year: i32,
-    pub overtime_adjustments: OvertimeAdjustmentStore,
+    pub overtime_adjustments: Tracked<OvertimeAdjustmentStore>,
     pub overtime_adj_form: Option<OvertimeAdjustmentForm>,
 
     // Cached computations
@@ -446,153 +460,6 @@ impl std::fmt::Debug for EasyHarvest {
     }
 }
 
-/// The stores read from the data directory at start-up, with the one banner
-/// naming the backups of every corrupt file found.
-struct StartupStores {
-    settings: Settings,
-    settings_writes: SettingsWrites,
-    work_day_store: WorkDayStore,
-    favorites: Favorites,
-    templates: Templates,
-    project_tracking: ProjectTrackingPageState,
-    overtime_adjustments: OvertimeAdjustmentStore,
-    team_settings: easy_harvest_core::state::team::TeamSettings,
-    banner: Option<String>,
-}
-
-/// Add `banner` to the error banner on a new line, keeping what is there.
-pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
-    *slot = Some(match slot.take() {
-        Some(earlier) => format!("{earlier}\n{banner}"),
-        None => banner,
-    });
-}
-
-/// Append the corrupt-file report for `corrupt` to the error banner, if any.
-pub(crate) fn append_corrupt_banner(
-    slot: &mut Option<String>,
-    corrupt: impl IntoIterator<Item = easy_harvest_store::io::CorruptFile>,
-) {
-    let corrupt: Vec<_> = corrupt.into_iter().collect();
-    if let Some(banner) = easy_harvest_store::io::corrupt_banner(&corrupt) {
-        append_banner(slot, banner);
-    }
-}
-
-/// Load every start-up store below the bootstrap's data directory, record
-/// today as the first day of splitting, then run the midnight split on the
-/// loaded work days at `now` in `zone`. The first day of splitting is saved
-/// only when `settings.json` was read; a missing file gets it with the
-/// wizard's save, and an unreadable or corrupt file is never written here.
-/// `bootstrap_corrupt` is the report of the bootstrap load, which happens
-/// before this (it reads the OS config directory, not the data directory).
-/// `autostart_enabled` is the OS autostart state the settings page shows.
-fn load_startup_stores(
-    bootstrap: &BootstrapConfig,
-    bootstrap_corrupt: Option<easy_harvest_store::io::CorruptFile>,
-    (now, zone): (Timestamp, &Zone),
-    autostart_enabled: bool,
-) -> StartupStores {
-    let today = zone.local(now).date();
-    let mut corrupt = Vec::new();
-    corrupt.extend(bootstrap_corrupt);
-    let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
-    settings.autostart = autostart_enabled;
-    let found = matches!(file, SettingsFile::Found);
-    let settings_writes = SettingsWrites::after(&file);
-    let mut notices = None;
-    match file {
-        SettingsFile::Found | SettingsFile::Missing => {}
-        SettingsFile::Corrupt(c) => corrupt.push(c),
-        SettingsFile::Unreadable(e) => {
-            append_banner(&mut notices, format!("Failed to read settings: {e}"));
-        }
-    }
-    if settings.mark_split_since(today)
-        && found
-        && let Err(e) = easy_harvest_store::settings::save(&settings)
-    {
-        append_banner(&mut notices, format!("Failed to save settings: {e}"));
-    }
-    let (mut work_day_store, c) =
-        WorkDayStore::load(&settings.data_dir, today.year(), today.month());
-    corrupt.extend(c);
-    let (favorites, c) = easy_harvest_store::favorites::load(&settings.data_dir);
-    corrupt.extend(c);
-    let (templates, c) = easy_harvest_store::templates::load(&settings.data_dir);
-    corrupt.extend(c);
-    let (project_tracking, c) =
-        ProjectTrackingPageState::new(&settings.data_dir, today.year(), today);
-    corrupt.extend(c);
-    let (overtime_adjustments, c) =
-        easy_harvest_store::overtime_adjustments::load(&settings.data_dir);
-    corrupt.extend(c);
-    let (team_settings, c) = easy_harvest_store::team::load(&settings.data_dir);
-    corrupt.extend(c);
-    let split = midnight::split_at_startup(&settings, &mut work_day_store, now, zone, &mut corrupt);
-    let mut banner = easy_harvest_store::io::corrupt_banner(&corrupt);
-    for notice in [notices, split].into_iter().flatten() {
-        append_banner(&mut banner, notice);
-    }
-    StartupStores {
-        settings,
-        settings_writes,
-        work_day_store,
-        favorites,
-        templates,
-        project_tracking,
-        overtime_adjustments,
-        team_settings,
-        banner,
-    }
-}
-
-/// The OS credential store and the token loaded from it. Migrates a legacy
-/// plaintext token file; the load is applied by `apply_token_load` (with no
-/// token the Settings page opens).
-fn load_credentials(
-    data_dir: &std::path::Path,
-) -> (
-    Box<dyn easy_harvest_store::token::CredentialStore>,
-    easy_harvest_store::token::TokenLoad,
-) {
-    let credentials: Box<dyn easy_harvest_store::token::CredentialStore> =
-        Box::new(easy_harvest_store::token::OsKeyring);
-    let loaded = easy_harvest_store::token::load(&*credentials, data_dir);
-    (credentials, loaded)
-}
-
-/// The start-up banner: the corrupt-file report and the logging notice, if any.
-fn join_notices(banner: Option<String>, logging_notice: Option<&str>) -> Option<String> {
-    match (banner, logging_notice) {
-        (Some(banner), Some(notice)) => Some(format!("{banner} {notice}")),
-        (Some(text), None) => Some(text),
-        (None, notice) => notice.map(str::to_owned),
-    }
-}
-
-/// Settings-page inputs prefilled from the loaded settings.
-fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState {
-    let init_data_dir = settings.data_dir.display().to_string();
-    let init_weekly = settings.total_weekly_hours.to_string();
-    let init_pct = format!("{:.1}", settings.work_percentage * 100.0);
-    let init_holidays = settings.total_holiday_days_per_year.to_string();
-    let init_first_work_day = settings
-        .first_work_day
-        .map_or_default(easy_harvest_core::time::Date::swiss);
-    let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
-    SettingsFormState {
-        weekly_hours_input: init_weekly,
-        percentage_input: init_pct,
-        holidays_input: init_holidays,
-        first_work_day_input: init_first_work_day,
-        holiday_view_year: today.year(),
-        data_dir_input: init_data_dir,
-        web_address_input: init_web_address,
-        ..SettingsFormState::new(today.year())
-    }
-}
-
 impl EasyHarvest {
     /// Re-read the clock; called at the top of every `update`. The task moves
     /// the day view when midnight passed while it showed the previous day.
@@ -604,7 +471,7 @@ impl EasyHarvest {
     pub(crate) fn new() -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
-        let (bootstrap, boot_corrupt) = BootstrapConfig::load();
+        let (bootstrap, boot_problem) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         // After logging starts, so a failed refresh reaches the log.
         refresh_autostart_entry();
@@ -612,17 +479,8 @@ impl EasyHarvest {
         let (now_stamp, zone, now) = Clock::System.read();
         let today = now.date();
         let at = (now_stamp, &zone);
-        let StartupStores {
-            settings,
-            settings_writes,
-            work_day_store,
-            favorites,
-            templates,
-            project_tracking,
-            overtime_adjustments,
-            team_settings,
-            banner: startup_banner,
-        } = load_startup_stores(&bootstrap, boot_corrupt, at, autostart::is_enabled());
+        let stores = load_startup_stores(&bootstrap, boot_problem, at, autostart::is_enabled());
+        let settings = stores.settings;
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
@@ -631,7 +489,7 @@ impl EasyHarvest {
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
         #[cfg(not(target_os = "macos"))]
-        let initial_tray_phase = work_day_store.get_or_default(today).phase();
+        let initial_tray_phase = stores.work_day_store.get_or_default(today).phase();
 
         let mut state = Self {
             page: Page::Settings,
@@ -640,21 +498,23 @@ impl EasyHarvest {
             now_stamp,
             zone,
             // Both borrow `settings`, so they come before it moves in.
-            error_banner: join_notices(startup_banner, logging.check_data_dir(&settings.data_dir)),
+            error_banner: join_notices(stores.banner, logging.check_data_dir(&settings.data_dir)),
             settings_form: initial_settings_form(&settings, today),
             settings,
-            settings_writes,
+            settings_seen: stores.settings_seen,
+            settings_writes: stores.settings_writes,
             client: None,
             credentials,
             harvest_user_id: None,
+            account_requests: std::collections::HashMap::new(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
-            favorites,
+            favorites: stores.favorites,
             current_date: today,
             entries: Vec::new(),
             entry_form: None,
             pending_delete: None,
-            work_day_store,
+            work_day_store: stores.work_day_store,
             year_balance: None,
             holiday_stats: None,
             month_summaries: None,
@@ -672,12 +532,12 @@ impl EasyHarvest {
             carryover_sync_gen: 0,
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
-            midnight: MidnightState::new(today),
+            midnight: MidnightState::after_startup(today, stores.split_days),
             vacation: VacationPageState::new(today.year()),
             date_picker: DatePickerState::new(today),
             billable: BillablePageState::new(today.year()),
-            project_tracking,
-            team_settings,
+            project_tracking: stores.project_tracking,
+            team_settings: stores.team_settings,
             team: TeamPageState::new(),
             window_id: None,
             update_state: UpdateState::Idle,
@@ -691,11 +551,11 @@ impl EasyHarvest {
                 visible: true,
             },
             // Skip the data-folder step if the user has already configured it.
-            wizard_step: u8::from(BootstrapConfig::config_path().exists()),
+            wizard_step: startup::first_wizard_step(),
             overtime_year: today.year(),
-            overtime_adjustments,
+            overtime_adjustments: stores.overtime_adjustments,
             overtime_adj_form: None,
-            templates,
+            templates: stores.templates,
             template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
@@ -730,8 +590,9 @@ impl EasyHarvest {
         ));
         if *initial_page == Page::Day {
             self.loading = true;
+            let user_task = self.load_current_user_task();
             Task::batch([
-                self.load_current_user_task(),
+                self.for_account(account::AccountRequest::User, user_task),
                 open_task.map(|id| Message::WindowIdReceived(Some(id))),
                 update_task,
             ])
@@ -745,7 +606,7 @@ impl EasyHarvest {
 
     /// Replaces the templates (load, data-folder change, disconnect) and
     /// rebuilds the overflow list.
-    pub(crate) fn set_templates(&mut self, templates: Templates) {
+    pub(crate) fn set_templates(&mut self, templates: Tracked<Templates>) {
         self.templates = templates;
         self.refresh_template_overflow();
     }
@@ -818,14 +679,16 @@ impl EasyHarvest {
             clock,
             now_stamp,
             zone,
+            settings_seen: easy_harvest_store::settings::seen(&settings),
             settings,
             settings_writes: SettingsWrites::Allowed,
             client: None,
             credentials: Box::new(easy_harvest_store::token::fake::MemoryStore::default()),
             harvest_user_id: None,
+            account_requests: std::collections::HashMap::new(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
-            favorites: Favorites::default(),
+            favorites: Tracked::default(),
             current_date: today,
             entries: Vec::new(),
             entry_form: None,
@@ -870,7 +733,7 @@ impl EasyHarvest {
             overtime_year: today.year(),
             overtime_adjustments,
             overtime_adj_form: None,
-            templates: Templates::default(),
+            templates: Tracked::default(),
             template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
