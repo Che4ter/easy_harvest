@@ -1,0 +1,98 @@
+//! Temporary files of saves that never finished: the process was killed between creating the
+//! file and renaming it, or a version before 1.14 could not write it.
+
+use std::path::Path;
+
+use easy_harvest_core::time::Timestamp;
+
+/// The age from which a temporary file is left over. A save takes moments, but another computer
+/// can be the one writing, and its clock and the sync both run late.
+const LEFT_OVER_SECONDS: i64 = 24 * 60 * 60;
+
+/// Remove the temporary files in `data_dir` that no running save can still need at `now`. Best
+/// effort: they take space and nothing else.
+pub fn remove_stale_temp_files(data_dir: &Path, now: Timestamp) {
+    for dir in [
+        data_dir.to_path_buf(),
+        data_dir.join("work_days"),
+        data_dir.join("cache"),
+    ] {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let old = entry
+                .metadata()
+                .ok()
+                .filter(std::fs::Metadata::is_file)
+                .and_then(|m| m.modified().ok())
+                .is_some_and(|at| {
+                    now.seconds_since(Timestamp::from_system_time(at)) > LEFT_OVER_SECONDS
+                });
+            if old
+                && is_temp_name(&entry.file_name().to_string_lossy())
+                && let Err(e) = std::fs::remove_file(entry.path())
+            {
+                tracing::warn!(path = %entry.path().display(), error = %e, "could not remove a temporary file");
+            }
+        }
+    }
+}
+
+/// Whether `name` is one the atomic write makes: `<store>.<numbers>.tmp`.
+fn is_temp_name(name: &str) -> bool {
+    let numbers = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    let known = |s: &str| {
+        numbers(s)
+            || matches!(
+                s,
+                "settings"
+                    | "favorites"
+                    | "templates"
+                    | "overtime_adjustments"
+                    | "project_budgets"
+                    | "team_settings"
+                    | "project_tracking_layout"
+                    | "project_assignments"
+                    | "company_users"
+            )
+    };
+    name.strip_suffix(".tmp")
+        .and_then(|rest| rest.split_once('.'))
+        .is_some_and(|(store, count)| known(store) && numbers(count))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_old_temporary_files_of_the_app_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let months = dir.path().join("work_days");
+        std::fs::create_dir(&months).unwrap();
+        let temp = [
+            dir.path().join("settings.0.tmp"),
+            months.join("2025-01.4711-3.tmp"),
+        ];
+        let kept = [
+            dir.path().join("settings.json"),
+            dir.path().join("report.1.tmp"),
+        ];
+        for file in temp.iter().chain(&kept) {
+            std::fs::write(file, "x").unwrap();
+        }
+        let written = std::fs::metadata(&temp[0]).unwrap().modified().unwrap();
+        let written = Timestamp::from_system_time(written);
+        let later = |seconds: i64| {
+            let epoch = Timestamp::from_unix_seconds(0).unwrap();
+            Timestamp::from_unix_seconds(written.seconds_since(epoch) + seconds).unwrap()
+        };
+
+        remove_stale_temp_files(dir.path(), later(60));
+        assert!(temp.iter().all(|file| file.exists()));
+        remove_stale_temp_files(dir.path(), later(LEFT_OVER_SECONDS + 60));
+        assert!(!temp.iter().any(|file| file.exists()));
+        assert!(kept.iter().all(|file| file.exists()));
+    }
+}

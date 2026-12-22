@@ -1,0 +1,248 @@
+//! Changing the data folder, in the setup wizard and in the settings. A folder that already
+//! holds data is taken over as it is; an empty one gets a copy. Nothing is overwritten in either,
+//! the old folder keeps its files, and the pointer in `bootstrap.json` is written last.
+
+use std::path::{Path, PathBuf};
+
+use super::settings_save::SettingsWrites;
+use super::{EasyHarvest, HarvestClient, Message, Task};
+use easy_harvest_core::state::settings::Settings;
+use easy_harvest_store::bootstrap::{BootstrapConfig, default_data_dir};
+use easy_harvest_store::io::create_dir;
+use easy_harvest_store::settings::SettingsFile;
+use easy_harvest_store::{StoreError, migrate, settings as settings_file, token};
+
+#[cfg(test)]
+mod tests;
+
+/// What a folder change did.
+enum Change {
+    /// It is the folder already in use.
+    Same,
+    /// The folder held no data and got a copy.
+    Copied,
+    /// The folder held data, which is used now; its settings file, if it had one.
+    Adopted(Option<Box<Settings>>),
+}
+
+/// Why the folder cannot be used; nothing was changed. `Display` is what the banner shows.
+#[derive(Debug, thiserror::Error)]
+enum FolderError {
+    #[error("Choose a data folder first.")]
+    Empty,
+    #[error("Enter the full path of the data folder, for example {}", default_data_dir().display())]
+    Relative,
+    #[error(
+        "The folder could not be checked for existing data: {0}. The data folder was not changed."
+    )]
+    Unchecked(StoreError),
+    #[error(
+        "The folder already holds Easy Harvest data, but its settings file could not be read: {0}. The data folder was not changed."
+    )]
+    Unreadable(StoreError),
+    #[error(
+        "The folder already holds Easy Harvest data, but its settings file is damaged. Repair or remove {} and try again. The data folder was not changed.", .0.display()
+    )]
+    Damaged(PathBuf),
+    #[error("Your data could not be copied, so the data folder was not changed \u{2014} {0}")]
+    NotCopied(String),
+    #[error("The choice could not be saved, so the data folder was not changed: {0}")]
+    NotSaved(StoreError),
+}
+
+/// Makes `text` the data folder in place of the one of `current`; the pointer goes to the file
+/// `pointer`.
+fn change_folder(text: &str, current: &Settings, pointer: &Path) -> Result<Change, FolderError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(FolderError::Empty);
+    }
+    let new = PathBuf::from(text);
+    if !new.is_absolute() {
+        return Err(FolderError::Relative);
+    }
+    let save_pointer = || {
+        let bootstrap = BootstrapConfig {
+            data_dir: new.clone(),
+        };
+        bootstrap.save(pointer).map_err(FolderError::NotSaved)
+    };
+    if migrate::is_same_folder(&new, &current.data_dir) {
+        create_dir(&new).map_err(FolderError::NotSaved)?;
+        save_pointer()?;
+        return Ok(Change::Same);
+    }
+    if migrate::holds_data(&new).map_err(FolderError::Unchecked)? {
+        let (settings, file) = settings_file::load_checked(&new);
+        let settings = match file {
+            SettingsFile::Found => Some(Box::new(settings)),
+            SettingsFile::Missing => None,
+            SettingsFile::Corrupt(corrupt) => return Err(FolderError::Damaged(corrupt.file)),
+            SettingsFile::Unreadable(e) => return Err(FolderError::Unreadable(e)),
+        };
+        save_pointer()?;
+        return Ok(Change::Adopted(settings));
+    }
+    let copied = migrate::copy_data_files(&current.data_dir, &new).map_err(|errors| {
+        let lines: Vec<String> = errors.iter().map(|e| copy_error_text(&new, e)).collect();
+        FolderError::NotCopied(lines.join("; "))
+    })?;
+    if let Err(e) = save_pointer() {
+        copied.undo();
+        return Err(e);
+    }
+    Ok(Change::Copied)
+}
+
+/// One copy error as banner text: the cause's text after the name of the file (its path below
+/// `new_dir`, joined with `/`) or of the failed folder step.
+fn copy_error_text(new_dir: &Path, e: &StoreError) -> String {
+    let text = super::report(e);
+    match e {
+        StoreError::Write { path, .. } if path == new_dir => {
+            format!("create destination directory: {text}")
+        }
+        StoreError::Write { path, .. } if *path == new_dir.join("work_days") => {
+            format!("work_days/ (mkdir): {text}")
+        }
+        StoreError::Copy { to: path, .. }
+        | StoreError::Write { path, .. }
+        | StoreError::NotCopied { path } => {
+            let rel = path.strip_prefix(new_dir).unwrap_or(path);
+            let name: Vec<String> = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            format!("{}: {text}", name.join("/"))
+        }
+        // The old folder could not be listed.
+        _ => text,
+    }
+}
+
+impl EasyHarvest {
+    /// Uses the typed data folder and advances to the credentials step; on a failure the
+    /// wizard stays on this step and the banner says why.
+    pub(super) fn on_settings_wizard_next(&mut self) -> Task<Message> {
+        let Some(task) = self.change_data_folder() else {
+            return Task::none();
+        };
+        self.wizard_step = 1;
+        task
+    }
+
+    /// Uses the typed data folder; "Applied!" shows only when all of it worked.
+    pub(super) fn on_settings_save_data_dir(&mut self) -> Task<Message> {
+        self.change_data_folder().unwrap_or_else(Task::none)
+    }
+
+    /// Changes to the typed folder, `None` when nothing was changed; the banner says why.
+    ///
+    /// While `settings.json` could not be read nothing is written: the app runs on defaults,
+    /// and the unread file would be left behind.
+    fn change_data_folder(&mut self) -> Option<Task<Message>> {
+        self.settings_form.saved.data_dir = false;
+        self.settings_form.data_dir_note = None;
+        if self.settings_writes == SettingsWrites::Blocked {
+            self.warn_settings_blocked();
+            return None;
+        }
+        let input = self.settings_form.data_dir_input.clone();
+        let change = match change_folder(&input, &self.settings, &BootstrapConfig::config_path()) {
+            Ok(change) => change,
+            Err(e) => {
+                tracing::warn!(error = %e, "the data folder was not changed");
+                self.error_banner = Some(e.to_string());
+                return None;
+            }
+        };
+        // An earlier failure is over; what follows adds its own lines.
+        self.error_banner = None;
+        let new = PathBuf::from(input.trim());
+        let old = std::mem::replace(&mut self.settings.data_dir, new.clone());
+        // The token lives in the OS credential store, which does not depend on the folder.
+        match change {
+            Change::Same => {
+                self.settings_form.saved.data_dir = true;
+                return Some(Task::none());
+            }
+            // Also writes a change to the old folder that could not be saved before.
+            Change::Copied => self.settings_form.saved.data_dir = self.save_settings_or_warn(),
+            Change::Adopted(settings) => {
+                self.settings_form.data_dir_note = Some(format!(
+                    "This folder already held Easy Harvest data, which is used now. The files in {} were not changed.",
+                    old.display()
+                ));
+                self.settings_form.saved.data_dir =
+                    self.adopt_settings(settings.map(|settings| *settings));
+            }
+        }
+        self.impersonating = None;
+        self.reload_stores_from(&new);
+        self.recompute_expected_hours();
+        self.recompute_vacation_summary();
+        Some(self.reload_after_folder_change())
+    }
+
+    /// Uses the settings found in the new folder; without any, the current ones are saved there.
+    /// Returns `false` when a save this needed failed.
+    fn adopt_settings(&mut self, found: Option<Settings>) -> bool {
+        let Some(mut found) = found else {
+            let missing = Settings::new(self.settings.data_dir.clone());
+            self.settings_seen = settings_file::seen(&missing);
+            return self.save_settings_or_warn();
+        };
+        self.settings_seen = settings_file::seen(&found);
+        found.autostart = self.settings.autostart;
+        let account = std::mem::replace(&mut self.settings, found).account_id;
+        self.fill_profile_form();
+        self.settings_form.web_address_input = self
+            .settings
+            .harvest_web_address
+            .clone()
+            .unwrap_or_default();
+        self.settings_form
+            .account_input
+            .clone_from(&self.settings.account_id);
+        if self.settings.account_id.is_empty() {
+            if !account.is_empty() {
+                self.settings.account_id = account;
+                return self.save_settings_or_warn();
+            }
+        } else if self.settings.account_id != account && self.client.is_some() {
+            self.reconnect();
+        }
+        true
+    }
+
+    /// Builds the client for the account of the settings with the stored token.
+    fn reconnect(&mut self) {
+        let loaded = token::load(&*self.credentials, &self.settings.data_dir);
+        self.token_notice = loaded.notice();
+        self.harvest_user_id = None;
+        self.harvest_user_is_admin = false;
+        self.client = loaded
+            .token
+            .and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());
+    }
+
+    /// Discards the answers still on their way and loads the entries again.
+    fn reload_after_folder_change(&mut self) -> Task<Message> {
+        self.entries_gen += 1;
+        self.assignments_gen += 1;
+        self.vacation_gen += 1;
+        self.billable_gen += 1;
+        self.stats_gen += 1;
+        self.project_tracking_gen += 1;
+        self.managed_budgets_gen += 1;
+        self.carryover_sync_gen += 1;
+        if self.client.is_none() {
+            return Task::none();
+        }
+        self.loading = true;
+        if self.harvest_user_id.is_none() {
+            return self.load_profile();
+        }
+        Task::batch([self.load_entries_task(), self.load_assignments_task()])
+    }
+}

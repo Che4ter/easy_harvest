@@ -1,3 +1,4 @@
+use super::stores::save_store;
 use super::{EasyHarvest, Message, ProjectAssignment, Task, TimeEntry};
 use std::collections::HashMap;
 use std::path::Path;
@@ -9,7 +10,8 @@ use easy_harvest_core::models::ProjectBudgetReport;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
 use easy_harvest_core::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
 use easy_harvest_core::time::Date;
-use easy_harvest_store::io::CorruptFile;
+use easy_harvest_store::io::LoadProblem;
+use easy_harvest_store::{StoreError, Tracked};
 use easy_harvest_store::{project_budgets as budget_file, project_tracking_layout as layout_file};
 
 // ── Page state ──────────────────────────────────────────────────────────────
@@ -114,7 +116,7 @@ pub struct DragState {
 
 #[derive(Debug, Clone, Default)]
 pub struct ProjectTrackingPageState {
-    pub budgets: ProjectBudgetStore,
+    pub budgets: Tracked<ProjectBudgetStore>,
     pub year: i32,
     pub entries: Vec<TimeEntry>,
     pub summaries: Vec<BudgetSummary>,
@@ -123,7 +125,7 @@ pub struct ProjectTrackingPageState {
     pub managed: Vec<ManagedBudget>,
     pub managed_splits: HashMap<i64, SplitState>,
     pub managed_loading: bool,
-    pub layout: ProjectTrackingLayout,
+    pub layout: Tracked<ProjectTrackingLayout>,
     pub show_hidden: bool,
     pub drag: Option<DragState>,
     /// Something was booked since the entries and budgets were loaded.
@@ -131,8 +133,8 @@ pub struct ProjectTrackingPageState {
 }
 
 impl ProjectTrackingPageState {
-    /// The second value holds the corrupt-file reports of the budgets and layout files.
-    pub fn new(data_dir: &Path, year: i32, today: Date) -> (Self, Vec<CorruptFile>) {
+    /// The second value holds what was wrong with the budgets and layout files.
+    pub fn new(data_dir: &Path, year: i32, today: Date) -> (Self, Vec<LoadProblem>) {
         let (budgets, backup) = budget_file::load(data_dir, today);
         let (layout, layout_backup) = layout_file::load(data_dir);
         let state = Self {
@@ -531,25 +533,14 @@ impl EasyHarvest {
     /// Deletes the budget and saves the budgets file, restoring it if the save fails.
     fn on_project_tracking_delete_budget(&mut self, id: u64) -> Task<Message> {
         let year = self.project_tracking.year;
-        // Stash the item before removing so we can roll back on save failure.
-        let removed: Vec<_> = self
-            .project_tracking
-            .budgets
-            .budgets_for(year)
-            .iter()
-            .filter(|b| b.id == id)
-            .cloned()
-            .collect();
+        let previous = self.project_tracking.budgets.clone();
         self.project_tracking
             .budgets
             .budgets_for_mut(year)
             .retain(|b| b.id != id);
-        if let Err(e) = budget_file::save(&self.project_tracking.budgets, &self.settings.data_dir) {
+        if let Err(e) = self.save_budgets() {
             // Roll back so displayed data matches disk.
-            self.project_tracking
-                .budgets
-                .budgets_for_mut(year)
-                .extend(removed);
+            self.project_tracking.budgets = previous;
             self.error_banner = Some(format!("Failed to save budgets: {e}"));
             return Task::none();
         }
@@ -626,7 +617,7 @@ impl EasyHarvest {
         };
 
         let year = self.project_tracking.year;
-        let is_new = validated.editing_id.is_none();
+        let previous = self.project_tracking.budgets.clone();
 
         if let Some(id) = validated.editing_id {
             if let Some(budget) = self
@@ -657,15 +648,9 @@ impl EasyHarvest {
                 });
         }
 
-        if let Err(e) = budget_file::save(&self.project_tracking.budgets, &self.settings.data_dir) {
+        if let Err(e) = self.save_budgets() {
             // Roll back in-memory change and keep the form open so the user can retry.
-            if is_new {
-                self.project_tracking.budgets.budgets_for_mut(year).pop();
-                self.project_tracking.budgets.next_id -= 1;
-            }
-            // For edits the budget fields were mutated in-place; we can't easily
-            // restore them without cloning the old state up-front, so we surface the
-            // error and let the user correct via the still-open form.
+            self.project_tracking.budgets = previous;
             self.error_banner = Some(format!("Failed to save budgets: {e}"));
             return Task::none();
         }
@@ -797,6 +782,14 @@ impl EasyHarvest {
         self.load_managed_budgets_task()
     }
 
+    fn save_budgets(&mut self) -> Result<(), StoreError> {
+        save_store(
+            &mut self.project_tracking.budgets,
+            &self.settings.data_dir,
+            &mut self.error_banner,
+        )
+    }
+
     /// Drops layout keys of cards that no longer exist: managed projects plus
     /// manual budgets of every year (so other years keep their order/hidden).
     fn prune_project_tracking_layout(&mut self) {
@@ -847,7 +840,11 @@ impl EasyHarvest {
     fn update_layout(&mut self, change: impl FnOnce(&mut ProjectTrackingLayout)) {
         let previous = self.project_tracking.layout.clone();
         change(&mut self.project_tracking.layout);
-        if let Err(e) = layout_file::save(&self.project_tracking.layout, &self.settings.data_dir) {
+        if let Err(e) = save_store(
+            &mut self.project_tracking.layout,
+            &self.settings.data_dir,
+            &mut self.error_banner,
+        ) {
             self.project_tracking.layout = previous;
             self.error_banner = Some(format!("Failed to save project layout: {e}"));
         }

@@ -777,40 +777,8 @@ fn carryover_sync_loaded_skips_user_defined() {
     );
 }
 
-/// `CarryoverSyncLoaded` (Err path) must insert a zero tombstone for
-/// `year + 1` so that `CarryoverSyncStart` does not re-fire the same year
-/// indefinitely.
-#[test]
-fn carryover_sync_loaded_err_inserts_tombstone() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Some(easy_harvest_core::time::Date::new(2025, 1, 1).unwrap());
-
-    // No carryover for 2026 yet.
-    assert!(!app.settings.carryover.contains_key(&2026));
-
-    // Simulate a network failure while syncing year 2025.
-    drop(app.update_settings(SettingsMsg::CarryoverSyncLoaded(
-        app.carryover_sync_gen,
-        2025,
-        Err("network error".to_string()),
-    )));
-
-    // A tombstone (zero-value, auto-computed) entry must be inserted for 2026
-    // so the sync chain can advance past this year.
-    assert!(
-        app.settings.carryover.contains_key(&2026),
-        "tombstone must be inserted for year+1 on sync failure"
-    );
-    let tombstone = &app.settings.carryover[&2026];
-    assert!(
-        !tombstone.is_user_defined,
-        "tombstone must not be marked is_user_defined so future syncs can overwrite it"
-    );
-}
-
 /// Edge case: `CarryoverSyncLoaded` Err must NOT overwrite an existing
-/// user-defined entry with a zero tombstone.
+/// user-defined entry.
 #[test]
 fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -835,11 +803,11 @@ fn carryover_sync_loaded_err_does_not_overwrite_user_defined() {
         Err("timeout".to_string()),
     )));
 
-    // The user's value must be untouched — zero tombstone must NOT replace it.
+    // The user's value must be untouched.
     let entry = &app.settings.carryover[&2026];
     assert_eq!(
         entry.holiday_hours, 20.0,
-        "sync error tombstone must not overwrite user-defined entry"
+        "a sync error must not overwrite a user-defined entry"
     );
     assert!(entry.is_user_defined);
 }
@@ -1167,6 +1135,7 @@ fn work_day_resume_clears_the_midnight_flag() {
     day.set_start(Some(Stamp::new(Time::new(9, 0, 0).unwrap(), offset)));
     day.set_end(Some(Stamp::new(DayEnd::Midnight, offset)));
     app.work_day_store.set(day.clone());
+    app.work_day_store.save(dir.path()).unwrap();
 
     drop(app.update_work_day(WorkDayMsg::Resume));
     let resumed = app.work_day_store.get_or_default(app.now.date());
@@ -1177,6 +1146,7 @@ fn work_day_resume_clears_the_midnight_flag() {
     let ended_at = Time::new(10, 0, 0).unwrap();
     day.set_end(Some(Stamp::new(DayEnd::At(ended_at), offset)));
     app.work_day_store.set(day);
+    app.work_day_store.save(dir.path()).unwrap();
     drop(app.update_work_day(WorkDayMsg::Resume));
     let resumed = app.work_day_store.get_or_default(app.now.date());
     assert_eq!(resumed.breaks.len(), 1);
@@ -2758,10 +2728,7 @@ fn adj_delete_rolls_back_on_save_failure() {
     app.team_settings.members.push(m);
     // Save the initial state successfully first, then block the data dir so
     // only the delete's save fails.
-    drop(easy_harvest_store::team::save(
-        &app.team_settings,
-        &app.settings.data_dir,
-    ));
+    app.team_settings.save(&app.settings.data_dir).unwrap();
     let blocked = dir.path().join("blocked");
     std::fs::write(&blocked, b"not a directory").unwrap();
     app.settings.data_dir = blocked;
@@ -4176,7 +4143,7 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
                 notes: format!("note {i}"),
             });
     }
-    easy_harvest_store::templates::save(&app.templates, dir).unwrap();
+    app.templates.save(dir).unwrap();
     // Load as startup / a data-folder change does, so the list is built from disk.
     app.set_templates(easy_harvest_store::templates::load(dir).0);
     app
@@ -4627,7 +4594,8 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
         data_dir: dir.path().to_path_buf(),
     };
     let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
-    let banner = load_startup_stores(&bootstrap, Some(report), (now, &Zone::utc()), false).banner;
+    let banner =
+        load_startup_stores(&bootstrap, Some(report.into()), (now, &Zone::utc()), false).banner;
     assert_eq!(
         banner,
         Some(format!(
@@ -5678,4 +5646,121 @@ fn a_check_result_during_a_download_changes_nothing() {
         drop(app.update(Message::UpdateCheckResult(Channel::Stable, newer)));
         assert_eq!(format!("{:?}", app.update_state), before);
     }
+}
+
+#[test]
+fn an_adjustment_that_is_not_a_number_is_refused() {
+    let form = |hours: &str| OvertimeAdjustmentForm {
+        date_input: "15.01.2025".into(),
+        hours_input: hours.into(),
+        reason_input: "x".into(),
+        error: None,
+    };
+    for hours in ["nan", "inf", "-inf"] {
+        form(hours).validate(2025).unwrap_err();
+    }
+    assert_eq!(form("1,5").validate(2025).unwrap().hours, 1.5);
+}
+
+/// The app with a client that reaches nothing, on the profile step.
+fn on_the_profile_step(dir: &std::path::Path) -> EasyHarvest {
+    let mut app = EasyHarvest::test_instance(dir);
+    app.client = HarvestClient::for_stub(&ApiToken::new("t"), "1", "http://127.0.0.1:9").ok();
+    app.page = Page::Settings;
+    app.wizard_step = 2;
+    drop(app.update(Message::CurrentUserLoaded(Ok(CurrentUserInfo {
+        id: 1,
+        is_admin: false,
+    }))));
+    app.fill_profile_form();
+    app
+}
+
+#[test]
+fn leaving_the_wizard_loads_the_day_page() {
+    for msg in [SettingsMsg::WizardProfileContinue, SettingsMsg::WizardBack] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_the_profile_step(dir.path());
+        assert_eq!(app.entries_gen, 0);
+        drop(app.update(Message::Settings(msg)));
+        assert_eq!(app.page, Page::Day);
+        assert_eq!((app.entries_gen, app.assignments_gen), (1, 1));
+    }
+}
+
+#[test]
+fn the_wizard_keeps_the_full_time_week() {
+    for pensum in ["75", "85", "33,3"] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_the_profile_step(dir.path());
+        for msg in [
+            SettingsMsg::WizardPensumChanged(pensum.into()),
+            SettingsMsg::WizardProfileContinue,
+        ] {
+            drop(app.update(Message::Settings(msg)));
+        }
+        assert_eq!(app.settings.total_weekly_hours, 41.0, "{pensum} %");
+        assert_eq!(app.settings_form.weekly_hours_input, "41");
+    }
+}
+
+#[test]
+fn saving_the_profile_unchanged_keeps_the_exact_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.total_weekly_hours = 41.0 / 0.9;
+    app.settings.work_percentage = 1.0 / 3.0;
+    app.fill_profile_form();
+    drop(app.update(Message::Settings(SettingsMsg::SaveProfile)));
+    assert!(app.settings_form.saved.profile);
+    assert_eq!(app.settings.total_weekly_hours, 41.0 / 0.9);
+    assert_eq!(app.settings.work_percentage, 1.0 / 3.0);
+}
+
+#[test]
+fn a_two_digit_year_is_refused_everywhere() {
+    let text = "Write the year of the first work day with four digits, for example 01.05.2025";
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_the_profile_step(dir.path());
+    app.settings_form.first_work_day_input = "1.5.25".into();
+    for msg in [SettingsMsg::WizardProfileContinue, SettingsMsg::SaveProfile] {
+        app.settings_form.profile_error = None;
+        drop(app.update(Message::Settings(msg)));
+        let error = app.settings_form.profile_error.clone().unwrap();
+        assert!(error.starts_with(text), "{error}");
+        assert_eq!(app.settings.first_work_day, None);
+    }
+    app.team
+        .first_work_day_inputs
+        .insert(9, "1.5.25".to_owned());
+    drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(9))));
+    assert!(app.error_banner.unwrap().starts_with(text));
+}
+
+#[test]
+fn a_template_keeps_the_picked_project_when_the_list_is_sorted_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let option = |project_id: i64| ProjectOption {
+        project_id,
+        task_id: 1,
+        client_name: "C".into(),
+        project_name: format!("P{project_id}"),
+        task_name: "T".into(),
+        is_pinned: false,
+        use_count: 0,
+        search_text: String::new(),
+        search_text_lower: String::new(),
+    };
+    app.cached_project_options = vec![option(10), option(20)];
+    for msg in [
+        SettingsMsg::TemplateAddOpen,
+        SettingsMsg::TemplateAddLabelChanged("Standup".into()),
+        SettingsMsg::TemplateAddProjectSelected(0),
+    ] {
+        drop(app.update(Message::Settings(msg)));
+    }
+    app.cached_project_options.reverse();
+    drop(app.update(Message::Settings(SettingsMsg::TemplateAddSave)));
+    assert_eq!(app.templates.entries[0].project_id, 10);
 }

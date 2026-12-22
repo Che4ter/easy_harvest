@@ -316,6 +316,16 @@ fn viewing_a_member_sends_no_change() {
     }
 }
 
+/// Runs `task` and the profile request it asks for, but nothing after its answer.
+async fn ask_for_the_profile(app: &mut EasyHarvest, task: Task<Message>) {
+    for message in messages(task).await {
+        if matches!(message, Message::LoadProfile) {
+            let request = app.update(message);
+            drop(messages(request).await);
+        }
+    }
+}
+
 #[tokio::test]
 async fn no_load_asks_harvest_for_everybodys_entries() {
     use crate::app::{BillableMsg, ProjectTrackingMsg, StatsMsg, VacationMsg};
@@ -349,7 +359,7 @@ async fn no_load_asks_harvest_for_everybodys_entries() {
         let before = log.all().len();
         let name = format!("{load:?}");
         let task = app.update(load);
-        drop(messages(task).await);
+        ask_for_the_profile(&mut app, task).await;
         let requests = log.all().split_off(before);
         assert!(!requests.is_empty(), "{name} loads the profile first");
         for r in requests {
@@ -357,7 +367,7 @@ async fn no_load_asks_harvest_for_everybodys_entries() {
         }
     }
     let task = app.load_carryover_sync_task(2024, 0);
-    drop(messages(task).await);
+    ask_for_the_profile(&mut app, task).await;
     assert_eq!(log.all().last().unwrap().path, "/users/me");
 }
 

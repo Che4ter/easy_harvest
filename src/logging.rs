@@ -213,7 +213,7 @@ impl Logging {
 fn install(dir: &Path, on: Arc<AtomicBool>) -> bool {
     // The appender prunes old files before it creates the directory, and on a
     // missing one prints an error to stderr: create the directory first.
-    if std::fs::create_dir_all(dir).is_err() {
+    if easy_harvest_store::io::create_dir(dir).is_err() {
         return false;
     }
     let Ok(appender) = tracing_appender::rolling::RollingFileAppender::builder()
@@ -271,8 +271,10 @@ fn install_panic_hook() {
 #[cfg(test)]
 pub(crate) mod capture {
     use std::io;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, LazyLock, Mutex};
 
+    use tracing::Dispatch;
+    use tracing::subscriber::NoSubscriber;
     use tracing_subscriber::fmt::MakeWriter;
 
     #[derive(Clone, Default)]
@@ -297,9 +299,14 @@ pub(crate) mod capture {
         }
     }
 
+    /// A second registered subscriber. With only one, `tracing` decides whether a log line is
+    /// wanted by the thread that reaches it first; a parallel test would turn it off for all.
+    static SECOND: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(NoSubscriber::default()));
+
     /// Runs `f` under a subscriber that writes every event into a buffer and
     /// returns the text written.
     pub(crate) fn capture_log(f: impl FnOnce()) -> String {
+        LazyLock::force(&SECOND);
         let buffer = Buffer::default();
         let subscriber = tracing_subscriber::fmt()
             .with_writer(buffer.clone())
@@ -470,6 +477,19 @@ mod tests {
             Some(LOGGING_OFF_NOTICE)
         );
         assert!(!logging.on.load(Ordering::Relaxed));
+    }
+
+    /// The first thread to reach a log line has no subscriber, as in a parallel test.
+    #[test]
+    fn a_line_another_thread_reached_first_is_captured() {
+        fn line() {
+            tracing::warn!("reached twice");
+        }
+        let log = super::capture::capture_log(|| {
+            std::thread::spawn(line).join().expect("thread");
+            line();
+        });
+        assert_eq!(log.matches("reached twice").count(), 1, "{log}");
     }
 
     #[test]

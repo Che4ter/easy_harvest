@@ -44,6 +44,30 @@ pub enum StoreError {
         #[source]
         source: std::io::Error,
     },
+    /// The data folder does not exist (a drive or network share that is not connected). It is
+    /// never created by a save, which would hide the real one.
+    #[error(
+        "the data folder {path} is not available. Connect its drive or start the sync program, then try again",
+        path = path.display()
+    )]
+    FolderMissing {
+        /// The folder.
+        path: PathBuf,
+    },
+    /// The file is damaged and no copy of it could be kept, so it is not replaced.
+    #[error(
+        "the existing file is damaged and could not be backed up. Check the free space and the permissions of its folder, then try again"
+    )]
+    NoBackup {
+        /// The damaged file.
+        path: PathBuf,
+    },
+    /// The copy in the new data folder differs from the original.
+    #[error("the copy is not complete")]
+    NotCopied {
+        /// The copy.
+        path: PathBuf,
+    },
     /// A month whose file could not be read at load time is never written.
     #[error(
         "not saving {year}-{month:02}: the existing file could not be read earlier in this session"
@@ -61,9 +85,12 @@ impl StoreError {
     #[must_use]
     pub fn path(&self) -> Option<&Path> {
         match self {
-            Self::Read { path, .. } | Self::Write { path, .. } | Self::Serialize { path, .. } => {
-                Some(path)
-            }
+            Self::Read { path, .. }
+            | Self::Write { path, .. }
+            | Self::Serialize { path, .. }
+            | Self::FolderMissing { path }
+            | Self::NoBackup { path }
+            | Self::NotCopied { path } => Some(path),
             Self::Copy { from, .. } => Some(from),
             Self::NotLoaded { .. } => None,
         }

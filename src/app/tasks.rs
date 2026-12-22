@@ -75,7 +75,7 @@ impl EasyHarvest {
         )
     }
 
-    /// The client and user id a time-entry request needs. Without a known user the task that
+    /// The client and user id a time-entry request needs. Without a known user the message that
     /// loads the profile comes back instead: Harvest answers a request without a user id with
     /// everybody's entries. The profile's arrival loads the open page and the carryover again.
     pub(super) fn own_requests(
@@ -84,7 +84,7 @@ impl EasyHarvest {
     ) -> Result<(easy_harvest_harvest::client::HarvestClient, i64), Task<Message>> {
         match (self.client.clone(), user_id) {
             (Some(client), Some(user_id)) => Ok((client, user_id)),
-            (Some(_), None) => Err(self.load_current_user_task()),
+            (Some(_), None) => Err(Task::done(Message::LoadProfile)),
             (None, _) => Err(Task::none()),
         }
     }
@@ -451,9 +451,9 @@ impl EasyHarvest {
         let y = self.current_date.year();
         let m = self.current_date.month();
         if self.work_day_store.year != y || self.work_day_store.month != m {
-            let (store, corrupt) = WorkDayStore::load(&self.settings.data_dir, y, m);
+            let (store, problem) = WorkDayStore::load(&self.settings.data_dir, y, m);
             self.work_day_store = store;
-            super::append_corrupt_banner(&mut self.error_banner, corrupt);
+            super::append_problem_banner(&mut self.error_banner, problem);
         }
     }
 

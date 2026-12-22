@@ -95,25 +95,9 @@ fn clearing_a_day_keeps_another_machines_day() {
     assert_eq!(hours(saved.get(d(15))), (None, None));
 }
 
-#[test]
-fn a_removed_day_is_removed_and_another_machines_day_stays() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut in_memory = disk(dir.path());
-    other_machine_writes(dir.path(), ended(d(10), 8, 17));
-    other_machine_writes(dir.path(), ended(d(15), 8, 12));
-    let mut banner = None;
-    save_changed_days(dir.path(), &mut in_memory, &[d(15)], &mut banner);
-
-    assert_eq!(banner, None);
-    let saved = disk(dir.path());
-    assert!(saved.get(d(10)).is_some());
-    assert!(saved.get(d(15)).is_none());
-    assert!(in_memory.get(d(10)).is_some());
-}
-
 /// Pins unchanged behaviour, not a revert check (the whole-month save before
 /// this module did the same): a missing month file gets the in-memory month
-/// whole, through the missing-file branch of `save_changed_days`.
+/// whole, through the missing-file branch of `open_month`.
 #[test]
 fn a_missing_month_file_gets_the_in_memory_month() {
     let dir = tempfile::tempdir().unwrap();
@@ -216,41 +200,93 @@ fn transitions_keep_another_machines_day() {
 }
 
 /// The month file could not be read when the app loaded it, then comes back
-/// with a real day: the app never saw that day, so neither End (tray, or the
-/// window on macOS) nor an edit save writes anything over it.
+/// with a real, ended day: the app never saw that day, so End does not touch
+/// it but shows it, and an edit then starts from it.
 #[test]
-fn a_month_unreadable_at_load_is_never_saved() {
+fn a_month_that_comes_back_is_shown_before_it_is_changed() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("work_days").join("2025-01.json");
     std::fs::create_dir_all(&file).unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     assert!(!app.work_day_store.is_loaded());
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditStart));
     std::fs::remove_dir(&file).unwrap();
-    let utc = UtcOffset::from_seconds(0).unwrap();
-    let mut real = WorkDay::new(d(15));
-    real.start(t(8, 0), utc);
-    real.start_break(t(10, 0), utc);
-    real.end_break(t(10, 30), utc);
-    real.end(t(11, 0), utc);
-    other_machine_writes(dir.path(), real);
+    other_machine_writes(dir.path(), ended(d(15), 8, 11));
     let before = std::fs::read(&file).unwrap();
-    let refused = "earlier\nFailed to save work day: not saving 2025-01: the existing file could not be read earlier in this session";
 
-    app.error_banner = Some("earlier".into());
-    #[cfg(not(target_os = "macos"))]
+    app.error_banner = None;
     send(
         &mut app,
-        super::super::subscription::action_message(
-            &easy_harvest_platform::tray::TrayAction::EndDay,
-        ),
+        Message::WorkDay(WorkDayMsg::StartInputChanged("07:00".into())),
     );
-    #[cfg(target_os = "macos")]
-    send(&mut app, Message::WorkDay(WorkDayMsg::End));
+    send(
+        &mut app,
+        Message::WorkDay(WorkDayMsg::EndInputChanged("12:00".into())),
+    );
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditSave));
     assert_eq!(std::fs::read(&file).unwrap(), before);
-    assert_eq!(app.error_banner.as_deref(), Some(refused));
+    assert_eq!(
+        app.error_banner.as_deref(),
+        Some(
+            "Nothing was saved: this work day was changed on another computer. Its times are shown now; correct them and save again."
+        )
+    );
+    assert!(app.work_day_edit.edit_mode);
+    assert_eq!(app.work_day_edit.start.input, "08:00");
 
-    app.error_banner = Some("earlier".into());
-    edit_day(&mut app, "07:00", "12:00");
-    assert_eq!(std::fs::read(&file).unwrap(), before);
-    assert_eq!(app.error_banner.as_deref(), Some(refused));
+    send(
+        &mut app,
+        Message::WorkDay(WorkDayMsg::EndInputChanged("12:00".into())),
+    );
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditSave));
+    assert!(!app.work_day_edit.edit_mode);
+    assert_eq!(
+        hours(disk(dir.path()).get(d(15))),
+        (Some(t(8, 0)), Some(DayEnd::At(t(12, 0))))
+    );
+}
+
+/// The other computer started today before this one: its start stays, and the
+/// view shows it.
+#[test]
+fn a_start_from_another_machine_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let utc = UtcOffset::from_seconds(0).unwrap();
+    let mut theirs = WorkDay::new(d(15));
+    theirs.start(t(7, 0), utc);
+    other_machine_writes(dir.path(), theirs.clone());
+
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert_eq!(disk(dir.path()).get(d(15)), Some(&theirs));
+    assert_eq!(app.work_day_store.get(d(15)), Some(&theirs));
+    assert_eq!(
+        app.error_banner.as_deref(),
+        Some(
+            "Nothing was saved: today's work day was changed on another computer. Check it and try again."
+        )
+    );
+    // What still fits is applied to that record.
+    send(&mut app, Message::WorkDay(WorkDayMsg::End));
+    assert_eq!(
+        hours(disk(dir.path()).get(d(15))),
+        (Some(t(7, 0)), Some(DayEnd::At(t(12, 0))))
+    );
+}
+
+/// The view does not show a start that is not saved, so it can be pressed again.
+#[test]
+fn a_failed_transition_leaves_the_view_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    // A file where the folder of the months belongs: nothing can be saved there.
+    let blocked = dir.path().join("work_days");
+    std::fs::write(&blocked, "x").unwrap();
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert!(app.work_day_store.get(d(15)).is_none());
+    assert!(app.error_banner.is_some());
+
+    std::fs::remove_file(&blocked).unwrap();
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert!(disk(dir.path()).get(d(15)).is_some());
 }

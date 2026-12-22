@@ -1,0 +1,369 @@
+use super::*;
+use easy_harvest_core::state::templates::{EntryTemplate, Templates};
+use easy_harvest_store::Tracked;
+// Only the tests in a child process need them.
+#[cfg(target_os = "linux")]
+use {
+    super::super::settings_save::SETTINGS_UNREADABLE, crate::app::SettingsMsg,
+    easy_harvest_core::secret::ApiToken,
+};
+
+#[cfg(target_os = "linux")]
+fn send(app: &mut EasyHarvest, msg: SettingsMsg) {
+    drop(app.update(Message::Settings(msg)));
+}
+
+fn settings(dir: &Path, account: &str, hours: f64) -> Settings {
+    let mut settings = Settings::new(dir.to_path_buf());
+    settings.account_id = account.into();
+    settings.total_weekly_hours = hours;
+    settings
+}
+
+fn add_template(dir: &Path, label: &str) {
+    let mut templates = Templates::default();
+    templates.entries.push(EntryTemplate {
+        label: label.into(),
+        project_id: 1,
+        task_id: 1,
+        hours: String::new(),
+        notes: String::new(),
+    });
+    Tracked::from(templates).save(dir).unwrap();
+}
+
+/// Every file below `dir` with its contents.
+fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files(&path));
+        } else {
+            found.push((path.clone(), std::fs::read(&path).unwrap()));
+        }
+    }
+    found.sort();
+    found
+}
+
+struct Folders {
+    _root: tempfile::TempDir,
+    old: PathBuf,
+    new: PathBuf,
+    pointer: PathBuf,
+}
+
+/// An old folder with settings and a template, and an empty path for the new one.
+fn folders() -> Folders {
+    let root = tempfile::tempdir().unwrap();
+    let old = root.path().join("old");
+    settings_file::save(&settings(&old, "1", 41.0)).unwrap();
+    add_template(&old, "old");
+    Folders {
+        new: root.path().join("new"),
+        pointer: root.path().join("config").join("bootstrap.json"),
+        old,
+        _root: root,
+    }
+}
+
+fn change(folders: &Folders, text: &str) -> Result<Change, String> {
+    change_folder(text, &settings(&folders.old, "1", 41.0), &folders.pointer)
+        .map_err(|e| e.to_string())
+}
+
+fn pointer(folders: &Folders) -> Option<String> {
+    std::fs::read_to_string(&folders.pointer).ok()
+}
+
+#[test]
+fn an_empty_or_relative_path_is_refused() {
+    let folders = folders();
+    let before = files(&folders.old);
+    for text in ["", "  ", "data"] {
+        let error = change(&folders, text).err().unwrap();
+        assert!(
+            error.starts_with("Choose a data folder") || error.starts_with("Enter the full path"),
+            "{error}"
+        );
+    }
+    assert_eq!(files(&folders.old), before);
+    assert_eq!(pointer(&folders), None);
+}
+
+#[test]
+fn an_empty_folder_gets_a_copy_and_the_pointer() {
+    let folders = folders();
+    let changed = change(&folders, &folders.new.display().to_string()).unwrap();
+    assert!(matches!(changed, Change::Copied));
+    let copied = files(&folders.new);
+    assert_eq!(copied.len(), 2);
+    for ((new, copy), (old, original)) in copied.iter().zip(files(&folders.old)) {
+        assert_eq!(new.file_name(), old.file_name());
+        assert_eq!(*copy, original);
+    }
+    assert!(pointer(&folders).unwrap().contains("new"));
+}
+
+#[test]
+fn a_folder_with_data_is_taken_over_and_not_written() {
+    let folders = folders();
+    settings_file::save(&settings(&folders.new, "2", 20.0)).unwrap();
+    add_template(&folders.new, "theirs");
+    let before = files(&folders.new);
+    let changed = change(&folders, &folders.new.display().to_string()).unwrap();
+    let Change::Adopted(Some(found)) = changed else {
+        panic!("not taken over");
+    };
+    assert_eq!(
+        (found.account_id.as_str(), found.total_weekly_hours),
+        ("2", 20.0)
+    );
+    assert_eq!(files(&folders.new), before);
+}
+
+#[test]
+fn a_folder_whose_settings_cannot_be_used_is_refused() {
+    for contents in [&b"damaged"[..], &[0xff, 0xfe]] {
+        let folders = folders();
+        std::fs::create_dir(&folders.new).unwrap();
+        let file = folders.new.join("settings.json");
+        std::fs::write(&file, contents).unwrap();
+        let error = change(&folders, &folders.new.display().to_string())
+            .err()
+            .unwrap();
+        assert!(error.contains("already holds Easy Harvest data"), "{error}");
+        assert_eq!(std::fs::read(&file).unwrap(), contents);
+        assert_eq!(pointer(&folders), None);
+    }
+}
+
+#[test]
+fn a_failed_copy_or_pointer_leaves_nothing_in_the_new_folder() {
+    let mut folders = folders();
+    // A folder in place of a store cannot be copied.
+    std::fs::create_dir(folders.old.join("favorites.json")).unwrap();
+    let error = change(&folders, &folders.new.display().to_string())
+        .err()
+        .unwrap();
+    assert!(error.contains("favorites.json: "), "{error}");
+    assert!(!folders.new.exists());
+    assert_eq!(pointer(&folders), None);
+
+    std::fs::remove_dir(folders.old.join("favorites.json")).unwrap();
+    // The pointer would lie below a file.
+    folders.pointer = folders.old.join("settings.json").join("bootstrap.json");
+    let error = change(&folders, &folders.new.display().to_string())
+        .err()
+        .unwrap();
+    assert!(
+        error.starts_with("The choice could not be saved"),
+        "{error}"
+    );
+    assert!(!folders.new.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_same_folder_in_another_spelling_changes_no_data() {
+    let folders = folders();
+    std::os::unix::fs::symlink(&folders.old, &folders.new).unwrap();
+    let before = files(&folders.old);
+    let changed = change(&folders, &folders.new.display().to_string()).unwrap();
+    assert!(matches!(changed, Change::Same));
+    assert_eq!(files(&folders.old), before);
+}
+
+#[test]
+fn copy_errors_name_the_file_or_the_folder_step() {
+    let new = Path::new("new");
+    let cause = || std::io::Error::other("why");
+    let text = |e: StoreError| copy_error_text(new, &e);
+    assert_eq!(
+        text(StoreError::Copy {
+            from: "old".into(),
+            to: new.join("work_days").join("2026-01.json"),
+            source: cause(),
+        }),
+        "work_days/2026-01.json: why"
+    );
+    assert_eq!(
+        text(StoreError::Write {
+            path: new.into(),
+            source: cause(),
+        }),
+        "create destination directory: why"
+    );
+    assert_eq!(
+        text(StoreError::Write {
+            path: new.join("work_days"),
+            source: cause(),
+        }),
+        "work_days/ (mkdir): why"
+    );
+}
+
+/// The child half of [`the_app_goes_on_with_the_new_folder`]: the pointer goes
+/// to the config folder of the user, which the parent points into a temporary one.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "child process of the_app_goes_on_with_the_new_folder"]
+fn the_app_goes_on_with_the_new_folder_child() {
+    let Some(root) = std::env::var_os(CHILD_DIR).map(PathBuf::from) else {
+        return;
+    };
+    let (old, copy, theirs) = (root.join("old"), root.join("copy"), root.join("theirs"));
+    settings_file::save(&settings(&old, "1", 41.0)).unwrap();
+    add_template(&old, "old");
+    settings_file::save(&settings(&theirs, "2", 20.0)).unwrap();
+    add_template(&theirs, "theirs");
+    let mut app = EasyHarvest::test_instance(&old);
+    app.settings = settings_file::load(&old).0;
+    app.settings_seen = settings_file::seen(&app.settings);
+    let go = |app: &mut EasyHarvest, dir: &Path, msg| {
+        send(app, SettingsMsg::DataDirChanged(dir.display().to_string()));
+        send(app, msg);
+    };
+
+    go(&mut app, &copy, SettingsMsg::SaveDataDir);
+    assert_eq!(app.error_banner, None);
+    assert!(app.settings_form.saved.data_dir);
+    assert_eq!(app.settings_form.data_dir_note, None);
+    assert_eq!(app.settings.data_dir, copy);
+    assert_eq!(app.templates.entries[0].label, "old");
+    assert_eq!(BootstrapConfig::load().0.data_dir, copy);
+
+    // The wizard takes over the data of another computer.
+    app.credentials = Box::new(token::fake::MemoryStore::with_token("t"));
+    app.client = HarvestClient::for_stub(&ApiToken::new("t"), "1", "http://127.0.0.1:9").ok();
+    app.harvest_user_id = Some(1);
+    app.wizard_step = 0;
+    let before = files(&theirs);
+    go(&mut app, &theirs, SettingsMsg::WizardNext);
+    assert_eq!(app.wizard_step, 1);
+    assert_eq!(files(&theirs), before);
+    assert_eq!(app.settings.account_id, "2");
+    assert_eq!(app.settings.total_weekly_hours, 20.0);
+    assert_eq!(app.settings_form.weekly_hours_input, "20");
+    assert_eq!(app.settings_form.account_input, "2");
+    assert_eq!(app.templates.entries[0].label, "theirs");
+    // The user of the other account is asked for again.
+    assert_eq!(app.harvest_user_id, None);
+    assert!(app.settings_form.data_dir_note.is_some());
+    assert_eq!(BootstrapConfig::load().0.data_dir, theirs);
+
+    // A later save changes only its field.
+    send(&mut app, SettingsMsg::TeamLeadModeToggle);
+    let saved = settings_file::load(&theirs).0;
+    assert!(saved.team_lead_mode);
+    assert_eq!(saved.account_id, "2");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_app_goes_on_with_the_new_folder() {
+    run_child("app::data_folder::tests::the_app_goes_on_with_the_new_folder_child");
+}
+
+/// The app after its `settings.json` could not be read at startup.
+#[cfg(target_os = "linux")]
+fn blocked(dir: &Path) -> EasyHarvest {
+    let mut app = EasyHarvest::test_instance(dir);
+    app.settings_writes = SettingsWrites::Blocked;
+    app
+}
+
+/// Points the child of [`data_folder_change_writes_nothing`] at its folders.
+#[cfg(target_os = "linux")]
+const CHILD_DIR: &str = "EASY_HARVEST_TEST_CHILD_DATA_DIR";
+
+/// The child half of [`data_folder_change_writes_nothing`]: it runs with its
+/// own `XDG_CONFIG_HOME`, so a bootstrap write cannot reach the real one.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "child process of data_folder_change_writes_nothing"]
+fn data_folder_change_writes_nothing_child() {
+    let Some(root) = std::env::var_os(CHILD_DIR).map(std::path::PathBuf::from) else {
+        return;
+    };
+    let (old, new) = (root.join("old"), root.join("new"));
+    std::fs::create_dir_all(old.join("settings.json")).unwrap();
+    std::fs::create_dir_all(old.join("work_days")).unwrap();
+    std::fs::write(old.join("work_days").join("2025-01.json"), "{}").unwrap();
+    let mut app = blocked(&old);
+    send(
+        &mut app,
+        SettingsMsg::DataDirChanged(new.display().to_string()),
+    );
+    send(&mut app, SettingsMsg::SaveDataDir);
+
+    assert!(!new.exists());
+    assert!(old.join("settings.json").is_dir());
+    assert_eq!(std::fs::read_dir(&old).unwrap().count(), 2);
+    assert_eq!(app.settings.data_dir, old);
+    assert_eq!(app.error_banner.as_deref(), Some(SETTINGS_UNREADABLE));
+    assert!(!root.join("config").join("easy_harvest").exists());
+}
+
+/// The child half of [`wizard_data_folder_step_writes_nothing`], isolated
+/// like [`data_folder_change_writes_nothing_child`].
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "child process of wizard_data_folder_step_writes_nothing"]
+fn wizard_data_folder_step_writes_nothing_child() {
+    let Some(root) = std::env::var_os(CHILD_DIR).map(std::path::PathBuf::from) else {
+        return;
+    };
+    let (old, new) = (root.join("old"), root.join("new"));
+    std::fs::create_dir_all(old.join("settings.json")).unwrap();
+    let mut app = blocked(&old);
+    app.wizard_step = 0;
+    send(
+        &mut app,
+        SettingsMsg::DataDirChanged(new.display().to_string()),
+    );
+    send(&mut app, SettingsMsg::WizardNext);
+
+    assert!(!new.exists());
+    assert!(old.join("settings.json").is_dir());
+    assert_eq!(app.settings.data_dir, old);
+    assert_eq!(app.wizard_step, 0);
+    assert_eq!(app.error_banner.as_deref(), Some(SETTINGS_UNREADABLE));
+    assert!(!root.join("config").join("easy_harvest").exists());
+}
+
+/// Runs the ignored child test `name` with `XDG_CONFIG_HOME` and
+/// [`CHILD_DIR`] inside a temporary folder, and asserts it passed.
+#[cfg(target_os = "linux")]
+fn run_child(name: &str) {
+    let root = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            "--exact",
+            name,
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("XDG_CONFIG_HOME", root.path().join("config"))
+        .env(CHILD_DIR, root.path())
+        .output()
+        .expect("run the child test");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn data_folder_change_writes_nothing() {
+    run_child("app::data_folder::tests::data_folder_change_writes_nothing_child");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wizard_data_folder_step_writes_nothing() {
+    run_child("app::data_folder::tests::wizard_data_folder_step_writes_nothing_child");
+}

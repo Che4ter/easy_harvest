@@ -111,9 +111,11 @@ The app offers a beta only to users who turned on **Settings → Receive test ve
 
 ## Data
 
-All state (settings, favorites, work day records, templates, overtime adjustments, project budgets) is stored as JSON in the data folder you choose during setup. Pointing this at a OneDrive or Dropbox folder syncs everything across devices.
+All state (settings, favorites, work day records, templates, overtime adjustments, project budgets) is stored as JSON in the data folder you choose during setup. Pointing this at a OneDrive or Dropbox folder syncs everything across devices. A change is applied to what the file holds at that moment, so the changes of two computers both stay.
 
-Changing the data folder in Settings migrates all existing files to the new location automatically.
+Changing the data folder in Settings copies all existing files to the new location. If that folder already holds Easy Harvest data, that data is used instead and nothing is overwritten. The files in the previous folder stay where they are.
+
+Only one copy of the app runs per user on a computer.
 
 ## Notes
 

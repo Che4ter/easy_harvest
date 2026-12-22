@@ -195,8 +195,8 @@ const START_WATCH: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Install `bytes` as the running executable and relaunch it.
 ///
-/// The new file is staged next to the executable and swapped in by renaming ([`crate::swap`]).
-/// If the new version cannot be started, or fails within [`START_WATCH`], the previous one is
+/// The new file is staged next to the executable and swapped in by renaming.
+/// If the new version cannot be started, or fails within three seconds, the previous one is
 /// put back.
 ///
 /// # Errors

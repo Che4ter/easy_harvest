@@ -1,4 +1,5 @@
 pub mod billable_view;
+pub mod data_folder_view;
 mod day_check;
 pub mod day_view;
 pub mod project_tracking_view;

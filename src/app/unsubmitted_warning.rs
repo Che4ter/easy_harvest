@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use super::account::AccountRequest;
 use super::settings_save::SettingsSaveError;
 use super::{EasyHarvest, Message, NavMsg, Page, Task};
 use easy_harvest_core::unsubmitted::{
@@ -65,7 +66,7 @@ impl EasyHarvest {
                 self.unsubmitted_checked_at = Some(now);
                 let today = self.now.date();
                 let to = submission_cutoff(today).iso();
-                Task::perform(
+                let check = Task::perform(
                     async move {
                         client
                             .list_unsubmitted_time_entries(user_id, &to)
@@ -74,7 +75,8 @@ impl EasyHarvest {
                             .map_err(|e| super::report(&e))
                     },
                     |r| Message::Unsubmitted(UnsubmittedMsg::Loaded(r)),
-                )
+                );
+                self.for_account(AccountRequest::Unsubmitted, check)
             }
             UnsubmittedMsg::Loaded(Ok(weeks)) => {
                 self.unsubmitted_weeks = weeks;

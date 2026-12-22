@@ -46,6 +46,24 @@ pub fn save_user_directory(cache: &UserDirectoryCache, data_dir: &Path) -> Resul
     super::io::atomic_write(&path, &json)
 }
 
+/// Remove both caches: they hold what the account that is logged out could see.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Write`] naming the first file that exists and cannot be removed.
+pub fn clear(data_dir: &Path) -> Result<(), StoreError> {
+    for name in ["project_assignments.json", "company_users.json"] {
+        let path = data_dir.join("cache").join(name);
+        match std::fs::remove_file(&path) {
+            Err(source) if source.kind() != std::io::ErrorKind::NotFound => {
+                return Err(StoreError::Write { path, source });
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
