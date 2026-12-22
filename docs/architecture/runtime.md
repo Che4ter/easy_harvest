@@ -5,14 +5,16 @@
 The app follows iced's model: `EasyHarvest::update(Message)` changes state and
 returns a `Task`; async work (HTTP, file reads) runs inside `Task::perform` and
 comes back as a `Message`; `view` renders state. Named exceptions run
-synchronously in `update`: the midnight split, the work-day transition's read
-and save of today's month, the fresh read of the shown month before a work-day
-save (`app::work_day_save`, which puts back only the changed days so another
-machine's change to another day stays), and `sync_tray_phase`.
+synchronously in `update`: the midnight split and its later check
+(`recheck_split`), the read and save of the month a work-day transition or edit
+changes (`app::work_day_save`), the read and save of a changed store
+(`store::Tracked`), and `sync_tray_phase`.
 
 ## Startup
 
-1. `main` installs the icon and calls `app::run()`, which starts `iced::daemon`.
+1. `main` claims to be the only running copy (`instance::claim`): a second one
+   shows a message and ends. Then it installs the icon and calls `app::run()`,
+   which starts `iced::daemon`.
 2. `EasyHarvest::new` loads bootstrap config, settings, the current month's work
    days, favorites, templates and the other stores from the data directory, and
    reads the API token from the OS keyring. When `midnight_split_since` is
@@ -21,11 +23,16 @@ machine's change to another day stays), and `sync_tray_phase`.
    writes it for the rest of the session. Before the first frame it runs
    the midnight split synchronously, so a work day left running over one or
    more midnights is shown ended at 24:00 with its continuation on each later
-   day.
+   day; the banner names that day, because another computer may have ended it
+   and the sync may still be on its way. Every file that is damaged or cannot be
+   read is named in the banner too, and so is a chosen data folder that is not
+   there.
 3. With a token and an account id it builds a `HarvestClient` and opens the day
    page; otherwise it opens settings. It opens the window and starts the
    background tasks (fetching the user, entries, project assignments and the
-   update check).
+   update check). Once the user is known, missing year carryovers are
+   calculated year by year; a failed request ends the chain, stores nothing and
+   is tried again at the next start.
 
 ## Booking time (new entry)
 
