@@ -18,12 +18,15 @@ fn prune(arg: &str, tags: &[&str]) -> (Option<i32>, String) {
         .expect("bash starts");
     let mut input = tags.join("\n");
     input.push('\n');
-    child
+    // The script exits on a bad argument without reading stdin, so the pipe may be closed.
+    if let Err(e) = child
         .stdin
         .take()
         .expect("stdin piped")
         .write_all(input.as_bytes())
-        .expect("write stdin");
+    {
+        assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe);
+    }
     let out = child.wait_with_output().expect("script finishes");
     (
         out.status.code(),
