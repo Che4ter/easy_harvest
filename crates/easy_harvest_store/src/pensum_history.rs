@@ -232,9 +232,33 @@ mod tests {
         );
     }
 
+    /// The mark in the file after this session has seen `seen`, edited the user's entry and set
+    /// the mark `mine`, and saves while the file holds `theirs`.
+    fn mark_left(
+        edit: fn(&mut PersonPensum),
+        seen: Option<i32>,
+        mine: Option<i32>,
+        theirs: Option<i32>,
+    ) -> Option<i32> {
+        let dir = folder();
+        // Written directly: how the other session got there does not matter here.
+        let write_mark = |mark: Option<i32>| {
+            let mut file = json_in(dir.path());
+            file["own"]["recalculate_from"] = json!(mark);
+            write(dir.path(), &file.to_string());
+        };
+        write_mark(seen);
+        let mut history = loaded(dir.path());
+        write_mark(theirs);
+        let own = history.own.as_mut().unwrap();
+        edit(own);
+        own.recalculate_from = mine;
+        history.save(dir.path()).unwrap();
+        loaded(dir.path()).own.as_ref().unwrap().recalculate_from
+    }
+
     #[test]
     fn a_different_mark_of_another_session_is_kept() {
-        // The mark this session has seen, the one it saves, the one in the file by then, the result.
         for (seen, mine, theirs, left) in [
             (None, Some(2025), Some(2024), Some(2024)),
             (None, Some(2024), Some(2025), Some(2024)),
@@ -243,22 +267,70 @@ mod tests {
             (Some(2025), None, Some(2024), Some(2024)),
             (Some(2025), None, Some(2026), Some(2026)),
             (Some(2025), None, None, None),
+            (Some(2025), Some(2025), None, None),
         ] {
-            let dir = folder();
-            // Written directly: how the other session got there does not matter here.
-            let write_mark = |mark: Option<i32>| {
-                let mut file = json_in(dir.path());
-                file["own"]["recalculate_from"] = json!(mark);
-                write(dir.path(), &file.to_string());
-            };
-            write_mark(seen);
-            let mut history = loaded(dir.path());
-            write_mark(theirs);
-            history.own.as_mut().unwrap().recalculate_from = mine;
-            history.save(dir.path()).unwrap();
-            let mark = loaded(dir.path()).own.as_ref().unwrap().recalculate_from;
+            let mark = mark_left(|_| {}, seen, mine, theirs);
             assert_eq!(mark, left, "{seen:?} {mine:?} {theirs:?}");
         }
+    }
+
+    /// The other session's calculation does not know the change made here.
+    #[test]
+    fn a_changed_pensum_keeps_the_mark_another_session_cleared() {
+        let edits: [fn(&mut PersonPensum); 2] = [
+            |own| change(own, 3, 0.8),
+            |own| own.pensum.initial = pct(0.9),
+        ];
+        for edit in edits {
+            for (seen, mine, theirs, left) in [
+                (Some(2025), Some(2025), None, Some(2025)),
+                (Some(2024), Some(2024), None, Some(2024)),
+                (Some(2025), Some(2025), Some(2024), Some(2024)),
+                (Some(2025), Some(2025), Some(2026), Some(2025)),
+                (Some(2025), None, Some(2025), None),
+            ] {
+                let mark = mark_left(edit, seen, mine, theirs);
+                assert_eq!(mark, left, "{seen:?} {mine:?} {theirs:?}");
+            }
+        }
+    }
+
+    /// This session found no file and adopted the old fields; the synced file came before its save.
+    #[test]
+    fn a_history_that_arrives_late_is_kept() {
+        let mut real = full_time();
+        change(&mut real, 7, 0.8);
+        real.mirrored = pct(0.9);
+        real.carryover.insert(2026, computed(3.0, 12.5));
+
+        let adopted = |vacation_days| ComputedCarryover {
+            adopted: true,
+            ..computed(vacation_days, 1.0)
+        };
+        let mut mine = full_time();
+        mine.pensum.initial = pct(0.8);
+        mine.mirrored = pct(0.8);
+        mine.carryover = BTreeMap::from([(2025, adopted(1.5)), (2026, adopted(3.75))]);
+        change(&mut mine, 10, 0.6);
+        mine.recalculate_from = Some(2025);
+
+        let mut expected = real.clone();
+        expected.carryover.insert(2025, adopted(1.5));
+        change(&mut expected, 10, 0.6);
+        expected.recalculate_from = Some(2025);
+
+        let of = |person: PersonPensum| PensumHistory {
+            own: Some(person.clone()),
+            members: BTreeMap::from([(7, person)]),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = load(dir.path()).0;
+        Tracked::from(of(real)).save(dir.path()).unwrap();
+        history.own = Some(mine.clone());
+        history.members.insert(7, mine);
+        history.save(dir.path()).unwrap();
+        assert_eq!(*history, of(expected.clone()));
+        assert_eq!(*loaded(dir.path()), of(expected));
     }
 
     #[test]

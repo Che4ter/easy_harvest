@@ -58,6 +58,8 @@ fn merge_fields(
 ) -> Map<String, Value> {
     let renumbered = renumber_added(seen, mine, &theirs);
     let mine = renumbered.as_ref().unwrap_or(mine);
+    let of_person = seen_of_person(seen, mine, &theirs);
+    let seen = of_person.as_ref().unwrap_or(seen);
     let keys: BTreeSet<&String> = seen.keys().chain(mine.keys()).collect();
     for key in keys {
         let (before, after) = (seen.get(key), mine.get(key));
@@ -114,6 +116,45 @@ fn added_uses(before: Option<&Value>, after: &Value, theirs: &Value) -> Value {
         .saturating_add(added)
         .min(u64::from(u32::MAX))
         .into()
+}
+
+/// What `seen` counts as when both sides are one person's entry in the pensum history; `None`
+/// for any other object. Only such an entry has the fields `initial` and `mirrored`.
+fn seen_of_person(
+    seen: &Map<String, Value>,
+    mine: &Map<String, Value>,
+    theirs: &Map<String, Value>,
+) -> Option<Map<String, Value>> {
+    let is_person = |entry: &Map<String, Value>| {
+        ["initial", "mirrored"]
+            .iter()
+            .all(|f| entry.contains_key(*f))
+    };
+    if !is_person(mine) || !is_person(theirs) {
+        return None;
+    }
+    let mut seen = seen.clone();
+    if seen.is_empty() {
+        // Taken over from the old fields before the file was here. What the file has counts as
+        // seen, so it stays.
+        for field in ["initial", "mirrored"] {
+            seen.insert(field.to_owned(), mine.get(field)?.clone());
+        }
+        let years = |entry: &Map<String, Value>| entry.get("carryover")?.as_object().cloned();
+        if let (Some(mut known), Some(found)) = (years(mine), years(theirs)) {
+            known.retain(|year, _| found.contains_key(year));
+            seen.insert("carryover".to_owned(), known.into());
+        }
+    } else if mine.get("recalculate_from").is_some_and(Value::is_i64)
+        && ["initial", "changes"]
+            .iter()
+            .any(|field| seen.get(*field) != mine.get(*field))
+    {
+        // The changed pensum needs the mark, so it counts as set now: another computer may have
+        // cleared it after a calculation without this change.
+        seen.shift_remove("recalculate_from");
+    }
+    Some(seen)
 }
 
 /// The first year to calculate again: the earlier one of both computers. Clearing it here
