@@ -409,3 +409,62 @@ fn top_level_permissions_must_grant_contents_read() {
         "permissions:\n  id-token: write\nenv:\n  contents: read\n"
     ));
 }
+
+/// Jobs that hold `contents: write` and also run cargo: a dependency's build script would run
+/// with the token that can publish.
+fn jobs_that_compile_with_write_access(src: &str) -> Vec<String> {
+    jobs(src)
+        .into_iter()
+        .filter(|(_, body)| {
+            body.lines().any(|line| {
+                line.split('#')
+                    .next()
+                    .is_some_and(|code| code.trim() == "contents: write")
+            }) && commands_in_order(body)
+                .iter()
+                .any(|cmd| cmd.starts_with("cargo "))
+        })
+        .map(|(name, _)| name)
+        .collect()
+}
+
+#[test]
+fn no_job_compiles_with_write_access() -> io::Result<()> {
+    for (name, src) in workflows()? {
+        assert_eq!(
+            jobs_that_compile_with_write_access(&src),
+            Vec::<String>::new(),
+            "{name}"
+        );
+    }
+    let bad = "jobs:\n  a:\n    permissions:\n      contents: write # upload\n    steps:\n      - run: cargo build --locked\n  b:\n    permissions:\n      contents: write\n    steps:\n      - run: gh release list\n";
+    assert_eq!(jobs_that_compile_with_write_access(bad), ["a"]);
+    Ok(())
+}
+
+/// Every file a build job makes is named in the publish step, so a missing one fails the release.
+#[test]
+fn the_publish_job_names_every_built_file() -> io::Result<()> {
+    let (_, release) = workflows()?
+        .into_iter()
+        .find(|(name, _)| name == "release.yml")
+        .expect("release.yml exists");
+    let built: Vec<&str> = release
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("asset: "))
+        .collect();
+    assert_eq!(built.len(), 3, "{built:?}");
+    let (_, publish) = jobs(&release)
+        .into_iter()
+        .find(|(name, _)| name == "publish")
+        .expect("publish job exists");
+    for asset in built {
+        assert!(
+            publish
+                .lines()
+                .any(|line| line.trim() == format!("dist/{asset}")),
+            "{asset} is not published"
+        );
+    }
+    Ok(())
+}

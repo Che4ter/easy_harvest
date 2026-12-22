@@ -5,20 +5,26 @@ on:
     tags:
       - 'v*'
 
-# Default to read-only. The upload job explicitly elevates to contents:write.
+# Default to read-only. Only the jobs that publish or prune get contents:write; they compile nothing.
 permissions:
   contents: read
 
 # A stable tag pushed minutes after its beta must not prune the beta's release while the
-# beta's build jobs are still uploading to it.
+# beta is still being published. `queue: max`: with the default, a third tag would cancel the
+# run that waits, and that version would never be built.
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   test:
-    name: Test
-    runs-on: ubuntu-latest
+    name: Test — ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,6 +53,7 @@ jobs:
           fi
 
       - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libdbus-1-dev
 
       - name: Run tests
@@ -74,11 +81,7 @@ jobs:
             runner: macos-latest
             asset: easy_harvest-macos-aarch64.zip
 
-    # contents:write is scoped to this job only so only the upload step can
-    # create/modify the release.  All other jobs stay read-only.
-    permissions:
-      contents: write
-
+    # Read-only: every build script and proc macro of the dependencies runs in this job.
     steps:
       # No actions/cache here: a release publishes what this job builds, and a cache entry
       # restored from another ref could poison it (zizmor cache-poisoning).
@@ -89,7 +92,6 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
@@ -170,37 +172,94 @@ jobs:
           cd "target/release/bundle/osx"
           zip -r "${{ github.workspace }}/${{ matrix.asset }}" "Easy Harvest.app"
 
-      # ── Generate release notes ──────────────────────────────────────────────────
-      - name: Generate release notes from commit log (Linux only)
-        if: runner.os == 'Linux'
+      # The static C runtime (.cargo/config.toml): a fresh Windows does not ship VCRUNTIME140.dll.
+      - name: Check that the binary needs no Visual C++ runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
         run: |
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
-          if [ -n "$PREV_TAG" ]; then
-            git log "$PREV_TAG"..HEAD --pretty='format:- %s'
-          else
-            git log --pretty='format:- %s'
-          fi | { grep -vi '^- bump version$' || true; } > release-notes.md
+          if grep -qai 'vcruntime140' "$ASSET"; then
+            echo "$ASSET needs VCRUNTIME140.dll" >&2
+            exit 1
+          fi
 
-      # ── Upload to the GitHub release created by the tag push ─────────────────
-      # `gh release` could replace the action below; that changes how a release is published, so the owner decides (zizmor superfluous-actions).
-      - name: Upload to release
+      - name: Hand the file to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # One job for all platforms: a release is public only once every file is there, and no code
+  # of a dependency runs with the write token.
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The history is for the release notes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release notes and "Latest"
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # A rerun keeps notes that somebody edited by hand.
+          gh release view "$TAG" --json body --jq .body > release-notes.md 2>/dev/null || true
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            # The notes of a stable version start at the previous stable one: its betas get deleted.
+            stable_only=()
+            if [[ $TAG != *-* ]]; then stable_only=(--exclude '*-*'); fi
+            previous=$(git describe --tags --abbrev=0 "${stable_only[@]}" HEAD^ 2>/dev/null || true)
+            git log "${previous:+$previous..}HEAD" --pretty='tformat:- %s' > release-notes.md
+          fi
+          # A fix for an older version must not become "Latest": the app would offer it to everybody.
+          newest=$( { gh release list --limit 200 --exclude-drafts --exclude-pre-releases \
+              --json tagName --jq '.[].tagName'; echo "$TAG"; } \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [[ $newest == "$TAG" ]]; then latest=true; else latest=false; fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+      # The action creates a stable release as a draft, uploads, and publishes it at the end.
+      # `gh release` could replace it; that changes how a release is published, so the owner decides (zizmor superfluous-actions).
+      - name: Publish the release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6 # zizmor: ignore[superfluous-actions]
         with:
-          files: ${{ matrix.asset }}
+          # Named one by one, so that a missing platform fails the job.
+          files: |
+            dist/easy_harvest-linux-x86_64
+            dist/easy_harvest-windows-x86_64.exe
+            dist/easy_harvest-macos-aarch64.zip
+          fail_on_unmatched_files: true
           # Tag suffix is the single source of truth: a tag containing '-'
           # (e.g. v1.6.0-beta.1) is published as a prerelease. The app offers
           # -beta.N tags only to users who turned on test versions; it never
           # offers other pre-release tags.
           prerelease: ${{ contains(github.ref_name, '-') }}
-          # Only the Linux job sets the release body; the other two jobs just
-          # upload their assets to the same release without overwriting it.
-          body_path: ${{ runner.os == 'Linux' && 'release-notes.md' || '' }}
+          make_latest: ${{ steps.release.outputs.latest }}
+          body_path: release-notes.md
 
   # A stable release supersedes every beta up to its own version: delete those
   # pre-releases and their tags. Betas of a later version are kept.
   prune-prereleases:
     name: Delete superseded pre-releases
-    needs: build
+    needs: publish
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     permissions:
