@@ -69,6 +69,7 @@ mod tests {
             vacation_days,
             overtime_hours,
             adopted: false,
+            vacation_days_per_year: None,
         }
     }
 
@@ -176,6 +177,24 @@ mod tests {
             members: BTreeMap::new(),
         };
         assert_eq!(*loaded(dir.path()), expected);
+    }
+
+    #[test]
+    fn the_vacation_days_per_year_are_saved_and_left_out_without_one() {
+        let dir = folder();
+        let mut history = loaded(dir.path());
+        let years = &mut history.own.as_mut().unwrap().carryover;
+        years.insert(2025, computed(1.0, 1.0));
+        let noted = ComputedCarryover {
+            vacation_days_per_year: Some(27),
+            ..computed(2.0, 2.0)
+        };
+        years.insert(2026, noted);
+        history.save(dir.path()).unwrap();
+        let saved = &json_in(dir.path())["own"]["carryover"];
+        assert_eq!(saved["2025"].get("vacation_days_per_year"), None);
+        assert_eq!(saved["2026"]["vacation_days_per_year"], 27);
+        assert_eq!(*loaded(dir.path()), *history);
     }
 
     #[test]

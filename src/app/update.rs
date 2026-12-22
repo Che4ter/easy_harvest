@@ -50,7 +50,14 @@ impl EasyHarvest {
         } else {
             Task::none()
         };
-        Task::batch([task, follow, self.reload_stale_page()])
+        // The year that ended is a past one now.
+        let is_new_year = self.now.date().year() > previous.year();
+        let jobs = if is_new_year && self.harvest_user_id.is_some() {
+            self.start_carryover_jobs()
+        } else {
+            Task::none()
+        };
+        Task::batch([task, follow, self.reload_stale_page(), jobs])
     }
 
     fn handle(&mut self, message: Message) -> Task<Message> {
@@ -407,8 +414,6 @@ impl EasyHarvest {
                 // nothing would ever clear it (`MemberStatsLoaded` only clears the
                 // per-member flag), and doing so would leave a stuck global spinner
                 // whenever this arm runs after a deferred `CurrentUserLoaded`.
-                // `TeamMsg::Refresh` bumps `self.team.r#gen` itself, so we don't
-                // duplicate that increment here.
                 Task::batch([
                     self.update_team(TeamMsg::Refresh),
                     self.update_team(TeamMsg::DirectoryEnsureLoaded),

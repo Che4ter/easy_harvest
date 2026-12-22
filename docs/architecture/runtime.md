@@ -48,11 +48,12 @@ not known, a page load asks for it first, and its arrival loads the open page.
 ## Carryover jobs
 
 `start_carryover_job` (`src/app/carryover.rs`) is the one way a carryover is calculated: at
-start, after a change of the data folder and after a change of the pensum, the first work day or
-the full-time week, and for "Recalculate All". One job per person reads all years it needs in one
-task, in order, each continuing from the one before; `years_to_compute` says which. Members are
-calculated only in team lead mode and one after the other, so the 100 requests Harvest allows in
-15 seconds last; a 429 is waited for by the client.
+start, when the year changes while the app runs, after a change of the data folder, after a change
+of the pensum, the first work day or the full-time week, after a carryover was typed or deleted,
+and for "Recalculate All". One job per person reads all years it needs in one task, in order, each
+continuing from the one before; `years_to_compute` says which. Members are calculated only in team
+lead mode and one after the other, so the 100 requests Harvest allows in 15 seconds last; a 429 is
+waited for by the client.
 
 1. What changes a past year first sets the mark `recalculate_from` in the pensum history. For the
    pensum `change_history` does that itself.
@@ -62,8 +63,14 @@ calculated only in team lead mode and one after the other, so the 100 requests H
    counts only for the job that runs now: a newer job, log out, another data folder and removing
    the member stop the requests and drop the answer. After an error nothing is stored, the mark
    stays, the banner says so and the next start tries again.
-4. After the save the merged history is compared with what the job used. When another computer
-   changed it meanwhile, the years are marked and the job runs once more, not a third time.
+4. The save also reads what another computer wrote meanwhile: the history, the settings and the
+   team. When the pensum, the first work day, the full-time week or a typed carryover is not what
+   the job used, the years are marked and the job runs once more, not a third time.
+
+Each computed carryover holds the vacation days per year it was calculated with, and `year_inputs`
+(`src/app/person.rs`) uses that number for its year again. Another number in the settings thus
+counts from the current year on; only "Recalculate All" and deleting a carryover use it for past
+years.
 
 Until the answer arrives the old values are shown with "Carryover is being updated".
 
@@ -73,8 +80,8 @@ Until the answer arrives the old values are shown with "Carryover is being updat
 now in force into the fields older versions read (`follow_pensum_since`), runs the midnight
 split, then the message, and only then moves an idle day view to the new day, so a click acts on
 the day the user saw. The view stays when a form, an edit or a delete question is open or the
-message chose a date itself. The clock tick also runs while only the tray icon is shown (once a
-minute), so the tray menu follows the new day.
+message chose a date itself. When the year changed, the carryover jobs start last. The clock tick
+also runs while only the tray icon is shown (once a minute), so the tray menu follows the new day.
 
 ## Booking time (new entry)
 

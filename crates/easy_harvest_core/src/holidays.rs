@@ -12,7 +12,7 @@ use crate::time::Date;
 // ---------------------------------------------------------------------------
 
 /// Carryover values for a specific year (carried *into* that year).
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct YearCarryover {
     /// Vacation hours carried into this year, see [`YearCarryover::vacation_days`].
     #[serde(default)]
@@ -215,6 +215,7 @@ mod tests {
             vacation_days: 10.0,
             overtime_hours: 12.0,
             adopted: false,
+            vacation_days_per_year: None,
         };
         // In the year before, on the day the days are carried over, and after it.
         for (change, stored) in [

@@ -1,6 +1,6 @@
 //! What the computed carryovers belong to: the first work day and the full-time week.
 
-use super::super::super::harvest_stub::{Log, asked, entry_json, entry_list, finish, stub};
+use super::super::super::harvest_stub::{Log, asked, entry_json, entry_list};
 use super::*;
 use easy_harvest_core::state::pensum_history::ComputedFor;
 
@@ -372,6 +372,14 @@ async fn two_computers_settle_and_never_mark_each_other_in_turn() {
         app.team.work_percentage_inputs.insert(9, "70".into());
         send(app, Message::Team(TeamMsg::MemberSave(9)));
     };
+    let carryover: Edit = |app| {
+        app.settings_form.carryover_year_input = "2025".into();
+        app.settings_form.carryover_holiday_input = "8.2".into();
+        app.settings_form.carryover_overtime_input = "77".into();
+        app.settings_form.carryover_overwrite_confirm = Some(2025);
+        send(app, Message::Settings(SettingsMsg::CarryoverSave));
+        send(app, Message::Team(TeamMsg::CarryoverDelete(9, 2025)));
+    };
     for (n, (change_here, change_there)) in [
         (nothing, first_work_day),
         (nothing, weekly_hours),
@@ -379,6 +387,9 @@ async fn two_computers_settle_and_never_mark_each_other_in_turn() {
         (first_work_day, weekly_hours),
         (weekly_hours, pensums),
         (pensums, first_work_day),
+        (nothing, carryover),
+        (carryover, weekly_hours),
+        (pensums, carryover),
     ]
     .into_iter()
     .enumerate()
@@ -440,4 +451,33 @@ async fn an_answer_is_repeated_at_most_once() {
     assert_eq!(here.update(answer).units(), 0, "left for the next start");
     let own = &json(dir.path(), HISTORY)["own"];
     assert_eq!(own["recalculate_from"], 2024);
+}
+
+/// v1.13.0 sets no mark, and the calculation gave the same values as before.
+#[test]
+fn a_value_typed_on_another_computer_during_the_job_is_noticed() {
+    let dir = old_folder();
+    let mut here = started_on(dir.path(), d(2026, 1, 15));
+    calculate(&mut here, Person::Own, &[2026]);
+    calculate(&mut here, SAM, &[2026]);
+    let typed = serde_json::json!({ "holiday_hours": 0.0, "overtime_hours": 77.0, "is_user_defined": true });
+    for (who, file) in [(Person::Own, "settings.json"), (SAM, "team_settings.json")] {
+        assert_eq!(here.start_carryover_job(who).units(), 1);
+        edit(dir.path(), file, |file| {
+            let person = match who {
+                Person::Own => file,
+                Person::Member(_) => &mut file["members"][0],
+            };
+            person["carryover"]["2025"] = typed.clone();
+        });
+        let years = BTreeMap::from([(2026, COMPUTED)]);
+        let answer = carryover_answer(&here, who, years);
+        assert_eq!(here.update(answer).units(), 1, "calculated again: {who:?}");
+        let person = here.person_pensum(who).unwrap();
+        assert_eq!(person.recalculate_from, Some(2025), "{who:?}");
+        assert_eq!(
+            here.year_inputs(who, 2025).unwrap().carried.overtime_hours,
+            77.0
+        );
+    }
 }

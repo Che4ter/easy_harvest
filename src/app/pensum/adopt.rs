@@ -125,6 +125,7 @@ fn adopted(
                 vacation_days: entry.vacation_days(year, &hours),
                 overtime_hours: entry.overtime_hours,
                 adopted: true,
+                vacation_days_per_year: None,
             };
             (year, computed)
         })

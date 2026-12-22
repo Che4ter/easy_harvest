@@ -27,6 +27,7 @@ pub(super) struct YearInputs {
     pub(super) hours: WorkHours,
     pub(super) carried: Carried,
     pub(super) holiday_task_ids: Vec<i64>,
+    /// For a calculated year the number it was calculated with, otherwise today's.
     pub(super) holiday_days_per_year: u32,
     pub(super) first_work_day: Option<Date>,
     /// The sum of the manual overtime adjustments.
@@ -87,6 +88,18 @@ impl EasyHarvest {
         }
     }
 
+    /// The computed carryover of `who` into `year`, unless a typed one in `old` counts.
+    fn computed_into(
+        &self,
+        who: Person,
+        year: i32,
+        old: &BTreeMap<i32, YearCarryover>,
+    ) -> Option<ComputedCarryover> {
+        let is_typed = old.get(&year).is_some_and(|entry| entry.is_user_defined);
+        let computed = self.person_pensum(who)?.carryover.get(&year);
+        computed.filter(|_| !is_typed).copied()
+    }
+
     /// What `who` carries into `year`: the typed entry, else the computed one, else nothing.
     /// Of a person without an entry in the history every entry of the old field counts.
     fn carried_into(
@@ -96,22 +109,22 @@ impl EasyHarvest {
         old: &BTreeMap<i32, YearCarryover>,
         hours: &WorkHours,
     ) -> Carried {
-        let person = self.person_pensum(who);
-        let old = old
-            .get(&year)
-            .filter(|entry| entry.is_user_defined || person.is_none());
-        let computed = person.and_then(|p| p.carryover.get(&year));
-        match (old, computed) {
-            (Some(entry), _) => Carried {
-                vacation_days: entry.vacation_days(year, hours),
-                overtime_hours: entry.overtime_hours,
-            },
-            (None, Some(&computed)) => computed.into(),
-            (None, None) => Carried {
-                vacation_days: 0.0,
-                overtime_hours: 0.0,
-            },
+        if let Some(computed) = self.computed_into(who, year, old) {
+            return computed.into();
         }
+        let is_known = self.person_pensum(who).is_some();
+        old.get(&year)
+            .filter(|entry| entry.is_user_defined || !is_known)
+            .map_or(
+                Carried {
+                    vacation_days: 0.0,
+                    overtime_hours: 0.0,
+                },
+                |entry| Carried {
+                    vacation_days: entry.vacation_days(year, hours),
+                    overtime_hours: entry.overtime_hours,
+                },
+            )
     }
 
     /// `None` when the member does not exist and while the pensum history cannot be used: then
@@ -144,10 +157,13 @@ impl EasyHarvest {
                 }
             };
         let carried = self.carried_into(who, year, carryover, &hours);
+        let result = self.computed_into(who, year + 1, carryover);
         Some(YearInputs {
             year,
             user_id,
-            holiday_days_per_year: days_per_year,
+            holiday_days_per_year: result
+                .and_then(|result| result.vacation_days_per_year)
+                .unwrap_or(days_per_year),
             hours,
             carried,
             holiday_task_ids: holiday_task_ids.clone(),

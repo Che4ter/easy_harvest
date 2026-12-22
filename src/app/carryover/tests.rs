@@ -27,6 +27,7 @@ fn result(vacation_days: f64, overtime_hours: f64) -> ComputedCarryover {
         vacation_days,
         overtime_hours,
         adopted: false,
+        vacation_days_per_year: None,
     }
 }
 
@@ -579,6 +580,36 @@ async fn new_values_reload_the_balance_on_screen_and_the_same_ones_nothing() {
     assert_eq!(task.units(), 0);
 }
 
+/// The card was asked for before the job and answers after it.
+#[tokio::test]
+async fn an_earlier_card_request_does_not_bring_the_old_balance_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _) = stub(|_, _| entry_list(&[]));
+    let mut app = app(dir.path(), &url, 2024);
+    let mut kim = app.team_settings.members[0].clone();
+    kim.harvest_user_id = 10;
+    app.team_settings.members.push(kim);
+    app.page = Page::Team;
+    let early = app.update(Message::Team(TeamMsg::Refresh));
+    let early = messages(early).await;
+    assert_eq!(early.len(), 2);
+
+    drop(app.start_carryover_job(SAM));
+    let years = BTreeMap::from([(2025, result(0.0, 500.0))]);
+    let answer = carryover_answer(&app, SAM, years);
+    let card = app.update(answer);
+    finish(&mut app, card).await;
+    for answer in early {
+        drop(app.update(answer));
+    }
+    for (id, carried) in [(9, 500.0), (10, 0.0)] {
+        let card = &app.team.stats[&id];
+        assert!(!card.loading, "{id}");
+        let balance = card.year_balance.as_ref().unwrap();
+        assert_eq!(balance.carryover_hours, carried, "{id}");
+    }
+}
+
 // ── What starts from scratch ─────────────────────────────────────────────────
 
 /// Recalculate All: typed values stay, computed ones are replaced, also taken over ones.
@@ -823,3 +854,6 @@ async fn the_statistics_page_stores_no_carryover() {
         assert!(app.team_settings.members[0].carryover.is_empty());
     }
 }
+
+mod typed;
+mod vacation_days;

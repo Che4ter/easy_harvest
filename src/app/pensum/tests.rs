@@ -1,4 +1,6 @@
-use super::super::harvest_stub::{NOBODY, carryover_answer, client, entry};
+use super::super::harvest_stub::{
+    NOBODY, carryover_answer, client, entry, finish, no_entries, stub,
+};
 use super::super::tasks::{balance_end_for_year, year_balance_and_holidays};
 use super::super::{
     Clock, HolidayStats, SettingsMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg, YearBalance,
@@ -159,6 +161,7 @@ const COMPUTED: ComputedCarryover = ComputedCarryover {
     vacation_days: 4.0,
     overtime_hours: 10.0,
     adopted: false,
+    vacation_days_per_year: None,
 };
 
 /// The job of `who` starts, and its answer has the carryover `COMPUTED` into each of `years`.
@@ -558,6 +561,69 @@ fn a_midnight_without_a_change_writes_no_file() {
         read_clock_on(&mut app, d(2025, 1, day));
     }
     assert_eq!(state_of(dir.path()), before);
+}
+
+/// Who has a carryover into 2026 after the clock was read on `date`, with the app started on
+/// 31 December.
+async fn carried_into_2026(date: Date, prepare: fn(&mut EasyHarvest)) -> Vec<Person> {
+    let dir = old_folder();
+    let (url, _) = stub(|_, _| no_entries());
+    let mut app = started_on(dir.path(), d(2025, 12, 31));
+    app.client = Some(client(&url));
+    prepare(&mut app);
+    app.clock = Clock::Fixed(noon(date));
+    let task = app.update(Message::WorkDay(WorkDayMsg::Tick));
+    finish(&mut app, task).await;
+    let mut people = vec![Person::Own, SAM];
+    people.retain(|&who| {
+        let person = app.person_pensum(who);
+        person.is_some_and(|person| person.carryover.contains_key(&2026))
+    });
+    people
+}
+
+/// The app can stay in the tray for weeks, and the computer asleep over the holidays.
+#[tokio::test]
+async fn a_new_year_calculates_the_year_that_ended() {
+    let nothing: fn(&mut EasyHarvest) = |_| {};
+    let only_tray: fn(&mut EasyHarvest) = |app| {
+        app.window.visible = false;
+        app.window_id = None;
+    };
+    for prepare in [nothing, only_tray] {
+        for date in [d(2026, 1, 1), d(2026, 1, 2)] {
+            let people = carried_into_2026(date, prepare).await;
+            assert_eq!(people, [Person::Own, SAM], "{date:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_new_year_starts_no_job_without_an_account_or_a_usable_history() {
+    let logged_out: fn(&mut EasyHarvest) = |app| {
+        let client = app.client.clone();
+        send(app, Message::Settings(SettingsMsg::Disconnect));
+        app.client = client;
+    };
+    let unusable: fn(&mut EasyHarvest) = |app| {
+        std::fs::write(app.settings.data_dir.join(HISTORY), "{").unwrap();
+        send(app, Message::Pensum(PensumMsg::TryAgain));
+        assert!(!app.has_usable_history());
+    };
+    for prepare in [logged_out, unusable] {
+        let people = carried_into_2026(d(2026, 1, 2), prepare).await;
+        assert!(people.is_empty(), "{people:?}");
+    }
+}
+
+#[test]
+fn a_midnight_within_the_year_starts_no_job() {
+    let dir = old_folder();
+    let mut app = started_on(dir.path(), d(2026, 1, 15));
+    calculate(&mut app, Person::Own, &[2026]);
+    let number = app.carryover_jobs.last_number;
+    read_clock_on(&mut app, d(2026, 1, 16));
+    assert_eq!(app.carryover_jobs.last_number, number);
 }
 
 #[test]

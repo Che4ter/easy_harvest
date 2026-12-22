@@ -1582,24 +1582,31 @@ fn first_work_day_detected_err_sets_error_banner() {
 }
 
 #[test]
-fn member_stats_loaded_ignores_stale_generation() {
+fn member_stats_loaded_ignores_an_earlier_request_and_an_unknown_member() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.team.r#gen = 5;
-    drop(app.update_team(TeamMsg::MemberStatsLoaded(
-        4, // stale gen
-        1,
-        Err("should be ignored".into()),
-    )));
-    assert!(!app.team.stats.contains_key(&1));
+    app.team_settings.members.push(team_member(1, "Alex"));
+    for _ in 0..2 {
+        drop(app.load_member_card(1));
+    }
+    let earlier = app.team.last_card_request - 1;
+    for (request, id) in [(earlier, 1), (earlier + 1, 2)] {
+        let ignored = Err("should be ignored".into());
+        drop(app.update_team(TeamMsg::MemberStatsLoaded(request, id, ignored)));
+    }
+    assert!(app.team.stats[&1].loading);
+    assert_eq!(app.team.stats[&1].error, None);
+    assert!(!app.team.stats.contains_key(&2));
 }
 
 #[test]
-fn member_stats_loaded_stores_result_for_current_generation() {
+fn member_stats_loaded_stores_the_result_of_the_newest_request() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.team.r#gen = 1;
-    drop(app.update_team(TeamMsg::MemberStatsLoaded(1, 1, Err("boom".into()))));
+    drop(app.load_member_card(1));
+    let request = app.team.last_card_request;
+    let failed = TeamMsg::MemberStatsLoaded(request, 1, Err("boom".into()));
+    drop(app.update_team(failed));
     let s = app.team.stats.get(&1).expect("entry must be created");
     assert_eq!(s.error.as_deref(), Some("boom"));
     assert!(!s.loading);

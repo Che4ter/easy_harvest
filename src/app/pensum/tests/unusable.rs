@@ -87,6 +87,14 @@ fn saving_actions() -> Vec<Action> {
             send(app, Message::Settings(SettingsMsg::CarryoverDelete(2025)));
             send(app, Message::Team(TeamMsg::CarryoverDelete(9, 2025)));
         }),
+        ("type a carryover", |app| {
+            app.settings_form.carryover_year_input = "2022".into();
+            app.settings_form.carryover_holiday_input = "8".into();
+            app.settings_form.carryover_overtime_input = "8".into();
+            send(app, Message::Settings(SettingsMsg::CarryoverSave));
+            let error = app.settings_form.carryover_error.as_deref();
+            assert!(error.unwrap().contains(HISTORY_UNUSABLE), "{error:?}");
+        }),
         ("recalculate", |app| {
             send(app, Message::Settings(SettingsMsg::CarryoverReset));
             send(app, Message::Team(TeamMsg::CarryoverReset(9)));

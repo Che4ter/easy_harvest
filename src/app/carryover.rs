@@ -8,13 +8,15 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use super::pensum::{
-    Basis, entry_mut, is_outdated, is_same, mark_everything, mark_outdated, mark_superseded,
-    old_carryover, typed_years,
+    Basis, entry_mut, is_outdated, is_same, mark_everything, mark_from, mark_outdated,
+    mark_superseded, old_carryover, typed_years,
 };
 use super::person::YearInputs;
+use super::profile::ProfileSaveError;
 use super::startup::append_banner_once;
 use super::tasks::load_year;
 use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
+use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::pensum_history::{ComputedCarryover, PersonPensum};
 use easy_harvest_core::time::Date;
 
@@ -148,6 +150,7 @@ async fn compute_years(
             vacation_days: holidays.days_remaining,
             overtime_hours: balance.total_balance,
             adopted: false,
+            vacation_days_per_year: Some(inputs.holiday_days_per_year),
         };
         computed.insert(next, result);
     }
@@ -223,11 +226,35 @@ impl EasyHarvest {
         self.start_carryover_job(who)
     }
 
-    /// Removes the carryover into `year`, typed or computed.
+    /// Saves the carryover into `year` that the user typed for themselves and calculates the
+    /// years after it again.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::store_profile`].
+    pub(super) fn save_typed_carryover(
+        &mut self,
+        year: i32,
+        typed: YearCarryover,
+    ) -> Result<Task<Message>, ProfileSaveError> {
+        self.change_history(|history| {
+            if let Some(own) = entry_mut(history, Person::Own) {
+                mark_from(own, Some(year));
+            }
+        })?;
+        self.settings.carryover.insert(year, typed);
+        self.save_settings()?;
+        self.recompute_vacation_summary();
+        Ok(self.start_carryover_job(Person::Own))
+    }
+
+    /// Removes the carryover into `year`, typed or computed, and calculates it and the years
+    /// after it again.
     pub(super) fn on_carryover_delete(&mut self, who: Person, year: i32) -> Task<Message> {
         let is_removed = self.change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.remove(&year);
+                mark_from(person, Some(year));
             }
         });
         if !is_removed {
@@ -246,7 +273,7 @@ impl EasyHarvest {
         self.mark_old_fields_unsaved(who);
         self.copy_pensum_to_old_fields();
         self.recompute_vacation_summary();
-        Task::none()
+        self.start_carryover_job(who)
     }
 
     /// Sets a member's first work day and calculates their carryovers again when it is another
@@ -330,10 +357,7 @@ impl EasyHarvest {
         let start = computed_for.first_work_day;
         let years = years_to_compute(person, &typed_years(old), start, today.year());
         let is_correction = person.recalculate_from.is_some();
-        let basis = Basis {
-            pensum: person.pensum.clone(),
-            computed_for,
-        };
+        let basis = Basis::new(person.pensum.clone(), computed_for, old);
         let inputs: Vec<_> = years
             .into_iter()
             .filter_map(|year| self.year_inputs(who, year))
@@ -419,6 +443,9 @@ impl EasyHarvest {
         if !saved {
             return Task::none();
         }
+        // Saved without a change too: that reads what another computer typed or set meanwhile.
+        self.mark_old_fields_unsaved(Person::Own);
+        self.mark_old_fields_unsaved(who);
         self.copy_pensum_to_old_fields();
         self.recompute_vacation_summary();
         let again = if self.mark_when_superseded(who, basis) && repeat == Repeat::Once {
@@ -455,7 +482,7 @@ impl EasyHarvest {
     fn reload_shown_balance(&mut self, who: Person) -> Task<Message> {
         match (&self.page, who) {
             (Page::Stats, _) if self.shown_person() == who => self.on_stats_refresh(),
-            (Page::Team, Person::Member(id)) => self.load_team_member_stats_task(id),
+            (Page::Team, Person::Member(id)) => self.load_member_card(id),
             _ => Task::none(),
         }
     }

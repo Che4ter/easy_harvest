@@ -22,6 +22,8 @@ pub struct TeamMemberForm {
 
 #[derive(Debug, Clone, Default)]
 pub struct TeamMemberStats {
+    /// The number of the newest request; an earlier one may answer later.
+    request: u64,
     pub year_balance: Option<YearBalance>,
     pub holiday_stats: Option<HolidayStats>,
     pub loading: bool,
@@ -35,7 +37,8 @@ pub struct TeamPageState {
     pub adjustment_forms: HashMap<i64, OvertimeAdjustmentForm>,
     pub first_work_day_inputs: HashMap<i64, String>,
     pub work_percentage_inputs: HashMap<i64, String>,
-    pub r#gen: u64,
+    /// The number of the last request for a member's card. Only goes up.
+    pub last_card_request: u64,
 
     /// Company user directory for the "add member" roster picker.
     /// Populated from `UserDirectoryCache` (or a live fetch) on first use of
@@ -60,6 +63,7 @@ impl TeamPageState {
 pub enum TeamMsg {
     /// Re-fetch current-year stats for every roster member.
     Refresh,
+    /// With the number of the request.
     MemberStatsLoaded(u64, i64, Result<(YearBalance, HolidayStats), String>),
 
     NameChanged(String),
@@ -139,8 +143,8 @@ impl EasyHarvest {
         match msg {
             TeamMsg::Refresh => self.on_team_refresh(),
 
-            TeamMsg::MemberStatsLoaded(r#gen, user_id, result) => {
-                self.on_team_member_stats_loaded(r#gen, user_id, result)
+            TeamMsg::MemberStatsLoaded(request, user_id, result) => {
+                self.on_team_member_stats_loaded(request, user_id, result)
             }
 
             TeamMsg::NameChanged(v) => {
@@ -226,33 +230,32 @@ impl EasyHarvest {
         if self.client.is_none() {
             return Task::none();
         }
-        self.team.r#gen += 1;
-        for member in &self.team_settings.members {
-            self.team
-                .stats
-                .entry(member.harvest_user_id)
-                .or_default()
-                .loading = true;
-        }
-        Task::batch(
-            self.team_settings
-                .members
-                .iter()
-                .map(|m| self.load_team_member_stats_task(m.harvest_user_id))
-                .collect::<Vec<_>>(),
-        )
+        let members = self.team_settings.members.iter();
+        let ids: Vec<_> = members.map(|m| m.harvest_user_id).collect();
+        let cards = ids.into_iter().map(|id| self.load_member_card(id));
+        Task::batch(cards.collect::<Vec<_>>())
+    }
+
+    /// Loads the card of member `id`; an earlier request for it does not count any more.
+    pub(super) fn load_member_card(&mut self, id: i64) -> Task<Message> {
+        self.team.last_card_request += 1;
+        let request = self.team.last_card_request;
+        let card = self.team.stats.entry(id).or_default();
+        card.loading = true;
+        card.request = request;
+        self.load_team_member_stats_task(id, request)
     }
 
     fn on_team_member_stats_loaded(
         &mut self,
-        r#gen: u64,
+        request: u64,
         user_id: i64,
         result: Result<(YearBalance, HolidayStats), String>,
     ) -> Task<Message> {
-        if r#gen != self.team.r#gen {
+        let card = self.team.stats.get_mut(&user_id);
+        let Some(entry) = card.filter(|card| card.request == request) else {
             return Task::none();
-        }
-        let entry = self.team.stats.entry(user_id).or_default();
+        };
         entry.loading = false;
         match result {
             Ok((balance, holidays)) => {
@@ -329,7 +332,6 @@ impl EasyHarvest {
         self.team.first_work_day_inputs.remove(&id);
         self.team.work_percentage_inputs.remove(&id);
         self.carryover_jobs.stop(Person::Member(id));
-        self.team.r#gen += 1;
         self.invalidate_project_tracking_entries();
         // Delegate to the real exit path: clearing the flag alone would
         // leave the removed member's cached entries, vacation and stats

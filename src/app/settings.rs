@@ -734,29 +734,26 @@ impl EasyHarvest {
             return Task::none();
         }
         self.settings_form.carryover_overwrite_confirm = None;
-        self.settings.carryover.insert(
-            validated.year,
-            YearCarryover {
-                holiday_hours: validated.holiday_hours,
-                overtime_hours: validated.overtime_hours,
-                legacy_holiday_days: 0.0,
-                // No calculation replaces it.
-                is_user_defined: true,
-            },
-        );
-        match self.save_settings() {
-            Ok(()) => {
+        let typed = YearCarryover {
+            holiday_hours: validated.holiday_hours,
+            overtime_hours: validated.overtime_hours,
+            legacy_holiday_days: 0.0,
+            // No calculation replaces it.
+            is_user_defined: true,
+        };
+        match self.save_typed_carryover(validated.year, typed) {
+            Ok(job) => {
                 self.settings_form.carryover_year_input.clear();
                 self.settings_form.carryover_holiday_input.clear();
                 self.settings_form.carryover_overtime_input.clear();
                 self.settings_form.carryover_error = None;
-                self.recompute_vacation_summary();
+                job
             }
             Err(e) => {
                 self.settings_form.carryover_error = Some(format!("Save failed: {e}"));
+                Task::none()
             }
         }
-        Task::none()
     }
 
     /// Validates and saves the profile.

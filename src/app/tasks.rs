@@ -182,9 +182,9 @@ impl EasyHarvest {
     }
 
     /// The current year of a team member, for their card on the team page.
-    pub(super) fn load_team_member_stats_task(&self, id: i64) -> Task<Message> {
-        let r#gen = self.team.r#gen;
-        let to_message = move |result| Message::Team(TeamMsg::MemberStatsLoaded(r#gen, id, result));
+    pub(super) fn load_team_member_stats_task(&self, id: i64, request: u64) -> Task<Message> {
+        let to_message =
+            move |result| Message::Team(TeamMsg::MemberStatsLoaded(request, id, result));
         let today = self.now.date();
         let Some(inputs) = self.year_inputs(Person::Member(id), today.year()) else {
             return if self.has_usable_history() {

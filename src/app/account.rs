@@ -99,7 +99,7 @@ impl EasyHarvest {
         self.managed_budgets_gen += 1;
         self.carryover_jobs.stop_all();
         self.team = TeamPageState {
-            r#gen: self.team.r#gen + 1,
+            last_card_request: self.team.last_card_request,
             ..TeamPageState::new()
         };
         // Determine wizard step: skip data-folder step if bootstrap exists.

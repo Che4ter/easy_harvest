@@ -8,7 +8,8 @@ pub(super) use adopt::old_percentage;
 use adopt::{OldFieldsChanged, adopt_missing, constant};
 use marks::mark_changed_pensum;
 pub(super) use marks::{
-    Basis, is_outdated, mark_everything, mark_outdated, mark_superseded, old_carryover, typed_years,
+    Basis, is_outdated, mark_everything, mark_from, mark_outdated, mark_superseded, old_carryover,
+    typed_years,
 };
 
 use super::profile::percentage_text;
@@ -135,6 +136,7 @@ fn copy_carryover(
             vacation_days: 0.0,
             overtime_hours: 0.0,
             adopted: false,
+            vacation_days_per_year: None,
         });
     }
     let before = old.len();

@@ -16,6 +16,8 @@ use easy_harvest_core::time::Date;
 pub(in crate::app) struct Basis {
     pub(in crate::app) pensum: Pensum,
     pub(in crate::app) computed_for: ComputedFor,
+    /// The carryovers the user typed: the years after them build on them.
+    pub(in crate::app) typed: OldCarryover,
 }
 
 /// The old carryover field of a person.
@@ -46,16 +48,43 @@ pub(in crate::app) fn old_carryover<'a>(
     Some((basis(settings, first_work_day), carryover))
 }
 
+fn typed_entries(old: &OldCarryover) -> impl Iterator<Item = (&i32, &YearCarryover)> {
+    old.iter().filter(|(_, entry)| entry.is_user_defined)
+}
+
 /// The years whose carryover the user typed.
 pub(in crate::app) fn typed_years(old: &OldCarryover) -> BTreeSet<i32> {
-    old.iter()
-        .filter(|(_, entry)| entry.is_user_defined)
-        .map(|(&year, _)| year)
-        .collect()
+    typed_entries(old).map(|(&year, _)| year).collect()
+}
+
+impl Basis {
+    pub(in crate::app) fn new(
+        pensum: Pensum,
+        computed_for: ComputedFor,
+        old: &OldCarryover,
+    ) -> Self {
+        Self {
+            pensum,
+            computed_for,
+            typed: typed_entries(old)
+                .map(|(&year, entry)| (year, entry.clone()))
+                .collect(),
+        }
+    }
+
+    /// The first year with another typed carryover in `old`, or with none there any more.
+    fn first_other_typed(&self, old: &OldCarryover) -> Option<i32> {
+        let now: BTreeMap<_, _> = typed_entries(old).collect();
+        let years = self.typed.keys().chain(now.keys().copied());
+        years
+            .filter(|year| self.typed.get(year) != now.get(year).copied())
+            .min()
+            .copied()
+    }
 }
 
 /// Marks the years from `year` on; an earlier mark stays.
-fn mark_from(person: &mut PersonPensum, year: Option<i32>) {
+pub(in crate::app) fn mark_from(person: &mut PersonPensum, year: Option<i32>) {
     person.recalculate_from = year.into_iter().chain(person.recalculate_from).min();
 }
 
@@ -147,13 +176,15 @@ pub(in crate::app) fn mark_superseded(
         (entry_mut(history, who), old_carryover(who, settings, team))
     {
         mark_changed_pensum(person, &used.pensum, current.first_work_day, old);
+        mark_from(person, used.first_other_typed(old));
         mark_other_settings(person, used.computed_for, current, old);
     }
     // The other computer may also have left its note here.
     mark_outdated(history, who, settings, team);
 }
 
-/// Marks all years of `who`, for a calculation from scratch.
+/// Marks all years of `who`, for a calculation from scratch: with the vacation days per year in
+/// the settings, not the ones each year was calculated with.
 pub(in crate::app) fn mark_everything(
     history: &mut PensumHistory,
     who: Person,
@@ -164,5 +195,8 @@ pub(in crate::app) fn mark_everything(
         (entry_mut(history, who), old_carryover(who, settings, team))
     {
         start_over(person, current.first_work_day, old);
+        for result in person.carryover.values_mut() {
+            result.vacation_days_per_year = None;
+        }
     }
 }
