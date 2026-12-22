@@ -24,7 +24,9 @@ half a day. Today the booking skips these days although half a day is still expe
 
 ## Non-goals
 
-- A history of the full-time weekly hours or of the vacation days per year. Changing them stays retroactive; the screen says so.
+- A history of the full-time weekly hours or of the vacation days per year. Changing the weekly hours stays retroactive; the screen says so.
+  Another number of vacation days counts for the current year and every year without a computed carryover. A past year that was already
+  calculated keeps the number it was calculated with, until "Recalculate All" or until its carryover is deleted.
   A row can get its own weekly hours later without breaking the file.
 - Sharing the history between a member's app and the lead's app. Each keeps its own; the member card says so.
 - A pensum spread unevenly over the week (for example Fridays off). As today, the daily target is weekly hours × pensum ÷ 5.
@@ -68,6 +70,8 @@ The owner chose the visible design (list with dates) on 2026-12-22; approach 2 i
   midnight. If the old field matches neither `mirrored` nor the pensum before or after the latest change, something else changed it: the app
   keeps its history, leaves the old field alone and shows "Your pensum was changed to 60 % outside this version. Add it with its date under
   Settings → Pensum." with "Ignore".
+- **A computed carryover remembers the vacation days per year** it was calculated with (`vacation_days_per_year`, absent for adopted ones: then
+  today's number counts). Someone who gets 27 days from this year on must not find extra days from past years.
 - **`computed_for`** (`first_work_day`, `weekly_hours`) says what the computed carryover was calculated with. If the settings differ at start,
   someone corrected them in v1.13.0 or on another computer: the years are calculated again instead of the old values coming back.
 - **Unreadable is not empty.** With an unreadable or corrupt file the app shows no balance and writes no carryover; the Pensum section
