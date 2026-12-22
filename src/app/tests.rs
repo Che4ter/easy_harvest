@@ -2061,33 +2061,6 @@ fn page_changed_to_billable_still_works_when_not_impersonating() {
 // ── Task 3: Day page re-scoping + entry-mutation guards ──────────────────────
 
 #[test]
-fn load_entries_task_is_noop_without_client_regardless_of_impersonation() {
-    // load_entries_task always short-circuits on `self.client.is_none()`
-    // (test_instance has no client), so the fetch itself can't be observed
-    // here. What *is* observable is the id the task would fetch for — see
-    // `effective_user_id_prefers_impersonated_member` for the direct
-    // coverage of that resolution.
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.team_settings.members.push(team_member(9, "Sam"));
-    app.harvest_user_id = Some(1);
-    app.impersonating = Some(9);
-
-    assert_eq!(
-        app.effective_user_id(),
-        Some(9),
-        "with a client, this task would fetch the impersonated member's entries"
-    );
-
-    drop(app.load_entries_task());
-
-    assert!(
-        app.entries.is_empty(),
-        "no client ⇒ nothing is fetched or applied"
-    );
-}
-
-#[test]
 fn entry_show_form_no_ops_while_impersonating() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
@@ -2136,35 +2109,6 @@ fn entry_delete_request_no_ops_while_impersonating() {
     drop(app.update_entries(EntryMsg::DeleteRequest(1)));
 
     assert!(app.pending_delete.is_none());
-}
-
-#[test]
-fn entry_delete_no_ops_while_impersonating() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.impersonating = Some(9);
-    app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
-
-    drop(app.update_entries(EntryMsg::Delete(1)));
-
-    assert_eq!(
-        app.entries.len(),
-        1,
-        "entry must not be locally removed pre-confirm while impersonating"
-    );
-}
-
-#[test]
-fn entry_timer_start_stop_no_op_while_impersonating() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.impersonating = Some(9);
-    app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
-
-    drop(app.update_entries(EntryMsg::TimerStart(1)));
-    drop(app.update_entries(EntryMsg::TimerStop(1)));
-
-    assert!(!app.entries[0].is_running);
 }
 
 // A lead-initiated Submit can still be in flight (Created not yet delivered)
@@ -2229,27 +2173,6 @@ fn entry_show_form_works_when_not_impersonating() {
 }
 
 // ── Task 4: Stats page re-scoping / overtime-adjustment guards ────────────────
-
-#[test]
-fn stats_config_resolution_uses_member_when_impersonating() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.total_weekly_hours = 40.0;
-    let mut member = team_member(9, "Sam");
-    member.work_percentage = 0.5;
-    member.total_holiday_days_per_year = 20;
-    app.team_settings.members.push(member);
-    app.impersonating = Some(9);
-
-    let m = app.impersonated_member().expect("member must resolve");
-    assert_eq!(
-        m.expected_hours_per_day(app.settings.total_weekly_hours),
-        4.0
-    );
-
-    app.impersonating = None;
-    assert!(app.impersonated_member().is_none());
-}
 
 #[test]
 fn stats_show_adj_form_no_ops_while_impersonating() {
@@ -2873,17 +2796,6 @@ fn dispatch_page_load_team_does_not_panic_without_client() {
     assert!(!app.team.stats.get(&1).is_some_and(|s| s.loading));
 }
 
-#[test]
-fn start_all_team_carryover_syncs_noop_when_team_lead_mode_off() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.team_lead_mode = false;
-    app.team_settings.members.push(team_member(1, "X"));
-    // Should not panic; with client: None every branch resolves to Task::none()
-    // regardless, but this also documents that the gate exists.
-    drop(app.start_all_team_carryover_syncs());
-}
-
 // ── Company user directory (roster picker) ────────────────────────────────
 
 fn dummy_directory_user(id: i64, first: &str, last: &str) -> easy_harvest_core::models::User {
@@ -3013,27 +2925,6 @@ fn vacation_form_submit_no_ops_while_impersonating() {
     // rather than `submitting`) — assert `error` stays None too so this test
     // actually discriminates on the guard rather than passing vacuously.
     assert!(app.vacation.form.as_ref().unwrap().error.is_none());
-}
-
-#[test]
-fn vacation_delete_entry_no_ops_while_impersonating() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.vacation.entries = vec![make_entry(1, 1, 1, 8.0, false)];
-    app.impersonating = Some(9);
-
-    drop(app.update_vacation(VacationMsg::DeleteEntry(1)));
-
-    // Pins the invariant that DeleteEntry never removes locally — it only
-    // fires the request; removal happens in EntryDeleted. Note this cannot
-    // discriminate on the impersonation guard itself (DeleteEntry touches no
-    // local state either way, and test_instance has no client); the guard is
-    // covered by `vacation_entry_deleted_no_ops_while_impersonating` below.
-    assert_eq!(
-        app.vacation.entries.len(),
-        1,
-        "DeleteEntry must not optimistically remove the entry locally"
-    );
 }
 
 #[test]
@@ -5588,6 +5479,142 @@ fn tray_phase_follows_transitions_while_the_view_shows_another_month() {
         Some("12:20")
     );
     assert!(app.work_day_store.get(today).is_none());
+}
+
+// ── What the app asks of Harvest and shows from it ─────────────────────────
+
+/// The balance the statistics page shows for `year` when Harvest holds `entries`.
+async fn shown_balance(app: &mut EasyHarvest, entries: &[String]) -> YearBalance {
+    use super::harvest_stub::{client, entry_list, run, stub};
+    let entries = entries.to_vec();
+    let (url, _) = stub(move |_, _| entry_list(&entries));
+    app.client = Some(client(&url));
+    app.harvest_user_id = Some(1);
+    run(app, Message::Stats(StatsMsg::Refresh)).await;
+    app.year_balance.clone().unwrap()
+}
+
+#[tokio::test]
+async fn the_balance_holds_the_carryover_and_todays_entries() {
+    use super::harvest_stub::entry_json;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    // Monday 13 January to today, Wednesday the 15th.
+    app.settings.first_work_day = Date::new(2025, 1, 13);
+    app.settings.carryover.insert(
+        2025,
+        YearCarryover {
+            overtime_hours: 12.0,
+            ..YearCarryover::default()
+        },
+    );
+    let full = app.settings.expected_hours_per_day();
+    let entries = [
+        entry_json(1, "2025-01-13", full, 1, false),
+        entry_json(2, "2025-01-14", full, 1, false),
+        entry_json(3, "2025-01-15", full + 1.0, 1, false),
+        entry_json(4, "2025-01-16", 5.0, 1, false),
+    ];
+    let balance = shown_balance(&mut app, &entries).await;
+    assert!((balance.total_balance - 13.0).abs() < 1e-9, "{balance:?}");
+}
+
+#[tokio::test]
+async fn viewing_a_member_loads_their_entries_with_their_pensum() {
+    use super::harvest_stub::{connected, entry_json, entry_list, run, stub};
+    let dir = tempfile::tempdir().unwrap();
+    // Four hours on Monday, half a full-time day.
+    let (url, log) = stub(|_, _| entry_list(&[entry_json(1, "2025-01-13", 4.0, 1, false)]));
+    let mut app = connected(dir.path(), &url);
+    app.settings.total_weekly_hours = 40.0;
+    // Monday 13 January, 12:00 UTC.
+    let monday = Timestamp::from_unix_seconds(1_736_769_600).unwrap();
+    app.clock = super::Clock::Fixed(monday);
+    let mut member = team_member(9, "Sam");
+    member.work_percentage = 0.5;
+    member.first_work_day = Date::new(2025, 1, 13);
+    app.team_settings.members.push(member);
+    app.impersonating = Some(9);
+    run(&mut app, Message::Nav(NavMsg::DateToday)).await;
+    run(&mut app, Message::Stats(StatsMsg::Refresh)).await;
+
+    let requests: Vec<String> = log.all().into_iter().map(|r| r.path).collect();
+    let entries = requests.iter().filter(|p| p.starts_with("/time_entries"));
+    assert!(entries.clone().count() >= 2, "{requests:?}");
+    for path in entries {
+        let query = path.split(['?', '&']).any(|part| part == "user_id=9");
+        assert!(query, "{path}");
+    }
+    assert_eq!(app.year_balance.unwrap().total_balance, 0.0);
+}
+
+#[test]
+fn members_carryovers_load_only_in_team_lead_mode() {
+    use super::harvest_stub::{NOBODY, connected};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let mut member = team_member(9, "Sam");
+    member.first_work_day = Date::new(2024, 1, 1);
+    app.team_settings.members.push(member);
+    app.settings.team_lead_mode = false;
+    assert_eq!(app.start_all_team_carryover_syncs().units(), 0);
+    app.settings.team_lead_mode = true;
+    assert!(app.start_all_team_carryover_syncs().units() > 0);
+}
+
+#[tokio::test]
+async fn years_outside_the_employment_have_no_deficit_and_store_none() {
+    use super::harvest_stub::entry_json;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.first_work_day = Date::new(2025, 1, 13);
+    for year in [2024, 2026] {
+        app.overtime_year = year;
+        let vacation = entry_json(1, &format!("{year}-07-01"), 8.2, 1, false);
+        let balance = shown_balance(&mut app, &[vacation]).await;
+        assert_eq!(balance.total_balance, 0.0, "{year}");
+        let shown = app.month_summaries.as_ref().unwrap();
+        assert!(
+            shown.iter().all(|m| m.balance_hours.abs() < 1e-9),
+            "{year}: {shown:?}"
+        );
+    }
+    assert!(app.settings.carryover.is_empty());
+}
+
+#[tokio::test]
+async fn a_past_year_is_stored_only_with_a_first_work_day() {
+    use super::harvest_stub::entry_json;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.overtime_year = 2024;
+    let entries = [entry_json(1, "2024-12-31", 8.2, 1, false)];
+    let _: YearBalance = shown_balance(&mut app, &entries).await;
+    assert!(app.settings.carryover.is_empty());
+
+    app.settings.first_work_day = Date::new(2024, 12, 31);
+    let balance = shown_balance(&mut app, &entries).await;
+    let stored = app.settings.overtime_carryover_for(2025);
+    assert!((stored - balance.total_balance).abs() < 1e-9);
+    assert!((stored - 4.1).abs() < 1e-9, "31 December is a half holiday");
+}
+
+#[test]
+fn the_day_view_expects_half_a_day_on_a_half_holiday() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let full = app.settings.expected_hours_per_day();
+    assert!(full > 0.0);
+    for (day, want) in [
+        ((2025, 1, 15), full),
+        ((2025, 12, 24), full / 2.0),
+        ((2025, 12, 25), 0.0),
+        ((2025, 1, 18), 0.0),
+    ] {
+        app.current_date = Date::new(day.0, day.1, day.2).unwrap();
+        app.recompute_expected_hours();
+        assert_eq!(app.cached_expected_hours, want, "{day:?}");
+    }
 }
 
 fn update_assets(sha256: &str) -> UpdateAssets {

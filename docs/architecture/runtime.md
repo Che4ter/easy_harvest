@@ -27,22 +27,53 @@ machine's change to another day stays), and `sync_tray_phase`.
    background tasks (fetching the user, entries, project assignments and the
    update check).
 
+Time-entry requests always name a user: Harvest answers one without a user id with
+everybody's entries. `own_requests` (`src/app/tasks.rs`) is the one guard. While the profile is
+not known, a page load asks for it first, and its arrival loads the open page.
+
+## The first message after midnight
+
+`update` reads the clock before each message. When the date moved forward it runs the midnight
+split, then the message, and only then moves an idle day view to the new day, so a click acts on
+the day the user saw. The view stays when a form, an edit or a delete question is open or the
+message chose a date itself. The clock tick also runs while only the tray icon is shown (once a
+minute), so the tray menu follows the new day.
+
 ## Booking time (new entry)
 
 1. The user fills the entry form (`EntryForm`: project query, hours, notes) and
-   submits: `EntryMsg::Submit` runs `submit_entry`.
-2. `submit_entry` validates the form, marks it `submitting` (so the button is
-   disabled), records the project/task use in favorites and saves them.
+   submits: `EntryMsg::Submit` runs `submit_entry` (`src/app/entry_save.rs`).
+2. `submit_entry` validates the form, marks it `submitting` (so the buttons are
+   disabled), gives it a request number, records the project/task use in favorites and saves
+   them.
 3. It starts a task that calls `HarvestClient::create_time_entry`; when the user
    typed hours and asked for a running timer it then calls `restart_timer`.
-4. The result returns as `EntryMsg::Created`. On success the handler updates the
-   budget figures, clears other running flags when the new entry runs, appends
-   the entry if it belongs to the displayed day and closes the form. On error
-   it clears `submitting` and shows the message. While impersonating, the
-   response is ignored.
+4. The result returns as `EntryMsg::Created` with the request number. On success the handler
+   updates the budget figures, clears other running flags when the new entry runs, lists
+   the entry if it belongs to the displayed day and closes the form that sent the request; another
+   form stays open. An entry whose timer did not start counts as saved, and a banner says so.
+   While impersonating, the entry is not listed.
+5. On an error the form is unlocked and shows it. `SaveError` tells a refusal (nothing was
+   saved) from an unknown outcome such as a timeout: then the day is loaded again and listed
+   below the form, and the text asks the user to check it before a retry. If the form is gone,
+   the banner names the day.
 
 Editing an entry takes the same path through `update_time_entry` and
-`EntryMsg::Updated`.
+`EntryMsg::Updated`. The update holds the hours only when the user changed that field, because the
+entry's timer may have moved on; it always holds the note, so an emptied note is cleared.
+
+A running entry counts with its hours at the last answer plus the time since (`live_hours` in
+`src/app/booked_hours.rs`): in the day's sum, in "to book" and in Fill.
+
+After a booking the Vacation, Billable and Projects pages are marked stale and load again when
+opened.
+
+## Booking vacation
+
+`book_all_or_undo` (`src/app/vacation_booking.rs`) reads the range first. Days that would hold more
+than a full day of vacation are named, and nothing is booked until the user presses "Book anyway".
+Then it creates one entry per day. When one fails it deletes the created ones, reads the range again
+and names the days that are left. One booking runs at a time, whatever form is open.
 
 ## Self-update
 
@@ -55,7 +86,8 @@ Editing an entry takes the same path through `update_time_entry` and
    release gives `UpdateState::Available`. Toggling the setting in Settings
    withdraws an offer or failed install, then starts a new check unless a
    download or install is running; a result from a channel the setting has since
-   left is dropped. To release, push a tag `vX.Y.Z` or `vX.Y.Z-beta.N`: the release
+   left, or one that arrives during a download or install or before the restart
+   after it, is dropped. To release, push a tag `vX.Y.Z` or `vX.Y.Z-beta.N`: the release
    workflow rejects any other tag, writes the tag's version into the workspace
    version and the `Cargo.lock` member entries of its own checkout before it
    tests and builds (`scripts/apply-release-version.sh`), and publishes a `-beta.N` tag as a
