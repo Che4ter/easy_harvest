@@ -226,9 +226,23 @@ pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
     Ok(())
 }
 
+/// Starts `exe`, and tries again for a second while the file is busy: on Linux another thread that
+/// starts a program just then still holds the freshly written file open for a moment.
+fn start(exe: &std::path::Path) -> std::io::Result<std::process::Child> {
+    for _ in 0..20 {
+        match std::process::Command::new(exe).spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::park_timeout(std::time::Duration::from_millis(50));
+            }
+            started => return started,
+        }
+    }
+    std::process::Command::new(exe).spawn()
+}
+
 /// Starts `exe`; an error if it cannot be started or exits with a failure within `watch`.
 fn start_and_watch(exe: &std::path::Path, watch: std::time::Duration) -> std::io::Result<()> {
-    let mut child = std::process::Command::new(exe).spawn()?;
+    let mut child = start(exe)?;
     let (exited, exit) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("update-watch".to_owned())
@@ -350,6 +364,21 @@ mod tests {
         fn a_version_that_keeps_running_is_good() {
             let (_dir, exe) = script("exec sleep 2");
             start_and_watch(&exe, std::time::Duration::from_millis(100)).unwrap();
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_file_that_is_still_open_elsewhere_is_started_once_it_is_closed() {
+            let (_dir, exe) = script("exit 0");
+            let open = std::fs::OpenOptions::new().write(true).open(&exe).unwrap();
+            let busy = std::process::Command::new(&exe).spawn().unwrap_err();
+            assert_eq!(busy.kind(), std::io::ErrorKind::ExecutableFileBusy);
+            let closer = std::thread::spawn(move || {
+                std::thread::park_timeout(std::time::Duration::from_millis(120));
+                drop(open);
+            });
+            start_and_watch(&exe, START_WATCH).unwrap();
+            closer.join().unwrap();
         }
 
         #[test]
