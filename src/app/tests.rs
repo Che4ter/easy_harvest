@@ -5673,3 +5673,66 @@ fn tray_phase_follows_transitions_while_the_view_shows_another_month() {
     );
     assert!(app.work_day_store.get(today).is_none());
 }
+
+fn update_assets(sha256: &str) -> UpdateAssets {
+    UpdateAssets {
+        binary_url: "https://example.com/bin".into(),
+        expected_sha256: sha256.into(),
+        size: None,
+    }
+}
+
+/// The checksum is what stands between a download and the running program.
+#[test]
+fn a_download_with_another_checksum_is_not_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.update_state = UpdateState::Downloading {
+        assets: update_assets(&"0".repeat(64)),
+    };
+    let task = app.update(Message::UpdateDownloaded(Ok(b"not the release".to_vec())));
+    assert_eq!(task.units(), 0, "nothing is installed");
+    let UpdateState::Failed { reason, .. } = &app.update_state else {
+        panic!("{:?}", app.update_state);
+    };
+    assert!(reason.contains("failed verification"), "{reason}");
+}
+
+#[test]
+fn a_new_version_that_did_not_start_asks_for_a_restart() {
+    use super::InstallError;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.update_state = UpdateState::Installing {
+        assets: update_assets("aa"),
+    };
+    let failed = Err(InstallError::RelaunchFailed("no such file".into()));
+    drop(app.update(Message::UpdateInstalled(failed)));
+    assert!(matches!(
+        &app.update_state,
+        UpdateState::InstalledNeedsManualRestart(reason) if reason == "no such file"
+    ));
+    // A release check that ends now does not hide the notice.
+    drop(app.update(Message::UpdateCheckResult(Channel::Stable, None)));
+    assert!(matches!(
+        app.update_state,
+        UpdateState::InstalledNeedsManualRestart(_)
+    ));
+}
+
+#[test]
+fn a_check_result_during_a_download_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let assets = || update_assets("aa");
+    for state in [
+        UpdateState::Downloading { assets: assets() },
+        UpdateState::Installing { assets: assets() },
+    ] {
+        let before = format!("{state:?}");
+        app.update_state = state;
+        let newer = Some(("v9.0.0".into(), None));
+        drop(app.update(Message::UpdateCheckResult(Channel::Stable, newer)));
+        assert_eq!(format!("{:?}", app.update_state), before);
+    }
+}

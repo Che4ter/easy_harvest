@@ -53,13 +53,22 @@ impl EasyHarvest {
         }
     }
 
-    /// Apply a check result unless it ran under a channel the setting has since left.
+    /// Apply a check result unless it ran under a channel the setting has since left, or an
+    /// update is being downloaded or installed, or waits for a restart.
     pub(super) fn on_update_check_result(
         &mut self,
         channel: Channel,
         result: Option<(String, Option<UpdateAssets>)>,
     ) -> Task<Message> {
         if channel != Channel::from_setting(self.settings.update_channel == UpdateChannel::Test) {
+            return Task::none();
+        }
+        if matches!(
+            self.update_state,
+            UpdateState::Downloading { .. }
+                | UpdateState::Installing { .. }
+                | UpdateState::InstalledNeedsManualRestart(_)
+        ) {
             return Task::none();
         }
         self.update_state = match result {
