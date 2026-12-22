@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::pensum::{Pensum, Percentage};
+use crate::time::Date;
 
 /// The pensum history of the user and of each team member.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -29,6 +30,17 @@ pub struct PersonPensum {
     /// The first year to calculate again after a change, `None` when nothing is pending.
     #[serde(default)]
     pub recalculate_from: Option<i32>,
+    /// What the computed carryover was calculated with, `None` in a file without this note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computed_for: Option<ComputedFor>,
+}
+
+/// The settings a carryover depends on besides the pensum.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ComputedFor {
+    pub first_work_day: Option<Date>,
+    /// The full-time week.
+    pub weekly_hours: f64,
 }
 
 /// What a year starts with, calculated from the year before it.

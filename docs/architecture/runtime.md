@@ -29,7 +29,9 @@ changes (`app::work_day_save`), the read and save of a changed store
    there. Then the pensum history gets an entry for everyone who has none, made
    from the fields of older versions, but only from settings and team files that
    were read. What older versions read is updated from it, and a file is
-   written only when something changed. When the history is damaged, cannot be
+   written only when something changed. Where an older version changed the first
+   work day or the full-time week, the carryovers are marked to be calculated
+   again and are not copied over its values. When the history is damaged, cannot be
    read or is missing although `pensum_history_since` is set, no balance and no
    vacation is calculated and nothing writes its file until the user chooses
    "Try again" or "Start a new history" in the settings.

@@ -322,15 +322,25 @@ fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
     let before = state_of(dir.path());
     let history = app.person_pensum(Person::Own).cloned();
     app.settings_form.percentage_input = "60".into();
+    app.settings_form.weekly_hours_input = "42".into();
+    app.settings_form.holidays_input = "30".into();
+    app.settings_form.first_work_day_input = "01.06.2024".into();
     send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
     let error = app.settings_form.profile_error.clone().unwrap();
     assert!(error.starts_with("Save failed: "), "{error}");
     assert_eq!(app.settings.work_percentage, 0.8);
+    assert_eq!(app.settings.total_weekly_hours, 41.0);
+    assert_eq!(app.settings.total_holiday_days_per_year, 25);
+    assert_eq!(app.settings.first_work_day, Some(d(2023, 3, 1)));
     assert_eq!(app.person_pensum(Person::Own).cloned(), history);
 
     app.team.work_percentage_inputs.insert(9, "70".into());
+    app.team
+        .first_work_day_inputs
+        .insert(9, "01.08.2024".into());
     send(&mut app, Message::Team(TeamMsg::MemberSave(9)));
-    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
+    let sam = app.team_settings.member(9).unwrap();
+    assert_eq!(sam.first_work_day, Some(d(2024, 7, 1)));
     app.team.add_form.id_input = "10".into();
     app.team.add_form.name_input = "Kim".into();
     send(&mut app, Message::Team(TeamMsg::AddMember));
@@ -345,5 +355,53 @@ fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
     let synced = SettingsMsg::CarryoverSyncLoaded(r#gen, 2025, Ok(year_result()));
     let task = app.update_settings(synced);
     assert_eq!(task.units(), 0, "the chain ends");
+    assert_eq!(state_of(dir.path()), before);
+}
+
+#[test]
+fn the_waiting_calculations_start_once_the_history_can_be_used() {
+    let dir = folder("missing");
+    let started = || started_on(dir.path(), d(2026, 1, 15));
+    // The user's and the member's carryover into 2026.
+    let mut app = started();
+    let task = app.update(Message::Pensum(PensumMsg::StartNew));
+    assert_eq!(task.units(), 2);
+
+    let history = read(dir.path(), HISTORY);
+    std::fs::remove_file(dir.path().join(HISTORY)).unwrap();
+    let mut app = started();
+    let task = app.update(Message::Pensum(PensumMsg::TryAgain));
+    assert_eq!(task.units(), 0, "still missing");
+    std::fs::write(dir.path().join(HISTORY), history).unwrap();
+    let task = app.update(Message::Pensum(PensumMsg::TryAgain));
+    assert_eq!(task.units(), 2);
+}
+
+#[test]
+fn a_new_history_without_real_settings_takes_nobody_over() {
+    let dir = folder("damaged");
+    std::fs::remove_file(dir.path().join("settings.json")).unwrap();
+    let mut app = started(dir.path());
+    send(&mut app, Message::Pensum(PensumMsg::StartNew));
+    assert!(app.has_usable_history());
+    assert_eq!(
+        json(dir.path(), HISTORY),
+        serde_json::json!({ "members": {} })
+    );
+}
+
+#[test]
+fn no_carryover_is_stored_without_real_settings() {
+    let dir = old_folder();
+    drop(started(dir.path()));
+    std::fs::remove_file(dir.path().join("settings.json")).unwrap();
+    let before = state_of(dir.path());
+    let mut app = started_on(dir.path(), d(2026, 1, 15));
+    app.settings.first_work_day = Some(d(2023, 3, 1));
+    let start = app.update_settings(SettingsMsg::CarryoverSyncStart);
+    assert_eq!(start.units(), 0);
+    let r#gen = app.carryover_sync_gen;
+    let loaded = SettingsMsg::CarryoverSyncLoaded(r#gen, 2025, Ok(year_result()));
+    send(&mut app, Message::Settings(loaded));
     assert_eq!(state_of(dir.path()), before);
 }

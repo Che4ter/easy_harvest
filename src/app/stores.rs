@@ -39,8 +39,9 @@ impl EasyHarvest {
         self.refresh_template_overflow();
     }
 
-    /// Replace every folder-backed store with the one read from `dir` and
-    /// append a banner for any file that could not be used.
+    /// Replace every folder-backed store except the pensum history with the one read from `dir`
+    /// and append a banner for any file that could not be used. The history needs these stores
+    /// and the settings; the caller loads it afterwards, before anything is saved.
     pub(super) fn reload_stores_from(&mut self, dir: &Path) {
         let mut problems = Vec::new();
         let (store, problem) =
@@ -74,6 +75,5 @@ impl EasyHarvest {
         self.team_settings = team_settings;
         problems.extend(problem);
         append_problem_banner(&mut self.error_banner, problems);
-        self.reload_history();
     }
 }

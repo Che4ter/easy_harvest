@@ -359,9 +359,6 @@ impl EasyHarvest {
 
     /// Removes the member and their cached state, leaving impersonation if it was theirs.
     fn on_team_remove_member(&mut self, id: i64) -> Task<Message> {
-        if !self.remove_member_pensum(id) {
-            return Task::none();
-        }
         self.team_settings
             .members
             .retain(|m| m.harvest_user_id != id);
@@ -383,7 +380,10 @@ impl EasyHarvest {
         // `error_banner` and would otherwise swallow a save failure.
         let exit =
             (self.impersonating == Some(id)).then(|| self.update_team(TeamMsg::ImpersonationExit));
-        self.save_team_or_warn();
+        // The history last: a member who comes back because this failed keeps all changes.
+        if self.save_team_or_warn() {
+            self.remove_member_pensum(id);
+        }
         exit.unwrap_or_else(Task::none)
     }
 

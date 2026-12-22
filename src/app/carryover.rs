@@ -53,7 +53,7 @@ impl EasyHarvest {
     /// a year whose request failed, which looks like a calculated zero. Such years are removed
     /// here, so the sync calculates them again.
     pub(super) fn recheck_zero_carryovers(&mut self) {
-        if self.settings.zero_carryovers_checked.is_some() || !self.can_store_carryover() {
+        if self.settings.zero_carryovers_checked.is_some() || !self.can_change_carryover() {
             return;
         }
         let mut starts = vec![(Person::Own, self.settings.first_work_day)];
@@ -139,14 +139,16 @@ impl EasyHarvest {
         date: Option<Date>,
     ) -> Task<Message> {
         let who = Person::Member(id);
-        let Some(member) = self.team_settings.member(id) else {
+        let Some(member) = self.team_settings.member_mut(id) else {
             return Task::none();
         };
-        if member.first_work_day != date && !self.reset_carryover(who) {
+        // Set first, so that the history notes the new day as what it belongs to.
+        let before = std::mem::replace(&mut member.first_work_day, date);
+        if before != date && !self.reset_carryover(who) {
+            if let Some(member) = self.team_settings.member_mut(id) {
+                member.first_work_day = before;
+            }
             return Task::none();
-        }
-        if let Some(member) = self.team_settings.member_mut(id) {
-            member.first_work_day = date;
         }
         self.mark_old_fields_unsaved(who);
         self.copy_pensum_to_old_fields();
@@ -157,7 +159,7 @@ impl EasyHarvest {
     /// Starts loading the first year without a carryover; later years chain from each result,
     /// because a year depends on the one before it.
     pub(super) fn start_carryover_sync(&mut self, who: Person) -> Task<Message> {
-        if !self.can_store_carryover() {
+        if !self.can_add_carryover(who) {
             return Task::none();
         }
         let current_year = self.now.date().year();
@@ -191,23 +193,26 @@ impl EasyHarvest {
         balance: &YearBalance,
         holidays: &HolidayStats,
     ) -> bool {
-        let old = self.old_carryover_mut(who).and_then(|old| old.get(&year));
-        if old.is_some_and(|entry| entry.is_user_defined) {
+        let Some(old) = self.old_carryover_mut(who) else {
+            return false;
+        };
+        if old.get(&year).is_some_and(|entry| entry.is_user_defined) {
             return true;
+        }
+        if !self.can_add_carryover(who) {
+            return false;
         }
         let computed = ComputedCarryover {
             vacation_days: holidays.days_remaining,
             overtime_hours: balance.total_balance,
             adopted: false,
         };
-        let mut is_found = false;
         let saved = self.change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.insert(year, computed);
-                is_found = true;
             }
         });
-        if !saved || !is_found {
+        if !saved {
             return false;
         }
         self.copy_pensum_to_old_fields();

@@ -554,30 +554,7 @@ fn a_percentage_being_typed_survives_midnight() {
     assert_eq!(app.settings_form.percentage_input, "75");
 }
 
-// ── Members, and whose data is written ───────────────────────────────────────
-
-#[test]
-fn a_removed_member_leaves_the_history_and_starts_fresh_when_added_again() {
-    let dir = old_folder();
-    let mut app = started(dir.path());
-    let add = |app: &mut EasyHarvest| {
-        app.team.add_form.id_input = "9".into();
-        app.team.add_form.name_input = "Sam".into();
-        send(app, Message::Team(TeamMsg::AddMember));
-    };
-    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
-    assert_eq!(json(dir.path(), HISTORY)["members"], serde_json::json!({}));
-    add(&mut app);
-    assert_eq!(app.person_pensum(SAM), Some(&constant(Percentage::FULL)));
-
-    // Also when another computer's file brought an entry back.
-    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
-    app.change_history(|h| drop(h.members.insert(9, constant(pct(30.0)))))
-        .unwrap();
-    add(&mut app);
-    assert_eq!(json(dir.path(), HISTORY)["members"]["9"]["initial"], 1.0);
-    assert_eq!(app.team_settings.member(9).unwrap().work_percentage, 1.0);
-}
+// ── Whose data is written ────────────────────────────────────────────────────
 
 #[test]
 fn viewing_a_member_never_mixes_the_two_histories() {
@@ -745,4 +722,7 @@ fn vacation_on_both_sides_of_a_pensum_change_counts_whole_days() {
     }
 }
 
+mod computed_for;
+mod folder;
+mod members;
 mod unusable;

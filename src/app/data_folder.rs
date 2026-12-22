@@ -124,7 +124,7 @@ impl EasyHarvest {
     /// Uses the typed data folder and advances to the credentials step; on a failure the
     /// wizard stays on this step and the banner says why.
     pub(super) fn on_settings_wizard_next(&mut self) -> Task<Message> {
-        let Some(task) = self.change_data_folder() else {
+        let Some(task) = self.change_data_folder(&BootstrapConfig::config_path()) else {
             return Task::none();
         };
         self.wizard_step = 1;
@@ -133,14 +133,16 @@ impl EasyHarvest {
 
     /// Uses the typed data folder; "Applied!" shows only when all of it worked.
     pub(super) fn on_settings_save_data_dir(&mut self) -> Task<Message> {
-        self.change_data_folder().unwrap_or_else(Task::none)
+        self.change_data_folder(&BootstrapConfig::config_path())
+            .unwrap_or_else(Task::none)
     }
 
-    /// Changes to the typed folder, `None` when nothing was changed; the banner says why.
+    /// Changes to the typed folder and writes its path to the file `pointer`; `None` when nothing
+    /// was changed, and the banner says why.
     ///
     /// While `settings.json` could not be read nothing is written: the app runs on defaults,
     /// and the unread file would be left behind.
-    fn change_data_folder(&mut self) -> Option<Task<Message>> {
+    pub(super) fn change_data_folder(&mut self, pointer: &Path) -> Option<Task<Message>> {
         self.settings_form.saved.data_dir = false;
         self.settings_form.data_dir_note = None;
         if self.settings_writes == SettingsWrites::Blocked {
@@ -148,7 +150,7 @@ impl EasyHarvest {
             return None;
         }
         let input = self.settings_form.data_dir_input.clone();
-        let change = match change_folder(&input, &self.settings, &BootstrapConfig::config_path()) {
+        let change = match change_folder(&input, &self.settings, pointer) {
             Ok(change) => change,
             Err(e) => {
                 tracing::warn!(error = %e, "the data folder was not changed");
@@ -161,41 +163,45 @@ impl EasyHarvest {
         let new = PathBuf::from(input.trim());
         let old = std::mem::replace(&mut self.settings.data_dir, new.clone());
         // The token lives in the OS credential store, which does not depend on the folder.
-        match change {
+        let is_kept = matches!(change, Change::Adopted(None));
+        let needs_save = match change {
             Change::Same => {
                 self.settings_form.saved.data_dir = true;
                 return Some(Task::none());
             }
             // Also writes a change to the old folder that could not be saved before.
-            Change::Copied => self.settings_form.saved.data_dir = self.save_settings_or_warn(),
-            Change::Adopted(settings) => {
+            Change::Copied => true,
+            Change::Adopted(found) => {
                 self.settings_form.data_dir_note = Some(format!(
                     "This folder already held Easy Harvest data, which is used now. The files in {} were not changed.",
                     old.display()
                 ));
-                self.settings_form.saved.data_dir =
-                    self.adopt_settings(settings.map(|settings| *settings));
+                if let Some(settings) = found {
+                    self.use_settings(*settings)
+                } else {
+                    self.settings_seen = settings_file::seen(&Settings::new(new.clone()));
+                    true
+                }
             }
-        }
+        };
         self.impersonating = None;
+        // Everything is read before anything is saved: a save writes what the app holds, and until
+        // here that is the data of the old folder.
         self.reload_stores_from(&new);
+        if is_kept {
+            self.reload_history_for_kept_settings();
+        } else {
+            self.reload_history();
+        }
+        self.settings_form.saved.data_dir = !needs_save || self.save_settings_or_warn();
         self.recompute_expected_hours();
         self.recompute_vacation_summary();
         Some(self.reload_after_folder_change())
     }
 
-    /// Uses the settings found in the new folder; without any, the current ones are saved there.
-    /// Returns `false` when a save this needed failed.
-    fn adopt_settings(&mut self, found: Option<Settings>) -> bool {
-        let Some(mut found) = found else {
-            // The marker tells of the old folder. Nobody is taken over from a folder without
-            // settings: it may still be syncing. The next start reads the ones saved here.
-            self.settings.pensum_history_since = None;
-            self.pensum.set_settings_known(false);
-            let missing = Settings::new(self.settings.data_dir.clone());
-            self.settings_seen = settings_file::seen(&missing);
-            return self.save_settings_or_warn();
-        };
+    /// Uses the settings found in the new folder. Returns whether they have to be saved, because
+    /// the account goes along.
+    fn use_settings(&mut self, mut found: Settings) -> bool {
         self.settings_seen = settings_file::seen(&found);
         self.pensum.set_settings_known(true);
         found.autostart = self.settings.autostart;
@@ -209,14 +215,13 @@ impl EasyHarvest {
             .account_input
             .clone_from(&self.settings.account_id);
         if self.settings.account_id.is_empty() {
-            if !account.is_empty() {
-                self.settings.account_id = account;
-                return self.save_settings_or_warn();
-            }
-        } else if self.settings.account_id != account && self.client.is_some() {
+            self.settings.account_id = account;
+            return !self.settings.account_id.is_empty();
+        }
+        if self.settings.account_id != account && self.client.is_some() {
             self.reconnect();
         }
-        true
+        false
     }
 
     /// Builds the client for the account of the settings with the stored token.
@@ -240,6 +245,9 @@ impl EasyHarvest {
         self.project_tracking_gen += 1;
         self.managed_budgets_gen += 1;
         self.carryover_sync_gen += 1;
+        for r#gen in self.team.carryover_sync_gen.values_mut() {
+            *r#gen += 1;
+        }
         if self.client.is_none() {
             return Task::none();
         }

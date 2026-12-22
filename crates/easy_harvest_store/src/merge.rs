@@ -79,8 +79,8 @@ fn merge_fields(
             "next_id" => found.as_u64().max(after.as_u64()).into(),
             "use_count" => added_uses(before, after, found),
             "recalculate_from" => earliest_mark(before, after, found),
-            // One result: its fields belong together.
-            _ if ["is_user_defined", "vacation_days"]
+            // One result, or what it was calculated with: the fields belong together.
+            _ if ["is_user_defined", "vacation_days", "weekly_hours"]
                 .iter()
                 .any(|field| after.get(field).is_some()) =>
             {
@@ -139,6 +139,9 @@ fn seen_of_person(
         // seen, so it stays.
         for field in ["initial", "mirrored"] {
             seen.insert(field.to_owned(), mine.get(field)?.clone());
+        }
+        if let Some(note) = mine.get("computed_for") {
+            seen.insert("computed_for".to_owned(), note.clone());
         }
         let years = |entry: &Map<String, Value>| entry.get("carryover")?.as_object().cloned();
         if let (Some(mut known), Some(found)) = (years(mine), years(theirs)) {
