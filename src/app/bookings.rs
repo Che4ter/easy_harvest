@@ -9,9 +9,14 @@ use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestError;
 use iced::futures::{StreamExt, stream};
 use iced::task::Handle;
+use std::collections::BTreeMap;
 
+mod access;
+mod people;
 #[cfg(test)]
 mod tests;
+
+pub use people::{PersonChoice, Whose};
 
 /// The bookings shown at first, and how many more with each "Show more": a long list makes every
 /// key slow.
@@ -22,9 +27,6 @@ const AT_THE_SAME_TIME: usize = 3;
 
 /// A smaller year is one that is still being typed, like the 202 of 2026.
 const FIRST_YEAR: i32 = 1000;
-
-/// A person Harvest gives no name of.
-const UNNAMED: &str = "Unnamed person";
 
 /// The days the bookings are from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -46,19 +48,6 @@ pub enum PeriodError {
     Order,
 }
 
-/// "Everyone" or one of the people found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PersonChoice {
-    pub user_id: Option<i64>,
-    pub label: String,
-}
-
-impl std::fmt::Display for PersonChoice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.label)
-    }
-}
-
 /// Projects that could not be loaded for the same reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failed {
@@ -66,10 +55,9 @@ pub struct Failed {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Load {
-    /// Nothing was asked for, or the user is not known yet.
-    #[default]
+    /// Nothing is chosen, or the user is not known yet.
     NotLoaded,
     Loading,
     /// Every project has answered; some may have failed.
@@ -79,7 +67,17 @@ pub enum Load {
 /// The answer for each project.
 type Answers = Vec<(i64, Result<Vec<Booking>, String>)>;
 
-#[derive(Debug, Clone, Default)]
+/// A load that is on its way.
+#[derive(Debug, Clone)]
+struct Request {
+    number: u64,
+    /// The projects it still counts for.
+    projects: Vec<i64>,
+    /// Ends with it: a load that is not wanted any more asks no further.
+    _handle: Handle,
+}
+
+#[derive(Clone, Default)]
 pub struct BookingsPageState {
     /// The chosen projects: `(id, project, client)`.
     pub projects: Vec<(i64, String, String)>,
@@ -87,11 +85,9 @@ pub struct BookingsPageState {
     pub period: Period,
     pub from_input: String,
     pub to_input: String,
-    /// `None` for everyone.
-    pub user_id: Option<i64>,
+    pub whose: Whose,
     pub search: String,
     pub only_without_note: bool,
-    pub load: Load,
     /// Something was booked since the bookings were loaded, or a new day began.
     pub stale: bool,
     pub bookings: Vec<Booking>,
@@ -99,13 +95,25 @@ pub struct BookingsPageState {
     pub listing: Listing,
     /// How many bookings of the listing are shown.
     pub shown: usize,
-    /// Everyone and the people in `bookings`.
+    /// Everyone, the user, and the others in `bookings`.
     pub people: Vec<PersonChoice>,
-    pub failed: Vec<Failed>,
-    /// Counts the loads: an answer to an older one is dropped.
+    /// The user's name in Harvest.
+    pub(super) own_name: Option<String>,
+    /// The chosen projects that have answered; with the reason when they could not be loaded.
+    answered: BTreeMap<i64, Option<String>>,
+    requests: Vec<Request>,
+    /// Counts the loads: an answer to one that is not in `requests` is dropped.
     number: u64,
-    /// Ends with the state: a load that is not wanted any more asks no further.
-    request: Option<Handle>,
+}
+
+/// Leaves out the user's name and what they typed.
+impl std::fmt::Debug for BookingsPageState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BookingsPageState")
+            .field("load", &self.load())
+            .field("number", &self.number)
+            .finish_non_exhaustive()
+    }
 }
 
 impl BookingsPageState {
@@ -138,22 +146,82 @@ impl BookingsPageState {
         Ok((first, last))
     }
 
-    /// The name of the person with this id.
-    pub fn person(&self, user_id: i64) -> &str {
-        let known = self.people.iter().find(|p| p.user_id == Some(user_id));
-        known.map_or(UNNAMED, |person| &person.label)
+    pub fn load(&self) -> Load {
+        let mut projects = self.projects.iter();
+        if !self.requests.is_empty() {
+            Load::Loading
+        } else if self.projects.is_empty()
+            || projects.any(|(id, ..)| !self.answered.contains_key(id))
+        {
+            Load::NotLoaded
+        } else {
+            Load::Loaded
+        }
     }
 
-    /// The name of the chosen project `id`.
-    fn chosen_name(&self, id: i64) -> &str {
-        let chosen = self.projects.iter().find(|(chosen, ..)| *chosen == id);
-        project_name(chosen.map_or("", |(_, project, _)| project))
+    /// Whether the bookings of project `id` are there.
+    fn has_loaded(&self, id: i64) -> bool {
+        self.answered.get(&id).is_some_and(Option::is_none)
     }
 
-    /// Lists what the filters leave, from the beginning.
-    fn filter(&mut self) {
+    /// Whether the bookings of any project are there.
+    pub fn has_any_loaded(&self) -> bool {
+        self.answered.values().any(Option::is_none)
+    }
+
+    /// The names of the projects that have not answered yet.
+    pub fn loading_names(&self) -> Vec<&str> {
+        let projects = self.projects.iter();
+        let waiting = projects.filter(|(id, ..)| !self.answered.contains_key(id));
+        waiting
+            .map(|(_, project, _)| project_name(project))
+            .collect()
+    }
+
+    /// The projects that could not be loaded, each reason once.
+    pub fn failed(&self) -> Vec<Failed> {
+        let mut failed: Vec<Failed> = Vec::new();
+        for (id, project, _) in &self.projects {
+            let Some(Some(reason)) = self.answered.get(id) else {
+                continue;
+            };
+            let project = project_name(project).to_owned();
+            match failed.iter_mut().find(|f| f.reason == *reason) {
+                Some(same) => same.projects.push(project),
+                None => failed.push(Failed {
+                    projects: vec![project],
+                    reason: reason.clone(),
+                }),
+            }
+        }
+        failed
+    }
+
+    /// The chosen projects that nobody has asked for yet.
+    fn missing(&self) -> Vec<i64> {
+        let is_known = |id: &i64| {
+            let mut requests = self.requests.iter();
+            self.answered.contains_key(id) || requests.any(|r| r.projects.contains(id))
+        };
+        let ids = self.projects.iter().map(|(id, ..)| *id);
+        ids.filter(|id| !is_known(id)).collect()
+    }
+
+    /// Forgets project `id` and what came of it; the rest stays.
+    fn remove(&mut self, id: i64) {
+        self.projects.retain(|(chosen, ..)| *chosen != id);
+        self.bookings.retain(|booking| booking.project_id != id);
+        self.answered.remove(&id);
+        for request in &mut self.requests {
+            request.projects.retain(|project| *project != id);
+        }
+        self.requests.retain(|request| !request.projects.is_empty());
+    }
+
+    /// Lists what the filters leave, from the beginning. `own` is the user of the app.
+    fn filter(&mut self, own: Option<i64>) {
         let filter = Filter {
-            user_id: self.user_id,
+            user_id: self.whose.user_id(own),
             search: Search::new(&self.search),
             only_without_note: self.only_without_note,
         };
@@ -161,16 +229,12 @@ impl BookingsPageState {
         self.shown = SHOWN_AT_ONCE;
     }
 
-    /// Forgets the bookings and stops their load; what the user chose stays.
+    /// Forgets the bookings and stops their loads; what the user chose stays.
     fn forget_bookings(&mut self) {
-        self.number += 1;
-        self.load = Load::NotLoaded;
         self.stale = false;
-        self.request = None;
-        self.bookings = Vec::new();
-        self.people = Vec::new();
-        self.failed = Vec::new();
-        self.filter();
+        self.requests.clear();
+        self.answered.clear();
+        self.bookings.clear();
     }
 }
 
@@ -189,7 +253,7 @@ pub enum BookingsMsg {
     Refresh,
     /// The answers to the load with this number.
     Loaded(u64, Answers),
-    PersonChosen(Option<i64>),
+    PersonChosen(Whose),
     SearchChanged(String),
     OnlyWithoutNote(bool),
     ShowMore,
@@ -223,6 +287,7 @@ async fn load_project(
 
 impl EasyHarvest {
     pub(super) fn update_bookings(&mut self, msg: BookingsMsg) -> Task<Message> {
+        let own = self.harvest_user_id;
         let page = &mut self.bookings;
         match msg {
             BookingsMsg::ProjectQueryChanged(text) => page.project_query = text,
@@ -230,11 +295,11 @@ impl EasyHarvest {
                 page.project_query.clear();
                 let chosen = std::mem::take(&mut page.projects);
                 self.bookings.projects = self.with_project(chosen, id);
-                return self.load_bookings();
+                return self.load_missing();
             }
             BookingsMsg::ProjectRemoved(id) => {
-                page.projects.retain(|(chosen, ..)| *chosen != id);
-                return self.load_bookings();
+                page.remove(id);
+                self.list_bookings();
             }
             BookingsMsg::PeriodChosen(period) => return self.choose_period(period),
             BookingsMsg::FromChanged(text) => {
@@ -243,19 +308,19 @@ impl EasyHarvest {
             BookingsMsg::ToChanged(text) => {
                 return self.change_period(|page| page.to_input = text);
             }
-            BookingsMsg::Refresh => return self.load_bookings(),
+            BookingsMsg::Refresh => return self.load_all(),
             BookingsMsg::Loaded(number, answers) => self.on_bookings_loaded(number, answers),
-            BookingsMsg::PersonChosen(user_id) => {
-                page.user_id = user_id;
-                page.filter();
+            BookingsMsg::PersonChosen(whose) => {
+                page.whose = whose;
+                page.filter(own);
             }
             BookingsMsg::SearchChanged(text) => {
                 page.search = text;
-                page.filter();
+                page.filter(own);
             }
             BookingsMsg::OnlyWithoutNote(is_on) => {
                 page.only_without_note = is_on;
-                page.filter();
+                page.filter(own);
             }
             BookingsMsg::ShowMore => page.shown += SHOWN_AT_ONCE,
             BookingsMsg::DayOpened(date) => return self.open_day(date),
@@ -286,18 +351,22 @@ impl EasyHarvest {
         if self.bookings.days(today) == before {
             Task::none()
         } else {
-            self.load_bookings()
+            self.load_all()
         }
     }
 
     /// When the page is opened: the bookings are loaded unless they are there and still right.
     pub(super) fn open_bookings(&mut self) -> Task<Message> {
         let page = &self.bookings;
-        let is_right = page.load != Load::NotLoaded && !page.stale && page.failed.is_empty();
-        let bookings = if is_right {
-            Task::none()
+        // The hours of an own timer go on, here as on the day page.
+        let has_timer = |b: &Booking| b.is_running && Some(b.user_id) == self.harvest_user_id;
+        let is_old = page.stale
+            || page.answered.values().any(Option::is_some)
+            || page.bookings.iter().any(has_timer);
+        let bookings = if is_old {
+            self.load_all()
         } else {
-            self.load_bookings()
+            self.load_missing()
         };
         // Without them there is little to choose from.
         let assignments = if matches!(self.assignments_load, AssignmentsLoad::Failed(_)) {
@@ -313,20 +382,30 @@ impl EasyHarvest {
     /// opened. Called after every message.
     pub(super) fn follow_stale_bookings(&mut self) -> Task<Message> {
         if self.page == Page::Bookings && self.bookings.stale {
-            self.load_bookings()
+            self.load_all()
         } else {
             Task::none()
         }
     }
 
-    /// Asks Harvest for the bookings of the chosen projects and days. What was there before, or is
-    /// still on its way, is for another choice and goes.
-    fn load_bookings(&mut self) -> Task<Message> {
+    /// Loads the bookings of all chosen projects anew. What was there before, or is still on its
+    /// way, is for other days or old, and goes.
+    fn load_all(&mut self) -> Task<Message> {
         self.bookings.forget_bookings();
+        self.load_missing()
+    }
+
+    /// Asks Harvest for the bookings of the chosen projects that nobody asked for yet.
+    fn load_missing(&mut self) -> Task<Message> {
+        self.list_bookings();
+        let page = &mut self.bookings;
+        // What is not there yet cannot be old.
+        page.stale &= !(page.answered.is_empty() && page.requests.is_empty());
+        let projects = page.missing();
         let Ok((first, last)) = self.bookings.days(self.now.date()) else {
             return Task::none();
         };
-        if self.bookings.projects.is_empty() {
+        if projects.is_empty() {
             return Task::none();
         }
         // The requests name no user, but which bookings are the user's own must be known.
@@ -338,11 +417,12 @@ impl EasyHarvest {
                 return profile_first;
             }
         };
-        let projects: Vec<i64> = self.bookings.projects.iter().map(|(id, ..)| *id).collect();
         let (from, to) = (first.iso(), last.iso());
+        self.bookings.number += 1;
         let number = self.bookings.number;
+        let asked = projects.clone();
         let answers = async move {
-            let mut requests = stream::iter(projects)
+            let mut requests = stream::iter(asked)
                 .map(|id| {
                     let (client, from, to) = (&client, &from, &to);
                     async move {
@@ -361,116 +441,50 @@ impl EasyHarvest {
             Message::Bookings(BookingsMsg::Loaded(number, answers))
         });
         let (task, handle) = task.abortable();
-        self.bookings.request = Some(handle.abort_on_drop());
-        self.bookings.load = Load::Loading;
+        self.bookings.requests.push(Request {
+            number,
+            projects,
+            _handle: handle.abort_on_drop(),
+        });
         task
     }
 
     fn on_bookings_loaded(&mut self, number: u64, answers: Answers) {
-        if number != self.bookings.number {
-            return;
-        }
-        let mut found = Vec::new();
-        let mut failed: Vec<Failed> = Vec::new();
-        for (id, answer) in answers {
-            match answer {
-                Ok(bookings) => found.extend(bookings),
-                Err(reason) => {
-                    let project = self.bookings.chosen_name(id).to_owned();
-                    match failed.iter_mut().find(|f| f.reason == reason) {
-                        Some(same) => same.projects.push(project),
-                        None => failed.push(Failed {
-                            projects: vec![project],
-                            reason,
-                        }),
-                    }
-                }
-            }
-        }
-        let people = self.people_in(&found);
-        let order: Vec<i64> = people.iter().filter_map(|p| p.user_id).collect();
         let page = &mut self.bookings;
-        page.load = Load::Loaded;
-        page.request = None;
-        page.failed = failed;
-        page.bookings = bookings::sorted(found, &order);
-        // Somebody who is not there cannot be chosen, so nothing would say why the list is empty.
-        if !people.iter().any(|p| p.user_id == page.user_id) {
-            page.user_id = None;
-        }
-        page.people = people;
-        page.filter();
-    }
-
-    /// Everyone, the user, and the others by name. People with the same name get a number.
-    fn people_in(&self, found: &[Booking]) -> Vec<PersonChoice> {
-        let label = |(id, name): (i64, Option<&str>)| {
-            let member = self.team_settings.member(id);
-            let member = member.map(|m| &*m.display_name);
-            let name = name.or(member.filter(|name| !name.trim().is_empty()));
-            let is_own = self.harvest_user_id == Some(id);
-            let label = if is_own {
-                "You"
-            } else {
-                name.unwrap_or(UNNAMED)
-            };
-            (!is_own, label.to_lowercase(), id, label.to_owned())
+        let Some(place) = page.requests.iter().position(|r| r.number == number) else {
+            return;
         };
-        let mut people: Vec<_> = bookings::people(found).into_iter().map(label).collect();
-        people.sort_unstable();
-        let mut choices = vec![PersonChoice {
-            user_id: None,
-            label: "Everyone".to_owned(),
-        }];
-        let mut previous = String::new();
-        let mut same = 1;
-        for (_, lower, id, mut label) in people {
-            same = if lower == previous { same + 1 } else { 1 };
-            previous = lower;
-            if same > 1 {
-                label = format!("{label} ({same})");
+        let request = page.requests.remove(place);
+        let mut found = Vec::new();
+        for (id, answer) in answers {
+            // One may have been removed meanwhile.
+            if !request.projects.contains(&id) {
+                continue;
             }
-            choices.push(PersonChoice {
-                user_id: Some(id),
-                label,
-            });
+            let failure = match answer {
+                Ok(bookings) => {
+                    found.extend(bookings);
+                    None
+                }
+                Err(reason) => Some(reason),
+            };
+            page.answered.insert(id, failure);
         }
-        choices
+        // The new ones first: of a booking that was moved between two answers the later one counts.
+        found.append(&mut page.bookings);
+        page.bookings = found;
+        self.list_bookings();
     }
 
-    /// Whether the user's own bookings are all that Harvest gives them of a project, as far as it
-    /// can be told: they do not manage it, and nobody else's came.
-    fn sees_only_own(&self, project_id: i64) -> bool {
-        let assignment = self.assignments.iter().find(|a| a.project.id == project_id);
-        let mut others = self.bookings.bookings.iter();
-        !self.harvest_user_is_admin
-            && assignment.is_some_and(|a| !a.is_project_manager)
-            && !others
-                .any(|b| b.project_id == project_id && Some(b.user_id) != self.harvest_user_id)
-    }
-
-    /// Says of which chosen projects the user sees only their own bookings; `None` without any,
-    /// and before the bookings are there.
-    pub(crate) fn own_bookings_only_text(&self) -> Option<String> {
-        let page = &self.bookings;
-        if page.load != Load::Loaded {
-            return None;
-        }
-        let own = page
-            .projects
-            .iter()
-            .filter(|(id, ..)| self.sees_only_own(*id));
-        let own: Vec<&str> = own.map(|(_, project, _)| project_name(project)).collect();
-        if own.is_empty() {
-            None
-        } else if page.projects.len() == 1 {
-            Some("You see only your own bookings of this project.".to_owned())
-        } else {
-            Some(format!(
-                "You see only your own bookings of {}.",
-                own.join(", ")
-            ))
-        }
+    /// Puts the bookings in order and lists what the filters leave.
+    fn list_bookings(&mut self) {
+        let own = self.harvest_user_id;
+        let people = self.people_in(&self.bookings.bookings);
+        let order: Vec<i64> = people.iter().filter_map(|p| p.whose.user_id(own)).collect();
+        let page = &mut self.bookings;
+        page.bookings = bookings::sorted(std::mem::take(&mut page.bookings), &order);
+        page.people = people;
+        page.filter(own);
     }
 
     /// Shows the day page with `date`.

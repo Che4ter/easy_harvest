@@ -101,10 +101,21 @@ pub struct User {
     pub last_name: String,
     pub email: String,
     pub weekly_capacity: Option<i64>,
+    /// The older sign of an administrator; Harvest documents only `access_roles`.
     #[serde(default)]
     pub is_admin: bool,
     #[serde(default)]
+    pub access_roles: Option<Vec<String>>,
+    #[serde(default)]
     pub is_active: bool,
+}
+
+impl User {
+    #[must_use]
+    pub fn is_administrator(&self) -> bool {
+        let mut roles = self.access_roles.iter().flatten();
+        self.is_admin || roles.any(|role| role == "administrator")
+    }
 }
 
 #[derive(Debug, Deserialize)]

@@ -3,11 +3,15 @@ use super::super::harvest_stub::{
     Log, NOBODY, Request, assignment, connected, entry_list, finish, messages, run, stub,
 };
 use super::super::tests::team_member;
-use super::super::{Clock, EntryMsg, NavMsg, SettingsMsg, WorkDayMsg};
+use super::super::{Clock, EntryMsg, NavMsg, ProjectTrackingMsg, SettingsMsg, WorkDayMsg};
 use super::*;
 use easy_harvest_core::budget_split::ManagedBudget;
 use easy_harvest_core::models::TimeEntry;
 use iced::{Rectangle, Size, window};
+
+mod access;
+mod loading;
+mod people;
 
 const CHAMBER: i64 = 17;
 const CENTER: i64 = 20;
@@ -78,7 +82,22 @@ fn june(request: &Request) -> (u16, String) {
     })
 }
 
-/// The app on 17 June 2026 with the Bookings page open; three projects can be chosen.
+fn managed(project_id: i64, name: &str) -> ManagedBudget {
+    ManagedBudget {
+        project_id,
+        project_name: name.into(),
+        client_name: "Aperture Science".into(),
+        budget_hours: 100.0,
+        spent_hours: 10.0,
+        remaining_hours: 90.0,
+        is_monthly: false,
+        budget_by: "project".into(),
+        personal: false,
+    }
+}
+
+/// The app on 17 June 2026 with the Bookings page open; three projects can be chosen, and the
+/// bookings of everyone are listed.
 fn on_page(dir: &std::path::Path, url: &str) -> EasyHarvest {
     let mut app = connected(dir, url);
     app.settings.first_work_day = None;
@@ -90,19 +109,10 @@ fn on_page(dir: &std::path::Path, url: &str) -> EasyHarvest {
     app.assignments = vec![chamber, assignment(CAKE, "Cake fund", 5)];
     app.assignments_load = AssignmentsLoad::Loaded;
     app.project_tracking.managed = [(CENTER, "Enrichment Center"), (CHAMBER, "Test Chamber 17")]
-        .map(|(id, name)| ManagedBudget {
-            project_id: id,
-            project_name: name.into(),
-            client_name: "Aperture Science".into(),
-            budget_hours: 100.0,
-            spent_hours: 10.0,
-            remaining_hours: 90.0,
-            is_monthly: false,
-            budget_by: "project".into(),
-            personal: false,
-        })
+        .map(|(id, name)| managed(id, name))
         .into();
     app.page = Page::Bookings;
+    app.bookings.whose = Whose::Everyone;
     app
 }
 
@@ -154,7 +164,11 @@ async fn chosen_projects_are_loaded_for_this_month() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, log) = connected_page(dir.path());
     act(&mut app, BookingsMsg::ProjectQueryChanged("chamber".into())).await;
-    assert_eq!(app.offered_projects("chamber", &[]).len(), 1, "once");
+    assert_eq!(
+        app.offered_projects("chamber", &[]).projects.len(),
+        1,
+        "once"
+    );
     assert!(paths(&log).is_empty(), "typing asks nothing");
 
     act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
@@ -163,9 +177,7 @@ async fn chosen_projects_are_loaded_for_this_month() {
     act(&mut app, BookingsMsg::ProjectChosen(CENTER)).await;
     assert_eq!(listed(&app), [1, 2, 4, 3, 5]);
     let june = |project| path(project, "2026-06-01", "2026-06-30");
-    let mut asked = paths(&log).split_off(1);
-    asked.sort_unstable();
-    assert_eq!(asked, [june(CHAMBER), june(CENTER)]);
+    assert_eq!(paths(&log), [june(CHAMBER), june(CENTER)]);
 
     // Neither twice nor one that is not theirs.
     act(&mut app, BookingsMsg::ProjectChosen(CENTER)).await;
@@ -174,7 +186,7 @@ async fn chosen_projects_are_loaded_for_this_month() {
     act(&mut app, BookingsMsg::ProjectRemoved(CHAMBER)).await;
     assert_eq!(listed(&app), [4, 5]);
     act(&mut app, BookingsMsg::ProjectRemoved(CENTER)).await;
-    assert_eq!(app.bookings.load, Load::NotLoaded);
+    assert_eq!(app.bookings.load(), Load::NotLoaded);
     assert!(has(&shown(&app).await, "Choose one or more projects."));
 }
 
@@ -221,7 +233,7 @@ async fn the_period_decides_the_days_that_are_asked_for() {
         assert_eq!(asked, wanted, "{case}");
         // What is shown is always for the chosen days.
         let is_period = app.bookings.days(app.now.date()).is_ok();
-        assert_eq!(app.bookings.load == Load::Loaded, is_period, "{case}");
+        assert_eq!(app.bookings.load() == Load::Loaded, is_period, "{case}");
     }
     let texts = shown(&app).await;
     assert!(has(&texts, "Enter both dates as DD.MM.YYYY."), "{texts:?}");
@@ -240,13 +252,13 @@ async fn filters_ask_nothing_and_the_sums_follow() {
     let asked = paths(&log).len();
     for (msg, ids, hours, count) in [
         (
-            BookingsMsg::PersonChosen(Some(CHELL.0)),
+            BookingsMsg::PersonChosen(Whose::Other(CHELL.0)),
             vec![2, 5],
             "3:00",
             "2 bookings · 1 person",
         ),
         (
-            BookingsMsg::PersonChosen(None),
+            BookingsMsg::PersonChosen(Whose::Everyone),
             vec![1, 2, 4, 3, 5],
             "9:15",
             "5 bookings · 3 people",
@@ -292,13 +304,13 @@ async fn a_late_answer_to_an_older_choice_changes_nothing() {
             serde_json::from_str(&json(9, CHAMBER, "2026-05-01", CHELL, 8.0, "")).unwrap();
         vec![(CHAMBER, Ok(vec![Booking::new(entry).unwrap()]))]
     };
-    let second = start(&mut app, BookingsMsg::ProjectChosen(CENTER));
+    let second = start(&mut app, BookingsMsg::Refresh);
     act(&mut app, BookingsMsg::Loaded(old, late())).await;
-    assert_eq!(app.bookings.load, Load::Loading, "still waiting");
+    assert_eq!(app.bookings.load(), Load::Loading, "still waiting");
     assert!(app.bookings.bookings.is_empty());
     finish(&mut app, second).await;
     act(&mut app, BookingsMsg::Loaded(old, late())).await;
-    assert_eq!(listed(&app), [1, 2, 4, 3, 5]);
+    assert_eq!(listed(&app), [1, 2, 3]);
 
     // Nor one that comes after the account was left.
     let number = app.bookings.number;
@@ -369,15 +381,15 @@ async fn nothing_of_it_is_written_to_the_disk() {
 async fn the_choice_stays_while_the_app_runs() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, log) = connected_page(dir.path());
-    act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
+    act(&mut app, BookingsMsg::ProjectChosen(CENTER)).await;
     act(&mut app, BookingsMsg::PeriodChosen(Period::ThisYear)).await;
     run(&mut app, Message::Nav(NavMsg::PageChanged(Page::Settings))).await;
     let asked = paths(&log).len();
     run(&mut app, Message::Nav(NavMsg::PageChanged(Page::Bookings))).await;
     assert_eq!(paths(&log).len(), asked, "they are still right");
-    assert_eq!(app.bookings.projects[0].0, CHAMBER);
+    assert_eq!(app.bookings.projects[0].0, CENTER);
     assert_eq!(app.bookings.period, Period::ThisYear);
-    assert_eq!(listed(&app), [1, 2, 3]);
+    assert_eq!(listed(&app), [4, 5]);
 }
 
 #[tokio::test]
@@ -398,7 +410,7 @@ async fn the_page_loads_again_after_a_booking() {
     assert_eq!(count(&log), 2);
 
     // Confirmed while it is open: at once, and only once.
-    app.bookings.user_id = Some(CHELL.0);
+    app.bookings.whose = Whose::Other(CHELL.0);
     app.mark_booked_pages_stale();
     for _ in 0..2 {
         run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
@@ -443,7 +455,7 @@ async fn this_month_goes_on_when_the_day_turns() {
         let wanted = path(CHAMBER, days.0, days.1);
         let count = asked.iter().filter(|path| **path == wanted).count();
         assert_eq!(count, 1, "{period:?}: {asked:?}");
-        assert_eq!(app.bookings.load, Load::Loaded);
+        assert_eq!(app.bookings.load(), Load::Loaded);
     }
 }
 
@@ -513,6 +525,14 @@ async fn a_project_that_fails_is_named_and_the_others_are_shown() {
     assert!(has(&texts, "Try again"), "{texts:?}");
     assert!(!has(&texts, "No bookings in this period."), "{texts:?}");
 
+    // It is asked for again when the page is opened again.
+    let of_center = |log: &Log| paths(log).iter().filter(|p| p.contains("=20&")).count();
+    let before = of_center(&log);
+    for page in [Page::Settings, Page::Bookings] {
+        run(&mut app, Message::Nav(NavMsg::PageChanged(page))).await;
+    }
+    assert!(of_center(&log) > before);
+
     act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
     assert_eq!(listed(&app), [1, 2, 3]);
     let texts = shown(&app).await;
@@ -523,13 +543,8 @@ async fn a_project_that_fails_is_named_and_the_others_are_shown() {
     }
     assert!(!app.loading && app.error_banner.is_none());
 
-    // It is asked for again when the page is opened again, and with the button.
-    let before = paths(&log).len();
-    for page in [Page::Settings, Page::Bookings] {
-        run(&mut app, Message::Nav(NavMsg::PageChanged(page))).await;
-    }
-    assert!(paths(&log).len() > before);
-    while !app.bookings.failed.is_empty() {
+    // It is asked for again with the button.
+    while !app.bookings.failed().is_empty() {
         act(&mut app, BookingsMsg::Refresh).await;
     }
     assert_eq!(listed(&app), [1, 2, 4, 3, 5]);
@@ -547,7 +562,7 @@ async fn a_booking_without_a_date_is_not_left_out() {
         projects: vec!["Test Chamber 17".into()],
         reason: "Harvest sent a booking without a date.".into(),
     };
-    assert_eq!(app.bookings.failed, [wanted]);
+    assert_eq!(app.bookings.failed(), [wanted]);
 }
 
 #[tokio::test]
@@ -578,14 +593,14 @@ async fn the_page_says_when_only_own_bookings_are_seen() {
     // A manager and an administrator see all, and of a project without an assignment nobody
     // here knows.
     act(&mut app, BookingsMsg::ProjectRemoved(CAKE)).await;
-    assert_eq!(app.own_bookings_only_text(), None);
+    assert_eq!(app.access_notes(), [""; 0]);
     act(&mut app, BookingsMsg::ProjectRemoved(CHAMBER)).await;
     act(&mut app, BookingsMsg::ProjectChosen(CAKE)).await;
     app.harvest_user_is_admin = true;
-    assert_eq!(app.own_bookings_only_text(), None);
+    assert_eq!(app.access_notes(), [""; 0]);
     app.harvest_user_is_admin = false;
     app.assignments.clear();
-    assert_eq!(app.own_bookings_only_text(), None);
+    assert_eq!(app.access_notes(), [""; 0]);
 }
 
 #[tokio::test]
@@ -606,31 +621,17 @@ async fn people_are_told_apart_and_nobody_is_without_a_name() {
     app.team_settings.members = vec![team_member(15, "Wheatley")];
     act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
     let people = app.bookings.people.iter();
-    let people: Vec<_> = people.map(|p| (p.user_id, &*p.label)).collect();
+    let people: Vec<_> = people.map(|p| (p.whose, &*p.label)).collect();
     let wanted = [
-        (None, "Everyone"),
-        (Some(1), "You"),
-        (Some(11), "Chell"),
-        (Some(12), "chell (2)"),
-        (Some(13), "Chell (3)"),
-        (Some(14), "Unnamed person"),
-        (Some(15), "Wheatley"),
+        (Whose::Everyone, "Everyone"),
+        (Whose::You, "You"),
+        (Whose::Other(11), "Chell"),
+        (Whose::Other(12), "chell (2)"),
+        (Whose::Other(13), "Chell (3)"),
+        (Whose::Other(14), "Unnamed person"),
+        (Whose::Other(15), "Wheatley"),
     ];
     assert_eq!(people, wanted);
-}
-
-#[tokio::test]
-async fn the_choice_of_a_person_needs_several() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = connected_page(dir.path());
-    act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
-    act(&mut app, BookingsMsg::PersonChosen(Some(CHELL.0))).await;
-    assert_eq!(listed(&app), [2]);
-    // Chell is gone with the project: nothing would say why the list is empty.
-    act(&mut app, BookingsMsg::ProjectChosen(CAKE)).await;
-    act(&mut app, BookingsMsg::ProjectRemoved(CHAMBER)).await;
-    assert_eq!(app.bookings.user_id, None);
-    assert_eq!(listed(&app), [6]);
 }
 
 /// The page shows the user's own access, so it is closed while they see as somebody else.
@@ -664,7 +665,7 @@ async fn an_unknown_user_is_asked_for_first() {
     act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
     assert_eq!(paths(&log), ["/users/me"]);
     assert!(!app.loading && app.error_banner.is_some());
-    assert_eq!(app.bookings.load, Load::NotLoaded);
+    assert_eq!(app.bookings.load(), Load::NotLoaded);
 }
 
 /// Every row has its columns at the same place, the hours end below each other, and all is inside
@@ -744,7 +745,79 @@ async fn many_bookings_are_shown_in_parts() {
     act(&mut app, BookingsMsg::ShowMore).await;
     let texts = texts_in(app.view(window::Id::unique()), 520.0).await;
     assert_eq!(rows(&texts), 400);
-    act(&mut app, BookingsMsg::PersonChosen(Some(10))).await;
+    act(&mut app, BookingsMsg::PersonChosen(Whose::Other(10))).await;
     let texts = texts_in(app.view(window::Id::unique()), 520.0).await;
     assert_eq!(rows(&texts), 200, "from the beginning");
+}
+
+/// The bookings of others are in memory only: not in a text that somebody may log either.
+#[tokio::test]
+async fn debug_texts_name_nobody_and_quote_no_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = connected_page(dir.path());
+    let load = start(&mut app, BookingsMsg::ProjectChosen(CHAMBER));
+    let answers = messages(load).await;
+    let answer = format!("{answers:?}");
+    finish(&mut app, Task::batch(answers.into_iter().map(Task::done))).await;
+    let page = &app.bookings;
+    assert_eq!(listed(&app), [1, 2, 3]);
+    for debug in [answer, format!("{:?}{:?}", page.bookings, page.people)] {
+        for part in ["Chell", "GLaDOS", "cake", "Portal calibration"] {
+            let debug = debug.to_lowercase();
+            assert!(!debug.contains(&part.to_lowercase()), "{part}: {debug}");
+        }
+    }
+}
+
+/// The same list is in the form of a budget.
+#[tokio::test]
+async fn the_list_says_when_more_projects_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_page(dir.path(), NOBODY);
+    let chamber = |id: i64| assignment(100 + id, &format!("Test Chamber {id:02}"), 5);
+    app.assignments = (0..7).map(chamber).collect();
+    app.project_tracking.managed.clear();
+    let form = |msg| Message::ProjectTracking(msg);
+    let more = "More projects match. Type more of the name.";
+    for (query, count) in [("chamber", 7), ("chamber 0", 7), ("06", 1)] {
+        drop(start(
+            &mut app,
+            BookingsMsg::ProjectQueryChanged(query.into()),
+        ));
+        app.page = Page::Bookings;
+        assert_eq!(has(&shown(&app).await, more), count > 6, "{query}");
+
+        app.page = Page::ProjectTracking;
+        drop(app.update(form(ProjectTrackingMsg::ShowForm)));
+        let query = ProjectTrackingMsg::ProjectQueryChanged(query.into());
+        drop(app.update(form(query)));
+        assert_eq!(has(&shown(&app).await, more), count > 6, "{count}");
+    }
+    app.assignments.pop();
+    drop(start(
+        &mut app,
+        BookingsMsg::ProjectQueryChanged("chamber".into()),
+    ));
+    app.page = Page::Bookings;
+    let texts = shown(&app).await;
+    assert!(!has(&texts, more), "these are all: {texts:?}");
+}
+
+/// The form offers managed projects, so it also knows their names.
+#[tokio::test]
+async fn a_budget_with_a_managed_project_keeps_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = on_page(dir.path(), NOBODY);
+    let projects = app.budget_form_projects(&[CENTER, 99]);
+    let names: Vec<_> = projects
+        .iter()
+        .map(|(_, name, client)| (&**name, &**client))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("Enrichment Center", "Aperture Science"),
+            ("Project 99", "not assigned to you")
+        ]
+    );
 }

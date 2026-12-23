@@ -7,6 +7,14 @@ use std::collections::BTreeSet;
 /// The most projects offered at once, so that the list does not push the form out of the window.
 const MOST_OFFERED: usize = 6;
 
+/// The projects that match what was typed.
+pub(crate) struct Offered<'a> {
+    /// `(id, project, client)` of the first ones.
+    pub(crate) projects: Vec<(i64, &'a str, &'a str)>,
+    /// Whether there are others.
+    pub(crate) has_more: bool,
+}
+
 /// `project` with its client, or what is known of the two.
 pub(crate) fn project_label(project: &str, client: &str) -> String {
     let project = project_name(project);
@@ -43,16 +51,18 @@ impl EasyHarvest {
         &self,
         query: &str,
         chosen: &[(i64, String, String)],
-    ) -> Vec<(i64, &str, &str)> {
+    ) -> Offered<'_> {
         let search = Search::new(query);
-        if search.is_empty() {
-            return Vec::new();
-        }
-        self.selectable_projects()
+        let mut found = self
+            .selectable_projects()
+            .filter(|_| !search.is_empty())
             .filter(|(id, ..)| !chosen.iter().any(|(chosen, ..)| chosen == id))
             .filter(|(_, project, client)| search.matches(&SearchText::new([*project, *client])))
-            .take(MOST_OFFERED)
-            .collect()
+            .fuse();
+        Offered {
+            projects: found.by_ref().take(MOST_OFFERED).collect(),
+            has_more: found.next().is_some(),
+        }
     }
 
     /// Adds project `id` to `chosen`, unless it is in it or cannot be chosen.

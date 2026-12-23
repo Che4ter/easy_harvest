@@ -17,7 +17,7 @@ use super::{
 };
 use crate::app::{
     AssignmentsLoad, BookingsMsg, BookingsPageState, EasyHarvest, Load, Message, Period,
-    PersonChoice, project_name,
+    PersonChoice, Whose, project_name,
 };
 use easy_harvest_core::bookings::{Booking, Day};
 
@@ -35,8 +35,6 @@ const HOURS_WIDTH: f32 = 44.0;
 
 /// For the arrow of the rows that open a day; free in the others.
 const ARROW_WIDTH: f32 = 8.0;
-
-const PERSON_CHOICE_WIDTH: f32 = 170.0;
 
 fn message(msg: BookingsMsg) -> Message {
     Message::Bookings(msg)
@@ -76,7 +74,7 @@ fn project_field(state: &EasyHarvest) -> Element<'_, Message> {
     let field = search_field("Search project or client…", &page.project_query, |text| {
         message(BookingsMsg::ProjectQueryChanged(text))
     });
-    let can_refresh = !page.projects.is_empty() && page.load != Load::Loading;
+    let can_refresh = !page.projects.is_empty() && page.load() != Load::Loading;
     row![
         field,
         refresh_btn("↻  Refresh")
@@ -152,28 +150,27 @@ fn date_fields(page: &BookingsPageState) -> Element<'_, Message> {
     .into()
 }
 
-/// The text and the person; the person only when there is a choice.
+/// The text and the person. A name can be long, so it has its own line.
 fn filters(page: &BookingsPageState) -> Element<'_, Message> {
     let field = search_field("Search notes and tasks…", &page.search, |text| {
         message(BookingsMsg::SearchChanged(text))
     });
-    let mut filters = row![field].spacing(8).align_y(Alignment::Center);
-    let is_choice = page.people.iter().filter(|p| p.user_id.is_some()).count() > 1;
-    if is_choice {
+    let mut filters = column![field].spacing(8);
+    if page.is_person_choice_shown() {
         filters = filters.push(person_choice(page));
     }
     filters.into()
 }
 
 fn person_choice(page: &BookingsPageState) -> Element<'_, Message> {
-    let chosen = page.people.iter().find(|p| p.user_id == page.user_id);
-    pick_list(&*page.people, chosen, |person: PersonChoice| {
-        message(BookingsMsg::PersonChosen(person.user_id))
+    let chosen = page.people.iter().find(|p| p.whose == page.whose);
+    pick_list(&*page.people, chosen, |choice: PersonChoice| {
+        message(BookingsMsg::PersonChosen(choice.whose))
     })
     .font(FONT_REGULAR)
     .text_size(13)
     .padding([8, 10])
-    .width(PERSON_CHOICE_WIDTH)
+    .width(Length::Fill)
     .style(|theme: &iced::Theme, status| pick_list::Style {
         text_color: TEXT_PRIMARY,
         placeholder_color: TEXT_MUTED,
@@ -209,32 +206,58 @@ fn found<'a>(
     mut content: iced::widget::Column<'a, Message>,
 ) -> iced::widget::Column<'a, Message> {
     let page = &state.bookings;
-    if page.load != Load::Loaded {
-        let is_waiting = page.load == Load::Loading || state.loading;
-        return content.push(caption(if is_waiting { "Loading…" } else { "" }));
+    let load = page.load();
+    if load == Load::NotLoaded {
+        return content.push(if state.loading {
+            caption("Loading…").into()
+        } else {
+            // Without it nothing says which bookings are the user's own.
+            let missing = caption("Your Harvest profile could not be loaded.");
+            try_again([missing.into()])
+        });
     }
     if !page.bookings.is_empty() {
         content = content.push(sums(page));
     }
-    if !page.failed.is_empty() {
-        content = content.push(failures(page));
+    if load == Load::Loading {
+        content = content.push(caption(if page.has_any_loaded() {
+            format!("Loading {}…", page.loading_names().join(", "))
+        } else {
+            "Loading…".to_owned()
+        }));
     }
-    if let Some(only_own) = state.own_bookings_only_text() {
-        content = content.push(caption(only_own));
+    let failed = page.failed();
+    if !failed.is_empty() {
+        let reasons = failed.iter().map(|failed| {
+            caption(format!("{}: {}", failed.projects.join(", "), failed.reason))
+                .color(DANGER)
+                .into()
+        });
+        content = content.push(try_again(reasons));
     }
-    let failed: usize = page.failed.iter().map(|f| f.projects.len()).sum();
+    content = content.extend(state.access_notes().into_iter().map(|n| caption(n).into()));
     if !page.listing.days.is_empty() {
         content = content.push(days(state));
-    } else if !page.bookings.is_empty() {
-        content = content.push(caption("No booking matches the filters."));
-    } else if failed < page.projects.len() {
-        content = content.push(caption("No bookings in this period."));
+    } else if load == Load::Loaded && page.has_any_loaded() {
+        content = content.push(nothing_listed(page));
     }
     if page.listing.bookings > page.shown {
         let more = card_btn_sm("Show more").on_press(message(BookingsMsg::ShowMore));
         content = content.push(container(more).center_x(Length::Fill));
     }
     content
+}
+
+/// Why the list is empty.
+fn nothing_listed(page: &BookingsPageState) -> Element<'_, Message> {
+    if let Some(hidden) = page.hidden_text() {
+        let everyone = message(BookingsMsg::PersonChosen(Whose::Everyone));
+        with_button([caption(hidden).into()], "Show everyone", everyone)
+    } else if page.bookings.is_empty() {
+        caption("No bookings in this period.").into()
+    } else {
+        caption("No booking matches the filters.").into()
+    }
 }
 
 /// `count` with the word for it.
@@ -271,16 +294,20 @@ fn hours<'a>(hours: f64) -> text::Text<'a, iced::Theme, iced::Renderer> {
     text(fmt_hm(hours)).size(13).color(TEXT_PRIMARY)
 }
 
-/// The projects that are missing in the list, each reason once.
-fn failures(page: &BookingsPageState) -> Element<'_, Message> {
-    let reasons = page.failed.iter().map(|failed| {
-        caption(format!("{}: {}", failed.projects.join(", "), failed.reason))
-            .color(DANGER)
-            .into()
-    });
+/// What went wrong, and the button to load again.
+fn try_again<'a>(problems: impl IntoIterator<Item = Element<'a, Message>>) -> Element<'a, Message> {
+    with_button(problems, "Try again", message(BookingsMsg::Refresh))
+}
+
+/// Some lines with a button on their right.
+fn with_button<'a>(
+    lines: impl IntoIterator<Item = Element<'a, Message>>,
+    label: &'a str,
+    pressed: Message,
+) -> Element<'a, Message> {
     row![
-        column(reasons).spacing(4).width(Length::Fill),
-        card_btn_sm("Try again").on_press(message(BookingsMsg::Refresh)),
+        column(lines).spacing(4).width(Length::Fill),
+        card_btn_sm(label).on_press(pressed),
     ]
     .spacing(COLUMN_GAP)
     .align_y(Alignment::Center)
@@ -331,12 +358,16 @@ fn day_heading<'a>(day: &Day) -> Element<'a, Message> {
 fn booking_row<'a>(state: &'a EasyHarvest, booking: &'a Booking) -> Element<'a, Message> {
     let page = &state.bookings;
     let is_own = state.harvest_user_id == Some(booking.user_id);
-    let person = text(page.person(booking.user_id))
-        .font(FONT_REGULAR)
-        .size(13)
-        .color(TEXT_MUTED)
-        .wrapping(text::Wrapping::WordOrGlyph)
-        .width(PERSON_WIDTH);
+    let person = text(if is_own {
+        "You"
+    } else {
+        page.name_of(booking.user_id)
+    })
+    .font(FONT_REGULAR)
+    .size(13)
+    .color(TEXT_MUTED)
+    .wrapping(text::Wrapping::WordOrGlyph)
+    .width(PERSON_WIDTH);
     let arrow = text(if is_own { "›" } else { "" })
         .font(FONT_MEDIUM)
         .size(13)

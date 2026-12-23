@@ -9,7 +9,7 @@ use crate::search::{Search, SearchText};
 use crate::time::Date;
 
 /// A time entry with what the list needs of it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Booking {
     pub id: i64,
     pub date: Date,
@@ -24,6 +24,19 @@ pub struct Booking {
     pub is_running: bool,
     /// The note and the task.
     text: SearchText,
+}
+
+/// Leaves out the person and what they wrote: it may be somebody else's.
+impl std::fmt::Debug for Booking {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Booking")
+            .field("id", &self.id)
+            .field("date", &self.date)
+            .field("hours", &self.hours)
+            .field("project_id", &self.project_id)
+            .field("user_id", &self.user_id)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Booking {
@@ -75,6 +88,9 @@ pub struct Listing {
     pub hours: f64,
     pub bookings: usize,
     pub people: usize,
+    /// The bookings of others that the text and the note leave: what only the choice of a user
+    /// hides.
+    pub of_others: usize,
 }
 
 /// Each booking once: the newest day first, and in a day by person, as they follow each other in
@@ -97,14 +113,17 @@ pub fn sorted(mut bookings: Vec<Booking>, people: &[i64]) -> Vec<Booking> {
 /// What `filter` leaves of `bookings`, which are [`sorted`].
 #[must_use]
 pub fn list(bookings: &[Booking], filter: &Filter) -> Listing {
-    let is_listed = |booking: &Booking| {
-        filter.user_id.is_none_or(|id| id == booking.user_id)
-            && !(filter.only_without_note && booking.note.is_some())
+    let is_left = |booking: &Booking| {
+        !(filter.only_without_note && booking.note.is_some())
             && filter.search.matches(&booking.text)
     };
     let mut listing = Listing::default();
     let mut people = BTreeSet::new();
-    for (place, booking) in bookings.iter().enumerate().filter(|(_, b)| is_listed(b)) {
+    for (place, booking) in bookings.iter().enumerate().filter(|(_, b)| is_left(b)) {
+        if filter.user_id.is_some_and(|id| id != booking.user_id) {
+            listing.of_others += 1;
+            continue;
+        }
         people.insert(booking.user_id);
         listing.bookings += 1;
         listing.hours += booking.hours;
@@ -271,6 +290,33 @@ mod tests {
             assert_eq!(ids(&bookings, &listing), wanted, "{filter:?}");
             let found = (listing.hours, listing.bookings, listing.people);
             assert_eq!(found, sums, "{filter:?}");
+        }
+    }
+
+    #[test]
+    fn what_only_the_choice_of_a_user_hides_is_counted() {
+        let bookings = week();
+        let nobody = Filter {
+            user_id: Some(1),
+            ..Filter::default()
+        };
+        let cake = Filter {
+            user_id: Some(CHELL.0),
+            search: Search::new("cake"),
+            ..Filter::default()
+        };
+        let without_note = Filter {
+            user_id: Some(CHELL.0),
+            only_without_note: true,
+            ..Filter::default()
+        };
+        for (filter, count) in [
+            (Filter::default(), 0),
+            (nobody, 6),
+            (cake, 1),
+            (without_note, 1),
+        ] {
+            assert_eq!(list(&bookings, &filter).of_others, count, "{filter:?}");
         }
     }
 

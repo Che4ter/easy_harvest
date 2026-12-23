@@ -79,7 +79,7 @@ mod work_day_save;
 pub use assignments::AssignmentsLoad;
 pub use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub use booked_hours::BookingState;
-pub use bookings::{BookingsMsg, BookingsPageState, Load, Period, PersonChoice};
+pub use bookings::{BookingsMsg, BookingsPageState, Load, Period, PersonChoice, Whose};
 pub use budget_form::BudgetForm;
 pub(crate) use connect::ConnectForm;
 use connect::Hosts;
@@ -95,7 +95,7 @@ pub use pensum::{
 pub use pensum_follow_up::{CorrectionStep, Group};
 pub use person::Person;
 pub(crate) use profile::percentage_text;
-pub(crate) use project_choice::{project_label, project_name};
+pub(crate) use project_choice::{Offered, project_label, project_name};
 pub use project_tracking::{
     BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };
