@@ -4,6 +4,7 @@
 use iced::widget::{Row, Space, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
+use super::carryover_view::carried_vacation_color;
 use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
@@ -132,7 +133,7 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
                     text(format!("{} vac", state.carried_vacation_text(who, year, c)))
                         .font(FONT_MEDIUM)
                         .size(12)
-                        .color(TEXT_PRIMARY),
+                        .color(carried_vacation_color(state, who, year, c)),
                     text(format!("{}h OT", signed(c.overtime_hours, Decimals::One)))
                         .font(FONT_MEDIUM)
                         .size(12)

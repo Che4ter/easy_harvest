@@ -2,15 +2,15 @@
 //! figure or for what somebody brings along.
 
 use iced::widget::{Space, button, column, container, row, text, text_input};
-use iced::{Alignment, Element, Length};
+use iced::{Alignment, Color, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
     ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     SECTION_GAP, SURFACE, TEXT_MUTED, TEXT_PRIMARY, accent_chip_style, balance_color, caption,
-    card_btn_sm, card_style, field_label, ghost_btn_style, input_style, pensum_view, primary_btn,
-    section_heading, signed,
+    card_btn_sm, card_style, field_label, ghost_btn_style, input_style, is_negative, pensum_view,
+    primary_btn, section_heading, signed,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
 use easy_harvest_core::holidays::YearCarryover;
@@ -21,7 +21,8 @@ const YEAR_WIDTH: f32 = 72.0;
 /// Fits "Overtime", so that the figures are in one column on two lines too.
 const LABEL_WIDTH: f32 = 52.0;
 
-/// Fits `Vacation 100.00d (820.0h)`, so that "Overtime" begins at the same place in each row.
+/// Fits `Vacation -12.50d (-102.5h)`, so that "Overtime" begins at the same place in each row;
+/// longer figures take more.
 const VACATION_WIDTH: f32 = 158.0;
 
 /// Kept free in a row without the button, so that all are in one column.
@@ -62,6 +63,21 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
         .into()
 }
 
+/// Red for vacation days that are owed.
+pub(super) fn carried_vacation_color(
+    state: &EasyHarvest,
+    who: Person,
+    year: i32,
+    entry: &YearCarryover,
+) -> Color {
+    let days = state.carried_vacation(who, year, entry);
+    if is_negative(days.unwrap_or(entry.holiday_hours), Decimals::Two) {
+        DANGER
+    } else {
+        TEXT_PRIMARY
+    }
+}
+
 fn carryover_row<'a>(
     state: &EasyHarvest,
     year: i32,
@@ -91,9 +107,13 @@ fn carryover_row<'a>(
     let vacation = state.carried_vacation_text(Person::Own, year, entry);
     let overtime = format!("{}h", signed(entry.overtime_hours, Decimals::One));
     let color = balance_color(entry.overtime_hours, Decimals::One);
+    let vacation_color = carried_vacation_color(state, Person::Own, year, entry);
     // On two lines where they do not fit on one.
     let values = row![
-        value("Vacation", vacation, TEXT_PRIMARY).width(VACATION_WIDTH),
+        column![
+            value("Vacation", vacation, vacation_color),
+            Space::new().width(VACATION_WIDTH),
+        ],
         value("Overtime", overtime, color),
     ]
     .spacing(8)

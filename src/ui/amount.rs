@@ -55,9 +55,14 @@ pub(crate) fn is_nothing(value: f64, decimals: Decimals) -> bool {
     decimals.shown(value) == 0.0
 }
 
+/// Whether `value` is shown as less than 0.
+pub(crate) fn is_negative(value: f64, decimals: Decimals) -> bool {
+    decimals.shown(value) < 0.0
+}
+
 /// Red for what is shown as less than 0, else green.
 pub(crate) fn balance_color(value: f64, decimals: Decimals) -> Color {
-    if decimals.shown(value) < 0.0 {
+    if is_negative(value, decimals) {
         DANGER
     } else {
         SUCCESS

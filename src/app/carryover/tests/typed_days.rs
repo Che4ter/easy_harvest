@@ -173,6 +173,23 @@ fn settings_that_cannot_be_saved_leave_every_figure_as_it_was() {
 }
 
 #[test]
+fn days_owed_are_taken_off_the_entitlement() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = chell(dir.path());
+    app.vacation.year = 2026;
+    let owed = BroughtAlong {
+        vacation_days: -2.0,
+        ..CHELL
+    };
+    drop(app.save_typed_carryover(&owed).unwrap());
+    drop(set_in_force(&mut app, Person::Own, "100"));
+    app.recompute_vacation_summary();
+    assert_entitlement(&app, 23.0);
+    let summary = app.vacation.summary.as_ref().unwrap();
+    assert_eq!((summary.total_days, summary.carryover_days), (23.0, -2.0));
+}
+
+#[test]
 fn extra_days_come_on_top_of_the_typed_ones() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = with_three_days(dir.path());

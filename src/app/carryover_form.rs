@@ -20,8 +20,8 @@ const FIRST_YEAR: i32 = 2000;
 /// Overtime in hours; more is a typing error.
 const ALLOWED_OVERTIME: RangeInclusive<f64> = -1000.0..=1000.0;
 
-/// Vacation in days; more is a typing error.
-const ALLOWED_VACATION: RangeInclusive<f64> = 0.0..=100.0;
+/// Vacation in days, less than 0 for somebody who took too many; more is a typing error.
+const ALLOWED_VACATION: RangeInclusive<f64> = -100.0..=100.0;
 
 /// What `year` starts with, as somebody typed it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,7 +59,7 @@ pub(super) fn parse_overtime(text: &str) -> Option<f64> {
     parse_number(text, &ALLOWED_OVERTIME)
 }
 
-/// Vacation in days, with a point or a comma; `None` for an empty text and unless it is 0 to 100.
+/// Vacation in days, with a point or a comma; `None` for an empty text and beyond 100 days.
 pub(super) fn parse_vacation_days(text: &str) -> Option<f64> {
     parse_number(text, &ALLOWED_VACATION)
 }

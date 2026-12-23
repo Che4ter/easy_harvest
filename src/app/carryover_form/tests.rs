@@ -1,10 +1,11 @@
 //! The form in Settings → Carryover: what it takes, what it refuses and when it asks.
 
 use super::*;
-use crate::app::drawn::{shown, texts_in};
+use crate::app::drawn::{drawn_on, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::{Clock, Page, SettingsMsg};
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
+use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::{Date, Time, Zone};
 use iced::Rectangle;
 use std::path::Path;
@@ -76,10 +77,12 @@ fn days_and_hours_take_a_comma_a_point_and_a_minus() {
     assert_eq!(parse_vacation_days("2.5"), Some(2.5));
     assert_eq!(parse_vacation_days("0"), Some(0.0));
     assert_eq!(parse_vacation_days("100"), Some(100.0));
+    assert_eq!(parse_vacation_days("-2,5"), Some(-2.5));
+    assert_eq!(parse_vacation_days("-100"), Some(-100.0));
     for text in ["", " ", "cake", "NaN", "inf", "-inf", "1001", "-1000,5"] {
         assert_eq!(parse_overtime(text), None, "{text}");
     }
-    for text in ["", " ", "cake", "NaN", "inf", "101", "-1"] {
+    for text in ["", " ", "cake", "NaN", "inf", "101", "-100.5"] {
         assert_eq!(parse_vacation_days(text), None, "{text}");
     }
 }
@@ -91,7 +94,7 @@ fn a_wrong_field_is_named_and_nothing_is_saved() {
     let before = app.settings.carryover.clone();
     let year = "Enter a year from 2000 to 2027.";
     let (days, hours) = ("Enter the days, or 0.", "Enter the hours, or 0.");
-    let (days_range, hours_range) = ("Enter 0 to 100 days.", "Enter -1000 to 1000 hours.");
+    let (days_range, hours_range) = ("Enter -100 to 100 days.", "Enter -1000 to 1000 hours.");
     for (typed, text) in [
         (["1999", "0", "0"], year),
         (["2028", "0", "0"], year),
@@ -100,7 +103,7 @@ fn a_wrong_field_is_named_and_nothing_is_saved() {
         (["2024", "", "0"], days),
         (["2024", "cake", "0"], days),
         (["2024", "101", "0"], days_range),
-        (["2024", "-1", "0"], days_range),
+        (["2024", "-101", "0"], days_range),
         (["2024", "0", ""], hours),
         (["2024", "0", "1001"], hours_range),
         (["2024", "0", "-1000,5"], hours_range),
@@ -118,6 +121,70 @@ fn a_new_year_is_saved_at_once_and_the_fields_are_empty_again() {
     assert_eq!(save(&mut app, ["2027", "2,5", "-4,5"]), None);
     assert_eq!(typed(&app, 2027), Some((2.5, -4.5)));
     assert_eq!(fields(&app), [""; 3]);
+}
+
+/// v1.13.0 took negative vacation, in hours.
+#[test]
+fn days_owed_in_an_entry_of_an_older_version_can_be_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = wheatley(dir.path());
+    let entry = YearCarryover {
+        holiday_hours: -16.4,
+        overtime_hours: 7.25,
+        is_user_defined: true,
+        ..Default::default()
+    };
+    app.settings.carryover.insert(2026, entry);
+    app.save_settings().unwrap();
+    send(&mut app, SettingsMsg::CarryoverEdit(2026));
+    assert_eq!(fields(&app), ["2026", "-2", "7.25"]);
+    let hours = SettingsMsg::CarryoverOvertimeChanged("8".into());
+    send(&mut app, hours);
+    assert_eq!(press_save(&mut app), None);
+    assert_eq!(typed(&app, 2026), Some((-2.0, 8.0)));
+}
+
+#[tokio::test]
+async fn days_owed_are_red() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = wheatley(dir.path());
+    let sam: TeamMember = serde_json::from_value(serde_json::json!({
+        "harvest_user_id": 9,
+        "display_name": "GLaDOS",
+        "total_holiday_days_per_year": 25,
+        "carryover": {
+            "2025": { "holiday_hours": 8.2, "overtime_hours": 1.0, "is_user_defined": true },
+            "2026": { "holiday_hours": -24.6, "overtime_hours": 1.0, "is_user_defined": true },
+        },
+    }))
+    .unwrap();
+    app.settings.team_lead_mode = true;
+    app.team_settings.members.push(sam);
+    app.change_history(|_| {}).unwrap();
+    for (year, vacation_days) in [(2026, -2.0), (2025, 4.0)] {
+        let brought = BroughtAlong {
+            year,
+            vacation_days,
+            overtime_hours: 0.0,
+        };
+        drop(app.save_typed_carryover(&brought).unwrap());
+    }
+    let page = app.view(iced::window::Id::unique());
+    let (texts, picture) = drawn_on(page, iced::Size::new(520.0, 3000.0)).await;
+    for (text, is_red) in [
+        ("-2.00d (-16.4h)", true),
+        ("4.00d (32.8h)", false),
+        ("-3.00d (-24.6h) vac", true),
+        ("1.00d (8.2h) vac", false),
+    ] {
+        let at = place(&texts, text).snap().unwrap();
+        let [x, y, width, height] =
+            [at.x, at.y, at.width, at.height].map(|n| usize::try_from(n).unwrap());
+        let rows = picture.iter().skip(y).take(height);
+        let mut pixels = rows.flat_map(|row| row.iter().skip(x).take(width));
+        let found = pixels.any(|[red, green, _]| *red > 180 && *green < 120);
+        assert_eq!(found, is_red, "{text}");
+    }
 }
 
 #[test]
@@ -198,7 +265,7 @@ async fn the_card_marks_typed_rows_and_only_they_have_an_edit_button() {
 async fn card_at(width: f32) -> (EasyHarvest, tempfile::TempDir, Vec<(String, Rectangle)>) {
     let dir = tempfile::tempdir().unwrap();
     let mut app = wheatley(dir.path());
-    for (year, vacation_days, overtime_hours) in [(2026, 12.5, -104.5), (2025, 100.0, -1000.0)] {
+    for (year, vacation_days, overtime_hours) in [(2026, -12.5, -104.5), (2025, -100.0, -1000.0)] {
         let brought = BroughtAlong {
             year,
             vacation_days,
@@ -252,10 +319,11 @@ async fn the_rows_of_the_card_have_the_same_columns() {
             assert_eq!(is_beside, has_room, "{width}: {row:?}");
             assert!(is_beside || same(vacation.x, overtime.x), "{row:?}");
             if has_large_figures {
-                let [days, hours] = ["100.00d (820.0h)", "-1000.0h"].map(|text| place(row, text));
+                let [days, hours] = ["-100.00d (-820.0h)", "-1000.0h"].map(|text| place(row, text));
                 assert!(same(days.x, hours.x), "{width}: {row:?}");
             }
             for (n, (text, at)) in row.iter().enumerate() {
+                assert!(at.height < 20.0, "{width}: {text} is on two lines");
                 for (other, there) in &row[n + 1..] {
                     assert!(!at.intersects(there), "{width}: {text} and {other}");
                 }
