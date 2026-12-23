@@ -816,5 +816,6 @@ fn vacation_on_both_sides_of_a_pensum_change_counts_whole_days() {
 mod computed_for;
 mod folder;
 mod form;
+mod form_text;
 mod members;
 mod unusable;

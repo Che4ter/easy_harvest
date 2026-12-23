@@ -18,7 +18,7 @@ pub(super) use marks::{
 use super::profile::percentage_text;
 use super::startup::append_banner_once;
 use super::stores::save_store;
-use super::{EasyHarvest, Message, Person, Task, append_banner};
+use super::{EasyHarvest, Message, Page, Person, Task, append_banner};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Percentage, WorkHours};
 use easy_harvest_core::state::pensum_history::{ComputedCarryover, PensumHistory, PersonPensum};
@@ -33,9 +33,18 @@ mod marks;
 #[cfg(test)]
 pub(super) mod tests;
 
+macro_rules! history_unusable {
+    () => {
+        "Your pensum history could not be read, so no balance is shown."
+    };
+}
+
+/// What is shown where the way out stands right below.
+pub(crate) const HISTORY_UNUSABLE_HERE: &str = history_unusable!();
+
 /// What is shown in place of a balance while the history cannot be used.
 pub(crate) const HISTORY_UNUSABLE: &str =
-    "Your pensum history could not be read, so no balance is shown. See Settings \u{2192} Pensum.";
+    concat!(history_unusable!(), " See Settings \u{2192} Pensum.");
 
 /// Differences up to this are rounding: no one enters a pensum, days or hours this finely.
 const TOLERANCE: f64 = 1e-6;
@@ -185,6 +194,18 @@ impl EasyHarvest {
     /// Why the history cannot be used, for the settings page.
     pub(crate) fn history_problem(&self) -> Option<String> {
         self.pensum.history.as_ref().err().map(ToString::to_string)
+    }
+
+    /// The problems the banner shows. The profile step of the wizard says itself what is wrong
+    /// with the history.
+    pub(super) fn banner_text(&self) -> Option<String> {
+        let banner = self.error_banner.as_deref()?;
+        let is_in_step = self.page == Page::Settings && self.wizard_step == 2;
+        let lines = banner.lines();
+        let shown: Vec<_> = lines
+            .filter(|&line| !(is_in_step && line == HISTORY_UNUSABLE))
+            .collect();
+        (!shown.is_empty()).then(|| shown.join("\n"))
     }
 
     /// Whether carryovers can be changed: that needs the history and real settings.

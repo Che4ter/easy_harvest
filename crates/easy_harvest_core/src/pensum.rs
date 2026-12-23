@@ -1,6 +1,6 @@
 //! The pensum with its dated changes, and the hours it gives on each date.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 
@@ -57,6 +57,17 @@ pub enum Difference {
     From(Date),
 }
 
+/// Neighbouring days on which one pensum history gives `before` and another one `after`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChangedPeriod {
+    /// The first day; `None` when it goes back without end.
+    pub from: Option<Date>,
+    /// The last day; `None` when it goes on without end.
+    pub until: Option<Date>,
+    pub before: Percentage,
+    pub after: Percentage,
+}
+
 impl Pensum {
     /// The same percentage on every date.
     pub fn constant(percentage: Percentage) -> Self {
@@ -93,21 +104,41 @@ impl Pensum {
         parts
     }
 
+    /// The days on which `after` gives another percentage, from `first_day` on, in order.
+    pub fn changed_periods(&self, after: &Self, first_day: Option<Date>) -> Vec<ChangedPeriod> {
+        let changes = self.changes.keys().chain(after.changes.keys()).copied();
+        let changes: BTreeSet<Date> = changes
+            .filter(|&date| first_day.is_none_or(|first| date > first))
+            .collect();
+        let mut periods: Vec<ChangedPeriod> = Vec::new();
+        for from in std::iter::once(first_day).chain(changes.into_iter().map(Some)) {
+            let (before, after) = from.map_or((self.initial, after.initial), |date| {
+                (self.at(date), after.at(date))
+            });
+            if let Some(last) = periods.last_mut() {
+                if (last.before, last.after) == (before, after) {
+                    continue;
+                }
+                last.until = from.and_then(|date| date.add_days(-1));
+            }
+            periods.push(ChangedPeriod {
+                from,
+                until: None,
+                before,
+                after,
+            });
+        }
+        periods.retain(|period| period.before != period.after);
+        periods
+    }
+
     /// The first date with another percentage in force, `None` if there is none.
     ///
     /// Another `initial` is always [`Difference::FromStart`], whatever the changes: it is in
     /// force on every date before the first of them.
     pub fn first_difference(&self, other: &Self) -> Option<Difference> {
-        if self.initial != other.initial {
-            return Some(Difference::FromStart);
-        }
-        self.changes
-            .keys()
-            .chain(other.changes.keys())
-            .copied()
-            .filter(|&date| self.at(date) != other.at(date))
-            .min()
-            .map(Difference::From)
+        let first = self.changed_periods(other, None).into_iter().next()?;
+        Some(first.from.map_or(Difference::FromStart, Difference::From))
     }
 }
 
@@ -357,5 +388,69 @@ mod tests {
         // A change to the percentage already in force changes no day.
         let same = pensum(1.0, &[(date(3, 1), 1.0), (date(7, 1), 0.8)]);
         assert_eq!(differs(&same), None);
+    }
+    fn period(from: Option<Date>, until: Option<Date>, before: f64, after: f64) -> ChangedPeriod {
+        ChangedPeriod {
+            from,
+            until,
+            before: pct(before),
+            after: pct(after),
+        }
+    }
+
+    #[test]
+    fn changed_periods_name_the_days_with_both_percentages() {
+        let before = pensum(0.8, &[(date(3, 1), 1.0), (date(6, 1), 0.6)]);
+        assert_eq!(before.changed_periods(&before, None), []);
+        // The change of June moves to February, across the one of March.
+        let earlier = pensum(0.8, &[(date(2, 1), 0.6), (date(3, 1), 1.0)]);
+        let february = period(Some(date(2, 1)), Some(date(2, 28)), 0.8, 0.6);
+        let since_june = period(Some(date(6, 1)), None, 0.6, 1.0);
+        assert_eq!(
+            before.changed_periods(&earlier, None),
+            [february, since_june]
+        );
+        // Another start holds until the first change, without a beginning.
+        let start = pensum(0.5, &[(date(3, 1), 1.0), (date(6, 1), 0.6)]);
+        assert_eq!(
+            before.changed_periods(&start, None),
+            [period(None, Some(date(2, 28)), 0.8, 0.5)]
+        );
+        let all = Pensum::constant(pct(0.8)).changed_periods(&Pensum::constant(pct(0.5)), None);
+        assert_eq!(all, [period(None, None, 0.8, 0.5)]);
+    }
+
+    #[test]
+    fn changed_periods_begin_at_the_first_day() {
+        let before = pensum(0.8, &[(date(3, 1), 1.0), (date(6, 1), 0.6)]);
+        let start = pensum(0.5, &[(date(3, 1), 1.0), (date(6, 1), 0.6)]);
+        let from = |day| before.changed_periods(&start, Some(day));
+        assert_eq!(
+            from(date(2, 10)),
+            [period(Some(date(2, 10)), Some(date(2, 28)), 0.8, 0.5)]
+        );
+        // A change on the first day itself decides it.
+        assert_eq!(from(date(3, 1)), []);
+        assert_eq!(from(date(4, 1)), []);
+    }
+
+    #[test]
+    fn neighbouring_days_with_the_same_two_percentages_are_one_period() {
+        // The change of June gives what is in force already.
+        let before = pensum(0.8, &[(date(3, 1), 1.0), (date(6, 1), 1.0)]);
+        let after = pensum(0.8, &[(date(6, 1), 0.8)]);
+        assert_eq!(
+            before.changed_periods(&after, None),
+            [period(Some(date(3, 1)), None, 1.0, 0.8)]
+        );
+        // Another percentage begins a new period, although the days are neighbours.
+        let after = pensum(0.8, &[(date(6, 1), 0.6)]);
+        assert_eq!(
+            before.changed_periods(&after, None),
+            [
+                period(Some(date(3, 1)), Some(date(5, 31)), 1.0, 0.8),
+                period(Some(date(6, 1)), None, 1.0, 0.6),
+            ]
+        );
     }
 }

@@ -7,6 +7,7 @@ use super::pensum::old_percentage;
 use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
+use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::Date;
 
 #[cfg(test)]
@@ -133,6 +134,26 @@ impl EasyHarvest {
                     overtime_hours: entry.overtime_hours,
                 },
             )
+    }
+
+    /// The vacation `member` carries into `year` by `entry` of the old field, in days and hours;
+    /// only the hours while the history cannot be used.
+    pub(crate) fn carried_vacation_text(
+        &self,
+        member: &TeamMember,
+        year: i32,
+        entry: &YearCarryover,
+    ) -> String {
+        let who = Person::Member(member.harvest_user_id);
+        if !self.has_usable_history() {
+            return format!("{:.1}h vac", entry.holiday_hours);
+        }
+        let hours = self.work_hours(who);
+        let days = self
+            .computed_into(who, year, &member.carryover)
+            .map_or_else(|| entry.vacation_days(year, &hours), |c| c.vacation_days);
+        let daily = Date::new(year, 1, 1).map_or(0.0, |start| hours.daily_hours(start));
+        format!("{days:.2}d ({:.1}h) vac", days * daily)
     }
 
     /// `None` when the member does not exist and while the pensum history cannot be used: then

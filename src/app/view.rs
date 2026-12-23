@@ -42,10 +42,10 @@ impl EasyHarvest {
         }
 
         if let Some(notice) = &self.token_notice {
-            col = col.push(error_banner(notice));
+            col = col.push(error_banner(notice.as_str()));
         }
 
-        if let Some(err) = &self.error_banner {
+        if let Some(err) = self.banner_text() {
             col = col.push(error_banner(err));
         }
 
@@ -252,7 +252,7 @@ fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
     )
 }
 
-fn error_banner(msg: &str) -> Element<'_, Message> {
+fn error_banner<'a>(msg: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     container(text(msg).font(FONT_REGULAR).size(13).color(Color::WHITE))
         .style(|_| container::Style {
             background: Some(iced::Background::Color(DANGER)),

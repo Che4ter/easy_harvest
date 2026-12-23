@@ -114,3 +114,27 @@ fn a_new_member_starts_with_the_pensum_of_the_form() {
         "for the next one"
     );
 }
+
+#[test]
+fn the_card_shows_carried_vacation_in_days_and_hours() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    let shown = |app: &EasyHarvest| {
+        let sam = app.team_settings.member(9).unwrap();
+        app.carried_vacation_text(sam, 2025, &sam.carryover[&2025])
+    };
+    // 3 days of 4.1 h.
+    assert_eq!(shown(&app), "3.00d (12.3h) vac");
+    // Days that were calculated stay the same while a new pensum waits for its calculation.
+    plan(&mut app, SAM, d(2024, 9, 1), 100.0);
+    assert_eq!(shown(&app), "3.00d (24.6h) vac");
+    let mut typed = app.team_settings.member(9).unwrap().clone();
+    let entry = typed.carryover.get_mut(&2025).unwrap();
+    entry.is_user_defined = true;
+    entry.holiday_hours = 12.3;
+    let entry = entry.clone();
+    assert_eq!(
+        app.carried_vacation_text(&typed, 2025, &entry),
+        "1.50d (12.3h) vac"
+    );
+}

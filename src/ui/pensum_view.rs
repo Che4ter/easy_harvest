@@ -11,8 +11,8 @@ use super::{
     primary_btn, section_heading,
 };
 use crate::app::{
-    EasyHarvest, HISTORY_UNUSABLE, ListedPensum, Message, PensumForm, PensumMsg, PensumRow, Person,
-    SettingsMsg, percentage_text,
+    EasyHarvest, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, Message, PensumForm,
+    PensumMsg, PensumRow, Person, SettingsMsg, percentage_text,
 };
 
 // Fixed widths, so the columns line up whatever buttons a row has.
@@ -32,7 +32,7 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
         return match who {
             Person::Own => section.push(problem_notice(state)),
             // The way out is beside the user's own pensum.
-            Person::Member(_) => section.push(history_unusable()),
+            Person::Member(_) => section.push(history_unusable(HISTORY_UNUSABLE)),
         }
         .into();
     }
@@ -70,9 +70,10 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
     let hours_and_edit = row![value(listed.hours), edit]
         .spacing(ROW_GAP)
         .align_y(Alignment::Center);
+    let is_deleting = state.is_deleting_pensum(who, listed.row);
     let buttons: Element<Message> = match listed.row {
         PensumRow::Start => hours_and_edit.into(),
-        PensumRow::From(date) if state.is_deleting_pensum(who, listed.row) => delete_question(
+        PensumRow::From(date) if is_deleting => delete_question(
             Message::Pensum(PensumMsg::Cancel),
             Message::Pensum(PensumMsg::Delete(who, date)),
         ),
@@ -84,7 +85,7 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
             )
             .into(),
     };
-    row![
+    let line = row![
         caption(listed.row),
         mark,
         Space::new().width(Length::Fill),
@@ -92,8 +93,9 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
         container(buttons).width(VALUE_WIDTH + EDIT_WIDTH + DELETE_WIDTH + 2.0 * ROW_GAP),
     ]
     .spacing(ROW_GAP)
-    .align_y(Alignment::Center)
-    .into()
+    .align_y(Alignment::Center);
+    let effect = is_deleting.then(|| effect_text(state)).flatten();
+    column![line, effect].spacing(4).into()
 }
 
 fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Message> {
@@ -104,6 +106,7 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
             field_label("Valid from"),
             text_input("DD.MM.YYYY", &form.date_input)
                 .on_input(|v| Message::Pensum(PensumMsg::DateChanged(v)))
+                .on_submit(Message::Pensum(PensumMsg::Save))
                 .size(13)
                 .padding([6, 10])
                 .style(input_style)
@@ -119,6 +122,7 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
         field_label("New pensum"),
         text_input("", &form.percentage_input)
             .on_input(|v| Message::Pensum(PensumMsg::PercentageChanged(v)))
+            .on_submit(Message::Pensum(PensumMsg::Save))
             .size(13)
             .padding([6, 10])
             .align_x(Alignment::End)
@@ -131,8 +135,7 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
     let note = |content: String, color| text(content).font(FONT_REGULAR).size(12).color(color);
     column![
         inputs,
-        state.pensum_sentence(form).map(|s| note(s, TEXT_PRIMARY)),
-        state.pensum_start_warning(form).map(|w| note(w, WARNING)),
+        effect_text(state),
         form.error.clone().map(|e| note(e, DANGER)),
         row![
             Space::new().width(Length::Fill),
@@ -146,8 +149,20 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
     .into()
 }
 
-fn history_unusable() -> Element<'static, Message> {
-    text(HISTORY_UNUSABLE)
+/// What the open form or question does to the days, a warning when past ones change.
+fn effect_text(state: &EasyHarvest) -> Option<Element<'_, Message>> {
+    let effect = state.pensum_effect()?;
+    let color = if effect.is_past {
+        WARNING
+    } else {
+        TEXT_PRIMARY
+    };
+    let effect = text(effect.text).font(FONT_REGULAR).size(12).color(color);
+    Some(effect.into())
+}
+
+fn history_unusable(notice: &'static str) -> Element<'static, Message> {
+    text(notice)
         .font(FONT_REGULAR)
         .size(12)
         .color(DANGER)
@@ -158,7 +173,7 @@ fn history_unusable() -> Element<'static, Message> {
 pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let problem = state.history_problem()?;
     let notice = column![
-        history_unusable(),
+        history_unusable(HISTORY_UNUSABLE_HERE),
         caption(problem),
         caption(
             "A new history starts with the current pensum for all days. Changes entered before are lost."
@@ -176,12 +191,12 @@ pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>
 /// Says that an older version changed the pensum of `who`; nothing when none did.
 fn outside_notice(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
     let outside = state.pensum_changed_outside(who)?;
-    let (whose, place) = match who {
-        Person::Own => ("Your pensum", "Settings \u{2192} Pensum"),
-        Person::Member(_) => ("This pensum", "Settings \u{2192} Team"),
+    let whose = match who {
+        Person::Own => "Your pensum",
+        Person::Member(_) => "This pensum",
     };
     let notice = format!(
-        "{whose} was changed to {} % outside this version. Add it with its date under {place}.",
+        "{whose} was changed to {} % outside this version. Add it with its date.",
         percentage_text(outside)
     );
     let notice = row![

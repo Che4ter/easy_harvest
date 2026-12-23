@@ -1073,7 +1073,7 @@ fn team_member_settings_card<'a>(
         member_first_work_day_row(state, member, id),
         caption("Carryover"),
         pensum_view::carryover_note(state, Person::Member(id)),
-        member_carryover_list(member, id),
+        member_carryover_list(state, member),
         row![Space::new().width(Length::Fill), recalc_btn],
         caption(format!("Manual overtime adjustments ({year})")),
         member_adjustment_list(member, year, id),
@@ -1141,18 +1141,18 @@ fn member_first_work_day_row<'a>(
 }
 
 /// Team member card: the carryover rows, or a hint when there are none.
-fn member_carryover_list(member: &TeamMember, id: i64) -> Element<'_, Message> {
+fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Element<'a, Message> {
+    let id = member.harvest_user_id;
     let carryover_rows: Vec<Element<Message>> = {
         let mut entries: Vec<(i32, &YearCarryover)> =
             member.carryover.iter().map(|(y, c)| (*y, c)).collect();
         entries.sort_by_key(|b| std::cmp::Reverse(b.0));
         entries
             .iter()
-            .map(|(y, c)| {
-                let year = *y;
+            .map(|&(year, c)| {
                 row![
                     caption(format!("{} → {}", year - 1, year)),
-                    text(format!("{:.1}h vac", c.holiday_hours))
+                    text(state.carried_vacation_text(member, year, c))
                         .font(FONT_MEDIUM)
                         .size(12)
                         .color(TEXT_PRIMARY),

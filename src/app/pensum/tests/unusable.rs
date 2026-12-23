@@ -416,3 +416,20 @@ fn no_carryover_is_stored_without_real_settings() {
     calculate(&mut app, Person::Own, &[2026]);
     assert_eq!(state_of(dir.path()), before);
 }
+
+#[test]
+fn the_wizard_step_that_shows_the_notice_has_no_banner_with_it() {
+    let dir = folder("damaged");
+    let mut app = started(dir.path());
+    app.page = Page::Settings;
+    let banner = app.banner_text().unwrap();
+    assert!(banner.lines().any(|line| line == HISTORY_UNUSABLE));
+    app.wizard_step = 2;
+    let other = app.banner_text();
+    assert!(other.is_none_or(|text| !text.contains("could not be read, so no balance")));
+    app.error_banner = Some(format!("Not saved.\n{HISTORY_UNUSABLE}"));
+    assert_eq!(app.banner_text().unwrap(), "Not saved.");
+    // On any other page the wizard is not shown.
+    app.page = Page::Stats;
+    assert!(app.banner_text().unwrap().contains(HISTORY_UNUSABLE));
+}

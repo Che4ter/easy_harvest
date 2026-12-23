@@ -7,7 +7,7 @@ use super::{
     EasyHarvest, HistorySaveError, Message, Person, Task, entry_mut, old_carryover, percentage_text,
 };
 use crate::ui::month_name;
-use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage, WorkHours};
+use easy_harvest_core::pensum::{ChangedPeriod, Pensum, PensumChange, Percentage, WorkHours};
 use easy_harvest_core::time::Date;
 
 /// A row of the list: what holds before the first change, or from a date on.
@@ -33,10 +33,11 @@ pub enum PensumFormError {
     Date,
     #[error("Write the year with four digits, for example 01.07.2026")]
     Year,
+    /// With the row that decides the first work day.
     #[error(
-        "The date must be after the first work day. For the pensum from the first day on, edit \"since start\"."
+        "The date must be after the first work day. For the pensum from the first day on, edit \"{0}\"."
     )]
-    BeforeFirstWorkDay,
+    BeforeFirstWorkDay(Row),
     #[error("There is already a change on this date. Edit that one.")]
     Exists,
     #[error("Invalid pensum (1\u{2013}100)")]
@@ -51,9 +52,7 @@ enum PensumSaveError {
     #[error("Save failed: {0}")]
     History(#[from] HistorySaveError),
     /// Nothing is known of the person while the settings are defaults.
-    #[error(
-        "The pensum was not saved, because your settings are missing or could not be read. Save your work profile first."
-    )]
+    #[error("Save your work profile first.")]
     NoProfile,
 }
 
@@ -62,9 +61,9 @@ enum PensumSaveError {
 pub(crate) enum RowMark {
     /// In force today.
     Now,
-    /// Later than today.
+    /// In force later than today.
     Planned,
-    /// Before the first work day.
+    /// Never in force: another one follows on or before the first work day.
     Inactive,
 }
 
@@ -120,7 +119,21 @@ fn percent(percentage: Percentage) -> String {
     format!("{} %", percentage_text(percentage))
 }
 
+/// What saving or deleting does to the days, as text with one line per changed period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PensumEffect {
+    pub(crate) text: String,
+    /// Whether days before today change.
+    pub(crate) is_past: bool,
+}
+
 impl Row {
+    /// The row of `pensum` that is in force on `date`.
+    fn in_force(pensum: &Pensum, date: Date) -> Self {
+        let last = pensum.changes.range(..=date).next_back();
+        last.map_or(Self::Start, |(&date, _)| Self::From(date))
+    }
+
     /// The percentage of the row in `pensum`, `None` when there is no such change.
     fn percentage_in(self, pensum: &Pensum) -> Option<Percentage> {
         match self {
@@ -131,23 +144,30 @@ impl Row {
 }
 
 impl RowMark {
-    fn of(row: Row, in_force: Row, today: Date, first_work_day: Option<Date>) -> Option<Self> {
-        match row {
-            _ if row == in_force => Some(Self::Now),
-            Row::From(date) if first_work_day.is_some_and(|first| date < first) => {
-                Some(Self::Inactive)
-            }
-            Row::From(date) if date > today => Some(Self::Planned),
-            Row::Start | Row::From(_) => None,
+    fn of(row: Row, pensum: &Pensum, today: Date, first_work_day: Option<Date>) -> Option<Self> {
+        // Before the first work day nothing is in force: its row is the first that counts.
+        let day = first_work_day.map_or(today, |first| first.max(today));
+        if row == Row::in_force(pensum, day) {
+            return Some(if day > today {
+                Self::Planned
+            } else {
+                Self::Now
+            });
         }
+        let Row::From(date) = row else {
+            return None;
+        };
+        if first_work_day.is_some_and(|first| date <= first && row != Row::in_force(pensum, first))
+        {
+            return Some(Self::Inactive);
+        }
+        (date > today).then_some(Self::Planned)
     }
 }
 
 /// The rows of `hours`, the oldest first.
 fn listed(hours: &WorkHours, first_work_day: Option<Date>, today: Date) -> Vec<ListedPensum> {
     let changes = &hours.pensum.changes;
-    let last = changes.range(..=today).next_back();
-    let in_force = last.map_or(Row::Start, |(&date, _)| Row::From(date));
     let rows = changes
         .iter()
         .map(|(&date, c)| (Row::From(date), c.percentage));
@@ -160,7 +180,7 @@ fn listed(hours: &WorkHours, first_work_day: Option<Date>, today: Date) -> Vec<L
                 "{:.1} h/day",
                 hours_at(hours.weekly, percentage).daily_hours(today)
             ),
-            mark: RowMark::of(row, in_force, today, first_work_day),
+            mark: RowMark::of(row, &hours.pensum, today, first_work_day),
         })
         .collect()
 }
@@ -214,8 +234,11 @@ impl PensumForm {
         if !is_plausible_year(date) {
             return Err(PensumFormError::Year);
         }
-        if first_work_day.is_some_and(|first| date <= first) {
-            return Err(PensumFormError::BeforeFirstWorkDay);
+        if let Some(first) = first_work_day
+            && date <= first
+        {
+            let first_row = Row::in_force(pensum, first);
+            return Err(PensumFormError::BeforeFirstWorkDay(first_row));
         }
         if pensum.changes.contains_key(&date) {
             return Err(PensumFormError::Exists);
@@ -254,47 +277,57 @@ impl PensumForm {
             }
         }
     }
+}
 
-    /// What saving does for a person with `hours`; `works` is "you work" or the like. `None`
-    /// for the start and while an input is wrong.
-    fn sentence(
-        &self,
-        hours: &WorkHours,
-        first_work_day: Option<Date>,
-        works: &str,
-    ) -> Option<String> {
-        let (row, percentage) = self.checked(&hours.pensum, first_work_day).ok()?;
-        let Row::From(date) = row else {
-            return None;
-        };
-        let mut after = hours.pensum.clone();
-        self.apply(&mut after, row, percentage);
-        let next = after.changes.keys().find(|&&change| change > date);
-        let until = next
-            .and_then(|next| next.add_days(-1))
-            .map_or_default(|last| format!(" to {}", long_date(last)));
-        let daily = hours_at(hours.weekly, percentage).daily_hours(date);
-        let is_moved_later = matches!(self.edited_row(), Some(Row::From(before)) if before < date);
-        let is_first = after.changes.range(..date).next().is_none();
-        let earlier = match (is_first, is_moved_later) {
-            (true, false) => format!("Earlier days stay at {}.", percent(after.initial)),
-            (true, true) => format!("Earlier days are at {}.", percent(after.initial)),
-            (false, false) => "Earlier days stay as they are.".to_owned(),
-            (false, true) => "The days before follow the previous change.".to_owned(),
-        };
-        Some(format!(
-            "From {}{until} {works} {daily:.1} h per day. {earlier}",
-            long_date(date)
-        ))
+/// `text` with a capital at the beginning.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    let first = chars.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(chars).collect()
+}
+
+/// What changes in `period`. `works` is "you work" or "Sam works".
+fn period_line(period: &ChangedPeriod, weekly: f64, today: Date, works: &str) -> String {
+    let hours = |percentage| format!("{:.1} h", hours_at(weekly, percentage).daily_hours(today));
+    let (mut after, mut before) = (hours(period.after), hours(period.before));
+    if after == before {
+        after = format!("{after} ({})", percent(period.after));
+        before = format!("{before} ({})", percent(period.before));
     }
+    let change = format!("{works} {after} per day instead of {before}");
+    match (period.from.map(long_date), period.until.map(long_date)) {
+        (Some(from), Some(until)) => format!("From {from} to {until} {change}."),
+        (Some(from), None) => format!("From {from} {change}."),
+        (None, Some(until)) => format!("Until {until} {change}."),
+        (None, None) => format!("{} on all days.", capitalized(&change)),
+    }
+}
 
-    /// Which days another pensum at the start changes; `None` for any other row.
-    fn start_warning(&self, pensum: &Pensum) -> Option<String> {
-        self.is_start().then(|| {
-            let before = pensum.changes.keys().next();
-            let before = before.map_or_default(|date| format!(" before {}", date.swiss()));
-            format!("This changes all days{before}.")
-        })
+impl PensumEffect {
+    /// Compares `hours` with `after`, the pensum once it is saved.
+    fn of(
+        hours: &WorkHours,
+        after: &Pensum,
+        first_work_day: Option<Date>,
+        today: Date,
+        works: &str,
+    ) -> Self {
+        let periods = hours.pensum.changed_periods(after, first_work_day);
+        let lines: Vec<_> = periods
+            .iter()
+            .map(|period| period_line(period, hours.weekly, today, works))
+            .collect();
+        let text = match periods.as_slice() {
+            [] => "No work day changes.".to_owned(),
+            [all] if all.from == first_work_day && all.until.is_none() => lines.join("\n"),
+            _ => format!("{} All other days stay as they are.", lines.join("\n")),
+        };
+        Self {
+            text,
+            is_past: periods
+                .iter()
+                .any(|period| period.from.is_none_or(|from| from < today)),
+        }
     }
 }
 
@@ -325,20 +358,37 @@ impl EasyHarvest {
         )
     }
 
-    /// What saving the form does, in a sentence; `None` for the start and while an input is
-    /// wrong.
-    pub(crate) fn pensum_sentence(&self, form: &PensumForm) -> Option<String> {
-        let works = match form.who {
+    /// What the open form or the open question does to the days; `None` when nothing is open and
+    /// while an input is wrong.
+    pub(crate) fn pensum_effect(&self) -> Option<PensumEffect> {
+        let who = match self.pensum.edit.as_ref()? {
+            PensumEdit::Form(form) => form.who,
+            PensumEdit::DeleteQuestion(who, _) => *who,
+        };
+        let works = match who {
             Person::Own => "you work".to_owned(),
             Person::Member(id) => format!("{} works", self.team_settings.member(id)?.display_name),
         };
-        let first_work_day = self.first_work_day(form.who);
-        form.sentence(&self.work_hours(form.who), first_work_day, &works)
-    }
-
-    /// The warning in the form of the start.
-    pub(crate) fn pensum_start_warning(&self, form: &PensumForm) -> Option<String> {
-        form.start_warning(&self.work_hours(form.who).pensum)
+        let hours = self.work_hours(who);
+        let first_work_day = self.first_work_day(who);
+        let today = self.now.date();
+        let mut after = hours.pensum.clone();
+        match self.pensum.edit.as_ref()? {
+            PensumEdit::Form(form) => {
+                let (row, percentage) = form.checked(&hours.pensum, first_work_day).ok()?;
+                form.apply(&mut after, row, percentage);
+            }
+            PensumEdit::DeleteQuestion(_, date) => {
+                after.changes.remove(date);
+            }
+        }
+        Some(PensumEffect::of(
+            &hours,
+            &after,
+            first_work_day,
+            today,
+            &works,
+        ))
     }
 
     /// Opens the form for a new change of `who`.
