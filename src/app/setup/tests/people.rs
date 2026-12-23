@@ -5,6 +5,7 @@ use super::*;
 use crate::app::pensum::Row;
 use crate::app::pensum::tests::json;
 use crate::app::{ExtraVacationMsg, StatsMsg, VacationMsg};
+use easy_harvest_core::holidays::YearCarryover;
 
 const JANUARY: (i32, u32, u32) = (2027, 1, 4);
 
@@ -429,4 +430,45 @@ async fn somebody_who_makes_every_mistake() {
     assert_figures(start_and_compare(&mut app).await, 0.0, 12.60);
     let saved = settings_file::read(&dir).unwrap();
     assert!(!saved.carryover.values().any(|entry| entry.is_user_defined));
+}
+
+/// Settings without a start day, but with a carryover into this year that was typed earlier: it
+/// counts, also for "In 2026 or later", so page 5 says it. Its vacation is known in hours only, so
+/// the days follow the week of page 3.
+#[tokio::test]
+async fn somebody_whose_carryover_was_typed_before_the_start_day() {
+    for (week, brought, left) in [(41.0, 5, 17.60), (20.5, 10, 22.60)] {
+        let folder = tempfile::tempdir().unwrap();
+        let mut settings = Settings::new(folder.path().to_path_buf());
+        settings.account_id = "999".into();
+        let typed = Carried {
+            vacation_days: 5.0,
+            overtime_hours: 130.0,
+        };
+        let entry = YearCarryover::typed(2026, typed, &hours(41.0, 100.0));
+        settings.carryover.insert(2026, entry);
+        settings_file::save(&settings).unwrap();
+        let computer = Computer::new();
+        let full = hours(week, 100.0);
+        computer.book(booked(&full, d(2026, 7, 1), d(2026, 12, 23), 0));
+        let mut app = computer.start(folder.path(), true).await;
+        connect(&mut app).await;
+        for msg in [
+            SetupMsg::Change,
+            SetupMsg::WeekChanged(week.to_string()),
+            SetupMsg::FitsMe,
+            SetupMsg::Since(Since::ThisYear),
+            SetupMsg::StartDayChanged("01.07.2026".into()),
+            SetupMsg::Next,
+        ] {
+            send(&mut app, msg).await;
+        }
+        let text = format!(
+            "The app counts from 1 July 2026, with 130 h overtime and {brought} vacation days from before."
+        );
+        assert_shown(&app, &text).await;
+        let unusual = "That is unusual. Check the start day, the hours and the pensum.";
+        assert_not_shown(&app, unusual).await;
+        assert_figures(start_and_compare(&mut app).await, 130.0, left);
+    }
 }

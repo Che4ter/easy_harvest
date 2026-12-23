@@ -156,10 +156,13 @@ impl EasyHarvest {
         }
         let adjustments = self.take_over_own_adjustments();
         let today = self.now.date();
-        self.try_out(|app| {
+        let tried = self.try_out(|app| {
+            let mut brought_along = None;
             if let Some(profile) = &profile {
                 let change = app.enter_profile(profile);
                 app.change_history_in_memory(|history| change.apply(history));
+                let first = profile.first_work_day.map(Date::year);
+                brought_along = first.and_then(|year| app.typed_before(year));
             }
             let files = app.other_files();
             app.change_history_in_memory(|history| {
@@ -175,10 +178,18 @@ impl EasyHarvest {
                 };
                 mark_before_job(history, Person::Own, &files, just_read, today.year());
             });
-            let (past, _) = app.years_to_calculate(Person::Own)?;
-            let this_year = app.year_inputs(Person::Own, today.year())?;
-            Some(PreviewInputs::new(past, this_year, today.add_days(-1)?))
-        })
+            Some((brought_along, app.current_inputs(today)))
+        });
+        let (brought_along, inputs) = tried?;
+        self.setup.brought_along = brought_along;
+        inputs
+    }
+
+    /// What the pages are calculated from now.
+    fn current_inputs(&self, today: Date) -> Option<PreviewInputs> {
+        let (past, _) = self.years_to_calculate(Person::Own)?;
+        let this_year = self.year_inputs(Person::Own, today.year())?;
+        Some(PreviewInputs::new(past, this_year, today.add_days(-1)?))
     }
 
     /// After each message: asks for the balance while the last page is open, and again when it is
@@ -215,9 +226,8 @@ impl EasyHarvest {
         if self.setup.reason == SetupReason::SecondComputer {
             return false;
         }
-        let profile = self.confirmed_profile().ok();
-        let left = profile.and_then(|profile| profile.brought_along);
-        balance.is_unusual(left.map_or(0.0, |left| left.overtime_hours))
+        let brought = self.setup.brought_along;
+        balance.is_unusual(brought.map_or(0.0, |brought| brought.overtime_hours))
     }
 
     /// Forgets the balance and does not wait for one that is on its way.

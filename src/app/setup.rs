@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_store::token::{self, TokenLoad};
 
 use super::account::AccountRequest;
@@ -95,6 +96,9 @@ pub(crate) struct SetupState {
     pub task: TaskChoice,
     pub start: StartForm,
     pub preview: Preview,
+    /// What will count as left from before the start day: typed on page 4, or earlier in the
+    /// settings.
+    brought_along: Option<Carried>,
     /// The number of the last request for the balance; the answer of an earlier one is not used.
     preview_gen: u64,
     /// What that request is for; `None` when there is none.

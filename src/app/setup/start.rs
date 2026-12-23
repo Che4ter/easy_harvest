@@ -179,11 +179,10 @@ impl EasyHarvest {
         let (Ok(work), Ok(profile)) = (self.work(), self.confirmed_profile()) else {
             return Vec::new();
         };
-        let left = profile.brought_along.map(|left| left.carried());
         let start = profile.first_work_day;
         let days = format!("You have {} a year.", vacation_days_text(work.days.into()));
         let mut sentences = vec![work.line(), format!("{days} {}", self.booked_on())];
-        sentences.extend(start.map(|first| start_sentence(first, left)));
+        sentences.extend(start.map(|first| start_sentence(first, self.setup.brought_along)));
         sentences
     }
 }

@@ -5,7 +5,6 @@ use super::second_computer::{arrive, first_computer};
 use super::*;
 use crate::app::harvest_stub::messages;
 use crate::app::pensum::tests::{json, state_of};
-use easy_harvest_core::state::pensum_history::Carried;
 
 const LOADING: &str = "Loading your bookings from Harvest…";
 const UNUSUAL: &str = "That is unusual. Check the start day, the hours and the pensum.";
