@@ -31,6 +31,15 @@ fn client_builder(timeout: std::time::Duration, url: &str) -> reqwest::ClientBui
     }
 }
 
+/// The HTTP client for a request to `url`, limited to `timeout`.
+fn http_client(
+    timeout: std::time::Duration,
+    url: &str,
+) -> reqwest::Result<easy_harvest_http::HttpClient> {
+    let url = url.to_owned();
+    easy_harvest_http::HttpClient::new(move || client_builder(timeout, &url))
+}
+
 /// A release build accepts HTTPS only.
 #[cfg(not(any(test, feature = "test-utils")))]
 const fn plain_http_allowed(_url: &str) -> bool {

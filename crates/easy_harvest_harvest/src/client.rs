@@ -8,6 +8,7 @@ use easy_harvest_core::models::{
     TimeEntriesResponse, TimeEntry, UpdateTimeEntry, User, UsersResponse,
 };
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_http::HttpClient;
 
 /// Why a call failed.
 ///
@@ -69,7 +70,7 @@ impl HarvestError {
 
 #[derive(Clone)]
 pub struct HarvestClient {
-    http: reqwest::Client,
+    http: HttpClient,
     base_url: String,
 }
 
@@ -144,7 +145,7 @@ impl HarvestClient {
     /// - [`HarvestError::InvalidHeader`] if `token` or `account_id` is not a valid HTTP header value.
     /// - [`HarvestError::Http`] if the HTTP client cannot be built.
     pub fn new(token: &ApiToken, account_id: &str) -> Result<Self, HarvestError> {
-        Self::with_builder(token, account_id, client_builder())
+        Self::with_builder(token, account_id, client_builder)
     }
 
     /// A client for a plain-HTTP stub server at `base_url`, for tests only: the one client
@@ -160,7 +161,7 @@ impl HarvestClient {
         base_url: &str,
     ) -> Result<Self, HarvestError> {
         Ok(
-            Self::with_builder(token, account_id, client_builder().https_only(false))?
+            Self::with_builder(token, account_id, || client_builder().https_only(false))?
                 .with_base_url(base_url),
         )
     }
@@ -168,7 +169,7 @@ impl HarvestClient {
     fn with_builder(
         token: &ApiToken,
         account_id: &str,
-        builder: reqwest::ClientBuilder,
+        builder: impl Fn() -> reqwest::ClientBuilder + Send + Sync + 'static,
     ) -> Result<Self, HarvestError> {
         let mut headers = HeaderMap::new();
         headers.insert(AUTHORIZATION, authorization_header(token)?);
@@ -178,7 +179,7 @@ impl HarvestClient {
             HeaderValue::from_static(concat!("EasyHarvest/", env!("CARGO_PKG_VERSION"))),
         );
         Ok(Self {
-            http: builder.default_headers(headers).build()?,
+            http: HttpClient::new(move || builder().default_headers(headers.clone()))?,
             base_url: "https://api.harvestapp.com/v2".to_owned(),
         })
     }
@@ -191,9 +192,13 @@ impl HarvestClient {
         self
     }
 
-    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        self.http
-            .request(method, format!("{}{path}", self.base_url))
+    fn request(
+        &self,
+        http: &reqwest::Client,
+        method: reqwest::Method,
+        path: &str,
+    ) -> reqwest::RequestBuilder {
+        http.request(method, format!("{}{path}", self.base_url))
     }
 
     fn check_response(response: reqwest::Response) -> Result<reqwest::Response, HarvestError> {
@@ -225,11 +230,11 @@ impl HarvestClient {
     /// most [`MAX_RETRY_WAIT`].
     async fn send_with_retry(
         &self,
-        build: impl Fn() -> reqwest::RequestBuilder,
+        request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, HarvestError> {
         const MAX_RETRIES: u32 = 3;
         for attempt in 0..=MAX_RETRIES {
-            let resp = build().send().await?;
+            let resp = self.http.send(&request).await?;
             match Self::check_response(resp) {
                 Ok(resp) => return Ok(resp),
                 // Sleep and retry only when retries remain.
@@ -258,7 +263,7 @@ impl HarvestClient {
     /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     pub async fn get_current_user(&self) -> Result<User, HarvestError> {
         let resp = self
-            .send_with_retry(|| self.request(reqwest::Method::GET, "/users/me"))
+            .send_with_retry(|http| self.request(http, reqwest::Method::GET, "/users/me"))
             .await?;
         read_json(resp).await
     }
@@ -275,8 +280,8 @@ impl HarvestClient {
         page: Option<i64>,
     ) -> Result<TimeEntriesResponse, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                let mut req = self.request(reqwest::Method::GET, "/time_entries");
+            .send_with_retry(|http| {
+                let mut req = self.request(http, reqwest::Method::GET, "/time_entries");
                 if let Some(uid) = user_id {
                     req = req.query(&[("user_id", &uid.to_string())]);
                 }
@@ -340,8 +345,8 @@ impl HarvestClient {
     /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     pub async fn running_entry(&self, user_id: i64) -> Result<Option<TimeEntry>, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                self.request(reqwest::Method::GET, "/time_entries")
+            .send_with_retry(|http| {
+                self.request(http, reqwest::Method::GET, "/time_entries")
                     .query(&[("is_running", "true"), ("user_id", &user_id.to_string())])
             })
             .await?;
@@ -420,8 +425,8 @@ impl HarvestClient {
         entry: &CreateTimeEntry,
     ) -> Result<TimeEntry, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                self.request(reqwest::Method::POST, "/time_entries")
+            .send_with_retry(|http| {
+                self.request(http, reqwest::Method::POST, "/time_entries")
                     .json(entry)
             })
             .await?;
@@ -443,8 +448,8 @@ impl HarvestClient {
         entry: &UpdateTimeEntry,
     ) -> Result<TimeEntry, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                self.request(reqwest::Method::PATCH, &format!("/time_entries/{id}"))
+            .send_with_retry(|http| {
+                self.request(http, reqwest::Method::PATCH, &format!("/time_entries/{id}"))
                     .json(entry)
             })
             .await?;
@@ -460,8 +465,12 @@ impl HarvestClient {
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
     pub async fn delete_time_entry(&self, id: i64) -> Result<(), HarvestError> {
-        self.send_with_retry(|| {
-            self.request(reqwest::Method::DELETE, &format!("/time_entries/{id}"))
+        self.send_with_retry(|http| {
+            self.request(
+                http,
+                reqwest::Method::DELETE,
+                &format!("/time_entries/{id}"),
+            )
         })
         .await?;
         Ok(())
@@ -479,8 +488,9 @@ impl HarvestClient {
     /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     pub async fn restart_timer(&self, id: i64) -> Result<TimeEntry, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
+            .send_with_retry(|http| {
                 self.request(
+                    http,
                     reqwest::Method::PATCH,
                     &format!("/time_entries/{id}/restart"),
                 )
@@ -500,8 +510,12 @@ impl HarvestClient {
     /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     pub async fn stop_timer(&self, id: i64) -> Result<TimeEntry, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                self.request(reqwest::Method::PATCH, &format!("/time_entries/{id}/stop"))
+            .send_with_retry(|http| {
+                self.request(
+                    http,
+                    reqwest::Method::PATCH,
+                    &format!("/time_entries/{id}/stop"),
+                )
             })
             .await?;
         read_json(resp).await
@@ -519,7 +533,7 @@ impl HarvestClient {
     /// - [`HarvestError::Api`] for any other non-success status (for example 403 for a non-admin account)
     pub async fn get_company(&self) -> Result<Company, HarvestError> {
         let resp = self
-            .send_with_retry(|| self.request(reqwest::Method::GET, "/company"))
+            .send_with_retry(|http| self.request(http, reqwest::Method::GET, "/company"))
             .await?;
         read_json(resp).await
     }
@@ -531,8 +545,9 @@ impl HarvestClient {
         page: Option<i64>,
     ) -> Result<ProjectAssignmentsResponse, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                let mut req = self.request(reqwest::Method::GET, "/users/me/project_assignments");
+            .send_with_retry(|http| {
+                let mut req =
+                    self.request(http, reqwest::Method::GET, "/users/me/project_assignments");
                 if let Some(page) = page {
                     req = req.query(&[("page", &page.to_string())]);
                 }
@@ -569,9 +584,9 @@ impl HarvestClient {
         page: Option<i64>,
     ) -> Result<ProjectBudgetReportResponse, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
+            .send_with_retry(|http| {
                 let mut req = self
-                    .request(reqwest::Method::GET, "/reports/project_budget")
+                    .request(http, reqwest::Method::GET, "/reports/project_budget")
                     .query(&[("is_active", "true")]);
                 if let Some(page) = page {
                     req = req.query(&[("page", &page.to_string())]);
@@ -608,8 +623,9 @@ impl HarvestClient {
         page: Option<i64>,
     ) -> Result<TaskAssignmentsResponse, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
+            .send_with_retry(|http| {
                 let mut req = self.request(
+                    http,
                     reqwest::Method::GET,
                     &format!("/projects/{project_id}/task_assignments"),
                 );
@@ -649,8 +665,8 @@ impl HarvestClient {
 
     async fn list_users(&self, page: Option<i64>) -> Result<UsersResponse, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                let mut req = self.request(reqwest::Method::GET, "/users");
+            .send_with_retry(|http| {
+                let mut req = self.request(http, reqwest::Method::GET, "/users");
                 if let Some(page) = page {
                     req = req.query(&[("page", &page.to_string())]);
                 }
@@ -731,7 +747,7 @@ mod tests {
 
     /// The error of a request for the entries of user 4711 to `url`.
     async fn failed_request(url: &str, timeout: Duration) -> HarvestError {
-        let builder = client_builder().https_only(false).timeout(timeout);
+        let builder = move || client_builder().https_only(false).timeout(timeout);
         HarvestClient::with_builder(&ApiToken::new("tok"), "1", builder)
             .unwrap()
             .with_base_url(url)
@@ -773,6 +789,45 @@ mod tests {
                 assert!(!known.contains("2025-01-01"), "{known}");
             }
         }
+    }
+
+    /// The bookings that reach a server which hangs up on every connection, when the app books one
+    /// entry at `<scheme>://` this server.
+    async fn attempts_to_book(scheme: &str) -> usize {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("{scheme}://{}", listener.local_addr().unwrap());
+        let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = std::sync::Arc::clone(&connections);
+        std::thread::spawn(move || {
+            use std::io::Read;
+            for mut stream in listener.incoming().flatten() {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(stream.read(&mut [0_u8; 4096]));
+            }
+        });
+        let entry = CreateTimeEntry {
+            project_id: 1,
+            task_id: 1,
+            spent_date: "2026-12-23".to_owned(),
+            hours: None,
+            notes: None,
+        };
+        let builder = || client_builder().https_only(false).no_proxy();
+        HarvestClient::with_builder(&ApiToken::new("tok"), "1", builder)
+            .unwrap()
+            .with_base_url(&url)
+            .create_time_entry(&entry)
+            .await
+            .unwrap_err();
+        connections.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Without TLS the entry is sent and Harvest may have saved it; with TLS the connection
+    /// fails before anything is sent.
+    #[tokio::test]
+    async fn a_booking_is_tried_again_only_while_nothing_was_sent() {
+        assert_eq!(attempts_to_book("https").await, 2);
+        assert_eq!(attempts_to_book("http").await, 1);
     }
 
     #[test]
@@ -864,8 +919,8 @@ mod tests {
         });
         let client = HarvestClient::for_stub(&ApiToken::new("tok"), "1", &url).unwrap();
         let response = client
-            .request(reqwest::Method::GET, "/users/me")
-            .send()
+            .http
+            .send(|http| client.request(http, reqwest::Method::GET, "/users/me"))
             .await
             .unwrap();
         match HarvestClient::check_response(response) {

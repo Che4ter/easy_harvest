@@ -131,13 +131,13 @@ pub(crate) async fn http_get(
     app_version: &str,
     accept: &str,
 ) -> Result<reqwest::Response, UpdateError> {
-    let client =
-        crate::client_builder(std::time::Duration::from_secs(timeout_secs), url).build()?;
+    let client = crate::http_client(std::time::Duration::from_secs(timeout_secs), url)?;
     let resp = client
-        .get(url)
-        .header("User-Agent", crate::user_agent(app_version))
-        .header("Accept", accept)
-        .send()
+        .send(|http| {
+            http.get(url)
+                .header("User-Agent", crate::user_agent(app_version))
+                .header("Accept", accept)
+        })
         .await?;
     if !resp.status().is_success() {
         return Err(UpdateError::Status {
@@ -315,6 +315,27 @@ mod tests {
             status: reqwest::StatusCode::NOT_FOUND,
         };
         assert_eq!(err.to_string(), "GitHub answered with an error (404).");
+    }
+
+    /// As in the Harvest client: the second try reads the proxy settings anew.
+    #[tokio::test]
+    async fn a_failed_connection_is_tried_once_more() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/bin", listener.local_addr().unwrap());
+        let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = std::sync::Arc::clone(&connections);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+        let e = download_bytes(&url, None, "1.0.0").await.unwrap_err();
+        assert!(
+            matches!(&e, UpdateError::Http(e) if e.is_connect()),
+            "{e:?}"
+        );
+        assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
     #[test]
