@@ -90,6 +90,12 @@ fn client_builder() -> reqwest::ClientBuilder {
     easy_harvest_http::client_builder(REQUEST_TIMEOUT).redirect(reqwest::redirect::Policy::none())
 }
 
+/// The builder for a stub server on this computer: plain HTTP, whatever proxy the computer has.
+#[cfg(any(test, feature = "test-utils"))]
+fn stub_builder() -> reqwest::ClientBuilder {
+    client_builder().https_only(false).no_proxy()
+}
+
 /// The longest wait on a 429 `Retry-After` before the next try. The value comes from the
 /// server, so it is capped: a huge one would otherwise keep the request (and the view
 /// waiting on it) stalled without bound. Harvest counts its rate limit per 15 s window, so a
@@ -160,10 +166,7 @@ impl HarvestClient {
         account_id: &str,
         base_url: &str,
     ) -> Result<Self, HarvestError> {
-        Ok(
-            Self::with_builder(token, account_id, || client_builder().https_only(false))?
-                .with_base_url(base_url),
-        )
+        Ok(Self::with_builder(token, account_id, stub_builder)?.with_base_url(base_url))
     }
 
     fn with_builder(
@@ -747,7 +750,7 @@ mod tests {
 
     /// The error of a request for the entries of user 4711 to `url`.
     async fn failed_request(url: &str, timeout: Duration) -> HarvestError {
-        let builder = move || client_builder().https_only(false).timeout(timeout);
+        let builder = move || stub_builder().timeout(timeout);
         HarvestClient::with_builder(&ApiToken::new("tok"), "1", builder)
             .unwrap()
             .with_base_url(url)
@@ -812,8 +815,7 @@ mod tests {
             hours: None,
             notes: None,
         };
-        let builder = || client_builder().https_only(false).no_proxy();
-        HarvestClient::with_builder(&ApiToken::new("tok"), "1", builder)
+        HarvestClient::with_builder(&ApiToken::new("tok"), "1", stub_builder)
             .unwrap()
             .with_base_url(&url)
             .create_time_entry(&entry)
