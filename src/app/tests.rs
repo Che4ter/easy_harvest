@@ -4560,6 +4560,7 @@ fn toggling_test_versions_during_a_download_or_install_starts_no_check_and_keeps
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
     app.update_state = UpdateState::Installing {
+        tag: "v9.0.0".into(),
         assets: UpdateAssets {
             binary_url: "https://example.invalid/b".into(),
             expected_sha256: "00".into(),
@@ -4614,6 +4615,7 @@ fn turning_the_setting_off_withdraws_a_failed_beta_install() {
     drop(app.update(Message::TestVersionsToggled(true)));
     app.update_state = UpdateState::Failed {
         reason: "boom".into(),
+        tag: "v1.13.0-beta.2".into(),
         assets: UpdateAssets {
             binary_url: "https://example.invalid/b".into(),
             expected_sha256: "00".into(),
@@ -4907,6 +4909,7 @@ fn a_download_with_another_checksum_is_not_installed() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.update_state = UpdateState::Downloading {
+        tag: "v9.0.0".into(),
         assets: update_assets(&"0".repeat(64)),
     };
     let task = app.update(Message::UpdateDownloaded(Ok(b"not the release".to_vec())));
@@ -4923,6 +4926,7 @@ fn a_new_version_that_did_not_start_asks_for_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.update_state = UpdateState::Installing {
+        tag: "v9.0.0".into(),
         assets: update_assets("aa"),
     };
     let failed = Err(InstallError::RelaunchFailed("no such file".into()));
@@ -4948,8 +4952,14 @@ fn a_check_result_during_a_download_changes_nothing() {
     let mut app = EasyHarvest::test_instance(dir.path());
     let assets = || update_assets("aa");
     for state in [
-        UpdateState::Downloading { assets: assets() },
-        UpdateState::Installing { assets: assets() },
+        UpdateState::Downloading {
+            tag: "v9.0.0".into(),
+            assets: assets(),
+        },
+        UpdateState::Installing {
+            tag: "v9.0.0".into(),
+            assets: assets(),
+        },
     ] {
         let before = format!("{state:?}");
         app.update_state = state;

@@ -253,7 +253,8 @@ and names the days that are left. One booking runs at a time, whatever form is o
      check that failed it is one hour plus the spread, each time: a computer that starts before its
      network is up would otherwise fail every day.
    - It runs when the channel in the settings changes, by the toggle in Settings or by another
-     computer. A change to `Stable` first withdraws an offer or a failed install.
+     computer. A change to `Stable` first withdraws an offered or failed test version;
+     a stable one stays, because the check that follows can fail.
    - None of this happens while an update is downloaded or installed or waits for a restart; it is
      made up for if the update fails.
    - A newer release gives `UpdateState::Available` if this copy can replace itself: a file with a

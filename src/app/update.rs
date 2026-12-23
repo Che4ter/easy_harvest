@@ -201,11 +201,14 @@ impl EasyHarvest {
             Message::UpdateInstalled(Err(InstallError::ReplaceFailed(reason))) => {
                 // The old binary is still intact — recover `assets` from the
                 // Installing state so "Update now" can retry the download.
-                let assets = match &self.update_state {
-                    UpdateState::Installing { assets } => assets.clone(),
-                    _ => return Task::none(),
+                let UpdateState::Installing { tag, assets } = &self.update_state else {
+                    return Task::none();
                 };
-                self.update_state = UpdateState::Failed { reason, assets };
+                self.update_state = UpdateState::Failed {
+                    reason,
+                    tag: tag.clone(),
+                    assets: assets.clone(),
+                };
                 Task::none()
             }
             Message::UpdateInstalled(Err(InstallError::RelaunchFailed(reason))) => {
@@ -302,10 +305,10 @@ impl EasyHarvest {
 
     /// Verifies the checksum, then installs and relaunches on the blocking pool.
     fn on_update_downloaded(&mut self, result: Result<Vec<u8>, String>) -> Task<Message> {
-        let assets = match &self.update_state {
-            UpdateState::Downloading { assets } => assets.clone(),
-            _ => return Task::none(),
+        let UpdateState::Downloading { tag, assets } = &self.update_state else {
+            return Task::none();
         };
+        let (tag, assets) = (tag.clone(), assets.clone());
         match result {
             Ok(bytes) => {
                 if !easy_harvest_update::installer::verify_checksum(&bytes, &assets.expected_sha256)
@@ -314,11 +317,12 @@ impl EasyHarvest {
                         reason:
                             "Downloaded update failed verification — try again or download manually"
                                 .into(),
+                        tag,
                         assets,
                     };
                     return Task::none();
                 }
-                self.update_state = UpdateState::Installing { assets };
+                self.update_state = UpdateState::Installing { tag, assets };
                 Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || {
@@ -331,7 +335,11 @@ impl EasyHarvest {
                 )
             }
             Err(reason) => {
-                self.update_state = UpdateState::Failed { reason, assets };
+                self.update_state = UpdateState::Failed {
+                    reason,
+                    tag,
+                    assets,
+                };
                 Task::none()
             }
         }

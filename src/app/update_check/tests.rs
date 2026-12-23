@@ -8,6 +8,7 @@ const HOUR: i64 = 60 * 60;
 const DAY: i64 = 24 * HOUR;
 /// The spread of the computer in these tests.
 const SPREAD: i64 = 1200;
+const BETA: &str = "v9.0.0-beta.1";
 
 /// An app whose last check was at noon on 15 January; only the tray icon is left.
 fn app(dir: &std::path::Path) -> EasyHarvest {
@@ -31,8 +32,23 @@ fn available() -> UpdateState {
     }
 }
 
+fn downloading() -> UpdateState {
+    UpdateState::Downloading {
+        tag: "v9.0.0".into(),
+        assets: assets(),
+    }
+}
+
+fn installing() -> UpdateState {
+    UpdateState::Installing {
+        tag: "v9.0.0".into(),
+        assets: assets(),
+    }
+}
+
 fn failed() -> UpdateState {
     UpdateState::Failed {
+        tag: "v9.0.0".into(),
         reason: "disk full".into(),
         assets: assets(),
     }
@@ -126,7 +142,7 @@ fn a_failure_on_the_channel_left_behind_brings_no_early_check() {
 fn a_check_that_fails_during_a_download_is_made_up_for_after_an_hour() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
-    app.update_state = UpdateState::Downloading { assets: assets() };
+    app.update_state = downloading();
     apply(&mut app, UpdateCheck::Failed);
     app.update_state = failed();
     assert!(tick(&mut app, HOUR + SPREAD));
@@ -157,8 +173,8 @@ fn the_spread_is_at_most_an_hour_and_differs() {
 fn no_check_runs_while_an_update_is_under_way() {
     let dir = tempfile::tempdir().unwrap();
     for state in [
-        UpdateState::Downloading { assets: assets() },
-        UpdateState::Installing { assets: assets() },
+        downloading(),
+        installing(),
         UpdateState::InstalledNeedsManualRestart("no".into()),
     ] {
         let mut app = app(dir.path());
@@ -222,7 +238,10 @@ fn a_channel_changed_on_another_computer_is_followed() {
     let dir = tempfile::tempdir().unwrap();
     let mut here = app(dir.path());
     drop(here.update(Message::TestVersionsToggled(true)));
-    here.update_state = available();
+    here.update_state = UpdateState::Available {
+        tag: BETA.into(),
+        assets: None,
+    };
 
     let mut there = app(dir.path());
     there.take_over_settings();
@@ -242,12 +261,30 @@ fn a_channel_left_during_a_download_is_followed_after_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
     drop(app.update(Message::TestVersionsToggled(true)));
-    app.update_state = UpdateState::Downloading { assets: assets() };
+    app.update_state = UpdateState::Downloading {
+        tag: BETA.into(),
+        assets: assets(),
+    };
     drop(app.update(Message::TestVersionsToggled(false)));
     assert!(matches!(app.update_state, UpdateState::Downloading { .. }));
     let task = app.update(Message::UpdateDownloaded(Err("no".into())));
     assert!(matches!(app.update_state, UpdateState::Idle));
     assert!(task.units() > 0, "a check on the stable channel starts");
+}
+
+/// The check that follows can fail, and the offer would be lost for no reason.
+#[test]
+fn a_stable_version_stays_offered_when_test_versions_are_switched_off() {
+    let dir = tempfile::tempdir().unwrap();
+    for state in [available(), by_hand(), failed()] {
+        let mut app = app(dir.path());
+        drop(app.update(Message::TestVersionsToggled(true)));
+        let before = format!("{state:?}");
+        app.update_state = state;
+        let task = app.update(Message::TestVersionsToggled(false));
+        assert_eq!(format!("{:?}", app.update_state), before);
+        assert!(task.units() > 0, "a check on the stable channel starts");
+    }
 }
 
 #[test]
@@ -311,9 +348,9 @@ fn a_version_to_install_by_hand_is_shown_and_cannot_be_started() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
     drop(app.update(Message::TestVersionsToggled(true)));
-    let tag = "v9.0.0".to_owned();
+    let tag = BETA.to_owned();
     apply(&mut app, UpdateCheck::NewerByHand { tag });
-    assert!(matches!(&app.update_state, UpdateState::AvailableByHand { tag } if tag == "v9.0.0"));
+    assert!(matches!(&app.update_state, UpdateState::AvailableByHand { tag } if tag == BETA));
     assert_eq!(app.update(Message::StartUpdate).units(), 0);
     drop(app.update(Message::TestVersionsToggled(false)));
     assert!(matches!(app.update_state, UpdateState::Idle), "withdrawn");
@@ -363,7 +400,7 @@ fn switched_off_does_not_hide_a_running_install() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
     for state in [
-        UpdateState::Installing { assets: assets() },
+        installing(),
         UpdateState::InstalledNeedsManualRestart("no".into()),
     ] {
         let before = format!("{state:?}");

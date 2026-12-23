@@ -6,7 +6,7 @@ use easy_harvest_core::state::settings::{Settings, UpdateChannel};
 use easy_harvest_core::time::Timestamp;
 use easy_harvest_update::installation::Installation;
 use easy_harvest_update::installer::UpdateError;
-use easy_harvest_update::release::{Channel, newer_release, release_url};
+use easy_harvest_update::release::{Channel, is_stable_version, newer_release, release_url};
 
 #[cfg(test)]
 mod tests;
@@ -29,21 +29,37 @@ pub enum UpdateState {
     /// The file `updates-off` lies beside the program: nothing is checked and nothing offered.
     SwitchedOff,
     Downloading {
+        tag: String,
         assets: UpdateAssets,
     },
     Installing {
+        tag: String,
         assets: UpdateAssets,
     },
     /// Download, verification, or install failed before the binary was
     /// replaced. The "Update now" button stays live to retry.
     Failed {
         reason: String,
+        tag: String,
         assets: UpdateAssets,
     },
     /// The binary was replaced successfully, but relaunching the new
     /// process failed. No retry — the download is already done and the
     /// binary is already updated; the user just needs to start it by hand.
     InstalledNeedsManualRestart(String),
+}
+
+impl UpdateState {
+    /// Whether the user can start or fetch a test version now.
+    fn offers_test_version(&self) -> bool {
+        let (Self::Available { tag, .. }
+        | Self::AvailableByHand { tag }
+        | Self::Failed { tag, .. }) = self
+        else {
+            return false;
+        };
+        !is_stable_version(tag)
+    }
 }
 
 /// How a release check ended.
@@ -224,14 +240,14 @@ impl EasyHarvest {
     }
 
     /// Follows the channel in the settings, whether the toggle, another computer or another data
-    /// folder changed it: an offer of the test channel goes at once, then a check runs. While an
+    /// folder changed it: an offered test version goes at once, then a check runs. While an
     /// update is under way both wait for its end.
     pub(super) fn follow_update_channel(&mut self) -> Task<Message> {
         let channel = channel_of(&self.settings);
         if channel == self.update_schedule.channel || self.is_updating() {
             return Task::none();
         }
-        if channel == Channel::Stable && !matches!(self.update_state, UpdateState::SwitchedOff) {
+        if channel == Channel::Stable && self.update_state.offers_test_version() {
             self.update_state = UpdateState::Idle;
         }
         self.check_for_update()
@@ -242,14 +258,17 @@ impl EasyHarvest {
         let Some(installation) = self.update_schedule.installation.clone() else {
             return Task::none();
         };
-        let assets = match &self.update_state {
-            UpdateState::Available {
-                assets: Some(a), ..
-            } => a.clone(),
-            UpdateState::Failed { assets, .. } => assets.clone(),
-            _ => return Task::none(),
+        let (UpdateState::Available {
+            tag,
+            assets: Some(assets),
+        }
+        | UpdateState::Failed { tag, assets, .. }) = &self.update_state
+        else {
+            return Task::none();
         };
+        let assets = assets.clone();
         self.update_state = UpdateState::Downloading {
+            tag: tag.clone(),
             assets: assets.clone(),
         };
         let channel = channel_of(&self.settings);

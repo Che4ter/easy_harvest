@@ -71,6 +71,11 @@ fn parse_semver(v: &str) -> Option<Version> {
     })
 }
 
+/// Whether `tag` names a stable version, as the stable channel offers them.
+pub fn is_stable_version(tag: &str) -> bool {
+    parse_semver(tag).is_some_and(|version| version.beta.is_none())
+}
+
 /// Which releases an update check offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
