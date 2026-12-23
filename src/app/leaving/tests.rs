@@ -160,6 +160,7 @@ async fn a_wish_given_up_says_why_on_every_page() {
 
     // Without a wish to quit the form alone says it.
     let (mut app, _booking) = booking(dir.path(), NOBODY);
+    app.page = Page::Vacation;
     drop(app.update(booked(Err(leftovers()))));
     assert_eq!(app.error_banner, None);
 }

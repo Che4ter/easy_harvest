@@ -601,3 +601,31 @@ fn a_range_before_the_first_work_day_says_so() {
     );
     assert_eq!(log.count("POST"), 0);
 }
+
+/// Whoever booked and went to another page would else hear nothing before they come back.
+#[test]
+fn a_failed_booking_is_told_on_the_page_that_is_open() {
+    use crate::app::{NavMsg, Page};
+    let text = "The vacation was not booked: Harvest did not answer.";
+    for (page, told) in [(Page::Day, Some(text)), (Page::Vacation, None)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        app.settings.holiday_task_ids = vec![1];
+        app.page = Page::Vacation;
+        for message in [
+            VacationMsg::ShowForm,
+            VacationMsg::FromChanged("16.01.2025".into()),
+            VacationMsg::FormSubmit,
+        ] {
+            drop(app.update(Message::Vacation(message)));
+        }
+        assert!(app.vacation.booking);
+        drop(app.update(Message::Nav(NavMsg::PageChanged(page))));
+        let failure = VacationBookingError::NotBooked("Harvest did not answer.".into());
+        let answer = VacationMsg::EntriesCreated(Err(failure));
+        drop(app.update(Message::Vacation(answer)));
+        assert_eq!(app.error_banner.as_deref(), told);
+        let form = app.vacation.form.as_ref().unwrap();
+        assert_eq!(form.error.as_deref(), Some(text));
+    }
+}
