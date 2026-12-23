@@ -132,3 +132,54 @@ async fn a_second_computer_is_not_warned() {
     assert!(texts.iter().any(|text| text.starts_with("By yesterday")));
     assert!(!has(&texts, UNUSUAL), "{texts:?}");
 }
+
+const LOADING: &str = "Loading your bookings from Harvest…";
+const SLOW: &str = "Harvest answers slowly. You can start anyway.";
+
+/// Harvest can take minutes: after a while nobody has to wait for it.
+#[tokio::test]
+async fn start_does_not_wait_forever_for_the_balance() {
+    let computer = Computer::new();
+    let dir = computer.root.path().join("Portal");
+    let mut app = computer.at_work(&dir).await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    for msg in [
+        SetupMsg::Since(Since::Before),
+        SetupMsg::OvertimeChanged("12.5".into()),
+        SetupMsg::VacationChanged("3".into()),
+    ] {
+        send(&mut app, msg).await;
+    }
+    drop(app.update(Message::Setup(SetupMsg::Next)));
+    assert!(!app.can_finish());
+    assert_not_shown(&app, SLOW).await;
+    // This one is about a balance that is not asked for any more.
+    let number = app.setup.preview_gen;
+    send(&mut app, SetupMsg::PreviewIsSlow(number - 1)).await;
+    assert!(!app.can_finish());
+
+    send(&mut app, SetupMsg::PreviewIsSlow(number)).await;
+    assert_shown(&app, LOADING).await;
+    assert_shown(&app, SLOW).await;
+    assert!(app.can_finish());
+    // The answer is still used.
+    let balance = Balance {
+        overtime: 1.0,
+        booked_days: 0.0,
+        days_left: 5.0,
+    };
+    send(&mut app, SetupMsg::Previewed(number, Ok(balance))).await;
+    assert_not_shown(&app, SLOW).await;
+    assert_overtime(&app, 1.0);
+    // It comes too late to say anything about time.
+    send(&mut app, SetupMsg::PreviewIsSlow(number)).await;
+    assert_not_shown(&app, SLOW).await;
+
+    drop(app.update(Message::Setup(SetupMsg::TryPreview)));
+    let number = app.setup.preview_gen;
+    send(&mut app, SetupMsg::PreviewIsSlow(number)).await;
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
+    let saved = settings_file::read(&dir).unwrap();
+    assert_eq!(saved.carryover[&2026].overtime_hours, 12.5);
+}

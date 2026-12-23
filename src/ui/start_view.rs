@@ -174,6 +174,12 @@ pub(super) fn balance(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     }
     Some(match &state.setup.preview {
         Preview::Loading => caption("Loading your bookings from Harvest…").into(),
+        Preview::Slow => column![
+            caption("Loading your bookings from Harvest…"),
+            caption("Harvest answers slowly. You can start anyway.").color(WARNING),
+        ]
+        .spacing(4)
+        .into(),
         Preview::Failed(why) => {
             let again = Message::Setup(SetupMsg::TryPreview);
             column![

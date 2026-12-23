@@ -1,5 +1,10 @@
 //! The balance on the last page of the setup, calculated before anything is saved.
 
+use std::pin::pin;
+use std::time::Duration;
+
+use iced::futures::SinkExt as _;
+
 use super::start::{short, vacation_days_text};
 use super::{SetupReason, SetupStep};
 use crate::app::carryover::{YearNotLoaded, compute_years, mark_before_job, remove_adopted_zeros};
@@ -16,12 +21,18 @@ use easy_harvest_harvest::client::{HarvestClient, HarvestError};
 /// day that is wrong by a month is 170 h at 100 %.
 const UNUSUAL_HOURS: f64 = 100.0;
 
+/// So long the last button waits for the balance. Harvest mostly answers within a second or two;
+/// after "too many requests" it can take minutes.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 /// What the last page knows of the balance.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) enum Preview {
     /// The bookings are on their way.
     #[default]
     Loading,
+    /// They are still on their way after [`PATIENCE`].
+    Slow,
     /// It cannot be calculated now; the text says why.
     Failed(String),
     Known(Balance),
@@ -140,6 +151,28 @@ impl PreviewInputs {
     }
 }
 
+/// Waits for the balance `number`. After `patience` it says once that this takes long.
+fn wait_for(
+    number: u64,
+    balance: impl Future<Output = Result<Balance, PreviewError>> + Send + 'static,
+    patience: Duration,
+) -> Task<Message> {
+    let messages = iced::stream::channel(1, async move |mut messages| {
+        let mut balance = pin!(balance);
+        let result = match tokio::time::timeout(patience, &mut balance).await {
+            Ok(result) => result,
+            Err(_) => {
+                // Nobody listens any more when the page was left.
+                let _ = messages.send(SetupMsg::PreviewIsSlow(number)).await;
+                balance.await
+            }
+        };
+        let result = result.map_err(|e| e.report());
+        let _ = messages.send(SetupMsg::Previewed(number, result)).await;
+    });
+    Task::run(messages, Message::Setup)
+}
+
 impl EasyHarvest {
     /// What the pages would be calculated from after the last button. Everything is put back.
     fn preview_inputs(&mut self) -> Option<PreviewInputs> {
@@ -206,11 +239,7 @@ impl EasyHarvest {
         let number = self.setup.preview_gen;
         self.setup.previewed = Some(inputs.clone());
         let balance = inputs.balance(client, self.harvest_user_id);
-        let (task, requests) = Task::perform(balance, move |result| {
-            let result = result.map_err(|e| e.report());
-            Message::Setup(SetupMsg::Previewed(number, result))
-        })
-        .abortable();
+        let (task, requests) = wait_for(number, balance, PATIENCE).abortable();
         self.setup.preview_requests = Some(requests.abort_on_drop());
         Some(task)
     }
@@ -231,6 +260,13 @@ impl EasyHarvest {
         self.setup.preview_requests = None;
     }
 
+    /// From now on the last button does not wait for the balance `number`.
+    pub(super) fn on_preview_is_slow(&mut self, number: u64) {
+        if number == self.setup.preview_gen && self.setup.preview == Preview::Loading {
+            self.setup.preview = Preview::Slow;
+        }
+    }
+
     pub(super) fn on_previewed(&mut self, number: u64, result: Result<Balance, String>) {
         if number != self.setup.preview_gen || self.setup.previewed.is_none() {
             return;
@@ -241,6 +277,42 @@ impl EasyHarvest {
                 "The balance cannot be calculated now: {}. You can start anyway.",
                 without_full_stop(&e)
             )),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::harvest_stub::messages;
+
+    /// The messages when the balance comes after `needs` and the button waits for `patience`.
+    async fn told(needs: u64, patience: u64) -> Vec<Message> {
+        let balance = Balance {
+            overtime: 1.0,
+            booked_days: 0.0,
+            days_left: 5.0,
+        };
+        let answer = async move {
+            tokio::time::sleep(Duration::from_millis(needs)).await;
+            Ok(balance)
+        };
+        messages(wait_for(7, answer, Duration::from_millis(patience))).await
+    }
+
+    #[tokio::test]
+    async fn only_a_balance_that_takes_long_is_told_before_it_comes() {
+        let slow = told(50, 1).await;
+        let [
+            Message::Setup(SetupMsg::PreviewIsSlow(7)),
+            Message::Setup(SetupMsg::Previewed(7, Ok(_))),
+        ] = slow[..]
+        else {
+            panic!("{slow:?}");
+        };
+        let fast = told(0, 60_000).await;
+        let [Message::Setup(SetupMsg::Previewed(7, Ok(_)))] = fast[..] else {
+            panic!("{fast:?}");
         };
     }
 }

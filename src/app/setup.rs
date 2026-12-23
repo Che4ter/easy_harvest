@@ -174,6 +174,8 @@ pub enum SetupMsg {
     StartDayChanged(String),
     /// The balance, with the number of the request.
     Previewed(u64, Result<Balance, String>),
+    /// The balance with this number takes long.
+    PreviewIsSlow(u64),
     /// Ask for the bookings again.
     TryPreview,
     /// The last button.
@@ -314,6 +316,7 @@ impl EasyHarvest {
             SetupMsg::VacationChanged(v) => self.type_start(|start| start.vacation_input = v),
             SetupMsg::StartDayChanged(v) => self.type_start(|start| start.day_input = v),
             SetupMsg::Previewed(number, result) => self.on_previewed(number, result),
+            SetupMsg::PreviewIsSlow(number) => self.on_preview_is_slow(number),
             SetupMsg::TryPreview => self.forget_preview(),
             SetupMsg::Finish => return self.finish(),
             SetupMsg::NotMe => {
