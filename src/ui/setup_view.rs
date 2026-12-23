@@ -186,11 +186,11 @@ pub(super) fn with_link<'a>(
     label: &'a str,
     msg: SetupMsg,
 ) -> Element<'a, Message> {
-    let link = button(text(label).font(FONT_MEDIUM).size(12))
+    let way = button(text(label).font(FONT_MEDIUM).size(12))
         .style(button::text)
         .padding(0)
         .on_press(Message::Setup(msg));
-    row![container(line).width(Length::Fill), link]
+    row![container(line).width(Length::Fill), way]
         .spacing(8)
         .align_y(Alignment::Center)
         .into()

@@ -159,16 +159,22 @@ fn wait_for(
 ) -> Task<Message> {
     let messages = iced::stream::channel(1, async move |mut messages| {
         let mut balance = pin!(balance);
-        let result = match tokio::time::timeout(patience, &mut balance).await {
-            Ok(result) => result,
-            Err(_) => {
-                // Nobody listens any more when the page was left.
-                let _ = messages.send(SetupMsg::PreviewIsSlow(number)).await;
-                balance.await
+        let in_time = tokio::time::timeout(patience, &mut balance).await;
+        let result = if let Ok(result) = in_time {
+            result
+        } else {
+            let slow = messages.send(SetupMsg::PreviewIsSlow(number)).await;
+            if slow.is_err() {
+                // Nobody listens any more: the page was left.
+                return;
             }
+            balance.await
         };
         let result = result.map_err(|e| e.report());
-        let _ = messages.send(SetupMsg::Previewed(number, result)).await;
+        let told = messages.send(SetupMsg::Previewed(number, result)).await;
+        if told.is_err() {
+            tracing::debug!("the balance came after its page was left");
+        }
     });
     Task::run(messages, Message::Setup)
 }
