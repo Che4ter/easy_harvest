@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::app::account::AccountRequest;
 use crate::app::harvest_stub::{Log, connected, run, stub};
 use crate::app::startup::StartupStores;
 use crate::app::{EasyHarvest, Message, NavMsg, Page, SettingsMsg, TeamMsg};
@@ -133,6 +134,17 @@ async fn switching_team_lead_mode_off_and_logging_out_forget_the_list() {
         assert!(!known(&app).contains("Grace"), "{}", known(&app));
         assert_eq!(app.team.directory_query, "");
     }
+}
+
+#[test]
+fn switching_team_lead_mode_off_stops_the_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = admin(dir.path(), crate::app::harvest_stub::NOBODY, true);
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
+    let request = app.account_requests[&AccountRequest::Directory].clone();
+    assert!(!request.is_aborted());
+    drop(app.update(Message::Settings(SettingsMsg::TeamLeadModeToggle)));
+    assert!(request.is_aborted());
 }
 
 /// An answer that was on its way when the mode was switched off.
