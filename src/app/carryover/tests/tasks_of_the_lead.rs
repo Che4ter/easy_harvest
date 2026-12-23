@@ -67,3 +67,27 @@ async fn a_member_with_own_tasks_keeps_them() {
     let inputs = app.year_inputs(SAM, 2025).unwrap();
     assert_eq!(inputs.holiday_task_ids, [7]);
 }
+
+/// Another task of the lead concerns the members without own ones, in team lead mode.
+#[tokio::test]
+async fn another_task_of_the_lead_starts_the_jobs_of_those_who_use_it() {
+    for (own_tasks, is_lead, expected) in [
+        (&[][..], true, vec![Person::Own, SAM]),
+        (&[7][..], true, vec![Person::Own]),
+        (&[][..], false, vec![Person::Own]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        // Nothing is calculated yet, so every job that is started has years to read.
+        let mut app = app(dir.path(), NOBODY, 2021);
+        app.settings.team_lead_mode = is_lead;
+        app.save_settings().unwrap();
+        set_tasks(&mut app, dir.path(), SAM, own_tasks);
+        app.reload_history();
+        drop(app.update(Message::Settings(SettingsMsg::HolidayTaskToggle(7))));
+        let running = [Person::Own, SAM].into_iter();
+        let running: Vec<_> = running
+            .filter(|who| app.carryover_jobs.running.contains_key(who))
+            .collect();
+        assert_eq!(running, expected, "{own_tasks:?} {is_lead}");
+    }
+}

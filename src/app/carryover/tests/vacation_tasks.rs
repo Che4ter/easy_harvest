@@ -63,6 +63,7 @@ fn toggle(app: &mut EasyHarvest, task: i64) -> Task<Message> {
 async fn choosing_the_task_calculates_the_past_years_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = calculated(dir.path(), &[]).await;
+    set_tasks(&mut app, dir.path(), SAM, &[OTHER]);
     assert_left(&app, Person::Own, NONE_TAKEN);
     let job = toggle(&mut app, VACATION);
     assert!(app.is_carryover_updating(Person::Own));

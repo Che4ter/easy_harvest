@@ -471,6 +471,17 @@ impl EasyHarvest {
         self.start_carryover_jobs_of(|who| *who != Person::Own)
     }
 
+    /// Starts the jobs of all who use the vacation tasks of the user: the user and the members
+    /// without own ones.
+    pub(super) fn start_jobs_with_own_tasks(&mut self) -> Task<Message> {
+        let members = self.team_settings.members.iter();
+        let with_other_tasks: Vec<_> = members
+            .filter(|member| !member.holiday_task_ids.is_empty())
+            .map(|member| Person::Member(member.harvest_user_id))
+            .collect();
+        self.start_carryover_jobs_of(|who| !with_other_tasks.contains(who))
+    }
+
     fn start_carryover_jobs_of(&mut self, is_wanted: impl Fn(&Person) -> bool) -> Task<Message> {
         let mut people = vec![Person::Own];
         if self.settings.team_lead_mode {
