@@ -91,7 +91,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `client` | async wrapper over reqwest for the Harvest v2 API | `HarvestClient`, `HarvestError` |
+| `client` | async wrapper over reqwest for the Harvest v2 API. As in the update crate, the proxy is the one in `HTTPS_PROXY` or, on Windows and macOS, the one in the system settings; a proxy script (PAC, WPAD) is not read | `HarvestClient`, `HarvestError` |
 
 ### `easy_harvest_store` (depends on core)
 
