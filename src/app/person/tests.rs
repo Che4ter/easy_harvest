@@ -160,6 +160,7 @@ fn only_a_past_year_keeps_the_vacation_days_it_was_calculated_with() {
         overtime_hours: 0.0,
         adopted: false,
         vacation_days_per_year: Some(25),
+        extra_days: None,
     };
     app.change_history(|history| {
         let own = history.own.as_mut().unwrap();
@@ -173,4 +174,60 @@ fn only_a_past_year_keeps_the_vacation_days_it_was_calculated_with() {
             .map(|year| app.year_inputs(who, year).unwrap().holiday_days_per_year);
         assert_eq!(days, [25, 27, 27], "{who:?}");
     }
+}
+
+fn give(app: &mut EasyHarvest, who: Person, year: i32, days: f64) {
+    app.change_history(|history| {
+        let person = match who {
+            Person::Own => history.own.as_mut(),
+            Person::Member(id) => history.members.get_mut(&id),
+        };
+        let extra = &mut person.unwrap().extra_vacation;
+        extra.add(year, days, "gift".into());
+    })
+    .unwrap();
+}
+
+/// The first year has 184 of 365 days; only the days per year are fewer for it.
+#[test]
+fn extra_days_count_whole_and_only_from_the_first_work_year_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    app.settings.first_work_day = Date::new(2025, 7, 1);
+    for (year, total, extra) in [
+        (2024, 0.0, 0.0),
+        (2025, 17.602_739_726, 5.0),
+        (2026, 30.0, 5.0),
+    ] {
+        give(&mut app, Person::Own, year, 5.0);
+        app.vacation.year = year;
+        app.recompute_vacation_summary();
+        let summary = app.vacation.summary.clone().unwrap();
+        assert!((summary.total_days - total).abs() < 1e-6, "{summary:?}");
+        assert!((summary.extra_days - extra).abs() < 1e-9, "{summary:?}");
+        assert!((summary.days_remaining - total).abs() < 1e-6, "{summary:?}");
+    }
+}
+
+#[test]
+fn a_cut_lowers_the_entitlement_of_its_year() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    give(&mut app, Person::Own, 2025, -3.0);
+    let total = |year| app.vacation_entitlement(Person::Own, year);
+    assert_eq!((total(2025), total(2026)), (Some(22.0), Some(25.0)));
+}
+
+#[test]
+fn a_members_extra_days_are_not_the_users() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    give(&mut app, Person::Member(9), 2025, 5.0);
+    let total = |who| app.vacation_entitlement(who, 2025);
+    assert_eq!(total(Person::Member(9)), Some(25.0));
+    assert_eq!(total(Person::Own), Some(25.0), "25 without any");
+    give(&mut app, Person::Own, 2025, 1.0);
+    let total = |who| app.vacation_entitlement(who, 2025);
+    assert_eq!(total(Person::Member(9)), Some(25.0));
+    assert_eq!(total(Person::Own), Some(26.0));
 }

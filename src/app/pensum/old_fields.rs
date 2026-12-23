@@ -80,6 +80,7 @@ fn copy_carryover(
             overtime_hours: 0.0,
             adopted: false,
             vacation_days_per_year: None,
+            extra_days: None,
         });
     }
     let before = old.len();

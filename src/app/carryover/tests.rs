@@ -8,6 +8,7 @@ use super::super::{Clock, NavMsg, SettingsMsg, StatsMsg, TeamMsg, WorkDayMsg};
 use super::*;
 use easy_harvest_core::holidays::{YearCarryover, swiss_public_holidays};
 use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage, WorkHours};
+use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::{Time, Zone};
@@ -32,6 +33,7 @@ fn result(vacation_days: f64, overtime_hours: f64) -> ComputedCarryover {
         overtime_hours,
         adopted: false,
         vacation_days_per_year: None,
+        extra_days: None,
     }
 }
 
@@ -51,6 +53,7 @@ fn person(carryover: &[(i32, ComputedCarryover)], mark: Option<i32>) -> PersonPe
         carryover: carryover.iter().copied().collect(),
         recalculate_from: mark,
         computed_for: None,
+        extra_vacation: ExtraVacationDays::default(),
     }
 }
 
@@ -995,6 +998,8 @@ async fn the_statistics_page_stores_no_carryover() {
 }
 
 mod adjusted;
+mod extra_vacation;
+mod two_computers;
 mod typed;
 mod vacation_days;
 mod warning;

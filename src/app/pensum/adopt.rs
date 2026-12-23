@@ -10,6 +10,7 @@ use super::marks::basis;
 use super::old_fields::OldFieldsChanged;
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
+use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::pensum_history::{
     ComputedCarryover, ComputedFor, PensumHistory, PersonPensum,
 };
@@ -121,6 +122,7 @@ pub(super) fn constant(percentage: Percentage) -> PersonPensum {
         carryover: BTreeMap::new(),
         recalculate_from: None,
         computed_for: None,
+        extra_vacation: ExtraVacationDays::default(),
     }
 }
 
@@ -146,6 +148,7 @@ fn adopted(
                 overtime_hours: entry.overtime_hours,
                 adopted: true,
                 vacation_days_per_year: Some(days_per_year),
+                extra_days: None,
             };
             (year, computed)
         })

@@ -235,6 +235,27 @@ fn a_change_that_came_in_through_a_save_follows_too() {
     }
 }
 
+/// The mark for a changed adjustment is saved, which reads the change and counts no vacation.
+#[test]
+fn the_vacation_follows_a_change_that_came_in_through_a_save() {
+    for (moment, follow) in MOMENTS {
+        let (_dir, mut here, mut there) = two_computers();
+        here.vacation.entries = vec![entry(1, "2025-01-10", 4.92, 99, false)];
+        here.recompute_vacation_summary();
+        let used = |app: &EasyHarvest| app.vacation.summary.as_ref().unwrap().used_days;
+        enter(&mut there, "10.01.2025", "60");
+        assert!(here.mark_adjusted_year(Person::Own, 2024));
+        assert_eq!(here.pensum_today(Person::Own).share(), 0.6, "{moment}");
+        assert!((used(&here) - 0.75).abs() < 1e-9, "{moment}: not yet");
+        follow(&mut here);
+        assert!(
+            (used(&here) - 1.0).abs() < 1e-9,
+            "{moment}: {}",
+            used(&here)
+        );
+    }
+}
+
 /// The form was opened before the change arrived: it stays, and its check knows the change.
 #[test]
 fn an_open_form_meets_the_change() {

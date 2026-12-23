@@ -162,12 +162,13 @@ pub fn swiss_public_holidays(year: i32) -> Vec<PublicHoliday> {
 /// Effective vacation-day entitlement for `year`.
 ///
 /// Base days per year, prorated by `first_work_day` when employment started
-/// mid-year, plus the days carried over from the previous year. The pensum does not
-/// matter: part-time gives the same number of days, each with fewer hours.
+/// mid-year, plus `unreduced_days`: those carried over from the previous year and those given
+/// once. The pensum does not matter: part-time gives the same number of days, each with fewer
+/// hours.
 pub fn effective_holiday_days(
     total_holiday_days_per_year: u32,
     first_work_day: Option<Date>,
-    carried_days: f64,
+    unreduced_days: f64,
     year: i32,
 ) -> f64 {
     // years entirely before employment started contribute zero entitlement.
@@ -187,7 +188,7 @@ pub fn effective_holiday_days(
     } else {
         f64::from(total_holiday_days_per_year)
     };
-    base + carried_days
+    base + unreduced_days
 }
 
 #[cfg(test)]
@@ -216,6 +217,7 @@ mod tests {
             overtime_hours: 12.0,
             adopted: false,
             vacation_days_per_year: None,
+            extra_days: None,
         };
         // In the year before, on the day the days are carried over, and after it.
         for (change, stored) in [

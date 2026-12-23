@@ -1,4 +1,5 @@
 pub mod cache;
+pub mod extra_vacation;
 pub mod favorites;
 pub mod midnight_split;
 pub mod overtime_adjustments;

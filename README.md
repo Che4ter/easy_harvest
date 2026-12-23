@@ -97,7 +97,7 @@ A check that fails shows no message; the reason is in the [log](#where-things-ar
 
 The last two rows are not needed with `updates-off`. Buttons that open Harvest or the release page use the browser (`<company>.harvestapp.com`, `github.com`). Windows and macOS may contact the issuer of a certificate to check it.
 
-**Proxy.** On Windows and macOS the app uses the proxy of the system settings. The environment variable `HTTPS_PROXY` works on every system and is the only way on Linux. A proxy script (PAC, WPAD) is not read. A Windows setting with one proxy per protocol (`http=proxy:8080;https=proxy:8080`) does not work, because the app then expects encryption on the way to the proxy itself; set the environment variable `HTTPS_PROXY=http://proxy:8080` there. A change of the system settings needs no restart: when a connection fails, the app reads them again.
+**Proxy.** On Windows and macOS the app uses the proxy of the system settings. The environment variable `HTTPS_PROXY` works on every system and is the only way on Linux. A proxy script (PAC, WPAD) is not read. A proxy that demands a Windows login (NTLM or Kerberos) is not supported. A Windows setting with one proxy per protocol (`http=proxy:8080;https=proxy:8080`) does not work, because the app then expects encryption on the way to the proxy itself; set the environment variable `HTTPS_PROXY=http://proxy:8080` there. A change of the system settings needs no restart: when a connection fails, the app reads them again.
 
 **Certificates.** The app trusts the certificates that the system trusts, including a company's own root certificate.
 

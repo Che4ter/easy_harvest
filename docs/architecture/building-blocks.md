@@ -171,4 +171,5 @@ is their local stand-in for Harvest, which records the requests a handler sends.
 `tests/harvest_api.rs` runs against the live API (ignored by default);
 `tests/harvest_user_agent.rs` checks that the Harvest client sends the app version;
 `tests/workflows.rs`, `tests/expect_budget.rs`, `tests/file_size.rs` and
-`tests/software_renderer.rs` check the source tree, the workflows and the budgets.
+`tests/software_renderer.rs` check the source tree, the workflows and the budgets;
+`tests/rule_paths.rs` checks that the rules on errors and security load for every crate with I/O.

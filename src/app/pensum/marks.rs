@@ -1,11 +1,13 @@
 //! Which computed carryovers have to be calculated again, and from which year on: after a change
-//! of the pensum, the first work day or the full-time week, and when the user asks for it.
+//! of the pensum, the extra vacation days, the first work day or the full-time week, and when the
+//! user asks for it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Person, entry_mut, is_same};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Difference, Pensum};
+use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::pensum_history::{ComputedFor, PensumHistory, PersonPensum};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
@@ -18,6 +20,7 @@ pub(in crate::app) struct Basis {
     pub(in crate::app) computed_for: ComputedFor,
     /// The carryovers the user typed: the years after them build on them.
     pub(in crate::app) typed: OldCarryover,
+    pub(in crate::app) extra_vacation: ExtraVacationDays,
 }
 
 /// The old carryover field of a person.
@@ -59,16 +62,17 @@ pub(in crate::app) fn typed_years(old: &OldCarryover) -> BTreeSet<i32> {
 
 impl Basis {
     pub(in crate::app) fn new(
-        pensum: Pensum,
+        person: &PersonPensum,
         computed_for: ComputedFor,
         old: &OldCarryover,
     ) -> Self {
         Self {
-            pensum,
+            pensum: person.pensum.clone(),
             computed_for,
             typed: typed_entries(old)
                 .map(|(&year, entry)| (year, entry.clone()))
                 .collect(),
+            extra_vacation: person.extra_vacation.clone(),
         }
     }
 
@@ -145,6 +149,35 @@ pub(super) fn mark_changed_pensum(
     }
 }
 
+/// Marks the first past year whose result was calculated with other extra vacation days than the
+/// ones in the list now, or that has days and no result yet. Compared with the result and not
+/// with the list of before, so that days another computer entered are found however they came in.
+///
+/// Only a year a job replaces is marked, so a mark never comes back after its job.
+pub(super) fn mark_other_extra_days(
+    person: &mut PersonPensum,
+    first_work_day: Option<Date>,
+    old: &OldCarryover,
+    current_year: i32,
+) {
+    let (typed, list) = (typed_years(old), &person.extra_vacation);
+    let is_replaced = |&year: &i32| {
+        year < current_year
+            && first_work_day.is_none_or(|first| first.year() <= year)
+            && !typed.contains(&(year + 1))
+    };
+    let is_other = |&year: &i32| {
+        let result = person.carryover.get(&(year + 1));
+        let used = result.and_then(|result| result.extra_days).unwrap_or(0.0);
+        // Without a first work day a missing result is never calculated.
+        (result.is_some() || first_work_day.is_some()) && !is_same(used, list.total(year))
+    };
+    let known = person.carryover.keys().map(|into| into - 1);
+    let years = known.chain(list.years.keys().copied());
+    let first = years.filter(is_replaced).filter(is_other).min();
+    mark_from(person, first);
+}
+
 /// Marks the computed carryovers of `who` when they belong to another first work day or full-time
 /// week than the one in `settings` and `team`. Without a note they count as calculated with
 /// these.
@@ -171,12 +204,15 @@ pub(in crate::app) fn mark_superseded(
     used: &Basis,
     settings: &Settings,
     team: &TeamSettings,
+    current_year: i32,
 ) {
     if let (Some(person), Some((current, old))) =
         (entry_mut(history, who), old_carryover(who, settings, team))
     {
         mark_changed_pensum(person, &used.pensum, current.first_work_day, old);
         mark_from(person, used.first_other_typed(old));
+        let other_days = person.extra_vacation.first_difference(&used.extra_vacation);
+        mark_from(person, other_days.filter(|&year| year < current_year));
         mark_other_settings(person, used.computed_for, current, old);
     }
     // The other computer may also have left its note here.

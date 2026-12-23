@@ -189,6 +189,7 @@ const COMPUTED: ComputedCarryover = ComputedCarryover {
     overtime_hours: 10.0,
     adopted: false,
     vacation_days_per_year: None,
+    extra_days: None,
 };
 
 /// The job of `who` starts, and its answer has the carryover `COMPUTED` into each of `years`.
@@ -867,6 +868,7 @@ async fn the_vacation_page_and_the_settings_show_the_same_hours() {
 }
 
 mod computed_for;
+mod extra_vacation;
 mod folder;
 mod form;
 mod form_text;

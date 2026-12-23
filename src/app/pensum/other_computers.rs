@@ -15,7 +15,7 @@ const NOT_READ: &str = "The file pensum_history.json cannot be read right now, s
 /// What other computers changed in the history.
 #[derive(Debug, Default)]
 pub(in crate::app) struct Arrived {
-    /// Whose pensum or carryovers are others now.
+    /// Whose pensum, carryovers or extra vacation days are others now.
     pub(in crate::app) changed: Vec<Person>,
     /// Whose years have another mark.
     pub(in crate::app) marked: Vec<Person>,
@@ -28,7 +28,11 @@ impl Arrived {
             let (Some(now), then) = (entry(after, who), entry(before, who)) else {
                 continue;
             };
-            if then.is_none_or(|t| t.pensum != now.pensum || t.carryover != now.carryover) {
+            if then.is_none_or(|t| {
+                t.pensum != now.pensum
+                    || t.carryover != now.carryover
+                    || t.extra_vacation != now.extra_vacation
+            }) {
                 arrived.changed.push(who);
             }
             let mark = now.recalculate_from;

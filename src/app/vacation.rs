@@ -70,6 +70,7 @@ pub struct VacationSummary {
     pub days_remaining: f64,
     pub total_days: f64,
     pub carryover_days: f64,
+    pub extra_days: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -476,6 +477,7 @@ impl EasyHarvest {
             days_remaining,
             total_days,
             carryover_days: inputs.carried.vacation_days,
+            extra_days: inputs.extra_days,
         });
     }
 }

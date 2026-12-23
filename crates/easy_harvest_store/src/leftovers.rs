@@ -44,8 +44,8 @@ pub fn remove_stale_temp_files(data_dir: &Path, now: Timestamp) {
 
 /// Remove the lists of company users that versions before 1.14 write to `cache/`. Best effort.
 ///
-/// Names and e-mail addresses do not belong into a folder that may be synced. The backup of a damaged list and the copy a sync program makes of a conflict start with the
-/// same name.
+/// Names and e-mail addresses do not belong into a folder that may be synced. The backup of a
+/// damaged list and the copy a sync program makes of a conflict start with the same name.
 pub fn remove_company_users(data_dir: &Path) {
     let Ok(entries) = std::fs::read_dir(data_dir.join("cache")) else {
         return;

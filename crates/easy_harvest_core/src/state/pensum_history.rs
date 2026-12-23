@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::pensum::{Pensum, Percentage};
+use crate::state::extra_vacation::ExtraVacationDays;
 use crate::time::Date;
 
 /// The pensum history of the user and of each team member.
@@ -34,6 +35,9 @@ pub struct PersonPensum {
     /// this note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub computed_for: Option<ComputedFor>,
+    /// Days given once; left out of the file until the first entry.
+    #[serde(default, skip_serializing_if = "ExtraVacationDays::is_unused")]
+    pub extra_vacation: ExtraVacationDays,
 }
 
 /// The settings a carryover depends on besides the pensum.
@@ -58,4 +62,8 @@ pub struct ComputedCarryover {
     /// it was not noted: then the number in the settings counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vacation_days_per_year: Option<u32>,
+    /// The extra vacation days the year before was calculated with, `None` without any. Another
+    /// total in the list means that the result is not right any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_days: Option<f64>,
 }

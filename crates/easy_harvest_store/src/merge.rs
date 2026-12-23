@@ -150,15 +150,38 @@ fn seen_of_person(
             seen.insert("carryover".to_owned(), known.into());
         }
     } else if mine.get("recalculate_from").is_some_and(Value::is_i64)
-        && ["initial", "changes"]
+        && ["initial", "changes", "extra_vacation"]
             .iter()
             .any(|field| seen.get(*field) != mine.get(*field))
     {
-        // The changed pensum needs the mark, so it counts as set now: another computer may have
-        // cleared it after a calculation without this change.
+        // The changed pensum or list needs the mark, so it counts as set now: another computer
+        // may have cleared it after a calculation without this change.
         seen.shift_remove("recalculate_from");
     }
+    forget_marked_results(&mut seen, mine, theirs);
     Some(seen)
+}
+
+/// When this save clears the mark in the file, the results it came with count as set now, also
+/// those that are as this session saw them: another computer may have written others meanwhile,
+/// and without the mark nobody would replace them.
+fn forget_marked_results(
+    seen: &mut Map<String, Value>,
+    mine: &Map<String, Value>,
+    theirs: &Map<String, Value>,
+) {
+    let mark = |entry: &Map<String, Value>| entry.get("recalculate_from").and_then(Value::as_i64);
+    let Some(from) = mark(seen).filter(|_| mark(mine).is_none() && mark(theirs) == mark(seen))
+    else {
+        return;
+    };
+    let results = mine.get("carryover").and_then(Value::as_object);
+    let known = seen.get_mut("carryover").and_then(Value::as_object_mut);
+    if let (Some(results), Some(known)) = (results, known) {
+        // The result of a year stands under the next one.
+        let is_marked = |year: &str| year.parse::<i64>().is_ok_and(|year| year > from);
+        known.retain(|year, _| !(is_marked(year) && results.contains_key(year)));
+    }
 }
 
 /// The first year to calculate again: the earlier one of both computers. Clearing it here
@@ -183,7 +206,8 @@ fn records(store: &Map<String, Value>) -> impl Iterator<Item = &Value> {
 }
 
 /// Two sessions give their first new record the same id. A record added here whose id the file
-/// has meanwhile given to another one gets the next free id; `None` when nothing collides.
+/// has meanwhile given to another one gets the next free id, also when that one is deleted again:
+/// a third session may still show it and delete it by its id. `None` when nothing collides.
 fn renumber_added(
     seen: &Map<String, Value>,
     mine: &Map<String, Value>,
@@ -195,11 +219,12 @@ fn renumber_added(
             .collect()
     };
     let next_id = |store: &Map<String, Value>| store.get("next_id").and_then(Value::as_u64);
-    let mut next = next_id(mine)?.max(next_id(theirs)?);
+    let given = next_id(theirs)?;
+    let mut next = next_id(mine)?.max(given);
     let (seen, theirs) = (ids(seen), ids(theirs));
     let taken: BTreeSet<u64> = ids(mine)
         .into_iter()
-        .filter(|id| theirs.contains(id) && !seen.contains(id))
+        .filter(|id| (*id < given || theirs.contains(id)) && !seen.contains(id))
         .collect();
     if taken.is_empty() {
         return None;
@@ -339,6 +364,22 @@ mod tests {
         assert_eq!(
             merge(&seen, &mine, theirs),
             json!({"next_id": 2, "years": {"2025": [adjustment(0, "theirs"), adjustment(1, "mine")]}})
+        );
+    }
+
+    /// The file had a record 1 that was deleted. Whoever still shows it would delete the new one.
+    #[test]
+    fn the_id_of_a_deleted_record_is_not_given_again() {
+        let seen = json!({"next_id": 1, "years": {"2025": [adjustment(0, "GLaDOS")]}});
+        let mine = json!({"next_id": 2, "years": {
+            "2025": [adjustment(0, "GLaDOS"), adjustment(1, "Wheatley")]
+        }});
+        let theirs = json!({"next_id": 2, "years": {"2025": [adjustment(0, "GLaDOS")]}});
+        assert_eq!(
+            merge(&seen, &mine, theirs),
+            json!({"next_id": 3, "years": {
+                "2025": [adjustment(0, "GLaDOS"), adjustment(2, "Wheatley")]
+            }})
         );
     }
 
