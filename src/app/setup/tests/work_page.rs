@@ -367,6 +367,19 @@ async fn the_only_vacation_task_of_a_company_is_chosen_without_a_question() {
     assert_eq!(saved(&computer).holiday_task_ids, [101]);
 }
 
+/// The page is in the middle of the window, so a list that shrinks would move the field away from
+/// whoever types in it.
+#[tokio::test]
+async fn nothing_moves_while_somebody_searches() {
+    let (_computer, mut app) = work_page(vec![chores(6)]).await;
+    let labels = [QUESTION, "My task is not in the list", "Back"];
+    let before = button_places(&app, 520.0, &labels).await;
+    for typed in ["cafe", "companion cube"] {
+        send(&mut app, SetupMsg::TaskSearched(typed.into())).await;
+        assert_eq!(button_places(&app, 520.0, &labels).await, before, "{typed}");
+    }
+}
+
 // ── The buttons ──────────────────────────────────────────────────────────────
 
 fn is_confirmed(messages: &[Message]) -> bool {

@@ -332,7 +332,7 @@ fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
             column![
                 field_label("On which task do you book vacation?"),
                 field,
-                task_list(state),
+                task_list(state, has_more),
                 if without.is_some() {
                     chosen(other)
                 } else {
@@ -346,13 +346,15 @@ fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
     }
 }
 
-/// The tasks that match the search, or that there are none.
-fn task_list(state: &EasyHarvest) -> Element<'_, Message> {
+/// The tasks that match the search, or that there are none. With `has_search` the list stays as high
+/// as it is: a field that moves while somebody types in it is hard to follow.
+fn task_list(state: &EasyHarvest, has_search: bool) -> Element<'_, Message> {
     let tasks = state.vacation_task_choices();
-    if tasks.is_empty() {
-        let search = state.setup.task_search.trim();
-        return caption(format!("No task matches \"{search}\".")).into();
-    }
+    let search = state.setup.task_search.trim();
+    let none = tasks.is_empty().then(|| -> Element<'_, Message> {
+        let none = caption(format!("No task matches \"{search}\"."));
+        container(none).padding([6, 10]).into()
+    });
     let rows = tasks.into_iter().map(|(id, name, project)| {
         let name = text(name).font(FONT_MEDIUM).size(13).color(TEXT_PRIMARY);
         let pick = SetupMsg::TaskPicked(TaskChoice::Task(*id));
@@ -370,10 +372,16 @@ fn task_list(state: &EasyHarvest) -> Element<'_, Message> {
         }
     });
     let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
-    let list = scrollable(column(rows).spacing(1).padding(4))
+    let list = scrollable(column(rows).push(none).spacing(1).padding(4))
         .direction(scrollable::Direction::Vertical(bar));
+    let height = if has_search {
+        Length::Fixed(LIST_HEIGHT)
+    } else {
+        Length::Shrink
+    };
     container(list)
         .style(dropdown_container_style)
+        .height(height)
         .max_height(LIST_HEIGHT)
         .width(Length::Fill)
         .into()
