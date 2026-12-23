@@ -89,6 +89,11 @@ impl EasyHarvest {
         known.next().unwrap_or(first)
     }
 
+    /// Whether its pages are open, where something may be typed that is not saved yet.
+    pub(in crate::app) fn is_question_open(&self) -> bool {
+        self.setup.step.is_some() && self.is_start_question()
+    }
+
     pub(super) fn answer_start(&mut self) {
         if self.asks_for_start() {
             let year = self.start_year_to_ask();

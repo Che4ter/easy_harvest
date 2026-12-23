@@ -6,7 +6,7 @@ use super::people::{assert_figures, on_the_pages};
 use super::*;
 use crate::app::pensum::tests::{json, state_of};
 use crate::app::tasks::{balance_end_for_year, year_balance_and_holidays};
-use crate::app::{ExtraVacationMsg, StatsMsg, UpdateState, VacationMsg};
+use crate::app::{ExtraVacationMsg, StatsMsg, VacationMsg};
 use easy_harvest_core::models::TimeEntry;
 
 mod later;
@@ -618,7 +618,8 @@ async fn a_save_that_fails_leaves_the_figures() {
     assert_shown(&app, BAR).await;
 }
 
-/// The bar with an error and an update above the smallest window: the page is still there.
+/// The bar with an error and an update that is ready, also above the smallest window: the page is
+/// still there, and the buttons at the right end are in one line.
 #[tokio::test]
 async fn several_bars_leave_room_for_the_page() {
     let mut computer = computer_with_bookings();
@@ -626,29 +627,66 @@ async fn several_bars_leave_room_for_the_page() {
     write_old_folder(&dir, 0.8, CALCULATED);
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
     let error = "Could not load the bookings: Harvest does not answer.";
+    let is_ready = "The update is ready. Close the form on Settings";
     app.error_banner = Some(error.into());
-    app.update_state = UpdateState::Available {
-        tag: "v9.0.0".into(),
-        assets: None,
-    };
-    let size = iced::Size::new(480.0, 480.0);
-    for (page, first) in [
-        (Page::Day, "Today"),
-        (Page::Settings, "Harvest Web Address"),
-    ] {
-        app.page = page;
-        let texts = drawn_on(app.view(iced::window::Id::unique()), size).await.0;
-        let place = |start: &str| {
-            let found = texts.iter().find(|(text, _)| text.starts_with(start));
-            found.unwrap_or_else(|| panic!("{start}: {texts:?}")).1
-        };
-        let (bar, button) = (place(BAR), place("Answer"));
-        assert!(bar.x + bar.width <= button.x, "{bar:?} {button:?}");
-        assert!(place("×").x + place("×").width <= size.width);
-        for above in [bar, place(error), place("Update available: v9.0.0")] {
-            assert!(above.y + above.height < place(first).y, "{texts:?}");
+    app.template_form.open = true;
+    crate::app::leaving::tests::download(&mut app);
+    for (width, height) in [(480.0, 480.0), (520.0, 720.0)] {
+        let size = iced::Size::new(width, height);
+        for (page, first) in [
+            (Page::Day, "Today"),
+            (Page::Settings, "Harvest Web Address"),
+        ] {
+            app.page = page;
+            let texts = drawn_on(app.view(iced::window::Id::unique()), size).await.0;
+            let place = |start: &str| {
+                let found = texts.iter().find(|(text, _)| text.starts_with(start));
+                found.unwrap_or_else(|| panic!("{start}: {texts:?}")).1
+            };
+            for (text, button) in [(BAR, "Answer"), (is_ready, "Restart now")] {
+                let (text, button) = (place(text), place(button));
+                assert!(text.x + text.width <= button.x, "{text:?} {button:?}");
+            }
+            let top = place(first).y;
+            let crosses = texts.iter().filter(|(text, at)| text == "×" && at.y < top);
+            let ends: Vec<_> = crosses.map(|(_, at)| at.x + at.width).collect();
+            assert_eq!(ends.len(), 2, "{texts:?}");
+            assert_eq!(ends[0], ends[1]);
+            let release = place("View release");
+            assert!(release.x + release.width <= width, "{release:?}");
+            for above in [place(BAR), place(error), place(is_ready)] {
+                assert!(above.y + above.height < top, "{texts:?}");
+            }
+            assert!(top < 300.0, "{top}");
         }
-        assert!(place(first).y < 280.0, "{:?}", place(first));
+    }
+}
+
+/// What is typed there is not saved before the last button, so a restart would lose it.
+#[tokio::test]
+async fn an_update_waits_until_the_pages_of_the_question_are_left() {
+    let mut computer = computer_with_bookings();
+    let dir = computer.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    for ends in [SetupMsg::Back, SetupMsg::Finish] {
+        let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+        send(&mut app, SetupMsg::AnswerStart).await;
+        send(&mut app, SetupMsg::Since(Since::Before)).await;
+        crate::app::leaving::tests::download(&mut app);
+        assert!(!app.is_installing(), "{ends:?}");
+        let texts = crate::app::drawn::shown(&app).await;
+        let waits = "The update is ready. Close the form on Settings";
+        assert!(
+            texts.iter().any(|text| text.starts_with(waits)),
+            "{texts:?}"
+        );
+        if matches!(ends, SetupMsg::Finish) {
+            send(&mut app, SetupMsg::Next).await;
+        }
+        assert!(!app.is_installing(), "{ends:?}");
+        // Not `send`: that would run the installation.
+        drop(app.update(Message::Setup(ends)));
+        assert!(app.is_installing());
     }
 }
 

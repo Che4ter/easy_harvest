@@ -144,6 +144,7 @@ impl EasyHarvest {
             (self.project_tracking.form.is_some(), Page::ProjectTracking),
             (self.overtime_adj_form.is_some(), Page::Stats),
             (self.template_form.open || has_adjustment, Page::Settings),
+            (self.is_question_open(), Page::Settings),
         ];
         let open = forms.into_iter().find(|(is_open, _)| *is_open);
         open.map(|(_, page)| page)
