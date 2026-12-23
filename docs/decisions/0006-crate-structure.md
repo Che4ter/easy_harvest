@@ -213,7 +213,7 @@ Two copies of that would drift apart. So there is a sixth library crate:
 
 | Crate | Holds | Normal dependencies |
 |---|---|---|
-| `easy_harvest_http` | what the requests to Harvest and to GitHub have in common; it knows neither service | reqwest |
+| `easy_harvest_http` | what the requests to Harvest and to GitHub have in common; it knows neither service | reqwest, rustls (to recognise its error for an untrusted certificate) |
 
 **Layers** changes in one point: harvest and update may depend on `easy_harvest_http`, which depends
 on no internal crate. harvest, store, platform and update still do not depend on each other. The

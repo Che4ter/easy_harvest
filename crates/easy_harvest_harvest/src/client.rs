@@ -759,7 +759,7 @@ mod tests {
             (
                 "http://127.0.0.1:9",
                 long,
-                "Harvest cannot be reached. Check your internet connection.",
+                "Harvest cannot be reached. Check your internet connection, VPN or proxy.",
             ),
             (&silent_url, short, "Harvest did not answer in time."),
             (&closing_url, long, "The connection to Harvest broke off."),

@@ -388,8 +388,11 @@ Sources: `thiserror` 2 documentation; `tracing-subscriber` and
 A banner showed the whole address of a failed request, with the user id and the dates in its
 query, and so did the log. Changed, for `HarvestError` and `UpdateError` only:
 
-* `Display` is a plain text without address and cause: no connection, no answer in time, a
-  connection that broke off, no permission (403), a failure of the server (5xx). The other texts
+* `Display` is a plain text without address and cause: a certificate this computer does not
+  trust, no connection, no answer in time, a connection that broke off, no permission (403), a
+  failure of the server (5xx). `easy_harvest_http::no_answer_text` decides the first four for both
+  services. The certificate has its own text because only the IT of a company can help there; a
+  proxy that refuses looks like no connection, so that text names VPN and proxy. The other texts
   stay, and so does every other error type.
 * The query is removed from the address when the `reqwest::Error` is taken over, so neither
   `Display`, `Debug` nor `source()` holds it.

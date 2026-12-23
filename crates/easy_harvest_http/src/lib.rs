@@ -1,6 +1,7 @@
 //! What the requests to Harvest and to GitHub have in common (ADR-0006, Amendment 1): the limits
 //! of a client and what the user is told when no answer comes.
 
+use std::error::Error;
 use std::time::Duration;
 
 /// The limit for opening the connection (TCP and TLS); an unreachable host fails after this
@@ -28,9 +29,14 @@ pub fn without_query(mut e: reqwest::Error) -> reqwest::Error {
 /// What the user is told when `service` gave no whole answer.
 #[must_use]
 pub fn no_answer_text(service: &str, e: &reqwest::Error) -> String {
-    // A connection that is not opened in time is both.
-    if e.is_connect() {
-        format!("{service} cannot be reached. Check your internet connection.")
+    if certificate_is_not_trusted(e) {
+        format!(
+            "The secure connection to {service} failed: this computer does not trust the \
+             certificate. Ask your IT."
+        )
+    // A connection that is not opened in time is this and a timeout.
+    } else if e.is_connect() {
+        format!("{service} cannot be reached. Check your internet connection, VPN or proxy.")
     } else if e.is_timeout() {
         format!("{service} did not answer in time.")
     } else if e.is_builder() {
@@ -38,6 +44,27 @@ pub fn no_answer_text(service: &str, e: &reqwest::Error) -> String {
     } else {
         format!("The connection to {service} broke off.")
     }
+}
+
+/// Whether `e` comes from a certificate that this computer rejects: the server's, or the one of a
+/// proxy that opens encrypted connections. Other failures of TLS do not count, for example a
+/// server that speaks none.
+fn certificate_is_not_trusted(e: &(dyn Error + 'static)) -> bool {
+    let mut next = Some(e);
+    while let Some(e) = next {
+        if let Some(e) = e.downcast_ref::<rustls::Error>() {
+            return matches!(e, rustls::Error::InvalidCertificate(_));
+        }
+        // `source()` of an I/O error skips the error it was made from.
+        let inner = e
+            .downcast_ref::<std::io::Error>()
+            .and_then(std::io::Error::get_ref);
+        next = match inner {
+            Some(inner) => Some(inner),
+            None => e.source(),
+        };
+    }
+    false
 }
 
 /// Whether the server cannot have received the request that failed with `e`.

@@ -94,7 +94,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `lib.rs` | what the requests to Harvest and to GitHub have in common: the limits of a client (time, HTTPS only), what the user is told when no answer comes, and whether anything was sent | `client_builder`, `no_answer_text`, `without_query`, `nothing_was_sent` |
+| `lib.rs` | what the requests to Harvest and to GitHub have in common: the limits of a client (time, HTTPS only), what the user is told when no answer comes (an untrusted certificate has its own text), and whether anything was sent | `client_builder`, `no_answer_text`, `without_query`, `nothing_was_sent` |
 
 ### `easy_harvest_harvest` (depends on core and http)
 

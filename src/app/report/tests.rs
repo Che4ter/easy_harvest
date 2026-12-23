@@ -3,7 +3,8 @@ use crate::app::harvest_stub::{NOBODY, connected, run, stub};
 use crate::app::{EasyHarvest, Message, NavMsg, Page, TeamMsg};
 use crate::logging::capture::capture_log;
 
-const NOT_REACHED: &str = "Harvest cannot be reached. Check your internet connection.";
+const NOT_REACHED: &str =
+    "Harvest cannot be reached. Check your internet connection, VPN or proxy.";
 
 /// Runs `message` in an app of user 4711 that talks to `url`; returns the app and the log.
 fn after(dir: &std::path::Path, url: &str, page: Page, message: Message) -> (EasyHarvest, String) {
@@ -78,7 +79,7 @@ async fn a_failed_download_names_no_address() {
         .unwrap_err();
     assert_eq!(
         report(&e),
-        "GitHub cannot be reached. Check your internet connection."
+        "GitHub cannot be reached. Check your internet connection, VPN or proxy."
     );
     let log = full_text(&e);
     assert!(log.contains("http://127.0.0.1:9/release"), "{log}");

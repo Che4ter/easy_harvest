@@ -12,3 +12,9 @@ workspace = true
 
 [dependencies]
 reqwest = { workspace = true }
+rustls = { workspace = true }
+
+[dev-dependencies]
+# With a key provider, for the server with the untrusted certificate in `tests/`.
+rustls = { workspace = true, features = ["aws_lc_rs"] }
+tokio = { workspace = true, features = ["rt", "macros"] }
