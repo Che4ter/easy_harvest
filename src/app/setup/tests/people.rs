@@ -13,7 +13,7 @@ fn close(a: f64, b: f64) -> bool {
 }
 
 /// The overtime and the vacation days left on their pages, each loaded anew.
-async fn on_the_pages(app: &mut EasyHarvest) -> (f64, f64) {
+pub(super) async fn on_the_pages(app: &mut EasyHarvest) -> (f64, f64) {
     for message in [
         Message::Nav(NavMsg::PageChanged(Page::Stats)),
         Message::Stats(StatsMsg::Refresh),
@@ -49,7 +49,7 @@ async fn start_and_compare(app: &mut EasyHarvest) -> (f64, f64) {
     shown
 }
 
-fn assert_figures(shown: (f64, f64), overtime: f64, days: f64) {
+pub(super) fn assert_figures(shown: (f64, f64), overtime: f64, days: f64) {
     let is_right = close(shown.0, overtime) && (shown.1 - days).abs() < 0.005;
     assert!(
         is_right,

@@ -1,5 +1,6 @@
 //! Since when to count, the balance before anything is saved, and the end of the setup.
 
+use super::people::{assert_figures, on_the_pages};
 use super::*;
 use crate::app::harvest_stub::messages;
 use crate::app::pensum::tests::{json, state_of};
@@ -137,6 +138,10 @@ async fn midnight_does_not_change_the_year_of_the_page() {
     let saved = settings_file::read(&dir).unwrap();
     assert_eq!(saved.first_work_day, Some(d(2026, 1, 1)));
     assert!(saved.carryover[&2026].is_user_defined);
+    // The pages go with it. 1 January is a holiday, so today changes nothing.
+    assert_eq!((app.overtime_year, app.vacation.year), (2027, 2027));
+    assert_eq!((app.billable.year, app.project_tracking.year), (2027, 2027));
+    assert_figures(on_the_pages(&mut app).await, 12.5, 48.0);
 
     // Whoever comes to the page again in the new year is asked for the new one.
     let (_computer, _dir, mut app) = start_page().await;

@@ -449,6 +449,11 @@ impl EasyHarvest {
         self.team_settings = stores.team_settings;
         self.pensum = stores.pensum;
         self.midnight = MidnightState::after_startup(today, stores.split_days);
+        // The app may have been started in the year before.
+        self.show_overtime_year(today.year());
+        self.show_vacation_year(today.year());
+        self.show_billable_year(today.year());
+        self.show_projects_year(today.year());
         let address = self.settings.harvest_web_address.clone();
         self.settings_form.web_address_input = address.unwrap_or_default();
         if let Some(banner) = stores.banner {

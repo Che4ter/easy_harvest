@@ -199,8 +199,6 @@ impl Computer {
         app.clock = Clock::Fixed(at);
         app.now_stamp = at;
         app.now = zone.local(at);
-        // The instance above is of another day.
-        (app.overtime_year, app.vacation.year) = (self.day.year(), self.day.year());
         app.use_stores(stores);
         app.connect = crate::app::ConnectForm::new(&app.settings.account_id);
         app.credentials = Box::new(self.store.clone());
