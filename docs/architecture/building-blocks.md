@@ -182,7 +182,7 @@ is their local stand-in for Harvest, which records the requests a handler sends.
 `crates/easy_harvest_harvest/tests/stub_server.rs` runs the client against a local stub server;
 `crates/easy_harvest_update/tests/no_env.rs` checks that the update crate reads no `env!`;
 `crates/easy_harvest_update/tests/channel_selection.rs` runs `newer_release` against a local server for both channels;
-`tests/prune_prereleases.rs` and `tests/apply_release_version.rs` run `scripts/prune-prereleases.sh` (which betas a stable release deletes) and `scripts/apply-release-version.sh` (the release tag becomes the built version);
+`tests/prune_prereleases.rs`, `tests/apply_release_version.rs` and `tests/prepare_release.rs` run `scripts/prune-prereleases.sh` (which betas a stable release deletes), `scripts/apply-release-version.sh` (the release tag becomes the built version) and `scripts/prepare-release.sh` (the notes, and whether the release becomes "Latest");
 `tests/harvest_api.rs` runs against the live API (ignored by default);
 `tests/harvest_user_agent.rs` checks that the Harvest client sends the app version;
 `tests/workflows.rs`, `tests/expect_budget.rs`, `tests/file_size.rs` and

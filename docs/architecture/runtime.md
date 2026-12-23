@@ -451,7 +451,9 @@ whether it is shown.
    workflow rejects any other tag, writes the tag's version into the workspace
    version and the `Cargo.lock` member entries of its own checkout before it
    tests and builds (`scripts/apply-release-version.sh`), and publishes a `-beta.N` tag as a
-   pre-release. Cargo.toml's version is not bumped by hand and nothing is committed back. A
+   pre-release, with notes that begin with a link to the normal version
+   (`scripts/prepare-release.sh`). The release is a draft until all files are uploaded, and it is
+   published only if `cargo deny` passes. Cargo.toml's version is not bumped by hand and nothing is committed back. A
    stable release deletes the betas it supersedes.
 2. The user chooses "Update now" (`Message::StartUpdate`): state `Downloading`. After another look
    for `updates-off`, `installer::download_bytes` fetches the platform asset and stops at the
