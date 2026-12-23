@@ -150,12 +150,12 @@ fn seen_of_person(
             seen.insert("carryover".to_owned(), known.into());
         }
     } else if mine.get("recalculate_from").is_some_and(Value::is_i64)
-        && ["initial", "changes"]
+        && ["initial", "changes", "extra_vacation"]
             .iter()
             .any(|field| seen.get(*field) != mine.get(*field))
     {
-        // The changed pensum needs the mark, so it counts as set now: another computer may have
-        // cleared it after a calculation without this change.
+        // The changed pensum or list needs the mark, so it counts as set now: another computer
+        // may have cleared it after a calculation without this change.
         seen.shift_remove("recalculate_from");
     }
     Some(seen)

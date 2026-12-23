@@ -1,11 +1,13 @@
 //! Which computed carryovers have to be calculated again, and from which year on: after a change
-//! of the pensum, the first work day or the full-time week, and when the user asks for it.
+//! of the pensum, the extra vacation days, the first work day or the full-time week, and when the
+//! user asks for it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Person, entry_mut, is_same};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Difference, Pensum};
+use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::pensum_history::{ComputedFor, PensumHistory, PersonPensum};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
@@ -18,6 +20,7 @@ pub(in crate::app) struct Basis {
     pub(in crate::app) computed_for: ComputedFor,
     /// The carryovers the user typed: the years after them build on them.
     pub(in crate::app) typed: OldCarryover,
+    pub(in crate::app) extra_vacation: ExtraVacationDays,
 }
 
 /// The old carryover field of a person.
@@ -59,16 +62,17 @@ pub(in crate::app) fn typed_years(old: &OldCarryover) -> BTreeSet<i32> {
 
 impl Basis {
     pub(in crate::app) fn new(
-        pensum: Pensum,
+        person: &PersonPensum,
         computed_for: ComputedFor,
         old: &OldCarryover,
     ) -> Self {
         Self {
-            pensum,
+            pensum: person.pensum.clone(),
             computed_for,
             typed: typed_entries(old)
                 .map(|(&year, entry)| (year, entry.clone()))
                 .collect(),
+            extra_vacation: person.extra_vacation.clone(),
         }
     }
 
@@ -177,6 +181,8 @@ pub(in crate::app) fn mark_superseded(
     {
         mark_changed_pensum(person, &used.pensum, current.first_work_day, old);
         mark_from(person, used.first_other_typed(old));
+        let other_days = person.extra_vacation.first_difference(&used.extra_vacation);
+        mark_from(person, other_days);
         mark_other_settings(person, used.computed_for, current, old);
     }
     // The other computer may also have left its note here.

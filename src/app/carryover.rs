@@ -514,7 +514,7 @@ impl EasyHarvest {
         let start = computed_for.first_work_day;
         let years = years_to_compute(person, &typed_years(old), start, today.year());
         let is_correction = person.recalculate_from.is_some();
-        let basis = Basis::new(person.pensum.clone(), computed_for, old);
+        let basis = Basis::new(person, computed_for, old);
         let inputs: Vec<_> = years
             .into_iter()
             .filter_map(|year| self.year_inputs(who, year))

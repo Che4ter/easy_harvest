@@ -33,15 +33,17 @@ pub(super) struct YearInputs {
     pub(super) first_work_day: Option<Date>,
     /// The sum of the manual overtime adjustments.
     pub(super) adjustments: f64,
+    /// The extra vacation days of the year; 0 before the year of the first work day.
+    pub(super) extra_days: f64,
 }
 
 impl YearInputs {
-    /// The vacation entitlement of the year with the carried days.
+    /// The vacation entitlement of the year with the carried and the extra days.
     pub(super) fn total_holiday_days(&self) -> f64 {
         effective_holiday_days(
             self.holiday_days_per_year,
             self.first_work_day,
-            self.carried.vacation_days,
+            self.carried.vacation_days + self.extra_days,
             self.year,
         )
     }
@@ -209,10 +211,15 @@ impl EasyHarvest {
             holiday_task_ids: holiday_task_ids.clone(),
             first_work_day,
             adjustments: adjustments.adjustments_total(year),
+            extra_days: self
+                .person_pensum(who)
+                .filter(|_| first_work_day.is_none_or(|first| first.year() <= year))
+                .map_or(0.0, |person| person.extra_vacation.total(year)),
         })
     }
 
-    /// The vacation days of `year` with the carried ones; `None` when they are not known.
+    /// The vacation days of `year` with the carried and the extra ones; `None` when they are not
+    /// known.
     pub(crate) fn vacation_entitlement(&self, who: Person, year: i32) -> Option<f64> {
         self.year_inputs(who, year).map(|i| i.total_holiday_days())
     }

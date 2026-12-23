@@ -8,7 +8,7 @@ use super::{
     input_style, is_nothing, list_row_style, month_abbr, nav_arrow_btn, primary_btn, refresh_btn,
     stat_chip, toggle_active_style, toggle_inactive_style, unsigned,
 };
-use crate::app::{EasyHarvest, Message, VacationForm, VacationMsg};
+use crate::app::{EasyHarvest, Message, VacationForm, VacationMsg, VacationSummary};
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::time::Date;
@@ -61,18 +61,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     vac_entries.sort_by(|a, b| a.spent_date.cmp(&b.spent_date));
 
     // Read from cached summary (fall back to zeros if not yet computed)
-    let (used_days, booked_days, days_remaining, total_days, carryover_days) =
-        if let Some(s) = &state.vacation.summary {
-            (
-                s.used_days,
-                s.booked_days,
-                s.days_remaining,
-                s.total_days,
-                s.carryover_days,
-            )
-        } else {
-            (0.0, 0.0, 0.0, 0.0, 0.0)
-        };
+    let summary = state.vacation.summary.clone().unwrap_or_default();
 
     // Add form
     let form_el: Element<Message> = match &state.vacation.form {
@@ -83,8 +72,13 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     scrollable(
         column![
             year_row,
-            summary_row(used_days, booked_days, days_remaining, daily_hours),
-            entitlement_caption(year, total_days, carryover_days, daily_hours),
+            summary_row(
+                summary.used_days,
+                summary.booked_days,
+                summary.days_remaining,
+                daily_hours
+            ),
+            caption(entitlement_text(year, &summary, daily_hours)),
             form_el,
             entries_list(&vac_entries, &hours, today, impersonating),
         ]
@@ -189,33 +183,38 @@ fn summary_row(
     ]
 }
 
-/// Caption under the summary: total entitlement, with the carryover split out when there is one.
-fn entitlement_caption(
-    year: i32,
-    total_days: f64,
-    carryover_days: f64,
-    daily_hours: f64,
-) -> Element<'static, Message> {
-    let caption_text = if is_nothing(carryover_days, Decimals::Two) {
-        format!(
-            "{:.2} days total entitlement  ({:.2}h)",
-            total_days,
-            total_days * daily_hours,
-        )
+/// Caption under the summary: total entitlement, with the extra days and the carryover split out
+/// when there are any.
+fn entitlement_text(year: i32, summary: &VacationSummary, daily_hours: f64) -> String {
+    let (total_days, extra_days, carryover_days) = (
+        summary.total_days,
+        summary.extra_days,
+        summary.carryover_days,
+    );
+    let total = unsigned(total_days, Decimals::Two);
+    let total_hours = unsigned(total_days * daily_hours, Decimals::Two);
+    let sign = |days: f64| if days > 0.0 { "+" } else { "-" };
+    let extra = if is_nothing(extra_days, Decimals::Two) {
+        String::new()
     } else {
-        let base_days = total_days - carryover_days;
+        format!(" {} {:.2}d extra", sign(extra_days), extra_days.abs())
+    };
+    let carried = if is_nothing(carryover_days, Decimals::Two) {
+        String::new()
+    } else {
         format!(
-            "{:.2}d base {}{:.2}d ({:.2}h) carried over from {} = {:.2} days  ({:.2}h)",
-            base_days,
-            if carryover_days > 0.0 { "+ " } else { "- " },
+            " {} {:.2}d ({:.2}h) carried over from {}",
+            sign(carryover_days),
             carryover_days.abs(),
             carryover_days.abs() * daily_hours,
             year - 1,
-            total_days,
-            total_days * daily_hours,
         )
     };
-    caption(caption_text).into()
+    if extra.is_empty() && carried.is_empty() {
+        return format!("{total} days total entitlement  ({total_hours}h)");
+    }
+    let base_days = total_days - carryover_days - extra_days;
+    format!("{base_days:.2}d base{extra}{carried} = {total} days  ({total_hours}h)")
 }
 
 /// The year's vacation entries as rows, or a hint when there are none.
@@ -485,4 +484,52 @@ fn vacation_row(
     .padding([10, 12])
     .width(Length::Fill)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The caption of 2027 at 8.2 hours a day.
+    fn text_of(base: f64, extra_days: f64, carryover_days: f64) -> String {
+        let summary = VacationSummary {
+            total_days: base + extra_days + carryover_days,
+            carryover_days,
+            extra_days,
+            ..VacationSummary::default()
+        };
+        entitlement_text(2027, &summary, 8.2)
+    }
+
+    #[test]
+    fn extra_days_have_their_own_part_of_the_caption() {
+        assert_eq!(
+            text_of(25.0, 5.0, 3.0),
+            "25.00d base + 5.00d extra + 3.00d (24.60h) carried over from 2026 = 33.00 days  (270.60h)"
+        );
+        assert_eq!(
+            text_of(25.0, -3.0, 0.0),
+            "25.00d base - 3.00d extra = 22.00 days  (180.40h)"
+        );
+        assert_eq!(
+            text_of(25.0, 2.08, -1.5),
+            "25.00d base + 2.08d extra - 1.50d (12.30h) carried over from 2026 = 25.58 days  (209.76h)"
+        );
+    }
+
+    #[test]
+    fn without_extra_days_the_caption_names_none() {
+        assert_eq!(
+            text_of(25.0, 0.0, 0.0),
+            "25.00 days total entitlement  (205.00h)"
+        );
+        assert_eq!(
+            text_of(25.0, 0.0, 3.0),
+            "25.00d base + 3.00d (24.60h) carried over from 2026 = 28.00 days  (229.60h)"
+        );
+        assert_eq!(
+            text_of(25.0, 0.0, -3.0),
+            "25.00d base - 3.00d (24.60h) carried over from 2026 = 22.00 days  (180.40h)"
+        );
+    }
 }

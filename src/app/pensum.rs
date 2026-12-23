@@ -156,10 +156,11 @@ impl EasyHarvest {
     }
 
     /// The one way the history changes: adds who is missing, applies `change` and saves. A changed
-    /// pensum marks the years it affects; the caller starts the calculation. The old
-    /// percentages follow at once in memory, except where something else changed them; the
-    /// caller goes on with [`Self::update_old_fields`]. The entry of somebody who is not in the
-    /// team stays as it is: the team file with them may still be on its way.
+    /// pensum and changed extra vacation of a past year mark the years they affect; the caller
+    /// starts the calculation. The old percentages follow at once in memory, except where
+    /// something else changed them; the caller goes on with [`Self::update_old_fields`]. The entry
+    /// of somebody who is not in the team stays as it is: the team file with them may still be on
+    /// its way.
     ///
     /// # Errors
     ///
@@ -190,6 +191,11 @@ impl EasyHarvest {
                 old_carryover(who, &self.settings, &self.team_settings),
             ) {
                 mark_changed_pensum(person, &before.pensum, current.first_work_day, old);
+                // Nothing is carried out of this year or a later one yet.
+                let first = person
+                    .extra_vacation
+                    .first_difference(&before.extra_vacation);
+                mark_from(person, first.filter(|&year| year < today.year()));
             }
             let share = old_share(who, &mut self.settings, &mut self.team_settings);
             let (Some(share), Some(person)) = (share, entry_mut(&mut next, who)) else {

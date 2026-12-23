@@ -3,7 +3,7 @@
 use super::*;
 
 /// The user and Sam since 2021 with 25 days a year, all of them taken; all years calculated.
-async fn all_days_taken(dir: &Path) -> EasyHarvest {
+pub(super) async fn all_days_taken(dir: &Path) -> EasyHarvest {
     let full_time = Pensum::constant(pct(100.0));
     let (url, _) =
         stub(move |request, _| entry_list(&worked(&full_time, asked(request).1, 1.0, 25)));
@@ -16,7 +16,7 @@ async fn all_days_taken(dir: &Path) -> EasyHarvest {
 }
 
 /// The user and Sam get 27 days.
-fn raise(app: &mut EasyHarvest) {
+pub(super) fn raise(app: &mut EasyHarvest) {
     app.fill_profile_form();
     app.settings_form.holidays_input = "27".into();
     let task = app.update(Message::Settings(SettingsMsg::SaveProfile));
@@ -26,7 +26,7 @@ fn raise(app: &mut EasyHarvest) {
 
 /// The days carried into 2022 to 2025, and the days per year that count for 2021 to 2025.
 #[track_caller]
-fn assert_days(app: &EasyHarvest, who: Person, carried: [f64; 4], per_year: [u32; 5]) {
+pub(super) fn assert_days(app: &EasyHarvest, who: Person, carried: [f64; 4], per_year: [u32; 5]) {
     let inputs = |year| app.year_inputs(who, year).unwrap();
     let found = [2022, 2023, 2024, 2025].map(|year| inputs(year).carried.vacation_days);
     let is_right = found

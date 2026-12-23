@@ -43,6 +43,7 @@ mod tests {
     use super::*;
     use crate::migrate::{copy_data_files, holds_data};
     use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
+    use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
     use easy_harvest_core::state::pensum_history::{ComputedCarryover, ComputedFor, PersonPensum};
     use easy_harvest_core::time::Date;
 
@@ -61,6 +62,7 @@ mod tests {
             carryover: BTreeMap::new(),
             recalculate_from: None,
             computed_for: None,
+            extra_vacation: ExtraVacationDays::default(),
         }
     }
 
@@ -195,6 +197,81 @@ mod tests {
         assert_eq!(saved["2025"].get("vacation_days_per_year"), None);
         assert_eq!(saved["2026"]["vacation_days_per_year"], 27);
         assert_eq!(*loaded(dir.path()), *history);
+    }
+
+    #[test]
+    fn extra_vacation_is_saved_with_the_person_and_left_out_without_any() {
+        let dir = folder();
+        let mut history = loaded(dir.path());
+        let own = history.own.as_mut().unwrap();
+        own.extra_vacation.add(2027, 5.0, "gift".into());
+        history.save(dir.path()).unwrap();
+        let saved = json_in(dir.path());
+        assert_eq!(
+            saved["own"]["extra_vacation"],
+            json!({"next_id": 1, "years": {"2027": [{"id": 0, "days": 5.0, "note": "gift"}]}})
+        );
+        assert_eq!(saved["members"]["7"].get("extra_vacation"), None);
+        assert_eq!(*loaded(dir.path()), *history);
+    }
+
+    /// The extra vacation of the user and of member 7.
+    fn extra_of(history: &PensumHistory) -> [&ExtraVacationDays; 2] {
+        let own = history.own.as_ref().unwrap();
+        [&own.extra_vacation, &history.members[&7].extra_vacation]
+    }
+
+    fn everyone(history: &mut PensumHistory) -> [&mut PersonPensum; 2] {
+        let member = history.members.get_mut(&7).unwrap();
+        [history.own.as_mut().unwrap(), member]
+    }
+
+    fn give(history: &mut PensumHistory, days: f64) {
+        for person in everyone(history) {
+            person.extra_vacation.add(2027, days, "gift".into());
+        }
+    }
+
+    #[test]
+    fn the_first_extra_days_of_two_sessions_are_both_kept() {
+        let dir = folder();
+        let (mut a, mut b) = (loaded(dir.path()), loaded(dir.path()));
+        give(&mut a, 5.0);
+        a.save(dir.path()).unwrap();
+        give(&mut b, 2.0);
+        b.save(dir.path()).unwrap();
+        for extra in extra_of(&loaded(dir.path())) {
+            let found: Vec<_> = extra.of_year(2027).iter().map(|e| (e.id, e.days)).collect();
+            assert_eq!(found, [(0, 5.0), (1, 2.0)]);
+            assert_eq!((extra.next_id, extra.total(2027)), (2, 7.0));
+        }
+    }
+
+    #[test]
+    fn extra_days_added_there_stay_when_the_only_ones_are_deleted_here() {
+        let dir = folder();
+        let mut before = loaded(dir.path());
+        give(&mut before, 5.0);
+        before.save(dir.path()).unwrap();
+        for adds_first in [true, false] {
+            write(dir.path(), &serde_json::to_string(&*before).unwrap());
+            let [mut deleting, mut adding] = [(); 2].map(|()| loaded(dir.path()));
+            for person in everyone(&mut deleting) {
+                assert!(person.extra_vacation.remove(0));
+            }
+            give(&mut adding, 2.0);
+            let mut sessions = [deleting, adding];
+            if adds_first {
+                sessions.reverse();
+            }
+            for mut session in sessions {
+                session.save(dir.path()).unwrap();
+            }
+            for extra in extra_of(&loaded(dir.path())) {
+                let ids: Vec<_> = extra.of_year(2027).iter().map(|e| e.id).collect();
+                assert_eq!((ids, extra.total(2027)), (vec![1], 2.0), "{adds_first}");
+            }
+        }
     }
 
     /// Days taken over from hours have as many digits as a number can have.
@@ -392,9 +469,10 @@ mod tests {
     /// The other session's calculation does not know the change made here.
     #[test]
     fn a_changed_pensum_keeps_the_mark_another_session_cleared() {
-        let edits: [fn(&mut PersonPensum); 2] = [
+        let edits: [fn(&mut PersonPensum); 3] = [
             |own| change(own, 3, 0.8),
             |own| own.pensum.initial = pct(0.9),
+            |own| own.extra_vacation.add(2025, 5.0, "gift".into()),
         ];
         for edit in edits {
             for (seen, mine, theirs, left) in [

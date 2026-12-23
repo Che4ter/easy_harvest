@@ -1654,6 +1654,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
         days_remaining: 24.0,
         total_days: 25.0,
         carryover_days: 0.0,
+        extra_days: 0.0,
     });
     app.year_balance = Some(zero_balance());
     app.holiday_stats = Some(zero_holiday_stats());
