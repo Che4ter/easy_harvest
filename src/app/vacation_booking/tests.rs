@@ -16,17 +16,19 @@ fn two_days() -> VacationBooking {
     VacationBooking {
         entries: DAYS
             .into_iter()
-            .map(|day| CreateTimeEntry {
-                project_id: 10,
-                task_id: 1,
-                spent_date: day.to_owned(),
-                hours: Some(8.0),
-                notes: None,
+            .map(|day| NewVacation {
+                entry: CreateTimeEntry {
+                    project_id: 10,
+                    task_id: 1,
+                    spent_date: day.to_owned(),
+                    hours: Some(8.0),
+                    notes: None,
+                },
+                limit: 8.0,
             })
             .collect(),
         user_id: 1,
         holiday_task_ids: vec![1],
-        day_limits: DAYS.into_iter().map(|day| (day.to_owned(), 8.0)).collect(),
         allow_double: false,
     }
 }
@@ -122,7 +124,7 @@ async fn days_that_cannot_be_checked_are_named_as_possible() {
 }
 
 /// The entries of `from` to `to` for someone with 41 hours a week.
-fn built(from: &str, to: &str) -> Result<Vec<CreateTimeEntry>, VacationEntriesError> {
+fn built(from: &str, to: &str) -> Result<Vec<NewVacation>, VacationEntriesError> {
     let hours = WorkHours {
         weekly: 41.0,
         pensum: Pensum::constant(Percentage::FULL),
@@ -142,7 +144,7 @@ fn build_vacation_entries_skips_weekends_and_full_holidays() {
     // 1 August is the national day.
     let entries = built("2025-07-31", "2025-08-01").unwrap();
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].spent_date, "2025-07-31");
+    assert_eq!(entries[0].entry.spent_date, "2025-07-31");
 }
 
 #[test]
@@ -172,7 +174,7 @@ fn only_more_than_a_full_day_is_double() {
 
     let mut halves = two_days();
     for day in &mut halves.entries {
-        day.hours = Some(4.0);
+        day.entry.hours = Some(4.0);
     }
     assert_eq!(halves.double_days(&[vacation(4.01)]), vec![]);
 }

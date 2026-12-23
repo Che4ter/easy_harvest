@@ -45,14 +45,23 @@ impl<'a> DayRule<'a> {
     }
 }
 
-/// The days of a range that are booked, each with its hours: those from the first work day on
-/// that expect work, so also half holidays.
+/// A day of a range that is booked.
+#[derive(Debug, Clone, Copy)]
+struct DayToBook {
+    date: Date,
+    hours: f64,
+    /// The hours expected on it: the most vacation it can hold.
+    target: f64,
+}
+
+/// The days of a range that are booked: those from the first work day on that expect work, so also
+/// half holidays.
 fn days_to_book(
     from: Date,
     to: Date,
     vacation_year: i32,
     rule: &DayRule<'_>,
-) -> Result<Vec<(Date, f64)>, VacationEntriesError> {
+) -> Result<Vec<DayToBook>, VacationEntriesError> {
     if from.year() != vacation_year || to.year() != vacation_year {
         return Err(VacationEntriesError::WrongYear { vacation_year });
     }
@@ -67,8 +76,12 @@ fn days_to_book(
     let days: Vec<_> = std::iter::successors(Some(from), |d| d.add_days(1))
         .take_while(|&d| d <= to)
         .filter(|&d| rule.first_work_day.is_none_or(|first| d >= first))
-        .filter(|&d| rule.hours.target(d, &holidays) > 0.0)
-        .map(|d| (d, rule.hours.vacation_hours(d, rule.full_day, &holidays)))
+        .map(|date| DayToBook {
+            date,
+            hours: rule.hours.vacation_hours(date, rule.full_day, &holidays),
+            target: rule.hours.target(date, &holidays),
+        })
+        .filter(|day| day.target > 0.0)
         .collect();
     if days.is_empty() {
         return Err(VacationEntriesError::NoWorkdays);
@@ -84,18 +97,29 @@ pub(super) fn build_vacation_entries(
     rule: &DayRule<'_>,
     project_id: i64,
     task_id: i64,
-) -> Result<Vec<CreateTimeEntry>, VacationEntriesError> {
+) -> Result<Vec<NewVacation>, VacationEntriesError> {
     let days = days_to_book(from, to, vacation_year, rule)?;
     Ok(days
         .into_iter()
-        .map(|(date, hours)| CreateTimeEntry {
-            project_id,
-            task_id,
-            spent_date: date.iso(),
-            hours: Some(hours),
-            notes: None,
+        .map(|day| NewVacation {
+            entry: CreateTimeEntry {
+                project_id,
+                task_id,
+                spent_date: day.date.iso(),
+                hours: Some(day.hours),
+                notes: None,
+            },
+            limit: day.target,
         })
         .collect())
+}
+
+/// An entry to create.
+#[derive(Debug)]
+pub(super) struct NewVacation {
+    pub(super) entry: CreateTimeEntry,
+    /// The vacation its date can hold.
+    pub(super) limit: f64,
 }
 
 /// What the form would book now.
@@ -124,11 +148,9 @@ impl std::fmt::Display for PlannedVacation {
 /// A range to book. The entries share one project and task and are sorted by date.
 #[derive(Debug)]
 pub(super) struct VacationBooking {
-    pub(super) entries: Vec<CreateTimeEntry>,
+    pub(super) entries: Vec<NewVacation>,
     pub(super) user_id: i64,
     pub(super) holiday_task_ids: Vec<i64>,
-    /// The vacation a date of the range can hold: its target.
-    pub(super) day_limits: BTreeMap<String, f64>,
     /// The user was told about days that are booked already and wants them again.
     pub(super) allow_double: bool,
 }
@@ -164,8 +186,8 @@ impl VacationBooking {
     /// The first and last date as Harvest writes them; `None` for an empty range.
     fn range(&self) -> Option<(&str, &str)> {
         Some((
-            &self.entries.first()?.spent_date,
-            &self.entries.last()?.spent_date,
+            &self.entries.first()?.entry.spent_date,
+            &self.entries.last()?.entry.spent_date,
         ))
     }
 
@@ -180,15 +202,12 @@ impl VacationBooking {
         self.entries
             .iter()
             .filter(|new| {
-                let date = new.spent_date.as_str();
-                booked
-                    .get(date)
-                    .zip(self.day_limits.get(date))
-                    .is_some_and(|(hours, limit)| {
-                        hours + new.hours.unwrap_or(0.0) > limit + ROUNDING_HOURS
-                    })
+                let booked = booked.get(new.entry.spent_date.as_str());
+                booked.is_some_and(|hours| {
+                    hours + new.entry.hours.unwrap_or(0.0) > new.limit + ROUNDING_HOURS
+                })
             })
-            .filter_map(|new| Date::parse_iso(&new.spent_date))
+            .filter_map(|new| Date::parse_iso(&new.entry.spent_date))
             .collect()
     }
 
@@ -197,10 +216,9 @@ impl VacationBooking {
     fn left_behind(&self, before: &BTreeSet<i64>, now: &[TimeEntry]) -> Vec<Date> {
         let own = |e: &&TimeEntry| {
             !before.contains(&e.id)
-                && self
-                    .entries
-                    .first()
-                    .is_some_and(|n| n.project_id == e.project.id && n.task_id == e.task.id)
+                && self.entries.first().is_some_and(|n| {
+                    n.entry.project_id == e.project.id && n.entry.task_id == e.task.id
+                })
         };
         let days: BTreeSet<Date> = now
             .iter()
@@ -230,7 +248,7 @@ pub(super) async fn book_all_or_undo(
     }
 
     let mut created: Vec<TimeEntry> = Vec::new();
-    for entry in &booking.entries {
+    for NewVacation { entry, .. } in &booking.entries {
         let e = match client.create_time_entry(entry).await {
             Ok(done) => {
                 created.push(done);
@@ -288,8 +306,8 @@ impl EasyHarvest {
         let rule = DayRule::new(&self.settings, &hours, form.full_day);
         let days = days_to_book(from, to, self.vacation.year, &rule).ok()?;
         Some(PlannedVacation {
-            days: days.iter().map(|&(date, h)| hours.days(h, date)).sum(),
-            hours: days.iter().map(|&(_, h)| h).sum(),
+            days: days.iter().map(|day| hours.days(day.hours, day.date)).sum(),
+            hours: days.iter().map(|day| day.hours).sum(),
             entries: days.len(),
         })
     }
@@ -305,7 +323,7 @@ impl EasyHarvest {
                 days_to_book(day, day, self.vacation.year, &rule).ok()
             });
             match booked.as_deref() {
-                Some(&[(_, h)]) => format!("{name}  ({h:.2}h)"),
+                Some([day]) => format!("{name}  ({:.2}h)", day.hours),
                 _ => name.to_owned(),
             }
         };
@@ -313,19 +331,7 @@ impl EasyHarvest {
     }
 
     /// Sends the entries of the form. One booking runs at a time, whatever form is open.
-    pub(super) fn start_vacation_booking(
-        &mut self,
-        entries: Vec<CreateTimeEntry>,
-    ) -> Task<Message> {
-        let hours = self.work_hours(Person::Own);
-        let day_limits = entries
-            .iter()
-            .filter_map(|entry| {
-                let date = Date::parse_iso(&entry.spent_date)?;
-                let target = hours.target(date, &swiss_public_holidays(date.year()));
-                Some((entry.spent_date.clone(), target))
-            })
-            .collect();
+    pub(super) fn start_vacation_booking(&mut self, entries: Vec<NewVacation>) -> Task<Message> {
         let busy = self.vacation.booking;
         let request = self.own_requests(self.harvest_user_id);
         let Some(form) = &mut self.vacation.form else {
@@ -348,7 +354,6 @@ impl EasyHarvest {
             entries,
             user_id,
             holiday_task_ids: self.settings.holiday_task_ids.clone(),
-            day_limits,
             allow_double: std::mem::take(&mut form.allow_double),
         };
         self.vacation.booking = true;
