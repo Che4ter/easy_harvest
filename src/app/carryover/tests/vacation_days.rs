@@ -120,9 +120,9 @@ async fn a_deleted_year_uses_todays_number() {
     }
 }
 
-/// Neither says with which number it was calculated.
+/// It does not say with which number it was calculated.
 #[tokio::test]
-async fn for_taken_over_and_typed_results_todays_number_counts() {
+async fn for_a_typed_result_todays_number_counts() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = all_days_taken(dir.path()).await;
     raise(&mut app);
@@ -133,9 +133,70 @@ async fn for_taken_over_and_typed_results_todays_number_counts() {
     app.settings.carryover.insert(2023, typed.clone());
     app.team_settings.members[0].carryover.insert(2023, typed);
     for who in BOTH {
-        change(&mut app, who, |person| {
-            person.carryover.insert(2025, adopted(0.0, 0.0));
-        });
-        assert_days(&app, who, [0.0; 4], [25, 27, 25, 27, 27]);
+        assert_days(&app, who, [0.0; 4], [25, 27, 25, 25, 27]);
     }
+}
+
+/// Everyone since 2024 with all of last year's 25 days left, as v1.13.0 stored it: 25 days of
+/// 8.2 hours.
+fn taken_over(dir: &Path, url: &str) -> EasyHarvest {
+    let mut app = app(dir, url, 2024);
+    let into = |holiday_hours| YearCarryover {
+        holiday_hours,
+        ..Default::default()
+    };
+    let old = BTreeMap::from([(2024, into(0.0)), (2025, into(205.0))]);
+    app.settings.carryover = old.clone();
+    app.team_settings.members[0].carryover = old;
+    app
+}
+
+/// The number is known only while it is taken over. A raise and a pensum change entered late are
+/// an ordinary January.
+#[tokio::test]
+async fn a_year_taken_over_keeps_the_number_of_that_moment() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _) = stub(|_, _| entry_list(&[]));
+    let mut app = taken_over(dir.path(), &url);
+    app.change_history(|_| {}).unwrap();
+    raise(&mut app);
+    for who in BOTH {
+        assert_eq!(
+            app.year_inputs(who, 2024).unwrap().holiday_days_per_year,
+            25
+        );
+        change(&mut app, who, |person| {
+            let change = PensumChange {
+                percentage: pct(80.0),
+            };
+            person.pensum.changes.insert(d(2024, 7, 1), change);
+        });
+        calculate(&mut app, who).await;
+        let this_year = app.year_inputs(who, 2025).unwrap();
+        let (carried, all) = (
+            this_year.carried.vacation_days,
+            this_year.total_holiday_days(),
+        );
+        assert!((carried - 25.0).abs() < 1e-6, "{who:?}: {carried}");
+        assert!((all - 52.0).abs() < 1e-6, "{who:?}: {all}");
+    }
+}
+
+/// v1.13.0 runs on another computer and adds Kim there, whose last year it calculated.
+#[tokio::test]
+async fn a_person_who_arrives_later_is_taken_over_with_the_number_of_that_moment() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = taken_over(dir.path(), NOBODY);
+    app.change_history(|_| {}).unwrap();
+    let mut kim = app.team_settings.members[0].clone();
+    kim.harvest_user_id = 10;
+    kim.total_holiday_days_per_year = 30;
+    app.team_settings.members.push(kim);
+    app.change_history(|_| {}).unwrap();
+    app.team_settings
+        .member_mut(10)
+        .unwrap()
+        .total_holiday_days_per_year = 20;
+    let last_year = app.year_inputs(Person::Member(10), 2024).unwrap();
+    assert_eq!(last_year.holiday_days_per_year, 30);
 }

@@ -121,10 +121,12 @@ pub(super) fn constant(percentage: Percentage) -> PersonPensum {
     }
 }
 
-/// The entry of a person of whom only the old fields are known. Typed carryovers stay there.
+/// The entry of a person of whom only the old fields are known. Typed carryovers stay there. The
+/// `days_per_year` of this moment are noted: no file says later which number the years had.
 fn adopted(
     share: f64,
     carryover: &BTreeMap<i32, YearCarryover>,
+    days_per_year: u32,
     computed_for: ComputedFor,
 ) -> PersonPensum {
     let person = constant(old_percentage(share));
@@ -140,7 +142,7 @@ fn adopted(
                 vacation_days: entry.vacation_days(year, &hours),
                 overtime_hours: entry.overtime_hours,
                 adopted: true,
-                vacation_days_per_year: None,
+                vacation_days_per_year: Some(days_per_year),
             };
             (year, computed)
         })
@@ -162,14 +164,18 @@ pub(super) fn adopt_missing(
     history.own.get_or_insert_with(|| {
         own_before.cloned().unwrap_or_else(|| {
             let current = basis(settings, settings.first_work_day);
-            adopted(settings.work_percentage, &settings.carryover, current)
+            let days_per_year = settings.total_holiday_days_per_year;
+            let (share, old) = (settings.work_percentage, &settings.carryover);
+            adopted(share, old, days_per_year, current)
         })
     });
     for member in &team.members {
         let entry = history.members.entry(member.harvest_user_id);
         entry.or_insert_with(|| {
             let current = basis(settings, member.first_work_day);
-            adopted(member.work_percentage, &member.carryover, current)
+            let days_per_year = member.total_holiday_days_per_year;
+            let (share, old) = (member.work_percentage, &member.carryover);
+            adopted(share, old, days_per_year, current)
         });
     }
 }

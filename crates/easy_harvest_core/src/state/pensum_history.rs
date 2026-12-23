@@ -53,9 +53,9 @@ pub struct ComputedCarryover {
     /// pensum change that affects it.
     #[serde(default)]
     pub adopted: bool,
-    /// The vacation days per year the year before was calculated with, so that another number
-    /// later does not change what a past year left. `None` for an adopted one and when it was
-    /// not noted: then the number in the settings counts.
+    /// The vacation days per year the year before was calculated with, or that were set when it was
+    /// adopted, so that another number later does not change what a past year left. `None` when
+    /// it was not noted: then the number in the settings counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vacation_days_per_year: Option<u32>,
 }
