@@ -17,6 +17,7 @@ test-utils = []
 
 [dependencies]
 easy_harvest_core = { workspace = true }
+easy_harvest_http = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

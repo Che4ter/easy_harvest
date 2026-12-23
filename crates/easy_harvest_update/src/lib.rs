@@ -21,28 +21,14 @@ fn user_agent(app_version: &str) -> String {
     format!("easy-harvest/{app_version}")
 }
 
-/// The limit for opening the connection (TCP and TLS) of every request; an unreachable host
-/// fails after this instead of after the whole-request limit.
-const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// The builder of every HTTP client of this crate: `timeout` for the whole request, the
-/// connect limit, HTTPS only.
-fn client_builder(timeout: std::time::Duration) -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .timeout(timeout)
-        .connect_timeout(CONNECT_TIMEOUT)
-        .https_only(true)
-}
-
-/// The HTTP client for a request to `url`, limited to `timeout`.
-fn http_client(timeout: std::time::Duration, url: &str) -> reqwest::Result<reqwest::Client> {
-    let builder = client_builder(timeout);
+/// The builder of the HTTP client for a request to `url`, limited to `timeout`.
+fn client_builder(timeout: std::time::Duration, url: &str) -> reqwest::ClientBuilder {
+    let builder = easy_harvest_http::client_builder(timeout);
     if plain_http_allowed(url) {
         builder.https_only(false)
     } else {
         builder
     }
-    .build()
 }
 
 /// A release build accepts HTTPS only.
@@ -70,7 +56,8 @@ mod tests {
     /// RSSEC-09: an unreachable host fails after the connect limit, not the request limit.
     #[test]
     fn client_builder_sets_both_timeouts() {
-        let config = format!("{:?}", client_builder(std::time::Duration::from_secs(42)));
+        let timeout = std::time::Duration::from_secs(42);
+        let config = format!("{:?}", client_builder(timeout, "https://example.com/bin"));
         assert!(config.contains("connect_timeout: 10s"), "{config}");
         assert!(config.contains("timeout: 42s"), "{config}");
     }

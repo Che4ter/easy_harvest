@@ -13,6 +13,7 @@ license = "GPL-3.0-or-later"
 # Internal crates (ADR-0006).
 easy_harvest_core = { path = "crates/easy_harvest_core" }
 easy_harvest_harvest = { path = "crates/easy_harvest_harvest" }
+easy_harvest_http = { path = "crates/easy_harvest_http" }
 easy_harvest_platform = { path = "crates/easy_harvest_platform" }
 easy_harvest_store = { path = "crates/easy_harvest_store" }
 easy_harvest_update = { path = "crates/easy_harvest_update" }

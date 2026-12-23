@@ -86,7 +86,7 @@ pub fn verify_checksum(bytes: &[u8], expected_hex: &str) -> bool {
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateError {
     /// The request got no whole answer. The address in the error has no query.
-    #[error("{}", no_answer_text(.0))]
+    #[error("{}", easy_harvest_http::no_answer_text("GitHub", .0))]
     Http(#[source] reqwest::Error),
     /// The server answers with a non-success status.
     #[error("GitHub answered with an error ({}).", .status.as_u16())]
@@ -109,24 +109,8 @@ const UNREADABLE: &str = "GitHub sent an answer the app cannot read.";
 
 impl From<reqwest::Error> for UpdateError {
     /// Removes the query of the address: GitHub signs the one a download is redirected to.
-    fn from(mut e: reqwest::Error) -> Self {
-        if let Some(url) = e.url_mut() {
-            url.set_query(None);
-        }
-        Self::Http(e)
-    }
-}
-
-fn no_answer_text(e: &reqwest::Error) -> &'static str {
-    // A connection that is not opened in time is both.
-    if e.is_connect() {
-        "GitHub cannot be reached. Check your internet connection."
-    } else if e.is_timeout() {
-        "GitHub did not answer in time."
-    } else if e.is_builder() {
-        "The request to GitHub could not be prepared."
-    } else {
-        "The connection to GitHub broke off."
+    fn from(e: reqwest::Error) -> Self {
+        Self::Http(easy_harvest_http::without_query(e))
     }
 }
 
@@ -147,7 +131,8 @@ pub(crate) async fn http_get(
     app_version: &str,
     accept: &str,
 ) -> Result<reqwest::Response, UpdateError> {
-    let client = crate::http_client(std::time::Duration::from_secs(timeout_secs), url)?;
+    let client =
+        crate::client_builder(std::time::Duration::from_secs(timeout_secs), url).build()?;
     let resp = client
         .get(url)
         .header("User-Agent", crate::user_agent(app_version))

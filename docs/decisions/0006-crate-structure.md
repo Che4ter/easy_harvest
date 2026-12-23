@@ -204,6 +204,22 @@ The test-only features of core, the store, harvest and update are named `test-ut
 above and in the spec are updated. The test helper that becomes `pub` is
 `Time::minus_minutes` (first written as `LocalDateTime::minus_minutes`).
 
+## Amendment 1 (2026-12-23): a crate for what both HTTP clients share
+
+`easy_harvest_harvest` and `easy_harvest_update` each held a copy of the client's limits, of the
+text for a request without an answer and of the cut of the query. The review before the rollout
+asked for more in both: the cause of a failed connection, and one more try with a new client.
+Two copies of that would drift apart. So there is a sixth library crate:
+
+| Crate | Holds | Normal dependencies |
+|---|---|---|
+| `easy_harvest_http` | what the requests to Harvest and to GitHub have in common; it knows neither service | reqwest |
+
+**Layers** changes in one point: harvest and update may depend on `easy_harvest_http`, which depends
+on no internal crate. harvest, store, platform and update still do not depend on each other. The
+dependency set of the updater does not grow: `easy_harvest_http` names only crates that reqwest
+brings in anyway.
+
 ## More Information
 
 Related: [ADR-0004](0004-error-handling.md) (error types per layer, `secret`),

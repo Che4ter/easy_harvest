@@ -16,7 +16,7 @@ use easy_harvest_core::secret::ApiToken;
 #[derive(Debug, thiserror::Error)]
 pub enum HarvestError {
     /// The request got no whole answer. The address in the error has no query.
-    #[error("{}", no_answer_text(.0))]
+    #[error("{}", easy_harvest_http::no_answer_text("Harvest", .0))]
     Http(#[source] reqwest::Error),
     #[error("Authentication failed. Please check your API token and Account ID.")]
     Unauthorized,
@@ -39,24 +39,8 @@ pub enum HarvestError {
 
 impl From<reqwest::Error> for HarvestError {
     /// Removes the query of the address: it names the user and the dates asked for.
-    fn from(mut e: reqwest::Error) -> Self {
-        if let Some(url) = e.url_mut() {
-            url.set_query(None);
-        }
-        Self::Http(e)
-    }
-}
-
-fn no_answer_text(e: &reqwest::Error) -> &'static str {
-    // A connection that is not opened in time is both.
-    if e.is_connect() {
-        "Harvest cannot be reached. Check your internet connection."
-    } else if e.is_timeout() {
-        "Harvest did not answer in time."
-    } else if e.is_builder() {
-        "The request to Harvest could not be prepared."
-    } else {
-        "The connection to Harvest broke off."
+    fn from(e: reqwest::Error) -> Self {
+        Self::Http(easy_harvest_http::without_query(e))
     }
 }
 
@@ -75,7 +59,7 @@ impl HarvestError {
     #[must_use]
     pub fn outcome_unknown(&self) -> bool {
         match self {
-            Self::Http(e) => !(e.is_connect() || e.is_builder()),
+            Self::Http(e) => !easy_harvest_http::nothing_was_sent(e),
             Self::Api { status } => *status >= 500,
             Self::Unreadable { .. } | Self::TooLarge => true,
             Self::Unauthorized | Self::RateLimited { .. } | Self::InvalidHeader(_) => false,
@@ -99,19 +83,10 @@ impl std::fmt::Debug for HarvestClient {
 /// The whole-request limit of every Harvest call.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The limit for opening the connection (TCP and TLS); an unreachable host fails after this
-/// instead of after the whole-request limit.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// The builder of every Harvest HTTP client: request and connect timeouts, HTTPS only, no
-/// redirects (the API sends none, and following one would hand the body and account ID to
-/// another host).
+/// The builder of every Harvest HTTP client. It follows no redirects: the API sends none, and
+/// following one would hand the body and account ID to another host.
 fn client_builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .timeout(REQUEST_TIMEOUT)
-        .connect_timeout(CONNECT_TIMEOUT)
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
+    easy_harvest_http::client_builder(REQUEST_TIMEOUT).redirect(reqwest::redirect::Policy::none())
 }
 
 /// The longest wait on a 429 `Retry-After` before the next try. The value comes from the

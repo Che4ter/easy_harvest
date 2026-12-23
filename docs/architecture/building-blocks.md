@@ -7,10 +7,11 @@ easy_harvest (root package: main.rs, lib.rs)
   app        iced daemon: state, Message, update, view, subscription
   ui         view functions per page and shared widgets
   logging    log folder and file subscriber
-     |-> easy_harvest_harvest   Harvest API client           -> core
+     |-> easy_harvest_harvest   Harvest API client           -> core, http
      |-> easy_harvest_store     JSON load/save, token storage -> core
      |-> easy_harvest_platform  tray, autostart              -> core (not on macOS)
-     |-> easy_harvest_update    release check, installer
+     |-> easy_harvest_update    release check, installer     -> http
+     |-> easy_harvest_http      what the requests to Harvest and GitHub share
      |-> easy_harvest_core      time, secret, models, holidays, pensum, stats, unsubmitted,
                                 budget_split, state (pure code and persisted data types)
 ```
@@ -18,7 +19,7 @@ easy_harvest (root package: main.rs, lib.rs)
 ## Codemap
 
 A workspace ([ADR-0006](../decisions/0006-crate-structure.md)): the root package and, under
-`crates/`, `easy_harvest_core`, `easy_harvest_harvest`, `easy_harvest_store`,
+`crates/`, `easy_harvest_core`, `easy_harvest_http`, `easy_harvest_harvest`, `easy_harvest_store`,
 `easy_harvest_platform` and `easy_harvest_update`. Code names a crate module by its crate path
 (`easy_harvest_core::time`, `easy_harvest_store::settings`); the root re-exports none of them.
 Every module with submodules is `foo.rs` plus `foo/`.
@@ -89,7 +90,13 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `budget_split` | budget hours per project and per person | `ManagedBudget`, `PersonSplit`, `Segment`, `compute_person_split` |
 | `state` | persisted data: `settings`, `work_day`, `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`, `pensum_history` (the pensum of the user and each team member with the carryover computed from it), `midnight_split` (ends an open work day at 24:00 and continues it on each later date up to today; zone and instant are arguments); data and pure methods only (the legacy budget format converts in `LegacyProjectBudgets::into_store`), no file I/O | `Settings` (`new`, `normalized`), `WorkDay` (times with optional UTC offsets; `DayEnd` for a 24:00 end, `Stamp` for a time with its offset), `split_open_day` and `SplitOutcome`, `latest_open_before`, `WorkPhase`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings`, `UpdateChannel` (the `update_channel` setting: `Stable` by default, `Test` for beta releases; it is written to `settings.json` only when `Test`) |
 
-### `easy_harvest_harvest` (depends on core)
+### `easy_harvest_http` (no internal dependency)
+
+| Module | Role | Key types and functions |
+|---|---|---|
+| `lib.rs` | what the requests to Harvest and to GitHub have in common: the limits of a client (time, HTTPS only), what the user is told when no answer comes, and whether anything was sent | `client_builder`, `no_answer_text`, `without_query`, `nothing_was_sent` |
+
+### `easy_harvest_harvest` (depends on core and http)
 
 | Module | Role | Key types and functions |
 |---|---|---|
@@ -114,7 +121,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `tray` | system tray icon and menu; compiled everywhere except macOS | `Tray`, `TrayEvent`, `TrayAction`, `TrayError` |
 | `autostart` | per-platform autostart entry and the freedesktop icon install | `AutostartError`, `enable`, `disable`, `is_enabled` |
 
-### `easy_harvest_update` (no internal dependency)
+### `easy_harvest_update` (depends on http)
 
 | Module | Role | Key types and functions |
 |---|---|---|
@@ -135,7 +142,7 @@ Each is an absence rule with its check.
 | No persisted-format change | `crates/easy_harvest_store/tests/persisted_format.rs` |
 | No API token in `Debug` or `Display` output | `secret` unit tests |
 | No non-test file over 800 lines beyond its budget | `tests/file_size.rs` |
-| No dependency from a library crate to the root package; core depends on no internal crate; none between harvest, store, platform and update | cargo: a crate names only the crates its `Cargo.toml` lists, and no cycle; core's list by `scripts/check-core-deps.sh`; a new edge in another member's `Cargo.toml` by review (RSDESIGN-02). Inside the root package `app` and `ui` may name each other |
+| No dependency from a library crate to the root package; core and http depend on no internal crate; none between harvest, store, platform and update | cargo: a crate names only the crates its `Cargo.toml` lists, and no cycle; core's list by `scripts/check-core-deps.sh`; a new edge in another member's `Cargo.toml` by review (RSDESIGN-02). Inside the root package `app` and `ui` may name each other |
 | No runtime, I/O, GUI or OS crate in core's dependencies; no tempfile in its dev-dependencies | `scripts/check-core-deps.sh` (`cargo tree -p easy_harvest_core`, host and Windows target; gate and CI) |
 | No file, network, process, environment, thread or clock call in core, except the system time-zone lookup in `Timestamp::to_local` and `Zone::system`, which read `TZ` and the zone database through jiff; core tests call neither (they use `to_local_at_offset`, `Zone::named` and `Zone::utc`) | `clippy::disallowed_methods` with `crates/easy_harvest_core/clippy.toml`, which `scripts/check-disallowed.sh` checks (it repeats the root file; every path resolves); the jiff exception by review |
 | No `foo/mod.rs` (except `tests/common/mod.rs`, shared test helpers) | `clippy::mod_module_files` |

@@ -1160,11 +1160,19 @@ version = "1.12.0"
 dependencies = [
  "easy_harvest_core",
  "easy_harvest_harvest",
+ "easy_harvest_http",
  "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "easy_harvest_http"
+version = "1.12.0"
+dependencies = [
+ "reqwest",
 ]
 
 [[package]]
@@ -1200,6 +1208,7 @@ dependencies = [
 name = "easy_harvest_update"
 version = "1.12.0"
 dependencies = [
+ "easy_harvest_http",
  "easy_harvest_update",
  "reqwest",
  "serde_json",
