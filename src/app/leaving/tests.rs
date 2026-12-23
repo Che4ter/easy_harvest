@@ -2,7 +2,7 @@ use super::super::harvest_stub::{
     NOBODY, client, connected, entry, entry_json, entry_msg, messages, no_entries, stub,
 };
 use super::super::{
-    CreatedEntry, EntryMsg, ExtraVacationMsg, NavMsg, Page, Person, ProjectTrackingMsg, SaveError,
+    CreatedEntry, EntryMsg, ExtraVacationMsg, NavMsg, Person, ProjectTrackingMsg, SaveError,
     SaveRequest, SettingsMsg, StatsMsg, TeamMsg, VacationBookingError, VacationMsg, WorkDayMsg,
 };
 use super::*;

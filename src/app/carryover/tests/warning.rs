@@ -105,7 +105,7 @@ async fn a_closed_line_stays_closed_until_the_user_calculates_again() {
     };
     for day in [16, 17] {
         read_clock(&mut app, day).await;
-        assert_eq!(of_carryovers(&app), [String::new(); 0], "{day}");
+        assert_eq!(of_carryovers(&app), Vec::<String>::new(), "{day}");
     }
     run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
     assert_eq!(of_carryovers(&app), [own]);

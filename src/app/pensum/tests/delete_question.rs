@@ -250,10 +250,9 @@ pub(super) async fn assert_cancel_is_under_the_pointer(
         // The one beside "Confirm": a form has a "Cancel" too.
         let confirm = after.iter().find(|(text, _)| text == "Confirm").unwrap().1;
         // Both have the look of the button; that of a "\u{d7}" would be too small.
-        let padding = if padding == [8.0, 12.0] {
-            padding
-        } else {
-            [3.0, 8.0]
+        let padding = match padding {
+            [8.0, 12.0] => padding,
+            _ => [3.0, 8.0],
         };
         let mut found = buttons(&after, answer, padding);
         found.retain(|found| (found.center_y() - confirm.center_y()).abs() < 1.0);

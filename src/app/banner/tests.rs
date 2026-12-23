@@ -425,7 +425,8 @@ async fn a_day_that_did_not_load_recovers_with_the_clock() {
 
 #[tokio::test]
 async fn the_clock_asks_for_a_day_only_when_it_is_shown_and_missing() {
-    let cases: [(&str, fn(&mut EasyHarvest)); 5] = [
+    type Case = (&'static str, fn(&mut EasyHarvest));
+    let cases: [Case; 5] = [
         ("another page", |app| app.page = Page::Bookings),
         ("logged out", |app| app.client = None),
         ("a load that runs", |app| {

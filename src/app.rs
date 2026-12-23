@@ -310,7 +310,7 @@ pub struct EasyHarvest {
     /// own entries and not those of every member on their projects.
     pub harvest_user_id: Option<i64>,
     /// Requests to stop when the user logs out or changes the account.
-    account_requests: account::AccountRequests,
+    account_requests: Box<account::AccountRequests>,
     /// Whether the authenticated account has Harvest Administrator access.
     /// Resolved from `/v2/users/me` on each connect; not persisted, since it
     /// depends on the live token rather than a saved preference.
@@ -556,7 +556,7 @@ impl EasyHarvest {
             client: None,
             credentials,
             harvest_user_id: None,
-            account_requests: account::AccountRequests::default(),
+            account_requests: Box::default(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
             assignments_load: AssignmentsLoad::Waiting,
@@ -728,7 +728,7 @@ impl EasyHarvest {
             client: None,
             credentials: Box::new(easy_harvest_store::token::fake::MemoryStore::default()),
             harvest_user_id: None,
-            account_requests: account::AccountRequests::default(),
+            account_requests: Box::default(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
             assignments_load: AssignmentsLoad::Waiting,

@@ -54,12 +54,12 @@ impl EasyHarvest {
         }
 
         if let Some(notice) = &self.token_notice {
-            col = col.push(action_banner(notice.clone(), DANGER, Vec::new()));
+            col = col.push(action_banner(notice, DANGER, Vec::new()));
         }
 
         if let Some(notice) = &self.old_token_notice {
             col = col.push(action_banner(
-                notice.clone(),
+                notice,
                 WARNING,
                 vec![banner_btn("×", Message::NoticeClosed(Notice::OldToken))],
             ));
@@ -74,20 +74,16 @@ impl EasyHarvest {
         }
 
         if let Some(notice) = self.leaving_notice() {
-            col = col.push(action_banner(notice, ACCENT, Vec::new()));
+            col = col.push(action_banner(&notice, ACCENT, Vec::new()));
         }
 
         if self.zone.is_unknown() {
-            col = col.push(action_banner(
-                UNKNOWN_ZONE_NOTICE.to_owned(),
-                WARNING,
-                Vec::new(),
-            ));
+            col = col.push(action_banner(UNKNOWN_ZONE_NOTICE, WARNING, Vec::new()));
         }
 
         if let Some(err) = self.banner_text() {
             let close = banner_btn("×", Message::NoticeClosed(Notice::Errors));
-            col = col.push(action_banner(err, DANGER, vec![close]));
+            col = col.push(action_banner(&err, DANGER, vec![close]));
         }
 
         if self.show_unsubmitted_banner() {
@@ -253,11 +249,11 @@ fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element
 
 /// Full-width coloured bar: message on the left, buttons on the right. Each line of the message is
 /// about something else, so there is a gap between them.
-fn action_banner(
-    message: String,
+fn action_banner<'a>(
+    message: &str,
     background: Color,
-    actions: Vec<Element<'_, Message>>,
-) -> Element<'_, Message> {
+    actions: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
     let lines = message.lines().map(|line| {
         let line = text(line.to_owned()).font(FONT_REGULAR).size(13);
         line.color(Color::WHITE).into()
@@ -301,7 +297,7 @@ fn banner_btn(label: &str, msg: Message) -> Element<'_, Message> {
 
 fn impersonation_banner(name: &str) -> Element<'static, Message> {
     action_banner(
-        format!("Viewing {name} — read-only"),
+        &format!("Viewing {name} — read-only"),
         ACCENT,
         vec![banner_btn(
             "Exit",
@@ -312,7 +308,7 @@ fn impersonation_banner(name: &str) -> Element<'static, Message> {
 
 fn account_changed_banner() -> Element<'static, Message> {
     action_banner(
-        "The Harvest account was changed on another computer. Connect here too.".to_owned(),
+        "The Harvest account was changed on another computer. Connect here too.",
         WARNING,
         vec![banner_btn(
             "Open settings",
@@ -323,8 +319,7 @@ fn account_changed_banner() -> Element<'static, Message> {
 
 fn start_day_banner() -> Element<'static, Message> {
     action_banner(
-        "Easy Harvest does not know from when to count. Without that nothing is carried into a new year."
-            .to_owned(),
+        "Easy Harvest does not know from when to count. Without that nothing is carried into a new year.",
         WARNING,
         vec![
             banner_btn("Answer", Message::Setup(SetupMsg::AnswerStart)),
@@ -351,7 +346,7 @@ fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
         Message::Unsubmitted(UnsubmittedMsg::Dismiss),
     ));
     action_banner(
-        easy_harvest_core::unsubmitted::banner_text(&state.unsubmitted_weeks, today),
+        &easy_harvest_core::unsubmitted::banner_text(&state.unsubmitted_weeks, today),
         WARNING,
         actions,
     )
