@@ -18,6 +18,10 @@ use easy_harvest_core::holidays::YearCarryover;
 /// Enough for four digits and the padding.
 const YEAR_WIDTH: f32 = 72.0;
 
+/// Fits `2024 → 2025`: a year with a 1 is narrower, and the figures beside it start at the same
+/// place.
+const YEARS_WIDTH: f32 = 85.0;
+
 /// Fits "Overtime", so that the figures are in one column on two lines too.
 const LABEL_WIDTH: f32 = 52.0;
 
@@ -91,14 +95,14 @@ fn carryover_row<'a>(
         Message::Settings(SettingsMsg::CarryoverDelete(year)),
     );
     // The year before leaves it, this one starts with it.
-    let year_chip = container(
-        text(format!("{} → {}", year - 1, year))
-            .font(FONT_SEMIBOLD)
-            .size(13)
-            .color(ACCENT),
-    )
-    .style(|_| accent_chip_style(0.12, 0.30))
-    .padding([4, 10]);
+    let years = text(format!("{} → {}", year - 1, year))
+        .font(FONT_SEMIBOLD)
+        .size(13)
+        .color(ACCENT);
+    let year_chip =
+        container(column![years, Space::new().width(YEARS_WIDTH)].align_x(Alignment::Center))
+            .style(|_| accent_chip_style(0.12, 0.30))
+            .padding([4, 10]);
 
     let value = |label, content, color| {
         let content = text(content).font(FONT_SEMIBOLD).size(12).color(color);
@@ -127,7 +131,7 @@ fn carryover_row<'a>(
     });
     let row = row![
         year_chip,
-        Space::new().width(10),
+        Space::new().width(9),
         column![values, typed].spacing(2).width(Length::Fill),
         Space::new().width(4),
         container(edit).width(EDIT_WIDTH),

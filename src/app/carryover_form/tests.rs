@@ -275,7 +275,11 @@ async fn the_card_marks_typed_rows_and_only_they_have_an_edit_button() {
 async fn card_at(width: f32) -> (EasyHarvest, tempfile::TempDir, Vec<(String, Rectangle)>) {
     let dir = tempfile::tempdir().unwrap();
     let mut app = wheatley(dir.path());
-    for (year, vacation_days, overtime_hours) in [(2026, -12.5, -104.5), (2025, -100.0, -1000.0)] {
+    for (year, vacation_days, overtime_hours) in [
+        (2026, -12.5, -104.5),
+        (2025, -100.0, -1000.0),
+        (2022, 3.0, 12.5),
+    ] {
         let brought = BroughtAlong {
             year,
             vacation_days,
@@ -304,11 +308,12 @@ fn place(row: &[(String, Rectangle)], wanted: &str) -> Rectangle {
 async fn the_rows_of_the_card_have_the_same_columns() {
     for width in [520.0, 480.0] {
         let (_, _dir, texts) = card_at(width).await;
-        let rows = [2026, 2025, 2024].map(|year| row_of(&texts, year));
-        let chips = ["2025 → 2026", "2024 → 2025", "2023 → 2024"];
+        let rows = [2026, 2025, 2024, 2022].map(|year| row_of(&texts, year));
+        let chips = ["2025 → 2026", "2024 → 2025", "2023 → 2024", "2021 → 2022"];
+        let first_value = place(&rows[0], "Vacation");
         let same = |a: f32, b: f32| (a - b).abs() < 0.5;
         let (first_edit, first_delete) = (place(&rows[0], "Edit"), place(&rows[0], "\u{d7}"));
-        for ((row, chip), is_typed) in rows.iter().zip(chips).zip([true, true, false]) {
+        for ((row, chip), is_typed) in rows.iter().zip(chips).zip([true, true, false, true]) {
             let (chip, delete) = (place(row, chip), place(row, "\u{d7}"));
             assert!(same(delete.x, first_delete.x), "{width}: {row:?}");
             assert!(same(delete.center_y(), chip.center_y()), "{width}: {row:?}");
@@ -323,6 +328,7 @@ async fn the_rows_of_the_card_have_the_same_columns() {
                 assert!(same(note.x, place(row, "Vacation").x), "{width}: {row:?}");
             }
             let (vacation, overtime) = (place(row, "Vacation"), place(row, "Overtime"));
+            assert!(same(vacation.x, first_value.x), "{width}: {row:?}");
             let is_beside = same(vacation.y, overtime.y);
             let has_large_figures = row.iter().any(|(text, _)| text == "-1000.0h");
             let has_room = width > 500.0 && !has_large_figures;
