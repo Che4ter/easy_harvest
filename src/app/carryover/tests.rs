@@ -1011,6 +1011,7 @@ async fn the_statistics_page_stores_no_carryover() {
 }
 
 mod adjusted;
+mod any_order;
 mod extra_vacation;
 mod two_computers;
 mod typed;

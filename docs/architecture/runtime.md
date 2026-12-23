@@ -97,7 +97,8 @@ stands and no job runs, for example after an error, the note is "Carryover is no
 
 The app can stay in the tray for weeks while another computer changes the same folder. On each new
 day, when a page is opened and when the window is shown from the tray, `follow_other_computers`
-(`src/app/pensum/other_computers.rs`) takes over the team and `pensum_history.json`:
+(`src/app/pensum/other_computers.rs`) takes over the team, the adjustments, `pensum_history.json`
+and the settings:
 
 1. What changed follows in memory: the day target, the vacation page, the fields older versions
    read, a balance on screen. A list of bookings with the old hours, or their correction, ends. An

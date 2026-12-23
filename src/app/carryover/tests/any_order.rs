@@ -1,0 +1,200 @@
+//! Changes, jobs and looks on two computers in a random order.
+
+use super::adjusted::adjustments;
+use super::two_computers::{carried, give, harvest, push_adjustment, reduce, two_computers};
+use super::vacation_tasks::set_tasks;
+use super::*;
+
+/// A small xorshift generator: the same seed gives the same sequence everywhere.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from((self.0 >> 11) % u64::try_from(sides).unwrap()).unwrap()
+    }
+}
+
+/// Answers on their way, with the computer that waits for each.
+type Waiting = Vec<(usize, Message)>;
+
+async fn send_off(waiting: &mut Waiting, at: usize, task: Task<Message>) {
+    let answers = messages(task).await;
+    waiting.extend(answers.into_iter().map(|answer| (at, answer)));
+}
+
+/// Changes `edit` in `file` alone, as v1.13.0 or a folder that is half synced has it.
+fn edit_file(dir: &Path, file: &str, edit: impl FnOnce(&mut serde_json::Value)) {
+    let path = dir.join(file);
+    let mut json = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    edit(&mut json);
+    std::fs::write(path, json.to_string()).unwrap();
+}
+
+/// Takes the adjustments of `who` away, or enters 200 hours when there are none.
+fn toggle_adjustment(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32, is_marked: bool) {
+    let mut years = adjustments(app, who).years.clone().into_iter();
+    let entered = years.find(|(_, list)| !list.is_empty());
+    let year = entered.as_ref().map_or(year, |(year, _)| *year);
+    if is_marked {
+        assert!(app.mark_adjusted_year(who, year));
+    }
+    if entered.is_none() {
+        return push_adjustment(app, dir, who, year);
+    }
+    adjustments(app, who).adjustments_for_mut(year).clear();
+    match who {
+        Person::Own => app.overtime_adjustments.save(dir).unwrap(),
+        Person::Member(_) => app.team_settings.save(dir).unwrap(),
+    };
+}
+
+/// Lets nothing count as vacation, or `VACATION` again.
+fn toggled_tasks(tasks: &[i64]) -> Vec<i64> {
+    if tasks.is_empty() {
+        vec![VACATION]
+    } else {
+        Vec::new()
+    }
+}
+
+fn toggle_pensum(person: &mut PersonPensum, year: i32) {
+    if person.pensum.changes.is_empty() {
+        reduce(person, year.min(2024));
+    } else {
+        person.pensum.changes.clear();
+    }
+}
+
+/// One change, job, look or answer on one of the two computers, or a change that arrives in a file
+/// without a mark.
+async fn one_step(
+    dice: &mut Dice,
+    dir: &Path,
+    apps: &mut [EasyHarvest; 2],
+    waiting: &mut Waiting,
+) -> String {
+    let (at, who) = (dice.roll(2), BOTH[dice.roll(2)]);
+    let year = 2021 + i32::try_from(dice.roll(6)).unwrap();
+    let step = dice.roll(16);
+    let app = &mut apps[at];
+    let task = match step {
+        0 | 1 => {
+            give(app, who, year, 5.0);
+            app.start_carryover_job(who)
+        }
+        2 => {
+            let lists = stored(app, who).extra_vacation.years;
+            let ids: Vec<_> = lists.values().flatten().map(|entry| entry.id).collect();
+            if !ids.is_empty() {
+                let id = ids[dice.roll(ids.len())];
+                change(app, who, |person| assert!(person.extra_vacation.remove(id)));
+            }
+            app.start_carryover_job(who)
+        }
+        3 => {
+            change(app, who, |person| toggle_pensum(person, year));
+            app.start_carryover_job(who)
+        }
+        4 | 5 => {
+            toggle_adjustment(app, dir, who, year, true);
+            app.start_carryover_job(who)
+        }
+        6 => {
+            let tasks = match who {
+                Person::Own => &app.settings.holiday_task_ids,
+                Person::Member(id) => &app.team_settings.member(id).unwrap().holiday_task_ids,
+            };
+            set_tasks(app, dir, who, &toggled_tasks(tasks));
+            app.start_carryover_job(who)
+        }
+        7 => {
+            let mut history = easy_harvest_store::pensum_history::load(dir).0;
+            toggle_pensum(entry_mut(&mut history, who).unwrap(), year);
+            history.save(dir).unwrap();
+            Task::none()
+        }
+        8 => {
+            toggle_adjustment(app, dir, who, year, false);
+            Task::none()
+        }
+        9 => {
+            let toggle = |person: &mut serde_json::Value| {
+                let tasks = serde_json::from_value::<Vec<i64>>(person["holiday_task_ids"].take());
+                person["holiday_task_ids"] = toggled_tasks(&tasks.unwrap()).into();
+            };
+            match who {
+                Person::Own => edit_file(dir, "settings.json", toggle),
+                Person::Member(_) => edit_file(dir, "team_settings.json", |team| {
+                    toggle(&mut team["members"][0]);
+                }),
+            }
+            Task::none()
+        }
+        10 => app.follow_other_computers_on_page(),
+        _ if waiting.is_empty() => Task::none(),
+        _ => {
+            let (at, answer) = waiting.remove(dice.roll(waiting.len()));
+            let task = apps[at].update(answer);
+            send_off(waiting, at, task).await;
+            return format!("{at} answer");
+        }
+    };
+    send_off(waiting, at, task).await;
+    format!("{at} {who:?} {step} {year}")
+}
+
+/// Seeds that each end wrong without one of the checks in `pensum/marks.rs` or in the merge.
+const CHAMBERS: [u64; 6] = [3, 10, 73, 103, 308, 359];
+
+/// Whatever the order, both computers end with what a calculation from scratch gives. The numbers
+/// of the test chambers are the seeds.
+#[tokio::test]
+async fn in_any_order_both_end_with_the_right_carryover() {
+    let url = harvest();
+    for chamber in CHAMBERS {
+        let dir = tempfile::tempdir().unwrap();
+        let mut apps = two_computers(dir.path(), &url).await;
+        let mut dice = Dice(chamber.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let (mut waiting, mut log) = (Waiting::new(), Vec::new());
+        for _ in 0..20 {
+            log.push(one_step(&mut dice, dir.path(), &mut apps, &mut waiting).await);
+        }
+        while !waiting.is_empty() {
+            let (at, answer) = waiting.remove(0);
+            let task = apps[at].update(answer);
+            send_off(&mut waiting, at, task).await;
+        }
+        for at in [0, 1, 0, 1] {
+            let look = apps[at].follow_other_computers_on_page();
+            finish(&mut apps[at], look).await;
+        }
+        let numbers = apps.each_ref().map(|app| app.carryover_jobs.last_number);
+        for app in &mut apps {
+            let look = app.follow_other_computers_on_page();
+            finish(app, look).await;
+        }
+        let after = apps.each_ref().map(|app| app.carryover_jobs.last_number);
+        assert_eq!(
+            after, numbers,
+            "chamber {chamber} does not settle: {log:#?}"
+        );
+        let ends = apps.each_ref().map(|app| BOTH.map(|who| carried(app, who)));
+        for (n, who) in BOTH.into_iter().enumerate() {
+            let reset = apps[0].on_carryover_reset(who);
+            finish(&mut apps[0], reset).await;
+            let right = carried(&apps[0], who);
+            for end in &ends {
+                let mut pairs = end[n].iter().zip(&right);
+                let is_right = pairs.all(|(a, b)| is_same(a.0, b.0) && is_same(a.1, b.1));
+                assert!(
+                    is_right,
+                    "chamber {chamber}, {who:?}: {:?} instead of {right:?}: {log:#?}",
+                    end[n]
+                );
+            }
+        }
+    }
+}

@@ -1,5 +1,7 @@
 //! The tasks that count as vacation are chosen or changed after the past years were calculated.
 
+use super::extra_vacation::known_by_an_older_version;
+use super::two_computers::push_adjustment;
 use super::*;
 
 /// 25 days are booked on `VACATION` each year; with the wrong task all of them are left.
@@ -156,4 +158,31 @@ async fn a_job_for_the_mark_of_another_computer_counts_its_tasks() {
     here.take_over_history().unwrap();
     calculate(&mut here, Person::Own).await;
     assert_left(&here, Person::Own, [0.0; 4]);
+}
+
+/// v1.13.0 calculated them with the tasks and adjustments of its files.
+#[tokio::test]
+async fn adopted_figures_stay_until_the_tasks_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = known_by_an_older_version(dir.path(), NOBODY);
+    app.save_settings().unwrap();
+    for who in BOTH {
+        push_adjustment(&mut app, dir.path(), who, 2022);
+    }
+    app.reload_history();
+    for start in ["first", "second"] {
+        for who in BOTH {
+            assert_left(&app, who, [1.0; 4]);
+            assert!(stored(&app, who).carryover[&2023].adopted);
+        }
+        let number = app.carryover_jobs.last_number;
+        drop(app.follow_other_computers_on_page());
+        assert_eq!(app.carryover_jobs.last_number, number, "{start}");
+        app = another(&app);
+    }
+    for who in BOTH {
+        set_tasks(&mut app, dir.path(), who, &[]);
+        drop(app.start_carryover_job(who));
+        assert_eq!(stored(&app, who).recalculate_from, Some(2021), "{who:?}");
+    }
 }

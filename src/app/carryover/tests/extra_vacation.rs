@@ -131,7 +131,7 @@ async fn what_is_left_at_new_year_is_carried_over() {
 }
 
 /// v1.13.0 calculated the years; the entry in the history is made by the change itself.
-fn known_by_an_older_version(dir: &Path, url: &str) -> EasyHarvest {
+pub(super) fn known_by_an_older_version(dir: &Path, url: &str) -> EasyHarvest {
     let mut app = app(dir, url, 2021);
     let day = YearCarryover {
         holiday_hours: 8.2,

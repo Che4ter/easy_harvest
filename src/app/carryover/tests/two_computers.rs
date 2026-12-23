@@ -2,10 +2,11 @@
 
 use super::adjusted::adjustments;
 use super::*;
+use crate::app::MidnightState;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 
 /// A Harvest in which everyone takes 25 days of vacation and works one hour too much each year.
-fn harvest() -> String {
+pub(super) fn harvest() -> String {
     let full_time = Pensum::constant(pct(100.0));
     let years = (2021..=2025).map(|year| (year, entry_list(&worked(&full_time, year, 1.0, 25))));
     let answers: BTreeMap<_, _> = years.collect();
@@ -14,7 +15,7 @@ fn harvest() -> String {
 
 /// Two computers with the same folder. Everyone since 2021 with 25 days a year, all years
 /// calculated.
-async fn two_computers(dir: &Path, url: &str) -> [EasyHarvest; 2] {
+pub(super) async fn two_computers(dir: &Path, url: &str) -> [EasyHarvest; 2] {
     let mut first = app(dir, url, 2021);
     for who in BOTH {
         calculate(&mut first, who).await;
@@ -26,7 +27,7 @@ async fn two_computers(dir: &Path, url: &str) -> [EasyHarvest; 2] {
     [first, second]
 }
 
-fn give(app: &mut EasyHarvest, who: Person, year: i32, days: f64) {
+pub(super) fn give(app: &mut EasyHarvest, who: Person, year: i32, days: f64) {
     change(app, who, |person| {
         let note = "cake for ten years of testing";
         person.extra_vacation.add(year, days, note.into());
@@ -34,14 +35,14 @@ fn give(app: &mut EasyHarvest, who: Person, year: i32, days: f64) {
 }
 
 /// 80 % from July of `year` on.
-fn reduce(person: &mut PersonPensum, year: i32) {
+pub(super) fn reduce(person: &mut PersonPensum, year: i32) {
     let percentage = pct(80.0);
     let change = PensumChange { percentage };
     person.pensum.changes.insert(d(year, 7, 1), change);
 }
 
 /// The vacation days and hours of overtime carried into 2022 to 2025.
-fn carried(app: &EasyHarvest, who: Person) -> [(f64, f64); 4] {
+pub(super) fn carried(app: &EasyHarvest, who: Person) -> [(f64, f64); 4] {
     [2022, 2023, 2024, 2025].map(|year| {
         let carried = app.year_inputs(who, year).unwrap().carried;
         (carried.vacation_days, carried.overtime_hours)
@@ -187,7 +188,7 @@ fn adjust(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
 }
 
 /// The adjustment alone, as v1.13.0 or a folder that is half synced has it.
-fn push_adjustment(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
+pub(super) fn push_adjustment(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
     let store = adjustments(app, who);
     let id = store.next_id;
     store.next_id += 1;
@@ -259,6 +260,52 @@ async fn an_adjustment_that_arrives_without_a_mark_is_found_at_the_start() {
     }
 }
 
+/// The file with the adjustments is still on its way, so nothing says that they are gone.
+#[tokio::test]
+async fn results_stay_while_the_adjustments_are_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
+    adjust(&mut there, dir.path(), Person::Own, 2022);
+    calculate(&mut there, Person::Own).await;
+    std::fs::remove_file(dir.path().join("overtime_adjustments.json")).unwrap();
+    here.reload_history();
+    assert_carried_into_all(&here, Person::Own, WITH_200_HOURS);
+    drop(here.follow_other_computers_on_page());
+    assert_carried_into_all(&here, Person::Own, WITH_200_HOURS);
+}
+
+/// For the computer whose clock is a year ahead 2025 is over, for the other one it is not.
+#[tokio::test]
+async fn two_clocks_never_keep_each_other_busy() {
+    for who in BOTH {
+        let dir = tempfile::tempdir().unwrap();
+        let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
+        let noon = Time::new(12, 0, 0).unwrap();
+        let later = Zone::utc().instant(d(2026, 1, 15), noon, None).unwrap();
+        there.clock = Clock::Fixed(later);
+        there.now = Zone::utc().local(later);
+        there.current_date = there.now.date();
+        there.midnight = MidnightState::new(there.current_date);
+        calculate(&mut there, who).await;
+        let into_2026 = |app: &EasyHarvest| app.year_inputs(who, 2026).unwrap().carried;
+        let before = into_2026(&there).overtime_hours;
+        push_adjustment(&mut here, dir.path(), who, 2025);
+        let look = there.follow_other_computers_on_page();
+        finish(&mut there, look).await;
+        let added = into_2026(&there).overtime_hours - before;
+        assert!(is_same(added, 200.0), "{who:?}: {added}");
+        let mut apps = [here, there];
+        for n in 0..4 {
+            let app = &mut apps[n % 2];
+            let number = app.carryover_jobs.last_number;
+            let look = app.follow_other_computers_on_page();
+            finish(app, look).await;
+            assert_eq!(app.carryover_jobs.last_number, number, "{who:?}");
+            assert_eq!(stored(app, who).recalculate_from, None, "{who:?}");
+        }
+    }
+}
+
 /// Neither a build before the note nor v1.13.0 leaves one.
 #[tokio::test]
 async fn results_without_a_note_stay_and_get_one_at_the_start() {
@@ -305,121 +352,5 @@ async fn days_of_this_year_that_arrive_during_a_job_start_no_other_one() {
         }
         assert_eq!(here.carryover_jobs.last_number, number, "{who:?}");
         assert_carried_into_all(&here, who, NOTHING_LEFT);
-    }
-}
-
-/// A small xorshift generator: the same seed gives the same sequence everywhere.
-struct Dice(u64);
-
-impl Dice {
-    fn roll(&mut self, sides: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        usize::try_from((self.0 >> 11) % u64::try_from(sides).unwrap()).unwrap()
-    }
-}
-
-/// Answers on their way, with the computer that waits for each.
-type Waiting = Vec<(usize, Message)>;
-
-async fn send_off(waiting: &mut Waiting, at: usize, task: Task<Message>) {
-    let answers = messages(task).await;
-    waiting.extend(answers.into_iter().map(|answer| (at, answer)));
-}
-
-/// One change, job, look or answer on one of the two computers.
-async fn one_step(dice: &mut Dice, apps: &mut [EasyHarvest; 2], waiting: &mut Waiting) -> String {
-    let (at, who) = (dice.roll(2), BOTH[dice.roll(2)]);
-    let year = 2021 + i32::try_from(dice.roll(6)).unwrap();
-    let step = dice.roll(10);
-    let app = &mut apps[at];
-    let task = match step {
-        0..=2 => {
-            give(app, who, year, 5.0);
-            app.start_carryover_job(who)
-        }
-        3 | 4 => {
-            let lists = stored(app, who).extra_vacation.years;
-            let ids: Vec<_> = lists.values().flatten().map(|entry| entry.id).collect();
-            if !ids.is_empty() {
-                let id = ids[dice.roll(ids.len())];
-                change(app, who, |person| assert!(person.extra_vacation.remove(id)));
-            }
-            app.start_carryover_job(who)
-        }
-        5 => {
-            change(app, who, |person| {
-                if person.pensum.changes.is_empty() {
-                    reduce(person, year.min(2024));
-                } else {
-                    person.pensum.changes.clear();
-                }
-            });
-            app.start_carryover_job(who)
-        }
-        6 => app.follow_other_computers_on_page(),
-        _ if waiting.is_empty() => Task::none(),
-        _ => {
-            let (at, answer) = waiting.remove(dice.roll(waiting.len()));
-            let task = apps[at].update(answer);
-            send_off(waiting, at, task).await;
-            return format!("{at} answer");
-        }
-    };
-    send_off(waiting, at, task).await;
-    format!("{at} {who:?} {step} {year}")
-}
-
-/// Seeds that each end wrong without one of the checks in `pensum/marks.rs` or in the merge.
-const CHAMBERS: [u64; 7] = [1, 40, 96, 221, 231, 430, 574];
-
-/// Whatever the order, both computers end with what a calculation from scratch gives. The numbers
-/// of the test chambers are the seeds.
-#[tokio::test]
-async fn in_any_order_both_end_with_the_right_carryover() {
-    let url = harvest();
-    for chamber in CHAMBERS {
-        let dir = tempfile::tempdir().unwrap();
-        let mut apps = two_computers(dir.path(), &url).await;
-        let mut dice = Dice(chamber.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-        let (mut waiting, mut log) = (Waiting::new(), Vec::new());
-        for _ in 0..16 {
-            log.push(one_step(&mut dice, &mut apps, &mut waiting).await);
-        }
-        while !waiting.is_empty() {
-            let (at, answer) = waiting.remove(0);
-            let task = apps[at].update(answer);
-            send_off(&mut waiting, at, task).await;
-        }
-        for at in [0, 1, 0, 1] {
-            let look = apps[at].follow_other_computers_on_page();
-            finish(&mut apps[at], look).await;
-        }
-        let numbers = apps.each_ref().map(|app| app.carryover_jobs.last_number);
-        for app in &mut apps {
-            let look = app.follow_other_computers_on_page();
-            finish(app, look).await;
-        }
-        let after = apps.each_ref().map(|app| app.carryover_jobs.last_number);
-        assert_eq!(
-            after, numbers,
-            "chamber {chamber} does not settle: {log:#?}"
-        );
-        let ends = apps.each_ref().map(|app| BOTH.map(|who| carried(app, who)));
-        for (n, who) in BOTH.into_iter().enumerate() {
-            let reset = apps[0].on_carryover_reset(who);
-            finish(&mut apps[0], reset).await;
-            let right = carried(&apps[0], who);
-            for end in &ends {
-                let mut pairs = end[n].iter().zip(&right);
-                let is_right = pairs.all(|(a, b)| is_same(a.0, b.0) && is_same(a.1, b.1));
-                assert!(
-                    is_right,
-                    "chamber {chamber}, {who:?}: {:?} instead of {right:?}: {log:#?}",
-                    end[n]
-                );
-            }
-        }
     }
 }
