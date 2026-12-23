@@ -5,7 +5,7 @@ use iced::{Color, Rectangle, window};
 use crate::app::EasyHarvest;
 use crate::app::drawn::drawn_in;
 use crate::app::harvest_stub::entry;
-use crate::ui::SUCCESS;
+use crate::ui::{DANGER, SUCCESS, WARNING};
 use easy_harvest_core::time::{Date, Time};
 
 const WORK: i64 = 17;
@@ -92,5 +92,23 @@ async fn a_day_without_work_time_shows_what_is_booked() {
         let app = day(dir.path(), date, None, entries);
         let shown = booked(&app, SUCCESS).await;
         assert_eq!(shown, (text.to_owned(), true, share), "{case}");
+    }
+}
+
+/// Half a day of vacation and half a day of work: only the work is compared with the work time.
+#[tokio::test]
+async fn vacation_is_not_compared_with_the_work_time() {
+    for (worked, text, color, share, to_fill) in [
+        ((4, 6), "All hours booked", SUCCESS, 1.0, 0.0),
+        ((5, 6), "1:00 to book", DANGER, 0.9, 1.0),
+        ((3, 6), "1:00 overbooked", WARNING, 1.0, 0.0),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let entries = [(VACATION, 4.1), (WORK, 4.1)];
+        let app = day(dir.path(), "2025-01-14", Some(worked), &entries);
+        let shown = booked(&app, color).await;
+        assert_eq!(shown, (text.to_owned(), true, share), "{worked:?}");
+        let fill = app.hours_to_fill();
+        assert!((fill - to_fill).abs() < 1e-9, "{worked:?}: {fill}");
     }
 }

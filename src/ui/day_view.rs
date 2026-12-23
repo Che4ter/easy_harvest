@@ -160,7 +160,7 @@ fn day_lock_badge(entries: &[TimeEntry]) -> Element<'static, Message> {
 // ── Hours summary bar ─────────────────────────────────────────────────────────
 
 fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
-    let booked = state.booked_hours();
+    let (booked, booked_work) = (state.booked_hours(), state.booked_work_hours());
     let expected = state.cached_expected_hours;
 
     // Drive the bar off the work day tracker so it reflects actual time at desk.
@@ -168,8 +168,8 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     let worked_h = work_day.worked_hours(state.now_stamp, &state.zone);
     let phase = work_day.phase();
 
-    // Bar target: you need to book at least `expected`, or all worked time if longer.
-    let target = worked_h.max(expected);
+    // Bar target: at least `expected`, or all worked time and vacation if longer.
+    let target = (worked_h + booked - booked_work).max(expected);
     let share_of_target = |hours: f64| {
         if target > 0.0 {
             (hours / target).min(1.0)
@@ -187,7 +187,7 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     };
     let worked_label = text(worked_text).font(font).size(13).color(worked_color);
 
-    let (booked_text, color) = booked_label(phase, worked_h, booked);
+    let (booked_text, color) = booked_label(phase, worked_h, booked, booked_work);
     let right_label = text(booked_text).font(FONT_MEDIUM).size(12).color(color);
 
     let labels = row![worked_label, Space::new().width(Length::Fill), right_label,]
@@ -209,10 +209,10 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
 
 /// What the booked hours are against the worked ones, and the colour of the text and the bar.
 ///
-/// The bar is as long as the booked share of the day; that a day is not over is no warning.
+/// Only `booked_work`, the part without vacation, is compared. A day that is not over is no warning.
 /// Without recorded work time there is nothing to compare with: the text is the sum, if any.
-fn booked_label(phase: WorkPhase, worked: f64, booked: f64) -> (String, Color) {
-    let to_book = worked - booked;
+fn booked_label(phase: WorkPhase, worked: f64, booked: f64, booked_work: f64) -> (String, Color) {
+    let to_book = worked - booked_work;
     if phase == WorkPhase::NotStarted {
         let has_hours = booked >= 0.01;
         let sum = has_hours.then(|| format!("{} booked", super::fmt_hm(booked)));
@@ -1329,11 +1329,11 @@ mod tests {
             (6.25, 6.5, "0:15 overbooked", WARNING),
             (9.0, 8.5, "0:30 to book", DANGER),
         ] {
-            let shown = booked_label(WorkPhase::Working, worked, booked);
+            let shown = booked_label(WorkPhase::Working, worked, booked, booked);
             assert_eq!(shown, (text.to_owned(), color), "{worked} {booked}");
         }
         // A free day without anything: a full green bar without a text.
-        let free = booked_label(WorkPhase::NotStarted, 0.0, 0.0);
+        let free = booked_label(WorkPhase::NotStarted, 0.0, 0.0, 0.0);
         assert_eq!(free, (String::new(), SUCCESS));
     }
 }
