@@ -411,6 +411,9 @@ impl EasyHarvest {
         let is_removed = self.change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.remove(&year);
+                if let Some(typed) = person.typed_vacation.get_mut(&year) {
+                    typed.overtime_hours = None;
+                }
                 mark_from(person, Some(year));
             }
         });

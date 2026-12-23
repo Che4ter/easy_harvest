@@ -10,7 +10,7 @@ use easy_harvest_core::pensum::{Difference, Pensum, WorkHours};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::{
-    CalculatedWith, Carried, ComputedFor, PensumHistory, PersonPensum,
+    CalculatedWith, Carried, ComputedCarryover, ComputedFor, PensumHistory, PersonPensum,
 };
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
@@ -231,6 +231,51 @@ fn remove_before_start(person: &mut PersonPensum, first_work_day: Option<Date>) 
     if let Some(first) = first_work_day {
         let results = &mut person.carryover;
         results.retain(|&year, result| result.adopted || year > first.year());
+    }
+}
+
+/// Gives `who` back what they typed for a year when neither the entry nor a start day is in the
+/// settings any more: this version empties no start day, so an older one on another computer has
+/// written the settings it had in memory. The figure is kept as one that was taken over, because
+/// nothing can calculate it again.
+pub(super) fn restore_typed(history: &mut PensumHistory, who: Person, files: &OtherFiles) {
+    let Some(person) = entry_mut(history, who) else {
+        return;
+    };
+    let Some((current, old)) = old_carryover(who, &files.settings, &files.team) else {
+        return;
+    };
+    let typed = typed_years(old);
+    if current.first_work_day.is_some() {
+        return;
+    }
+    let lost = person
+        .typed_vacation
+        .iter()
+        .filter_map(|(&year, vacation)| {
+            let carried = Carried {
+                vacation_days: vacation.vacation_days,
+                overtime_hours: vacation.overtime_hours?,
+            };
+            let is_there = typed.contains(&year)
+                || person.carryover.get(&year).map(Carried::from) == Some(carried);
+            (!is_there).then_some((year, carried))
+        });
+    let lost: Vec<_> = lost.collect();
+    for (year, carried) in lost {
+        let basis = Basis::new(person, who, files);
+        let result = ComputedCarryover {
+            vacation_days: carried.vacation_days,
+            overtime_hours: carried.overtime_hours,
+            adopted: true,
+            vacation_days_per_year: None,
+            calculated_with: basis.map(|basis| CalculatedWith {
+                adjustments: None,
+                carried: None,
+                ..basis.of_year(year - 1)
+            }),
+        };
+        person.carryover.insert(year, result);
     }
 }
 

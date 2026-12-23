@@ -12,7 +12,7 @@ pub(super) use marks::{
     AdjustmentsFile, Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input,
     mark_outdated, mark_superseded, old_carryover, typed_years,
 };
-use marks::{add_missing_notes, mark_changed_pensum};
+use marks::{add_missing_notes, mark_changed_pensum, restore_typed};
 use old_fields::{changed_outside, old_share};
 pub(super) use other_computers::Arrived;
 
@@ -243,6 +243,9 @@ impl EasyHarvest {
         change(&mut next);
         let mut followers = Vec::new();
         for who in everyone(&next) {
+            if is_known {
+                restore_typed(&mut next, who, &files);
+            }
             if let (Some(before), Some(person), Some((current, old))) = (
                 entry(&adopted, who),
                 entry_mut(&mut next, who),

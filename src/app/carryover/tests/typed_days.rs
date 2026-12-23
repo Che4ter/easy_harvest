@@ -70,7 +70,7 @@ fn typed_days_are_kept_beside_the_hours_older_versions_read() {
     let history = file(dir.path(), "pensum_history.json");
     assert_eq!(
         history["own"]["typed_vacation"],
-        serde_json::json!({"2026": {"vacation_days": 3.0, "holiday_hours": hours}})
+        serde_json::json!({"2026": {"vacation_days": 3.0, "holiday_hours": hours, "overtime_hours": 12.5}})
     );
     assert_entitlement(&app, 28.0);
 }

@@ -69,6 +69,11 @@ pub struct TypedVacation {
     pub vacation_days: f64,
     /// The hours written into the old field with them.
     pub holiday_hours: f64,
+    /// The overtime typed with them, when nothing else says what the year starts with: nothing is
+    /// calculated into the year of the start day. An older version on another computer writes
+    /// the settings it has in memory, without the start day and the entry; then this is left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overtime_hours: Option<f64>,
 }
 
 /// The settings a carryover depends on besides the pensum.
@@ -155,6 +160,7 @@ mod tests {
         let typed = TypedVacation {
             vacation_days: 3.0,
             holiday_hours: entry.holiday_hours,
+            overtime_hours: None,
         };
         let person = PersonPensum {
             pensum: Pensum::constant(Percentage::FULL),
@@ -166,6 +172,17 @@ mod tests {
             typed_vacation: BTreeMap::from([(2026, typed)]),
         };
         (person, entry)
+    }
+
+    #[test]
+    fn overtime_beside_the_typed_days_is_left_out_without_any() {
+        let without = r#"{"vacation_days":3.0,"holiday_hours":15.12}"#;
+        let with = r#"{"vacation_days":3.0,"holiday_hours":15.12,"overtime_hours":-4.5}"#;
+        for (text, overtime) in [(without, None), (with, Some(-4.5))] {
+            let typed: TypedVacation = serde_json::from_str(text).unwrap();
+            assert_eq!(typed.overtime_hours, overtime);
+            assert_eq!(serde_json::to_string(&typed).unwrap(), text);
+        }
     }
 
     #[test]

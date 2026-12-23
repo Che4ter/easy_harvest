@@ -312,6 +312,7 @@ mod tests {
         let typed = TypedVacation {
             vacation_days,
             holiday_hours: vacation_days * 5.04,
+            overtime_hours: None,
         };
         let own = history.own.as_mut().unwrap();
         own.typed_vacation.insert(year, typed);
@@ -333,6 +334,7 @@ mod tests {
         let typed = TypedVacation {
             vacation_days: 3.0,
             holiday_hours: 15.12,
+            overtime_hours: None,
         };
         let own = history.own.as_mut().unwrap();
         own.typed_vacation.insert(2026, typed);
@@ -677,6 +679,7 @@ mod tests {
                 let typed = TypedVacation {
                     vacation_days: 3.0,
                     holiday_hours: 15.12,
+                    overtime_hours: None,
                 };
                 own.typed_vacation.insert(2025, typed);
             },

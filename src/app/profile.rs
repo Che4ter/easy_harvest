@@ -308,7 +308,7 @@ impl EasyHarvest {
             _ => self.work_hours(Person::Own),
         };
         let typed = brought_along.map(|(typed, is_change)| {
-            let (entry, vacation) = typed.entries(&hours);
+            let (entry, vacation) = typed.entries(&hours, profile.first_work_day);
             self.settings.carryover.insert(typed.year, entry);
             (typed.year, vacation, is_change)
         });
