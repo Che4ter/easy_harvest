@@ -160,6 +160,36 @@ async fn vacation_with_the_old_hours_stays_listed_when_the_last_user_connects_ag
     }
 }
 
+/// Whose projects are in the cache is read with the check: on a slow OneDrive the window would stop
+/// for it. So a cache that goes away afterwards changes nothing.
+#[tokio::test]
+async fn the_cache_is_read_before_the_answer_and_not_with_it() {
+    let mut case = renewed_by(7);
+    let app = &mut case.app;
+    app.client = None;
+    app.harvest_user_id = None;
+    app.settings.account_id = "10255".into();
+    let owner = CacheOwner {
+        account_id: "10255".into(),
+        user_id: 8,
+    };
+    let cache = ProjectCache {
+        assignments: Vec::new(),
+        fetched_at: app.now_stamp,
+        owner: Some(owner),
+    };
+    easy_harvest_store::cache::save_projects(&cache, &app.settings.data_dir).unwrap();
+    let mut message = Message::Connect(ConnectMsg::Submit);
+    while !matches!(message, Message::Connect(ConnectMsg::Checked(..))) {
+        let task = app.update(message);
+        message = messages(task).await.pop().unwrap();
+    }
+    std::fs::remove_dir_all(app.settings.data_dir.join("cache")).unwrap();
+    drop(app.update(message));
+    // The projects were those of somebody else, so the values are confirmed.
+    assert_eq!(app.setup.step, WORK);
+}
+
 /// A Harvest with two accounts. User 3 of the old one has bookings, projects, a budget and
 /// colleagues, all with "Old" in the name; user 7 of the new one has nothing. `is_new` says whose
 /// token it is, for the requests that name no user.

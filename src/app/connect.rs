@@ -2,14 +2,16 @@
 //! to is asked for, the token is tried, and only then both are saved.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use easy_harvest_core::models::User;
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_harvest::accounts::{AccountsClient, HarvestAccount, TokenAccounts};
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
-use easy_harvest_store::{cache, token};
+use easy_harvest_store::token;
 
+use super::tasks::load_project_cache;
 use super::{EasyHarvest, Message, Task, report, without_full_stop};
 
 #[cfg(test)]
@@ -128,6 +130,8 @@ pub struct Connected {
     user_name: String,
     /// Without a name when the ID was typed.
     account: HarvestAccount,
+    /// Whose projects are in the cache; `None` when there are none or it does not say it.
+    cached: Option<CacheOwner>,
 }
 
 impl Connected {
@@ -215,11 +219,13 @@ impl Hosts {
     }
 }
 
-/// Asks Harvest for the user of `token` in `account`.
+/// Asks Harvest for the user of `token` in `account`, and looks whose projects are in the cache of
+/// `data_dir`.
 async fn check(
     hosts: Hosts,
     token: ApiToken,
     account: HarvestAccount,
+    data_dir: PathBuf,
 ) -> Result<Connected, HarvestError> {
     let client = hosts.harvest(&token, &account.id.to_string())?;
     let user = client.get_current_user().await?;
@@ -227,6 +233,7 @@ async fn check(
         user_id: user.id,
         user_name: full_name(&user),
         account,
+        cached: load_project_cache(data_dir).await.and_then(|c| c.owner),
     })
 }
 
@@ -430,7 +437,9 @@ impl EasyHarvest {
         let request = self.connect.request;
         let is_id_typed = self.connect.needs_account_id;
         let token = self.connect.token_input.trimmed();
-        Task::perform(check(self.hosts.clone(), token, account), move |result| {
+        let data_dir = self.settings.data_dir.clone();
+        let checked = check(self.hosts.clone(), token, account, data_dir);
+        Task::perform(checked, move |result| {
             let result = result.map_err(|e| refused_text(&e, is_id_typed));
             Message::Connect(ConnectMsg::Checked(request, result))
         })
@@ -478,9 +487,10 @@ impl EasyHarvest {
         let owner = connected.owner();
         self.client.is_none()
             && self.settings.account_id == owner.account_id
-            && cache::load_projects(&self.settings.data_dir)
-                .and_then(|cache| cache.owner)
-                .is_none_or(|known| known == owner)
+            && connected
+                .cached
+                .as_ref()
+                .is_none_or(|known| *known == owner)
     }
 
     /// Whether nobody knows who used the app, for example because the token had expired before the
@@ -489,7 +499,7 @@ impl EasyHarvest {
         let owner = connected.owner();
         self.harvest_user_id.is_none()
             && self.account_id_in_use() == owner.account_id
-            && cache::load_projects(&self.settings.data_dir).is_some_and(|c| c.is_of(&owner))
+            && connected.cached.as_ref() == Some(&owner)
     }
 
     /// Saves the token and the account and starts loading the user. For another person or account

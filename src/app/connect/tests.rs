@@ -24,6 +24,7 @@ pub(in crate::app) fn accepted(app: &EasyHarvest, id: i64) -> Message {
             id,
             name: "Aperture Science".into(),
         },
+        cached: None,
     };
     Message::Connect(ConnectMsg::Checked(app.connect.request, Ok(connected)))
 }
