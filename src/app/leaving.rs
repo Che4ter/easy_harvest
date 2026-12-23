@@ -234,9 +234,14 @@ impl EasyHarvest {
     }
 
     /// Gives up quitting; who wanted to is told the `failure`. A downloaded version stays ready:
-    /// it waits for the form that shows the failure, else for the user.
+    /// it waits for the form that shows the failure. When the banner shows it, it waits for the user,
+    /// also if another form is open: a restart takes the banner away.
     fn stay_open(&mut self, failure: &str) -> Task<Message> {
-        self.leaving.is_update_left_to_user = self.page_with_form().is_none();
+        let is_in_banner = self
+            .error_banner
+            .as_ref()
+            .is_some_and(|banner| banner.contains(failure));
+        self.leaving.is_update_left_to_user = is_in_banner || self.page_with_form().is_none();
         if self.leaving.wish.take().is_some() {
             startup::append_banner_once(&mut self.error_banner, failure);
             self.show_window()

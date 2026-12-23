@@ -501,6 +501,7 @@ async fn a_change_that_fails_keeps_the_downloaded_version() {
     let dir = tempfile::tempdir().unwrap();
     let failure = || VacationBookingError::NotBooked("Harvest did not answer.".into());
     let (mut app, _booking) = booking(dir.path(), NOBODY);
+    app.page = Page::Vacation;
     download(&mut app);
     send(&mut app, Message::QuitApp);
     send(&mut app, booked(Err(failure())));
@@ -530,6 +531,30 @@ async fn a_change_that_fails_keeps_the_downloaded_version() {
         texts.iter().any(|t| t == "The update is ready."),
         "{texts:?}"
     );
+    click(&mut app, "Restart now").await;
+    assert!(app.is_installing());
+}
+
+/// The form of the entry is closed when its save fails, so only the banner says it. Another form
+/// that is open then holds the update back, but closing that one must not take the line away.
+#[tokio::test]
+async fn a_failure_in_the_banner_stays_when_another_form_is_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let _saving = save(&mut app);
+    send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Vacation)));
+    send(&mut app, Message::Vacation(VacationMsg::ShowForm));
+    download(&mut app);
+    let refused = SaveError::Refused("The project is archived.".into());
+    let answer = EntryMsg::Created(request(), Err(refused));
+    send(&mut app, entry_msg(answer));
+    send(&mut app, finished(Change::Entry));
+    send(&mut app, Message::Vacation(VacationMsg::HideForm));
+    assert!(!app.is_installing());
+    let texts = shown(&app).await;
+    for part in ["The project is archived.", "The update is ready."] {
+        assert!(texts.iter().any(|text| text.contains(part)), "{texts:?}");
+    }
     click(&mut app, "Restart now").await;
     assert!(app.is_installing());
 }
