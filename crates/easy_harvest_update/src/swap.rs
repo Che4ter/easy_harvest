@@ -2,7 +2,7 @@
 //!
 //! The new file is written and synced next to the executable first; the executable itself is
 //! only ever renamed, and every failure leaves it, or puts it back, at its path. The previous
-//! version stays beside it as `<name>.old` until the new one has started.
+//! version stays beside it as `<name>.old` until the new one has shown that it works.
 
 use std::ffi::OsString;
 use std::io::{self, Write as _};

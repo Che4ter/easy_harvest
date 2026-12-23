@@ -292,7 +292,6 @@ pub(super) fn start_log(data_dir: &Path, no_guard: Option<&str>, zone: &Zone) ->
     let logging = Logging::start(data_dir);
     log_degraded_start(no_guard, zone);
     refresh_desktop_entries();
-    easy_harvest_update::installer::remove_replaced_version();
     logging
 }
 

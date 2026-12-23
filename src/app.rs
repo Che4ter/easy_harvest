@@ -239,6 +239,9 @@ pub enum Message {
     // spawned and this process should now quit.
     UpdateInstalled(Result<(), InstallError>),
 
+    /// A window was drawn, reported until the first one was.
+    WindowDrawn,
+
     // Focus
     TabPressed {
         shift: bool,

@@ -5,7 +5,7 @@ use super::{EasyHarvest, Message, Task, UpdateAssets, full_text};
 use easy_harvest_core::state::settings::{Settings, UpdateChannel};
 use easy_harvest_core::time::Timestamp;
 use easy_harvest_update::installation::Installation;
-use easy_harvest_update::installer::UpdateError;
+use easy_harvest_update::installer::{UpdateError, remove_replaced_version};
 use easy_harvest_update::release::{Channel, is_stable_version, newer_release, release_url};
 
 #[cfg(test)]
@@ -103,6 +103,8 @@ pub struct UpdateSchedule {
     has_failed: bool,
     /// Added to the interval; differs between computers.
     spread_secs: i64,
+    /// Whether no window was drawn yet. Until then the version an update replaced stays.
+    is_window_awaited: bool,
 }
 
 impl UpdateSchedule {
@@ -123,7 +125,12 @@ impl UpdateSchedule {
             checked_at: now,
             has_failed: false,
             spread_secs: random_spread(),
+            is_window_awaited: true,
         }
+    }
+
+    pub(super) const fn is_window_awaited(&self) -> bool {
+        self.is_window_awaited
     }
 
     /// Also when the clock was set back behind the last check, which would stop them for as long.
@@ -207,6 +214,22 @@ impl EasyHarvest {
                 | UpdateState::Installing { .. }
                 | UpdateState::InstalledNeedsManualRestart(_)
         )
+    }
+
+    /// The window is there, so this version works: the one it replaced is not needed any more.
+    pub(super) fn on_window_drawn(&mut self) -> Task<Message> {
+        let is_first = std::mem::take(&mut self.update_schedule.is_window_awaited);
+        let Some(installation) = self.update_schedule.installation.clone().filter(|_| is_first)
+        else {
+            return Task::none();
+        };
+        Task::future(async move {
+            let removed = on_blocking_pool(move || remove_replaced_version(&installation)).await;
+            if let Err(e) = removed {
+                tracing::warn!(error = %e, "could not remove the previous version");
+            }
+        })
+        .discard()
     }
 
     /// Starts a release check on the channel of the settings, if the program file is known.

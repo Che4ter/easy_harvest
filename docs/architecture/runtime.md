@@ -465,5 +465,8 @@ whether it is shown.
    other step fails, or the new version ends with a
    failure in that time, the previous version is put back and the state is a retryable
    `Failed`. Only if it cannot be put back (`InstallError::RelaunchFailed`) is the state
-   `UpdateState::InstalledNeedsManualRestart` (`src/app/update.rs`). Unix removes the kept
-   version at once, Windows at the next start (`remove_replaced_version`).
+   `UpdateState::InstalledNeedsManualRestart` (`src/app/update.rs`).
+5. The new version first waits for the lock of the old one, so the three seconds show only whether
+   the system can load it. `<name>.old` therefore stays until the new version has drawn its first
+   window, on every system (`Message::WindowDrawn`, `remove_replaced_version`). If it fails before
+   that, nothing is put back by itself: the user gives `<name>.old` the name of the program again.

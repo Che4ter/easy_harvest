@@ -445,3 +445,36 @@ fn switched_off_does_not_hide_a_running_install() {
         assert_eq!(format!("{:?}", app.update_state), before);
     }
 }
+
+/// A version that fails before it shows anything leaves the way back.
+#[tokio::test]
+async fn the_replaced_version_goes_once_a_window_was_drawn() {
+    use iced::advanced::subscription::{Event, into_recipes};
+    use iced::futures::{StreamExt as _, stream};
+    for is_setup in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        if is_setup {
+            app.setup.step = Some(crate::app::setup::SetupStep::Connect);
+        }
+        let replaced = dir.path().join("program").join("easy_harvest.old");
+        std::fs::create_dir(replaced.parent().unwrap()).unwrap();
+        std::fs::write(&replaced, "the version before").unwrap();
+        run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+        assert!(replaced.exists());
+
+        let frame = Event::Interaction {
+            window: iced::window::Id::unique(),
+            event: iced::Event::Window(iced::window::Event::RedrawRequested(
+                std::time::Instant::now(),
+            )),
+            status: iced::event::Status::Ignored,
+        };
+        let mut recipes = into_recipes(app.first_window_drawn());
+        let events = Box::pin(stream::iter([frame]));
+        let mut sent = recipes.remove(0).stream(events);
+        run(&mut app, sent.next().await.unwrap()).await;
+        assert!(!replaced.exists(), "setup: {is_setup}");
+        assert!(into_recipes(app.first_window_drawn()).is_empty());
+    }
+}

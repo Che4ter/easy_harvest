@@ -182,6 +182,8 @@ impl EasyHarvest {
 
             Message::TrayToggle => self.on_tray_toggle(),
 
+            Message::WindowDrawn => self.on_window_drawn(),
+
             Message::WindowIdReceived(id) => {
                 self.window_id = id;
                 Task::none()
