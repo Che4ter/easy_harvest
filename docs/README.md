@@ -3,13 +3,14 @@
 # Documentation
 
 Every current document is listed here with its Diátaxis type
-(https://diataxis.fr/). Read the current ones; history is for archaeology.
+(https://diataxis.fr/). Read the current ones; history is for archaeology. For users and IT departments:
+[README](../README.md) and [SECURITY.md](../SECURITY.md) in the repository root.
 
 ## Current
 
 | Document | Type | Audience | Covers |
 |---|---|---|---|
-| [roadmap.md](roadmap.md) | record | everyone | the forward plan, one status line per item |
+| [roadmap.md](roadmap.md) | record | everyone | what is done, what waits for a release, what is planned |
 | [decisions/README.md](decisions/README.md) | record | everyone, reviewers first | decision log (MADR) |
 | [architecture/README.md](architecture/README.md) | explanation | developers, agents | lean arc42 map |
 | [architecture/overview.md](architecture/overview.md) | explanation | developers, agents | goals, constraints, context |
@@ -27,10 +28,10 @@ Every current document is listed here with its Diátaxis type
 | [quality/checkpoint-2.md](quality/checkpoint-2.md) | record | developers, owner | plan 2 checkpoint: numbers against the baseline and checkpoint 1, themes, open questions |
 | [quality/checkpoint-2-measurements.md](quality/checkpoint-2-measurements.md) | record | developers | generated measurements for checkpoint 2 |
 | [superpowers/specs/2026-12-16-rust-quality-design.md](superpowers/specs/2026-12-16-rust-quality-design.md) | record | developers | design of the Rust quality rebuild |
+| [superpowers/specs/2026-12-16-midnight-split-design.md](superpowers/specs/2026-12-16-midnight-split-design.md) | record | developers | design of the midnight split |
 | [superpowers/specs/2026-12-17-crate-split-design.md](superpowers/specs/2026-12-17-crate-split-design.md) | record | developers | design of the crate split (ADR-0006) |
+| [superpowers/specs/2026-12-17-test-channel-design.md](superpowers/specs/2026-12-17-test-channel-design.md) | record | developers | design of the test versions |
 | [superpowers/specs/2026-12-22-pensum-history-design.md](superpowers/specs/2026-12-22-pensum-history-design.md) | record | developers | design of the pensum history and of half vacation days (ADR-0007) |
-| [superpowers/plans/2026-12-16-rust-quality-foundation.md](superpowers/plans/2026-12-16-rust-quality-foundation.md) | record | developers | plan 1 of the rebuild: foundation |
-| [superpowers/plans/2026-12-16-rust-quality-plan-2-rebuild.md](superpowers/plans/2026-12-16-rust-quality-plan-2-rebuild.md) | record | developers | plan 2 of the rebuild: rebuild themes |
 | [superpowers/specs/2026-08-18-team-lead-view-design.md](superpowers/specs/2026-08-18-team-lead-view-design.md) | record | developers | team lead view |
 | [superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md](superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md) | record | developers | unsubmitted-weeks warning |
 
@@ -40,7 +41,12 @@ Older specs and plans (each has a `history` status line):
 [keyring v4 spec](superpowers/specs/2026-06-27-keyring-v4-upgrade-design.md),
 [impersonation plan](superpowers/plans/2026-08-18-impersonation.md),
 [team lead roster plan](superpowers/plans/2026-08-18-team-lead-roster.md),
-[unsubmitted-weeks plan](superpowers/plans/2026-10-05-unsubmitted-weeks-warning.md).
+[unsubmitted-weeks plan](superpowers/plans/2026-10-05-unsubmitted-weeks-warning.md),
+[rebuild plan 1](superpowers/plans/2026-12-16-rust-quality-foundation.md),
+[rebuild plan 2](superpowers/plans/2026-12-16-rust-quality-plan-2-rebuild.md),
+[midnight split plan](superpowers/plans/2026-12-17-midnight-split.md),
+[test versions plan](superpowers/plans/2026-12-17-test-channel.md),
+[pensum history plan](superpowers/plans/2026-12-22-pensum-history.md).
 Nothing was moved.
 
 ## Upkeep

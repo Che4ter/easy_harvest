@@ -1,3 +1,5 @@
+> **Status (2026-12-23):** current — design of the pensum history and of half vacation days (ADR-0007)
+
 # Pensum history and half vacation days: design
 
 **Date:** 2026-12-22

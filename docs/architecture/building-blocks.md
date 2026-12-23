@@ -1,4 +1,4 @@
-> **Status (2026-12-23):** current — building blocks of easy_harvest 1.12.0 under `src/` and `crates/` (arc42 chapter 5): codemap per crate (ADR-0006), architecture invariants with their checks.
+> **Status (2026-12-23):** current — building blocks of easy_harvest under `src/` and `crates/` (arc42 chapter 5): codemap per crate (ADR-0006), architecture invariants with their checks.
 
 # Building blocks
 

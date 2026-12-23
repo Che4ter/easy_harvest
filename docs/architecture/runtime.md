@@ -1,4 +1,4 @@
-> **Status (2026-12-23):** current — runtime view of startup, booking time and self-update in easy_harvest 1.12.0 (arc42 chapter 6).
+> **Status (2026-12-23):** current — runtime view of startup, booking time and self-update in easy_harvest (arc42 chapter 6).
 
 # Runtime view
 

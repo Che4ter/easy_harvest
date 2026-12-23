@@ -1,3 +1,5 @@
+> **Status (2026-12-23):** history — implementation plan for the midnight split (done, released with v1.13.0)
+
 # Midnight Split Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

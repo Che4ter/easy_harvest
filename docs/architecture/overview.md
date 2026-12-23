@@ -1,4 +1,4 @@
-> **Status (2026-12-23):** current — introduction, constraints and context of easy_harvest 1.12.0 (arc42 chapters 1 to 3).
+> **Status (2026-12-23):** current — introduction, constraints and context of easy_harvest (arc42 chapters 1 to 3).
 
 # Overview
 

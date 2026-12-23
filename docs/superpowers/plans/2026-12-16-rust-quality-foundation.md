@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — plan 1 of the Rust quality rebuild: foundation (in progress)
+> **Status (2026-12-23):** history — plan 1 of the Rust quality rebuild: foundation (done, released with v1.13.0)
 
 # Rust quality, plan 1: foundation — Implementation Plan
 

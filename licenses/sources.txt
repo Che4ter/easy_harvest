@@ -1,0 +1,22 @@
+# License texts of crates whose package on crates.io holds none. scripts/third-party-licenses.sh
+# reads this list and fails for a crate that has no text and is not named here.
+# To add one: copy the text from the project's repository, name the commit it comes from.
+#
+# crate (a shell pattern)   file                     copied from
+block                       rust-block.txt           https://github.com/SSheldon/rust-block/blob/642ea4a4a5853a21b55b05c34832a5f1bb1af61c/Cargo.toml
+block2                      objc2.txt                https://github.com/madsmtm/objc2/blob/7ae07cf7fd238026137ace8e62f94a43cab4870a/LICENSE-MIT.txt
+clipboard-win               clipboard-win.txt        https://github.com/DoumanAsh/clipboard-win/blob/dc8586cd61edf5a68bd54f94c78703ec5cb4a125/LICENSE
+dispatch                    rust-block.txt           https://github.com/SSheldon/rust-dispatch/blob/f540a2d8ccaebf0e87f5805033b9e287e8d01ba5/Cargo.toml
+dispatch2                   objc2.txt                https://github.com/madsmtm/objc2/blob/7ae07cf7fd238026137ace8e62f94a43cab4870a/LICENSE-MIT.txt
+gpu-alloc*                  gpu-alloc.txt            https://github.com/zakarumych/gpu-alloc/blob/61020bdcb4eb04fca6bbf748aeb9570e859236e0/license/MIT
+gpu-descriptor*             gpu-descriptor.txt       https://github.com/zakarumych/gpu-descriptor/blob/21e6b7526642ebf9abd48548434ba4599bf2190f/license/MIT
+hexf-parse                  hexf.txt                 https://github.com/lifthrasiir/hexf/blob/0e69bc4f63895feb51e9b738a8a2d4ec9398957b/LICENSE
+iced_*                      iced.txt                 https://github.com/iced-rs/iced/blob/3997291f318a8bc06fa522f5579836fb3feb94df/LICENSE
+libappindicator-sys         libappindicator-rs.txt   https://github.com/tauri-apps/libappindicator-rs/blob/d9cfa26a20f9f1f91869d0253acd7d5adeda9999/LICENSE-MIT
+malloc_buf                  malloc_buf.txt           https://github.com/SSheldon/malloc_buf/blob/d9a3e539642bd90e07df458d226b19cdfa606863/LICENSE
+objc-sys                    objc2.txt                https://github.com/madsmtm/objc2/blob/7ae07cf7fd238026137ace8e62f94a43cab4870a/LICENSE-MIT.txt
+objc2*                      objc2.txt                https://github.com/madsmtm/objc2/blob/7ae07cf7fd238026137ace8e62f94a43cab4870a/LICENSE-MIT.txt
+profiling*                  profiling.txt            https://github.com/aclysma/profiling/blob/da44bd1c5497c665c0f00e5d70594fc14d390b4b/LICENSE-MIT
+spirv                       rspirv.txt               https://github.com/gfx-rs/rspirv/blob/7e6f38e1cf4b787a4d38409272c8c9f30541f0fd/LICENSE
+svg_fmt                     svg_fmt.txt              https://github.com/nical/rust_debug/blob/6878f274872334f5c5f644e08619ce52d24f85cd/LICENSE
+zune-inflate                zune-image.txt           https://github.com/etemesi254/zune-image/blob/046dafd4d2edcbd30f003529b83f3d622341aaa2/LICENSE-MIT
