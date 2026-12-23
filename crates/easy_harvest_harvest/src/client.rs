@@ -755,13 +755,13 @@ mod tests {
         );
     }
 
-    /// The error of a request for the entries of user 4711 to `url`.
+    /// The error of a request for the entries of user 47114711 to `url`.
     async fn failed_request(url: &str, timeout: Duration) -> HarvestError {
         let builder = move || stub_builder().timeout(timeout);
         HarvestClient::with_builder(&ApiToken::new("tok"), "1", builder)
             .unwrap()
             .with_base_url(url)
-            .list_all_time_entries(4711, "2025-01-01", "2025-12-31")
+            .list_all_time_entries(47_114_711, "2025-01-01", "2025-12-31")
             .await
             .unwrap_err()
     }
@@ -795,7 +795,7 @@ mod tests {
             let cause = std::error::Error::source(&e).unwrap().to_string();
             assert!(cause.contains("/time_entries"), "{cause}");
             for known in [cause, format!("{e:?}")] {
-                assert!(!known.contains("4711"), "{known}");
+                assert!(!known.contains("47114711"), "{known}");
                 assert!(!known.contains("2025-01-01"), "{known}");
             }
         }

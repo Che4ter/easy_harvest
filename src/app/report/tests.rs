@@ -6,10 +6,10 @@ use crate::logging::capture::capture_log;
 const NOT_REACHED: &str =
     "Harvest cannot be reached. Check your internet connection, VPN or proxy.";
 
-/// Runs `message` in an app of user 4711 that talks to `url`; returns the app and the log.
+/// Runs `message` in an app of user 471147114711 that talks to `url`; returns the app and the log.
 fn after(dir: &std::path::Path, url: &str, page: Page, message: Message) -> (EasyHarvest, String) {
     let mut app = connected(dir, url);
-    app.harvest_user_id = Some(4711);
+    app.harvest_user_id = Some(471_147_114_711);
     app.page = page;
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let log = capture_log(|| runtime.block_on(run(&mut app, message)));
@@ -28,7 +28,7 @@ fn a_banner_without_a_connection_names_no_address_and_the_log_no_user() {
         assert_eq!(app.error_banner.as_deref(), Some(NOT_REACHED), "{page:?}");
         assert!(log.contains("http://127.0.0.1:9/time_entries"), "{log}");
         assert!(log.contains("onnection refused"), "the cause: {log}");
-        assert!(!log.contains("4711"), "{log}");
+        assert!(!log.contains("471147114711"), "{log}");
         assert!(!log.contains("from="), "{log}");
     }
 }
