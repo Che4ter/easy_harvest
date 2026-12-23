@@ -21,7 +21,7 @@
 - No `unwrap`/`expect`/`panic!`/indexing outside tests, no `#[allow]`, no new `#[expect]`. Core has no I/O and no clock.
 - New files under 800 lines. `src/ui.rs` has 793 counted lines: only its `mod` line may be added. `src/ui/settings_view.rs` (1714) may not grow; `file-size-budget.txt` gets its exact new number.
 - Every test step: write the tests, run them with the one-test command, see them fail for the named reason (missing item or wrong number), implement, see them pass.
-- Work in the worktree and with the commands of `.superpowers/sdd/2026-12-22-pensum-history/common.md`; full check: `check.sh pre-rollout`. Commit locally, never push. Documents name no company and no person.
+- Work in a worktree; `check.sh pre-rollout` below is the full check, the steps of `scripts/quality-gate.sh`. Commit locally, never push. Documents name no company and no person.
 
 ## Review Focus
 

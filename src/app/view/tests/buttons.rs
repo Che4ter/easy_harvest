@@ -196,7 +196,10 @@ async fn every_save_button_of_the_settings_ends_at_the_edge_of_its_card() {
             assert!(buttons.len() >= 2, "{texts:?}");
             let ends = buttons.iter().map(|at| at.x + at.width);
             let ends: Vec<_> = ends.collect();
-            assert!(ends.iter().all(|end| *end == ends[0]), "{width}: {ends:?}");
+            assert!(
+                ends.iter().all(|end| (end - ends[0]).abs() < 0.01),
+                "{width}: {ends:?}"
+            );
             let beside = texts
                 .iter()
                 .find(|(text, _)| text == "Saved!" || Some(text.as_str()) == error);

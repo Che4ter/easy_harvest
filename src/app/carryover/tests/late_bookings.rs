@@ -519,7 +519,7 @@ async fn before_a_typed_figure_nothing_is_said_also_when_only_the_history_has_it
 
         // Nothing calculates the year before it, so another pensum there leaves no mark behind.
         change(&mut app, Person::Own, |own| {
-            own.pensum = reduced_in_july(80.0)
+            own.pensum = reduced_in_july(80.0);
         });
         calculate(&mut app, Person::Own).await;
         check(&app, &[], "another pensum");
