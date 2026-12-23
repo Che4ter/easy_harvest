@@ -127,6 +127,26 @@ pub(in crate::app) fn typed_years(old: &OldCarryover) -> BTreeSet<i32> {
     typed_entries(old).map(|(&year, _)| year).collect()
 }
 
+/// [`typed_years`], with those that only the history of `person` still has (see [`restore_typed`]):
+/// no calculation replaces their carryover either.
+pub(in crate::app) fn typed_years_of(
+    person: &PersonPensum,
+    first_work_day: Option<Date>,
+    old: &OldCarryover,
+) -> BTreeSet<i32> {
+    typed_years(old)
+        .into_iter()
+        .chain(kept_years(person, first_work_day))
+        .collect()
+}
+
+fn kept_years(person: &PersonPensum, first_work_day: Option<Date>) -> impl Iterator<Item = i32> {
+    let typed = person.typed_vacation.iter();
+    typed
+        .filter(move |(_, typed)| first_work_day.is_none() && typed.overtime_hours.is_some())
+        .map(|(&year, _)| year)
+}
+
 impl Basis {
     /// What applies to `who` now; `None` for someone who is not in the team.
     pub(in crate::app) fn new(
@@ -344,10 +364,12 @@ fn replaced_years(
     let first = now.computed_for.first_work_day.map(Date::year);
     let first_known = person.carryover.keys().next().map(|into| into - 1);
     let start = first.or(first_known).unwrap_or(current_year);
+    let kept: BTreeSet<_> = kept_years(person, now.computed_for.first_work_day).collect();
     (start..current_year).filter(move |year| {
         let into = year + 1;
+        let is_typed = now.typed.contains_key(&into) || kept.contains(&into);
         // Without a first work day a missing result is never calculated.
-        !now.typed.contains_key(&into) && (first.is_some() || person.carryover.contains_key(&into))
+        !is_typed && (first.is_some() || person.carryover.contains_key(&into))
     })
 }
 

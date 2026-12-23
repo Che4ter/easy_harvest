@@ -10,7 +10,7 @@ pub use form::{ListEntry, PensumFormError, Row};
 pub(crate) use form::{ListedPensum, PensumEffect, PensumForm};
 pub(super) use marks::{
     AdjustmentsFile, Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input,
-    mark_outdated, mark_superseded, old_carryover, typed_years,
+    mark_outdated, mark_superseded, old_carryover, typed_years, typed_years_of,
 };
 use marks::{add_missing_notes, mark_changed_pensum, restore_typed};
 use old_fields::{changed_outside, old_share};

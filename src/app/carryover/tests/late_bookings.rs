@@ -231,11 +231,15 @@ async fn book(app: &mut EasyHarvest, date: Date, hours: &str) {
 /// A day in a year that no start reads again.
 const OLD: (i32, u32, u32) = (2024, 12, 30);
 
+fn know_projects(app: &mut EasyHarvest) {
+    app.assignments = vec![assignment(10, "Alpha", 1), assignment(20, "Off", VACATION)];
+    app.recompute_project_options();
+}
+
 async fn started_in_2026(url: &str) -> (tempfile::TempDir, EasyHarvest) {
     let dir = folder(2024);
     let mut app = started(dir.path(), url, d(2026, 1, 5)).await;
-    app.assignments = vec![assignment(10, "Alpha", 1), assignment(20, "Off", VACATION)];
-    app.recompute_project_options();
+    know_projects(&mut app);
     for year in [2025, 2026] {
         assert_hours(&app, Person::Own, year, 0.0);
     }
@@ -443,4 +447,99 @@ async fn before_a_typed_carryover_and_in_this_year_nothing_is_calculated() {
     }
     assert_eq!(years_asked(&log, before), []);
     assert_eq!(app.error_banner, None);
+}
+
+/// The user typed 5 hours and 2 days into 2026 over what an older version had calculated. Such a
+/// version on another computer can write its settings back without them: the figure stays.
+#[tokio::test]
+async fn before_a_typed_figure_nothing_is_said_also_when_only_the_history_has_it() {
+    for is_written_back in [false, true] {
+        let late = Late::default();
+        let (url, log) = harvest(&late);
+        let (dir, mut app) = started_in_2026(&url).await;
+        app.settings.first_work_day = None;
+        app.save_settings_or_warn();
+        let kept = [2024, 2025, 2026].map(|year| (year, adopted(4.0, 0.0)));
+        know(&mut app, Person::Own, &kept);
+        app.copy_pensum_to_old_fields();
+        let settings = dir.path().join("settings.json");
+        let old_settings = std::fs::read(&settings).unwrap();
+        for message in [
+            SettingsMsg::CarryoverYearChanged("2026".into()),
+            SettingsMsg::CarryoverHolidayChanged("2".into()),
+            SettingsMsg::CarryoverOvertimeChanged("5".into()),
+            SettingsMsg::CarryoverSave,
+            SettingsMsg::CarryoverSave,
+        ] {
+            run(&mut app, Message::Settings(message)).await;
+        }
+        if is_written_back {
+            std::fs::write(&settings, old_settings).unwrap();
+        }
+        run(&mut app, Message::Nav(NavMsg::PageChanged(Page::Day))).await;
+        know_projects(&mut app);
+        assert_eq!(app.typed_before(2026).is_none(), is_written_back);
+        let check = |app: &EasyHarvest, asked: &[(i64, i32)], what: &str| {
+            let what = format!("{what}, written back: {is_written_back}");
+            let carried = app.year_inputs(Person::Own, 2026).unwrap().carried;
+            assert_eq!(
+                (carried.vacation_days, carried.overtime_hours),
+                (2.0, 5.0),
+                "{what}"
+            );
+            let own = asked.iter().filter(|(user, _)| *user == 1).count();
+            assert_eq!(own, asked.len(), "{what}");
+            assert_eq!(app.carryover_note(Person::Own), None, "{what}");
+        };
+
+        let before = log.all().len();
+        book(&mut app, d(2025, 12, 30), "4").await;
+        assert_eq!(app.error_banner, None, "written back: {is_written_back}");
+        check(&app, &years_asked(&log, before), "last year");
+        assert_eq!(years_asked(&log, before), []);
+
+        // The figure before it was taken over, and only that one is calculated.
+        book(&mut app, d(OLD.0, OLD.1, OLD.2), "4").await;
+        let banner = app.error_banner.clone().unwrap();
+        let line = "Your change in 2024 is not in the carryover into 2025, which was taken over";
+        assert!(banner.starts_with(line), "{banner}");
+        assert_eq!(banner.lines().count(), 1, "{banner}");
+        let before = log.all().len();
+        run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
+        assert_eq!(app.error_banner, None);
+        assert_hours(&app, Person::Own, 2025, 4.0);
+        assert_eq!(years_asked(&log, before), [(1, 2024)]);
+        check(&app, &years_asked(&log, before), "all years");
+
+        let before = log.all().len();
+        book(&mut app, d(OLD.0, OLD.1, OLD.2), "2").await;
+        assert_hours(&app, Person::Own, 2025, 6.0);
+        assert_eq!(years_asked(&log, before), [(1, 2024)], "one job");
+        check(&app, &years_asked(&log, before), "an older year");
+
+        // Nothing calculates the year before it, so another pensum there leaves no mark behind.
+        change(&mut app, Person::Own, |own| {
+            own.pensum = reduced_in_july(80.0)
+        });
+        calculate(&mut app, Person::Own).await;
+        check(&app, &[], "another pensum");
+        assert_eq!(stored(&app, Person::Own).recalculate_from, None);
+    }
+}
+
+/// Then "Recalculate All" does not calculate the year before the first known carryover, so the line
+/// names what helps.
+#[tokio::test]
+async fn without_a_start_day_the_first_carryover_can_only_be_corrected_by_hand() {
+    let (url, _) = harvest(&Late::default());
+    let (_dir, mut app) = started_in_2026(&url).await;
+    app.settings.first_work_day = None;
+    app.save_settings_or_warn();
+    know(&mut app, Person::Own, &[(2026, adopted(4.0, 50.0))]);
+    let line = "Your change in 2025 is not in the carryover into 2026, which was taken over from an older version. Enter the right figure in the settings, under Carryover.";
+    book(&mut app, d(2025, 12, 30), "4").await;
+    assert_eq!(app.error_banner.as_deref(), Some(line));
+    run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
+    assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
+    assert_eq!(app.error_banner.as_deref(), Some(line), "still true");
 }

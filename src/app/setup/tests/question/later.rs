@@ -510,3 +510,20 @@ async fn a_figure_typed_for_a_later_year_survives_an_older_version_too() {
         assert_eq!(carried(&app), [7.0, 1.0], "runs: {runs}");
     }
 }
+
+/// "Recalculate All" does not count the change any more once the figure is typed.
+#[tokio::test]
+async fn an_answer_takes_the_line_about_a_change_that_does_not_count_away() {
+    let mut computer = computer_with_bookings();
+    let dir = computer.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+    drop(app.follow_own_booking(d(2025, 12, 30)));
+    assert_shown_somewhere(
+        &app,
+        "Your change in 2025 is not in the carryover into 2026",
+    )
+    .await;
+    answer(&mut app).await;
+    finish_question(&mut app).await;
+}

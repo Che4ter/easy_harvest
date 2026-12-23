@@ -11,7 +11,7 @@ use tokio::sync::Semaphore;
 use super::pensum::{
     AdjustmentsFile, Arrived, Basis, HistorySaveError, JustRead, OtherFiles, entry_mut, is_same,
     mark_everything, mark_from, mark_other_input, mark_outdated, mark_superseded, old_carryover,
-    typed_years,
+    typed_years, typed_years_of,
 };
 use super::person::YearInputs;
 use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
@@ -539,7 +539,8 @@ impl EasyHarvest {
             return false;
         };
         let start = current.first_work_day;
-        let years = years_to_compute(person, &typed_years(old), start, self.now.date().year());
+        let typed = typed_years_of(person, start, old);
+        let years = years_to_compute(person, &typed, start, self.now.date().year());
         person.recalculate_from.is_some()
             || years
                 .iter()
@@ -661,7 +662,8 @@ impl EasyHarvest {
         let (computed_for, old) = old_carryover(who, &self.settings, &self.team_settings)?;
         let basis = Basis::new(person, who, &self.other_files())?;
         let start = computed_for.first_work_day;
-        let years = years_to_compute(person, &typed_years(old), start, self.now.date().year());
+        let typed = typed_years_of(person, start, old);
+        let years = years_to_compute(person, &typed, start, self.now.date().year());
         let inputs = years
             .into_iter()
             .filter_map(|year| Some((self.year_inputs(who, year)?, basis.of_year(year))))

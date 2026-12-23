@@ -99,8 +99,12 @@ A new day starts the jobs of everybody as a start does, so what was booked late 
 although the app stays in the tray for weeks. For an older year only the app's own bookings are
 known: `follow_own_booking` (`src/app/late_booking.rs`) marks their year and starts the user's job.
 A carryover taken over from an older version stays in both cases. After an own booking before it
-the banner says that it does not count and that "Recalculate All" counts it. The line goes as soon
-as that carryover was calculated in any way. A deletion that Harvest refuses gives no line.
+the banner says that it does not count and that "Recalculate All" counts it. Without a start day
+nothing calculates the first known carryover; then the line asks for the right figure. The line goes
+as soon as that carryover was calculated in any way or another start day is saved. A deletion that
+Harvest refuses gives no line. Nothing is calculated or said before a carryover the user typed, also
+when only the pensum history still has it (`typed_years_of`): an older version on another computer
+can write its settings back without the entry.
 
 Each result also notes what its year was calculated with (`calculated_with`): the pensum of the
 year, the extra vacation days, the sum of the adjustments, the vacation tasks (of a member without
@@ -485,8 +489,8 @@ whether it is shown.
    `Installing`, once no booking is under way any more (see above) and no form is open, because
    the restart would take away what is typed. The banner names the page with the form, and its
    button "Restart now" does not wait for it (`page_with_form`, `on_update_pressed` in
-   `src/app/leaving.rs`). The forms of members count in team lead mode only: without it nobody finds
-   them.
+   `src/app/leaving.rs`). The pages that ask for the start day count as a form. The forms of members
+   count in team lead mode only: without it nobody finds them.
 4. `install_and_relaunch` writes and syncs a temporary file next to the executable, swaps
    it in by renaming (`easy_harvest_update::swap`; the previous version stays as
    `<name>.old`), starts the new process and watches it for three seconds; on success the

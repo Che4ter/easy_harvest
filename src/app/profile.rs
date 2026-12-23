@@ -266,6 +266,9 @@ impl EasyHarvest {
             self.save_team_or_warn();
         }
         saved?;
+        if before.first_work_day != self.settings.first_work_day {
+            self.forget_taken_over();
+        }
         self.recompute_expected_hours();
         self.recompute_vacation_summary();
         let jobs = change
