@@ -1,9 +1,10 @@
-//! People who use the app already: a bar asks those without a start day for it. It opens
+//! People who use the app already: a bar asks those without a start day for it, and a button
+//! beside the text about years without bookings lets the others count from a later year. Both open
 //! the last two pages of the setup, and nothing is saved before their last button.
 
 use std::collections::BTreeMap;
 
-use super::{SetupReason, SetupStep, StartForm};
+use super::{SetupReason, SetupStep, Since, StartForm};
 use crate::app::{EasyHarvest, Page, Person};
 use easy_harvest_core::time::Date;
 
@@ -19,6 +20,12 @@ impl EasyHarvest {
         self.settings.first_work_day.is_none()
             && !self.setup.is_question_closed
             && self.can_open_question()
+    }
+
+    /// The year to count from instead of the empty ones, for the button beside their text.
+    pub(crate) fn year_to_count_from(&self) -> Option<i32> {
+        let years = self.empty_years_of(Person::Own)?;
+        self.can_open_question().then_some(years.end() + 1)
     }
 
     /// Whether the pages are open for somebody who uses the app already and is logged in.
@@ -49,6 +56,16 @@ impl EasyHarvest {
         if self.asks_for_start() {
             let year = self.start_year_to_ask();
             self.open_question(StartForm::with_known(year, self.carried_now(year)));
+        }
+    }
+
+    pub(super) fn count_from(&mut self, year: i32) {
+        if self.year_to_count_from() == Some(year) {
+            self.open_question(StartForm {
+                year,
+                since: Since::Before,
+                ..StartForm::default()
+            });
         }
     }
 

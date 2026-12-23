@@ -211,6 +211,8 @@ pub enum SetupMsg {
     AnswerStart,
     /// The bar goes away until the next start.
     CloseStartQuestion,
+    /// Count from this year on, because the ones before it have no bookings.
+    CountFrom(i32),
 }
 
 /// The page to begin with; `None` for somebody who is connected and has settings. A setup that is
@@ -362,6 +364,7 @@ impl EasyHarvest {
             }
             SetupMsg::AnswerStart => self.answer_start(),
             SetupMsg::CloseStartQuestion => self.setup.is_question_closed = true,
+            SetupMsg::CountFrom(year) => self.count_from(year),
         }
         Task::none()
     }

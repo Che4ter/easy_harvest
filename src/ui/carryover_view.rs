@@ -12,7 +12,7 @@ use super::{
     caption, card_btn_sm, card_style, field_label, ghost_btn_style, input_style, is_negative,
     pensum_view, primary_btn, section_heading, signed,
 };
-use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
+use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg, SetupMsg};
 use easy_harvest_core::holidays::YearCarryover;
 
 /// Enough for four digits and the padding.
@@ -68,13 +68,20 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
         .into()
 }
 
-/// Says that hours are missing in years without bookings.
+/// Says that hours are missing in years without bookings; the user can count from the year after
+/// them.
 pub(super) fn empty_years_note(
     state: &EasyHarvest,
     who: Person,
 ) -> Option<Element<'static, Message>> {
     let note = text(state.empty_years_text(who)?);
-    Some(note.font(FONT_REGULAR).size(12).color(WARNING).into())
+    let note = note.font(FONT_REGULAR).size(12).color(WARNING);
+    let year = state.year_to_count_from().filter(|_| who == Person::Own);
+    let count = year.map(|year| {
+        card_btn_sm(format!("Count from {year}"))
+            .on_press(Message::Setup(SetupMsg::CountFrom(year)))
+    });
+    Some(column![note, count].spacing(8).into())
 }
 
 /// Red for vacation days that are owed.

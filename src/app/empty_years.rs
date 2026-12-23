@@ -88,7 +88,7 @@ fn empty_years(
 
 impl EasyHarvest {
     /// [`empty_years`] of `who`; `None` while their history cannot be used.
-    fn empty_years_of(&self, who: Person) -> Option<RangeInclusive<i32>> {
+    pub(super) fn empty_years_of(&self, who: Person) -> Option<RangeInclusive<i32>> {
         let first_work_day = match who {
             Person::Own => self.settings.first_work_day,
             Person::Member(id) => self.team_settings.member(id)?.first_work_day,

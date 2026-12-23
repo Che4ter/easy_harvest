@@ -1,8 +1,9 @@
 use super::*;
-use crate::app::drawn::{shown, texts_in};
+use crate::app::drawn::{fields, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::pensum::entry_mut;
-use crate::app::{Clock, Page};
+use crate::app::pensum::tests::state_of;
+use crate::app::{Clock, Message, Page, SetupMsg, SetupStep, Since, WorkDayMsg};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::PensumChange;
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
@@ -312,4 +313,105 @@ async fn it_is_on_the_overtime_page_and_on_both_carryover_cards() {
             assert!(at.x + at.width <= width - 20.0, "{width}: {at:?}");
         }
     }
+}
+
+/// How often the page has a button with this label.
+async fn buttons(app: &EasyHarvest, label: &str) -> usize {
+    let texts = shown(app).await;
+    texts.iter().filter(|text| *text == label).count()
+}
+
+/// Only for the user: what a member brings along has no form.
+#[tokio::test]
+async fn the_button_counts_from_the_year_after_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = chell(dir.path());
+    for who in [Person::Own, WHEATLEY] {
+        give(&mut app, who, TWO_EMPTY);
+    }
+    for page in [Page::Stats, Page::Settings] {
+        app.page = page;
+        assert_eq!(buttons(&app, "Count from 2024").await, 1);
+    }
+    app.page = Page::Stats;
+    app.impersonating = Some(9);
+    assert_eq!(buttons(&app, TEXT).await, 1, "the text is there");
+    assert_eq!(buttons(&app, "Count from 2024").await, 0);
+    app.impersonating = None;
+    let all = [(-2058.2, 0.0), (-4104.1, 0.0), (-6150.0, 0.0)];
+    give(&mut app, Person::Own, all);
+    assert_eq!(buttons(&app, "Count from 2025").await, 1);
+}
+
+/// Nothing is filled in: what the empty years left is what is wrong.
+#[tokio::test]
+async fn the_button_opens_the_page_with_that_year_and_empty_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = chell(dir.path());
+    give(&mut app, Person::Own, TWO_EMPTY);
+    app.save_settings_or_warn();
+    // The day is another one than at the start of the app.
+    drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+    let before = state_of(dir.path());
+    let send = |app: &mut EasyHarvest, msg| drop(app.update(Message::Setup(msg)));
+    for page in [Page::Stats, Page::Settings] {
+        app.page = page.clone();
+        send(&mut app, SetupMsg::CountFrom(2020));
+        assert_eq!(app.setup.step, None, "not the year of the button");
+        send(&mut app, SetupMsg::CountFrom(2024));
+        assert_eq!(app.setup.step, Some(SetupStep::Start));
+        let texts = shown(&app).await;
+        for text in [
+            "Before 2024",
+            "The app counts from 1 January 2024. What did you have left on 31 December 2023?",
+            "Earlier years are not calculated any more. What they left is in the two fields.",
+        ] {
+            assert!(texts.iter().any(|shown| shown == text), "{text}: {texts:?}");
+        }
+        let used = "The app has used these values until now.";
+        assert!(!texts.iter().any(|text| text == used), "{texts:?}");
+        assert_eq!(fields(&app).await, ["", ""]);
+        send(&mut app, SetupMsg::Back);
+        assert_eq!((app.setup.step, &app.page), (None, &page));
+        assert_eq!(state_of(dir.path()), before);
+    }
+
+    for msg in [
+        SetupMsg::CountFrom(2024),
+        SetupMsg::OvertimeChanged("12.5".into()),
+        SetupMsg::VacationChanged("3".into()),
+        SetupMsg::Next,
+    ] {
+        send(&mut app, msg);
+    }
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    let text =
+        "The app counts from 1 January 2024, with 12.5 h overtime and 3 vacation days from before.";
+    let texts = shown(&app).await;
+    assert!(texts.iter().any(|shown| shown == text), "{texts:?}");
+    drop(app.save_setup());
+    assert_eq!((app.setup.error.clone(), app.setup.step), (None, None));
+    assert_eq!(app.settings.first_work_day, Some(d(2024, 1, 1)));
+    let into = app.year_inputs(Person::Own, 2024).unwrap().carried;
+    assert_eq!((into.overtime_hours, into.vacation_days), (12.5, 3.0));
+    assert_eq!(app.empty_years_text(Person::Own), None);
+}
+
+/// The other answer: the day is typed, and nothing is left from before.
+#[test]
+fn a_first_day_in_the_year_of_the_button() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = chell(dir.path());
+    give(&mut app, Person::Own, TWO_EMPTY);
+    for msg in [
+        SetupMsg::CountFrom(2024),
+        SetupMsg::Since(Since::ThisYear),
+        SetupMsg::StartDayChanged("01.03.2024".into()),
+        SetupMsg::Next,
+    ] {
+        drop(app.update(Message::Setup(msg)));
+    }
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    drop(app.save_setup());
+    assert_eq!(app.settings.first_work_day, Some(d(2024, 3, 1)));
 }
