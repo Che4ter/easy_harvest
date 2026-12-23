@@ -26,7 +26,8 @@ const LEAST_MISSING_WEEKS: f64 = 4.0;
 /// what they left.
 ///
 /// They end at the first year with bookings, so a year off later is not among them, and at one
-/// without a result or with one that is marked to be calculated again.
+/// without a result or with one that is marked to be calculated again. A year in which nothing is
+/// expected is skipped: neither is it among them, nor does it end them.
 ///
 /// Nobody knows which pensum an older version calculated a result with, or whether an adjustment
 /// was there already, because it kept its results when these changed. Such a year is empty only
@@ -49,7 +50,7 @@ fn empty_years(
     };
     let is_marked = |year| person.recalculate_from.is_some_and(|mark| mark <= year);
     let (mut before, mut all_missing) = (0.0, 0.0);
-    let mut last = None;
+    let mut empty = None;
     for year in (first..).take_while(|&year| !is_marked(year)) {
         let (Some(result), Some((start, end))) =
             (person.carryover.get(&(year + 1)), Date::year_bounds(year))
@@ -66,18 +67,23 @@ fn empty_years(
         };
         let from = start.max(first_work_day);
         let expected = hours.expected(from, end, &swiss_public_holidays(year));
+        if expected <= 0.0 {
+            // The first work day is on the last weekend of the year.
+            before = result.overtime_hours;
+            continue;
+        }
         let missing = before + adjustments - result.overtime_hours;
         let booked = expected - missing;
         if booked >= EMPTY_BELOW * expected {
             break;
         }
-        all_missing += missing;
         before = result.overtime_hours;
-        last = Some(year);
+        all_missing += missing;
+        let first = empty.map_or(year, |years: RangeInclusive<i32>| *years.start());
+        empty = Some(first..=year);
     }
     let worth_a_word = LEAST_MISSING_WEEKS * hours.weekly_hours(first_work_day);
-    last.filter(|_| all_missing >= worth_a_word)
-        .map(|last| first..=last)
+    empty.filter(|_| all_missing >= worth_a_word)
 }
 
 impl EasyHarvest {

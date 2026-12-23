@@ -207,6 +207,26 @@ fn a_few_missing_days_are_not_worth_a_word() {
     assert_eq!(empty(friday, years), Some(2022..=2023));
 }
 
+/// First work day on the last weekend of a year: nothing is expected there, so the years after it
+/// are looked at, and only they are named.
+#[test]
+fn a_year_without_expected_hours_is_skipped() {
+    let saturday = d(2022, 12, 31);
+    let empty = |years: [(f64, f64); 3], typed: &[i32]| {
+        let typed = typed.iter().copied().collect();
+        empty_years(&person(results(years)), &typed, saturday, &full_time())
+    };
+    let one = [(0.0, 0.0), (-2045.9, 0.0), (-2045.9, 0.0)];
+    assert_eq!(empty(one, &[]), Some(2023..=2023));
+    let two = [(0.0, 0.0), (-2045.9, 0.0), (-4100.0, 0.0)];
+    assert_eq!(empty(two, &[]), Some(2023..=2024));
+    // Somebody who tried Harvest on that day.
+    let tried = [(8.0, 0.0), (-2037.9, 0.0), (-2037.9, 0.0)];
+    assert_eq!(empty(tried, &[]), Some(2023..=2023));
+    assert_eq!(empty([(0.0, 0.0); 3], &[]), None);
+    assert_eq!(empty(one, &[2025]), None);
+}
+
 /// Chell on 23 December 2026, at 41 hours a week since 2022, with Wheatley in her team.
 fn chell(dir: &Path) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
