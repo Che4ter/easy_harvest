@@ -37,15 +37,17 @@ impl EasyHarvest {
         append_banner_once(&mut self.error_banner, &line);
     }
 
-    /// Takes over what other computers wrote into the team file.
-    pub(in crate::app) fn take_over_team(&mut self) {
+    /// Takes over what other computers wrote into the team file. Returns whether it could be read.
+    pub(in crate::app) fn take_over_team(&mut self) -> bool {
         let before = self.member_names();
-        if let Err(e) = self.team_settings.take_over(&self.settings.data_dir) {
+        let read = self.team_settings.take_over(&self.settings.data_dir);
+        if let Err(e) = &read {
             // Without a team there is no file.
             tracing::debug!(error = %e, "the team file was not taken over");
         }
         self.forget_removed_members(before);
         self.reread_history_if_changed_outside();
+        read.is_ok()
     }
 
     /// Saves the team, which also takes over what other computers wrote.

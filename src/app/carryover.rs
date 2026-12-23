@@ -8,8 +8,8 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use super::pensum::{
-    Arrived, Basis, HistorySaveError, entry_mut, is_outdated, is_same, mark_everything, mark_from,
-    mark_outdated, mark_superseded, old_carryover, typed_years,
+    Arrived, Basis, HistorySaveError, JustRead, entry_mut, is_outdated, is_same, mark_everything,
+    mark_from, mark_other_input, mark_outdated, mark_superseded, old_carryover, typed_years,
 };
 use super::person::YearInputs;
 use super::profile::ProfileSaveError;
@@ -261,7 +261,7 @@ impl EasyHarvest {
 
     /// Recalculate All: calculates every year of `who` again. The old values stay until then.
     pub(super) fn on_carryover_reset(&mut self, who: Person) -> Task<Message> {
-        if !self.mark_carryovers(|h, settings, team| mark_everything(h, who, settings, team)) {
+        if !self.mark_carryovers(|h, files| mark_everything(h, who, &files.settings, &files.team)) {
             return Task::none();
         }
         self.start_carryover_job(who)
@@ -316,17 +316,22 @@ impl EasyHarvest {
         Task::batch([Task::done(refresh), job])
     }
 
+    /// Takes over the user's adjustments that another computer changed. Returns whether their file
+    /// could be read; without an adjustment there is none.
+    pub(super) fn take_over_own_adjustments(&mut self) -> bool {
+        let read = self.overtime_adjustments.take_over(&self.settings.data_dir);
+        if let Err(e) = &read {
+            tracing::debug!(error = %e, "the adjustments were not taken over");
+        }
+        read.is_ok()
+    }
+
     /// Takes over the adjustments of `who` that another computer changed, so a job counts them.
-    fn take_over_adjustments(&mut self, who: Person) {
-        match who {
-            Person::Own => {
-                let data_dir = &self.settings.data_dir;
-                if let Err(e) = self.overtime_adjustments.take_over(data_dir) {
-                    // Without an adjustment there is no file.
-                    tracing::debug!(error = %e, "the adjustments were not taken over");
-                }
-            }
-            Person::Member(_) => self.take_over_team(),
+    fn take_over_adjustments(&mut self, who: Person) -> JustRead {
+        let is_own = who == Person::Own;
+        JustRead {
+            team: !is_own && self.take_over_team(),
+            adjustments: is_own && self.take_over_own_adjustments(),
         }
     }
 
@@ -385,7 +390,7 @@ impl EasyHarvest {
     /// Marks the carryovers of `who` when they were calculated with other settings than the ones
     /// in memory. Returns `false` when that could not be saved.
     fn mark_when_outdated(&mut self, who: Person) -> bool {
-        self.mark_carryovers(|h, settings, team| mark_outdated(h, who, settings, team))
+        self.mark_carryovers(|h, files| mark_outdated(h, who, &files.settings, &files.team))
     }
 
     /// Reads the settings and the team again when the carryovers of `who` belong to others than
@@ -500,9 +505,13 @@ impl EasyHarvest {
         if is_too_early || !self.can_change_carryover() {
             return Task::none();
         }
-        self.take_over_adjustments(who);
+        let just_read = self.take_over_adjustments(who);
         self.refresh_when_outdated(who);
-        if !self.mark_when_outdated(who) {
+        let year = self.now.date().year();
+        if !self.mark_carryovers(|h, files| {
+            mark_outdated(h, who, &files.settings, &files.team);
+            mark_other_input(h, who, files, just_read, year);
+        }) {
             return Task::none();
         }
         let (Some(person), Some((computed_for, old))) = (
@@ -511,11 +520,13 @@ impl EasyHarvest {
         ) else {
             return Task::none();
         };
+        let Some(basis) = Basis::new(person, who, &self.other_files()) else {
+            return Task::none();
+        };
         let today = self.now.date();
         let start = computed_for.first_work_day;
         let years = years_to_compute(person, &typed_years(old), start, today.year());
         let is_correction = person.recalculate_from.is_some();
-        let basis = Basis::new(person, computed_for, old);
         let inputs: Vec<_> = years
             .into_iter()
             .filter_map(|year| Some((self.year_inputs(who, year)?, basis.of_year(year))))
@@ -616,6 +627,7 @@ impl EasyHarvest {
             }
         }
         // Saved without a change too: that reads what another computer typed or set meanwhile.
+        self.take_over_adjustments(who);
         self.mark_old_fields_unsaved(Person::Own);
         self.mark_old_fields_unsaved(who);
         self.copy_pensum_to_old_fields();
@@ -642,8 +654,8 @@ impl EasyHarvest {
     /// calculated from while the job ran. Returns whether a mark stands.
     fn mark_when_superseded(&mut self, who: Person, basis: &Basis) -> bool {
         let year = self.now.date().year();
-        let is_checked = self.mark_carryovers(|h, settings, team| {
-            mark_superseded(h, who, basis, settings, team, year);
+        let is_checked = self.mark_carryovers(|h, files| {
+            mark_superseded(h, who, basis, files, year);
         });
         is_checked
             && self

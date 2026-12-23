@@ -8,6 +8,7 @@ use super::{Person, entry_mut, is_same};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Difference, Pensum};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::{
     CalculatedWith, ComputedFor, PensumHistory, PersonPensum,
 };
@@ -23,6 +24,38 @@ pub(in crate::app) struct Basis {
     /// The carryovers the user typed: the years after them build on them.
     pub(in crate::app) typed: OldCarryover,
     pub(in crate::app) extra_vacation: ExtraVacationDays,
+    pub(in crate::app) adjustments: OvertimeAdjustmentStore,
+}
+
+/// The files besides the history that carryovers are calculated from, as they are in memory.
+#[derive(Debug)]
+pub(in crate::app) struct OtherFiles {
+    pub(in crate::app) settings: Settings,
+    pub(in crate::app) team: TeamSettings,
+    /// Those of the user; a member has their own in the team.
+    pub(in crate::app) adjustments: OvertimeAdjustmentStore,
+}
+
+/// Which of these files were just read. What is in memory of another one may be older than the
+/// results, so they are not compared with it.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::app) struct JustRead {
+    pub(in crate::app) team: bool,
+    pub(in crate::app) adjustments: bool,
+}
+
+impl JustRead {
+    pub(super) const NOTHING: Self = Self {
+        team: false,
+        adjustments: false,
+    };
+
+    fn has_adjustments_of(self, who: Person) -> bool {
+        match who {
+            Person::Own => self.adjustments,
+            Person::Member(_) => self.team,
+        }
+    }
 }
 
 /// The old carryover field of a person.
@@ -63,19 +96,26 @@ pub(in crate::app) fn typed_years(old: &OldCarryover) -> BTreeSet<i32> {
 }
 
 impl Basis {
+    /// What applies to `who` now; `None` for someone who is not in the team.
     pub(in crate::app) fn new(
         person: &PersonPensum,
-        computed_for: ComputedFor,
-        old: &OldCarryover,
-    ) -> Self {
-        Self {
+        who: Person,
+        files: &OtherFiles,
+    ) -> Option<Self> {
+        let (computed_for, old) = old_carryover(who, &files.settings, &files.team)?;
+        let adjustments = match who {
+            Person::Own => &files.adjustments,
+            Person::Member(id) => &files.team.member(id)?.overtime_adjustments,
+        };
+        Some(Self {
             pensum: person.pensum.clone(),
             computed_for,
             typed: typed_entries(old)
                 .map(|(&year, entry)| (year, entry.clone()))
                 .collect(),
             extra_vacation: person.extra_vacation.clone(),
-        }
+            adjustments: adjustments.clone(),
+        })
     }
 
     /// What `year` is calculated with.
@@ -84,6 +124,7 @@ impl Basis {
             pensum: self.pensum.of_year(year),
             // The sum of nothing is -0.
             extra_days: self.extra_vacation.total(year) + 0.0,
+            adjustments: self.adjustments.adjustments_total(year) + 0.0,
         }
     }
 
@@ -162,7 +203,9 @@ pub(super) fn mark_changed_pensum(
 
 /// Whether a year gives the same result with both. A sum depends on the order of its parts.
 fn is_same_input(a: &CalculatedWith, b: &CalculatedWith) -> bool {
-    a.pensum == b.pensum && is_same(a.extra_days, b.extra_days)
+    a.pensum == b.pensum
+        && is_same(a.extra_days, b.extra_days)
+        && is_same(a.adjustments, b.adjustments)
 }
 
 /// The past years whose result a job replaces when they are marked. A mark for any other year
@@ -191,31 +234,50 @@ fn without_note(now: CalculatedWith) -> CalculatedWith {
     }
 }
 
-/// Marks the first past year whose result was calculated with something else than `now`, or that
-/// has extra days and no result yet. Compared with the note in the result and not with the history
-/// of before, so that a change by another computer is found however it came in.
-pub(super) fn mark_other_input(person: &mut PersonPensum, now: &Basis, current_year: i32) {
-    let first = replaced_years(person, now, current_year).find(|year| {
-        let result = person.carryover.get(&(year + 1));
-        let used = result.and_then(|result| result.calculated_with.clone());
-        let now = now.of_year(*year);
-        !is_same_input(&used.unwrap_or_else(|| without_note(now.clone())), &now)
-    });
-    mark_from(person, first);
+/// Whether the result of `year` was calculated with something else than `now`, or `year` has extra
+/// days and no result yet.
+fn is_other_input(
+    person: &PersonPensum,
+    who: Person,
+    now: &Basis,
+    year: i32,
+    just_read: JustRead,
+) -> bool {
+    let now = now.of_year(year);
+    let result = person.carryover.get(&(year + 1));
+    let note = result.and_then(|result| result.calculated_with.clone());
+    let mut used = note.unwrap_or_else(|| without_note(now.clone()));
+    if !just_read.has_adjustments_of(who) {
+        used.adjustments = now.adjustments;
+    }
+    !is_same_input(&used, &now)
+}
+
+/// Marks the first past year whose result was calculated with something else than `now`. Compared
+/// with the note in the result and not with what was known before, so that a change by another
+/// computer is found however it came in.
+pub(in crate::app) fn mark_other_input(
+    history: &mut PensumHistory,
+    who: Person,
+    files: &OtherFiles,
+    just_read: JustRead,
+    current_year: i32,
+) {
+    if let Some(person) = entry_mut(history, who)
+        && let Some(now) = Basis::new(person, who, files)
+    {
+        let first = replaced_years(person, &now, current_year)
+            .find(|&year| is_other_input(person, who, &now, year, just_read));
+        mark_from(person, first);
+    }
 }
 
 /// Adds the note to each result without one, so that a later change is found. Only for a history
 /// that was just read: a result another computer replaced meanwhile would be written back.
-pub(super) fn add_missing_notes(
-    history: &mut PensumHistory,
-    who: Person,
-    settings: &Settings,
-    team: &TeamSettings,
-) {
-    if let (Some(person), Some((current, old))) =
-        (entry_mut(history, who), old_carryover(who, settings, team))
+pub(super) fn add_missing_notes(history: &mut PensumHistory, who: Person, files: &OtherFiles) {
+    if let Some(person) = entry_mut(history, who)
+        && let Some(now) = Basis::new(person, who, files)
     {
-        let now = Basis::new(person, current, old);
         for (into, result) in &mut person.carryover {
             let note = || without_note(now.of_year(into - 1));
             result.calculated_with.get_or_insert_with(note);
@@ -243,18 +305,20 @@ pub(in crate::app) fn mark_outdated(
 
 /// Marks the years of `who`, just calculated with `used`, that something else applies to now,
 /// because another computer changed it while they were calculated.
+///
+/// The notes alone do not tell: a result can be built on one that was replaced meanwhile.
 pub(in crate::app) fn mark_superseded(
     history: &mut PensumHistory,
     who: Person,
     used: &Basis,
-    settings: &Settings,
-    team: &TeamSettings,
+    files: &OtherFiles,
     current_year: i32,
 ) {
-    if let (Some(person), Some((current, old))) =
-        (entry_mut(history, who), old_carryover(who, settings, team))
+    if let (Some(person), Some((current, old))) = (
+        entry_mut(history, who),
+        old_carryover(who, &files.settings, &files.team),
+    ) && let Some(now) = Basis::new(person, who, files)
     {
-        let now = Basis::new(person, current, old);
         let first = replaced_years(person, &now, current_year)
             .find(|&year| !is_same_input(&used.of_year(year), &now.of_year(year)));
         mark_from(person, first);
@@ -262,7 +326,7 @@ pub(in crate::app) fn mark_superseded(
         mark_other_settings(person, used.computed_for, current, old);
     }
     // The other computer may also have left its note here.
-    mark_outdated(history, who, settings, team);
+    mark_outdated(history, who, &files.settings, &files.team);
 }
 
 /// Marks all years of `who`, for a calculation from scratch: with the vacation days per year in

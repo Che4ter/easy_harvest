@@ -8,10 +8,10 @@ use form::PensumEdit;
 pub(crate) use form::{ListedPensum, PensumForm};
 pub use form::{PensumFormError, Row};
 pub(super) use marks::{
-    Basis, is_outdated, mark_everything, mark_from, mark_outdated, mark_superseded, old_carryover,
-    typed_years,
+    Basis, JustRead, OtherFiles, is_outdated, mark_everything, mark_from, mark_other_input,
+    mark_outdated, mark_superseded, old_carryover, typed_years,
 };
-use marks::{add_missing_notes, mark_changed_pensum, mark_other_input};
+use marks::{add_missing_notes, mark_changed_pensum};
 use old_fields::{changed_outside, old_share};
 pub(super) use other_computers::Arrived;
 
@@ -21,8 +21,6 @@ use super::stores::save_store;
 use super::{CorrectionStep, EasyHarvest, Group, Message, Page, Person, Task, append_banner};
 use easy_harvest_core::pensum::{Percentage, StaleBooking};
 use easy_harvest_core::state::pensum_history::{PensumHistory, PersonPensum};
-use easy_harvest_core::state::settings::Settings;
-use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::time::Date;
 use easy_harvest_store::{StoreError, Tracked};
 
@@ -183,6 +181,7 @@ impl EasyHarvest {
             adopt_missing(&mut next, own_before, &self.settings, &self.team_settings);
         }
         let adopted = next.clone();
+        let files = self.other_files();
         change(&mut next);
         let mut followers = Vec::new();
         for who in everyone(&next) {
@@ -192,10 +191,9 @@ impl EasyHarvest {
                 old_carryover(who, &self.settings, &self.team_settings),
             ) {
                 mark_changed_pensum(person, &before.pensum, current.first_work_day, old);
-                if is_known {
-                    let now = Basis::new(person, current, old);
-                    mark_other_input(person, &now, today.year());
-                }
+            }
+            if is_known {
+                mark_other_input(&mut next, who, &files, JustRead::NOTHING, today.year());
             }
             let share = old_share(who, &mut self.settings, &mut self.team_settings);
             let (Some(share), Some(person)) = (share, entry_mut(&mut next, who)) else {
@@ -230,18 +228,26 @@ impl EasyHarvest {
         self.warn_history_not_saved(saved)
     }
 
-    /// Changes the marks with `mark`, which gets the settings and the team in memory. Returns
+    pub(super) fn other_files(&self) -> OtherFiles {
+        OtherFiles {
+            settings: self.settings.clone(),
+            team: (*self.team_settings).clone(),
+            adjustments: (*self.overtime_adjustments).clone(),
+        }
+    }
+
+    /// Changes the marks with `mark`, which gets the other files as they are in memory. Returns
     /// `false` when that could not be saved.
     pub(super) fn mark_carryovers(
         &mut self,
-        mark: impl FnOnce(&mut PensumHistory, &Settings, &TeamSettings),
+        mark: impl FnOnce(&mut PensumHistory, &OtherFiles),
     ) -> bool {
         // Defaults in place of unknown settings say nothing about the carryovers.
         let is_known = self.pensum.settings_known;
-        let (settings, team) = (self.settings.clone(), self.team_settings.clone());
+        let files = self.other_files();
         self.change_history_or_warn(|history| {
             if is_known {
-                mark(history, &settings, &team);
+                mark(history, &files);
             }
         })
     }
@@ -308,12 +314,18 @@ impl EasyHarvest {
     /// Only for settings and a team that were just read: older ones in memory would mark what
     /// another computer has already calculated again.
     pub(super) fn start_with_loaded_history(&mut self) {
-        let (settings, team) = (self.settings.clone(), self.team_settings.clone());
-        let is_known = self.pensum.settings_known;
+        let just_read = JustRead {
+            team: true,
+            // Read once more, because without its file it says nothing.
+            adjustments: self.take_over_own_adjustments(),
+        };
+        let files = self.other_files();
+        let (is_known, year) = (self.pensum.settings_known, self.now.date().year());
         self.use_loaded_history(|history| {
             for who in everyone(history).into_iter().filter(|_| is_known) {
-                mark_outdated(history, who, &settings, &team);
-                add_missing_notes(history, who, &settings, &team);
+                mark_outdated(history, who, &files.settings, &files.team);
+                add_missing_notes(history, who, &files);
+                mark_other_input(history, who, &files, just_read, year);
             }
         });
     }

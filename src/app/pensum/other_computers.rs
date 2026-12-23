@@ -3,7 +3,9 @@
 
 use super::super::startup::{append_banner_once, remove_banner_lines};
 use super::super::{Message, Task};
-use super::marks::{is_outdated, mark_from, old_carryover};
+use super::marks::{
+    JustRead, add_missing_notes, is_outdated, mark_from, mark_other_input, old_carryover,
+};
 use super::{EasyHarvest, Person, entry, entry_mut, everyone};
 use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_core::time::Date;
@@ -59,7 +61,10 @@ impl EasyHarvest {
             let mark = own.recalculate_from;
             mark.filter(|_| self.is_correcting_bookings())
         });
-        self.take_over_team();
+        let just_read = JustRead {
+            team: self.take_over_team(),
+            adjustments: self.take_over_own_adjustments(),
+        };
         if !self.take_over_history_or_tell() {
             return Arrived::default();
         }
@@ -72,9 +77,15 @@ impl EasyHarvest {
                 self.copy_percentage(who);
             }
         }
+        let files = self.other_files();
+        let (is_known, year) = (self.pensum.settings_known, self.now.date().year());
         self.bring_pensum_up_to_date(|history| {
             if let Some(own) = entry_mut(history, Person::Own) {
                 mark_from(own, own_mark);
+            }
+            for who in everyone(history).into_iter().filter(|_| is_known) {
+                add_missing_notes(history, who, &files);
+                mark_other_input(history, who, &files, just_read, year);
             }
         });
         let arrived = Arrived::between(&before, &self.history_now());

@@ -4,7 +4,7 @@ use super::typed::{assert_years, one_hour_a_year};
 use super::*;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 
-fn adjustments(app: &mut EasyHarvest, who: Person) -> &mut OvertimeAdjustmentStore {
+pub(super) fn adjustments(app: &mut EasyHarvest, who: Person) -> &mut OvertimeAdjustmentStore {
     match who {
         Person::Own => &mut app.overtime_adjustments,
         Person::Member(id) => {

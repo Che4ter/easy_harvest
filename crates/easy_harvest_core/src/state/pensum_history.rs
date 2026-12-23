@@ -75,4 +75,6 @@ pub struct CalculatedWith {
     pub pensum: Pensum,
     /// The extra vacation days.
     pub extra_days: f64,
+    /// The sum of the manual overtime adjustments, in hours.
+    pub adjustments: f64,
 }

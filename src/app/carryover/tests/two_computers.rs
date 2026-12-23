@@ -1,6 +1,8 @@
 //! Two computers change and calculate the same people at the same time.
 
+use super::adjusted::adjustments;
 use super::*;
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 
 /// A Harvest in which everyone takes 25 days of vacation and works one hour too much each year.
 fn harvest() -> String {
@@ -175,6 +177,85 @@ async fn a_pensum_of_last_year_that_arrives_late_is_calculated_at_the_next_look(
 async fn a_late_pensum_that_came_in_through_a_save_is_calculated_too() {
     for (who, other) in [(Person::Own, SAM), (SAM, Person::Own)] {
         late_pensum(who, async |here| give(here, other, 2025, 1.0)).await;
+    }
+}
+
+/// 200 hours in `year`, as `there` enters them, with their mark.
+fn adjust(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
+    assert!(app.mark_adjusted_year(who, year));
+    push_adjustment(app, dir, who, year);
+}
+
+/// The adjustment alone, as v1.13.0 or a folder that is half synced has it.
+fn push_adjustment(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
+    let store = adjustments(app, who);
+    let id = store.next_id;
+    store.next_id += 1;
+    store.adjustments_for_mut(year).push(OvertimeAdjustment {
+        id,
+        date: format!("{year}-12-31"),
+        hours: 200.0,
+        reason: "The cake is a lie".into(),
+    });
+    match who {
+        Person::Own => app.overtime_adjustments.save(dir).unwrap(),
+        Person::Member(_) => app.team_settings.save(dir).unwrap(),
+    };
+}
+
+const WITH_200_HOURS: [(f64, f64); 4] = [(0.0, 1.0), (0.0, 202.0), (0.0, 203.0), (0.0, 204.0)];
+
+/// The other computer enters it while a job runs here, and is closed before or after its own job
+/// has ended.
+#[tokio::test]
+async fn an_adjustment_entered_there_during_a_job_is_calculated_too() {
+    for who in BOTH {
+        for is_finished in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
+            assert!(here.mark_adjusted_year(who, 2022));
+            let job = here.start_carryover_job(who);
+            let answers = messages(job).await;
+            adjust(&mut there, dir.path(), who, 2022);
+            if is_finished {
+                calculate(&mut there, who).await;
+            }
+            for answer in answers {
+                run(&mut here, answer).await;
+            }
+            assert_carried_into_all(&here, who, WITH_200_HOURS);
+        }
+    }
+}
+
+/// v1.13.0 sets no mark, and one that is entered before New Year needs none.
+#[tokio::test]
+async fn an_adjustment_that_arrives_without_a_mark_is_calculated_at_the_next_look() {
+    for who in BOTH {
+        let dir = tempfile::tempdir().unwrap();
+        let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
+        push_adjustment(&mut there, dir.path(), who, 2022);
+        let look = here.follow_other_computers_on_page();
+        finish(&mut here, look).await;
+        assert_carried_into_all(&here, who, WITH_200_HOURS);
+        let number = there.carryover_jobs.last_number;
+        let look = there.follow_other_computers_on_page();
+        finish(&mut there, look).await;
+        assert_carried_into_all(&there, who, WITH_200_HOURS);
+        assert_eq!(there.carryover_jobs.last_number, number, "{who:?}: once");
+    }
+}
+
+#[tokio::test]
+async fn an_adjustment_that_arrives_without_a_mark_is_found_at_the_start() {
+    for who in BOTH {
+        let dir = tempfile::tempdir().unwrap();
+        let [_, mut there] = two_computers(dir.path(), &harvest()).await;
+        push_adjustment(&mut there, dir.path(), who, 2022);
+        there.reload_history();
+        assert_eq!(stored(&there, who).recalculate_from, Some(2022), "{who:?}");
+        calculate(&mut there, who).await;
+        assert_carried_into_all(&there, who, WITH_200_HOURS);
     }
 }
 
