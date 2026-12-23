@@ -229,6 +229,7 @@ impl EasyHarvest {
             profile.weekly_hours,
             self.settings.total_weekly_hours,
         );
+        profile.brought_along = self.carried_into_start(profile.first_work_day);
         Ok(profile)
     }
 

@@ -9,10 +9,11 @@ use crate::app::tasks::{balance_end_for_year, year_balance_and_holidays};
 use crate::app::{ExtraVacationMsg, StatsMsg, UpdateState, VacationMsg};
 use easy_harvest_core::models::TimeEntry;
 
+mod later;
+
 const BAR: &str = "Easy Harvest does not know from when to count. Without that nothing is carried into a new year.";
 const USED: &str = "The app has used these values until now.";
-const EARLIER: &str =
-    "Earlier years are not calculated any more. What they left is in the two fields.";
+const EARLIER: &str = "Earlier years are not calculated any more.";
 const CHRISTMAS: (i32, u32, u32) = (2026, 12, 23);
 const JANUARY: (i32, u32, u32) = (2027, 1, 4);
 const PAGES: [Page; 8] = [

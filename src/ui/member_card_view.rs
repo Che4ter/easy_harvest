@@ -34,7 +34,7 @@ pub(super) fn member_card<'a>(
         ),
     };
 
-    let no_start = member.first_work_day.is_none();
+    let no_start = state.misses_start(id);
     let body = column![
         member_header(state, member),
         pensum_view::pensum_section(state, Person::Member(id)),

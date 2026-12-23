@@ -78,6 +78,15 @@ pub(crate) enum SetupReason {
     StartDay,
 }
 
+/// Whose carryovers the app has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum FiguresOf {
+    #[default]
+    User,
+    /// Somebody of another Harvest account than before has connected since the start.
+    AnotherAccount,
+}
+
 /// The task somebody books vacation on.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TaskChoice {
@@ -133,6 +142,7 @@ pub(crate) struct SetupState {
     is_question_closed: bool,
     /// The start day that the question replaces.
     replaced_start: Option<Date>,
+    figures_of: FiguresOf,
     /// The page the question was opened on.
     opened_on: Option<Page>,
 }
@@ -402,8 +412,17 @@ impl EasyHarvest {
             self.setup.step = Some(SetupStep::Connect);
         }
         self.follow_question();
+        self.follow_known();
         self.preselect_task();
         self.follow_preview().unwrap_or_else(Task::none)
+    }
+
+    /// Before the settings get the account somebody connects with.
+    pub(super) fn meet_account(&mut self, account: &str) {
+        let known = &self.settings.account_id;
+        if !known.is_empty() && known != account {
+            self.setup.figures_of = FiguresOf::AnotherAccount;
+        }
     }
 
     /// Goes to the page after the connection. Whoever `is_same_person` or `is_usual_account` has

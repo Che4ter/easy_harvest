@@ -364,7 +364,7 @@ async fn the_button_opens_the_page_with_that_year_and_empty_fields() {
         for text in [
             "Before 2024",
             "The app counts from 1 January 2024. What did you have left on 31 December 2023?",
-            "Earlier years are not calculated any more. What they left is in the two fields.",
+            "Earlier years are not calculated any more.",
         ] {
             assert!(texts.iter().any(|shown| shown == text), "{text}: {texts:?}");
         }

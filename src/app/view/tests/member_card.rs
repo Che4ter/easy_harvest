@@ -2,8 +2,10 @@
 
 use crate::app::drawn::{shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected};
+use crate::app::pensum::entry_mut;
 use crate::app::tests::team_member;
-use crate::app::{EasyHarvest, Message, Page, TeamMsg};
+use crate::app::{EasyHarvest, Message, Page, Person, TeamMsg};
+use easy_harvest_core::state::pensum_history::ComputedCarryover;
 
 const NO_START: &str = "No start day: nothing is carried over for this person. Enter the day they started, or 1 January of this year.";
 
@@ -54,4 +56,27 @@ async fn the_start_day_has_the_same_name_as_in_the_settings() {
     let texts = shown(&app).await;
     assert_eq!(count(&texts, "Counts from"), 2, "{texts:?}");
     assert_eq!(count(&texts, "First work day"), 0);
+}
+
+/// A figure into this year counts for them, and a start day on 1 January would remove it.
+#[tokio::test]
+async fn the_text_is_only_there_while_nothing_is_carried_into_this_year() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_wheatley(dir.path());
+    let this = app.now.date().year();
+    for (into, days, times) in [(this - 1, 3.0, 1), (this, 0.0, 1), (this, 3.0, 0)] {
+        app.change_history(|history| {
+            let wheatley = entry_mut(history, Person::Member(9)).unwrap();
+            let result = ComputedCarryover {
+                vacation_days: days,
+                overtime_hours: 0.0,
+                adopted: true,
+                vacation_days_per_year: None,
+                calculated_with: None,
+            };
+            wheatley.carryover = [(into, result)].into();
+        })
+        .unwrap();
+        assert_eq!(count(&shown(&app).await, NO_START), times, "{into}: {days}");
+    }
 }

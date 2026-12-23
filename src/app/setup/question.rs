@@ -2,11 +2,16 @@
 //! beside the text about years without bookings lets the others count from a later year. Both open
 //! the last two pages of the setup, and nothing is saved before their last button.
 
-use std::collections::BTreeMap;
-
-use super::{SetupReason, SetupStep, Since, StartForm};
+use super::{FiguresOf, SetupReason, SetupStep, Since, StartForm};
+use crate::app::carryover_form::BroughtAlong;
 use crate::app::{EasyHarvest, Page, Person};
+use easy_harvest_core::state::pensum_history::{Carried, PersonPensum};
 use easy_harvest_core::time::Date;
+
+/// Whether it is more than two zeros.
+pub(super) fn is_something(carried: Carried) -> bool {
+    carried.overtime_hours != 0.0 || carried.vacation_days != 0.0
+}
 
 impl EasyHarvest {
     /// Whether the pages can be opened: the user's own data is shown, and it is known what they
@@ -33,8 +38,8 @@ impl EasyHarvest {
         self.setup.reason == SetupReason::StartDay
     }
 
-    /// The year the start day is asked for: this one when something is carried into it, otherwise
-    /// the one in which this version ran for the first time, which was not carried on.
+    /// The year the start day is asked for: the one something is carried into, this one or the one
+    /// before, otherwise the one in which a version that notes it ran for the first time.
     pub(super) fn start_year_to_ask(&self) -> i32 {
         let this = self.now.date().year();
         let is_typed = |year| {
@@ -42,20 +47,19 @@ impl EasyHarvest {
             entry.is_some_and(|entry| entry.is_user_defined)
         };
         let computed = self.person_pensum(Person::Own);
-        let computed = computed.map(|own| &own.carryover);
-        if is_typed(this)
-            || computed.is_some_and(|years: &BTreeMap<_, _>| years.contains_key(&this))
-        {
-            return this;
-        }
+        let is_computed =
+            |year| computed.is_some_and(|own: &PersonPensum| own.carryover.contains_key(&year));
+        let known = [this, this - 1].into_iter();
+        let mut known = known.filter(|&year| is_typed(year) || is_computed(year));
         let first = self.settings.midnight_split_since.map(Date::year);
-        first.map_or(this, |first| first.min(this))
+        let first = first.map_or(this, |first| first.min(this));
+        known.next().unwrap_or(first)
     }
 
     pub(super) fn answer_start(&mut self) {
         if self.asks_for_start() {
             let year = self.start_year_to_ask();
-            self.open_question(StartForm::with_known(year, self.carried_now(year)));
+            self.open_question(StartForm::with_known(year, self.known_into(year)));
         }
     }
 
@@ -66,6 +70,56 @@ impl EasyHarvest {
                 since: Since::Before,
                 ..StartForm::default()
             });
+        }
+    }
+
+    /// What the app carries into `year` now, for the fields. Nothing is known of somebody of another
+    /// account: these are the figures of the person before.
+    pub(super) fn known_into(&self, year: i32) -> Option<Carried> {
+        let inputs = self.year_inputs(Person::Own, year);
+        inputs
+            .filter(|_| self.setup.figures_of == FiguresOf::User)
+            .map(|inputs| inputs.carried)
+    }
+
+    /// What is brought along when somebody without a start day types `first` in the settings: from
+    /// a 1 January on what the app has carried into that year, as with the same answer to the
+    /// bar.
+    pub(in crate::app) fn carried_into_start(&self, first: Option<Date>) -> Option<BroughtAlong> {
+        let first = first.filter(|_| self.settings.first_work_day.is_none())?;
+        let year = first.year();
+        let carried = self.year_inputs(Person::Own, year)?.carried;
+        let is_kept = Date::new(year, 1, 1) == Some(first) && is_something(carried);
+        is_kept.then_some(BroughtAlong {
+            year,
+            vacation_days: carried.vacation_days,
+            overtime_hours: carried.overtime_hours,
+        })
+    }
+
+    /// The text beside "Counts from" in the settings.
+    pub(crate) fn start_day_text(&self) -> &'static str {
+        if self.settings.first_work_day.is_some() {
+            "The day you started, or 1 January of the year from which the app shall count."
+        } else {
+            "The day you started, or 1 January of the year from which the app shall count. 1 January keeps what is carried into that year."
+        }
+    }
+
+    /// Whether the card of the member says that they have no start day: not while a figure is
+    /// carried into this year, which is right and which a start day would remove.
+    pub(crate) fn misses_start(&self, id: i64) -> bool {
+        let inputs = self.year_inputs(Person::Member(id), self.now.date().year());
+        inputs
+            .is_some_and(|inputs| inputs.first_work_day.is_none() && !is_something(inputs.carried))
+    }
+
+    /// The figures of the fields can change while the page is open: a job of the start ends, or
+    /// another computer saves. A field that nobody has touched follows.
+    pub(super) fn follow_known(&mut self) {
+        let is_open = self.setup.step.is_some() && !self.is_setup_open();
+        if let Some(now) = self.known_into(self.setup.start.year).filter(|_| is_open) {
+            self.setup.start.follow(now);
         }
     }
 

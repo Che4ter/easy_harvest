@@ -1,12 +1,13 @@
 //! The page that asks since when the app shall count, and what was left before that.
 
 use super::SetupStep;
+use super::question::is_something;
+use crate::app::EasyHarvest;
 use crate::app::carryover_form::{
     BroughtAlong, CarryoverFormError, typed_overtime, typed_vacation_days,
 };
 use crate::app::profile::{check_start_day, field_text, parse_day};
 use crate::app::settings::ProfileError;
-use crate::app::{EasyHarvest, Person};
 use crate::ui::month_name;
 use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
@@ -97,6 +98,44 @@ impl StartForm {
         }
     }
 
+    /// Puts `now` in the place of the known figures, and into each field that still shows one.
+    pub(super) fn follow(&mut self, now: Carried) {
+        let Some(before) = self.known.filter(|before| *before != now) else {
+            return;
+        };
+        self.known = Some(now);
+        for (field, before, now) in [
+            (
+                &mut self.overtime_input,
+                before.overtime_hours,
+                now.overtime_hours,
+            ),
+            (
+                &mut self.vacation_input,
+                before.vacation_days,
+                now.vacation_days,
+            ),
+        ] {
+            if field.trim() == field_text(before) {
+                *field = field_text(now);
+            }
+        }
+    }
+
+    /// What the page says about the two fields.
+    pub(crate) fn hint(&self) -> String {
+        match self.known {
+            None => "Nothing left: enter 0. Not known yet: enter 0 and correct it later in Settings → Carryover.".to_owned(),
+            Some(known) if is_something(known) => {
+                "The app has used these values until now.".to_owned()
+            }
+            Some(_) => format!(
+                "Until now the app carried nothing into {}. Enter what you had left, or 0.",
+                self.year
+            ),
+        }
+    }
+
     /// What is wrong with `field`.
     pub(crate) fn error_at(&self, field: StartField) -> Option<&str> {
         let (_, text) = self.error.as_ref().filter(|(at, _)| *at == field)?;
@@ -173,11 +212,6 @@ fn start_sentence(first: Date, brought_along: Option<Carried>) -> String {
 }
 
 impl EasyHarvest {
-    /// What the app carries into `year` now.
-    pub(super) fn carried_now(&self, year: i32) -> Option<Carried> {
-        Some(self.year_inputs(Person::Own, year)?.carried)
-    }
-
     /// Opens the page. What was typed there stays, unless it was for another year.
     pub(super) fn open_start_page(&mut self) {
         self.setup.step = Some(SetupStep::Start);
@@ -191,7 +225,7 @@ impl EasyHarvest {
             self.start_year_to_ask()
         };
         if self.setup.start.year != year {
-            let known = (!is_setup).then(|| self.carried_now(year)).flatten();
+            let known = (!is_setup).then(|| self.known_into(year)).flatten();
             self.setup.start = StartForm::with_known(year, known);
         }
     }

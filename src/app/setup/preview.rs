@@ -6,7 +6,7 @@ use std::time::Duration;
 use iced::futures::SinkExt as _;
 
 use super::start::{short, vacation_days_text};
-use super::{SetupReason, SetupStep};
+use super::{FiguresOf, SetupReason, SetupStep};
 use crate::app::carryover::{YearNotLoaded, compute_years, mark_before_job, remove_adopted_zeros};
 use crate::app::pensum::{JustRead, entry_mut};
 use crate::app::person::YearInputs;
@@ -42,8 +42,8 @@ pub(crate) enum Preview {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Balance {
     pub overtime: f64,
-    /// What the overtime page shows without the change, for somebody who uses the app already.
-    pub until_now: Option<f64>,
+    /// What the pages show without the change, for somebody who uses the app already.
+    pub until_now: Option<UntilNow>,
     /// The vacation days booked in the whole year.
     pub booked_days: f64,
     pub days_left: f64,
@@ -60,6 +60,13 @@ fn hours_text(hours: f64) -> String {
     signed(hundredths / 100.0, decimals)
 }
 
+/// The figures a new start day replaces.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UntilNow {
+    pub overtime: f64,
+    pub days_left: f64,
+}
+
 impl Balance {
     /// Whether it does not go with the `brought_overtime`: then something typed is likely wrong.
     pub(crate) fn is_unusual(&self, brought_overtime: f64) -> bool {
@@ -71,13 +78,16 @@ impl Balance {
         let (booked, left) = (vacation_days_text(self.booked_days), short(self.days_left));
         let are = |days: &str| if days == "1" { "is" } else { "are" };
         let now = hours_text(self.overtime);
-        let compared = match self.until_now.map(hours_text) {
+        let compared = match self.until_now.map(|before| hours_text(before.overtime)) {
             None => ".".to_owned(),
             Some(before) if before == now => ", as until now.".to_owned(),
             Some(before) => format!(". Until now it was {before} h."),
         };
+        let days = self.until_now.map(|before| short(before.days_left));
+        let days = days.filter(|before| *before != left);
+        let days = days.map_or_default(|before| format!(" Until now it was {before}."));
         format!(
-            "By yesterday that gives {now} h overtime{compared} {booked} {} booked this year, {left} {} left.",
+            "By yesterday that gives {now} h overtime{compared} {booked} {} booked this year, {left} {} left.{days}",
             are(&short(self.booked_days)),
             are(&left)
         )
@@ -160,10 +170,13 @@ impl PreviewInputs {
         let year = load_bookings(&client, user_id, this_year.year).await?;
         let (balance, vacation) = calculate_year(&year, &this_year, self.until);
         let until_now = self.until_now;
-        let until_now = until_now.map(|inputs| calculate_year(&year, &inputs, self.until).0);
+        let until_now = until_now.map(|inputs| calculate_year(&year, &inputs, self.until));
         Ok(Balance {
             overtime: balance.total_balance,
-            until_now: until_now.map(|balance| balance.total_balance),
+            until_now: until_now.map(|(balance, vacation)| UntilNow {
+                overtime: balance.total_balance,
+                days_left: vacation.days_remaining,
+            }),
             booked_days: vacation.days_taken,
             days_left: vacation.days_remaining,
         })
@@ -208,7 +221,7 @@ impl EasyHarvest {
         };
         let adjustments = self.setup.adjustments;
         let today = self.now.date();
-        let until_now = (!self.is_setup_open())
+        let until_now = (!self.is_setup_open() && self.setup.figures_of == FiguresOf::User)
             .then(|| self.year_inputs(Person::Own, today.year()))
             .flatten();
         let tried = self.try_out(|app| {

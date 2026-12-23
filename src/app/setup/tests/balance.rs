@@ -1,5 +1,6 @@
 //! Since when to count, the balance before anything is saved, and the end of the setup.
 
+use super::super::preview::UntilNow;
 use super::people::{assert_figures, on_the_pages};
 use super::second_computer::{arrive, first_computer};
 use super::*;
@@ -324,6 +325,37 @@ fn more_than_100_hours_away_or_less_than_no_days_is_unusual() {
     let text =
         "By yesterday that gives -4.25 h overtime. 1 vacation day is booked this year, 1 is left.";
     assert_eq!(one, text);
+}
+
+/// Hours and days are compared one by one, as they are shown.
+#[test]
+fn what_differs_from_until_now_is_named() {
+    for (overtime, days_left, hours, days) in [
+        (18.97, 30.0, ", as until now.", ""),
+        (18.971, 29.999, ", as until now.", ""),
+        (18.97, 23.0, ", as until now.", " Until now it was 23."),
+        (5.0, 30.0, ". Until now it was +5.0 h.", ""),
+        (
+            5.0,
+            7.6,
+            ". Until now it was +5.0 h.",
+            " Until now it was 7.6.",
+        ),
+    ] {
+        let balance = Balance {
+            overtime: 18.97,
+            until_now: Some(UntilNow {
+                overtime,
+                days_left,
+            }),
+            booked_days: 5.0,
+            days_left: 30.0,
+        };
+        let text = format!(
+            "By yesterday that gives +18.97 h overtime{hours} 5 vacation days are booked this year, 30 are left.{days}"
+        );
+        assert_eq!(balance.sentence(), text);
+    }
 }
 
 /// A balance of values that have changed since is never shown.

@@ -710,7 +710,7 @@ fn first_work_day_row(state: &EasyHarvest) -> Element<'_, Message> {
                 .font(FONT_REGULAR)
                 .size(13)
                 .color(TEXT_MUTED),
-            text("The day you started, or 1 January of the year from which the app shall count.")
+            text(state.start_day_text())
                 .font(FONT_REGULAR)
                 .size(11)
                 .color(TEXT_MUTED),
