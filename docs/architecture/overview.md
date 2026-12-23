@@ -31,6 +31,7 @@ same name. The binary only starts the app; everything else lives in the library.
 |---|---|---|
 | User | in/out | the iced window, the system tray menu |
 | Harvest API (`api.harvestapp.com/v2`) | out | time entries, timers, projects, budgets, users, company |
+| Harvest ID (`id.getharvest.com/api/v2/accounts`) | out | the accounts of a token, when the user connects |
 | GitHub releases API and release assets | out | update check, download of the new binary and its SHA-256 digest |
 | OS keyring | in/out | the Harvest API token |
 | Data directory (JSON files) | in/out | settings, pensum history, work days, favorites, templates, caches (see [building-blocks.md](building-blocks.md)) |

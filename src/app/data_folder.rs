@@ -299,7 +299,7 @@ impl EasyHarvest {
             .clone()
             .unwrap_or_default();
         self.settings_form.web_address_error = None;
-        self.settings_form
+        self.connect
             .account_input
             .clone_from(&self.settings.account_id);
         if self.settings.account_id.is_empty() {
@@ -318,6 +318,7 @@ impl EasyHarvest {
         self.keep_token_notices(&loaded);
         self.harvest_user_id = None;
         self.harvest_user_is_admin = false;
+        self.connect.connected_as = None;
         self.client = loaded
             .token
             .and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());

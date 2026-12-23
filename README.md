@@ -69,7 +69,7 @@ chmod +x ~/.local/bin/easy_harvest
 A wizard asks for:
 
 1. the data folder (see [Data](#data)),
-2. a Harvest Personal Access Token and the Account ID, both from <https://id.getharvest.com/developers> (the ID under Harvest, not Forecast),
+2. a Harvest Personal Access Token from <https://id.getharvest.com/developers>; the app finds your account with it,
 3. your work profile.
 
 ## Updates
@@ -92,6 +92,7 @@ A check that fails shows no message; the reason is in the [log](#where-things-ar
 | Address | What for |
 |---|---|
 | `api.harvestapp.com` | all Harvest data |
+| `id.getharvest.com` | finds your account when you connect; without it you type the account ID |
 | `api.github.com` | the check for a new version |
 | `github.com`, `release-assets.githubusercontent.com` | the download of an update (Linux and Windows). GitHub chooses the second address and can change it |
 
@@ -256,7 +257,7 @@ Go through the steps in this order. The settings are not shown any more after **
 ### On every system
 
 - If the data folder is synced, deleting it also deletes the data on your other computers. If you changed the data folder once, the earlier one still holds its files.
-- If the data folder is synced, **Log out** also clears the account ID and the web address for your other computers. At its next start the app there asks for the token and the account ID again.
+- If the data folder is synced, **Log out** also clears the account ID and the web address for your other computers. At its next start the app there asks for the token again.
 - Last, delete the Personal Access Token at <https://id.getharvest.com/developers>, unless another computer uses it.
 
 ### If you are logged out already, or the program is gone

@@ -137,6 +137,7 @@ fn saving_actions() -> Vec<Action> {
             let user = super::super::super::CurrentUserInfo {
                 id: 1,
                 is_admin: false,
+                name: "Ann".into(),
             };
             send(app, Message::CurrentUserLoaded(Ok(user)));
         }),

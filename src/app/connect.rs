@@ -1,0 +1,379 @@
+//! Connecting to Harvest with a token, in the wizard and in the settings: the account it belongs
+//! to is asked for, the token is tried, and only then both are saved.
+
+use easy_harvest_core::models::User;
+use easy_harvest_core::secret::ApiToken;
+use easy_harvest_harvest::accounts::{AccountsClient, HarvestAccount};
+use easy_harvest_harvest::client::{HarvestClient, HarvestError};
+use easy_harvest_store::token;
+
+use super::{EasyHarvest, Message, Task, report, without_full_stop};
+
+#[cfg(test)]
+pub(super) mod tests;
+
+/// Where Harvest creates tokens and shows the account IDs.
+const TOKEN_PAGE: &str = "https://id.getharvest.com/developers";
+
+const NO_TOKEN: &str = "Paste the token.";
+const ID_AS_TOKEN: &str = "This looks like the account ID. Paste the token.";
+const NO_ID: &str =
+    "Enter the account ID. It is on the same page as the token, under Harvest, not Forecast.";
+const NO_HARVEST: &str = "This token belongs to an account without Harvest, for example Forecast only. Log in to Harvest with your work address and create the token there.";
+const REFUSED: &str = "Harvest does not accept this. Copy the token again, or create a new one.";
+
+/// What the user typed to connect, and what came of it.
+#[derive(Clone, Default)]
+pub(crate) struct ConnectForm {
+    pub token_input: ApiToken,
+    /// Shown only when the account could not be found from the token.
+    pub account_input: String,
+    pub needs_account_id: bool,
+    /// The accounts to choose from when the token has several.
+    pub choices: Vec<HarvestAccount>,
+    pub connecting: bool,
+    pub error: Option<String>,
+    /// The user and the account, as far as their names are known.
+    pub connected_as: Option<String>,
+    /// The number of the last request; the answer of an earlier one is not used.
+    request: u64,
+}
+
+/// Prints no fields: the names come from Harvest and are not for the log.
+impl std::fmt::Debug for ConnectForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectForm").finish_non_exhaustive()
+    }
+}
+
+impl ConnectForm {
+    /// The form of somebody who uses the account `account_id`; empty when nobody has connected.
+    pub(super) fn new(account_id: &str) -> Self {
+        Self {
+            account_input: account_id.to_owned(),
+            ..Self::default()
+        }
+    }
+
+    /// The form after a log out. An answer that is still on its way belongs to the old account.
+    pub(super) fn after_logout(&self) -> Self {
+        Self {
+            request: self.request + 1,
+            ..Self::default()
+        }
+    }
+
+    /// Drops what came of the last try, and its answer if it is still on its way.
+    fn start_over(&mut self) {
+        self.request += 1;
+        self.connecting = false;
+        self.choices.clear();
+        self.error = None;
+    }
+
+    /// The name of one of the choices, with its number when the name alone does not tell it.
+    pub(crate) fn choice_label(&self, account: &HarvestAccount) -> String {
+        let same_name = |other: &&HarvestAccount| other.name == account.name;
+        if account.name.is_empty() || self.choices.iter().filter(same_name).count() > 1 {
+            format!("{} ({})", account.name, account.id)
+                .trim()
+                .to_owned()
+        } else {
+            account.name.clone()
+        }
+    }
+}
+
+/// A user and an account that Harvest accepted.
+#[derive(Clone)]
+pub struct Connected {
+    user_name: String,
+    /// Without a name when the ID was typed.
+    account: HarvestAccount,
+}
+
+/// Prints no fields, as [`ConnectForm`].
+impl std::fmt::Debug for Connected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Connected").finish_non_exhaustive()
+    }
+}
+
+/// Result of resolving `/v2/users/me` — just the fields the app acts on.
+#[derive(Clone)]
+pub struct CurrentUserInfo {
+    pub id: i64,
+    pub is_admin: bool,
+    pub name: String,
+}
+
+/// Leaves out the name.
+impl std::fmt::Debug for CurrentUserInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CurrentUserInfo")
+            .field("id", &self.id)
+            .field("is_admin", &self.is_admin)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The first and the last name.
+pub(super) fn full_name(user: &User) -> String {
+    let name = format!("{} {}", user.first_name, user.last_name);
+    name.trim().to_owned()
+}
+
+#[derive(Debug, Clone)]
+pub enum ConnectMsg {
+    TokenChanged(ApiToken),
+    AccountChanged(String),
+    Submit,
+    /// The accounts of the token, with the number of the request.
+    AccountsLoaded(u64, Result<Vec<HarvestAccount>, String>),
+    /// One of several accounts, by its ID.
+    Choose(i64),
+    /// Whether Harvest accepts the token with the account, with the number of the request.
+    Checked(u64, Result<Connected, String>),
+    /// Open the page with the tokens in the browser.
+    OpenHarvest,
+}
+
+/// Where the two clients ask; the tests put a stub in the place of Harvest.
+#[derive(Debug, Clone)]
+pub(super) enum Hosts {
+    Harvest,
+    #[cfg(test)]
+    Stub(String),
+}
+
+impl Hosts {
+    fn accounts(&self, token: &ApiToken) -> Result<AccountsClient, HarvestError> {
+        match self {
+            Self::Harvest => AccountsClient::new(token),
+            #[cfg(test)]
+            Self::Stub(url) => AccountsClient::for_stub(token, url),
+        }
+    }
+
+    fn harvest(&self, token: &ApiToken, account_id: &str) -> Result<HarvestClient, HarvestError> {
+        match self {
+            Self::Harvest => HarvestClient::new(token, account_id),
+            #[cfg(test)]
+            Self::Stub(url) => HarvestClient::for_stub(token, account_id, url),
+        }
+    }
+}
+
+/// Asks Harvest for the user of `token` in `account`.
+async fn check(
+    hosts: Hosts,
+    token: ApiToken,
+    account: HarvestAccount,
+) -> Result<Connected, HarvestError> {
+    let client = hosts.harvest(&token, &account.id.to_string())?;
+    let user = client.get_current_user().await?;
+    Ok(Connected {
+        user_name: full_name(&user),
+        account,
+    })
+}
+
+/// Why the user has to type the account ID. It never says that the token is wrong: Harvest does
+/// not document the lookup for personal tokens, so a refusal there proves nothing.
+fn not_found_text(e: &HarvestError) -> String {
+    let text = report(e);
+    let cause = match e {
+        HarvestError::Unauthorized => "API error (401)",
+        _ => without_full_stop(&text),
+    };
+    format!(
+        "The app could not find your account by itself: {cause}. Enter the account ID too. It is on the same page as the token, under Harvest, not Forecast."
+    )
+}
+
+/// Why Harvest does not let the user in. Which status it sends for a wrong account ID is not
+/// known, so each refusal has the same text.
+fn refused_text(e: &HarvestError, is_id_typed: bool) -> String {
+    let text = report(e);
+    match e {
+        HarvestError::Unauthorized
+        | HarvestError::InvalidHeader(_)
+        | HarvestError::Api { status: 403 | 404 } => {
+            if is_id_typed {
+                format!("{REFUSED} Check the token and the account ID.")
+            } else {
+                REFUSED.to_owned()
+            }
+        }
+        _ => text,
+    }
+}
+
+impl EasyHarvest {
+    pub(super) fn update_connect(&mut self, msg: ConnectMsg) -> Task<Message> {
+        match msg {
+            ConnectMsg::TokenChanged(token) => {
+                self.connect.start_over();
+                self.connect.token_input = token;
+                Task::none()
+            }
+            ConnectMsg::AccountChanged(id) => {
+                self.connect.start_over();
+                self.connect.account_input = id;
+                Task::none()
+            }
+            ConnectMsg::Submit => self.on_connect_submit(),
+            ConnectMsg::AccountsLoaded(request, result) => {
+                self.on_connect_accounts(request, result)
+            }
+            ConnectMsg::Choose(id) => {
+                let chosen = self.connect.choices.iter().find(|a| a.id == id).cloned();
+                match chosen {
+                    Some(account) if !self.connect.connecting => self.check_account(account),
+                    _ => Task::none(),
+                }
+            }
+            ConnectMsg::Checked(request, result) => self.on_connect_checked(request, result),
+            ConnectMsg::OpenHarvest => {
+                if let Err(e) = open::that_detached(TOKEN_PAGE) {
+                    tracing::warn!(error = %e, "could not open the page with the tokens");
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// Asks for the accounts of the token, or tries the typed one.
+    fn on_connect_submit(&mut self) -> Task<Message> {
+        if self.connect.connecting {
+            return Task::none();
+        }
+        self.connect.start_over();
+        let token = self.connect.token_input.trimmed();
+        if token.is_empty() {
+            return self.connect_error(NO_TOKEN);
+        }
+        if token.expose().bytes().all(|b| b.is_ascii_digit()) {
+            return self.connect_error(ID_AS_TOKEN);
+        }
+        if self.connect.needs_account_id {
+            let Ok(id) = self.connect.account_input.trim().parse() else {
+                return self.connect_error(NO_ID);
+            };
+            let name = String::new();
+            return self.check_account(HarvestAccount { id, name });
+        }
+        self.connect.connecting = true;
+        let request = self.connect.request;
+        let hosts = self.hosts.clone();
+        let accounts = async move { hosts.accounts(&token)?.accounts().await };
+        Task::perform(accounts, move |result| {
+            let result = result.map_err(|e| not_found_text(&e));
+            Message::Connect(ConnectMsg::AccountsLoaded(request, result))
+        })
+    }
+
+    fn connect_error(&mut self, text: impl Into<String>) -> Task<Message> {
+        self.connect.error = Some(text.into());
+        Task::none()
+    }
+
+    /// Goes on with the account in use or the only one, else lets the user choose.
+    fn on_connect_accounts(
+        &mut self,
+        request: u64,
+        result: Result<Vec<HarvestAccount>, String>,
+    ) -> Task<Message> {
+        if request != self.connect.request {
+            return Task::none();
+        }
+        self.connect.connecting = false;
+        let accounts = match result {
+            Ok(accounts) => accounts,
+            Err(text) => {
+                self.connect.needs_account_id = true;
+                return self.connect_error(text);
+            }
+        };
+        let in_use = |a: &&HarvestAccount| a.id.to_string() == self.settings.account_id;
+        if let Some(account) = accounts.iter().find(in_use) {
+            return self.check_account(account.clone());
+        }
+        match accounts.as_slice() {
+            [] => self.connect_error(NO_HARVEST),
+            [only] => self.check_account(only.clone()),
+            _ => {
+                self.connect.choices = accounts;
+                Task::none()
+            }
+        }
+    }
+
+    /// Tries the token with `account`; nothing is saved before Harvest accepts both.
+    fn check_account(&mut self, account: HarvestAccount) -> Task<Message> {
+        self.connect.connecting = true;
+        self.connect.error = None;
+        let request = self.connect.request;
+        let is_id_typed = self.connect.needs_account_id;
+        let token = self.connect.token_input.trimmed();
+        Task::perform(check(self.hosts.clone(), token, account), move |result| {
+            let result = result.map_err(|e| refused_text(&e, is_id_typed));
+            Message::Connect(ConnectMsg::Checked(request, result))
+        })
+    }
+
+    /// Saves what Harvest accepted. The profile step follows, unless only the token is new.
+    fn on_connect_checked(
+        &mut self,
+        request: u64,
+        result: Result<Connected, String>,
+    ) -> Task<Message> {
+        if request != self.connect.request {
+            return Task::none();
+        }
+        self.connect.connecting = false;
+        let connected = match result {
+            Ok(connected) => connected,
+            Err(text) => return self.connect_error(text),
+        };
+        let is_new_token_only =
+            self.client.is_some() && self.settings.account_id == connected.account.id.to_string();
+        let task = self.finish_connect(connected);
+        if !is_new_token_only && self.connect.error.is_none() {
+            self.wizard_step = 2;
+            self.fill_profile_form();
+            self.settings_form.profile_error = None;
+        }
+        task
+    }
+
+    /// Saves the token and the account and starts loading the user.
+    pub(super) fn finish_connect(&mut self, connected: Connected) -> Task<Message> {
+        let Connected { user_name, account } = connected;
+        let token = self.connect.token_input.trimmed();
+        let account_id = account.id.to_string();
+        let client = match self.hosts.harvest(&token, &account_id) {
+            Ok(client) => client,
+            Err(e) => return self.connect_error(report(&e)),
+        };
+        // On failure the client still uses the token for this session; the notice says so until
+        // it is fixed.
+        self.token_notice = token::save(&*self.credentials, &token, &self.settings.data_dir)
+            .err()
+            .map(|e| report(&e));
+        self.settings.account_id.clone_from(&account_id);
+        self.save_settings_or_warn();
+        let names = [user_name, account.name];
+        let names: Vec<_> = names.into_iter().filter(|n| !n.is_empty()).collect();
+        self.connect.connected_as = (!names.is_empty()).then(|| names.join(", "));
+        self.connect.account_input = account_id;
+        self.connect.needs_account_id = false;
+        self.connect.choices.clear();
+        self.client = Some(client);
+        self.loading = true;
+        // Load the user ID first; once resolved, CurrentUserLoaded will dispatch the page loads,
+        // so every request is filtered to the current user.
+        self.harvest_user_id = None;
+        self.load_profile()
+    }
+}

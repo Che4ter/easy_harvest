@@ -182,11 +182,7 @@ fn the_wizard_save_after_a_missing_settings_file_stores_the_split_date() {
     assert!(!dir.path().join("settings.json").exists());
     let mut app = EasyHarvest::test_instance(dir.path());
     app.settings = stores.settings;
-    drop(
-        app.update(Message::Settings(crate::app::SettingsMsg::Connected(Ok(
-            String::new(),
-        )))),
-    );
+    drop(app.update(crate::app::connect::tests::accepted(&app, 1)));
     let saved = easy_harvest_store::settings::load(dir.path()).0;
     assert_eq!(saved.midnight_split_since, Some(d(2025, 1, 13)));
 }

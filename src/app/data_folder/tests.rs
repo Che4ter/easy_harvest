@@ -409,7 +409,7 @@ fn the_app_goes_on_with_the_new_folder_child() {
     assert_eq!(app.settings.account_id, "2");
     assert_eq!(app.settings.total_weekly_hours, 20.0);
     assert_eq!(app.settings_form.weekly_hours_input, "20");
-    assert_eq!(app.settings_form.account_input, "2");
+    assert_eq!(app.connect.account_input, "2");
     assert_eq!(app.templates.entries[0].label, "theirs");
     assert_eq!(
         app.work_hours(Person::Own).weekly_hours(app.now.date()),

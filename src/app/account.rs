@@ -54,6 +54,7 @@ impl EasyHarvest {
         // Clear token from the credential store and any legacy file.
         let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
         self.settings.account_id = String::new();
+        self.connect = self.connect.after_logout();
         self.reset_unsubmitted();
         self.error_banner = None;
         self.save_settings_or_warn();

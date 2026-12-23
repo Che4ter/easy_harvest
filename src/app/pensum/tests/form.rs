@@ -435,13 +435,13 @@ fn saving_the_profile_leaves_the_pensum_alone() {
 /// The app on the profile step, as a connection leaves it.
 fn on_the_profile_step(dir: &Path) -> EasyHarvest {
     let mut app = started(dir);
-    app.settings_form.token_input = easy_harvest_core::secret::ApiToken::new("t");
-    app.settings_form.account_input = "1".into();
-    let connected = SettingsMsg::Connected(Ok("Ann".into()));
-    send(&mut app, Message::Settings(connected));
+    app.client = None;
+    let connected = crate::app::connect::tests::accepted(&app, 1);
+    send(&mut app, connected);
     let user = CurrentUserInfo {
         id: 1,
         is_admin: false,
+        name: "Ann".into(),
     };
     send(&mut app, Message::CurrentUserLoaded(Ok(user)));
     assert_eq!(app.wizard_step, 2);

@@ -1,0 +1,480 @@
+use super::*;
+use crate::app::drawn::shown;
+use crate::app::harvest_stub::{Log, NO_ANSWER, Request, messages, stub};
+use crate::app::{Page, SettingsMsg};
+use easy_harvest_store::token::fake::MemoryStore;
+
+const TOKEN: &str = "GLaDOS-1";
+const NOT_FOUND: &str =
+    "Enter the account ID too. It is on the same page as the token, under Harvest, not Forecast.";
+const REFUSED: &str = "Harvest does not accept this. Copy the token again, or create a new one.";
+const QUESTION: &str = "Which account do you use for work?";
+
+/// The message that Harvest accepted the token of `app` for the account `id`.
+pub(in crate::app) fn accepted(app: &EasyHarvest, id: i64) -> Message {
+    let connected = Connected {
+        user_name: "Chell Johnson".into(),
+        account: HarvestAccount {
+            id,
+            name: "Aperture Science".into(),
+        },
+    };
+    Message::Connect(ConnectMsg::Checked(app.connect.request, Ok(connected)))
+}
+
+type Reply = (u16, String);
+
+/// The answer with `accounts`: ID, name and product of each.
+fn accounts(accounts: &[(i64, &str, &str)]) -> Reply {
+    let accounts: Vec<_> = accounts
+        .iter()
+        .map(|(id, name, product)| serde_json::json!({"id": id, "name": name, "product": product}))
+        .collect();
+    let user = serde_json::json!({"id": 1, "first_name": "Chell", "last_name": "Johnson",
+        "email": "chell@aperture.example"});
+    let answer = serde_json::json!({"user": user, "accounts": accounts});
+    (200, answer.to_string())
+}
+
+fn chell() -> Reply {
+    let user =
+        r#"{"id":7,"first_name":"Chell","last_name":"Johnson","email":"chell@aperture.example"}"#;
+    (200, user.into())
+}
+
+const SCIENCE: (i64, &str, &str) = (10254, "Aperture Science", "harvest");
+const MESA: (i64, &str, &str) = (10255, "Black Mesa", "harvest");
+
+/// An app in the wizard with the token in its field. Harvest answers the two questions with
+/// `accounts` and `user`.
+struct Case {
+    app: EasyHarvest,
+    log: Log,
+    store: MemoryStore,
+    _dir: tempfile::TempDir,
+}
+
+impl Case {
+    fn new(accounts: Reply, user: Reply) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, log) = stub(move |request: &Request, _| match request.path.as_str() {
+            "/accounts" => accounts.clone(),
+            "/users/me" => user.clone(),
+            other => panic!("nobody asks for {other} here"),
+        });
+        let store = MemoryStore::default();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.page = Page::Settings;
+        app.hosts = Hosts::Stub(url);
+        app.credentials = Box::new(store.clone());
+        let mut case = Self {
+            app,
+            log,
+            store,
+            _dir: dir,
+        };
+        case.type_token(TOKEN);
+        case
+    }
+
+    fn type_token(&mut self, token: &str) {
+        let token = ConnectMsg::TokenChanged(ApiToken::new(token));
+        drop(self.app.update(Message::Connect(token)));
+    }
+
+    fn type_account(&mut self, id: &str) {
+        let id = ConnectMsg::AccountChanged(id.into());
+        drop(self.app.update(Message::Connect(id)));
+    }
+
+    /// Sends `msg` and goes on until the question is answered. What the app loads after that is
+    /// not started.
+    async fn send(&mut self, msg: ConnectMsg) {
+        let mut next = Some(Message::Connect(msg));
+        while let Some(message) = next.take() {
+            let is_last = matches!(message, Message::Connect(ConnectMsg::Checked(..)));
+            let task = self.app.update(message);
+            if !is_last {
+                next = messages(task).await.pop();
+            }
+        }
+        assert!(!self.app.connect.connecting);
+    }
+
+    async fn submit(&mut self) {
+        self.send(ConnectMsg::Submit).await;
+    }
+
+    /// The paths Harvest was asked for since the last call.
+    fn asked(&self, before: usize) -> Vec<String> {
+        let all = self.log.all();
+        all[before..].iter().map(|r| r.path.clone()).collect()
+    }
+
+    fn error(&self) -> &str {
+        self.app.connect.error.as_deref().unwrap_or_default()
+    }
+
+    /// Nothing is kept of a token Harvest did not accept.
+    fn assert_nothing_saved(&self) {
+        assert_eq!(self.store.stored(), None);
+        assert_eq!(self.app.settings.account_id, "");
+        assert!(self.app.client.is_none());
+        assert_eq!(self.app.wizard_step, 1);
+    }
+
+    fn assert_connected(&self, account: &str, names: &str) {
+        assert_eq!(self.error(), "");
+        assert_eq!(self.store.stored().as_deref(), Some(TOKEN));
+        let saved = easy_harvest_store::settings::load(&self.app.settings.data_dir).0;
+        assert_eq!(saved.account_id, account);
+        assert_eq!(self.app.connect.connected_as.as_deref(), Some(names));
+        assert!(self.app.client.is_some());
+    }
+}
+
+fn has(texts: &[String], text: &str) -> bool {
+    texts.iter().any(|t| t == text)
+}
+
+#[tokio::test]
+async fn one_account_is_taken_without_a_question() {
+    let forecast = (88888, "Aperture Science", "forecast");
+    let mut case = Case::new(accounts(&[SCIENCE, forecast]), chell());
+    assert!(!has(&shown(&case.app).await, "Account ID"));
+    case.submit().await;
+    assert_eq!(case.asked(0), ["/accounts", "/users/me"]);
+    case.assert_connected("10254", "Chell Johnson, Aperture Science");
+    assert_eq!(case.app.wizard_step, 2, "the profile comes next");
+}
+
+#[tokio::test]
+async fn several_accounts_are_a_question() {
+    let mut case = Case::new(accounts(&[SCIENCE, MESA]), chell());
+    case.submit().await;
+    case.assert_nothing_saved();
+    let texts = shown(&case.app).await;
+    for text in [QUESTION, "Aperture Science", "Black Mesa"] {
+        assert!(has(&texts, text), "{text}: {texts:?}");
+    }
+    // The names are the buttons.
+    assert!(!has(&texts, "Connect"), "{texts:?}");
+
+    case.send(ConnectMsg::Choose(10255)).await;
+    assert_eq!(case.asked(0), ["/accounts", "/users/me"]);
+    case.assert_connected("10255", "Chell Johnson, Black Mesa");
+}
+
+#[tokio::test]
+async fn accounts_of_the_same_name_show_their_number() {
+    let twin = (10255, "Aperture Science", "harvest");
+    let other = (3, "Black Mesa", "harvest");
+    let mut case = Case::new(accounts(&[SCIENCE, twin, other]), chell());
+    case.submit().await;
+    let texts = shown(&case.app).await;
+    for text in [
+        "Aperture Science (10254)",
+        "Aperture Science (10255)",
+        "Black Mesa",
+    ] {
+        assert!(has(&texts, text), "{text}: {texts:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_token_without_harvest_is_told() {
+    for found in [&[(88888, "Aperture Science", "forecast")][..], &[]] {
+        let mut case = Case::new(accounts(found), chell());
+        case.submit().await;
+        assert_eq!(
+            case.error(),
+            "This token belongs to an account without Harvest, for example Forecast only. Log in to Harvest with your work address and create the token there."
+        );
+        assert_eq!(case.asked(0), ["/accounts"]);
+        case.assert_nothing_saved();
+    }
+}
+
+/// The company can block the address, and Harvest does not document it for personal tokens: the
+/// app then works as it did before it knew the address.
+#[tokio::test]
+async fn without_the_lookup_the_account_id_is_typed() {
+    for (answer, cause) in [
+        (NO_ANSWER, "The connection to Harvest broke off"),
+        ((401, String::new()), "API error (401)"),
+        ((404, String::new()), "API error (404)"),
+        ((302, String::new()), "API error (302)"),
+        (
+            (200, "<html>Blocked</html>".into()),
+            "Harvest sent an answer the app cannot read (line 1, column 1)",
+        ),
+    ] {
+        let mut case = Case::new(answer, chell());
+        case.submit().await;
+        let error = format!("The app could not find your account by itself: {cause}. {NOT_FOUND}");
+        assert_eq!(case.error(), error);
+        case.assert_nothing_saved();
+        let texts = shown(&case.app).await;
+        assert!(
+            has(&texts, &error) && has(&texts, "Account ID"),
+            "{texts:?}"
+        );
+
+        case.submit().await;
+        assert!(case.error().starts_with("Enter the account ID."));
+        assert_eq!(case.asked(0), ["/accounts"], "there is no ID to try");
+
+        case.type_account(" 10254 ");
+        case.submit().await;
+        assert_eq!(case.asked(1), ["/users/me"]);
+        case.assert_connected("10254", "Chell Johnson");
+    }
+}
+
+/// What the real Harvest answers to a wrong ID is not known, so each refusal names both.
+#[tokio::test]
+async fn a_refusal_says_what_to_check() {
+    for (status, is_refusal) in [(401, true), (403, true), (404, true), (500, false)] {
+        for is_typed in [false, true] {
+            let found = if is_typed {
+                NO_ANSWER
+            } else {
+                accounts(&[SCIENCE])
+            };
+            let mut case = Case::new(found, (status, String::new()));
+            case.submit().await;
+            if is_typed {
+                case.type_account("10254");
+                case.submit().await;
+            }
+            let expected = match (is_refusal, is_typed) {
+                (true, true) => format!("{REFUSED} Check the token and the account ID."),
+                (true, false) => REFUSED.to_owned(),
+                (false, _) => "Harvest reports a problem on its side: error 500.".to_owned(),
+            };
+            assert_eq!(case.error(), expected, "{status}, typed: {is_typed}");
+            case.assert_nothing_saved();
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_token_that_can_be_none_is_not_sent() {
+    let mut case = Case::new(accounts(&[SCIENCE]), chell());
+    for (typed, text) in [
+        (
+            "1234567",
+            "This looks like the account ID. Paste the token.",
+        ),
+        (
+            " 1234567\n",
+            "This looks like the account ID. Paste the token.",
+        ),
+        ("  ", "Paste the token."),
+    ] {
+        case.type_token(typed);
+        case.submit().await;
+        assert_eq!(case.error(), text);
+    }
+    assert_eq!(case.log.all().len(), 0);
+
+    case.type_token(" GLaDOS-1 \r\n");
+    case.submit().await;
+    case.assert_connected("10254", "Chell Johnson, Aperture Science");
+}
+
+/// Enter twice, or Enter and the button.
+#[tokio::test]
+async fn a_second_submit_does_not_ask_again() {
+    let mut case = Case::new(accounts(&[SCIENCE]), chell());
+    let first = case.app.update(Message::Connect(ConnectMsg::Submit));
+    let second = case.app.update(Message::Connect(ConnectMsg::Submit));
+    assert_eq!(second.units(), 0);
+    drop(first);
+}
+
+/// The answer to an old token must not connect with the new one.
+#[tokio::test]
+async fn a_late_answer_changes_nothing() {
+    for change in [
+        Message::Connect(ConnectMsg::TokenChanged(ApiToken::new("GLaDOS-2"))),
+        Message::Connect(ConnectMsg::AccountChanged("3".into())),
+        Message::Settings(SettingsMsg::Disconnect),
+    ] {
+        let mut case = Case::new(accounts(&[SCIENCE, MESA]), chell());
+        let lookup = case.app.update(Message::Connect(ConnectMsg::Submit));
+        drop(case.app.update(change.clone()));
+        for late in messages(lookup).await {
+            drop(case.app.update(late));
+        }
+        assert!(case.app.connect.choices.is_empty(), "{change:?}");
+        assert!(!case.app.connect.connecting);
+
+        case.type_token(TOKEN);
+        case.submit().await;
+        let check = case.app.update(Message::Connect(ConnectMsg::Choose(10254)));
+        drop(case.app.update(change.clone()));
+        for late in messages(check).await {
+            drop(case.app.update(late));
+        }
+        assert_eq!(case.store.stored(), None, "{change:?}");
+        assert!(case.app.client.is_none());
+    }
+}
+
+#[tokio::test]
+async fn logging_out_forgets_the_token_and_the_names() {
+    let mut case = Case::new(accounts(&[SCIENCE]), chell());
+    case.submit().await;
+    drop(case.app.update(Message::Settings(SettingsMsg::Disconnect)));
+    let form = &case.app.connect;
+    assert!(form.token_input.is_empty());
+    assert_eq!(
+        (form.account_input.as_str(), &form.connected_as),
+        ("", &None)
+    );
+}
+
+/// Neither the token nor what Harvest knows about the person is for the log.
+#[tokio::test]
+async fn debug_texts_hold_neither_the_token_nor_names() {
+    let mut case = Case::new(accounts(&[SCIENCE, MESA]), chell());
+    let mut texts = Vec::new();
+    let mut waiting = vec![Message::Connect(ConnectMsg::Submit)];
+    while let Some(message) = waiting.pop() {
+        texts.push(format!("{message:?}"));
+        waiting = messages(case.app.update(message)).await;
+        texts.push(format!("{:?} {:?}", case.app.connect, case.app));
+        if waiting.is_empty() && texts.len() < 5 {
+            waiting.push(Message::Connect(ConnectMsg::Choose(10254)));
+        }
+        waiting.retain(|m| matches!(m, Message::Connect(_)));
+    }
+    case.assert_connected("10254", "Chell Johnson, Aperture Science");
+    let user = CurrentUserInfo {
+        id: 7,
+        is_admin: false,
+        name: "Chell Johnson".into(),
+    };
+    texts.push(format!(
+        "{user:?} {:?}",
+        ConnectMsg::TokenChanged(ApiToken::new(TOKEN))
+    ));
+    for text in texts {
+        for known in [TOKEN, "Chell", "Aperture", "aperture", "Mesa"] {
+            assert!(!text.contains(known), "{known}: {text}");
+        }
+    }
+}
+
+/// The failure goes to the log, without the token and the answer.
+#[test]
+fn a_failed_lookup_is_logged_without_personal_data() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let person =
+        r#"{"user": {"first_name": "Chell"}, "accounts": [{"id": "chell@aperture.example"}]}"#;
+    for (answer, cause) in [
+        (NO_ANSWER, "/accounts"),
+        ((200, person.to_owned()), "cannot read"),
+    ] {
+        let mut case = Case::new(answer, chell());
+        let log = crate::logging::capture::capture_log(|| runtime.block_on(case.submit()));
+        assert!(log.contains(cause), "{log}");
+        for known in [TOKEN, "Chell", "chell"] {
+            assert!(!log.contains(known), "{known}: {log}");
+        }
+    }
+}
+
+// ── In the settings ──────────────────────────────────────────────────────────
+
+/// [`Case`] of somebody who uses the account 10255 already.
+fn in_the_settings(accounts: Reply) -> Case {
+    let mut case = Case::new(accounts, chell());
+    case.app.settings.account_id = "10255".into();
+    case.app.connect = ConnectForm::new("10255");
+    case.app.client =
+        HarvestClient::for_stub(&ApiToken::new("old"), "10255", "http://127.0.0.1:9").ok();
+    case.type_token(TOKEN);
+    case
+}
+
+#[tokio::test]
+async fn a_new_token_keeps_the_account_in_use() {
+    let mut case = in_the_settings(accounts(&[SCIENCE, MESA]));
+    case.app.settings_form.holidays_input = "27".into();
+    case.submit().await;
+    case.assert_connected("10255", "Chell Johnson, Black Mesa");
+    // The settings stay open, with what was typed elsewhere.
+    assert_eq!(case.app.wizard_step, 1);
+    assert_eq!(case.app.settings_form.holidays_input, "27");
+    let texts = shown(&case.app).await;
+    let status = "Connected as Chell Johnson, Black Mesa · Account 10255";
+    assert!(has(&texts, status), "{texts:?}");
+    assert!(!has(&texts, "Account ID"), "{texts:?}");
+}
+
+#[tokio::test]
+async fn a_token_of_another_account_changes_the_account() {
+    let mut case = in_the_settings(accounts(&[SCIENCE]));
+    case.app.harvest_user_id = Some(3);
+    case.submit().await;
+    case.assert_connected("10254", "Chell Johnson, Aperture Science");
+    assert_eq!(
+        case.app.harvest_user_id, None,
+        "the user is asked for again"
+    );
+    assert_eq!(case.app.wizard_step, 2, "the profile may be another one");
+}
+
+#[tokio::test]
+async fn the_field_for_the_id_holds_the_one_in_use() {
+    let mut case = in_the_settings(NO_ANSWER);
+    assert!(!has(&shown(&case.app).await, "Account ID"));
+    case.submit().await;
+    assert!(has(&shown(&case.app).await, "Account ID"));
+    assert_eq!(case.app.connect.account_input, "10255");
+    case.submit().await;
+    assert_eq!(case.asked(0), ["/accounts", "/users/me"]);
+    case.assert_connected("10255", "Chell Johnson");
+}
+
+/// After a start the name comes with the user; the name of the company is not stored.
+#[tokio::test]
+async fn the_name_is_shown_after_a_start_too() {
+    let mut case = in_the_settings(NO_ANSWER);
+    let texts = shown(&case.app).await;
+    assert!(has(&texts, "Connected · Account 10255"), "{texts:?}");
+    let user = CurrentUserInfo {
+        id: 7,
+        is_admin: false,
+        name: "Chell Johnson".into(),
+    };
+    drop(case.app.update(Message::CurrentUserLoaded(Ok(user))));
+    let texts = shown(&case.app).await;
+    let status = "Connected as Chell Johnson · Account 10255";
+    assert!(has(&texts, status), "{texts:?}");
+}
+
+#[tokio::test]
+async fn the_way_to_the_token_is_told_in_the_wizard_and_in_the_settings() {
+    let wizard = Case::new(NO_ANSWER, chell());
+    let settings = in_the_settings(NO_ANSWER);
+    for case in [wizard, settings] {
+        let texts = shown(&case.app).await;
+        for text in [
+            "1. Open the Harvest page and log in.",
+            "Open the Harvest page",
+            "id.getharvest.com/developers",
+            "2. Create a personal access token there.",
+            "3. Copy it now. Harvest shows it only once.",
+            "4. Paste it here.",
+            "Connect",
+        ] {
+            assert!(has(&texts, text), "{text}: {texts:?}");
+        }
+    }
+}

@@ -15,7 +15,11 @@ fn send(app: &mut EasyHarvest, msg: Message) {
 }
 
 fn user(id: i64, is_admin: bool) -> Message {
-    Message::CurrentUserLoaded(Ok(CurrentUserInfo { id, is_admin }))
+    Message::CurrentUserLoaded(Ok(CurrentUserInfo {
+        id,
+        is_admin,
+        name: "Chell Johnson".into(),
+    }))
 }
 
 fn entry(id: i64) -> TimeEntry {

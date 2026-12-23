@@ -33,6 +33,7 @@ mod booked_hours;
 mod budget_form;
 mod carryover;
 mod clock;
+mod connect;
 mod data_folder;
 #[cfg(test)]
 mod drawn;
@@ -73,6 +74,9 @@ mod work_day_save;
 pub use assignments::AssignmentsLoad;
 pub use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub use booked_hours::BookingState;
+pub(crate) use connect::ConnectForm;
+use connect::Hosts;
+pub use connect::{ConnectMsg, CurrentUserInfo};
 pub(crate) use entries::template_choice_message;
 pub use entries::{EntryForm, EntryMsg};
 pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
@@ -160,6 +164,7 @@ pub enum Message {
 
     // Settings
     Settings(SettingsMsg),
+    Connect(ConnectMsg),
 
     // Stats
     Stats(StatsMsg),
@@ -221,13 +226,6 @@ pub enum Message {
     TabPressed {
         shift: bool,
     },
-}
-
-/// Result of resolving `/v2/users/me` — just the fields the app acts on.
-#[derive(Debug, Clone)]
-pub struct CurrentUserInfo {
-    pub id: i64,
-    pub is_admin: bool,
 }
 
 // ── App state ─────────────────────────────────────────────────────────────────
@@ -329,6 +327,8 @@ pub struct EasyHarvest {
 
     // Sub-states
     pub settings_form: SettingsFormState,
+    pub(crate) connect: ConnectForm,
+    hosts: Hosts,
     pub template_form: TemplateFormState,
     pub work_day_edit: WorkDayEditState,
     /// Last-seen date and whether a midnight split is pending.
@@ -519,6 +519,8 @@ impl EasyHarvest {
             // Both borrow `settings`, so they come before it moves in.
             error_banner: join_notices(stores.banner, logging.check_data_dir(&settings.data_dir)),
             settings_form: initial_settings_form(&settings, today),
+            connect: ConnectForm::new(&settings.account_id),
+            hosts: Hosts::Harvest,
             settings,
             settings_seen: stores.settings_seen,
             settings_writes: stores.settings_writes,
@@ -744,6 +746,8 @@ impl EasyHarvest {
             follow_up_gen: 0,
             carryover_jobs: carryover::CarryoverJobs::default(),
             settings_form: SettingsFormState::new(today.year()),
+            connect: ConnectForm::default(),
+            hosts: Hosts::Stub(harvest_stub::NOBODY.to_owned()),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
             midnight: MidnightState::new(today),

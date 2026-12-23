@@ -3,12 +3,11 @@ use super::person::hours_at;
 use super::profile::{
     field_text, parse_first_work_day, parse_percentage, percentage_text, rounded,
 };
-use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
+use super::{EasyHarvest, Message, Page, Person, Task};
 use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, swiss_public_holidays};
 use easy_harvest_core::pensum::Percentage;
-use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::time::Date;
-use easy_harvest_store::{self as store, token};
+use easy_harvest_store as store;
 
 /// Which way `SettingsMsg::TemplateMoveUp` / `TemplateMoveDown` shifts a template.
 #[derive(Clone, Copy)]
@@ -30,10 +29,6 @@ pub struct SavedNotices {
 
 #[derive(Debug, Clone, Default)]
 pub struct SettingsFormState {
-    pub token_input: ApiToken,
-    pub account_input: String,
-    pub connecting: bool,
-    pub error: Option<String>,
     /// The full-time week; in the wizard the hours at the pensum.
     pub weekly_hours_input: String,
     /// The pensum of someone without a history, asked for by the wizard only.
@@ -204,10 +199,6 @@ pub enum SettingsMsg {
     WizardNext,
     WizardBack,
     WizardUseDefault,
-    TokenChanged(ApiToken),
-    AccountIdChanged(String),
-    Save,
-    Connected(Result<String, String>),
     WeeklyHoursChanged(String),
     HolidaysChanged(String),
     FirstWorkDayChanged(String),
@@ -276,14 +267,6 @@ impl EasyHarvest {
             SettingsMsg::WizardBack => self.on_settings_wizard_back(),
 
             SettingsMsg::WizardUseDefault => self.on_settings_wizard_use_default(),
-
-            SettingsMsg::TokenChanged(t) => self.on_settings_token_changed(t),
-
-            SettingsMsg::AccountIdChanged(a) => self.on_settings_account_id_changed(a),
-
-            SettingsMsg::Save => self.on_settings_save(),
-
-            SettingsMsg::Connected(result) => self.on_settings_connected(result),
 
             SettingsMsg::WizardPensumChanged(v) => self.on_settings_wizard_pensum_changed(v),
 
@@ -392,16 +375,6 @@ impl EasyHarvest {
         }
     }
 
-    fn on_settings_token_changed(&mut self, t: ApiToken) -> Task<Message> {
-        self.settings_form.token_input = t;
-        Task::none()
-    }
-
-    fn on_settings_account_id_changed(&mut self, a: String) -> Task<Message> {
-        self.settings_form.account_input = a;
-        Task::none()
-    }
-
     fn on_settings_carryover_holiday_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.carryover_holiday_input = v;
         Task::none()
@@ -499,78 +472,6 @@ impl EasyHarvest {
         self.settings_form.data_dir_input =
             store::bootstrap::default_data_dir().display().to_string();
         Task::done(Message::Settings(SettingsMsg::WizardNext))
-    }
-
-    /// Verifies the token and account ID by fetching the current user.
-    fn on_settings_save(&mut self) -> Task<Message> {
-        let token = self.settings_form.token_input.trimmed();
-        let account_id = self.settings_form.account_input.trim().to_string();
-        if token.is_empty() || account_id.is_empty() {
-            self.settings_form.error = Some("Token and Account ID are required".into());
-            return Task::none();
-        }
-        self.settings_form.connecting = true;
-        self.settings_form.error = None;
-        let client = match HarvestClient::new(&token, &account_id) {
-            Ok(c) => c,
-            Err(e) => {
-                self.settings_form.connecting = false;
-                self.settings_form.error = Some(format!("Failed to create HTTP client: {e}"));
-                return Task::none();
-            }
-        };
-        Task::perform(
-            async move {
-                client
-                    .get_current_user()
-                    .await
-                    .map(|u| format!("{} {}", u.first_name, u.last_name))
-                    .map_err(|e| super::report(&e))
-            },
-            |result| Message::Settings(SettingsMsg::Connected(result)),
-        )
-    }
-
-    /// Stores the token and account ID, starts loading the user and moves on to the profile step.
-    fn on_settings_connected(&mut self, result: Result<String, String>) -> Task<Message> {
-        self.settings_form.connecting = false;
-        match result {
-            Ok(_) => {
-                let token = self.settings_form.token_input.trimmed();
-                let account_id = self.settings_form.account_input.trim().to_string();
-                // On failure the client below still uses the token for
-                // this session; the notice says so until it is fixed.
-                self.token_notice =
-                    token::save(&*self.credentials, &token, &self.settings.data_dir)
-                        .err()
-                        .map(|e| super::report(&e));
-                self.settings.account_id.clone_from(&account_id);
-                self.save_settings_or_warn();
-                let client = match HarvestClient::new(&token, &account_id) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        self.settings_form.error =
-                            Some(format!("Failed to create HTTP client: {e}"));
-                        return Task::none();
-                    }
-                };
-                self.client = Some(client);
-                self.loading = true;
-                // Load the user ID first; once resolved, CurrentUserLoaded
-                // will dispatch load_entries_task + load_assignments_task
-                // so every request is filtered to the current user.
-                self.harvest_user_id = None;
-                let task = self.load_profile();
-                self.wizard_step = 2;
-                self.fill_profile_form();
-                self.settings_form.profile_error = None;
-                task
-            }
-            Err(e) => {
-                self.settings_form.error = Some(e);
-                Task::none()
-            }
-        }
     }
 
     /// Recomputes the weekly hours from the pensum unless they were typed by hand.

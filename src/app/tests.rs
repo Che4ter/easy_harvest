@@ -3272,11 +3272,8 @@ mod token_storage {
     use easy_harvest_store::token::{CredentialStore, legacy_file_path};
 
     fn connect(app: &mut EasyHarvest) {
-        app.settings_form.token_input = ApiToken::new("secret-token");
-        app.settings_form.account_input = "12345".into();
-        drop(app.update(Message::Settings(SettingsMsg::Connected(Ok(
-            "Ada Lovelace".into(),
-        )))));
+        app.connect.token_input = ApiToken::new("secret-token");
+        drop(app.update(crate::app::connect::tests::accepted(app, 12345)));
     }
 
     #[test]
@@ -3952,18 +3949,15 @@ fn debug_output_of_the_form_and_a_token_message_hides_the_token() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     drop(
-        app.update(Message::Settings(SettingsMsg::TokenChanged(ApiToken::new(
+        app.update(Message::Connect(ConnectMsg::TokenChanged(ApiToken::new(
             "tok-7f3a9c-distinct",
         )))),
     );
-    assert_eq!(
-        app.settings_form.token_input.expose(),
-        "tok-7f3a9c-distinct"
-    );
-    let form = format!("{:?}", app.settings_form);
+    assert_eq!(app.connect.token_input.expose(), "tok-7f3a9c-distinct");
+    let form = format!("{:?}", app.connect);
     let msg = format!(
         "{:?}",
-        SettingsMsg::TokenChanged(ApiToken::new("tok-7f3a9c-distinct"))
+        ConnectMsg::TokenChanged(ApiToken::new("tok-7f3a9c-distinct"))
     );
     assert!(!form.contains("tok-7f3a9c"), "{form}");
     assert!(!msg.contains("tok-7f3a9c"), "{msg}");
@@ -5102,6 +5096,7 @@ fn on_the_profile_step(dir: &std::path::Path) -> EasyHarvest {
     drop(app.update(Message::CurrentUserLoaded(Ok(CurrentUserInfo {
         id: 1,
         is_admin: false,
+        name: "Ann".into(),
     }))));
     app.fill_profile_form();
     app

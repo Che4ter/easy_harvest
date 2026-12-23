@@ -86,6 +86,7 @@ impl EasyHarvest {
 
             // ── Settings ──
             Message::Settings(msg) => self.update_settings(msg),
+            Message::Connect(msg) => self.update_connect(msg),
 
             // ── Vacation ──
             Message::Vacation(msg) => self.update_vacation(msg),
@@ -207,6 +208,9 @@ impl EasyHarvest {
                 let known = self.harvest_user_id == Some(info.id);
                 self.harvest_user_id = Some(info.id);
                 self.harvest_user_is_admin = info.is_admin;
+                if self.connect.connected_as.is_none() {
+                    self.connect.connected_as = Some(info.name).filter(|name| !name.is_empty());
+                }
                 if known {
                     // A second load asked for the profile while the first request ran.
                     return Task::none();

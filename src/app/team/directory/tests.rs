@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::app::account::AccountRequest;
 use crate::app::harvest_stub::{Log, connected, run, stub};
 use crate::app::startup::StartupStores;
-use crate::app::{EasyHarvest, Message, NavMsg, Page, SettingsMsg, TeamMsg};
+use crate::app::{ConnectMsg, EasyHarvest, Message, NavMsg, Page, SettingsMsg, TeamMsg};
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_store::token::fake::MemoryStore;
 
@@ -200,11 +200,7 @@ async fn the_wizard_does_not_ask_for_the_list() {
     app.page = Page::Settings;
     app.wizard_step = 2;
     let typed = ApiToken::new("x");
-    run(
-        &mut app,
-        Message::Settings(SettingsMsg::TokenChanged(typed)),
-    )
-    .await;
+    run(&mut app, Message::Connect(ConnectMsg::TokenChanged(typed))).await;
     assert_eq!(asked(&log), 0);
     app.wizard_step = 1;
     open(&mut app, Page::Settings).await;

@@ -1,4 +1,3 @@
-use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::Date;
 use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
@@ -12,7 +11,9 @@ use super::{
     outline_btn_sm, outline_btn_style, primary_btn, section_heading, signed, suggestion_btn_style,
     toggle_active_style, toggle_inactive_style, with_alpha,
 };
-use super::{data_folder_view, pensum_view, update_channel_view, vacation_tasks_view};
+use super::{
+    connect_view, data_folder_view, pensum_view, update_channel_view, vacation_tasks_view,
+};
 use crate::app::{
     AssignmentsLoad, EasyHarvest, EntryMsg, Message, OvertimeAdjustmentForm, Person,
     SETTINGS_PAGE_ID, SettingsMsg, TeamMsg,
@@ -157,25 +158,14 @@ fn wizard_credentials(state: &EasyHarvest) -> Element<'_, Message> {
                 .font(FONT_SEMIBOLD)
                 .size(20)
                 .color(TEXT_PRIMARY),
-            text(
-                "Get your Personal Access Token and Account ID from \
-                 harvestapp.com → Settings → Developers.",
-            )
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED),
             data_folder_view::note(state),
-            field_label("Personal Access Token"),
-            token_input(state),
-            field_label("Account ID"),
-            account_input(state),
+            connect_view::form(state),
             row![
                 back_btn,
                 Space::new().width(Length::Fill),
-                connect_btn(state),
+                connect_view::connect_button(state),
             ]
             .align_y(Alignment::Center),
-            connection_error(state),
         ]
         .spacing(SECTION_GAP),
     )
@@ -1184,17 +1174,14 @@ fn connection_section(state: &EasyHarvest) -> Element<'_, Message> {
     let connected = !state.settings.account_id.is_empty();
 
     let status_row: Element<Message> = if connected {
-        let status_text = match state.harvest_user_id {
-            Some(user_id) => format!(
-                "Connected · Account {} · User {}",
-                state.settings.account_id, user_id
-            ),
-            None => format!("Connected · Account {}", state.settings.account_id),
+        let account = &state.settings.account_id;
+        let status = match &state.connect.connected_as {
+            Some(names) => format!("Connected as {names} · Account {account}"),
+            None => format!("Connected · Account {account}"),
         };
 
         row![
-            text(status_text).font(FONT_REGULAR).size(12).color(SUCCESS),
-            Space::new().width(Length::Fill),
+            caption(status).color(SUCCESS).width(Length::Fill),
             button(text("Log out").font(FONT_MEDIUM).size(12).color(DANGER),)
                 .style(|theme, status| {
                     let style = outline_btn_style(theme, status);
@@ -1204,6 +1191,7 @@ fn connection_section(state: &EasyHarvest) -> Element<'_, Message> {
                 .padding([5, 12])
                 .on_press(Message::Settings(SettingsMsg::Disconnect)),
         ]
+        .spacing(8)
         .align_y(Alignment::Center)
         .into()
     } else {
@@ -1214,12 +1202,8 @@ fn connection_section(state: &EasyHarvest) -> Element<'_, Message> {
         column![
             section_heading("Connection"),
             status_row,
-            field_label("Personal Access Token"),
-            token_input(state),
-            field_label("Account ID"),
-            account_input(state),
-            connect_btn(state),
-            connection_error(state),
+            connect_view::form(state),
+            connect_view::connect_button(state),
         ]
         .spacing(SECTION_GAP),
     )
@@ -1227,53 +1211,6 @@ fn connection_section(state: &EasyHarvest) -> Element<'_, Message> {
     .padding(12)
     .width(Length::Fill)
     .into()
-}
-
-// ── Shared field widgets ──────────────────────────────────────────────────────
-
-fn token_input(state: &EasyHarvest) -> Element<'_, Message> {
-    text_input(
-        "Paste your token here…",
-        state.settings_form.token_input.expose(),
-    )
-    .on_input(|v| Message::Settings(SettingsMsg::TokenChanged(ApiToken::new(v))))
-    .secure(true)
-    .size(13)
-    .padding([8, 10])
-    .style(input_style)
-    .into()
-}
-
-fn account_input(state: &EasyHarvest) -> Element<'_, Message> {
-    text_input("e.g. 123456", &state.settings_form.account_input)
-        .on_input(|v| Message::Settings(SettingsMsg::AccountIdChanged(v)))
-        .size(13)
-        .padding([8, 10])
-        .style(input_style)
-        .into()
-}
-
-fn connect_btn(state: &EasyHarvest) -> Element<'_, Message> {
-    let label = if state.settings_form.connecting {
-        "Connecting…"
-    } else {
-        "Connect"
-    };
-    let b = primary_btn(label).width(Length::Fill);
-
-    if state.settings_form.connecting {
-        b.into()
-    } else {
-        b.on_press(Message::Settings(SettingsMsg::Save)).into()
-    }
-}
-
-fn connection_error(state: &EasyHarvest) -> Element<'_, Message> {
-    if let Some(err) = &state.settings_form.error {
-        text(err).font(FONT_REGULAR).size(12).color(DANGER).into()
-    } else {
-        Space::new().into()
-    }
 }
 
 // ── Layout helpers ────────────────────────────────────────────────────────────
