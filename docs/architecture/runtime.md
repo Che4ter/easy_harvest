@@ -51,8 +51,8 @@ not known, a page load asks for it first, and its arrival loads the open page.
 
 `start_carryover_job` (`src/app/carryover.rs`) is the one way a carryover is calculated: at
 start, when the year changes while the app runs, after a change of the data folder, after a change
-of the pensum, the first work day or the full-time week, after a carryover was typed or deleted,
-after an adjustment of a past year was added or deleted, after vacation bookings were corrected,
+of the pensum, the first work day, the full-time week or the vacation tasks, after a carryover was
+typed or deleted, after an adjustment of a past year was added or deleted, after vacation bookings were corrected,
 when another computer left a mark or a year is missing, and for "Recalculate All". One job per
 person reads all years it needs in one task, in order, each continuing from the one before;
 `years_to_compute` says which. Members are calculated only in team lead mode, and all of them when
@@ -61,9 +61,9 @@ it is switched on. They are calculated one after the other, so the 100 requests 
 
 1. What changes a past year first sets the mark `recalculate_from` in the pensum history. For the
    pensum `change_history` does that itself.
-2. The job takes over the adjustments another computer changed and compares `computed_for` with the
-   settings. When they differ, the settings and the team are taken over too, because another
-   computer may have changed both; what still differs is marked.
+2. The job takes over the settings and, for the user, the adjustments, for a member the team. It
+   compares them with `computed_for` and with the note in each result (below) and marks what
+   differs.
 3. The answer replaces all its years together with `computed_for` and removes the mark. An answer
    counts only for the job that runs now: a newer job, log out, another data folder and removing
    the member stop the requests and drop the answer. After an error nothing is stored, the mark
@@ -71,9 +71,17 @@ it is switched on. They are calculated one after the other, so the 100 requests 
    start tries again, and while the app runs each new day does so once for the persons whose last
    job failed. The banner has one line for the user and one for the whole team. A new cause
    replaces the user's line, and a success removes only these lines.
-4. The save also reads what another computer wrote meanwhile: the history, the settings and the
-   team. When the pensum, the first work day, the full-time week or a typed carryover is not what
-   the job used, the years are marked and the job runs once more, not a third time.
+4. After the save the files are read again. When anything of what the job used (`Basis`) is not
+   what applies now, the years are marked and the job runs once more, not a third time.
+
+Each result also notes what its year was calculated with (`calculated_with`): the pensum of the
+year, the extra vacation days, the sum of the adjustments and the vacation tasks. When something
+else applies to a past year now, `mark_other_input` marks it, however the change came in: also
+when an older version made it, or when a mark got lost on the way. Every change of the history
+compares the pensum and the extra days, which are in the same file. The other two are compared only
+right after their file was read, that is at the start, at each look at the folder and for each
+job; a file that cannot be read is not compared. A result without a note counts as calculated with
+what applies when it is first read, and gets its note then.
 
 Each computed carryover holds the vacation days per year it was calculated with; one taken over
 from the files of an older version holds the number that was set at that moment. `year_inputs`

@@ -784,7 +784,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Adds or removes the holiday task and saves the settings.
+    /// Adds or removes the holiday task, saves the settings and calculates the past years again.
     fn on_settings_holiday_task_toggle(&mut self, task_id: i64) -> Task<Message> {
         if self.settings.holiday_task_ids.contains(&task_id) {
             self.settings.holiday_task_ids.retain(|&id| id != task_id);
@@ -792,8 +792,8 @@ impl EasyHarvest {
             self.settings.holiday_task_ids.push(task_id);
             self.settings_form.holiday_task_query.clear();
         }
-        self.save_settings_or_warn();
-        Task::none()
+        let is_saved = self.save_settings_or_warn();
+        Task::batch(is_saved.then(|| self.start_carryover_job(Person::Own)))
     }
 
     fn on_settings_holiday_view_year_prev(&mut self) -> Task<Message> {

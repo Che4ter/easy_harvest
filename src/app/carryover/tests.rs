@@ -1015,4 +1015,5 @@ mod extra_vacation;
 mod two_computers;
 mod typed;
 mod vacation_days;
+mod vacation_tasks;
 mod warning;

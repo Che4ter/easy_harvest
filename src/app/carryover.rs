@@ -8,8 +8,8 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use super::pensum::{
-    Arrived, Basis, HistorySaveError, JustRead, entry_mut, is_outdated, is_same, mark_everything,
-    mark_from, mark_other_input, mark_outdated, mark_superseded, old_carryover, typed_years,
+    Arrived, Basis, HistorySaveError, JustRead, entry_mut, is_same, mark_everything, mark_from,
+    mark_other_input, mark_outdated, mark_superseded, old_carryover, typed_years,
 };
 use super::person::YearInputs;
 use super::profile::ProfileSaveError;
@@ -326,10 +326,13 @@ impl EasyHarvest {
         read.is_ok()
     }
 
-    /// Takes over the adjustments of `who` that another computer changed, so a job counts them.
-    fn take_over_adjustments(&mut self, who: Person) -> JustRead {
+    /// Takes over what the years of `who` are calculated from, so that a job counts what another
+    /// computer changed.
+    fn take_over_files_of(&mut self, who: Person) -> JustRead {
         let is_own = who == Person::Own;
         JustRead {
+            // The full-time week of the members is there too.
+            settings: self.take_over_settings(),
             team: !is_own && self.take_over_team(),
             adjustments: is_own && self.take_over_own_adjustments(),
         }
@@ -391,18 +394,6 @@ impl EasyHarvest {
     /// in memory. Returns `false` when that could not be saved.
     fn mark_when_outdated(&mut self, who: Person) -> bool {
         self.mark_carryovers(|h, files| mark_outdated(h, who, &files.settings, &files.team))
-    }
-
-    /// Reads the settings and the team again when the carryovers of `who` belong to others than
-    /// the ones in memory: another computer may have changed both since they were read.
-    fn refresh_when_outdated(&mut self, who: Person) {
-        let current = old_carryover(who, &self.settings, &self.team_settings);
-        if let (Some(person), Some((current, _))) = (self.person_pensum(who), current)
-            && is_outdated(person, current)
-        {
-            self.take_over_settings();
-            self.take_over_team();
-        }
     }
 
     /// Starts the job of the user and, in team lead mode, of every member; for the time when the
@@ -505,8 +496,7 @@ impl EasyHarvest {
         if is_too_early || !self.can_change_carryover() {
             return Task::none();
         }
-        let just_read = self.take_over_adjustments(who);
-        self.refresh_when_outdated(who);
+        let just_read = self.take_over_files_of(who);
         let year = self.now.date().year();
         if !self.mark_carryovers(|h, files| {
             mark_outdated(h, who, &files.settings, &files.team);
@@ -627,7 +617,7 @@ impl EasyHarvest {
             }
         }
         // Saved without a change too: that reads what another computer typed or set meanwhile.
-        self.take_over_adjustments(who);
+        self.take_over_files_of(who);
         self.mark_old_fields_unsaved(Person::Own);
         self.mark_old_fields_unsaved(who);
         self.copy_pensum_to_old_fields();

@@ -8,8 +8,8 @@ use form::PensumEdit;
 pub(crate) use form::{ListedPensum, PensumForm};
 pub use form::{PensumFormError, Row};
 pub(super) use marks::{
-    Basis, JustRead, OtherFiles, is_outdated, mark_everything, mark_from, mark_other_input,
-    mark_outdated, mark_superseded, old_carryover, typed_years,
+    Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input, mark_outdated,
+    mark_superseded, old_carryover, typed_years,
 };
 use marks::{add_missing_notes, mark_changed_pensum};
 use old_fields::{changed_outside, old_share};
@@ -315,6 +315,7 @@ impl EasyHarvest {
     /// another computer has already calculated again.
     pub(super) fn start_with_loaded_history(&mut self) {
         let just_read = JustRead {
+            settings: true,
             team: true,
             // Read once more, because without its file it says nothing.
             adjustments: self.take_over_own_adjustments(),

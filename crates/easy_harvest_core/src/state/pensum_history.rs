@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -77,4 +77,6 @@ pub struct CalculatedWith {
     pub extra_days: f64,
     /// The sum of the manual overtime adjustments, in hours.
     pub adjustments: f64,
+    /// The tasks whose entries counted as vacation.
+    pub vacation_task_ids: BTreeSet<i64>,
 }

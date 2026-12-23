@@ -67,7 +67,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `pensum.rs` | the pensum history: loading it and the one way to change and save it. A history that cannot be used is not held, so nothing can write it | `change_history` |
 | `pensum/adopt.rs` | reading the history file and the entries made from the old fields | `PensumState`, `adopt_missing` |
 | `pensum/old_fields.rs` | the copy of today's pensum and of the carryover in the fields older versions read, and what an older version wrote there | `update_old_fields`, `pensum_changed_outside` |
-| `pensum/marks.rs` | from which year on carryovers have to be calculated again (`recalculate_from`), after a changed pensum and when they belong to another first work day or full-time week (`computed_for`) | `mark_from`, `mark_outdated` |
+| `pensum/marks.rs` | from which year on carryovers have to be calculated again (`recalculate_from`), after a changed pensum, when they belong to another first work day or full-time week (`computed_for`) and when a year was calculated with something else than applies now (`calculated_with`) | `mark_from`, `mark_outdated`, `mark_other_input` |
 | `pensum/other_computers.rs` | what other computers wrote into the history file, taken over while the app runs | `follow_other_computers` |
 | `pensum/form.rs` | the pensum as a list and the form that changes it: the text and mark of each row, what is wrong with an input, the text that names each period a save or a deletion changes. One form is open at a time and it closes when the page is left | `pensum_rows`, `pensum_effect`, `PensumFormError` |
 | `pensum_follow_up.rs` | after a saved pensum change the vacation that is still booked with the old hours, and the adjustments and typed carryovers to check | `start_follow_up` |

@@ -1,6 +1,5 @@
 //! Which computed carryovers have to be calculated again, and from which year on: after a change
-//! of the pensum, the extra vacation days, the first work day or the full-time week, and when the
-//! user asks for it.
+//! of what they are calculated from, on this computer or another one, and when the user asks for it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +24,7 @@ pub(in crate::app) struct Basis {
     pub(in crate::app) typed: OldCarryover,
     pub(in crate::app) extra_vacation: ExtraVacationDays,
     pub(in crate::app) adjustments: OvertimeAdjustmentStore,
+    pub(in crate::app) vacation_task_ids: BTreeSet<i64>,
 }
 
 /// The files besides the history that carryovers are calculated from, as they are in memory.
@@ -40,15 +40,24 @@ pub(in crate::app) struct OtherFiles {
 /// results, so they are not compared with it.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::app) struct JustRead {
+    pub(in crate::app) settings: bool,
     pub(in crate::app) team: bool,
     pub(in crate::app) adjustments: bool,
 }
 
 impl JustRead {
     pub(super) const NOTHING: Self = Self {
+        settings: false,
         team: false,
         adjustments: false,
     };
+
+    fn has_tasks_of(self, who: Person) -> bool {
+        match who {
+            Person::Own => self.settings,
+            Person::Member(_) => self.team,
+        }
+    }
 
     fn has_adjustments_of(self, who: Person) -> bool {
         match who {
@@ -103,9 +112,12 @@ impl Basis {
         files: &OtherFiles,
     ) -> Option<Self> {
         let (computed_for, old) = old_carryover(who, &files.settings, &files.team)?;
-        let adjustments = match who {
-            Person::Own => &files.adjustments,
-            Person::Member(id) => &files.team.member(id)?.overtime_adjustments,
+        let (adjustments, tasks) = match who {
+            Person::Own => (&files.adjustments, &files.settings.holiday_task_ids),
+            Person::Member(id) => {
+                let member = files.team.member(id)?;
+                (&member.overtime_adjustments, &member.holiday_task_ids)
+            }
         };
         Some(Self {
             pensum: person.pensum.clone(),
@@ -115,6 +127,7 @@ impl Basis {
                 .collect(),
             extra_vacation: person.extra_vacation.clone(),
             adjustments: adjustments.clone(),
+            vacation_task_ids: tasks.iter().copied().collect(),
         })
     }
 
@@ -125,6 +138,7 @@ impl Basis {
             // The sum of nothing is -0.
             extra_days: self.extra_vacation.total(year) + 0.0,
             adjustments: self.adjustments.adjustments_total(year) + 0.0,
+            vacation_task_ids: self.vacation_task_ids.clone(),
         }
     }
 
@@ -164,15 +178,6 @@ fn start_over(person: &mut PersonPensum, first_work_day: Option<Date>, old: &Old
     }
 }
 
-/// Whether the computed carryovers of `person` are noted to belong to something else than
-/// `current`.
-pub(in crate::app) fn is_outdated(person: &PersonPensum, current: ComputedFor) -> bool {
-    person.computed_for.is_some_and(|then| {
-        then.first_work_day != current.first_work_day
-            || !is_same(then.weekly_hours, current.weekly_hours)
-    })
-}
-
 /// Marks the years that were calculated with `then` when it is something else than `current`.
 fn mark_other_settings(
     person: &mut PersonPensum,
@@ -206,6 +211,7 @@ fn is_same_input(a: &CalculatedWith, b: &CalculatedWith) -> bool {
     a.pensum == b.pensum
         && is_same(a.extra_days, b.extra_days)
         && is_same(a.adjustments, b.adjustments)
+        && a.vacation_task_ids == b.vacation_task_ids
 }
 
 /// The past years whose result a job replaces when they are marked. A mark for any other year
@@ -249,6 +255,9 @@ fn is_other_input(
     let mut used = note.unwrap_or_else(|| without_note(now.clone()));
     if !just_read.has_adjustments_of(who) {
         used.adjustments = now.adjustments;
+    }
+    if !just_read.has_tasks_of(who) {
+        used.vacation_task_ids.clone_from(&now.vacation_task_ids);
     }
     !is_same_input(&used, &now)
 }

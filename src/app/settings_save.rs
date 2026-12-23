@@ -80,18 +80,20 @@ impl EasyHarvest {
     }
 
     /// Takes over what other computers wrote into `settings.json`, without writing it. A file that
-    /// is missing or cannot be used changes nothing: the next save reports it.
-    pub(super) fn take_over_settings(&mut self) {
+    /// is missing or cannot be used changes nothing: the next save reports it. Returns whether it
+    /// could be read.
+    pub(super) fn take_over_settings(&mut self) -> bool {
         if self.settings_writes == SettingsWrites::Blocked {
-            return;
+            return false;
         }
         let profile = profile_of(&self.settings);
         let read =
             easy_harvest_store::settings::take_over(&mut self.settings, &mut self.settings_seen);
-        if let Err(e) = read {
+        if let Err(e) = &read {
             tracing::warn!(error = %e, "could not read the settings again");
         }
         self.follow_other_profile(profile);
+        read.is_ok()
     }
 
     /// Shows and uses the profile in the settings when another computer changed it from `before`.

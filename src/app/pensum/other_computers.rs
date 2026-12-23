@@ -3,9 +3,7 @@
 
 use super::super::startup::{append_banner_once, remove_banner_lines};
 use super::super::{Message, Task};
-use super::marks::{
-    JustRead, add_missing_notes, is_outdated, mark_from, mark_other_input, old_carryover,
-};
+use super::marks::{JustRead, add_missing_notes, mark_from, mark_other_input};
 use super::{EasyHarvest, Person, entry, entry_mut, everyone};
 use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_core::time::Date;
@@ -47,9 +45,10 @@ impl Arrived {
 }
 
 impl EasyHarvest {
-    /// Takes over the history file and the team, and lets everything follow that is kept in
-    /// memory; `shown_on` is the day the figures on screen are from. A file that is missing or
-    /// cannot be used is told once and changes nothing: it may be on its way.
+    /// Takes over the history file and the files its results are calculated from, and lets
+    /// everything follow that is kept in memory; `shown_on` is the day the figures on screen are
+    /// from. A history file that is missing or cannot be used is told once and changes nothing: it
+    /// may be on its way.
     ///
     /// Synchronous in `update`: named exception to RSUI-08, as every load of a changed store.
     pub(in crate::app) fn follow_other_computers(&mut self, shown_on: Date) -> Arrived {
@@ -61,16 +60,15 @@ impl EasyHarvest {
             let mark = own.recalculate_from;
             mark.filter(|_| self.is_correcting_bookings())
         });
-        let just_read = JustRead {
+        let mut just_read = JustRead {
+            settings: false,
             team: self.take_over_team(),
             adjustments: self.take_over_own_adjustments(),
         };
         if !self.take_over_history_or_tell() {
             return Arrived::default();
         }
-        if self.are_settings_behind() {
-            self.take_over_settings();
-        }
+        just_read.settings = self.take_over_settings();
         // The history arrived before the file with its copy.
         for (who, share) in copies {
             if self.old_field(who) == Some(share) {
@@ -127,16 +125,6 @@ impl EasyHarvest {
             .filter(|&who| self.pensum_changed_outside(who).is_none())
             .filter_map(|who| Some((who, self.old_field(who)?)))
             .collect()
-    }
-
-    /// Whether the settings in memory do not fit the history: another computer changed both.
-    fn are_settings_behind(&self) -> bool {
-        let current = old_carryover(Person::Own, &self.settings, &self.team_settings);
-        self.pensum_changed_outside(Person::Own).is_some()
-            || self
-                .person_pensum(Person::Own)
-                .zip(current)
-                .is_some_and(|(own, (current, _))| is_outdated(own, current))
     }
 
     /// Takes over what other computers wrote into the history file, without writing it.
