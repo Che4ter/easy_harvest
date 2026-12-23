@@ -415,3 +415,29 @@ fn a_first_day_in_the_year_of_the_button() {
     drop(app.save_setup());
     assert_eq!(app.settings.first_work_day, Some(d(2024, 3, 1)));
 }
+
+/// "Yes" on the page behind "Change" saves nothing yet, although a start day is known.
+#[test]
+fn a_change_of_the_week_leads_back_to_the_page_of_the_button() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = chell(dir.path());
+    give(&mut app, Person::Own, TWO_EMPTY);
+    app.save_settings_or_warn();
+    drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+    let before = state_of(dir.path());
+    for msg in [
+        SetupMsg::CountFrom(2024),
+        SetupMsg::OvertimeChanged("12.5".into()),
+        SetupMsg::VacationChanged("3".into()),
+        SetupMsg::Next,
+        SetupMsg::ChangeOn(SetupStep::Work),
+        SetupMsg::WeekChanged("40".into()),
+        SetupMsg::FitsMe,
+    ] {
+        drop(app.update(Message::Setup(msg)));
+    }
+    assert_eq!(app.setup.error, None);
+    assert_eq!(app.setup.step, Some(SetupStep::Start));
+    assert_eq!(app.setup.start.overtime_input, "12.5");
+    assert_eq!(state_of(dir.path()), before);
+}

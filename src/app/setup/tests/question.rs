@@ -340,6 +340,8 @@ async fn a_figure_of_the_new_year_is_the_one_that_is_asked_for() {
         let mut computer = computer_with_bookings();
         let dir = computer.root.path().join("Portal");
         write_old_folder(&dir, 0.8, &entry);
+        // Otherwise 2026 would be asked for, the year in which this version ran first.
+        drop(on(&mut computer, &dir, CHRISTMAS).await);
         let mut app = on(&mut computer, &dir, JANUARY).await;
         let before = figures(&mut app, 2027).await;
         answer(&mut app).await;
