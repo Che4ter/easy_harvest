@@ -116,6 +116,24 @@ async fn the_start_is_changed_on_page_4() {
     assert_shown(&app, HOURS).await;
 }
 
+/// It was about a save, and there is none on the pages before.
+#[tokio::test]
+async fn why_nothing_was_saved_does_not_go_along() {
+    let (computer, mut app) = last_page().await;
+    let settings = computer.root.path().join("Portal").join("settings.json");
+    std::fs::create_dir(settings).unwrap();
+    for step in [SetupStep::Work, SetupStep::Start] {
+        app.setup.step = Some(SetupStep::Check);
+        drop(app.save_setup());
+        assert!(app.setup.error.is_some());
+        send(&mut app, SetupMsg::ChangeOn(step)).await;
+        assert_eq!(
+            (app.setup.step, app.setup.error.clone()),
+            (Some(step), None)
+        );
+    }
+}
+
 /// "My task is not in the list" is an answer too: it stays, and the list is there to correct it.
 #[tokio::test]
 async fn an_answer_that_no_task_fits_stays() {

@@ -152,7 +152,11 @@ that everybody sees which one it is; with a stored token the page for it is left
   from it, for "Start" the save. All other looks, also the one of "Continue", run in a `Task`, one
   at a time: a network drive that is gone may take minutes to answer. Until it does, the buttons
   say so and do nothing.
-- A chosen folder that is gone is told and not created again, also the default one.
+- "Continue" during a look goes on when the look answers.
+- A look also reads the overtime adjustments, which the balance on the last page needs. Nothing is
+  read after the other messages.
+- A chosen folder that is gone is told and not created again, also the default one and also when it
+  goes away during the setup (`SetupState::chosen`).
 - A `settings.json` that has arrived wins over everything typed: "This folder is set up already."
   Half a file is told in place of a save. With another account than the one in use, the account of
   the settings is taken if the token has it; else the last page says what "Start" changes.
@@ -165,10 +169,15 @@ that everybody sees which one it is; with a stored token the page for it is left
   carryover job does, and puts everything back (`EasyHarvest::try_out`). The bookings go through
   `compute_years` and `load_year`, the functions behind the jobs and the pages. It is asked for
   again when what it is calculated from changes, and an answer for older values is not used.
-  Without an answer from Harvest the setup can be finished all the same.
+  Without an answer from Harvest the setup can be finished all the same: after an error at once,
+  else after ten seconds (`PATIENCE`), while the request goes on.
+- The links on the last page lead back to the page where a line was entered (`change_on`). On a
+  second computer there are none.
 - "Start" looks into the folder once more, saves the history and then the settings, and reads the
   whole folder as a start does (`start_with_folder`). When a save fails, the page stays with what
-  was typed.
+  was typed. If the history was new and only the settings failed, its file is removed again
+  (`pensum_history::take_back`), as it would look like the first file of another computer. It is
+  moved aside and compared first, so a history that arrives in the same moment stays.
 - After "Set up anew" today's pensum of the history stays. "Start" first copies the file to
   `pensum_history.json.before-setup`, because the new first work day can take years out.
 

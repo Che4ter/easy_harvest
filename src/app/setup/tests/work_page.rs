@@ -331,6 +331,13 @@ async fn a_search_shows_the_tasks_that_match_and_forgets_no_answer() {
     }
     send(&mut app, search("")).await;
     assert_eq!(listed(&app).await.len(), 6);
+
+    // The page begins anew after the one with the folder.
+    for msg in [search("cube"), SetupMsg::Back, SetupMsg::Next] {
+        send(&mut app, msg).await;
+    }
+    assert_eq!(app.setup.step, Some(SetupStep::Work));
+    assert_eq!(listed(&app).await.len(), 6);
 }
 
 /// The shape of a real company, with invented names: one internal project with a task per kind of
