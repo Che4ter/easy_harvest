@@ -196,7 +196,7 @@ impl Logging {
     }
 
     /// [`Self::start`] with the log directory given.
-    fn start_in(dir: Option<PathBuf>, data_dir: &Path) -> Self {
+    pub(crate) fn start_in(dir: Option<PathBuf>, data_dir: &Path) -> Self {
         let on = Arc::new(AtomicBool::new(false));
         let inside_data_dir = dir.as_deref().is_some_and(|d| is_inside(d, data_dir));
         let failed = if inside_data_dir {

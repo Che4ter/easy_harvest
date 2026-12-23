@@ -3453,6 +3453,64 @@ mod token_storage {
         assert!(told.contains("time zone"), "{told}");
     }
 
+    /// Names the folder in which [`a_start_child`] starts the log.
+    #[cfg(target_os = "linux")]
+    const START_IN: &str = "EASY_HARVEST_TEST_START_IN";
+
+    /// The child half of [`the_log_starts_before_anything_is_noted_in_it`]: there is one log for
+    /// each process.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "child process of the_log_starts_before_anything_is_noted_in_it"]
+    fn a_start_child() {
+        // Run by hand with `--ignored` and no parent: nothing to do.
+        if let Some(dir) = std::env::var_os(START_IN) {
+            let data_dir = std::path::Path::new(&dir).join("data");
+            drop(startup::start_log(
+                &data_dir,
+                Some("Permission denied"),
+                &Zone::utc(),
+            ));
+        }
+    }
+
+    /// Linux only: elsewhere no variable moves the folders of the user to a temporary one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_log_starts_before_anything_is_noted_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        for folder in [
+            "HOME",
+            "XDG_STATE_HOME",
+            "XDG_DATA_HOME",
+            "XDG_CONFIG_HOME",
+            START_IN,
+        ] {
+            child.env(folder, dir.path());
+        }
+        let name = "app::tests::token_storage::a_start_child";
+        let args = ["--exact", name, "--ignored", "--test-threads=1"];
+        let out = child.args(args).output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("1 passed"), "{stdout}");
+        let logs = std::fs::read_dir(dir.path().join("easy_harvest/logs")).unwrap();
+        let log: String = logs
+            .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+            .collect();
+        assert!(log.contains("Permission denied"), "{log}");
+    }
+
+    #[test]
+    fn the_settings_are_told_when_there_is_no_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = EasyHarvest::test_instance(dir.path());
+        let logging = crate::logging::Logging::start_in(None, dir.path());
+        let form = startup::initial_settings_form(&app.settings, app.now.date(), &logging);
+        let told = form.log_problem.unwrap_or_default();
+        assert!(told.starts_with("There is no log file"), "{told}");
+    }
+
     /// The settings file can be edited by hand, and the token can come from an older version.
     #[test]
     fn a_stored_connection_that_cannot_be_set_up_is_told_without_the_token() {

@@ -6,8 +6,9 @@ use std::path::Path;
 use super::pensum::old_percentage;
 use super::profile::{field_text, percentage_text};
 use super::{
-    BootstrapConfig, Favorites, OvertimeAdjustmentStore, PensumState, ProjectTrackingPageState,
-    SettingsFormState, SettingsWrites, Templates, WorkDayStore, midnight,
+    BootstrapConfig, Favorites, Message, OvertimeAdjustmentStore, PensumState,
+    ProjectTrackingPageState, SettingsFormState, SettingsWrites, Task, Templates, WorkDayStore,
+    midnight,
 };
 use crate::logging::Logging;
 use easy_harvest_core::state::settings::Settings;
@@ -261,6 +262,24 @@ pub(super) fn start_log(data_dir: &Path, no_guard: Option<&str>, zone: &Zone) ->
     logging
 }
 
+/// Shows the window each time somebody starts the app a second time.
+#[cfg(target_os = "linux")]
+pub(super) fn second_starts() -> Task<Message> {
+    match crate::instance::second_starts() {
+        Ok(starts) => Task::run(starts, |()| Message::TrayToggle),
+        Err(e) => {
+            tracing::warn!(error = %e, "a second start cannot show the window");
+            Task::none()
+        }
+    }
+}
+
+/// Elsewhere the tray icon is always there.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn second_starts() -> Task<Message> {
+    Task::none()
+}
+
 /// Notes in the log what is not as it should be since before the log started.
 pub(super) fn log_degraded_start(no_guard: Option<&str>, zone: &Zone) {
     if let Some(reason) = no_guard {
@@ -301,7 +320,7 @@ pub(super) fn join_notices(banner: Option<String>, logging_notice: Option<&str>)
 pub(super) fn initial_settings_form(
     settings: &Settings,
     today: Date,
-    log_problem: Option<String>,
+    logging: &Logging,
 ) -> SettingsFormState {
     let init_data_dir = settings.data_dir.display().to_string();
     let init_weekly = field_text(settings.total_weekly_hours);
@@ -319,7 +338,7 @@ pub(super) fn initial_settings_form(
         holiday_view_year: today.year(),
         data_dir_input: init_data_dir,
         web_address_input: init_web_address,
-        log_problem,
+        log_problem: logging.problem(),
         ..SettingsFormState::new(today.year())
     }
 }

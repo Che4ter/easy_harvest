@@ -454,7 +454,16 @@ pub fn run(no_guard: Option<String>) -> iced::Result {
     // stays alive when the window is closed.  The initial window is opened
     // manually inside `EasyHarvest::new`.
     let [regular, medium] = FONTS;
-    let boot = move || EasyHarvest::new(no_guard.as_deref());
+    let boot = move || {
+        let (app, start) = EasyHarvest::new(no_guard.as_deref());
+        // Without the guard another copy may use the same socket.
+        let shows = if no_guard.is_none() {
+            startup::second_starts()
+        } else {
+            Task::none()
+        };
+        (app, Task::batch([start, shows]))
+    };
     iced::daemon(boot, EasyHarvest::update, EasyHarvest::view)
         .title(window_title)
         .theme(window_theme)
@@ -518,7 +527,7 @@ impl EasyHarvest {
             zone,
             // They borrow `settings`, so they come before it moves in.
             error_banner: join_notices(stores.banner, logging.check_data_dir(&settings.data_dir)),
-            settings_form: initial_settings_form(&settings, today, logging.problem()),
+            settings_form: initial_settings_form(&settings, today, &logging),
             update_schedule: UpdateSchedule::new(&settings, now_stamp),
             connect: ConnectForm::new(&settings.account_id),
             hosts: Hosts::Harvest,
