@@ -11,6 +11,7 @@ use easy_harvest_harvest::client::HarvestClient;
 mod add_buttons;
 mod buttons;
 mod day;
+mod fonts;
 mod member_card;
 mod not_loaded;
 mod overtime;

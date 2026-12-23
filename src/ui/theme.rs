@@ -19,9 +19,11 @@ pub const FONT_MEDIUM: Font = Font {
     style: iced::font::Style::Normal,
 };
 
+/// Headings and figures. The same weight as [`FONT_MEDIUM`]: Inter comes with the app in two
+/// weights, and for one that is missing Windows takes a font of its own.
 pub const FONT_SEMIBOLD: Font = Font {
     family: Family::Name("Inter"),
-    weight: iced::font::Weight::Semibold,
+    weight: iced::font::Weight::Medium,
     stretch: iced::font::Stretch::Normal,
     style: iced::font::Style::Normal,
 };
