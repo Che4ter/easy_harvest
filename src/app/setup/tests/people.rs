@@ -258,7 +258,8 @@ async fn a_second_computer() {
 }
 
 /// Years that are already calculated, and last year, which is calculated again: the late bookings
-/// of last year are in the balance.
+/// of last year are in the balance. An adjustment of 2024 has arrived after 2024 was calculated, so
+/// that year is calculated again too.
 #[tokio::test]
 async fn a_second_computer_with_years_before() {
     let mut first = Computer::new();
@@ -269,6 +270,8 @@ async fn a_second_computer_with_years_before() {
     finish_from(&mut app, "01.07.2024").await;
     drop(app);
     again_on(&mut first, &dir, (2026, 12, 23)).await;
+    let late = r#"{"next_id":1,"years":{"2024":[{"id":0,"date":"2024-10-01","hours":-4.0,"reason":"Paid in cake"}]}}"#;
+    std::fs::write(dir.join("overtime_adjustments.json"), late).unwrap();
 
     let second = Computer::new();
     let mut entries = booked(&full, d(2024, 7, 1), d(2026, 12, 23), 40);
@@ -283,7 +286,7 @@ async fn a_second_computer_with_years_before() {
     let shown = start_and_compare(&mut app).await;
     // Half of 2024, a leap year.
     let first_days = 25.0 * 184.0 / 366.0;
-    assert_figures(shown, 6.0, first_days + 50.0 - 40.0);
+    assert_figures(shown, 2.0, first_days + 50.0 - 40.0);
 }
 
 #[tokio::test]
