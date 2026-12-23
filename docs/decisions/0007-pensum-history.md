@@ -105,8 +105,8 @@ With (A) the next save of v1.13.0 deletes the days. With (B) each person has
 The days count while the entry in `settings.json` is typed and holds the same hours. When v1.13.0 types
 other hours, those count, with the pensum of 1 January as before. When it saves without a change, the days
 stay. The history is saved first; the days alone count nowhere, so half a save changes no figure. For the
-same reason a deletion removes them last. Saving what was typed before marks no year, so figures taken over
-from an older version stay.
+same reason a deletion removes them last, and only when no typed entry of another computer has come in.
+Saving what was typed before marks no year, so figures taken over from an older version stay.
 
 A year notes in days what it started with. Hours that mean the same days are therefore no change, a corrected
 pensum marks no year because of typed days, and other days mark the years after them once. v1.13.0 writes

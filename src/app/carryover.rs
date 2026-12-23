@@ -356,9 +356,13 @@ impl EasyHarvest {
         }
         self.mark_old_fields_unsaved(who);
         let is_saved = self.copy_pensum_to_old_fields();
-        let typed = self.person_pensum(who).map(|p| &p.typed_vacation);
-        // An entry that is still in the file at the next start needs its days.
-        if is_saved && typed.is_some_and(|typed| typed.contains_key(&year)) {
+        let days = self.person_pensum(who).map(|p| &p.typed_vacation);
+        let has_days = days.is_some_and(|days| days.contains_key(&year));
+        let old = old_carryover(who, &self.settings, &self.team_settings);
+        let is_typed = old.is_some_and(|(_, old)| typed_years(old).contains(&year));
+        // An entry needs its days: one that is still in the file at the next start, and one that
+        // another computer has just typed, which the save took over.
+        if is_saved && has_days && !is_typed {
             self.change_history_or_warn(|history| {
                 if let Some(person) = entry_mut(history, who) {
                     person.typed_vacation.remove(&year);

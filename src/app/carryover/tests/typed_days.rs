@@ -386,6 +386,24 @@ async fn the_same_days_typed_again_replace_what_came_in_between() {
     }
 }
 
+/// This computer still shows 2023 as calculated when the user deletes it.
+#[tokio::test]
+async fn deleting_a_calculated_year_keeps_the_days_just_typed_on_the_other_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
+    drop(there.save_typed_carryover(&typed(2023, 3.0)).unwrap());
+    there.carryover_jobs.stop_all();
+    assert!(!here.settings.carryover[&2023].is_user_defined);
+    let job = here.on_carryover_delete(Person::Own, 2023);
+    finish(&mut here, job).await;
+    assert_carried_into_all(&here, Person::Own, after(3.0));
+    drop(set_in_force(&mut here, Person::Own, "60"));
+    look(&mut there);
+    for app in [&here, &there] {
+        assert_carried(app, Person::Own, 2023, 3.0, 9.0);
+    }
+}
+
 /// Vacation days and overtime as typed, and what they carry into 2022 to 2025 when that changes.
 type Edit = (&'static str, &'static str, Option<[(f64, f64); 4]>);
 
