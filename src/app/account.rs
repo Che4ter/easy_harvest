@@ -134,6 +134,16 @@ impl EasyHarvest {
         append_problem_banner(&mut self.error_banner, problems);
     }
 
+    /// [`Self::forget_account`], but what is known about vacation booked with old hours stays: the
+    /// user it belongs to connects again.
+    pub(super) fn forget_account_but_corrections(&mut self) {
+        let follow_ups = std::mem::take(&mut self.pensum.follow_ups);
+        let booked_parts = std::mem::take(&mut self.pensum.booked_parts);
+        self.forget_account();
+        self.pensum.follow_ups = follow_ups;
+        self.pensum.booked_parts = booked_parts;
+    }
+
     /// The part of [`Self::forget_account`] in memory; returns the problems of the budgets,
     /// which are read again.
     ///

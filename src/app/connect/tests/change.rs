@@ -7,8 +7,9 @@ use crate::app::harvest_stub::{assignment, entry, entry_json, entry_list, entry_
 use crate::app::tests::team_member;
 use crate::app::vacation_booking::VacationBookingError;
 use crate::app::{
-    EntryMsg, ExtraVacationMsg, ListEntry, PensumMsg, Person, StatsMsg, TeamMsg, VacationMsg,
+    EntryMsg, ExtraVacationMsg, Group, ListEntry, PensumMsg, Person, StatsMsg, TeamMsg, VacationMsg,
 };
+use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::time::Date;
 use std::sync::Arc;
@@ -84,6 +85,75 @@ async fn the_profile_is_asked_unless_the_same_person_connects_again() {
         // It is still the same company.
         let address = case.app.settings.harvest_web_address.as_deref();
         assert_eq!(address, Some("https://aperture.example"));
+    }
+}
+
+/// The token had expired before the start, so nobody asked for the user: whose projects are in the
+/// cache tells who it was.
+#[tokio::test]
+async fn vacation_with_the_old_hours_stays_listed_when_the_last_user_connects_again() {
+    for (account, last, new, stays) in [
+        ("10255", Some(7), 7, true),
+        ("10255", Some(7), 8, false),
+        ("10254", Some(7), 7, false),
+        ("10255", None, 7, false),
+    ] {
+        let what = format!("{account} {last:?} {new}");
+        let mut case = renewed_by(new);
+        let app = &mut case.app;
+        app.harvest_user_id = None;
+        app.settings.total_weekly_hours = 40.0;
+        app.settings.first_work_day = Date::new(2024, 1, 1);
+        let cache_of_last_user = |app: &EasyHarvest| {
+            let account_id = account.to_owned();
+            let owner = last.map(|user_id| CacheOwner {
+                account_id,
+                user_id,
+            });
+            let cache = ProjectCache {
+                assignments: Vec::new(),
+                fetched_at: app.now_stamp,
+                owner,
+            };
+            easy_harvest_store::cache::save_projects(&cache, &app.settings.data_dir).unwrap();
+        };
+        cache_of_last_user(app);
+        for change in [
+            PensumMsg::AddOpen(Person::Own),
+            PensumMsg::DateChanged("01.01.2025".into()),
+            PensumMsg::PercentageChanged("80".into()),
+            PensumMsg::Save,
+        ] {
+            drop(app.update(Message::Pensum(change)));
+        }
+        assert!(app.pensum_follow_up(Person::Own).is_some());
+
+        case.submit().await;
+        case.assert_connected("10255", "Chell Johnson, Black Mesa");
+        assert_eq!(case.app.wizard_step, 2, "{what}");
+        let is_listed = case.app.pensum_follow_up(Person::Own).is_some();
+        assert_eq!(is_listed, stays, "{what}");
+        if !stays {
+            continue;
+        }
+        let app = &mut case.app;
+        let again = PensumMsg::ReadBookingsAgain(Person::Own);
+        run(app, Message::Pensum(again)).await;
+        let listed = app.pensum_follow_up(Person::Own).unwrap();
+        // The stub has the booking in each year.
+        assert_eq!(listed.bookings[0], "10.01.2025: 8.00 h, now 6.40 h");
+        // Harvest's answer to the correction cannot be read, so its outcome stays open.
+        run(
+            app,
+            Message::Pensum(PensumMsg::CorrectBookings(Group::Sure)),
+        )
+        .await;
+        assert!(!app.pensum.booked_parts.is_empty());
+        app.harvest_user_id = None;
+        cache_of_last_user(app);
+        case.submit().await;
+        assert!(!case.app.pensum.booked_parts.is_empty());
+        assert!(case.app.pensum_follow_up(Person::Own).is_some());
     }
 }
 

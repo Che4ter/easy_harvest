@@ -5,9 +5,10 @@ use std::collections::BTreeSet;
 
 use easy_harvest_core::models::User;
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_harvest::accounts::{AccountsClient, HarvestAccount, TokenAccounts};
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
-use easy_harvest_store::token;
+use easy_harvest_store::{cache, token};
 
 use super::{EasyHarvest, Message, Task, report, without_full_stop};
 
@@ -448,10 +449,23 @@ impl EasyHarvest {
             && self.harvest_user_id == Some(connected.user_id)
     }
 
+    /// Whether nobody knows who used the app, for example because the token had expired before the
+    /// start, and the projects in the cache are those of the user who connects.
+    fn is_last_user(&self, connected: &Connected) -> bool {
+        let owner = CacheOwner {
+            account_id: connected.account.id.to_string(),
+            user_id: connected.user_id,
+        };
+        self.harvest_user_id.is_none()
+            && self.settings.account_id == owner.account_id
+            && cache::load_projects(&self.settings.data_dir).is_some_and(|c| c.is_of(&owner))
+    }
+
     /// Saves the token and the account and starts loading the user. For another person or account
     /// the app forgets what it has loaded.
     pub(super) fn finish_connect(&mut self, connected: Connected) -> Task<Message> {
         let is_same_person = self.is_same_person(&connected);
+        let is_last_user = self.is_last_user(&connected);
         let Connected {
             user_name, account, ..
         } = connected;
@@ -474,6 +488,8 @@ impl EasyHarvest {
         if is_same_person {
             // What failed with the old token is read again.
             self.mark_booked_pages_stale();
+        } else if is_last_user {
+            self.forget_account_but_corrections();
         } else {
             self.forget_account();
         }
