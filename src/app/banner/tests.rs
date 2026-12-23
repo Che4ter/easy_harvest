@@ -5,7 +5,7 @@ use crate::app::harvest_stub::{
 };
 use crate::app::{
     BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg, Page,
-    ProjectTrackingMsg, StatsMsg, VacationMsg, WorkDayMsg,
+    ProjectTrackingMsg, SaveError, StatsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
 use std::sync::Arc;
@@ -63,7 +63,7 @@ const CAUSES: [Cause; 11] = [
         Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(r#gen, answer))
     }),
     ("A booking was not deleted: ", |_, r| {
-        entry_msg(EntryMsg::Deleted(5, r))
+        entry_msg(EntryMsg::Deleted(5, r.map_err(SaveError::Refused)))
     }),
     ("The timer was not started: ", |_, r| {
         let answer = r.map(|()| entry(5, "2025-01-15", 0.0, 1, true));

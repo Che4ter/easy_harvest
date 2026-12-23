@@ -699,6 +699,7 @@ impl EasyHarvest {
             return Task::none();
         }
         let before = self.computed_carryover(who);
+        let calculated = years.keys().copied().collect();
         let saved = self.change_history(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.extend(years);
@@ -708,7 +709,12 @@ impl EasyHarvest {
             }
         });
         match saved {
-            Ok(()) => self.settle_carryover(who),
+            Ok(()) => {
+                self.settle_carryover(who);
+                if who == Person::Own {
+                    self.forget_counted(&calculated);
+                }
+            }
             Err(HistorySaveError::Store(e)) => {
                 let cause = super::report(&e);
                 self.carryover_failed(who, &format!("The carryover could not be saved ({cause})"));

@@ -28,12 +28,14 @@ pub struct CreatedEntry {
     pub timer_error: Option<SaveError>,
 }
 
-/// Why a save failed, as text for the user.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Why a change in Harvest failed, as text for the user.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SaveError {
-    /// Nothing was saved.
+    /// Nothing was changed.
+    #[error("{0}")]
     Refused(String),
-    /// No usable answer: it may have been saved.
+    /// No usable answer: it may have been changed.
+    #[error("{0}")]
     Unconfirmed(String),
 }
 

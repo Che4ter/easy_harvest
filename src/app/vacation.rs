@@ -1,6 +1,7 @@
 use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
 use super::{
-    EasyHarvest, ListEntry, Message, Page, Person, Task, TimeEntry, VACATION_TASK_SEARCH_ID,
+    EasyHarvest, ListEntry, Message, Page, Person, SaveError, Task, TimeEntry,
+    VACATION_TASK_SEARCH_ID,
 };
 use easy_harvest_core::time::Date;
 
@@ -130,7 +131,7 @@ pub enum VacationMsg {
     EntriesCreated(Result<Vec<TimeEntry>, VacationBookingError>),
     DeleteEntry(i64),
     /// The entry with this id was deleted, or why it was not.
-    EntryDeleted(i64, Result<(), String>),
+    EntryDeleted(i64, Result<(), SaveError>),
 }
 
 impl EasyHarvest {
@@ -425,19 +426,18 @@ impl EasyHarvest {
             return Task::none();
         }
         self.answer_for_account(Task::perform(
-            async move {
-                client
-                    .delete_time_entry(id)
-                    .await
-                    .map_err(|e| super::report(&e))
-            },
+            async move { client.delete_time_entry(id).await.map_err(Into::into) },
             move |result| Message::Vacation(VacationMsg::EntryDeleted(id, result)),
         ))
     }
 
     /// Removes the entry and recomputes the vacation summary.
-    fn on_vacation_entry_deleted(&mut self, id: i64, result: Result<(), String>) -> Task<Message> {
-        let date = self.booking.end_deletion(id);
+    fn on_vacation_entry_deleted(
+        &mut self,
+        id: i64,
+        result: Result<(), SaveError>,
+    ) -> Task<Message> {
+        let date = self.booking.end_deletion(id, &result);
         let what = "A booking was not deleted";
         if self.take_own_answer(what, result).is_some() {
             self.close_delete_question(Person::Own, ListEntry::Booking(id));

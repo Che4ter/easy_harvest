@@ -238,8 +238,14 @@ async fn a_failed_entry_of_an_account_that_was_left_is_told_all_the_same() {
 async fn a_deletion_that_fails_for_an_account_that_was_left_lets_the_app_end() {
     let dir = tempfile::tempdir().unwrap();
     for deleted in [
-        entry_msg(EntryMsg::Deleted(5, Err("API error (404)".into()))),
-        Message::Vacation(VacationMsg::EntryDeleted(5, Err("API error (404)".into()))),
+        entry_msg(EntryMsg::Deleted(
+            5,
+            Err(SaveError::Refused("API error (404)".into())),
+        )),
+        Message::Vacation(VacationMsg::EntryDeleted(
+            5,
+            Err(SaveError::Refused("API error (404)".into())),
+        )),
     ] {
         let (mut app, _booking) = booking(dir.path(), NOBODY);
         let answer = of_account(&app, deleted).await;

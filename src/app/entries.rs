@@ -135,7 +135,7 @@ pub enum EntryMsg {
     DeleteCancel,
     Delete(i64),
     /// The entry with this id was deleted, or why it was not.
-    Deleted(i64, Result<(), String>),
+    Deleted(i64, Result<(), SaveError>),
     TimerStart(i64),
     TimerStop(i64),
     TimerStarted(Result<TimeEntry, String>),
@@ -377,19 +377,14 @@ impl EasyHarvest {
             return Task::none();
         }
         self.answer_for_account(Task::perform(
-            async move {
-                client
-                    .delete_time_entry(id)
-                    .await
-                    .map_err(|e| super::report(&e))
-            },
+            async move { client.delete_time_entry(id).await.map_err(Into::into) },
             move |result| Message::Entry(Box::new(EntryMsg::Deleted(id, result))),
         ))
     }
 
     /// Removes the entry from the list and its hours from the budget bookings.
-    fn on_deleted(&mut self, id: i64, result: Result<(), String>) -> Task<Message> {
-        let date = self.booking.end_deletion(id);
+    fn on_deleted(&mut self, id: i64, result: Result<(), SaveError>) -> Task<Message> {
+        let date = self.booking.end_deletion(id, &result);
         let what = "A booking was not deleted";
         if self.take_own_answer(what, result).is_some() {
             let old = self.entries.iter().find(|e| e.id == id).cloned();

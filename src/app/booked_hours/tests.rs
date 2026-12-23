@@ -2,7 +2,7 @@ use crate::app::harvest_stub::{NOBODY, connected, entry, entry_msg};
 use crate::app::tests::team_member;
 use crate::app::{
     BillableMsg, Clock, CreatedEntry, EasyHarvest, EntryMsg, Message, NavMsg, Page,
-    ProjectTrackingMsg, SaveRequest, SettingsMsg, VacationMsg, WorkDayMsg,
+    ProjectTrackingMsg, SaveError, SaveRequest, SettingsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
@@ -187,7 +187,10 @@ fn an_answer_that_comes_while_a_member_is_shown_counts_too() {
     type Answer = fn(Result<TimeEntry, String>) -> Message;
     let answers: [(&str, Answer); 4] = [
         ("A booking was not deleted", |r| {
-            entry_msg(EntryMsg::Deleted(5, r.map(drop)))
+            entry_msg(EntryMsg::Deleted(
+                5,
+                r.map(drop).map_err(SaveError::Refused),
+            ))
         }),
         ("The timer was not started", |r| {
             entry_msg(EntryMsg::TimerStarted(r))
@@ -196,7 +199,10 @@ fn an_answer_that_comes_while_a_member_is_shown_counts_too() {
             entry_msg(EntryMsg::TimerStopped(r))
         }),
         ("A booking was not deleted", |r| {
-            Message::Vacation(VacationMsg::EntryDeleted(5, r.map(drop)))
+            Message::Vacation(VacationMsg::EntryDeleted(
+                5,
+                r.map(drop).map_err(SaveError::Refused),
+            ))
         }),
     ];
     let dir = tempfile::tempdir().unwrap();

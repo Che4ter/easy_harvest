@@ -368,6 +368,61 @@ async fn a_carryover_taken_over_stays_and_the_user_is_told_what_does_not_count()
     assert_eq!(app.error_banner, None);
 }
 
+/// The calculation that another change starts counts the booking too.
+#[tokio::test]
+async fn the_line_about_a_change_that_does_not_count_goes_once_it_does() {
+    let (url, _) = harvest(&Late::default());
+    let (_dir, mut app) = started_in_2026(&url).await;
+    know(&mut app, Person::Own, &[(2026, adopted(4.0, 50.0))]);
+    app.error_banner = Some("Something else is wrong.".into());
+    book(&mut app, d(2025, 12, 30), "4").await;
+    assert_eq!(app.error_banner.as_ref().unwrap().lines().count(), 2);
+
+    // The years of a member say nothing about it.
+    calculate(&mut app, SAM).await;
+    assert_eq!(app.error_banner.as_ref().unwrap().lines().count(), 2);
+
+    let delete = SettingsMsg::CarryoverDelete(2026);
+    run(&mut app, Message::Settings(delete)).await;
+    assert_hours(&app, Person::Own, 2026, 4.0);
+    let banner = app.error_banner.as_deref();
+    assert_eq!(banner, Some("Something else is wrong."));
+}
+
+/// Nothing was changed after 403; after 500 nobody knows.
+#[tokio::test]
+async fn a_deletion_that_harvest_refuses_says_nothing_about_the_carryover() {
+    for (status, count) in [(403, 1), (500, 2)] {
+        let (url, _) = stub(move |request, _| match request.method.as_str() {
+            "DELETE" => (status, "{}".into()),
+            _ if request.path.starts_with("/users/me/project_assignments") => {
+                (200, r#"{"project_assignments":[],"total_pages":1}"#.into())
+            }
+            _ => entry_list(&[]),
+        });
+        let dir = folder(2025);
+        let mut app = started(dir.path(), &url, d(2026, 1, 5)).await;
+        know(&mut app, Person::Own, &[(2026, adopted(4.0, 50.0))]);
+        let entry = crate::app::harvest_stub::entry(700, "2025-12-30", 8.0, 1, false);
+        app.current_date = d(2025, 12, 30);
+        app.vacation.entries = vec![entry.clone()];
+        app.entries = vec![entry];
+        for delete in [
+            entry_msg(EntryMsg::Delete(700)),
+            Message::Vacation(VacationMsg::DeleteEntry(700)),
+        ] {
+            app.error_banner = None;
+            run(&mut app, delete).await;
+            let banner = app.error_banner.clone().unwrap();
+            assert!(
+                banner.starts_with("A booking was not deleted: "),
+                "{banner}"
+            );
+            assert_eq!(banner.lines().count(), count, "{status}: {banner}");
+        }
+    }
+}
+
 /// Nothing after a typed carryover changes, and the year before it ends with what was typed.
 #[tokio::test]
 async fn before_a_typed_carryover_and_in_this_year_nothing_is_calculated() {

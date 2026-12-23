@@ -413,11 +413,14 @@ async fn a_change_that_fails_after_its_account_was_left_is_reported() {
             "The entry was saved, but its timer may not be running. (API error (500))",
         ),
         (
-            entry_msg(EntryMsg::Deleted(5, Err(error()))),
+            entry_msg(EntryMsg::Deleted(5, Err(SaveError::Refused(error())))),
             "A booking was not deleted: API error (404)",
         ),
         (
-            Message::Vacation(VacationMsg::EntryDeleted(6, Err(error()))),
+            Message::Vacation(VacationMsg::EntryDeleted(
+                6,
+                Err(SaveError::Refused(error())),
+            )),
             "A booking was not deleted: API error (404)",
         ),
         (

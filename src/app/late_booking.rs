@@ -5,9 +5,15 @@ use super::pensum::{entry_mut, mark_from, old_carryover, typed_years};
 use super::startup::{append_banner_once, remove_banner_lines};
 use super::{EasyHarvest, Message, Person, Task};
 use easy_harvest_core::time::Date;
+use std::collections::BTreeSet;
 
 /// How the line about a change that does not count ends.
 const NOT_COUNTED: &str = "which was taken over from an older version. \u{201c}Recalculate All\u{201d} in the settings counts it and calculates all years again.";
+
+/// The part of that line about the carryover into the year `into`.
+fn not_counted_into(into: i32) -> String {
+    format!("the carryover into {into}, {NOT_COUNTED}")
+}
 
 impl EasyHarvest {
     /// After an own booking on `date` was created, changed or deleted: calculates the carryovers
@@ -37,8 +43,10 @@ impl EasyHarvest {
                 result.adopted && !typed.contains(into) && !is_marked(**into - 1)
             });
         if let Some((into, _)) = taken_over {
-            let line =
-                format!("Your change in {year} is not in the carryover into {into}, {NOT_COUNTED}");
+            let line = format!(
+                "Your change in {year} is not in {}",
+                not_counted_into(*into)
+            );
             append_banner_once(&mut self.error_banner, &line);
             return Task::none();
         }
@@ -52,6 +60,15 @@ impl EasyHarvest {
         } else {
             Task::none()
         }
+    }
+
+    /// After the carryovers of the user into `years` were calculated with every booking.
+    pub(super) fn forget_counted(&mut self, years: &BTreeSet<i32>) {
+        remove_banner_lines(&mut self.error_banner, |line| {
+            years
+                .iter()
+                .any(|&into| line.ends_with(&not_counted_into(into)))
+        });
     }
 
     /// Before "Recalculate All" counts them: removes the lines about changes that do not count.
