@@ -21,10 +21,19 @@ pub struct ClientRef {
     pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct UserRef {
     pub id: i64,
     pub name: Option<String>,
+}
+
+/// Leaves out the name.
+impl std::fmt::Debug for UserRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserRef")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 // --- Time Entries ---
@@ -94,7 +103,7 @@ pub struct UpdateTimeEntry {
 
 // --- User ---
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct User {
     pub id: i64,
     pub first_name: String,
@@ -108,6 +117,16 @@ pub struct User {
     pub access_roles: Option<Vec<String>>,
     #[serde(default)]
     pub is_active: bool,
+}
+
+/// Leaves out the name and the e-mail address.
+impl std::fmt::Debug for User {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("User")
+            .field("id", &self.id)
+            .field("is_active", &self.is_active)
+            .finish_non_exhaustive()
+    }
 }
 
 impl User {
@@ -204,6 +223,25 @@ mod tests {
     use super::*;
 
     const REPORT: &str = r#"{"results":[{"project_id":1,"project_name":"Alpha","client_id":2,"client_name":"X","budget_is_monthly":false,"budget_by":"project","is_active":true,"budget":400.0,"budget_spent":312.0,"budget_remaining":88.0}],"per_page":2000,"total_pages":1}"#;
+
+    /// They are in the messages of the app, which somebody may log.
+    #[test]
+    fn debug_texts_of_a_user_name_nobody() {
+        let user = UserRef {
+            id: 11,
+            name: Some("Chell".into()),
+        };
+        let profile: User = serde_json::from_str(
+            r#"{"id":11,"first_name":"Chell","last_name":"Johnson","email":"chell@aperture.example"}"#,
+        )
+        .unwrap();
+        for debug in [format!("{user:?}"), format!("{profile:?}")] {
+            assert!(debug.contains("11"), "{debug}");
+            for part in ["Chell", "Johnson", "aperture"] {
+                assert!(!debug.contains(part), "{part}: {debug}");
+            }
+        }
+    }
 
     #[test]
     fn budget_report_deserializes() {
