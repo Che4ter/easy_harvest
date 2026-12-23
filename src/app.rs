@@ -48,6 +48,7 @@ mod pensum;
 mod pensum_follow_up;
 mod person;
 mod profile;
+mod project_search;
 mod project_tracking;
 mod report;
 mod running_timer;
@@ -77,6 +78,7 @@ mod work_day_save;
 pub use assignments::AssignmentsLoad;
 pub use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub use booked_hours::BookingState;
+pub use budget_form::BudgetForm;
 use connect::Hosts;
 pub(crate) use connect::{ConnectForm, TOKEN_INPUT_ID};
 pub use connect::{ConnectMsg, CurrentUserInfo};
@@ -92,9 +94,9 @@ pub use pensum_follow_up::{CorrectionStep, Group};
 pub use person::Person;
 pub(crate) use profile::percentage_text;
 pub use project_tracking::{
-    BudgetForm, BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
+    BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };
-pub(crate) use project_tracking::{budget_preview, managed_card_title, visible_and_hidden_cards};
+pub(crate) use project_tracking::{budget_preview, managed_card_title};
 pub(crate) use report::{full_text, report, without_full_stop};
 pub use running_timer::RunningSince;
 pub use settings::SettingsMsg;

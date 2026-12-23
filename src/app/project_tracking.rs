@@ -1,3 +1,4 @@
+use super::budget_form::BudgetForm;
 use super::stores::save_store;
 use super::{EasyHarvest, Message, ProjectAssignment, Task, TimeEntry};
 use std::collections::HashMap;
@@ -23,76 +24,6 @@ pub struct BudgetSummary {
     pub remaining_hours: f64,
     pub pct_used: f64,
     pub split: PersonSplit,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct BudgetForm {
-    pub name_input: String,
-    pub budget_hours_input: String,
-    pub project_query: String,
-    /// Selected (`project_id`, `project_name`, `client_name`) tuples.
-    pub selected_projects: Vec<(i64, String, String)>,
-    pub editing_id: Option<u64>,
-    pub scope: BudgetScope,
-    pub error: Option<String>,
-}
-
-#[derive(Debug)]
-pub struct ValidatedBudget {
-    pub name: String,
-    pub budget_hours: f64,
-    pub project_ids: Vec<i64>,
-    pub scope: BudgetScope,
-    pub editing_id: Option<u64>,
-}
-
-/// Why a budget form was rejected. `Display` is the text the form shows.
-#[derive(Debug, thiserror::Error)]
-pub enum BudgetError {
-    #[error("Name is required.")]
-    Name,
-    #[error("Enter a valid positive number for budget hours.")]
-    Hours,
-    #[error("Select at least one project.")]
-    NoProject,
-}
-
-impl BudgetForm {
-    /// Check the form and return the validated budget.
-    ///
-    /// # Errors
-    ///
-    /// - A message if the name is empty, the budget hours are not a positive finite number (a comma is accepted as decimal separator), or no project is selected.
-    pub fn validate(&self) -> Result<ValidatedBudget, BudgetError> {
-        let name = self.name_input.trim().to_string();
-        if name.is_empty() {
-            return Err(BudgetError::Name);
-        }
-        let budget_hours: f64 = self
-            .budget_hours_input
-            .replace(',', ".")
-            .parse()
-            .ok()
-            // also exclude non-finite values (Infinity, NaN) — they pass the
-            // `v > 0.0` check but corrupt budget-remaining calculations downstream.
-            .filter(|&v: &f64| v.is_finite() && v > 0.0)
-            .ok_or(BudgetError::Hours)?;
-        if self.selected_projects.is_empty() {
-            return Err(BudgetError::NoProject);
-        }
-        let project_ids = self
-            .selected_projects
-            .iter()
-            .map(|(id, _, _)| *id)
-            .collect();
-        Ok(ValidatedBudget {
-            name,
-            budget_hours,
-            project_ids,
-            scope: self.scope,
-            editing_id: self.editing_id,
-        })
-    }
 }
 
 /// Per-person split of a managed budget card, loaded separately from totals.
@@ -127,6 +58,8 @@ pub struct ProjectTrackingPageState {
     pub managed_loading: bool,
     pub layout: Tracked<ProjectTrackingLayout>,
     pub show_hidden: bool,
+    /// What the search field holds; kept while the app runs, never saved.
+    pub search: String,
     pub drag: Option<DragState>,
     /// Something was booked since the entries and budgets were loaded.
     pub stale: bool,
@@ -219,6 +152,7 @@ pub enum ProjectTrackingMsg {
     HideCard(CardKey),
     UnhideCard(CardKey),
     ToggleShowHidden,
+    SearchChanged(String),
     /// Drag of this card started (handle pressed).
     DragStart(CardKey),
     /// Cursor entered insertion slot (0..=visible len) during a drag.
@@ -280,8 +214,13 @@ impl EasyHarvest {
                 Task::none()
             }
 
+            ProjectTrackingMsg::SearchChanged(text) => {
+                self.on_project_search_changed(text);
+                Task::none()
+            }
+
             ProjectTrackingMsg::DragStart(from) => {
-                self.project_tracking.drag = Some(DragState { from, over: None });
+                self.on_project_tracking_drag_start(from);
                 Task::none()
             }
 
@@ -464,6 +403,13 @@ impl EasyHarvest {
             .managed_splits
             .insert(project_id, state);
         Task::none()
+    }
+
+    /// With something in the search field not all cards are there, so none can be moved.
+    fn on_project_tracking_drag_start(&mut self, from: CardKey) {
+        if self.project_tracking.search.is_empty() {
+            self.project_tracking.drag = Some(DragState { from, over: None });
+        }
     }
 
     fn on_project_tracking_drag_over(&mut self, slot: usize) -> Task<Message> {

@@ -61,7 +61,10 @@ impl EasyHarvest {
         self.billable = BillablePageState::new(self.current_date.year());
         let (project_tracking, found) =
             ProjectTrackingPageState::new(dir, self.current_date.year(), self.now.date());
-        self.project_tracking = project_tracking;
+        self.project_tracking = ProjectTrackingPageState {
+            search: std::mem::take(&mut self.project_tracking.search),
+            ..project_tracking
+        };
         problems.extend(found);
         self.year_balance = None;
         self.holiday_stats = None;
