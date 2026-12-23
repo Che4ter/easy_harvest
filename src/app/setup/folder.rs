@@ -8,7 +8,6 @@ use super::look::{Anew, FolderState, GoOn, Look, Place};
 use super::{SetupMsg, SetupReason, SetupState, SetupStep};
 use crate::app::data_folder::{FolderError, point_to, typed_folder};
 use crate::app::pensum::FoundHistory;
-use crate::app::startup::folder_not_there;
 use crate::app::tasks::on_blocking_pool;
 use crate::app::{EasyHarvest, Message, PensumState, Task};
 use easy_harvest_core::state::settings::Settings;
@@ -31,6 +30,14 @@ fn half_settings(dir: &Path) -> String {
     format!(
         "The file {} is not complete. OneDrive may still be loading it: then wait, this page looks again by itself. If it stays like this, rename the file.",
         dir.join("settings.json").display()
+    )
+}
+
+/// Said of a chosen folder that is missing: an empty one in its place would hide the real one.
+fn not_there(dir: &Path) -> String {
+    format!(
+        "The folder {} is not available. Connect its drive or start OneDrive, or choose another folder.",
+        dir.display()
     )
 }
 
@@ -64,7 +71,7 @@ impl SetupState {
             Some(FolderState::Unreadable(why)) => Some(format!(
                 "This folder cannot be used now: {why}. OneDrive may still be loading it."
             )),
-            Some(FolderState::NotThere) => Some(folder_not_there(dir)),
+            Some(FolderState::NotThere) => Some(not_there(dir)),
             Some(FolderState::SetUp) => Some(texts::SET_UP.to_owned()),
         };
         let outside = is_outside.then(|| texts::OUTSIDE.to_owned());
@@ -109,8 +116,8 @@ impl EasyHarvest {
         } else {
             self.settings.data_dir.clone()
         };
-        let was_missing = self.setup.not_there.as_ref() == Some(&dir);
-        Some(Place { dir, was_missing })
+        let is_chosen = self.setup.chosen.contains(&dir);
+        Some(Place { dir, is_chosen })
     }
 
     /// Looks into the folder again: on every clock tick, when the window is shown and after the
@@ -207,7 +214,16 @@ impl EasyHarvest {
             }
             return task;
         }
-        if self.setup.step != Some(SetupStep::Folder) || self.is_waiting_for_folder() {
+        if self.setup.step != Some(SetupStep::Folder) {
+            return Task::none();
+        }
+        let looks = &mut self.setup.looks;
+        if looks.is_waiting && looks.goes_on.is_none() {
+            // This look is about the folder in the field: another path would have ended it.
+            looks.goes_on = Some(how);
+            return Task::none();
+        }
+        if self.is_waiting_for_folder() {
             return Task::none();
         }
         if let Err(e) = typed_folder(&self.settings_form.data_dir_input) {
@@ -249,6 +265,7 @@ impl EasyHarvest {
         };
         if is_usable {
             point_to(&look.dir, is_empty, &self.setup.pointer)?;
+            self.setup.chosen.insert(look.dir.clone());
             self.setup.anew = is_loading.then(|| Anew::of(look));
         }
         Ok(is_usable)

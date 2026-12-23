@@ -541,7 +541,10 @@ async fn a_missing_folder_is_not_replaced_by_an_empty_one() {
     let dir = computer.root.path().join("drive").join("Portal");
     let mut app = computer.start(&dir, true).await;
     assert_eq!(step(&app), (Some(SetupStep::Folder), SetupReason::First));
-    let text = crate::app::startup::folder_not_there(&dir);
+    let text = format!(
+        "The folder {} is not available. Connect its drive or start OneDrive, or choose another folder.",
+        dir.display()
+    );
     assert_shown(&app, &text).await;
     send(&mut app, SetupMsg::Next).await;
     assert_eq!(app.setup.step, Some(SetupStep::Folder));

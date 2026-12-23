@@ -6,6 +6,7 @@
 //! history and, for the balance, the adjustments is read. The folder in the pointer file and the
 //! token are kept at once; the rest is asked again when the app ends in the middle.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use easy_harvest_core::secret::ApiToken;
@@ -112,8 +113,8 @@ pub(crate) struct SetupState {
     anew: Option<look::Anew>,
     /// The account in the settings of another computer.
     folder_account: String,
-    /// The chosen folder that was not there at the start.
-    not_there: Option<PathBuf>,
+    /// The folders the user has chosen. One of them that is missing is not created again.
+    chosen: BTreeSet<PathBuf>,
     /// The user starts a new pensum history in place of one that cannot be used.
     starts_new_history: bool,
 }
@@ -261,10 +262,10 @@ impl EasyHarvest {
 
     fn open_setup(&mut self, start: SetupStart) {
         let has_token = self.client.is_some();
-        let Some(found) = start.unfinished else {
+        if start.unfinished.is_none() {
             self.setup.step = first_step(has_token, false);
             return;
-        };
+        }
         // Which account the token is for is in the settings, so it has to be asked for again.
         self.client = None;
         self.page = Page::Settings;
@@ -275,8 +276,8 @@ impl EasyHarvest {
         } else {
             start.suggested
         };
-        if found == FolderState::NotThere {
-            self.setup.not_there = Some(self.settings.data_dir.clone());
+        if start.is_chosen {
+            self.setup.chosen.insert(self.settings.data_dir.clone());
         }
         self.settings_form.data_dir_input = dir.display().to_string();
         self.fill_work();

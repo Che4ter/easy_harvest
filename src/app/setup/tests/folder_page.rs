@@ -287,8 +287,10 @@ async fn a_folder_that_does_not_answer_stops_only_the_buttons() {
     }
     assert_eq!(app.setup.step, Some(SetupStep::Folder));
     let look = app.update(tick());
-    send(&mut app, SetupMsg::Next).await;
-    assert_eq!(app.setup.step, Some(SetupStep::Folder));
+    for _ in 0..2 {
+        send(&mut app, SetupMsg::Next).await;
+        assert_eq!(app.setup.step, Some(SetupStep::Folder));
+    }
     assert_shown(&app, NO_ANSWER).await;
     // Another folder can be taken meanwhile, and the late answer is not about it.
     let other = computer.root.path().join("Aperture");
@@ -314,4 +316,68 @@ async fn start_waits_for_a_folder_that_does_not_answer() {
     finish(&mut app, look).await;
     send(&mut app, SetupMsg::Next).await;
     assert_eq!(app.page, Page::Day);
+}
+
+/// The click is not lost while the folder is looked at anyway: it goes on when the look answers.
+#[tokio::test]
+async fn continue_during_a_look_goes_on_when_the_folder_answers() {
+    let computer = Computer::new();
+    let mut app = started(&computer).await;
+    let dir = computer.root.path().join("Portal");
+    let typed = SettingsMsg::DataDirChanged(dir.display().to_string());
+    run(&mut app, Message::Settings(typed)).await;
+    let look = app.update(tick());
+    send(&mut app, SetupMsg::Next).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Folder));
+    finish(&mut app, look).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Connect));
+    assert_eq!(app.settings.data_dir, dir);
+}
+
+// ── A folder that goes away ──────────────────────────────────────────────────
+
+fn gone(dir: &Path) -> String {
+    format!(
+        "The folder {} is not available. Connect its drive or start OneDrive, or choose another folder.",
+        dir.display()
+    )
+}
+
+/// An empty folder in its place would hide the real one when the drive is back.
+#[tokio::test]
+async fn a_folder_that_goes_away_during_the_setup_is_not_created_again() {
+    for was_there_at_the_start in [false, true] {
+        let computer = Computer::new().connected();
+        let dir = computer.root.path().join("Portal");
+        let mut app = if was_there_at_the_start {
+            std::fs::create_dir(&dir).unwrap();
+            let mut app = computer.start(&dir, true).await;
+            send(&mut app, SetupMsg::Next).await;
+            app
+        } else {
+            let mut app = started(&computer).await;
+            choose(&mut app, &dir).await;
+            app
+        };
+        assert_eq!(app.setup.step, Some(SetupStep::Work));
+        std::fs::remove_dir(&dir).unwrap();
+        run(&mut app, tick()).await;
+        // Every page says it.
+        assert_shown(&app, &gone(&dir)).await;
+        send(&mut app, SetupMsg::Back).await;
+        assert_shown(&app, &gone(&dir)).await;
+        for _ in 0..2 {
+            send(&mut app, SetupMsg::Next).await;
+            assert_eq!(app.setup.step, Some(SetupStep::Folder));
+            assert_shown(&app, &gone(&dir)).await;
+            assert!(!dir.exists());
+        }
+        // Typed by hand it is the same folder.
+        choose(&mut app, &dir).await;
+        assert_eq!(app.setup.step, Some(SetupStep::Folder));
+        assert!(!dir.exists());
+        std::fs::create_dir(&dir).unwrap();
+        send(&mut app, SetupMsg::Next).await;
+        assert_eq!(app.setup.step, Some(SetupStep::Work));
+    }
 }

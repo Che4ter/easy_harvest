@@ -247,14 +247,6 @@ pub(super) fn load_startup_stores(
     }
 }
 
-/// Said of a chosen folder that is missing: an empty one in its place would hide the real one.
-pub(super) fn folder_not_there(data_dir: &Path) -> String {
-    format!(
-        "The data folder {} is not available, so your data is not shown and nothing is saved. Connect its drive or start the sync program, then restart the app.",
-        data_dir.display()
-    )
-}
-
 /// The OS credential store and the token loaded from it. Migrates a legacy
 /// plaintext token file; the load is applied by `apply_token_load` (with no
 /// token the Settings page opens).

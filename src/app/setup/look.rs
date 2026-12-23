@@ -43,15 +43,14 @@ fn state_of(dir: &Path) -> (FolderState, Option<Settings>) {
 /// A folder to look into.
 pub(super) struct Place {
     pub dir: PathBuf,
-    /// It was chosen and is missing since the start.
-    pub was_missing: bool,
+    /// The user has chosen it before, so it has to be there.
+    pub is_chosen: bool,
 }
 
 impl Place {
-    /// Reads what is there and writes nothing. A chosen folder that was missing at the start stays
-    /// missing as long as it is.
+    /// Reads what is there and writes nothing.
     pub(super) fn look(self) -> Look {
-        let (state, settings) = if self.was_missing && !self.dir.is_dir() {
+        let (state, settings) = if self.is_chosen && !self.dir.is_dir() {
             (FolderState::NotThere, None)
         } else {
             state_of(&self.dir)

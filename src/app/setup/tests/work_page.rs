@@ -252,14 +252,17 @@ async fn a_token_that_harvest_does_not_answer_leads_to_its_page_after_a_restart(
 
 /// The page stays with the reason, and the setup is not finished.
 #[tokio::test]
-async fn a_save_that_fails_leaves_the_page_open() {
+async fn a_folder_that_is_gone_at_the_last_button_leaves_the_page_open() {
     let (computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
     let dir = computer.root.path().join("Portal");
+    send(&mut app, SetupMsg::FitsMe).await;
+    say_before(&mut app, "0", "0").await;
     std::fs::remove_dir(&dir).unwrap();
-    finish_from(&mut app, "01.01.2026").await;
+    send(&mut app, SetupMsg::Finish).await;
     assert_eq!(app.setup.step, Some(SetupStep::Check));
+    assert!(!dir.exists());
     let error = app.setup.error.clone().unwrap_or_default();
-    assert!(error.starts_with("Save failed: "), "{error}");
+    assert!(error.ends_with("or choose another folder."), "{error}");
     assert!(app.is_setup_open());
     assert_tabs(&app, false).await;
     std::fs::create_dir(&dir).unwrap();
