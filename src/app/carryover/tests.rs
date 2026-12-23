@@ -1018,6 +1018,7 @@ async fn the_statistics_page_stores_no_carryover() {
 mod adjusted;
 mod any_order;
 mod chain;
+mod empty_years;
 mod extra_vacation;
 mod late_files;
 mod tasks_of_the_lead;

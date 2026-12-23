@@ -72,6 +72,11 @@ fn toggle_pensum(person: &mut PersonPensum, year: i32) {
 /// The vacation days that were typed last for each year.
 type TypedDays = BTreeMap<i32, f64>;
 
+fn is_typed(app: &EasyHarvest, year: i32) -> bool {
+    let entry = app.settings.carryover.get(&year);
+    entry.is_some_and(|entry| entry.is_user_defined)
+}
+
 /// Types a carryover into `year`, or deletes the typed one.
 fn toggle_typed(app: &mut EasyHarvest, year: i32, days: &mut TypedDays) -> Task<Message> {
     let mut years = app.settings.carryover.iter();
@@ -193,6 +198,13 @@ async fn one_step(
             let vacation_days = [1.0, 2.5, 4.0][dice.roll(3)];
             type_days(app, year.clamp(2022, 2025), vacation_days, days)
         }
+        // A calculated year is deleted here, which the other computer has just typed: that stays.
+        15 if who == SAM && !is_typed(app, year.clamp(2022, 2025)) => {
+            let year = year.clamp(2022, 2025);
+            let typed = type_days(&mut apps[1 - at], year, 3.0, days);
+            send_off(waiting, 1 - at, typed).await;
+            apps[at].on_carryover_delete(Person::Own, year)
+        }
         15 => {
             type_hours_in_v1_13_0(dir);
             days.clear();
@@ -210,8 +222,10 @@ async fn one_step(
     format!("{at} {who:?} {step} {year}")
 }
 
-/// Seeds that each end wrong without one of the checks in `pensum/marks.rs`.
-const CHAMBERS: [u64; 6] = [6, 79, 501, 624, 1601, 1868];
+/// Seeds that each end wrong, or never settle, without one of the checks in `pensum/marks.rs`, the
+/// look at the folder before a typed carryover is saved, or the one after a deletion for what the
+/// other computer typed.
+const CHAMBERS: [u64; 7] = [6, 54, 120, 432, 742, 1310, 1456];
 
 /// Whatever the order, both computers end with what a calculation from scratch gives. The numbers
 /// of the test chambers are the seeds.

@@ -38,6 +38,7 @@ mod connect;
 mod data_folder;
 #[cfg(test)]
 mod drawn;
+mod empty_years;
 mod entries;
 mod entry_save;
 #[cfg(test)]

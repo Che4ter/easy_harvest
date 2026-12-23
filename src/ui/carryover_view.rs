@@ -1,21 +1,36 @@
 //! The carryover card in the settings: what each year started with, and the form for an official
 //! figure or for what somebody brings along.
 
-use iced::widget::{Space, column, container, row, text, text_input};
-use iced::{Alignment, Element, Length};
+use iced::widget::{Space, button, column, container, row, text, text_input};
+use iced::{Alignment, Color, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
-    ACCENT, DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SECTION_GAP, SURFACE,
-    TEXT_MUTED, TEXT_PRIMARY, accent_chip_style, balance_color, caption, card_btn_sm, card_style,
-    compact_ghost_btn, field_label, input_style, pensum_view, primary_btn, section_heading, signed,
+    ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
+    SECTION_GAP, SURFACE, TEXT_MUTED, TEXT_PRIMARY, WARNING, accent_chip_style, balance_color,
+    caption, card_btn_sm, card_style, field_label, ghost_btn_style, input_style, is_negative,
+    pensum_view, primary_btn, section_heading, signed,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
 use easy_harvest_core::holidays::YearCarryover;
 
 /// Enough for four digits and the padding.
 const YEAR_WIDTH: f32 = 72.0;
+
+/// Fits `2024 → 2025`: a year with a 1 is narrower, and the figures beside it start at the same
+/// place.
+const YEARS_WIDTH: f32 = 85.0;
+
+/// Fits "Overtime", so that the figures are in one column on two lines too.
+const LABEL_WIDTH: f32 = 52.0;
+
+/// Fits `Vacation -12.50d (-102.5h)`, so that "Overtime" begins at the same place in each row;
+/// longer figures take more.
+const VACATION_WIDTH: f32 = 158.0;
+
+/// Kept free in a row without the button, so that all are in one column.
+const EDIT_WIDTH: f32 = 40.0;
 
 pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
     let newest_first = state.settings.carryover.iter().rev();
@@ -36,6 +51,7 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
              Do you have an official figure? Enter it here, then it counts.",
         ),
         pensum_view::carryover_note(state, Person::Own),
+        empty_years_note(state, Person::Own),
         list,
         form(state),
         error,
@@ -52,6 +68,30 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
         .into()
 }
 
+/// Says that hours are missing in years without bookings.
+pub(super) fn empty_years_note(
+    state: &EasyHarvest,
+    who: Person,
+) -> Option<Element<'static, Message>> {
+    let note = text(state.empty_years_text(who)?);
+    Some(note.font(FONT_REGULAR).size(12).color(WARNING).into())
+}
+
+/// Red for vacation days that are owed.
+pub(super) fn carried_vacation_color(
+    state: &EasyHarvest,
+    who: Person,
+    year: i32,
+    entry: &YearCarryover,
+) -> Color {
+    let days = state.carried_vacation(who, year, entry);
+    if is_negative(days.unwrap_or(entry.holiday_hours), Decimals::Two) {
+        DANGER
+    } else {
+        TEXT_PRIMARY
+    }
+}
+
 fn carryover_row<'a>(
     state: &EasyHarvest,
     year: i32,
@@ -65,48 +105,47 @@ fn carryover_row<'a>(
         Message::Settings(SettingsMsg::CarryoverDelete(year)),
     );
     // The year before leaves it, this one starts with it.
-    let year_chip = container(
-        text(format!("{} → {}", year - 1, year))
-            .font(FONT_SEMIBOLD)
-            .size(13)
-            .color(ACCENT),
-    )
-    .style(|_| accent_chip_style(0.12, 0.30))
-    .padding([4, 10]);
+    let years = text(format!("{} → {}", year - 1, year))
+        .font(FONT_SEMIBOLD)
+        .size(13)
+        .color(ACCENT);
+    let year_chip =
+        container(column![years, Space::new().width(YEARS_WIDTH)].align_x(Alignment::Center))
+            .style(|_| accent_chip_style(0.12, 0.30))
+            .padding([4, 10]);
 
-    let line = container(Space::new().width(1).height(12))
-        .style(|_| container::Style::default().background(TEXT_MUTED));
-    let value = |content, color| text(content).font(FONT_SEMIBOLD).size(12).color(color);
+    let value = |label, content, color| {
+        let content = text(content).font(FONT_SEMIBOLD).size(12).color(color);
+        row![caption(label).width(LABEL_WIDTH), content].spacing(4)
+    };
     let vacation = state.carried_vacation_text(Person::Own, year, entry);
     let overtime = format!("{}h", signed(entry.overtime_hours, Decimals::One));
+    let color = balance_color(entry.overtime_hours, Decimals::One);
+    let vacation_color = carried_vacation_color(state, Person::Own, year, entry);
+    // On two lines where they do not fit on one.
     let values = row![
-        caption("Vacation"),
-        Space::new().width(4),
-        value(vacation, TEXT_PRIMARY),
-        Space::new().width(10),
-        line,
-        Space::new().width(10),
-        caption("Overtime"),
-        Space::new().width(4),
-        value(overtime, balance_color(entry.overtime_hours, Decimals::One)),
+        column![
+            value("Vacation", vacation, vacation_color),
+            Space::new().width(VACATION_WIDTH),
+        ],
+        value("Overtime", overtime, color),
     ]
-    .align_y(Alignment::Center);
-    // Below the values: beside them there is no room in a narrow window.
-    let typed = entry.is_user_defined.then(|| {
+    .spacing(8)
+    .wrap()
+    .vertical_spacing(2);
+    let typed = entry.is_user_defined.then(|| caption("entered by you"));
+    let edit = entry.is_user_defined.then(|| {
         // The days are not known while the history cannot be used.
         let edit = Message::Settings(SettingsMsg::CarryoverEdit(year));
-        let edit = state.has_usable_history().then_some(edit);
-        row![
-            caption("entered by you"),
-            Space::new().width(Length::Fill),
-            compact_ghost_btn("Edit", TEXT_MUTED).on_press_maybe(edit),
-        ]
-        .align_y(Alignment::Center)
+        edit_btn(state.has_usable_history().then_some(edit))
     });
     let row = row![
         year_chip,
-        Space::new().width(12),
-        column![values, typed].width(Length::Fill),
+        Space::new().width(9),
+        column![values, typed].spacing(2).width(Length::Fill),
+        Space::new().width(4),
+        container(edit).width(EDIT_WIDTH),
+        Space::new().width(4),
         deletion.button(),
     ]
     .align_y(Alignment::Center);
@@ -115,6 +154,14 @@ fn carryover_row<'a>(
         .padding([8, 10])
         .width(Length::Fill)
         .into()
+}
+
+/// "Edit" in the size of the "×" beside it.
+fn edit_btn(edit: Option<Message>) -> button::Button<'static, Message> {
+    button(text("Edit").font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
+        .style(ghost_btn_style)
+        .padding([2, 7])
+        .on_press_maybe(edit)
 }
 
 fn form(state: &EasyHarvest) -> Element<'_, Message> {

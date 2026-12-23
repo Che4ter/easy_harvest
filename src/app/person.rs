@@ -171,25 +171,36 @@ impl EasyHarvest {
             )
     }
 
-    /// The vacation `who` carries into `year` by `entry` of their old carryover field, in days and
-    /// hours; only the hours while the history cannot be used.
+    /// The vacation days `who` carries into `year` by `entry` of their old carryover field; `None`
+    /// while the history cannot be used.
+    pub(crate) fn carried_vacation(
+        &self,
+        who: Person,
+        year: i32,
+        entry: &YearCarryover,
+    ) -> Option<f64> {
+        if !self.has_usable_history() {
+            return None;
+        }
+        let computed = old_carryover(who, &self.settings, &self.team_settings)
+            .and_then(|(_, old)| self.computed_into(who, year, old));
+        let typed = || self.vacation_days_into(who, year, entry, &self.work_hours(who));
+        Some(computed.map_or_else(typed, |c| c.vacation_days))
+    }
+
+    /// [`Self::carried_vacation`] in days and hours; only the hours while the history cannot be
+    /// used.
     pub(crate) fn carried_vacation_text(
         &self,
         who: Person,
         year: i32,
         entry: &YearCarryover,
     ) -> String {
-        if !self.has_usable_history() {
-            return format!("{}h", unsigned(entry.holiday_hours, Decimals::One));
-        }
-        let hours = self.work_hours(who);
-        let computed = old_carryover(who, &self.settings, &self.team_settings)
-            .and_then(|(_, old)| self.computed_into(who, year, old));
-        let days = computed.map_or_else(
-            || self.vacation_days_into(who, year, entry, &hours),
-            |c| c.vacation_days,
-        );
-        vacation_text(days, hours.daily_hours(self.now.date()))
+        let daily_hours = self.work_hours(who).daily_hours(self.now.date());
+        self.carried_vacation(who, year, entry).map_or_else(
+            || format!("{}h", unsigned(entry.holiday_hours, Decimals::One)),
+            |days| vacation_text(days, daily_hours),
+        )
     }
 
     /// `None` when the member does not exist and while the pensum history cannot be used: then
