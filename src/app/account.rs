@@ -7,6 +7,7 @@ use super::{
     append_problem_banner, setup,
 };
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::time::Timestamp;
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{cache, token};
@@ -47,8 +48,23 @@ pub(super) struct AccountRequests {
     pub(super) is_refresh_awaited: bool,
     /// The number of the account; every other one gets a higher one.
     account: u64,
+    /// When Harvest was last asked who the user is.
+    user_asked_at: Option<Timestamp>,
     /// The first number after the last change of the data folder that led to another account.
     since_folder_change: u64,
+}
+
+/// Seconds between two questions who the user is: the Wi-Fi is there soon after the start, and an
+/// outage of hours costs Harvest one small request a minute.
+const PROFILE_RETRY_SECS: i64 = 60;
+
+/// When a failed request may be sent again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Retry {
+    /// The user came back to the app.
+    Now,
+    /// The clock asks, so only after a while.
+    WhenDue,
 }
 
 /// Requests whose answer carries no request number; one of each kind runs at a time.
@@ -175,8 +191,26 @@ impl EasyHarvest {
 
     /// Asks Harvest who the token belongs to; every such request goes through here.
     pub(super) fn load_profile(&mut self) -> Task<Message> {
+        self.account_requests.user_asked_at = Some(self.now_stamp);
         let task = self.load_current_user_task();
         self.for_account(AccountRequest::User, task)
+    }
+
+    /// Asks again who the user is after a failure, which a start without a network ends in; the
+    /// answer loads the rest. With the clock at most every [`PROFILE_RETRY_SECS`].
+    pub(super) fn retry_profile(&mut self, retry: Retry) -> Task<Message> {
+        let requests = &self.account_requests;
+        let is_missing = self.client.is_some() && self.harvest_user_id.is_none();
+        let is_running = requests.running.contains_key(&AccountRequest::User);
+        let is_due = retry == Retry::Now
+            || requests
+                .user_asked_at
+                .is_none_or(|asked| self.now_stamp.seconds_since(asked) >= PROFILE_RETRY_SECS);
+        if is_missing && !is_running && is_due && !self.is_setup_open() {
+            self.load_profile()
+        } else {
+            Task::none()
+        }
     }
 
     /// Clears the token and all per-account state, then asks for the token again. The account in

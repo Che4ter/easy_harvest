@@ -1,5 +1,6 @@
 use crate::app::harvest_stub::{
-    NO_ANSWER, NOBODY, connected, entry, entry_json, entry_list, entry_msg, no_entries, run, stub,
+    Log, NO_ANSWER, NOBODY, connected, entry, entry_json, entry_list, entry_msg, no_entries, run,
+    stub,
 };
 use crate::app::{
     BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, ProjectTrackingMsg,
@@ -109,10 +110,10 @@ fn each_failure_has_its_own_line_until_the_same_thing_works() {
 }
 
 /// A Harvest with one booking on every day, out of reach while the switch is off.
-fn harvest() -> (String, Arc<AtomicBool>) {
+fn harvest() -> (String, Log, Arc<AtomicBool>) {
     let is_online = Arc::new(AtomicBool::new(false));
     let switch = Arc::clone(&is_online);
-    let (url, _) = stub(move |request, _| {
+    let (url, log) = stub(move |request, _| {
         if !switch.load(Ordering::SeqCst) {
             NO_ANSWER
         } else if let Some((_, day)) = request.path.split_once("from=") {
@@ -130,7 +131,7 @@ fn harvest() -> (String, Arc<AtomicBool>) {
             no_entries()
         }
     });
-    (url, is_online)
+    (url, log, is_online)
 }
 
 const NOON: i64 = 1_736_942_400;
@@ -165,7 +166,7 @@ async fn a_start_without_a_network_still_tells_about_the_open_work_day() {
     let at = (monday, &Zone::utc());
     let stores = crate::app::load_startup_stores(&bootstrap, None, at, false);
 
-    let (url, _) = harvest();
+    let (url, _, _) = harvest();
     let mut app = connected(dir.path(), &url);
     app.clock = Clock::Fixed(monday);
     app.now = Zone::utc().local(monday);
@@ -184,7 +185,7 @@ async fn a_start_without_a_network_still_tells_about_the_open_work_day() {
 #[tokio::test]
 async fn a_day_that_loads_takes_the_error_of_the_night_away() {
     let dir = tempfile::tempdir().unwrap();
-    let (url, is_online) = harvest();
+    let (url, _, is_online) = harvest();
     let mut app = connected(dir.path(), &url);
     app.window.tray_available = true;
     app.clock = at(NOON + 19 * 3600);
@@ -249,4 +250,54 @@ fn a_change_that_is_refused_keeps_the_other_lines() {
     std::fs::remove_dir(&file).unwrap();
     app.save_templates_or_warn();
     assert_eq!(lines(&app), [NOTICE]);
+}
+
+/// An app that was started without a network, and the network.
+async fn started_offline(dir: &std::path::Path) -> (EasyHarvest, Log, Arc<AtomicBool>) {
+    let (url, log, is_online) = harvest();
+    let mut app = connected(dir, &url);
+    app.harvest_user_id = None;
+    app.window.tray_available = true;
+    run(&mut app, Message::LoadProfile).await;
+    assert_eq!(lines(&app).len(), 1);
+    (app, log, is_online)
+}
+
+fn asked_for_user(log: &Log) -> usize {
+    let requests = log.all();
+    requests.iter().filter(|r| r.path == "/users/me").count()
+}
+
+/// The computer starts the app before the Wi-Fi is there.
+#[tokio::test]
+async fn a_start_without_a_network_recovers_with_the_clock() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, log, is_online) = started_offline(dir.path()).await;
+    for second in [30, 60, 90, 120] {
+        app.clock = at(NOON + second);
+        run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    }
+    assert_eq!(asked_for_user(&log), 3, "the start and once a minute");
+    assert_eq!(lines(&app).len(), 1);
+    is_online.store(true, Ordering::SeqCst);
+    for minute in 3..10 {
+        app.clock = at(NOON + minute * 60);
+        run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    }
+    assert_eq!(asked_for_user(&log), 4, "until it is known");
+    assert_eq!((app.harvest_user_id, app.entries.len()), (Some(1), 1));
+    assert_eq!(app.error_banner, None);
+}
+
+#[tokio::test]
+async fn a_start_without_a_network_recovers_when_the_window_is_opened() {
+    for is_open in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _, is_online) = started_offline(dir.path()).await;
+        app.window_id = is_open.then(iced::window::Id::unique);
+        is_online.store(true, Ordering::SeqCst);
+        run(&mut app, Message::TrayToggle).await;
+        assert_eq!((app.harvest_user_id, app.entries.len()), (Some(1), 1));
+        assert_eq!(app.error_banner, None);
+    }
 }

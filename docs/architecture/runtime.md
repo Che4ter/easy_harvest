@@ -56,7 +56,9 @@ is the case, and the log has a line each time it begins. Linux with neither `TZ`
 
 Time-entry requests always name a user: Harvest answers one without a user id with
 everybody's entries. `own_requests` (`src/app/tasks.rs`) is the one guard. While the profile is
-not known, a page load asks for it first, and its arrival loads the open page.
+not known, a page load asks for it first, and its arrival loads the open page. A profile that did
+not load, as after a start without a network, is asked for again once a minute and when the tray
+icon is clicked (`retry_profile` in `src/app/account.rs`).
 
 ## Carryover jobs
 

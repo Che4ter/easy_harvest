@@ -1,4 +1,4 @@
-use super::account::AccountRequest;
+use super::account::{AccountRequest, Retry};
 use super::{
     AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, ManagedLoad,
     Message, Page, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
@@ -237,6 +237,7 @@ impl EasyHarvest {
 
     /// Stores the user and starts the page load plus the background carryover jobs, unsubmitted check, company and budget loads.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
+        self.account_requests.running.remove(&AccountRequest::User);
         self.note_outcome("Could not load user profile", &result);
         match result {
             Ok(info) => {
@@ -342,7 +343,8 @@ impl EasyHarvest {
         } else {
             Task::none()
         };
-        Task::batch([followed, setup, shown])
+        let profile = self.retry_profile(Retry::Now);
+        Task::batch([followed, setup, shown, profile])
     }
 
     /// Verifies the checksum, then installs and relaunches on the blocking pool.

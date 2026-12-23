@@ -1,3 +1,4 @@
+use super::account::Retry;
 use super::work_day_edit::{BreakFields, apply_edit};
 use super::work_day_save::holds;
 use super::{EasyHarvest, Message, Task, UnsubmittedMsg, WorkDayEditState};
@@ -59,12 +60,13 @@ impl EasyHarvest {
                 self.sync_tray_phase();
                 let update = self.check_for_update_when_due();
                 let carryover = self.try_failed_jobs_again();
+                let profile = self.retry_profile(Retry::WhenDue);
                 if !self.window.visible {
-                    return Task::batch([update, carryover]);
+                    return Task::batch([update, carryover, profile]);
                 }
                 // Throttled, so this re-checks every few minutes while visible.
                 let unsubmitted = self.update_unsubmitted(UnsubmittedMsg::Check { force: false });
-                Task::batch([update, carryover, unsubmitted])
+                Task::batch([update, carryover, profile, unsubmitted])
             }
 
             WorkDayMsg::EditStart => {
