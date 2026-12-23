@@ -229,3 +229,35 @@ async fn another_folder_has_figures_of_its_own() {
     open_bar(&mut app).await;
     assert_fields(&app, ["3.5", "10"], says(true, false)).await;
 }
+
+/// The other way to answer: a colleague leaves the pages and types 1 January in the settings.
+#[tokio::test]
+async fn the_first_of_january_brings_a_colleague_no_figures_of_somebody_else() {
+    for (user, carried, keeps) in [(doug(), [0.0, 0.0], false), (chell(), [17.6, 10.0], true)] {
+        let mut computer = computer_with_bookings();
+        let dir = computer.root.path().join("Portal");
+        write_old_folder(&dir, 0.8, CALCULATED);
+        let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+        is_now(&computer, user);
+        enter_token(&mut app).await;
+        for page in [Page::Day, Page::Settings] {
+            run(&mut app, Message::Nav(NavMsg::PageChanged(page))).await;
+        }
+        let texts = crate::app::drawn::shown(&app).await;
+        let is_said = texts.iter().any(|text| text.contains("1 January keeps"));
+        assert_eq!(is_said, keeps, "{texts:?}");
+        for msg in [
+            SettingsMsg::FirstWorkDayChanged("01.01.2026".into()),
+            SettingsMsg::SaveProfile,
+        ] {
+            run(&mut app, Message::Settings(msg)).await;
+        }
+        assert_eq!(app.settings.first_work_day, Some(d(2026, 1, 1)));
+        let found = app.year_inputs(Person::Own, 2026).unwrap().carried;
+        let found = [found.overtime_hours, found.vacation_days];
+        for (found, carried) in found.into_iter().zip(carried) {
+            assert!((found - carried).abs() < 1e-9, "{found} {carried}");
+        }
+        assert_eq!(app.typed_before(2026).is_some(), keeps);
+    }
+}

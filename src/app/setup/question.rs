@@ -179,7 +179,7 @@ impl EasyHarvest {
     pub(in crate::app) fn carried_into_start(&self, first: Option<Date>) -> Option<BroughtAlong> {
         let first = first.filter(|_| self.settings.first_work_day.is_none())?;
         let year = first.year();
-        let carried = self.year_inputs(Person::Own, year)?.carried;
+        let carried = self.known_into(year)?;
         let is_kept = Date::new(year, 1, 1) == Some(first) && is_something(carried);
         is_kept.then_some(BroughtAlong {
             year,
@@ -188,9 +188,10 @@ impl EasyHarvest {
         })
     }
 
-    /// The text beside "Counts from" in the settings.
+    /// The text beside "Counts from" in the settings. The figures of another person are not kept.
     pub(crate) fn start_day_text(&self) -> &'static str {
-        if self.settings.first_work_day.is_some() {
+        let is_of_another = matches!(self.setup.figures_of, FiguresOf::Another(_));
+        if self.settings.first_work_day.is_some() || is_of_another {
             "The day you started, or 1 January of the year from which the app shall count."
         } else {
             "The day you started, or 1 January of the year from which the app shall count. 1 January keeps what is carried into that year. You can change or delete it under Carryover below."

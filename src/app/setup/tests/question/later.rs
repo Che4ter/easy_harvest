@@ -527,3 +527,42 @@ async fn an_answer_takes_the_line_about_a_change_that_does_not_count_away() {
     answer(&mut app).await;
     finish_question(&mut app).await;
 }
+
+/// The figure comes back while Harvest does not answer, and then the same first day is entered
+/// again: that is no other day, so the figure stays.
+#[tokio::test]
+async fn the_same_first_day_entered_again_keeps_a_figure_that_came_back() {
+    let mut computer = computer_with_bookings();
+    let dir = computer.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+    let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
+    type_start(&mut app, "01.07.2026").await;
+    for msg in [
+        SettingsMsg::CarryoverYearChanged("2026".into()),
+        SettingsMsg::CarryoverHolidayChanged("2".into()),
+        SettingsMsg::CarryoverOvertimeChanged("5".into()),
+        SettingsMsg::CarryoverSave,
+        SettingsMsg::CarryoverSave,
+    ] {
+        run(&mut app, Message::Settings(msg)).await;
+    }
+    let into_2026 = |app: &EasyHarvest| {
+        let carried = app.year_inputs(Person::Own, 2026).unwrap().carried;
+        [carried.overtime_hours, carried.vacation_days]
+    };
+    assert_eq!(into_2026(&app), [5.0, 2.0]);
+    let mut app = on(&mut computer, &dir, JANUARY).await;
+    let before = on_the_pages(&mut app).await;
+
+    app.client = Some(harvest_stub::client(harvest_stub::NOBODY));
+    std::fs::write(dir.join("settings.json"), old_settings).unwrap();
+    let mut app = find(&mut computer, &dir, app, true).await;
+    assert_eq!(app.settings.first_work_day, None);
+    type_start(&mut app, "01.07.2026").await;
+    assert_eq!(into_2026(&app), [5.0, 2.0]);
+    let mut app = on(&mut computer, &dir, JANUARY).await;
+    assert_eq!(into_2026(&app), [5.0, 2.0]);
+    let after = on_the_pages(&mut app).await;
+    assert_figures(after, before.0, before.1);
+}
