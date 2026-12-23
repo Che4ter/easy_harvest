@@ -14,6 +14,21 @@ const BASE_URL: &str = "https://id.getharvest.com/api/v2";
 const HARVEST: &str = "harvest";
 const FORECAST: &str = "forecast";
 
+/// The most bytes of the answer, which holds a line or two for each account.
+const MAX_ANSWER_BYTES: usize = 1024 * 1024;
+/// How many accounts are shown, and how many characters of a name.
+const MAX_ACCOUNTS: usize = 100;
+const MAX_NAME_CHARS: usize = 80;
+
+/// The part of `name` that is shown, on one line and in reading order.
+fn plain_name(name: &str) -> String {
+    // The characters that change the direction of the text after them.
+    let is_direction = |c: char| matches!(u32::from(c), 0x61c | 0x200e | 0x200f | 0x202a..=0x202e | 0x2066..=0x2069);
+    let is_shown = |c: &char| !c.is_control() && !is_direction(*c);
+    let name: String = name.chars().filter(is_shown).take(MAX_NAME_CHARS).collect();
+    name.trim().to_owned()
+}
+
 /// A Harvest account the token belongs to.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HarvestAccount {
@@ -120,11 +135,15 @@ impl AccountsClient {
     pub async fn accounts(&self) -> Result<TokenAccounts, HarvestError> {
         let url = format!("{}/accounts", self.base_url);
         let response = self.http.send(|http| http.get(&url)).await?;
-        let answer: Answer = read_json(check_response(response)?).await?;
+        let answer: Answer = read_json(check_response(response)?, MAX_ANSWER_BYTES).await?;
         let mut found = TokenAccounts::default();
         for Account { id, name, product } in answer.accounts {
             match product.as_str() {
-                HARVEST => found.harvest.push(HarvestAccount { id, name }),
+                HARVEST if found.harvest.len() < MAX_ACCOUNTS => {
+                    let name = plain_name(&name);
+                    found.harvest.push(HarvestAccount { id, name });
+                }
+                HARVEST => {}
                 FORECAST => found.has_forecast = true,
                 _ => found.unknown_products.push(product),
             }

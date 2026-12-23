@@ -133,3 +133,28 @@ async fn debug_texts_and_errors_hold_no_personal_data() {
         }
     }
 }
+
+/// Only Harvest or a proxy that opens TLS could send this. It would stop the window or turn the
+/// names around.
+#[tokio::test]
+async fn the_names_are_short_and_plain() {
+    let name = format!("Aperture\\n\\u202eScience {}", "e".repeat(500));
+    let account = format!(r#"{{"id": 1, "name": "{name}", "product": "harvest"}}"#);
+    let answer = |n: usize| {
+        format!(
+            r#"{{"accounts": [{}]}}"#,
+            vec![account.as_str(); n].join(",")
+        )
+    };
+    let found = ask(&server(200, "", &answer(300)).0).await.unwrap().harvest;
+    assert_eq!(found.len(), 100);
+    assert!(
+        found[0].name.starts_with("ApertureScience e"),
+        "{}",
+        found[0].name
+    );
+    assert_eq!(found[0].name.chars().count(), 80);
+
+    let e = ask(&server(200, "", &answer(2000)).0).await.unwrap_err();
+    assert!(matches!(e, HarvestError::TooLarge), "{e:?}");
+}

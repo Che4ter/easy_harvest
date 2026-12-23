@@ -116,13 +116,14 @@ const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 /// user's or one project's history. The page count comes from the server.
 const MAX_PAGES: i64 = 100;
 
-/// The JSON body of `resp`, read up to [`MAX_BODY_BYTES`].
+/// The JSON body of `resp`, read up to `limit` bytes.
 pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
     mut resp: reqwest::Response,
+    limit: usize,
 ) -> Result<T, HarvestError> {
     let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await? {
-        if body.len().saturating_add(chunk.len()) > MAX_BODY_BYTES {
+        if body.len().saturating_add(chunk.len()) > limit {
             return Err(HarvestError::TooLarge);
         }
         body.extend_from_slice(&chunk);
@@ -275,7 +276,7 @@ impl HarvestClient {
         let resp = self
             .send_with_retry(|http| self.request(http, reqwest::Method::GET, "/users/me"))
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     // --- Time Entries ---
@@ -313,7 +314,7 @@ impl HarvestClient {
                 req
             })
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Fetch all time entries of `user_id` for a date range, handling pagination.
@@ -360,7 +361,7 @@ impl HarvestClient {
                     .query(&[("is_running", "true"), ("user_id", &user_id.to_string())])
             })
             .await?;
-        let body: TimeEntriesResponse = read_json(resp).await?;
+        let body: TimeEntriesResponse = read_json(resp, MAX_BODY_BYTES).await?;
         Ok(body.time_entries.into_iter().next())
     }
 
@@ -440,7 +441,7 @@ impl HarvestClient {
                     .json(entry)
             })
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Update the time entry `id`.
@@ -463,7 +464,7 @@ impl HarvestClient {
                     .json(entry)
             })
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Delete the time entry `id`.
@@ -506,7 +507,7 @@ impl HarvestClient {
                 )
             })
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Stop the running timer on a time entry.
@@ -528,7 +529,7 @@ impl HarvestClient {
                 )
             })
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     // --- Company ---
@@ -545,7 +546,7 @@ impl HarvestClient {
         let resp = self
             .send_with_retry(|http| self.request(http, reqwest::Method::GET, "/company"))
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     // --- Project Assignments (projects assigned to current user) ---
@@ -564,7 +565,7 @@ impl HarvestClient {
                 req
             })
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Fetch all project assignments for the current user, handling pagination.
@@ -604,7 +605,7 @@ impl HarvestClient {
                 req
             })
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Fetch the budget report of all active projects, handling pagination.
@@ -645,7 +646,7 @@ impl HarvestClient {
                 req
             })
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Fetch all task assignments (with budgets) of a project, handling pagination.
@@ -683,7 +684,7 @@ impl HarvestClient {
                 req
             })
             .await?;
-        read_json(resp).await
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Fetch every user in the company directory, handling pagination.
