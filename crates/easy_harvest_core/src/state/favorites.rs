@@ -53,8 +53,7 @@ impl ProjectOption {
     /// Splits `query` on whitespace; ALL tokens must appear somewhere in `search_text`.
     /// An empty query (or a query of only whitespace) matches everything.
     ///
-    /// Example: "base service dev" matches
-    /// "baseVISION AG > IR Retainer … Service Dev (SOC) — Service Development"
+    /// Example: "acme shop dev" matches "Acme Ltd > Web Shop 2025 — Development"
     pub fn matches_query(&self, query: &str) -> bool {
         if query.trim().is_empty() {
             return true;
