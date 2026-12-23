@@ -1,0 +1,218 @@
+//! The vacation and the overtime page when the year turns while the app runs.
+
+use super::*;
+use crate::app::harvest_stub::{NOBODY, client, entry, entry_list, finish, stub};
+use crate::app::{ExtraVacationMsg, PensumMsg, Person, StatsMsg, VacationMsg};
+
+/// The app in the last evening of 2025; `page` is open and both pages show 2025.
+fn on_dec31(dir: &Path, page: Page) -> EasyHarvest {
+    let dec31 = d(2025, 12, 31);
+    let mut app = EasyHarvest::test_instance(dir);
+    app.harvest_user_id = Some(1);
+    app.client = Some(client(NOBODY));
+    app.settings.holiday_task_ids = vec![99];
+    app.settings.first_work_day = Some(d(2025, 1, 1));
+    app.clock = at_utc(dec31, 23, 0);
+    app.current_date = dec31;
+    tick(&mut app);
+    app.page = page;
+    (app.vacation.year, app.overtime_year) = (2025, 2025);
+    app
+}
+
+fn years(app: &EasyHarvest) -> (i32, i32) {
+    (app.vacation.year, app.overtime_year)
+}
+
+fn act(app: &mut EasyHarvest, message: Message) {
+    drop(app.update(message));
+}
+
+/// Right after midnight, and after days asleep in the tray.
+#[test]
+fn pages_on_the_current_year_go_on_to_the_new_one() {
+    for wake_up in [(1, 0), (5, 8)] {
+        for page in [Page::Vacation, Page::Stats, Page::Day, Page::Settings] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = on_dec31(dir.path(), page.clone());
+            app.clock = at_utc(d(2026, 1, wake_up.0), wake_up.1, 1);
+            tick(&mut app);
+            assert_eq!(years(&app), (2026, 2026), "{wake_up:?} {page:?}");
+        }
+    }
+}
+
+#[test]
+fn pages_on_another_year_stay() {
+    for shown in [(2024, 2023), (2026, 2027)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_dec31(dir.path(), Page::Vacation);
+        (app.vacation.year, app.overtime_year) = shown;
+        app.clock = at_utc(d(2026, 1, 1), 0, 1);
+        tick(&mut app);
+        assert_eq!(years(&app), shown);
+    }
+}
+
+/// The first click after midnight counts from the year the user saw.
+#[test]
+fn an_arrow_clicked_first_is_one_step() {
+    for (from, prev, next) in [(2025, 2024, 2026), (2026, 2025, 2027)] {
+        for (page, message, want) in [
+            (
+                Page::Vacation,
+                Message::Vacation(VacationMsg::YearPrev),
+                prev,
+            ),
+            (
+                Page::Vacation,
+                Message::Vacation(VacationMsg::YearNext),
+                next,
+            ),
+            (Page::Stats, Message::Stats(StatsMsg::YearPrev), prev),
+            (Page::Stats, Message::Stats(StatsMsg::YearNext), next),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = on_dec31(dir.path(), page.clone());
+            (app.vacation.year, app.overtime_year) = (from, from);
+            app.clock = at_utc(d(2026, 1, 1), 8, 0);
+            let case = format!("{message:?} from {from}");
+            act(&mut app, message);
+            let (vacation, overtime) = years(&app);
+            let shown = if page == Page::Vacation {
+                vacation
+            } else {
+                overtime
+            };
+            assert_eq!(shown, want, "{case}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_open_page_loads_the_new_year() {
+    for page in [Page::Vacation, Page::Stats] {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, log) = stub(|_, _| entry_list(&[]));
+        let mut app = on_dec31(dir.path(), page.clone());
+        app.client = Some(client(&url));
+        // No carryover job and no day page that would load something too.
+        app.settings.first_work_day = None;
+        app.current_date = d(2025, 12, 1);
+        app.vacation.entries = vec![entry(1, "2025-12-30", 8.0, 99, false)];
+        app.recompute_vacation_summary();
+        app.clock = at_utc(d(2026, 1, 1), 0, 1);
+        let task = app.update(Message::WorkDay(WorkDayMsg::Tick));
+        assert!(app.loading, "{page:?}");
+        finish(&mut app, task).await;
+        assert!(!app.loading, "{page:?}");
+        assert!(app.vacation.entries.is_empty(), "{page:?}");
+        let requests = log.all();
+        let is_asked = requests.iter().any(|r| r.path.contains("from=2026-01-01"));
+        assert!(is_asked, "{page:?}: {requests:?}");
+        if page == Page::Stats {
+            assert!(app.year_balance.is_some());
+        } else {
+            assert_eq!(app.vacation.summary.unwrap().used_days, 0.0);
+        }
+    }
+}
+
+/// An answer of last year must not end up on the page of the new one.
+#[test]
+fn entries_of_last_year_that_arrive_late_are_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_dec31(dir.path(), Page::Day);
+    let asked = app.vacation_gen;
+    app.clock = at_utc(d(2026, 1, 1), 0, 1);
+    tick(&mut app);
+    let late = Ok(vec![entry(1, "2025-12-30", 8.0, 99, false)]);
+    let late = VacationMsg::EntriesLoaded(asked, late);
+    act(&mut app, Message::Vacation(late));
+    assert!(app.vacation.entries.is_empty());
+}
+
+/// Opened before midnight or by the first click after it: the page keeps the year the user saw
+/// when they began to type. The other page goes on.
+#[test]
+fn an_open_form_keeps_its_page_on_the_year() {
+    let open_extra = ExtraVacationMsg::Open(Person::Own);
+    for (page, open, want) in [
+        (
+            Page::Vacation,
+            Message::Vacation(VacationMsg::ShowForm),
+            (2025, 2026),
+        ),
+        (
+            Page::Vacation,
+            Message::ExtraVacation(open_extra),
+            (2025, 2026),
+        ),
+        (
+            Page::Stats,
+            Message::Stats(StatsMsg::ShowAdjForm),
+            (2026, 2025),
+        ),
+    ] {
+        for is_first_click in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = on_dec31(dir.path(), page.clone());
+            let morning = at_utc(d(2026, 1, 1), 8, 0);
+            if is_first_click {
+                app.clock = morning.clone();
+            }
+            act(&mut app, open.clone());
+            app.clock = morning;
+            tick(&mut app);
+            let case = format!("{open:?}, first click {is_first_click}");
+            let is_open = app.vacation.form.is_some()
+                || app.extra_vacation_form(Person::Own).is_some()
+                || app.overtime_adj_form.is_some();
+            assert!(is_open, "{case}");
+            assert_eq!(years(&app), want, "{case}");
+        }
+    }
+}
+
+/// The page stays where the days went, so the user sees them.
+#[test]
+fn days_typed_before_midnight_count_in_the_year_the_form_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_dec31(dir.path(), Page::Vacation);
+    for msg in [
+        ExtraVacationMsg::Open(Person::Own),
+        ExtraVacationMsg::DaysChanged("5".into()),
+        ExtraVacationMsg::NoteChanged("cake".into()),
+    ] {
+        act(&mut app, Message::ExtraVacation(msg));
+    }
+    app.clock = at_utc(d(2026, 1, 1), 8, 0);
+    act(&mut app, Message::ExtraVacation(ExtraVacationMsg::Save));
+    let list = app.extra_vacation(Person::Own).unwrap();
+    assert_eq!((list.total(2025), list.total(2026)), (5.0, 0.0));
+    assert!(app.is_carryover_updating(Person::Own));
+    assert_eq!(app.vacation.year, 2025);
+}
+
+/// What is open on another page has nothing to do with the year of these two.
+#[test]
+fn a_form_in_the_settings_stays_open_and_keeps_no_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_dec31(dir.path(), Page::Settings);
+    act(&mut app, Message::Pensum(PensumMsg::AddOpen(Person::Own)));
+    app.clock = at_utc(d(2026, 1, 1), 8, 0);
+    tick(&mut app);
+    assert!(app.pensum_form(Person::Own).is_some());
+    assert_eq!(years(&app), (2026, 2026));
+}
+
+#[test]
+fn a_page_opened_by_the_first_click_shows_the_new_year() {
+    for page in [Page::Vacation, Page::Stats] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_dec31(dir.path(), Page::Day);
+        app.clock = at_utc(d(2026, 1, 5), 8, 0);
+        act(&mut app, Message::Nav(NavMsg::PageChanged(page)));
+        assert_eq!(years(&app), (2026, 2026));
+    }
+}

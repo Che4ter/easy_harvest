@@ -1016,3 +1016,5 @@ fn an_end_that_arrives_removes_the_continuation_in_the_next_month() {
     assert!(disk(dir.path(), feb1).get(feb1).is_none());
     assert!(app.work_day_store.get(feb1).is_none());
 }
+
+mod new_year;

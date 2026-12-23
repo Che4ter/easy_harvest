@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use super::work_day_save::{holds, not_loaded, save_failed};
-use super::{EasyHarvest, Message, NavMsg, WorkDayEditState, append_banner};
+use super::{EasyHarvest, Message, NavMsg, Page, WorkDayEditState, append_banner};
 use easy_harvest_core::state::midnight_split::{SplitOutcome, latest_open_before, split_open_day};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::work_day::{DayEnd, WorkDay};
@@ -49,6 +49,13 @@ impl MidnightState {
             ..Self::new(today)
         }
     }
+}
+
+/// Which of the pages of a year show a certain one and have nothing open.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct IdleYearPages {
+    vacation: bool,
+    overtime: bool,
 }
 
 /// What a split wrote.
@@ -363,6 +370,44 @@ impl EasyHarvest {
     pub(super) fn follow_midnight(&mut self, previous: Date) -> Task<Message> {
         if self.shows_idle_day(previous) {
             self.update_navigation(NavMsg::DateToday)
+        } else {
+            Task::none()
+        }
+    }
+
+    /// The pages that show `year` with nothing open: a form keeps the year the user saw when they
+    /// began to type, a question the row it is about.
+    pub(super) fn idle_pages_of(&self, year: i32) -> IdleYearPages {
+        let has_edit_on = |page| self.page == page && self.pensum.edit.is_some();
+        IdleYearPages {
+            vacation: self.vacation.year == year
+                && self.vacation.form.is_none()
+                && !has_edit_on(Page::Vacation),
+            overtime: self.overtime_year == year
+                && self.overtime_adj_form.is_none()
+                && !has_edit_on(Page::Stats),
+        }
+    }
+
+    /// After a new year began: the vacation and the overtime page go on to it when they showed the
+    /// year of `previous`, the date before. As [`Self::follow_midnight`]: `update` calls it after
+    /// the first message, `idle` is from before it, and a page that stayed does not catch up.
+    pub(super) fn follow_new_year(&mut self, previous: Date, idle: IdleYearPages) -> Task<Message> {
+        let year = self.now.date().year();
+        if year == previous.year() {
+            return Task::none();
+        }
+        let still = self.idle_pages_of(previous.year());
+        if idle.vacation && still.vacation {
+            // Empty now, so `reload_stale_page` loads it if it is open.
+            self.show_vacation_year(year);
+        }
+        if !(idle.overtime && still.overtime) {
+            return Task::none();
+        }
+        self.show_overtime_year(year);
+        if self.page == Page::Stats {
+            self.on_stats_refresh()
         } else {
             Task::none()
         }

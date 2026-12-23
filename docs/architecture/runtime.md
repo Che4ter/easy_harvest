@@ -201,10 +201,12 @@ After an error while reading, the list shows the reason with "Try again".
 split, takes over what other computers wrote and copies the pensum now in force into the fields
 older versions read (`follow_other_computers`), then handles the message, and only then moves an
 idle day view to the new day, so a click acts on the day the user saw. The view stays when a form,
-an edit or a delete question is open or the message chose a date itself. The carryover jobs start
-last: all of them when the year changed, on any other new day the failed ones and those with a mark
-or a missing year. The clock tick also runs while only the tray icon is shown (once a
-minute), so the tray menu follows the new day.
+an edit or a delete question is open or the message chose a date itself. When the year changed, the
+vacation and the overtime page go on to the new one in the same way if they showed the last one
+(`follow_new_year`); a page with an open form or question stays, and so does one on another year.
+The carryover jobs start last: all of them when the year changed, on any other new day the failed
+ones and those with a mark or a missing year. The clock tick also runs while only the tray icon is
+shown (once a minute), so the tray menu follows the new day.
 
 ## Booking time (new entry)
 

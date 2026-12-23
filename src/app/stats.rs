@@ -96,9 +96,9 @@ impl EasyHarvest {
         match msg {
             StatsMsg::Refresh => self.on_stats_refresh(),
 
-            StatsMsg::YearPrev => self.on_stats_year_prev(),
+            StatsMsg::YearPrev => self.step_overtime_year(-1),
 
-            StatsMsg::YearNext => self.on_stats_year_next(),
+            StatsMsg::YearNext => self.step_overtime_year(1),
 
             StatsMsg::Loaded(r#gen, result) => self.on_stats_loaded(r#gen, result),
 
@@ -129,32 +129,21 @@ impl EasyHarvest {
         self.load_stats_task()
     }
 
-    /// Steps to the previous year and reloads the statistics.
-    fn on_stats_year_prev(&mut self) -> Task<Message> {
-        self.overtime_year -= 1;
+    /// Shows `year`, with nothing of the year before. The caller loads its statistics.
+    pub(super) fn show_overtime_year(&mut self, year: i32) {
+        self.overtime_year = year;
         self.year_balance = None;
         self.holiday_stats = None;
         self.month_summaries = None;
         self.overtime_adj_form = None;
-        if self.client.is_some() {
-            self.loading = true;
-            self.stats_gen += 1;
-            self.load_stats_task()
-        } else {
-            Task::none()
-        }
+        self.stats_gen += 1;
     }
 
-    /// Steps to the next year and reloads the statistics.
-    fn on_stats_year_next(&mut self) -> Task<Message> {
-        self.overtime_year += 1;
-        self.year_balance = None;
-        self.holiday_stats = None;
-        self.month_summaries = None;
-        self.overtime_adj_form = None;
+    /// Moves the page by `years` and loads the statistics of that year.
+    fn step_overtime_year(&mut self, years: i32) -> Task<Message> {
+        self.show_overtime_year(self.overtime_year + years);
         if self.client.is_some() {
             self.loading = true;
-            self.stats_gen += 1;
             self.load_stats_task()
         } else {
             Task::none()

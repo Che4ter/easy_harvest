@@ -128,9 +128,9 @@ pub enum VacationMsg {
 impl EasyHarvest {
     pub(super) fn update_vacation(&mut self, msg: VacationMsg) -> Task<Message> {
         match msg {
-            VacationMsg::YearPrev => self.on_vacation_year_prev(),
+            VacationMsg::YearPrev => self.step_vacation_year(-1),
 
-            VacationMsg::YearNext => self.on_vacation_year_next(),
+            VacationMsg::YearNext => self.step_vacation_year(1),
 
             VacationMsg::Refresh => self.on_vacation_refresh(),
 
@@ -162,34 +162,22 @@ impl EasyHarvest {
         }
     }
 
-    /// Steps to the previous year and reloads its vacation entries.
-    fn on_vacation_year_prev(&mut self) -> Task<Message> {
-        self.vacation.year -= 1;
+    /// Shows `year`, with nothing of the year before. The caller loads its entries.
+    pub(super) fn show_vacation_year(&mut self, year: i32) {
+        self.vacation.year = year;
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;
         self.vacation.form = None;
-        self.pensum.edit = None;
-        if self.client.is_some() {
-            self.loading = true;
-            self.vacation_gen += 1;
-            self.load_vacation_task()
-        } else {
-            Task::none()
-        }
+        self.vacation_gen += 1;
     }
 
-    /// Steps to the next year and reloads its vacation entries.
-    fn on_vacation_year_next(&mut self) -> Task<Message> {
-        self.vacation.year += 1;
-        self.vacation.entries.clear();
-        self.vacation.entries.shrink_to_fit();
-        self.vacation.summary = None;
-        self.vacation.form = None;
+    /// Moves the page by `years` and loads the entries of that year.
+    fn step_vacation_year(&mut self, years: i32) -> Task<Message> {
+        self.show_vacation_year(self.vacation.year + years);
         self.pensum.edit = None;
         if self.client.is_some() {
             self.loading = true;
-            self.vacation_gen += 1;
             self.load_vacation_task()
         } else {
             Task::none()

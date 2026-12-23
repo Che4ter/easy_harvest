@@ -60,15 +60,17 @@ impl EasyHarvest {
         // Planned vacation turns into used vacation, and so on.
         self.mark_booked_pages_stale();
         let may_follow = self.shows_idle_day(previous) && !chooses_date(&message);
+        let idle_pages = self.idle_pages_of(previous.year());
         let task = self.handle(message);
         let follow = if may_follow {
             self.follow_midnight(previous)
         } else {
             Task::none()
         };
+        let year = self.follow_new_year(previous, idle_pages);
         let jobs = self.follow_day_with_carryover_jobs(previous, &arrived);
         let balances = self.reload_changed_balances(&arrived);
-        Task::batch([task, follow, self.reload_stale_page(), jobs, balances])
+        Task::batch([task, follow, year, self.reload_stale_page(), jobs, balances])
     }
 
     fn handle(&mut self, message: Message) -> Task<Message> {
