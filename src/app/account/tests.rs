@@ -2,6 +2,7 @@ use super::super::{CurrentUserInfo, EntryMsg, HarvestClient, SettingsMsg};
 use super::*;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::state::cache::test_data::owner as cache_owner;
 
 fn signed_in(dir: &std::path::Path) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
@@ -98,7 +99,7 @@ fn logout_stops_requests_and_forgets_what_the_account_could_see() {
     app.month_summaries = Some(Vec::new());
     app.team.directory_query = "someone".into();
     easy_harvest_store::cache::save_projects(
-        &super::super::ProjectCache::new(Vec::new(), app.now_stamp),
+        &super::super::ProjectCache::new(Vec::new(), cache_owner(), app.now_stamp),
         dir.path(),
     )
     .unwrap();

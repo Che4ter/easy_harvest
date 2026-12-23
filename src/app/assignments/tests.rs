@@ -16,9 +16,25 @@ fn with_a_cached_list(dir: &std::path::Path, status: u16) -> (EasyHarvest, Log) 
         (200, r#"{"time_entries":[],"total_pages":1}"#.into())
     });
     let app = connected(dir, &url);
-    let cache = ProjectCache::new(vec![assignment(10, "Old Aperture", 1)], app.now_stamp);
-    easy_harvest_store::cache::save_projects(&cache, dir).unwrap();
+    cache_list_of(
+        &app,
+        Some(serde_json::json!({"account_id": "1", "user_id": 1})),
+    );
     (app, log)
+}
+
+/// Writes the list with "Old Aperture" of `owner` to the cache.
+fn cache_list_of(app: &EasyHarvest, owner: Option<serde_json::Value>) {
+    let mut cache = serde_json::json!({
+        "assignments": [assignment(10, "Old Aperture", 1)],
+        "fetched_at": app.now_stamp,
+    });
+    if let Some(owner) = owner {
+        cache["owner"] = owner;
+    }
+    let dir = app.settings.data_dir.join("cache");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("project_assignments.json"), cache.to_string()).unwrap();
 }
 
 fn projects(app: &EasyHarvest) -> Vec<&str> {
@@ -70,4 +86,58 @@ async fn a_refresh_that_failed_is_over() {
     finish(&mut app, page).await;
     assert_eq!(asked(&log), 1);
     assert_eq!(projects(&app), ["Old Aperture"]);
+}
+
+/// Another computer with the same data folder may still use the account before, and 1.13.0 does
+/// not say whose list it wrote.
+#[tokio::test]
+async fn only_the_list_of_the_same_user_and_account_is_taken_from_the_cache() {
+    let owner = |account: &str, user: i64| {
+        Some(serde_json::json!({"account_id": account, "user_id": user}))
+    };
+    for (cached, is_own) in [
+        (owner("1", 1), true),
+        (owner("2", 1), false),
+        (owner("1", 2), false),
+        (None, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, log) = with_a_cached_list(dir.path(), 200);
+        cache_list_of(&app, cached.clone());
+        let page = app.update(open_day());
+        finish(&mut app, page).await;
+        assert_eq!(asked(&log), usize::from(!is_own), "{cached:?}");
+        let shown = if is_own {
+            "Old Aperture"
+        } else {
+            "Aperture Science"
+        };
+        assert_eq!(projects(&app), [shown], "{cached:?}");
+        // The next time it is taken from there.
+        let page = app.update(open_day());
+        finish(&mut app, page).await;
+        assert_eq!(asked(&log), usize::from(!is_own), "{cached:?}");
+        assert_eq!(projects(&app), [shown], "{cached:?}");
+    }
+}
+
+/// Nobody could tell later whose list it is.
+#[tokio::test]
+async fn the_cache_is_left_alone_while_the_user_is_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = with_a_cached_list(dir.path(), 200);
+    let file = dir.path().join("cache").join("project_assignments.json");
+    let before = std::fs::read_to_string(&file).unwrap();
+    app.harvest_user_id = None;
+    let refresh = app.update(entry_msg(EntryMsg::SyncAssignments));
+    finish(&mut app, refresh).await;
+    assert_eq!(projects(&app), ["Aperture Science"]);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+
+    // The refresh counts for the first page of the known user, or the old list would come back.
+    app.harvest_user_id = Some(1);
+    let page = app.update(open_day());
+    finish(&mut app, page).await;
+    assert_eq!(projects(&app), ["Aperture Science"]);
+    assert_ne!(std::fs::read_to_string(&file).unwrap(), before);
 }

@@ -72,6 +72,7 @@ impl HarvestError {
 pub struct HarvestClient {
     http: HttpClient,
     base_url: String,
+    account_id: String,
 }
 
 /// Prints no fields: the HTTP client's default headers carry the API token.
@@ -216,7 +217,14 @@ impl HarvestClient {
         Ok(Self {
             http: HttpClient::new(move || builder().default_headers(headers.clone()))?,
             base_url: "https://api.harvestapp.com/v2".to_owned(),
+            account_id: account_id.to_owned(),
         })
+    }
+
+    /// The account every request goes to.
+    #[must_use]
+    pub fn account_id(&self) -> &str {
+        &self.account_id
     }
 
     /// Point the client at another base URL. The client still accepts HTTPS only; a test

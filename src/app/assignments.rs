@@ -3,6 +3,7 @@
 use super::tasks::{load_project_cache, save_project_cache};
 use super::{EasyHarvest, ProjectCache};
 use easy_harvest_core::models::ProjectAssignment;
+use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_core::time::Timestamp;
 use easy_harvest_harvest::client::HarvestClient;
 
@@ -21,17 +22,20 @@ pub enum AssignmentsLoad {
     Failed(String),
 }
 
-/// The project assignments: the cache first (24-hour TTL) unless `force`, else Harvest, whose answer
-/// is cached again. The cache is read and written on the blocking pool.
+/// The project assignments of `owner`: the cache first (24-hour TTL) unless `force`, else Harvest,
+/// whose answer is cached again. The cache is read and written on the blocking pool, and not at all
+/// without a known `owner`.
 pub(super) async fn from_cache_or_api(
     client: HarvestClient,
     data_dir: std::path::PathBuf,
+    owner: Option<CacheOwner>,
     now: Timestamp,
     force: bool,
 ) -> Result<Vec<ProjectAssignment>, String> {
     if !force
+        && let Some(owner) = &owner
         && let Some(cache) = load_project_cache(data_dir.clone()).await
-        && cache.is_valid(now)
+        && cache.is_valid(owner, now)
     {
         return Ok(cache.assignments);
     }
@@ -39,7 +43,10 @@ pub(super) async fn from_cache_or_api(
         .list_all_my_project_assignments()
         .await
         .map_err(|e| super::report(&e))?;
-    save_project_cache(ProjectCache::new(assignments.clone(), now), data_dir).await;
+    if let Some(owner) = owner {
+        let cache = ProjectCache::new(assignments.clone(), owner, now);
+        save_project_cache(cache, data_dir).await;
+    }
     Ok(assignments)
 }
 

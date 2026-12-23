@@ -8,6 +8,7 @@ use super::{
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::WorkHours;
+use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_core::state::project_budgets::BudgetScope;
 use easy_harvest_core::stats::{YearBalanceInput, year_to_date_balance};
 use easy_harvest_core::time::Date;
@@ -132,8 +133,13 @@ impl EasyHarvest {
         let data_dir = self.settings.data_dir.clone();
         let assignments_gen = self.assignments_gen;
         let now = self.now_stamp;
+        // The account of the client: the one in the settings may come from another computer.
+        let owner = self.harvest_user_id.map(|user_id| CacheOwner {
+            account_id: client.account_id().to_owned(),
+            user_id,
+        });
         let task = Task::perform(
-            super::assignments::from_cache_or_api(client, data_dir, now, force),
+            super::assignments::from_cache_or_api(client, data_dir, owner, now, force),
             // pass the generation counter so stale responses are discarded.
             move |result| {
                 Message::Entry(Box::new(EntryMsg::AssignmentsLoaded(

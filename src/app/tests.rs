@@ -8,6 +8,7 @@ use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::state::cache::test_data::owner as cache_owner;
 use easy_harvest_core::state::project_budgets::BudgetScope;
 use easy_harvest_core::state::settings::UpdateChannel;
 use easy_harvest_core::stats::PeriodStats;
@@ -4350,7 +4351,7 @@ async fn the_project_cache_round_trips_through_the_blocking_pool() {
     let fetched_at = easy_harvest_core::time::Timestamp::from_unix_seconds(1_750_000_000).unwrap();
     assert!(load_project_cache(dir.path().to_path_buf()).await.is_none());
     save_project_cache(
-        ProjectCache::new(Vec::new(), fetched_at),
+        ProjectCache::new(Vec::new(), cache_owner(), fetched_at),
         dir.path().to_path_buf(),
     )
     .await;
@@ -4377,8 +4378,11 @@ fn assignments_task_reads_the_cache_off_the_runtime() {
     runtime.block_on(async {
         let dir = tempfile::tempdir().unwrap();
         let now = easy_harvest_core::time::Timestamp::from_unix_seconds(1_750_000_000).unwrap();
-        easy_harvest_store::cache::save_projects(&ProjectCache::new(Vec::new(), now), dir.path())
-            .unwrap();
+        easy_harvest_store::cache::save_projects(
+            &ProjectCache::new(Vec::new(), cache_owner(), now),
+            dir.path(),
+        )
+        .unwrap();
         let client =
             easy_harvest_harvest::client::HarvestClient::new(&ApiToken::new("t"), "1").unwrap();
         let (release, hold) = std::sync::mpsc::channel::<()>();
@@ -4387,6 +4391,7 @@ fn assignments_task_reads_the_cache_off_the_runtime() {
         let mut task = std::pin::pin!(super::assignments::from_cache_or_api(
             client,
             dir.path().to_path_buf(),
+            Some(cache_owner()),
             now,
             false
         ));

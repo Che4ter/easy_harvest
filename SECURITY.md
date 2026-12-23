@@ -19,7 +19,7 @@ The paths per system are in the [README](README.md#where-things-are).
 | Work days: start, breaks and end of each day | data folder, `work_days/` | |
 | Favorites, entry templates with their notes, project budgets | data folder, JSON files | |
 | Team lead mode: names and Harvest user IDs of the members, their pensum, vacation days, first work day, carryover, adjustments with reasons and extra vacation days with notes | data folder, `team_settings.json` and `pensum_history.json` | entered by the team lead |
-| Projects, clients and tasks you can book on | data folder, `cache/` | |
+| Projects, clients and tasks you can book on, with your Harvest account ID and user ID | data folder, `cache/` | |
 | Path of the data folder | settings folder, `bootstrap.json` | |
 | Log: errors and warnings with file paths and the addresses of failed requests, without the user and the dates asked for; no token and no answers from Harvest, except the name of a product the app does not know | log folder, 14 daily files | |
 

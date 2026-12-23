@@ -321,7 +321,8 @@ impl EasyHarvest {
         if r#gen != self.assignments_gen {
             return Task::none();
         }
-        self.account_requests.is_refresh_awaited = false;
+        // Nothing was cached for an unknown user, so the next load may not use the cache either.
+        self.account_requests.is_refresh_awaited &= self.harvest_user_id.is_none();
         match result {
             Ok(assignments) => {
                 self.assignments = assignments;
