@@ -86,13 +86,13 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The builder of every Harvest HTTP client. It follows no redirects: the API sends none, and
 /// following one would hand the body and account ID to another host.
-fn client_builder() -> reqwest::ClientBuilder {
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
     easy_harvest_http::client_builder(REQUEST_TIMEOUT).redirect(reqwest::redirect::Policy::none())
 }
 
 /// The builder for a stub server on this computer: plain HTTP, whatever proxy the computer has.
 #[cfg(any(test, feature = "test-utils"))]
-fn stub_builder() -> reqwest::ClientBuilder {
+pub(crate) fn stub_builder() -> reqwest::ClientBuilder {
     client_builder().https_only(false).no_proxy()
 }
 
@@ -117,7 +117,7 @@ const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 const MAX_PAGES: i64 = 100;
 
 /// The JSON body of `resp`, read up to [`MAX_BODY_BYTES`].
-async fn read_json<T: serde::de::DeserializeOwned>(
+pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
     mut resp: reqwest::Response,
 ) -> Result<T, HarvestError> {
     let mut body = Vec::new();
@@ -138,6 +138,42 @@ fn authorization_header(token: &ApiToken) -> Result<HeaderValue, HarvestError> {
     let mut value = HeaderValue::from_str(&format!("Bearer {}", token.expose()))?;
     value.set_sensitive(true);
     Ok(value)
+}
+
+/// The headers of every request: the token and the name of the app.
+pub(crate) fn headers(token: &ApiToken) -> Result<HeaderMap, HarvestError> {
+    let app = HeaderValue::from_static(concat!("EasyHarvest/", env!("CARGO_PKG_VERSION")));
+    Ok(HeaderMap::from_iter([
+        (AUTHORIZATION, authorization_header(token)?),
+        (USER_AGENT, app),
+    ]))
+}
+
+/// `response` if it has the status of a success.
+pub(crate) fn check_response(
+    response: reqwest::Response,
+) -> Result<reqwest::Response, HarvestError> {
+    let status = response.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(HarvestError::Unauthorized);
+    }
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        let retry_after = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(5);
+        return Err(HarvestError::RateLimited {
+            retry_after_secs: retry_wait(retry_after).as_secs(),
+        });
+    }
+    if !status.is_success() {
+        return Err(HarvestError::Api {
+            status: status.as_u16(),
+        });
+    }
+    Ok(response)
 }
 
 impl HarvestClient {
@@ -174,13 +210,8 @@ impl HarvestClient {
         account_id: &str,
         builder: impl Fn() -> reqwest::ClientBuilder + Send + Sync + 'static,
     ) -> Result<Self, HarvestError> {
-        let mut headers = HeaderMap::new();
-        headers.insert(AUTHORIZATION, authorization_header(token)?);
+        let mut headers = headers(token)?;
         headers.insert("Harvest-Account-Id", HeaderValue::from_str(account_id)?);
-        headers.insert(
-            USER_AGENT,
-            HeaderValue::from_static(concat!("EasyHarvest/", env!("CARGO_PKG_VERSION"))),
-        );
         Ok(Self {
             http: HttpClient::new(move || builder().default_headers(headers.clone()))?,
             base_url: "https://api.harvestapp.com/v2".to_owned(),
@@ -204,30 +235,6 @@ impl HarvestClient {
         http.request(method, format!("{}{path}", self.base_url))
     }
 
-    fn check_response(response: reqwest::Response) -> Result<reqwest::Response, HarvestError> {
-        let status = response.status();
-        if status == reqwest::StatusCode::UNAUTHORIZED {
-            return Err(HarvestError::Unauthorized);
-        }
-        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            let retry_after = response
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(5);
-            return Err(HarvestError::RateLimited {
-                retry_after_secs: retry_wait(retry_after).as_secs(),
-            });
-        }
-        if !status.is_success() {
-            return Err(HarvestError::Api {
-                status: status.as_u16(),
-            });
-        }
-        Ok(response)
-    }
-
     /// Send a request with automatic retry on 429 (rate limit).
     /// Retries up to 3 times, each after the server's `Retry-After` (5 s without one), at
     /// most [`MAX_RETRY_WAIT`].
@@ -238,7 +245,7 @@ impl HarvestClient {
         const MAX_RETRIES: u32 = 3;
         for attempt in 0..=MAX_RETRIES {
             let resp = self.http.send(&request).await?;
-            match Self::check_response(resp) {
+            match check_response(resp) {
                 Ok(resp) => return Ok(resp),
                 // Sleep and retry only when retries remain.
                 Err(HarvestError::RateLimited { retry_after_secs }) if attempt < MAX_RETRIES => {
@@ -925,7 +932,7 @@ mod tests {
             .send(|http| client.request(http, reqwest::Method::GET, "/users/me"))
             .await
             .unwrap();
-        match HarvestClient::check_response(response) {
+        match check_response(response) {
             Err(HarvestError::RateLimited { retry_after_secs }) => {
                 assert_eq!(retry_after_secs, MAX_RETRY_WAIT.as_secs());
             }
