@@ -17,6 +17,7 @@ Released with v1.13.0 (2026-12-17).
 | Item | What |
 |---|---|
 | Pensum history and half vacation days | [design](superpowers/specs/2026-12-22-pensum-history-design.md), [ADR-0007](decisions/0007-pensum-history.md) |
+| Extra vacation days | [design](superpowers/specs/2026-12-23-extra-vacation-design.md), [ADR-0007, amendment 1](decisions/0007-pensum-history.md#amendment-1-2026-12-23-extra-vacation-days) |
 | License texts and component lists | attached to every release; `cargo deny` also runs every week |
 
 ## Open

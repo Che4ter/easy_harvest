@@ -72,3 +72,21 @@ Chosen: (B). The owner approved the design on 2026-12-22.
 cover a folder that an older version used.
 
 Revisit when no v1.13.0 is in use any more: the old fields and their copy can then go.
+
+## Amendment 1 (2026-12-23): extra vacation days
+
+Days given once, such as 5 days for ten years of service, are a list per person: year, days, note
+([design](../superpowers/specs/2026-12-23-extra-vacation-design.md)). Considered:
+
+* (A) A field in `settings.json` and `team_settings.json`.
+* (B) A file of its own, `extra_vacation.json`.
+* (C) A field of each person in `pensum_history.json`. (chosen)
+
+With (A) the next save of v1.13.0 deletes the list. With (B) an entry of a past year and its mark
+`recalculate_from` are two files that are saved and synced one after the other, and damage, a folder change, a
+leaving member and the changes of another computer have to be handled a second time. With (C) entry and mark are one save, and the
+rest exists already.
+
+* Bad, because the list is lost too when the file is damaged and the user chooses "Start a new history". A
+  backup of the file stays.
+* Bad, because v1.13.0 does not count the days.

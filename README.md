@@ -107,11 +107,11 @@ The last two rows are not needed with `updates-off`. Buttons that open Harvest o
 
 **Settings → Team Lead Mode** adds the **Team** page. The switch is shown to Harvest administrators.
 
-- Add the members in the settings, each with pensum, vacation days, first work day and carryover. The Team page shows their overtime and their vacation taken and left, worked out from their Harvest entries.
+- Add the members in the settings, each with pensum, vacation days, first work day and carryover. The Team page shows their overtime and their vacation booked and remaining, worked out from their Harvest entries.
 - **Impersonate** shows the app as this member sees it, read-only. Nothing can be booked or changed for the member.
 - A project budget can count the hours of **Me + team**.
 
-The app shows only what Harvest gives to your token. The names and values of the members are stored in `team_settings.json` in your data folder; whoever can read this folder can read them. The members are not told by the app.
+The app shows only what Harvest gives to your token. The names and values of the members are stored in `team_settings.json` and `pensum_history.json` in your data folder; whoever can read this folder can read them. The members are not told by the app.
 
 ## Building
 
@@ -277,6 +277,9 @@ An error that the entry was not found means that it was not switched on. Then go
 - Expected hours per day are the full-time weekly hours × the pensum of that day, divided by 5.
 - **Settings → Pensum** lists the pensum since the start and every change with its date. A change can be entered ahead; earlier days keep their pensum, and the carryover of past years is calculated again when a change affects them. If your pensum changed before you started with this list, add that change first, with its date and the pensum since then, and only then edit "since start" to the pensum before it. A team lead keeps the same list for each member; it does not change the member's own app.
 - Vacation days that were not taken stay days when the pensum changes. Another number of vacation days per year counts from the current year on; a past year keeps the number it was calculated with or, if an older version calculated it, the number set at the first start of this version. **Recalculate All** applies today's number to past years too.
+- **Vacation → Extra vacation days** is for days that count once, for example 5 days for a service anniversary, or a negative number for a cut. Each entry has a year, and what is left is carried over. For a team member the list is on their card in the settings. If you raised the vacation days per year for such days before, first set them back, then add the entry; for a past year press **Recalculate All** afterwards. Otherwise the days count twice.
+- v1.13.0 and older do not count the extra vacation days. On the same data folder they leave the list as it is.
+- A team member without own vacation tasks uses those of the team lead.
 - A balance of half a hundredth of an hour or less is shown as 0.00, because Harvest keeps two decimals.
 - After a pensum change the app lists vacation that is still booked with the old hours. "Correct … bookings in Harvest" gives your own bookings the new hours. A booking that may be right already, for example 4.1 h after a change from 100 to 50 %, is left out and has its own button. Locked ones and those of team members are only listed. Manual adjustments and typed carryovers in the affected years are named too, because they may no longer be right.
 - Harvest API entries that are locked or billed cannot be edited from the app.

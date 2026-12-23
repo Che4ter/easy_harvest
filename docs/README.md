@@ -32,6 +32,7 @@ Every current document is listed here with its Diátaxis type
 | [superpowers/specs/2026-12-17-crate-split-design.md](superpowers/specs/2026-12-17-crate-split-design.md) | record | developers | design of the crate split (ADR-0006) |
 | [superpowers/specs/2026-12-17-test-channel-design.md](superpowers/specs/2026-12-17-test-channel-design.md) | record | developers | design of the test versions |
 | [superpowers/specs/2026-12-22-pensum-history-design.md](superpowers/specs/2026-12-22-pensum-history-design.md) | record | developers | design of the pensum history and of half vacation days (ADR-0007) |
+| [superpowers/specs/2026-12-23-extra-vacation-design.md](superpowers/specs/2026-12-23-extra-vacation-design.md) | record | developers | design of the list of extra vacation days (ADR-0007, amendment 1) |
 | [superpowers/specs/2026-08-18-team-lead-view-design.md](superpowers/specs/2026-08-18-team-lead-view-design.md) | record | developers | team lead view |
 | [superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md](superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md) | record | developers | unsubmitted-weeks warning |
 
@@ -46,7 +47,8 @@ Older specs and plans (each has a `history` status line):
 [rebuild plan 2](superpowers/plans/2026-12-16-rust-quality-plan-2-rebuild.md),
 [midnight split plan](superpowers/plans/2026-12-17-midnight-split.md),
 [test versions plan](superpowers/plans/2026-12-17-test-channel.md),
-[pensum history plan](superpowers/plans/2026-12-22-pensum-history.md).
+[pensum history plan](superpowers/plans/2026-12-22-pensum-history.md),
+[extra vacation days plan](superpowers/plans/2026-12-23-extra-vacation.md).
 Nothing was moved.
 
 ## Upkeep
