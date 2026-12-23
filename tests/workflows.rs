@@ -442,36 +442,16 @@ fn no_job_compiles_with_write_access() -> io::Result<()> {
     Ok(())
 }
 
-/// Every file a build job makes is named in the publish step, so a missing one fails the release.
-#[test]
-fn the_publish_job_names_every_built_file() -> io::Result<()> {
-    let (_, release) = workflows()?
+fn workflow(wanted: &str) -> io::Result<String> {
+    let (_, src) = workflows()?
         .into_iter()
-        .find(|(name, _)| name == "release.yml")
-        .expect("release.yml exists");
-    let built: Vec<&str> = release
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("asset: "))
-        .collect();
-    assert_eq!(built.len(), 3, "{built:?}");
-    let (_, publish) = jobs(&release)
-        .into_iter()
-        .find(|(name, _)| name == "publish")
-        .expect("publish job exists");
-    for asset in built {
-        assert!(
-            publish
-                .lines()
-                .any(|line| line.trim() == format!("dist/{asset}")),
-            "{asset} is not published"
-        );
-    }
-    Ok(())
+        .find(|(name, _)| name == wanted)
+        .unwrap_or_else(|| panic!("{wanted} exists"));
+    Ok(src)
 }
 
-/// The files the two scripts of the job `documents` write are named in the publish step too.
-#[test]
-fn the_publish_job_names_every_document() -> io::Result<()> {
+/// The files the two scripts of the job `documents` write.
+fn documents() -> io::Result<Vec<String>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let licenses = fs::read_to_string(root.join("scripts/third-party-licenses.sh"))?;
     let sbom = fs::read_to_string(root.join("scripts/sbom.sh"))?;
@@ -487,21 +467,245 @@ fn the_publish_job_names_every_document() -> io::Result<()> {
             .then(|| words.next().map(|name| format!("{name}.cdx.json")))?
     }));
     assert_eq!(written.len(), 5, "{written:?}");
-    let (_, release) = workflows()?
-        .into_iter()
-        .find(|(name, _)| name == "release.yml")
-        .expect("release.yml exists");
-    let (_, publish) = jobs(&release)
+    Ok(written)
+}
+
+/// The steps of a job, each without its comments and with the text of `- ` lines trimmed.
+fn steps(body: &str) -> Vec<Vec<&str>> {
+    let mut found: Vec<Vec<&str>> = Vec::new();
+    for line in body.lines() {
+        let code = line.trim();
+        if code.is_empty() || code.starts_with('#') {
+            continue;
+        }
+        if indent(line) == 6
+            && let Some(first) = code.strip_prefix("- ")
+        {
+            found.push(vec![first]);
+        } else if let Some(step) = found.last_mut() {
+            step.push(code);
+        }
+    }
+    found
+}
+
+/// What is wrong with the way `release.yml` hands the files to the release: the programs come from
+/// the build jobs only, by name and checksum, the documents from a folder of their own, and a
+/// missing file or a failed job stops the release.
+fn publish_faults(release: &str, documents: &[String]) -> Vec<String> {
+    let mut faults = Vec::new();
+    let assets: Vec<&str> = release
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("asset: "))
+        .collect();
+    if assets.len() != 3 {
+        faults.push(format!("not three programs: {assets:?}"));
+    }
+    let body = jobs(release)
         .into_iter()
         .find(|(name, _)| name == "publish")
-        .expect("publish job exists");
-    for file in written {
-        assert!(
-            publish
-                .lines()
-                .any(|line| line.trim() == format!("dist/{file}")),
-            "{file} is not published"
+        .map_or_default(|(_, body)| body);
+    if !body
+        .lines()
+        .any(|line| line.trim() == "needs: [build, documents]")
+    {
+        faults.push("publish does not wait for build and documents".to_owned());
+    }
+    let steps = steps(&body);
+
+    let mut downloads: Vec<Vec<&str>> = steps
+        .iter()
+        .filter(|step| step[0].starts_with("uses: actions/download-artifact@"))
+        .map(|step| step[1..].to_vec())
+        .collect();
+    let mut expected: Vec<Vec<String>> = assets
+        .iter()
+        .map(|asset| (*asset, "dist"))
+        .chain([("documents", "documents")])
+        .map(|(name, path)| {
+            vec![
+                "with:".to_owned(),
+                format!("name: {name}"),
+                format!("path: {path}"),
+            ]
+        })
+        .collect();
+    downloads.sort();
+    expected.sort();
+    if downloads != expected {
+        faults.push(format!("downloads: {downloads:?}"));
+    }
+
+    let check = steps
+        .iter()
+        .position(|step| step.contains(&"sha256sum --check --strict - <<EOF"));
+    let publish = steps
+        .iter()
+        .position(|step| step.iter().any(|line| line.contains("action-gh-release@")));
+    let (Some(check), Some(publish)) = (check, publish) else {
+        faults.push("no checksum step or no publish step".to_owned());
+        return faults;
+    };
+    if check > publish {
+        faults.push("the checksums are checked after the release".to_owned());
+    }
+    for asset in &assets {
+        if !steps[check].iter().any(|line| {
+            line.split_once("  ")
+                .is_some_and(|(hash, file)| hash.starts_with("${") && file == *asset)
+        }) {
+            faults.push(format!("{asset} has no checksum"));
+        }
+    }
+
+    let mut published: Vec<&str> = steps[publish]
+        .iter()
+        .skip_while(|line| **line != "files: |")
+        .skip(1)
+        .take_while(|line| line.contains('/'))
+        .copied()
+        .collect();
+    let mut named: Vec<String> = assets
+        .iter()
+        .map(|asset| format!("dist/{asset}"))
+        .chain(documents.iter().map(|file| format!("documents/{file}")))
+        .collect();
+    published.sort_unstable();
+    named.sort();
+    if published != named {
+        faults.push(format!("published: {published:?}, made: {named:?}"));
+    }
+    if !steps[publish].contains(&"fail_on_unmatched_files: true") {
+        faults.push("a missing file does not fail the release".to_owned());
+    }
+    faults
+}
+
+#[test]
+fn the_release_publishes_exactly_what_its_jobs_made() -> io::Result<()> {
+    let release = workflow("release.yml")?;
+    let documents = documents()?;
+    assert_eq!(publish_faults(&release, &documents), Vec::<String>::new());
+    for (from, to) in [
+        ("needs: [build, documents]", "needs: build"),
+        (
+            "fail_on_unmatched_files: true",
+            "fail_on_unmatched_files: false",
+        ),
+        ("            dist/easy_harvest-macos-aarch64.zip\n", ""),
+        ("            documents/THIRD-PARTY-LICENSES.txt\n", ""),
+        (
+            "            documents/THIRD-PARTY-LICENSES.txt\n",
+            "            documents/*\n",
+        ),
+        (
+            "            dist/easy_harvest-linux-x86_64\n",
+            "            documents/easy_harvest-linux-x86_64\n",
+        ),
+        ("          path: documents\n\n", "          path: dist\n\n"),
+        (
+            "          name: easy_harvest-linux-x86_64\n          path: dist\n",
+            "          path: dist\n          merge-multiple: true\n",
+        ),
+        ("          ${LINUX:?}  easy_harvest-linux-x86_64\n", ""),
+    ] {
+        let faulty = release.replacen(from, to, 1);
+        assert_ne!(faulty, release, "{from:?} was not found");
+        assert_ne!(
+            publish_faults(&faulty, &documents),
+            Vec::<String>::new(),
+            "not noticed: {from:?} -> {to:?}"
         );
+    }
+    Ok(())
+}
+
+/// The version of each tool a workflow installs with `cargo install`.
+fn installed_tools(src: &str) -> std::collections::BTreeMap<String, String> {
+    commands_in_order(src)
+        .iter()
+        .filter_map(|cmd| {
+            let words: Vec<&str> = cmd.split_whitespace().collect();
+            let tool = words.strip_prefix(&["cargo", "install"])?.first()?;
+            let version = words.iter().skip_while(|w| **w != "--version").nth(1)?;
+            Some(((*tool).to_owned(), (*version).to_owned()))
+        })
+        .collect()
+}
+
+/// Tools in both workflows whose versions differ, and a document tool that is not in both: what a
+/// pull request tried is then not what the release runs.
+fn tools_that_differ(ci: &str, release: &str) -> Vec<String> {
+    let (ci, release) = (installed_tools(ci), installed_tools(release));
+    let mut differ: Vec<String> = ["cargo-about", "cargo-cyclonedx"]
+        .into_iter()
+        .filter(|tool| !ci.contains_key(*tool) || !release.contains_key(*tool))
+        .map(str::to_owned)
+        .collect();
+    differ.extend(
+        release
+            .iter()
+            .filter(|(tool, version)| ci.get(*tool).is_some_and(|other| other != *version))
+            .map(|(tool, _)| tool.clone()),
+    );
+    differ
+}
+
+#[test]
+fn ci_and_release_use_the_same_tool_versions() -> io::Result<()> {
+    let (ci, release) = (workflow("ci.yml")?, workflow("release.yml")?);
+    assert_eq!(tools_that_differ(&ci, &release), Vec::<String>::new());
+    let faulty = release.replacen("cargo-about --version ", "cargo-about --version 9", 1);
+    assert_eq!(tools_that_differ(&ci, &faulty), ["cargo-about"]);
+    let faulty = release.replacen("cargo install cargo-cyclonedx", "echo", 1);
+    assert_eq!(tools_that_differ(&ci, &faulty), ["cargo-cyclonedx"]);
+    Ok(())
+}
+
+/// Whether `cargo deny` runs on a schedule, on the default branch, for both lockfiles.
+fn deny_runs_weekly(deny: &str) -> bool {
+    let code: Vec<&str> = deny
+        .lines()
+        .filter(|line| !line.trim().starts_with('#'))
+        .map(str::trim_end)
+        .collect();
+    let schedule = code
+        .iter()
+        .position(|line| *line == "  schedule:")
+        .and_then(|at| code.get(at + 1))
+        .is_some_and(|next| {
+            next.trim()
+                .strip_prefix("- cron: '")
+                .and_then(|cron| cron.strip_suffix('\''))
+                .is_some_and(|cron| {
+                    let fields: Vec<&str> = cron.split(' ').collect();
+                    fields.len() == 5 && fields[2..4] == ["*", "*"]
+                })
+        });
+    let runs = code
+        .iter()
+        .filter(|line| line.contains("uses: EmbarkStudios/cargo-deny-action@"))
+        .count();
+    schedule
+        && runs == 2
+        && code
+            .iter()
+            .any(|line| line.trim() == "manifest-path: scripts/clippy-probe/Cargo.toml")
+}
+
+#[test]
+fn known_vulnerabilities_are_looked_up_every_week() -> io::Result<()> {
+    let deny = workflow("deny.yml")?;
+    assert!(deny_runs_weekly(&deny));
+    for (from, to) in [
+        ("  schedule:\n    - cron: '23 5 * * 1'\n", ""),
+        ("    - cron: '23 5 * * 1'", "    # - cron: '23 5 * * 1'"),
+        ("23 5 * * 1", "23 5 1 1 *"),
+        ("manifest-path: scripts/clippy-probe/Cargo.toml", ""),
+    ] {
+        let faulty = deny.replacen(from, to, 1);
+        assert_ne!(faulty, deny, "{from:?} was not found");
+        assert!(!deny_runs_weekly(&faulty), "not noticed: {from:?}");
     }
     Ok(())
 }

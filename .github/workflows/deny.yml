@@ -1,7 +1,9 @@
 name: cargo-deny
 
 # Known vulnerabilities, licenses and sources of the dependencies. Also once a week on `main`:
-# an advisory can appear while nobody pushes.
+# an advisory can appear while nobody pushes. GitHub mails a failed scheduled run only to the
+# person who last changed the cron line, and in a public repository it switches the schedule off
+# after 60 days without activity. So look at the last weekly run before each release (releasing.md).
 on:
   push:
   pull_request:
