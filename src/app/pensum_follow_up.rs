@@ -266,6 +266,16 @@ impl EasyHarvest {
             follow_ups.remove(&who);
         } else {
             follow_up.state = State::Outdated;
+            self.stop_requests(who);
+        }
+    }
+
+    /// Stops the requests for the follow-up of `who` and waits for none of their answers any more:
+    /// one may have arrived already.
+    fn stop_requests(&mut self, who: Person) {
+        if let Some(follow_up) = self.pensum.follow_ups.get_mut(&who) {
+            self.follow_up_gen += 1;
+            follow_up.number = self.follow_up_gen;
             follow_up.requests = None;
         }
     }
@@ -368,12 +378,12 @@ impl EasyHarvest {
             })
             .collect();
         let tasks = changed.into_iter().map(|(who, scope)| {
+            self.stop_requests(who);
             let Some(follow_up) = self.pensum.follow_ups.get_mut(&who) else {
                 return Task::none();
             };
             follow_up.scope = scope;
             follow_up.stopped = None;
-            follow_up.requests = None;
             let ended = match std::mem::replace(&mut follow_up.state, State::Reading) {
                 State::Correcting(_) => self.follow_correction(),
                 _ => Task::none(),

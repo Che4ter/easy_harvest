@@ -178,3 +178,33 @@ async fn a_request_on_its_way_ends_also_when_no_vacation_task_is_left() {
     assert_eq!(log.all().len(), before);
     assert_eq!(app.pensum_follow_up(OWN), None);
 }
+
+/// The answer had arrived when the setting changed, so stopping the request does not stop it.
+#[tokio::test]
+async fn an_answer_from_before_a_change_shows_nothing_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _, _) = harvest(&[held(1, "2025-03-03", 8.2)], None);
+    let mut app = app(dir.path(), &url);
+    let reading = change(&mut app, OWN, "01.02.2025", "80");
+    let mut arrived = messages(reading).await;
+    arrived.retain(|message| matches!(message, Message::Pensum(PensumMsg::BookingsRead(..))));
+    assert_eq!(arrived.len(), 1);
+    let toggle = Message::Settings(SettingsMsg::HolidayTaskToggle(VACATION));
+    drop(app.update(toggle));
+    drop(app.update(arrived.remove(0)));
+    assert_eq!(app.pensum_follow_up(OWN), None);
+}
+
+/// Hours of another computer: the list waits for no answer any more.
+#[test]
+fn nothing_is_awaited_for_an_outdated_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), NOBODY);
+    drop(change(&mut app, OWN, "01.02.2025", "80"));
+    let number = app.follow_up_gen;
+    assert!(app.is_awaited(OWN, number));
+    app.pensum.follow_ups.get_mut(&OWN).unwrap().after.pensum = Pensum::constant(Percentage::FULL);
+    app.drop_outdated_follow_up(OWN);
+    assert!(app.pensum.follow_ups.contains_key(&OWN));
+    assert!(!app.is_awaited(OWN, number));
+}
