@@ -187,6 +187,17 @@ Whoever has settings never sees the setup. After a log out they connect on the s
 tabs, and confirm the values only when it is another account or person. The day the app counts from
 stays then; without one the last two pages of the setup ask for it.
 
+Whoever is logged in and has no start day sees a bar on every page until it is answered or closed
+(`setup/question.rs`, `SetupReason::StartDay`). It opens the same two pages beside the tabs:
+
+- The fields hold what the app carries into the year now. A field that still shows it stands for the
+  stored value with all its digits, so whoever confirms them keeps every figure of that year.
+- Page 5 compares the balance with the one of today's settings, from the same bookings.
+- "Back", a tab or a start day that another computer has saved end the question. Only "Start"
+  writes, through `store_profile` as after a log in.
+- "Count from" beside the text about years without bookings (`empty_years.rs`) opens them for another
+  year, with empty fields.
+
 ## A member removed on another computer
 
 In the merge of the team file a change made here wins over a removal made there, so any save for
