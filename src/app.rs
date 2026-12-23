@@ -367,7 +367,7 @@ pub struct EasyHarvest {
 
     pub window_id: Option<window::Id>,
     pub window: WindowState,
-    leaving: leaving::Leaving,
+    leaving: Box<leaving::Leaving>,
     pub update_state: UpdateState,
     pub update_schedule: UpdateSchedule,
 
@@ -581,7 +581,7 @@ impl EasyHarvest {
             pensum: stores.pensum,
             team: TeamPageState::new(),
             window_id: None,
-            leaving: leaving::Leaving::default(),
+            leaving: Box::default(),
             update_state: UpdateState::Idle,
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
@@ -768,7 +768,7 @@ impl EasyHarvest {
                 visible: false,
                 can_come_to_front: true,
             },
-            leaving: leaving::Leaving::default(),
+            leaving: Box::default(),
             update_state: UpdateState::Idle,
             update_schedule,
             unsubmitted_weeks: Vec::new(),
