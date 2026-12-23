@@ -3441,6 +3441,18 @@ mod token_storage {
         assert_eq!(app.old_token_notice, None);
     }
 
+    #[test]
+    fn a_start_without_a_guard_or_a_zone_is_in_the_log() {
+        let log = |no_guard, zone: Zone| {
+            crate::logging::capture::capture_log(|| startup::log_degraded_start(no_guard, &zone))
+        };
+        assert_eq!(log(None, Zone::utc()), "");
+        let told = log(Some("Permission denied"), Zone::unknown());
+        assert!(told.contains("second running copy"), "{told}");
+        assert!(told.contains("Permission denied"), "{told}");
+        assert!(told.contains("time zone"), "{told}");
+    }
+
     /// The settings file can be edited by hand, and the token can come from an older version.
     #[test]
     fn a_stored_connection_that_cannot_be_set_up_is_told_without_the_token() {

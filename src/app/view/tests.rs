@@ -1,8 +1,11 @@
 use iced::Rectangle;
 
 use super::*;
+use crate::app::Clock;
 use crate::app::drawn::{shown, texts_in};
-use crate::app::harvest_stub::entry;
+use crate::app::harvest_stub::{NOBODY, connected, entry};
+use crate::logging::capture::capture_log;
+use easy_harvest_core::time::Zone;
 use easy_harvest_harvest::client::HarvestClient;
 
 mod buttons;
@@ -217,4 +220,38 @@ async fn the_numbers_are_in_the_middle_of_their_boxes() {
     let planned = bounds_of(&app, |text| text == "Planned").await;
     let middle = planned[0].x + planned[0].width / 2.0;
     assert!((middle - 260.0).abs() <= 1.0, "{planned:?}");
+}
+
+const UNKNOWN_ZONE_START: &str = "The time zone of this computer is not known";
+
+/// Times then count as UTC, one or two hours off here.
+#[tokio::test]
+async fn an_unknown_time_zone_is_told_as_long_as_it_is_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let is_told = |texts: Vec<String>| texts.iter().any(|t| t.starts_with(UNKNOWN_ZONE_START));
+    assert!(!is_told(shown(&app).await));
+
+    let utc = app.clock.clone();
+    let log = capture_log(|| {
+        app.clock = Clock::FixedIn(app.now_stamp, Zone::unknown());
+        app.refresh_now();
+        app.refresh_now();
+    });
+    assert_eq!(log.matches("time zone").count(), 1, "{log}");
+    assert!(is_told(shown(&app).await));
+
+    app.clock = utc;
+    app.refresh_now();
+    assert!(!is_told(shown(&app).await));
+}
+
+#[tokio::test]
+async fn the_settings_say_that_there_is_no_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.page = Page::Settings;
+    let line = "There is no log file: the system names no folder for it.";
+    app.settings_form.log_problem = Some(line.into());
+    assert!(shown(&app).await.iter().any(|t| t == line));
 }

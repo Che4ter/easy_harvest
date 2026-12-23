@@ -26,11 +26,26 @@ pub struct Zone(TimeZone);
 pub struct UtcOffset(Offset);
 
 impl Zone {
-    /// The system zone: jiff reads `TZ` and the zone database. Called by the
-    /// app only; core tests use [`Zone::named`] or [`Zone::utc`].
+    /// The system zone: jiff reads `TZ` and the zone database. Without a result
+    /// it [is unknown](Zone::is_unknown). Called by the app only; core tests use
+    /// [`Zone::named`] or [`Zone::utc`].
     #[must_use]
     pub fn system() -> Self {
         Self(TimeZone::system())
+    }
+
+    /// What [`Zone::system`] gives when it finds no zone.
+    #[cfg(any(test, feature = "test-utils"))]
+    #[must_use]
+    pub fn unknown() -> Self {
+        Self(TimeZone::unknown())
+    }
+
+    /// Whether the system zone could not be found. It then counts as UTC, so recorded times and
+    /// the change of day are off by the offset of the real zone.
+    #[must_use]
+    pub fn is_unknown(&self) -> bool {
+        self.0.is_unknown()
     }
 
     /// Coordinated Universal Time.
@@ -195,6 +210,13 @@ mod tests {
     }
     fn t(h: u32, m: u32) -> Time {
         Time::new(h, m, 0).unwrap()
+    }
+
+    #[test]
+    fn only_a_zone_that_was_not_found_is_unknown() {
+        assert!(Zone::unknown().is_unknown());
+        assert!(!Zone::utc().is_unknown());
+        assert!(!Zone::named("Europe/Zurich").unwrap().is_unknown());
     }
 
     #[test]

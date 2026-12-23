@@ -18,9 +18,10 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// The outcome of a start.
 #[derive(Debug)]
 pub enum Instance {
-    /// No other copy runs. Keep it until the program ends; `None` when this system cannot lock
-    /// the file, which must not keep the app from starting.
-    Only(Option<File>),
+    /// No other copy runs. Keep the lock until the program ends. Without one, because this system
+    /// cannot lock the file, the app starts all the same; the log has not started yet, so the
+    /// error is for whoever starts it.
+    Only(Result<File, std::io::Error>),
     /// Another copy runs.
     Second,
 }
@@ -31,7 +32,8 @@ pub enum Instance {
 pub fn claim() -> Instance {
     let Some(dir) = crate::logging::log_dir().and_then(|dir| Some(dir.parent()?.to_path_buf()))
     else {
-        return Instance::Only(None);
+        let reason = "this system names no folder for the lock file";
+        return Instance::Only(Err(std::io::Error::other(reason)));
     };
     claim_in(&dir, WAIT)
 }
@@ -49,23 +51,17 @@ fn claim_in(dir: &Path, wait: Duration) -> Instance {
         });
     let file = match opened {
         Ok(file) => file,
-        Err(e) => {
-            tracing::warn!(error = %e, "no guard against a second running copy");
-            return Instance::Only(None);
-        }
+        Err(e) => return Instance::Only(Err(e)),
     };
     let started = Instant::now();
     loop {
         match file.try_lock() {
-            Ok(()) => return Instance::Only(Some(file)),
+            Ok(()) => return Instance::Only(Ok(file)),
             Err(TryLockError::WouldBlock) if started.elapsed() < wait => {
                 std::thread::park_timeout(PAUSE);
             }
             Err(TryLockError::WouldBlock) => return Instance::Second,
-            Err(TryLockError::Error(e)) => {
-                tracing::warn!(error = %e, "no guard against a second running copy");
-                return Instance::Only(None);
-            }
+            Err(TryLockError::Error(e)) => return Instance::Only(Err(e)),
         }
     }
 }
@@ -88,7 +84,7 @@ mod tests {
     fn a_second_copy_is_refused_until_the_first_ends() {
         let dir = tempfile::tempdir().unwrap();
         let first = claim_in(dir.path(), Duration::ZERO);
-        assert!(matches!(first, Instance::Only(Some(_))), "{first:?}");
+        assert!(matches!(first, Instance::Only(Ok(_))), "{first:?}");
         let second = claim_in(dir.path(), Duration::ZERO);
         assert!(matches!(second, Instance::Second), "{second:?}");
         drop(first);
@@ -96,7 +92,7 @@ mod tests {
         assert!(dir.path().join("instance.lock").exists());
         // Waits, because a process another test starts right now holds the lock until its exec.
         let next = claim_in(dir.path(), Duration::from_secs(30));
-        assert!(matches!(next, Instance::Only(Some(_))), "{next:?}");
+        assert!(matches!(next, Instance::Only(Ok(_))), "{next:?}");
     }
 
     #[test]
@@ -111,10 +107,7 @@ mod tests {
         });
         told.recv().unwrap();
         drop(replaced);
-        assert!(matches!(
-            relaunched.join().unwrap(),
-            Instance::Only(Some(_))
-        ));
+        assert!(matches!(relaunched.join().unwrap(), Instance::Only(Ok(_))));
     }
 
     #[test]
@@ -122,9 +115,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("file");
         std::fs::write(&file, "x").unwrap();
-        assert!(matches!(
-            claim_in(&file, Duration::ZERO),
-            Instance::Only(None)
-        ));
+        let started = claim_in(&file, Duration::ZERO);
+        assert!(matches!(started, Instance::Only(Err(_))), "{started:?}");
     }
 }

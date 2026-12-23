@@ -437,17 +437,19 @@ fn window_theme(_state: &EasyHarvest, _window: window::Id) -> Theme {
     app_theme()
 }
 
-/// Run the application until its last window closes.
+/// Run the application until its last window closes. `no_guard` is why a second running copy
+/// cannot be noticed, for the log.
 ///
 /// # Errors
 ///
 /// - Returns the [`iced::Error`] if the runtime or the window system cannot be started.
-pub fn run() -> iced::Result {
+pub fn run(no_guard: Option<String>) -> iced::Result {
     // Use `daemon` instead of `application` so the process (and tray icon)
     // stays alive when the window is closed.  The initial window is opened
     // manually inside `EasyHarvest::new`.
     let [regular, medium] = FONTS;
-    iced::daemon(EasyHarvest::new, EasyHarvest::update, EasyHarvest::view)
+    let boot = move || EasyHarvest::new(no_guard.as_deref());
+    iced::daemon(boot, EasyHarvest::update, EasyHarvest::view)
         .title(window_title)
         .theme(window_theme)
         .font(regular)
@@ -455,18 +457,6 @@ pub fn run() -> iced::Result {
         .default_font(crate::ui::FONT_REGULAR)
         .subscription(EasyHarvest::subscription)
         .run()
-}
-
-/// Re-registers the autostart entry with the current executable path, so the registry key stays
-/// correct if the binary is ever renamed or moved.
-/// A no-op on other platforms.
-fn refresh_autostart_entry() {
-    #[cfg(target_os = "windows")]
-    if autostart::is_enabled()
-        && let Err(e) = autostart::enable()
-    {
-        tracing::warn!(error = %e, "could not refresh the autostart entry");
-    }
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
@@ -485,19 +475,24 @@ impl EasyHarvest {
     /// Re-read the clock; called at the top of every `update`. Returns the date before a forward
     /// date change.
     pub(super) fn refresh_now(&mut self) -> Option<Date> {
+        let had_zone = !self.zone.is_unknown();
         (self.now_stamp, self.zone, self.now) = self.clock.read();
+        if had_zone {
+            startup::log_unknown_zone(&self.zone);
+        }
         self.on_clock_read()
     }
 
-    pub(crate) fn new() -> (Self, Task<Message>) {
+    pub(crate) fn new(no_guard: Option<&str>) -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
         let (bootstrap, boot_problem) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
-        // After logging starts, so a failed refresh reaches the log.
-        refresh_autostart_entry();
-        easy_harvest_update::installer::remove_replaced_version();
         let (now_stamp, zone, now) = Clock::System.read();
+        // After logging starts, so what fails here reaches the log.
+        startup::log_degraded_start(no_guard, &zone);
+        startup::refresh_desktop_entries();
+        easy_harvest_update::installer::remove_replaced_version();
         let today = now.date();
         let at = (now_stamp, &zone);
         let stores = load_startup_stores(&bootstrap, boot_problem, at, autostart::is_enabled());
@@ -521,7 +516,10 @@ impl EasyHarvest {
             zone,
             // They borrow `settings`, so they come before it moves in.
             error_banner: join_notices(stores.banner, logging.check_data_dir(&settings.data_dir)),
-            settings_form: initial_settings_form(&settings, today),
+            settings_form: SettingsFormState {
+                log_problem: logging.problem(),
+                ..initial_settings_form(&settings, today)
+            },
             update_schedule: UpdateSchedule::new(&settings, now_stamp),
             connect: ConnectForm::new(&settings.account_id),
             hosts: Hosts::Harvest,

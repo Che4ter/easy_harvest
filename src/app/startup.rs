@@ -13,6 +13,7 @@ use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::state::work_day::WorkDay;
 use easy_harvest_core::time::{Date, Timestamp, Zone};
+use easy_harvest_platform::autostart;
 use easy_harvest_store::io::{LoadProblem, problem_banner};
 use easy_harvest_store::settings::SettingsFile;
 use easy_harvest_store::token::{self, CredentialStore, TokenLoad, TokenStoreError};
@@ -248,6 +249,33 @@ pub(super) fn load_token(
         });
     }
     loaded
+}
+
+/// Notes in the log what is not as it should be since before the log started.
+pub(super) fn log_degraded_start(no_guard: Option<&str>, zone: &Zone) {
+    if let Some(reason) = no_guard {
+        tracing::warn!(error = reason, "no guard against a second running copy");
+    }
+    log_unknown_zone(zone);
+}
+
+/// Notes a system without a known time zone in the log.
+pub(super) fn log_unknown_zone(zone: &Zone) {
+    if zone.is_unknown() {
+        tracing::warn!("the time zone of the system is not known; times are in UTC");
+    }
+}
+
+/// Installs the icon that launchers show (Linux) and registers the autostart entry again with the
+/// path of this program, in case it was renamed or moved (Windows).
+pub(super) fn refresh_desktop_entries() {
+    autostart::install_icon();
+    #[cfg(target_os = "windows")]
+    if autostart::is_enabled()
+        && let Err(e) = autostart::enable()
+    {
+        tracing::warn!(error = %e, "could not refresh the autostart entry");
+    }
 }
 
 /// The start-up banner: the corrupt-file report and the logging notice, if any.

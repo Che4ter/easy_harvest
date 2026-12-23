@@ -14,6 +14,9 @@ use iced::widget::column;
 #[cfg(test)]
 mod tests;
 
+/// The zone is read again with every message, so this goes as soon as the system has one.
+const UNKNOWN_ZONE_NOTICE: &str = "The time zone of this computer is not known, so the app counts in UTC. Work times can be wrong by hours. Set the time zone in the system settings.";
+
 // ── View ──────────────────────────────────────────────────────────────────────
 
 impl EasyHarvest {
@@ -54,6 +57,14 @@ impl EasyHarvest {
                 notice.clone(),
                 WARNING,
                 vec![banner_btn("×", Message::OldTokenNoticeClosed)],
+            ));
+        }
+
+        if self.zone.is_unknown() {
+            col = col.push(action_banner(
+                UNKNOWN_ZONE_NOTICE.to_owned(),
+                WARNING,
+                Vec::new(),
             ));
         }
 
