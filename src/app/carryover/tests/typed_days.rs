@@ -172,6 +172,23 @@ fn settings_that_cannot_be_saved_leave_every_figure_as_it_was() {
     assert_eq!(days, 3.0);
 }
 
+/// The app closes before the settings can be saved, and the entry is still there at the next start.
+#[test]
+fn an_entry_that_could_not_be_deleted_keeps_its_days() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_three_days(dir.path());
+    drop(set_in_force(&mut app, Person::Own, "100"));
+    let entry = app.settings.carryover[&2026].clone();
+    block(dir.path(), "settings.json");
+    drop(app.on_carryover_delete(Person::Own, 2026));
+    let banner = app.error_banner.as_deref().unwrap();
+    assert!(banner.contains("Failed to save settings"), "{banner}");
+    let own = easy_harvest_store::pensum_history::load(dir.path()).0;
+    let own = own.own.clone().unwrap();
+    let hours = app.work_hours(Person::Own);
+    assert_eq!(own.vacation_days_into(2026, &entry, &hours), 3.0);
+}
+
 #[test]
 fn days_owed_are_taken_off_the_entitlement() {
     let dir = tempfile::tempdir().unwrap();

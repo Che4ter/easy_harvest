@@ -123,6 +123,16 @@ fn a_new_year_is_saved_at_once_and_the_fields_are_empty_again() {
     assert_eq!(fields(&app), [""; 3]);
 }
 
+/// Enter pressed twice: the second time the saved form is empty.
+#[test]
+fn an_empty_form_says_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = wheatley(dir.path());
+    assert_eq!(save(&mut app, ["2027", "2,5", "-4,5"]), None);
+    assert_eq!(press_save(&mut app), None);
+    assert_eq!(typed(&app, 2027), Some((2.5, -4.5)));
+}
+
 /// v1.13.0 took negative vacation, in hours.
 #[test]
 fn days_owed_in_an_entry_of_an_older_version_can_be_edited() {

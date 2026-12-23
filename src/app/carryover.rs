@@ -337,7 +337,6 @@ impl EasyHarvest {
         let is_removed = self.change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.remove(&year);
-                person.typed_vacation.remove(&year);
                 mark_from(person, Some(year));
             }
         });
@@ -356,7 +355,16 @@ impl EasyHarvest {
             old.remove(&year);
         }
         self.mark_old_fields_unsaved(who);
-        self.copy_pensum_to_old_fields();
+        let is_saved = self.copy_pensum_to_old_fields();
+        let typed = self.person_pensum(who).map(|p| &p.typed_vacation);
+        // An entry that is still in the file at the next start needs its days.
+        if is_saved && typed.is_some_and(|typed| typed.contains_key(&year)) {
+            self.change_history_or_warn(|history| {
+                if let Some(person) = entry_mut(history, who) {
+                    person.typed_vacation.remove(&year);
+                }
+            });
+        }
         self.recompute_vacation_summary();
         self.start_carryover_job(who)
     }

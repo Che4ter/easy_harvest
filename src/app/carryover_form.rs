@@ -142,6 +142,16 @@ impl EasyHarvest {
     /// What other computers wrote is read first: against an older state the same figure typed
     /// again would count as no change, and theirs would stay.
     pub(super) fn on_carryover_save(&mut self) -> Task<Message> {
+        let form = &self.settings_form;
+        let fields = [
+            &form.carryover_year_input,
+            &form.carryover_holiday_input,
+            &form.carryover_overtime_input,
+        ];
+        // Enter pressed twice: the first one saved and emptied the form.
+        if fields.iter().all(|field| field.is_empty()) {
+            return Task::none();
+        }
         let arrived = self.follow_other_computers_on_page();
         let saved = self.save_carryover_form();
         Task::batch([arrived, saved])

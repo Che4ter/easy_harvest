@@ -104,8 +104,9 @@ With (A) the next save of v1.13.0 deletes the days. With (B) each person has
 `"typed_vacation": {"2026": {"vacation_days": 3.0, "holiday_hours": 15.12}}`, left out while there is none.
 The days count while the entry in `settings.json` is typed and holds the same hours. When v1.13.0 types
 other hours, those count, with the pensum of 1 January as before. When it saves without a change, the days
-stay. The history is saved first; the days alone count nowhere, so half a save changes no figure. Saving
-what was typed before marks no year, so figures taken over from an older version stay.
+stay. The history is saved first; the days alone count nowhere, so half a save changes no figure. For the
+same reason a deletion removes them last. Saving what was typed before marks no year, so figures taken over
+from an older version stay.
 
 A year notes in days what it started with. Hours that mean the same days are therefore no change, a corrected
 pensum marks no year because of typed days, and other days mark the years after them once. v1.13.0 writes
