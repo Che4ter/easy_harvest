@@ -6,6 +6,7 @@ use crate::app::harvest_stub::entry;
 use easy_harvest_harvest::client::HarvestClient;
 
 mod symbols;
+mod team;
 
 #[test]
 fn an_update_this_copy_cannot_install_is_told_without_a_button() {
