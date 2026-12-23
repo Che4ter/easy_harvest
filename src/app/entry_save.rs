@@ -78,6 +78,32 @@ fn banner_text(date: Date, error: &SaveError) -> String {
     }
 }
 
+/// The banner text about the timer of an entry that was saved.
+fn timer_text(error: &SaveError) -> String {
+    match error {
+        SaveError::Refused(text) => {
+            format!("The entry was saved, but its timer did not start: {text}")
+        }
+        SaveError::Unconfirmed(text) => {
+            format!("The entry was saved, but its timer may not be running. ({text})")
+        }
+    }
+}
+
+/// What to tell when the entry form can no longer show the failure, if `answer` is one.
+pub(super) fn failed_entry(answer: &EntryMsg) -> Option<String> {
+    match answer {
+        EntryMsg::Created(request, Err(e)) | EntryMsg::Updated(request, Err(e)) => {
+            Some(banner_text(request.date, e))
+        }
+        EntryMsg::Created(_, Ok(created)) => created.timer_error.as_ref().map(timer_text),
+        EntryMsg::Deleted(_, Err(e)) => Some(format!("A booking was not deleted: {e}")),
+        EntryMsg::TimerStarted(Err(e)) => Some(format!("The timer was not started: {e}")),
+        EntryMsg::TimerStopped(Err(e)) => Some(format!("The timer was not stopped: {e}")),
+        _ => None,
+    }
+}
+
 async fn create_entry(
     client: HarvestClient,
     create: CreateTimeEntry,
@@ -140,24 +166,14 @@ impl EasyHarvest {
             }
         }
         let own_form = self.close_form_of(request);
-        match timer_error {
-            None => Task::none(),
-            Some(SaveError::Refused(text)) => {
-                self.show_banner(format!(
-                    "The entry was saved, but its timer did not start: {text}"
-                ));
-                Task::none()
-            }
-            Some(SaveError::Unconfirmed(text)) => {
-                self.show_banner(format!(
-                    "The entry was saved, but its timer may not be running. ({text})"
-                ));
-                if own_form {
-                    self.reload_day()
-                } else {
-                    Task::none()
-                }
-            }
+        let Some(error) = timer_error else {
+            return Task::none();
+        };
+        self.show_banner(timer_text(&error));
+        if own_form && matches!(error, SaveError::Unconfirmed(_)) {
+            self.reload_day()
+        } else {
+            Task::none()
         }
     }
 

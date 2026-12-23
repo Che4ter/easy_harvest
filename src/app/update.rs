@@ -143,8 +143,12 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            // The answer is for an account that is no longer in use.
-            Message::TrayMenuRefreshed | Message::OfAccount(..) => Task::none(),
+            Message::OfAccount(_, answer) => {
+                self.on_answer_for_left_account(&answer);
+                Task::none()
+            }
+
+            Message::TrayMenuRefreshed => Task::none(),
 
             Message::TrayUnavailable => self.on_tray_unavailable(),
 

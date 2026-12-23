@@ -2,12 +2,15 @@
 //! starts afresh.
 
 use super::*;
+use crate::app::entry_save::{CreatedEntry, SaveError, SaveRequest};
 use crate::app::harvest_stub::{assignment, entry, entry_json, entry_list, entry_msg, finish};
 use crate::app::tests::team_member;
+use crate::app::vacation_booking::VacationBookingError;
 use crate::app::{
     EntryMsg, ExtraVacationMsg, ListEntry, PensumMsg, Person, StatsMsg, TeamMsg, VacationMsg,
 };
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
+use easy_harvest_core::time::Date;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -224,7 +227,7 @@ async fn an_answer_to_the_old_account_changes_nothing_in_the_new_one() {
         let (url, _) = stub(|request: &Request, _| {
             let created = entry_json(77, "2025-01-15", 7.25, 1, false);
             match request.method.as_str() {
-                "DELETE" => (404, String::new()),
+                "DELETE" => (200, String::new()),
                 "PATCH" => (200, entry_json(1, "2025-01-15", 7.25, 1, true)),
                 "POST" => (200, created),
                 _ if request.path.contains("user_id=43") => entry_list(&[created]),
@@ -269,6 +272,93 @@ async fn an_answer_to_the_old_account_changes_nothing_in_the_new_one() {
         let cache = app.settings.data_dir.join("cache");
         let cache = cache.join("project_assignments.json");
         assert!(!cache.exists(), "log out: {is_logout}");
+    }
+}
+
+/// The user took the change for done and would find out in Harvest only.
+#[tokio::test]
+async fn a_change_that_fails_after_its_account_was_left_is_reported() {
+    let day = |day| Date::new(2025, 1, day).unwrap();
+    let request = SaveRequest {
+        number: 1,
+        date: day(15),
+    };
+    let refused = || SaveError::Refused("API error (422)".into());
+    let unsure = || SaveError::Unconfirmed("API error (500)".into());
+    let error = || String::from("API error (404)");
+    let timer = |timer_error| {
+        let entry = entry(1, "2025-01-15", 7.25, 1, false);
+        let created = CreatedEntry { entry, timer_error };
+        entry_msg(EntryMsg::Created(request, Ok(created)))
+    };
+    let vacation = |e| Message::Vacation(VacationMsg::EntriesCreated(Err(e)));
+    let changes = [
+        (
+            entry_msg(EntryMsg::Created(request, Err(refused()))),
+            "The entry of 15.01.2025 was not saved: API error (422)",
+        ),
+        (
+            entry_msg(EntryMsg::Updated(request, Err(unsure()))),
+            "Harvest did not confirm the entry of 15.01.2025, so it may already be saved. Check that day before you book it again. (API error (500))",
+        ),
+        (
+            timer(Some(refused())),
+            "The entry was saved, but its timer did not start: API error (422)",
+        ),
+        (
+            timer(Some(unsure())),
+            "The entry was saved, but its timer may not be running. (API error (500))",
+        ),
+        (
+            entry_msg(EntryMsg::Deleted(5, Err(error()))),
+            "A booking was not deleted: API error (404)",
+        ),
+        (
+            Message::Vacation(VacationMsg::EntryDeleted(6, Err(error()))),
+            "A booking was not deleted: API error (404)",
+        ),
+        (
+            entry_msg(EntryMsg::TimerStarted(Err(error()))),
+            "The timer was not started: API error (404)",
+        ),
+        (
+            entry_msg(EntryMsg::TimerStopped(Err(error()))),
+            "The timer was not stopped: API error (404)",
+        ),
+        (
+            vacation(VacationBookingError::NotBooked("API error (422)".into())),
+            "The vacation was not booked: API error (422)",
+        ),
+        (
+            vacation(VacationBookingError::AlreadyBooked(vec![day(20)])),
+            "The vacation was not booked: some of it is already booked on 20.01.2025",
+        ),
+        (
+            vacation(VacationBookingError::Leftovers {
+                reason: "API error (422)".into(),
+                days: vec![day(20), day(21)],
+            }),
+            "The vacation was not booked completely: API error (422). Still booked: 20.01.2025, 21.01.2025. Delete these days in Harvest, then try again.",
+        ),
+        (
+            vacation(VacationBookingError::Unchecked {
+                reason: "API error (500)".into(),
+                days: vec![day(20)],
+            }),
+            "The vacation was not booked completely: API error (500). These days may still be booked: 20.01.2025. Check them in Harvest before you try again.",
+        ),
+    ];
+    for (answer, text) in changes {
+        let mut case = renewed_by(8);
+        let app = &mut case.app;
+        app.harvest_user_id = Some(7);
+        let late = app.answer_for_account(Task::done(answer));
+        drop(app.update(accepted(app, 10254)));
+        app.error_banner = Some("Another problem".into());
+        finish(app, late).await;
+        let banner = app.error_banner.as_deref();
+        let expected = format!("Another problem\nFrom an earlier login: {text}");
+        assert_eq!(banner, Some(expected.as_str()));
     }
 }
 

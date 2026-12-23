@@ -2,7 +2,7 @@
 
 use super::{
     BillablePageState, EasyHarvest, Message, Page, ProjectTrackingPageState, Task, TeamPageState,
-    TemplateFormState, VacationPageState, append_problem_banner, startup,
+    TemplateFormState, VacationMsg, VacationPageState, append_problem_banner, entry_save, startup,
 };
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{cache, token};
@@ -11,6 +11,18 @@ use std::collections::HashMap;
 
 #[cfg(test)]
 mod tests;
+
+/// What `answer` says about a change in Harvest that failed; `None` for every other answer.
+fn failed_change(answer: &Message) -> Option<String> {
+    match answer {
+        Message::Entry(answer) => entry_save::failed_entry(answer),
+        Message::Vacation(VacationMsg::EntriesCreated(Err(e))) => Some(e.text_for_left_account()),
+        Message::Vacation(VacationMsg::EntryDeleted(_, Err(e))) => {
+            Some(format!("A booking was not deleted: {e}"))
+        }
+        _ => None,
+    }
+}
 
 /// The requests for the account in use.
 #[derive(Debug, Default)]
@@ -67,6 +79,17 @@ impl EasyHarvest {
     /// Whether `account` is the number of the account in use.
     pub(super) fn is_account_in_use(&self, account: u64) -> bool {
         self.account_requests.account == account
+    }
+
+    /// Reports a change that failed after its account was left: the user takes it for done.
+    /// Everything else in `answer` is about data the app no longer shows.
+    pub(super) fn on_answer_for_left_account(&mut self, answer: &Message) {
+        if let Some(text) = failed_change(answer) {
+            super::append_banner(
+                &mut self.error_banner,
+                format!("From an earlier login: {text}"),
+            );
+        }
     }
 
     /// Asks Harvest who the token belongs to; every such request goes through here.

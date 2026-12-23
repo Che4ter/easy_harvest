@@ -179,6 +179,25 @@ pub enum VacationBookingError {
     Unchecked { reason: String, days: Vec<Date> },
 }
 
+impl VacationBookingError {
+    /// The text for an account that is no longer in use: the app has neither its form nor its
+    /// bookings any more.
+    pub(super) fn text_for_left_account(&self) -> String {
+        match self {
+            Self::AlreadyBooked(days) => format!(
+                "The vacation was not booked: some of it is already booked on {}",
+                swiss_list(days)
+            ),
+            Self::Leftovers { reason, days } => format!(
+                "The vacation was not booked completely: {}. Still booked: {}. Delete these days in Harvest, then try again.",
+                super::without_full_stop(reason),
+                swiss_list(days)
+            ),
+            Self::NotBooked(_) | Self::Unchecked { .. } => self.to_string(),
+        }
+    }
+}
+
 fn swiss_list(days: &[Date]) -> String {
     let days: Vec<String> = days.iter().map(|d| d.swiss()).collect();
     days.join(", ")
