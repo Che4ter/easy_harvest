@@ -395,7 +395,6 @@ fn split_legend<'a>(segments: &[(&'a Segment, Color)], approximate: bool) -> Ele
         .into()
 }
 
-/// `reason` with one full stop: some of the errors are sentences, some are not.
 /// That `what` could not be loaded, and why.
 fn not_loaded(what: &str, reason: &str) -> String {
     format!(
@@ -404,6 +403,7 @@ fn not_loaded(what: &str, reason: &str) -> String {
     )
 }
 
+/// `reason` with one full stop: some of the errors are sentences, some are not.
 fn sentence(reason: &str) -> String {
     format!("{}.", without_full_stop(reason))
 }
