@@ -264,6 +264,10 @@ impl EasyHarvest {
                 self.stop_correction(&booking, &failed.cause);
             }
         }
+        if !is_current {
+            // The job drops the correction and counts what it changed.
+            return self.follow_correction();
+        }
         self.read_next_booking()
     }
 

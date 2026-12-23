@@ -345,3 +345,41 @@ async fn a_change_of_another_computer_ends_the_correction_and_starts_the_job() {
     assert_eq!(mark(&app), Some(2024));
     assert!(app.is_carryover_updating(OWN));
 }
+
+/// A save read the change of another computer while a booking was corrected.
+#[tokio::test]
+async fn a_correction_that_is_out_of_date_reads_nothing_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let bookings = [1, 2, 3].map(|id| {
+        held(
+            id,
+            ["", "2024-08-05", "2024-08-06", "2024-08-07"][usize::try_from(id).unwrap()],
+            8.2,
+        )
+    });
+    let (url, log, _) = harvest(&bookings, None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.07.2024", "80").await;
+    let correction = app.update(Message::Pensum(CORRECT));
+    let mut waiting = messages(correction).await;
+    while log.count("PATCH") < 1 {
+        let message = waiting.pop().expect("the correction goes on");
+        waiting.extend(messages(app.update(message)).await);
+    }
+    change_on_another_computer(&app, |own| {
+        own["changes"]["2025-06-01"] = serde_json::json!({ "percentage": 0.5 });
+    });
+    app.take_over_history().unwrap();
+    let before = log.all().len();
+    for message in waiting {
+        run(&mut app, message).await;
+    }
+    let single_days = |r: &Request| r.method == "GET" && between(r, "from=") == between(r, "to=");
+    let read = log.all()[before..]
+        .iter()
+        .filter(|r| single_days(r))
+        .count();
+    assert_eq!(read, 0);
+    assert!(!app.is_correcting_bookings());
+    assert_eq!(mark(&app), None, "the job ran");
+}
