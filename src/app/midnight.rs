@@ -51,13 +51,6 @@ impl MidnightState {
     }
 }
 
-/// Which of the pages of a year show a certain one and have nothing open.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct IdleYearPages {
-    vacation: bool,
-    overtime: bool,
-}
-
 /// What a split wrote.
 #[derive(Debug, Default)]
 pub(super) struct Written {
@@ -375,38 +368,51 @@ impl EasyHarvest {
         }
     }
 
-    /// The pages that show `year` with nothing open: a form keeps the year the user saw when they
-    /// began to type, a question the row it is about.
-    pub(super) fn idle_pages_of(&self, year: i32) -> IdleYearPages {
+    /// The pages of a year that show `year` with nothing open: a form keeps the year the user saw
+    /// when they began to type, a question the row it is about.
+    pub(super) fn idle_pages_of(&self, year: i32) -> Vec<Page> {
         let has_edit_on = |page| self.page == page && self.pensum.edit.is_some();
-        IdleYearPages {
-            vacation: self.vacation.year == year
-                && self.vacation.form.is_none()
-                && !has_edit_on(Page::Vacation),
-            overtime: self.overtime_year == year
-                && self.overtime_adj_form.is_none()
-                && !has_edit_on(Page::Stats),
-        }
+        let is_vacation_busy = self.vacation.form.is_some() || has_edit_on(Page::Vacation);
+        let is_overtime_busy = self.overtime_adj_form.is_some() || has_edit_on(Page::Stats);
+        let projects = &self.project_tracking;
+        [
+            (Page::Vacation, self.vacation.year, is_vacation_busy),
+            (Page::Stats, self.overtime_year, is_overtime_busy),
+            (Page::Billable, self.billable.year, false),
+            (
+                Page::ProjectTracking,
+                projects.year,
+                projects.form.is_some(),
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, shown, is_busy)| *shown == year && !is_busy)
+        .map(|(page, ..)| page)
+        .collect()
     }
 
-    /// After a new year began: the vacation and the overtime page go on to it when they showed the
-    /// year of `previous`, the date before. As [`Self::follow_midnight`]: `update` calls it after
-    /// the first message, `idle` is from before it, and a page that stayed does not catch up.
-    pub(super) fn follow_new_year(&mut self, previous: Date, idle: IdleYearPages) -> Task<Message> {
+    /// After a new year began: the pages of a year go on to it when they showed the year of
+    /// `previous`, the date before. As [`Self::follow_midnight`]: `update` calls it after the
+    /// first message, `idle` is from before it, and a page that stayed does not catch up.
+    ///
+    /// They are empty then, so `reload_stale_page` loads the open one; the overtime page is
+    /// loaded here.
+    pub(super) fn follow_new_year(&mut self, previous: Date, idle: &[Page]) -> Task<Message> {
         let year = self.now.date().year();
         if year == previous.year() {
             return Task::none();
         }
-        let still = self.idle_pages_of(previous.year());
-        if idle.vacation && still.vacation {
-            // Empty now, so `reload_stale_page` loads it if it is open.
-            self.show_vacation_year(year);
+        let mut moved = self.idle_pages_of(previous.year());
+        moved.retain(|page| idle.contains(page));
+        for page in &moved {
+            match page {
+                Page::Vacation => self.show_vacation_year(year),
+                Page::Billable => self.show_billable_year(year),
+                Page::ProjectTracking => self.show_projects_year(year),
+                _ => self.show_overtime_year(year),
+            }
         }
-        if !(idle.overtime && still.overtime) {
-            return Task::none();
-        }
-        self.show_overtime_year(year);
-        if self.page == Page::Stats {
+        if self.page == Page::Stats && moved.contains(&Page::Stats) {
             self.on_stats_refresh()
         } else {
             Task::none()

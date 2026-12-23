@@ -53,37 +53,31 @@ pub enum BillableMsg {
 }
 
 impl EasyHarvest {
+    /// Shows the whole `year`, with nothing of the year before. The caller loads its entries.
+    pub(super) fn show_billable_year(&mut self, year: i32) {
+        self.billable.year = year;
+        self.billable.month = None;
+        self.billable.entries.clear();
+        self.billable.entries.shrink_to_fit();
+        self.billable.summary = None;
+        self.billable_gen += 1;
+    }
+
+    /// Moves the page by `years` and loads the entries of that year.
+    fn step_billable_year(&mut self, years: i32) -> Task<Message> {
+        self.show_billable_year(self.billable.year + years);
+        if self.client.is_some() {
+            self.loading = true;
+            self.load_billable_task()
+        } else {
+            Task::none()
+        }
+    }
+
     pub(super) fn update_billable(&mut self, msg: BillableMsg) -> Task<Message> {
         match msg {
-            BillableMsg::YearPrev => {
-                self.billable.year -= 1;
-                self.billable.month = None;
-                self.billable.entries.clear();
-                self.billable.entries.shrink_to_fit();
-                self.billable.summary = None;
-                if self.client.is_some() {
-                    self.loading = true;
-                    self.billable_gen += 1;
-                    self.load_billable_task()
-                } else {
-                    Task::none()
-                }
-            }
-
-            BillableMsg::YearNext => {
-                self.billable.year += 1;
-                self.billable.month = None;
-                self.billable.entries.clear();
-                self.billable.entries.shrink_to_fit();
-                self.billable.summary = None;
-                if self.client.is_some() {
-                    self.loading = true;
-                    self.billable_gen += 1;
-                    self.load_billable_task()
-                } else {
-                    Task::none()
-                }
-            }
+            BillableMsg::YearPrev => self.step_billable_year(-1),
+            BillableMsg::YearNext => self.step_billable_year(1),
 
             BillableMsg::Refresh => {
                 self.billable.entries.clear();
