@@ -62,4 +62,8 @@ pub struct ComputedCarryover {
     /// it was not noted: then the number in the settings counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vacation_days_per_year: Option<u32>,
+    /// The extra vacation days the year before was calculated with, `None` without any. Another
+    /// total in the list means that the result is not right any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_days: Option<f64>,
 }

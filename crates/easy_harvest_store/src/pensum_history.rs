@@ -72,6 +72,7 @@ mod tests {
             overtime_hours,
             adopted: false,
             vacation_days_per_year: None,
+            extra_days: None,
         }
     }
 
@@ -271,6 +272,32 @@ mod tests {
                 let ids: Vec<_> = extra.of_year(2027).iter().map(|e| e.id).collect();
                 assert_eq!((ids, extra.total(2027)), (vec![1], 2.0), "{adds_first}");
             }
+        }
+    }
+
+    /// The third computer still shows the entry whose id the second one gave to its own.
+    #[test]
+    fn deleting_extra_days_never_hits_the_entry_of_another_session() {
+        let dir = folder();
+        let mut first = loaded(dir.path());
+        give(&mut first, 1.0);
+        first.save(dir.path()).unwrap();
+        let mut second = loaded(dir.path());
+        give(&mut first, 2.0);
+        first.save(dir.path()).unwrap();
+        let mut third = loaded(dir.path());
+        for session in [&mut first, &mut third] {
+            for person in everyone(session) {
+                assert!(person.extra_vacation.remove(1));
+            }
+        }
+        first.save(dir.path()).unwrap();
+        give(&mut second, 4.0);
+        second.save(dir.path()).unwrap();
+        third.save(dir.path()).unwrap();
+        for extra in extra_of(&loaded(dir.path())) {
+            let found: Vec<_> = extra.of_year(2027).iter().map(|e| (e.id, e.days)).collect();
+            assert_eq!(found, [(0, 1.0), (2, 4.0)]);
         }
     }
 
@@ -486,6 +513,47 @@ mod tests {
                 assert_eq!(mark, left, "{seen:?} {mine:?} {theirs:?}");
             }
         }
+    }
+
+    /// The carryover into 2025 and 2026 in the file, after a session that saw 1 day in both and
+    /// the mark 2025 saves `results` without the mark, while the file holds 6 days in both and
+    /// the mark `theirs`.
+    fn days_left(results: &[(i32, f64)], theirs: Option<i32>) -> Vec<(i32, f64)> {
+        let dir = folder();
+        let set = |history: &mut PensumHistory, results: &[(i32, f64)], mark| {
+            let own = history.own.as_mut().unwrap();
+            let results = results.iter();
+            own.carryover = results
+                .map(|&(year, days)| (year, computed(days, 0.0)))
+                .collect();
+            own.recalculate_from = mark;
+        };
+        let mut before = loaded(dir.path());
+        set(&mut before, &[(2025, 1.0), (2026, 1.0)], Some(2025));
+        before.save(dir.path()).unwrap();
+        let mut mine = loaded(dir.path());
+        let mut there = PensumHistory::clone(&before);
+        set(&mut there, &[(2025, 6.0), (2026, 6.0)], theirs);
+        write(dir.path(), &serde_json::to_string(&there).unwrap());
+        set(&mut mine, results, None);
+        mine.save(dir.path()).unwrap();
+        let file = loaded(dir.path());
+        let years = file.own.as_ref().unwrap().carryover.iter();
+        years.map(|(&y, c)| (y, c.vacation_days)).collect()
+    }
+
+    /// The mark says that the results in the file are wrong; without it they count.
+    #[test]
+    fn whoever_clears_the_mark_also_writes_the_results() {
+        let same = [(2025, 1.0), (2026, 1.0)];
+        assert_eq!(days_left(&same, Some(2025)), [(2025, 6.0), (2026, 1.0)]);
+        // Another session calculated them already, or marked other years.
+        for theirs in [None, Some(2024), Some(2026)] {
+            let left = days_left(&same, theirs);
+            assert_eq!(left, [(2025, 6.0), (2026, 6.0)], "{theirs:?}");
+        }
+        // Somebody who left and is added again starts without results.
+        assert_eq!(days_left(&[], Some(2025)), []);
     }
 
     /// This session found no file and adopted the old fields; the synced file came before its save.

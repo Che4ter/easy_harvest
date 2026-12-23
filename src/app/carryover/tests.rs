@@ -33,6 +33,7 @@ fn result(vacation_days: f64, overtime_hours: f64) -> ComputedCarryover {
         overtime_hours,
         adopted: false,
         vacation_days_per_year: None,
+        extra_days: None,
     }
 }
 
@@ -998,6 +999,7 @@ async fn the_statistics_page_stores_no_carryover() {
 
 mod adjusted;
 mod extra_vacation;
+mod two_computers;
 mod typed;
 mod vacation_days;
 mod warning;

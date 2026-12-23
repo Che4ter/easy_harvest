@@ -217,6 +217,7 @@ mod tests {
             overtime_hours: 12.0,
             adopted: false,
             vacation_days_per_year: None,
+            extra_days: None,
         };
         // In the year before, on the day the days are carried over, and after it.
         for (change, stored) in [

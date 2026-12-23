@@ -164,6 +164,7 @@ async fn compute_years(
             overtime_hours: balance.total_balance,
             adopted: false,
             vacation_days_per_year: Some(inputs.holiday_days_per_year),
+            extra_days: (inputs.extra_days != 0.0).then_some(inputs.extra_days),
         };
         computed.insert(next, result);
     }
@@ -640,8 +641,10 @@ impl EasyHarvest {
     /// After a save: marks the years of `who` again when another computer changed what they are
     /// calculated from while the job ran. Returns whether a mark stands.
     fn mark_when_superseded(&mut self, who: Person, basis: &Basis) -> bool {
-        let is_checked = self
-            .mark_carryovers(|h, settings, team| mark_superseded(h, who, basis, settings, team));
+        let year = self.now.date().year();
+        let is_checked = self.mark_carryovers(|h, settings, team| {
+            mark_superseded(h, who, basis, settings, team, year);
+        });
         is_checked
             && self
                 .person_pensum(who)

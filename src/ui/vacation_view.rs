@@ -213,8 +213,8 @@ fn entitlement_text(year: i32, summary: &VacationSummary, daily_hours: f64) -> S
     if extra.is_empty() && carried.is_empty() {
         return format!("{total} days total entitlement  ({total_hours}h)");
     }
-    let base_days = total_days - carryover_days - extra_days;
-    format!("{base_days:.2}d base{extra}{carried} = {total} days  ({total_hours}h)")
+    let base = unsigned(total_days - carryover_days - extra_days, Decimals::Two);
+    format!("{base}d base{extra}{carried} = {total} days  ({total_hours}h)")
 }
 
 /// The year's vacation entries as rows, or a hint when there are none.
@@ -515,6 +515,13 @@ mod tests {
             text_of(25.0, 2.08, -1.5),
             "25.00d base + 2.08d extra - 1.50d (12.30h) carried over from 2026 = 25.58 days  (209.76h)"
         );
+    }
+
+    /// Taking the parts off the total again leaves a hair less than 0.
+    #[test]
+    fn a_base_of_nothing_has_no_sign() {
+        let text = text_of(0.0, 0.1, 0.7);
+        assert!(text.starts_with("0.00d base + 0.10d extra"), "{text}");
     }
 
     #[test]

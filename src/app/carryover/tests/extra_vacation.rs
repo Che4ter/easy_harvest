@@ -129,3 +129,48 @@ async fn what_is_left_at_new_year_is_carried_over() {
         assert!((total - 57.0).abs() < 1e-6, "{who:?}: {total}");
     }
 }
+
+/// v1.13.0 calculated the years; the entry in the history is made by the change itself.
+fn known_by_an_older_version(dir: &Path, url: &str) -> EasyHarvest {
+    let mut app = app(dir, url, 2021);
+    let day = YearCarryover {
+        holiday_hours: 8.2,
+        overtime_hours: 1.0,
+        ..Default::default()
+    };
+    let old: BTreeMap<_, _> = (2022..=2025).map(|year| (year, day.clone())).collect();
+    app.settings.carryover = old.clone();
+    app.team_settings.members[0].carryover = old;
+    assert!(BOTH.iter().all(|&who| app.person_pensum(who).is_none()));
+    app
+}
+
+#[tokio::test]
+async fn the_first_days_of_somebody_are_carried_over_too() {
+    let full_time = Pensum::constant(pct(100.0));
+    let (url, _) =
+        stub(move |request, _| entry_list(&worked(&full_time, asked(request).1, 1.0, 25)));
+    for who in BOTH {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = known_by_an_older_version(dir.path(), &url);
+        give(&mut app, who, 2022);
+        assert_eq!(stored(&app, who).recalculate_from, Some(2022), "{who:?}");
+        calculate(&mut app, who).await;
+        assert_days(&app, who, [1.0, 6.0, 6.0, 6.0], [25; 5]);
+    }
+}
+
+#[test]
+fn the_first_pensum_change_of_somebody_marks_its_year() {
+    for who in BOTH {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = known_by_an_older_version(dir.path(), NOBODY);
+        change(&mut app, who, |person| {
+            let change = PensumChange {
+                percentage: pct(80.0),
+            };
+            person.pensum.changes.insert(d(2023, 7, 1), change);
+        });
+        assert_eq!(stored(&app, who).recalculate_from, Some(2023), "{who:?}");
+    }
+}

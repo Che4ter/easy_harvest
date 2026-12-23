@@ -188,6 +188,7 @@ const COMPUTED: ComputedCarryover = ComputedCarryover {
     overtime_hours: 10.0,
     adopted: false,
     vacation_days_per_year: None,
+    extra_days: None,
 };
 
 /// The job of `who` starts, and its answer has the carryover `COMPUTED` into each of `years`.

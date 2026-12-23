@@ -7,11 +7,11 @@ use adopt::{adopt_missing, constant};
 use form::PensumEdit;
 pub(crate) use form::{ListedPensum, PensumForm};
 pub use form::{PensumFormError, Row};
-use marks::mark_changed_pensum;
 pub(super) use marks::{
     Basis, is_outdated, mark_everything, mark_from, mark_outdated, mark_superseded, old_carryover,
     typed_years,
 };
+use marks::{mark_changed_pensum, mark_other_extra_days};
 use old_fields::{changed_outside, old_share};
 pub(super) use other_computers::Arrived;
 
@@ -156,11 +156,11 @@ impl EasyHarvest {
     }
 
     /// The one way the history changes: adds who is missing, applies `change` and saves. A changed
-    /// pensum and changed extra vacation of a past year mark the years they affect; the caller
-    /// starts the calculation. The old percentages follow at once in memory, except where
-    /// something else changed them; the caller goes on with [`Self::update_old_fields`]. The entry
-    /// of somebody who is not in the team stays as it is: the team file with them may still be on
-    /// its way.
+    /// pensum and results calculated with other extra vacation days mark the years they affect;
+    /// the caller starts the calculation. The old percentages follow at once in memory, except
+    /// where something else changed them; the caller goes on with [`Self::update_old_fields`]. The
+    /// entry of somebody who is not in the team stays as it is: the team file with them may still
+    /// be on its way.
     ///
     /// # Errors
     ///
@@ -182,20 +182,19 @@ impl EasyHarvest {
             let own_before = self.pensum.own_before.as_ref();
             adopt_missing(&mut next, own_before, &self.settings, &self.team_settings);
         }
+        let adopted = next.clone();
         change(&mut next);
         let mut followers = Vec::new();
         for who in everyone(&next) {
             if let (Some(before), Some(person), Some((current, old))) = (
-                entry(history, who),
+                entry(&adopted, who),
                 entry_mut(&mut next, who),
                 old_carryover(who, &self.settings, &self.team_settings),
             ) {
                 mark_changed_pensum(person, &before.pensum, current.first_work_day, old);
-                // Nothing is carried out of this year or a later one yet.
-                let first = person
-                    .extra_vacation
-                    .first_difference(&before.extra_vacation);
-                mark_from(person, first.filter(|&year| year < today.year()));
+                if is_known {
+                    mark_other_extra_days(person, current.first_work_day, old, today.year());
+                }
             }
             let share = old_share(who, &mut self.settings, &mut self.team_settings);
             let (Some(share), Some(person)) = (share, entry_mut(&mut next, who)) else {

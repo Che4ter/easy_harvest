@@ -149,6 +149,35 @@ pub(super) fn mark_changed_pensum(
     }
 }
 
+/// Marks the first past year whose result was calculated with other extra vacation days than the
+/// ones in the list now, or that has days and no result yet. Compared with the result and not
+/// with the list of before, so that days another computer entered are found however they came in.
+///
+/// Only a year a job replaces is marked, so a mark never comes back after its job.
+pub(super) fn mark_other_extra_days(
+    person: &mut PersonPensum,
+    first_work_day: Option<Date>,
+    old: &OldCarryover,
+    current_year: i32,
+) {
+    let (typed, list) = (typed_years(old), &person.extra_vacation);
+    let is_replaced = |&year: &i32| {
+        year < current_year
+            && first_work_day.is_none_or(|first| first.year() <= year)
+            && !typed.contains(&(year + 1))
+    };
+    let is_other = |&year: &i32| {
+        let result = person.carryover.get(&(year + 1));
+        let used = result.and_then(|result| result.extra_days).unwrap_or(0.0);
+        // Without a first work day a missing result is never calculated.
+        (result.is_some() || first_work_day.is_some()) && !is_same(used, list.total(year))
+    };
+    let known = person.carryover.keys().map(|into| into - 1);
+    let years = known.chain(list.years.keys().copied());
+    let first = years.filter(is_replaced).filter(is_other).min();
+    mark_from(person, first);
+}
+
 /// Marks the computed carryovers of `who` when they belong to another first work day or full-time
 /// week than the one in `settings` and `team`. Without a note they count as calculated with
 /// these.
@@ -175,6 +204,7 @@ pub(in crate::app) fn mark_superseded(
     used: &Basis,
     settings: &Settings,
     team: &TeamSettings,
+    current_year: i32,
 ) {
     if let (Some(person), Some((current, old))) =
         (entry_mut(history, who), old_carryover(who, settings, team))
@@ -182,7 +212,7 @@ pub(in crate::app) fn mark_superseded(
         mark_changed_pensum(person, &used.pensum, current.first_work_day, old);
         mark_from(person, used.first_other_typed(old));
         let other_days = person.extra_vacation.first_difference(&used.extra_vacation);
-        mark_from(person, other_days);
+        mark_from(person, other_days.filter(|&year| year < current_year));
         mark_other_settings(person, used.computed_for, current, old);
     }
     // The other computer may also have left its note here.
