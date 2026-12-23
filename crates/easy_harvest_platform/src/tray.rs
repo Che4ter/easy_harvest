@@ -507,7 +507,8 @@ impl Tray {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
+#[cfg(target_os = "linux")]
 mod host_tests;
 
 #[cfg(test)]

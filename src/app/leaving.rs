@@ -22,7 +22,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             without_step: Duration::from_secs(60),
-            in_all: Duration::from_secs(5 * 60),
+            in_all: Duration::from_mins(5),
         }
     }
 }

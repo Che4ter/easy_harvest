@@ -1,5 +1,5 @@
 //! The watch for the program that shows the tray icons, against a stand-in for the session bus: a
-//! D-Bus server of GLib on a socket in a temporary folder.
+//! D-Bus server of GTK on a socket in a temporary folder.
 
 use std::cell::RefCell;
 use std::rc::Rc;

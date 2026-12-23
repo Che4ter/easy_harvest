@@ -606,6 +606,7 @@ fn budget_card(summary: &BudgetSummary, place: Place) -> Element<'_, Message> {
 }
 
 /// The hours of a manual budget that are not there.
+#[derive(Clone, Copy)]
 enum Hours<'a> {
     Loading,
     /// With the reason, if a load has failed.

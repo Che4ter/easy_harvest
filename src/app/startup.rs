@@ -274,7 +274,7 @@ pub(super) fn second_starts() -> Task<Message> {
     }
 }
 
-/// Elsewhere the tray icon is always there.
+/// Elsewhere the tray icon does not go away while the window is hidden.
 #[cfg(not(target_os = "linux"))]
 pub(super) fn second_starts() -> Task<Message> {
     Task::none()
