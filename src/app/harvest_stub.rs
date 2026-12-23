@@ -155,6 +155,13 @@ pub(super) fn client(url: &str) -> HarvestClient {
 /// A URL nobody answers on, for tests that only count or drop tasks.
 pub(super) const NOBODY: &str = "http://127.0.0.1:9";
 
+/// Whether `log` tells down to the error of the system why nobody answers at [`NOBODY`]. Each
+/// system words that error in its own way, some in the language of the user.
+pub(super) fn names_refusal(log: &str) -> bool {
+    let mut causes = log.split("tcp connect error <- ").skip(1);
+    causes.any(|cause| cause.lines().next().unwrap().contains("(os error "))
+}
+
 /// The app of `test_instance` connected to `url` as user 1, assigned to project 10, task 1.
 pub(super) fn connected(dir: &std::path::Path, url: &str) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);

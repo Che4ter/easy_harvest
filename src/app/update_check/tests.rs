@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::Clock;
 use crate::app::WorkDayMsg;
-use crate::app::harvest_stub::{Log, NOBODY, run, stub};
+use crate::app::harvest_stub::{Log, NOBODY, names_refusal, run, stub};
 use crate::app::{InstallError, Page};
 use crate::logging::capture::capture_log;
 
@@ -222,15 +222,17 @@ fn checked(url: &str) -> (UpdateCheck, String) {
 #[test]
 fn a_failed_check_is_logged_once_with_its_reason() {
     let (limited, _) = stub(|_, _| (403, "{}".into()));
-    for (url, reason) in [
-        (NOBODY, "onnection refused"),
-        (&limited, "GitHub answered with an error (403)."),
-    ] {
+    for url in [NOBODY, &limited] {
         let (result, log) = checked(url);
         assert_eq!(result, UpdateCheck::Failed, "{url}");
         assert_eq!(log.lines().count(), 1, "{log}");
         assert!(log.contains("the update check failed"), "{log}");
-        assert!(log.contains(reason), "{log}");
+        let is_told = if url == NOBODY {
+            names_refusal(&log)
+        } else {
+            log.contains("GitHub answered with an error (403).")
+        };
+        assert!(is_told, "{log}");
     }
     let (old, _) = stub(|_, _| (200, r#"{"tag_name":"v0.0.1"}"#.into()));
     assert_eq!(checked(&old), (UpdateCheck::NoNewer, String::new()));

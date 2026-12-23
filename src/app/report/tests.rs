@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::harvest_stub::{NOBODY, connected, run, stub};
+use crate::app::harvest_stub::{NOBODY, connected, names_refusal, run, stub};
 use crate::app::{EasyHarvest, Message, NavMsg, Page, TeamMsg};
 use crate::logging::capture::capture_log;
 
@@ -34,7 +34,7 @@ fn a_banner_without_a_connection_names_no_address_and_the_log_no_user() {
         let banner = app.error_banner.unwrap();
         assert!(banner.lines().any(|line| line == told), "{banner}");
         assert!(log.contains("http://127.0.0.1:9/time_entries"), "{log}");
-        assert!(log.contains("onnection refused"), "the cause: {log}");
+        assert!(names_refusal(&log), "the cause: {log}");
         assert!(!log.contains("471147114711"), "{log}");
         assert!(!log.contains("from="), "{log}");
     }

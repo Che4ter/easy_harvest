@@ -305,6 +305,7 @@ fn place(row: &[(String, Rectangle)], wanted: &str) -> Rectangle {
     found.unwrap_or_else(|| panic!("{wanted}: {row:?}")).1
 }
 
+/// Whether large figures have room beside each other depends on the font: both ways are right.
 #[tokio::test]
 async fn the_rows_of_the_card_have_the_same_columns() {
     for width in [520.0, 480.0] {
@@ -314,6 +315,7 @@ async fn the_rows_of_the_card_have_the_same_columns() {
         let first_value = place(&rows[0], "Vacation");
         let same = |a: f32, b: f32| (a - b).abs() < 0.5;
         let (first_edit, first_delete) = (place(&rows[0], "Edit"), place(&rows[0], "\u{d7}"));
+        let first_overtime = place(&rows[0], "Overtime");
         for ((row, chip), is_typed) in rows.iter().zip(chips).zip([true, true, false, true]) {
             let (chip, delete) = (place(row, chip), place(row, "\u{d7}"));
             assert!(same(delete.x, first_delete.x), "{width}: {row:?}");
@@ -332,10 +334,12 @@ async fn the_rows_of_the_card_have_the_same_columns() {
             assert!(same(vacation.x, first_value.x), "{width}: {row:?}");
             let is_beside = same(vacation.y, overtime.y);
             let has_large_figures = row.iter().any(|(text, _)| text == "-1000.00h");
-            let has_room = width > 500.0 && !has_large_figures;
-            assert_eq!(is_beside, has_room, "{width}: {row:?}");
             assert!(is_beside || same(vacation.x, overtime.x), "{row:?}");
-            if has_large_figures {
+            if !has_large_figures {
+                assert_eq!(is_beside, width > 500.0, "{width}: {row:?}");
+                assert!(same(overtime.x, first_overtime.x), "{width}: {row:?}");
+            }
+            if has_large_figures && !is_beside {
                 let [days, hours] =
                     ["-100.00d (-820.0h)", "-1000.00h"].map(|text| place(row, text));
                 assert!(same(days.x, hours.x), "{width}: {row:?}");
