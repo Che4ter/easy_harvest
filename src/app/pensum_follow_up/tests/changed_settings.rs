@@ -24,7 +24,7 @@ fn cases() -> [Case; 2] {
             bookings: [other_task, held(2, "2025-03-10", 8.2)],
             from: "01.02.2025",
             change: |_| Message::Settings(SettingsMsg::HolidayTaskToggle(98)),
-            left: "10.03.2025: 8.2 h, now 6.6 h",
+            left: "10.03.2025: 8.20 h, now 6.56 h",
             sent: 2,
         },
         Case {
@@ -36,7 +36,7 @@ fn cases() -> [Case; 2] {
                 app.settings_form.first_work_day_input = "01.01.2025".into();
                 Message::Settings(SettingsMsg::SaveProfile)
             },
-            left: "10.03.2025: 8.2 h, now 6.6 h",
+            left: "10.03.2025: 8.20 h, now 6.56 h",
             sent: 2,
         },
     ]
@@ -124,7 +124,7 @@ async fn a_task_that_becomes_vacation_is_listed_also_after_nothing_was_left() {
     assert_eq!(app.pensum_follow_up(OWN), None);
     let toggle = Message::Settings(SettingsMsg::HolidayTaskToggle(98));
     run(&mut app, toggle).await;
-    assert_eq!(lines(&app, OWN), ["03.03.2025: 8.2 h, now 6.6 h"]);
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 8.20 h, now 6.56 h"]);
 }
 
 /// Whoever changed them, also another computer.
@@ -141,7 +141,7 @@ async fn the_list_of_a_member_follows_their_settings() {
     app.team_settings.members[0].first_work_day = Some(d(2025, 1, 1));
     let any = Message::Nav(NavMsg::PageChanged(Page::Settings));
     run(&mut app, any).await;
-    assert_eq!(lines(&app, SAM), ["10.03.2025: 8.2 h, now 6.6 h"]);
+    assert_eq!(lines(&app, SAM), ["10.03.2025: 8.20 h, now 6.56 h"]);
 }
 
 /// The reason named a booking that is not in the list any more.

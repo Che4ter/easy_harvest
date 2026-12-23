@@ -95,7 +95,7 @@ Bookings are corrected by group (`Group` in `src/app/pensum_follow_up/listed.rs`
 | Group | Bookings | Button |
 |---|---|---|
 | `Sure` | their hours fit no part of a day now | "Correct ... bookings in Harvest" |
-| `MaybeRight` | as long as the other part of a day now: 4.1 h from 100 to 50 % | one per group, "Correct to 2.0 h"; the reason says when to press it |
+| `MaybeRight` | as long as the other part of a day now: 4.1 h from 100 to 50 % | one per group, "Correct to 2.05 h"; the reason says when to press it |
 | `FullOrHalf` | a full day of one earlier pensum, half a day of another | none, the user corrects them in Harvest |
 
 A correction goes this way, whichever button started it

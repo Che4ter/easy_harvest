@@ -46,7 +46,7 @@ async fn a_full_day_made_half_a_day_by_hand_is_listed_as_half_a_day() {
     // As long as the full day at 50 % that the app sent before.
     by_hand(&entries, 1, 4.1);
     edited(&mut app, OWN, d(2025, 2, 1), "80").await;
-    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.1 h, now 3.3 h"]);
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.10 h, now 3.28 h"]);
 }
 
 /// The first change was refused and the second never sent, so neither has the hours the button
@@ -65,8 +65,8 @@ async fn hours_that_were_never_sent_are_not_taken_for_a_correction() {
     by_hand(&entries, 2, 4.1);
     edited(&mut app, OWN, d(2025, 2, 1), "80").await;
     let half_days = [
-        "03.03.2025: 4.1 h, now 3.3 h",
-        "10.03.2025: 4.1 h, now 3.3 h",
+        "03.03.2025: 4.10 h, now 3.28 h",
+        "10.03.2025: 4.10 h, now 3.28 h",
     ];
     assert_eq!(lines(&app, OWN), half_days);
 }

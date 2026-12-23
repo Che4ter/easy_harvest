@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 
 use super::EasyHarvest;
-use super::pensum::old_percentage;
+use super::pensum::{old_carryover, old_percentage};
+use crate::ui::{Decimals, unsigned};
 use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
-use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::Date;
 
 #[cfg(test)]
@@ -73,7 +73,11 @@ pub(super) fn hours_at(weekly: f64, percentage: Percentage) -> WorkHours {
 /// `days` of vacation carried into `year`, also in the hours of its 1 January.
 pub(super) fn vacation_text(days: f64, year: i32, hours: &WorkHours) -> String {
     let daily = Date::new(year, 1, 1).map_or(0.0, |start| hours.daily_hours(start));
-    format!("{days:.2}d ({:.1}h)", days * daily)
+    let (days, hours) = (
+        unsigned(days, Decimals::Two),
+        unsigned(days * daily, Decimals::One),
+    );
+    format!("{days}d ({hours}h)")
 }
 
 impl EasyHarvest {
@@ -142,23 +146,22 @@ impl EasyHarvest {
             )
     }
 
-    /// The vacation `member` carries into `year` by `entry` of the old field, in days and hours;
-    /// only the hours while the history cannot be used.
+    /// The vacation `who` carries into `year` by `entry` of their old carryover field, in days and
+    /// hours; only the hours while the history cannot be used.
     pub(crate) fn carried_vacation_text(
         &self,
-        member: &TeamMember,
+        who: Person,
         year: i32,
         entry: &YearCarryover,
     ) -> String {
-        let who = Person::Member(member.harvest_user_id);
         if !self.has_usable_history() {
-            return format!("{:.1}h vac", entry.holiday_hours);
+            return format!("{}h", unsigned(entry.holiday_hours, Decimals::One));
         }
         let hours = self.work_hours(who);
-        let days = self
-            .computed_into(who, year, &member.carryover)
-            .map_or_else(|| entry.vacation_days(year, &hours), |c| c.vacation_days);
-        format!("{} vac", vacation_text(days, year, &hours))
+        let computed = old_carryover(who, &self.settings, &self.team_settings)
+            .and_then(|(_, old)| self.computed_into(who, year, old));
+        let days = computed.map_or_else(|| entry.vacation_days(year, &hours), |c| c.vacation_days);
+        vacation_text(days, year, &hours)
     }
 
     /// `None` when the member does not exist and while the pensum history cannot be used: then

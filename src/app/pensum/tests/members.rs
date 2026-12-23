@@ -116,25 +116,35 @@ fn a_new_member_starts_with_the_pensum_of_the_form() {
 }
 
 #[test]
-fn the_card_shows_carried_vacation_in_days_and_hours() {
+fn the_cards_show_carried_vacation_in_days_and_hours() {
     let dir = old_folder();
     let mut app = started(dir.path());
-    let shown = |app: &EasyHarvest| {
-        let sam = app.team_settings.member(9).unwrap();
-        app.carried_vacation_text(sam, 2025, &sam.carryover[&2025])
+    let shown = |app: &EasyHarvest, who, year| {
+        let (_, old) = old_carryover(who, &app.settings, &app.team_settings).unwrap();
+        app.carried_vacation_text(who, year, &old[&year])
     };
-    // 3 days of 4.1 h.
-    assert_eq!(shown(&app), "3.00d (12.3h) vac");
+    // 3 days of 4.1 h, 5 and typed 2 days of 6.56 h.
+    assert_eq!(shown(&app, SAM, 2025), "3.00d (12.3h)");
+    assert_eq!(shown(&app, Person::Own, 2025), "5.00d (32.8h)");
+    assert_eq!(shown(&app, Person::Own, 2024), "2.00d (13.1h)");
     // Days that were calculated stay the same while a new pensum waits for its calculation.
-    plan(&mut app, SAM, d(2024, 9, 1), 100.0);
-    assert_eq!(shown(&app), "3.00d (24.6h) vac");
-    let mut typed = app.team_settings.member(9).unwrap().clone();
-    let entry = typed.carryover.get_mut(&2025).unwrap();
-    entry.is_user_defined = true;
-    entry.holiday_hours = 12.3;
-    let entry = entry.clone();
-    assert_eq!(
-        app.carried_vacation_text(&typed, 2025, &entry),
-        "1.50d (12.3h) vac"
-    );
+    for who in [SAM, Person::Own] {
+        plan(&mut app, who, d(2024, 9, 1), 100.0);
+    }
+    assert_eq!(shown(&app, SAM, 2025), "3.00d (24.6h)");
+    assert_eq!(shown(&app, Person::Own, 2025), "5.00d (41.0h)");
+    let typed = |holiday_hours| YearCarryover {
+        holiday_hours,
+        is_user_defined: true,
+        ..Default::default()
+    };
+    let sam = app.team_settings.member_mut(9).unwrap();
+    sam.carryover.insert(2025, typed(12.3));
+    assert_eq!(shown(&app, SAM, 2025), "1.50d (12.3h)");
+    // All days taken leaves a trace of rounding.
+    app.settings.carryover.insert(2025, typed(-1e-13));
+    assert_eq!(shown(&app, Person::Own, 2025), "0.00d (0.0h)");
+    std::fs::write(dir.path().join(HISTORY), "{").unwrap();
+    app.pensum = PensumState::load(&app.settings, true);
+    assert_eq!(shown(&app, Person::Own, 2024), "13.1h");
 }

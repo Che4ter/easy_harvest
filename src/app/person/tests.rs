@@ -3,6 +3,7 @@ use super::super::pensum::tests::set_in_force;
 use super::super::{Message, NavMsg, TeamMsg};
 use super::*;
 use easy_harvest_core::state::overtime_adjustments::{OvertimeAdjustment, OvertimeAdjustmentStore};
+use easy_harvest_core::state::team::TeamMember;
 
 /// The user at 100 % and the member 9 at 50 % of 41 hours a week.
 fn app(dir: &std::path::Path) -> EasyHarvest {

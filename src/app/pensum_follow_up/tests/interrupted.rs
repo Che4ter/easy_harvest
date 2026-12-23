@@ -26,7 +26,7 @@ async fn a_save_during_a_correction_does_not_offer_the_corrected_booking_again()
     until_sent(&mut app, correction, &log, 1).await;
     changed(&mut app, OWN, "01.09.2025", "80").await;
     assert_eq!(sent(&log), [patch(1, 4.1)]);
-    assert_eq!(lines(&app, OWN), ["10.03.2025: 8.2 h, now 4.1 h"]);
+    assert_eq!(lines(&app, OWN), ["10.03.2025: 8.20 h, now 4.10 h"]);
     assert_eq!(unsure(&app, OWN), []);
     press(&mut app).await;
     assert_eq!(sent(&log)[1..], [patch(2, 4.1)]);
@@ -51,7 +51,7 @@ async fn other_weekly_hours_during_a_correction_end_the_list_but_not_what_was_se
     weekly_hours(&mut app, "41").await;
     // 4.1 h is half a day again, but the app made it out of a full one.
     edited(&mut app, OWN, d(2025, 2, 1), "100").await;
-    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.1 h, now 8.2 h"]);
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.10 h, now 8.20 h"]);
     assert_eq!(unsure(&app, OWN), []);
     assert_eq!(sent(&log), [patch(1, 4.1)]);
 }
@@ -63,12 +63,12 @@ async fn a_corrected_full_day_stays_one_when_the_pensum_goes_back_and_forth() {
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.02.2025", "50").await;
     press(&mut app).await;
-    assert_eq!(lines(&app, OWN), ["10.03.2025: 8.2 h, now 4.1 h"]);
+    assert_eq!(lines(&app, OWN), ["10.03.2025: 8.20 h, now 4.10 h"]);
     edited(&mut app, OWN, d(2025, 2, 1), "100").await;
-    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.1 h, now 8.2 h"]);
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.10 h, now 8.20 h"]);
     assert_eq!(unsure(&app, OWN), []);
     edited(&mut app, OWN, d(2025, 2, 1), "50").await;
-    assert_eq!(lines(&app, OWN), ["10.03.2025: 8.2 h, now 4.1 h"]);
+    assert_eq!(lines(&app, OWN), ["10.03.2025: 8.20 h, now 4.10 h"]);
     assert_eq!(unsure(&app, OWN), []);
     assert_eq!(sent(&log), [patch(1, 4.1), patch(2, 4.1)]);
 }
@@ -93,7 +93,7 @@ async fn a_booking_of_an_unsure_group_is_decided_once_it_was_sent() {
     assert_eq!(left[0].1, ["10.03.2025"]);
     // 2.05 h is a full day at 25 %, and was half a day.
     edited(&mut app, OWN, d(2025, 2, 1), "25").await;
-    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.0 h, now 1.0 h"]);
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.05 h, now 1.02 h"]);
 }
 
 /// 4.1 h is a full day at 50 % and half a day at 100 %. The correction never came to the second.
@@ -109,8 +109,8 @@ async fn every_pressed_booking_is_known_also_those_not_reached() {
     assert_eq!(sent(&log), [patch(1, 6.56)]);
     edited(&mut app, OWN, d(2025, 2, 1), "100").await;
     let full_days = [
-        "03.03.2025: 4.1 h, now 8.2 h",
-        "10.03.2025: 4.1 h, now 8.2 h",
+        "03.03.2025: 4.10 h, now 8.20 h",
+        "10.03.2025: 4.10 h, now 8.20 h",
     ];
     assert_eq!(lines(&app, OWN), full_days);
     assert_eq!(unsure(&app, OWN), []);
@@ -128,7 +128,7 @@ async fn a_change_without_an_answer_decides_a_booking_of_an_unsure_group() {
     assert_eq!(app.pensum_follow_up(OWN), None);
     // Half a day at 50 % is as long as a full one at 25 %.
     edited(&mut app, OWN, d(2025, 2, 1), "25").await;
-    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.0 h, now 1.0 h"]);
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.05 h, now 1.02 h"]);
     assert_eq!(unsure(&app, OWN), []);
 }
 
@@ -252,7 +252,7 @@ async fn a_corrected_booking_of_an_unsure_group_stays_what_the_user_said() {
     changed(&mut app, OWN, "01.02.2025", "50").await;
     press_group(&mut app, 0).await;
     edited(&mut app, OWN, d(2025, 2, 1), "25").await;
-    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.0 h, now 1.0 h"]);
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.05 h, now 1.02 h"]);
 }
 
 /// Nobody knows whether a change without an answer was made, or will be.
@@ -271,12 +271,12 @@ async fn a_change_without_an_answer_is_known_by_the_hours_before_and_after() {
     // Harvest has not made it.
     entries.lock().unwrap()[0].hours = 4.1;
     changed(&mut app, OWN, "01.09.2025", "80").await;
-    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.1 h, now 2.0 h"]);
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.10 h, now 2.05 h"]);
     // It makes it only now.
     entries.lock().unwrap()[0].hours = 2.05;
     press(&mut app).await;
     edited(&mut app, OWN, d(2025, 2, 1), "25").await;
-    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.0 h, now 1.0 h"]);
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.05 h, now 1.02 h"]);
 }
 
 /// The second correction ends before it reaches the edited booking.
@@ -296,8 +296,8 @@ async fn a_booking_edited_by_hand_is_known_again_from_the_next_press_on() {
     // As long as a full day at 25 %.
     edited(&mut app, OWN, d(2025, 2, 1), "25").await;
     let listed = [
-        "03.03.2025: 3.3 h, now 2.0 h",
-        "10.03.2025: 2.0 h, now 1.0 h",
+        "03.03.2025: 3.28 h, now 2.05 h",
+        "10.03.2025: 2.05 h, now 1.02 h",
     ];
     assert_eq!(lines(&app, OWN), listed);
 }

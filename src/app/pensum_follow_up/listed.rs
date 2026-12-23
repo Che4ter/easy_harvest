@@ -77,41 +77,29 @@ pub(super) fn open_bookings(
     open.filter_map(|booking| Some((booking, new_hours(booking)?)))
 }
 
-/// Both hours with one decimal, or with two when one does not tell them apart.
-fn hours_texts(booked: f64, correct: f64) -> (String, String) {
-    let short = (format!("{booked:.1} h"), format!("{correct:.1} h"));
-    if short.0 == short.1 {
-        (format!("{booked:.2} h"), format!("{correct:.2} h"))
-    } else {
-        short
-    }
+/// The hours of a booking with two decimals, as Harvest keeps them.
+fn hours_text(hours: f64) -> String {
+    format!("{hours:.2} h")
 }
 
 impl Group {
     pub(super) fn of(booking: &StaleBooking) -> Self {
-        let booked = booking.booked;
+        let booked = hours_text(booking.booked);
         match booking.correct {
             CorrectHours::Sure { .. } => Self::Sure,
             CorrectHours::MaybeRight {
                 was_full_day,
                 hours,
-            } => {
-                let (booked, correct) = hours_texts(booked, hours);
-                Self::MaybeRight {
-                    was_full_day,
-                    booked,
-                    correct,
-                }
-            }
-            CorrectHours::FullOrHalf { full_day, half_day } => {
-                let (_, half_day) = hours_texts(booked, half_day);
-                let (booked, full_day) = hours_texts(booked, full_day);
-                Self::FullOrHalf {
-                    booked,
-                    full_day,
-                    half_day,
-                }
-            }
+            } => Self::MaybeRight {
+                was_full_day,
+                booked,
+                correct: hours_text(hours),
+            },
+            CorrectHours::FullOrHalf { full_day, half_day } => Self::FullOrHalf {
+                booked,
+                full_day: hours_text(full_day),
+                half_day: hours_text(half_day),
+            },
         }
     }
 
@@ -169,7 +157,9 @@ impl Group {
 impl Run {
     fn of(booking: &StaleBooking) -> Self {
         let hours = match booking.correct {
-            CorrectHours::Sure { hours, .. } => Some(hours_texts(booking.booked, hours)),
+            CorrectHours::Sure { hours, .. } => {
+                Some((hours_text(booking.booked), hours_text(hours)))
+            }
             _ => None,
         };
         Self {

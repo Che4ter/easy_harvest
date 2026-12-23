@@ -1,4 +1,3 @@
-use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::Date;
@@ -408,20 +407,9 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
 // ── Carryover section ─────────────────────────────────────────────────────────
 
 fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
-    // Collect existing entries sorted by year descending
-    let mut entries: Vec<(i32, &YearCarryover)> = state
-        .settings
-        .carryover
-        .iter()
-        .map(|(y, c)| (*y, c))
-        .collect();
-    entries.sort_by_key(|b| std::cmp::Reverse(b.0));
-
-    let rows: Vec<Element<Message>> = entries
-        .iter()
-        .map(|(year, c)| {
-            let year = *year;
-
+    let newest_first = state.settings.carryover.iter().rev();
+    let rows: Vec<Element<Message>> = newest_first
+        .map(|(&year, c)| {
             let del_btn =
                 super::delete_chip_btn(Message::Settings(SettingsMsg::CarryoverDelete(year)));
 
@@ -439,7 +427,7 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
             let values = row![
                 caption("Vacation"),
                 Space::new().width(4).height(4),
-                text(format!("{:.1}h", c.holiday_hours))
+                text(state.carried_vacation_text(Person::Own, year, c))
                     .font(FONT_SEMIBOLD)
                     .size(12)
                     .color(TEXT_PRIMARY),
@@ -1138,16 +1126,14 @@ fn member_first_work_day_row<'a>(
 /// Team member card: the carryover rows, or a hint when there are none.
 fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Element<'a, Message> {
     let id = member.harvest_user_id;
+    let who = Person::Member(id);
     let carryover_rows: Vec<Element<Message>> = {
-        let mut entries: Vec<(i32, &YearCarryover)> =
-            member.carryover.iter().map(|(y, c)| (*y, c)).collect();
-        entries.sort_by_key(|b| std::cmp::Reverse(b.0));
-        entries
-            .iter()
-            .map(|&(year, c)| {
+        let newest_first = member.carryover.iter().rev();
+        newest_first
+            .map(|(&year, c)| {
                 row![
                     caption(format!("{} → {}", year - 1, year)),
-                    text(state.carried_vacation_text(member, year, c))
+                    text(format!("{} vac", state.carried_vacation_text(who, year, c)))
                         .font(FONT_MEDIUM)
                         .size(12)
                         .color(TEXT_PRIMARY),
