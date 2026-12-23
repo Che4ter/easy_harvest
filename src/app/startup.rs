@@ -34,7 +34,8 @@ pub(super) struct StartupStores {
     /// The days the midnight split wrote.
     pub(super) split_days: Vec<WorkDay>,
     pub(super) banner: Option<String>,
-    /// The data folder has no `settings.json` yet.
+    /// Nobody can have used the app with this data folder: it is there and empty, and it is the
+    /// right one.
     pub(super) is_first_start: bool,
 }
 
@@ -107,11 +108,11 @@ pub(super) fn load_startup_stores(
     let today = zone.local(now).date();
     let mut problems = Vec::new();
     let mut notices = prepare_folder(&bootstrap.data_dir, bootstrap_problem.is_none());
+    let is_first_start = bootstrap_problem.is_none() && is_unused(&bootstrap.data_dir);
     problems.extend(bootstrap_problem);
     let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
     let found = matches!(file, SettingsFile::Found);
-    let is_first_start = matches!(file, SettingsFile::Missing);
     let settings_writes = SettingsWrites::after(&file);
     let mut settings_seen = easy_harvest_store::settings::seen(&settings);
     match file {
@@ -200,6 +201,12 @@ fn prepare_folder(data_dir: &Path, is_known: bool) -> Option<String> {
     ))
 }
 
+/// Whether `data_dir` is there and holds no data. A missing folder, and one that cannot be read,
+/// can hold some.
+fn is_unused(data_dir: &Path) -> bool {
+    data_dir.is_dir() && matches!(easy_harvest_store::migrate::holds_data(data_dir), Ok(false))
+}
+
 /// The first step of the setup wizard: the data folder, unless it was chosen before.
 pub(super) fn first_wizard_step() -> u8 {
     u8::from(BootstrapConfig::config_path().exists())
@@ -217,8 +224,8 @@ pub(super) fn load_credentials(
     (credentials, loaded)
 }
 
-/// The token of `store`. Before the first settings were saved nobody has connected yet, so a store
-/// that cannot be read (Linux without a keyring) is no problem to report; connecting reports it.
+/// The token of `store`. At the first start nobody has connected yet, so a store that cannot be
+/// read (Linux without a keyring) is only noted in the log; connecting reports it.
 pub(super) fn load_token(
     store: &dyn CredentialStore,
     data_dir: &Path,
@@ -227,7 +234,13 @@ pub(super) fn load_token(
     let mut loaded = token::load(store, data_dir);
     if is_first_start {
         let problems = &mut loaded.problems;
-        problems.retain(|problem| !matches!(problem, TokenStoreError::NotLoaded(_)));
+        problems.retain(|problem| {
+            let is_expected = matches!(problem, TokenStoreError::NotLoaded(_));
+            if is_expected {
+                tracing::info!(error = %problem, "no token at the first start");
+            }
+            !is_expected
+        });
     }
     loaded
 }

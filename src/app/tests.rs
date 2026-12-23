@@ -3265,6 +3265,8 @@ fn booking_moves_managed_totals() {
 mod token_storage {
     use super::*;
     use crate::app::startup::load_token;
+    use easy_harvest_store::StoreError;
+    use easy_harvest_store::io::LoadProblem;
     use easy_harvest_store::token::fake::MemoryStore;
     use easy_harvest_store::token::{CredentialStore, legacy_file_path};
 
@@ -3415,32 +3417,77 @@ mod token_storage {
         }
     }
 
+    /// What the token notice says after a start with `store`, and the log.
+    fn notice_after_start(
+        store: &dyn CredentialStore,
+        dir: &std::path::Path,
+        pointer_problem: Option<LoadProblem>,
+    ) -> (Option<String>, String) {
+        let mut notice = None;
+        let log = crate::logging::capture::capture_log(|| {
+            let bootstrap = BootstrapConfig {
+                data_dir: dir.to_path_buf(),
+            };
+            let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
+            let at = (now, &Zone::utc());
+            let stores = load_startup_stores(&bootstrap, pointer_problem, at, false);
+            let mut app = EasyHarvest::test_instance(dir);
+            app.apply_token_load(load_token(store, dir, stores.is_first_start));
+            assert!(app.client.is_none());
+            assert_eq!(app.page, Page::Settings);
+            notice = app.token_notice;
+        });
+        (notice, log)
+    }
+
     #[test]
-    fn a_store_that_cannot_be_read_is_no_problem_before_the_first_settings() {
+    fn a_store_that_cannot_be_read_is_no_problem_at_the_first_start() {
         let locked = MemoryStore::broken();
-        for store in [&locked as &dyn CredentialStore, &NoKeyring] {
-            for (settings_exist, is_told) in [(false, false), (true, true)] {
-                let dir = tempfile::tempdir().unwrap();
-                if settings_exist {
-                    let settings = Settings::new(dir.path().to_path_buf());
-                    easy_harvest_store::settings::save(&settings).unwrap();
-                }
-                let stores = startup(dir.path());
-                let mut app = EasyHarvest::test_instance(dir.path());
-                app.apply_token_load(load_token(store, dir.path(), stores.is_first_start));
-                assert_eq!(
-                    app.token_notice.is_some(),
-                    is_told,
-                    "{:?}",
-                    app.token_notice
-                );
-                assert!(app.client.is_none());
-                assert_eq!(app.page, Page::Settings);
-            }
+        for (store, cause) in [
+            (&locked as &dyn CredentialStore, "store locked"),
+            (&NoKeyring, "default"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (notice, log) = notice_after_start(store, dir.path(), None);
+            assert_eq!(notice, None);
+            assert!(log.contains("INFO") && log.contains(cause), "{log}");
         }
     }
 
-    /// The old file is gone after it was read, so this is the only time the user is told.
+    /// Whoever has data had a token too, and need not make a new one.
+    #[test]
+    fn a_store_that_cannot_be_read_is_told_to_everybody_else() {
+        let unreadable = || {
+            LoadProblem::Unreadable(StoreError::Read {
+                path: "bootstrap.json".into(),
+                source: std::io::ErrorKind::PermissionDenied.into(),
+            })
+        };
+        let with = |file: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "{}").unwrap();
+            dir
+        };
+        let connected = tempfile::tempdir().unwrap();
+        let settings = Settings::new(connected.path().to_path_buf());
+        easy_harvest_store::settings::save(&settings).unwrap();
+        let empty = tempfile::tempdir().unwrap();
+        let (months, history) = (with("work_days/2026-01.json"), with("pensum_history.json"));
+        for (case, dir, problem) in [
+            ("settings", connected.path().to_path_buf(), None),
+            ("months without settings", months.path().into(), None),
+            ("history without settings", history.path().into(), None),
+            ("missing folder", empty.path().join("missing"), None),
+            ("unusable pointer", empty.path().into(), Some(unreadable())),
+        ] {
+            let (notice, _) = notice_after_start(&MemoryStore::broken(), &dir, problem);
+            let notice = notice.unwrap_or_default();
+            assert!(notice.contains("store locked"), "{case}: {notice:?}");
+        }
+    }
+
     #[test]
     fn the_notice_about_an_old_plaintext_token_stays_until_it_is_closed() {
         let dir = tempfile::tempdir().unwrap();
