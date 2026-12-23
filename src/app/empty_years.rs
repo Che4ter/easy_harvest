@@ -1,4 +1,5 @@
-//! Years that count as not worked although the person only began to book in Harvest after them.
+//! Years that count with missing hours although the person only began to book in Harvest after
+//! them.
 
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
@@ -6,7 +7,7 @@ use std::ops::RangeInclusive;
 use super::pensum::{old_carryover, typed_years};
 use super::{EasyHarvest, Person};
 use easy_harvest_core::holidays::swiss_public_holidays;
-use easy_harvest_core::pensum::WorkHours;
+use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::pensum_history::PersonPensum;
 use easy_harvest_core::time::Date;
 
@@ -17,12 +18,21 @@ mod tests;
 /// Harvest for a few days.
 const EMPTY_BELOW: f64 = 0.05;
 
+/// Fewer missing hours are not worth a word, as after a first work day at the end of December.
+const LEAST_MISSING_WEEKS: f64 = 4.0;
+
 /// The years from the first work day on in which almost nothing is booked, found from the stored
-/// results.
+/// results. None when a carryover is typed for one of these years or a later one: it replaces
+/// what they left.
 ///
-/// They end at the first year with bookings, so a year off later is not among them, and at one of
-/// which the bookings are not known: without a result, with one that is marked to be calculated
-/// again, or with a typed carryover before or after it.
+/// They end at the first year with bookings, so a year off later is not among them, and at one
+/// without a result or with one that is marked to be calculated again.
+///
+/// Nobody knows which pensum an older version calculated a result with, or whether an adjustment
+/// was there already, because it kept its results when these changed. Such a year is empty only
+/// when the hours of a full-time year are missing either way. So a part-time year that is booked
+/// in full is never among them, but some who worked part-time, or made up for the hours with an
+/// adjustment, do not get to know about their empty years.
 fn empty_years(
     person: &PersonPensum,
     typed: &BTreeSet<i32>,
@@ -30,11 +40,17 @@ fn empty_years(
     hours: &WorkHours,
 ) -> Option<RangeInclusive<i32>> {
     let first = first_work_day.year();
-    let is_typed = |year| typed.contains(&year) || typed.contains(&(year + 1));
+    if typed.range(first..).next().is_some() {
+        return None;
+    }
+    let full_time = WorkHours {
+        weekly: hours.weekly,
+        pensum: Pensum::constant(Percentage::FULL),
+    };
     let is_marked = |year| person.recalculate_from.is_some_and(|mark| mark <= year);
-    let mut before = 0.0;
+    let (mut before, mut all_missing) = (0.0, 0.0);
     let mut last = None;
-    for year in (first..).take_while(|&year| !is_typed(year) && !is_marked(year)) {
+    for year in (first..).take_while(|&year| !is_marked(year)) {
         let (Some(result), Some((start, end))) =
             (person.carryover.get(&(year + 1)), Date::year_bounds(year))
         else {
@@ -43,15 +59,25 @@ fn empty_years(
         // Not known only while no file with adjustments was found; most people have none.
         let note = result.calculated_with.as_ref();
         let adjustments = note.and_then(|note| note.adjustments).unwrap_or(0.0);
-        let expected = hours.expected(start.max(first_work_day), end, &swiss_public_holidays(year));
-        let booked = result.overtime_hours - before - adjustments + expected;
+        let (hours, adjustments) = if result.adopted {
+            (&full_time, adjustments.min(0.0))
+        } else {
+            (hours, adjustments)
+        };
+        let from = start.max(first_work_day);
+        let expected = hours.expected(from, end, &swiss_public_holidays(year));
+        let missing = before + adjustments - result.overtime_hours;
+        let booked = expected - missing;
         if booked >= EMPTY_BELOW * expected {
             break;
         }
+        all_missing += missing;
         before = result.overtime_hours;
         last = Some(year);
     }
-    last.map(|last| first..=last)
+    let worth_a_word = LEAST_MISSING_WEEKS * hours.weekly_hours(first_work_day);
+    last.filter(|_| all_missing >= worth_a_word)
+        .map(|last| first..=last)
 }
 
 impl EasyHarvest {
@@ -71,7 +97,7 @@ impl EasyHarvest {
         )
     }
 
-    /// Says that years without bookings count as not worked; nothing changes by itself.
+    /// Says that hours are missing in years without bookings; nothing changes by itself.
     pub(crate) fn empty_years_text(&self, who: Person) -> Option<String> {
         let years = self.empty_years_of(who)?;
         let (first, last) = (years.start(), years.end());

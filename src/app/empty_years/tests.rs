@@ -4,7 +4,7 @@ use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::pensum::entry_mut;
 use crate::app::{Clock, Page};
 use easy_harvest_core::holidays::YearCarryover;
-use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
+use easy_harvest_core::pensum::PensumChange;
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::pensum_history::{CalculatedWith, ComputedCarryover};
 use easy_harvest_core::state::team::TeamMember;
@@ -101,14 +101,19 @@ fn an_adjustment_makes_no_year_a_worked_one() {
     assert_eq!(found(&person(results(years)), &[]), None);
 }
 
+/// It replaces every year before it. Typed into the first one, it is what was before the app.
 #[test]
-fn it_ends_at_a_typed_a_marked_and_a_missing_year() {
+fn a_typed_carryover_settles_the_years_before_it() {
     let two_empty = person(results(TWO_EMPTY));
-    // What is typed into a year says nothing about the bookings before it, and with what is typed
-    // into the first one the user has said what was before the app.
-    assert_eq!(found(&two_empty, &[2023]), None);
-    assert_eq!(found(&two_empty, &[2022]), None);
-    assert_eq!(found(&two_empty, &[2024]), Some(2022..=2022));
+    for year in 2022..=2027 {
+        assert_eq!(found(&two_empty, &[year]), None, "{year}");
+    }
+    assert_eq!(found(&two_empty, &[2021]), Some(2022..=2023));
+}
+
+#[test]
+fn it_ends_at_a_marked_and_a_missing_year() {
+    let two_empty = person(results(TWO_EMPTY));
     for (mark, expected) in [
         (2022, None),
         (2023, Some(2022..=2022)),
@@ -143,6 +148,63 @@ fn a_part_of_a_year_and_a_changed_pensum_are_compared_with_their_own_hours() {
         let found = empty_years(&person, &BTreeSet::new(), first, &hours);
         assert_eq!(found, is_empty.then_some(2022..=2022), "{booked}");
     }
+}
+
+/// v1.13.0 kept its results when the pensum was corrected, so nobody knows the one it used.
+#[test]
+fn a_part_time_year_booked_in_full_is_never_empty_after_an_older_version() {
+    // `missing` is the share of a full-time year; 2024 is booked as expected.
+    let found = |missing: f64, share: f64| {
+        let years = TWO_EMPTY.map(|(overtime, sum)| (overtime * missing, sum));
+        let mut person = person(results(years));
+        for result in person.carryover.values_mut() {
+            result.adopted = true;
+        }
+        let mut hours = full_time();
+        hours.pensum = Pensum::constant(Percentage::new(share).unwrap());
+        empty_years(&person, &BTreeSet::new(), d(2022, 1, 1), &hours)
+    };
+    for share in [0.8, 0.5, 0.2] {
+        assert_eq!(
+            found(1.0 - share, share),
+            None,
+            "{share}, calculated with 100 %"
+        );
+        assert_eq!(found(1.0 - share, 1.0), None, "{share} then, 100 % now");
+        assert_eq!(found(1.0, share), Some(2022..=2023), "nothing booked");
+        // Empty for sure only at that share, which is not known.
+        assert_eq!(found(share, share), None);
+    }
+    // Entered after the calculation, an adjustment for the missing half is not in the result.
+    let half = [(-1029.1, 1029.1), (-2052.1, 1023.0), (-2052.1, 0.0)];
+    let mut balanced = person(results(half));
+    for result in balanced.carryover.values_mut() {
+        result.adopted = true;
+    }
+    assert_eq!(
+        empty_years(&balanced, &BTreeSet::new(), d(2022, 1, 1), &full_time()),
+        None
+    );
+    assert_eq!(found(0.96, 1.0), Some(2022..=2023));
+    assert_eq!(found(0.94, 1.0), None);
+}
+
+/// Hired on the last days of December, with nothing booked in the rest of the year.
+#[test]
+fn a_few_missing_days_are_not_worth_a_word() {
+    let empty = |first: Date, years: [(f64, f64); 3]| {
+        empty_years(
+            &person(results(years)),
+            &BTreeSet::new(),
+            first,
+            &full_time(),
+        )
+    };
+    let friday = d(2022, 12, 30);
+    assert_eq!(empty(friday, [(-8.2, 0.0), (-8.2, 0.0), (-8.2, 0.0)]), None);
+    // The year after it is empty too.
+    let years = [(-8.2, 0.0), (-2054.1, 0.0), (-2054.1, 0.0)];
+    assert_eq!(empty(friday, years), Some(2022..=2023));
 }
 
 /// Chell on 23 December 2026, at 41 hours a week since 2022, with Wheatley in her team.
