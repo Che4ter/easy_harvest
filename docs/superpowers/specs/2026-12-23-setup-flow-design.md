@@ -101,6 +101,10 @@ What is wrong on page 4 stands below its field, and the field has a red border. 
 - **Vacation in days:** the old entry has only hours, so 3 days at 60 % would become 1.8 when the pensum is corrected to 100 %.
   `pensum_history.json` therefore gets, per person, `"typed_vacation": {"2026": {"vacation_days": 3.0, "holiday_hours": 15.12}}`. The days
   count while the hours equal those of the old entry; when an older version typed others, those win.
+- **v1.13.0 on another computer** writes the whole `settings.json` it has in memory when a setting changes there, so the start day and the typed
+  entry are gone. The overtime is therefore kept beside the days, as `"overtime_hours"`, for the year of the start day, or for any typed year without one.
+  When neither a start day nor the entry is in the settings any more, the figure comes back from there and the bar asks again. What was typed last
+  counts: another figure replaces the kept one, and "Delete" removes it too.
 - **See and correct later:** Settings → Carryover gets its form back: year, days, hours, "entered by you", Edit, Delete.
 - **Not finished:** nothing is written into the data folder before "Start". A folder without `settings.json` is a setup that is not finished;
   the chosen folder (in the pointer file on this computer) and the token are kept, the rest is asked again. No new field, no default on disk.
@@ -132,21 +136,23 @@ Half a `settings.json`: `The file … is not complete. OneDrive may still be loa
 Until then everything works and shows as today. The bar can be closed until the next start. It opens pages 4 and 5, without "Step 4 of 5" and beside the tabs, and is gone once answered.
 "Back" on page 4 and every tab lead out again without a change. It is not shown while the settings or the pensum history cannot be read, nor above the data of a team member.
 
-- The year is this one if something is carried into it, else the first year this version ran. What the app carries into it now is in the fields:
-  `The app has used these values until now.` (in place of "Nothing left: enter 0 …"). Whoever confirms them keeps the balance to the last digit, also when a value is
+- The year is this one if something is carried into it, else the one before if something is carried into that one, else the first year this version ran.
+  What the app carries into it now is in the fields: `The app has used these values until now.` (in place of "Nothing left: enter 0 …"). When that is
+  nothing: `Until now the app carried nothing into 2026. Enter what you had left, or 0.` A figure that changes while the page is open changes in a field nobody has touched. Whoever confirms them keeps the balance to the last digit, also when a value is
   beyond what can be typed. Whoever answers only in January gets the figures of the year before unchanged, and what it left is now carried into the new one.
-- After a log in without a start day the fields hold the same.
-- Page 5 compares: `By yesterday that gives +17.6 h overtime, as until now.` or `By yesterday that gives +5.0 h overtime. Until now it was +17.6 h.` Nothing is saved before "Start".
-- Price: years before the start show no balance any more. Page 4 says so: `Earlier years are not calculated any more. What they left is in the two fields.`
+- After a log in without a start day the fields hold the same. They are empty, and page 5 compares nothing, when the account is known to be another one.
+- Page 5 compares: `By yesterday that gives +17.6 h overtime, as until now.` or `By yesterday that gives +5.0 h overtime. Until now it was +17.6 h.` When other days are left: `… 7.6 are left. Until now it was 30.` Nothing is saved before "Start".
+- Price: years before the start show no balance any more. Page 4 says so: `Earlier years are not calculated any more.`
 
 **Counted years without bookings (C2).** On the overtime page and in Settings → Carryover: `Almost nothing is booked in Harvest in 2012 to 2023, so the app counts missing hours for these years.` For one year: `… in 2022, so the app counts missing hours for this year.`
 `[Count from 2024]` below it opens the same two pages, with "Before 2024" chosen and empty fields; a team member has the text without the button. It is found from the stored results (less than 5 % of the expected hours), without requests. Nothing changes by itself.
 A year in which nothing is expected, as after a first work day on its last weekend, is skipped. No text when a carryover is typed for one of these years or a later one, or when less than four weeks are missing. A result of v1.13.0 is compared with a full-time year, because nobody knows the pensum it was calculated with.
 
-**Team members.** Both warnings on the member's card, as text: `No start day: nothing is carried over for this person. Enter the day they started, or 1 January of this year.`
+**Team members.** Both warnings on the member's card, as text, the first only while nothing is carried into this year: `No start day: nothing is carried over for this person. Enter the day they started, or 1 January of this year.`
 The date found from the first booking stays. No form for what they bring along; an adjustment and extra vacation days do it.
 
 **Settings.** "First work day" is now `Counts from`, here and on the member's card, `The day you started, or 1 January of the year from which the app shall count.` It cannot be emptied again.
+While no day is stored: `1 January keeps what is carried into that year.` It is saved as in the bar and stands in Settings → Carryover. Any other day, and a day that replaces another one, bring nothing along.
 A new token needs no account ID; the known account is kept if the token has it. "Connection" has `Use another account`, which asks again; it is hidden when the token is known to have only one account.
 Another account or another person starts without the data of the one before: what log out clears of the account is cleared here too. What the user entered stays. The profile page is left out only when the same person connects again.
 The settings are common to all computers with the same data folder, the token is not. When another computer changes the account, this one goes on with its own, and a banner says `The Harvest account was changed on another computer. Connect here too.` with `Open settings`. "Connection" is at the top then and shows the account in use. After a log out on another computer this one goes on until it is closed; at its next start it asks for the token.

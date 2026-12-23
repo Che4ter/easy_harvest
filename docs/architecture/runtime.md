@@ -201,7 +201,10 @@ Whoever is logged in and has no start day sees a bar on every page until it is a
 
 - The fields hold what the app carries into the year now. A field that still shows it stands for the
   stored value with all its digits, so whoever confirms them keeps every figure of that year.
-- Page 5 compares the balance with the one of today's settings, from the same bookings.
+- Page 5 compares the balance and the days left with those of today's settings, from the same
+  bookings.
+- An older version on another computer can write settings without the start day and the typed
+  carryover. `restore_typed` (`pensum/marks.rs`) takes the figure from the history then.
 - "Back", a tab or a start day that another computer has saved end the question. Only "Start"
   writes, through `store_profile` as after a log in.
 - "Count from" beside the text about years without bookings (`empty_years.rs`) opens them for another
