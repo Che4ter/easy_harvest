@@ -386,7 +386,7 @@ impl EasyHarvest {
             (
                 Page::ProjectTracking,
                 projects.year,
-                projects.form.is_some(),
+                projects.form.is_some() || has_edit_on(Page::ProjectTracking),
             ),
         ]
         .into_iter()

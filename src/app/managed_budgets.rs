@@ -40,6 +40,7 @@ impl EasyHarvest {
         if r#gen != self.managed_budgets_gen {
             return Task::none();
         }
+        self.note_outcome("Could not load the budgets of your projects", &result);
         self.project_tracking.managed_load = match &result {
             Ok(_) => ManagedLoad::Loaded,
             Err(e) => ManagedLoad::Failed(e.clone()),
@@ -70,7 +71,6 @@ impl EasyHarvest {
                     }
                 }
                 self.project_tracking.stale = true;
-                self.error_banner = Some(e);
                 Task::none()
             }
         }

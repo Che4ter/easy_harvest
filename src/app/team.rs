@@ -149,16 +149,12 @@ impl EasyHarvest {
     /// back an in-memory change on failure (rather than leave displayed data
     /// diverged from disk) can check it.
     pub(super) fn save_team_or_warn(&mut self) -> bool {
-        match self.save_team() {
-            Ok(()) => {
-                self.reread_history_if_changed_outside();
-                true
-            }
-            Err(e) => {
-                self.error_banner = Some(format!("Failed to save team settings: {e}"));
-                false
-            }
+        let saved = self.save_team();
+        self.note_outcome("Failed to save team settings", &saved);
+        if saved.is_ok() {
+            self.reread_history_if_changed_outside();
         }
+        saved.is_ok()
     }
 
     pub(super) fn update_team(&mut self, msg: TeamMsg) -> Task<Message> {
@@ -203,7 +199,7 @@ impl EasyHarvest {
             TeamMsg::FirstWorkDaySave(id) => self.on_team_first_work_day_save(id),
 
             TeamMsg::FirstWorkDayDetected(id, result) => {
-                self.on_team_first_work_day_detected(id, result)
+                self.on_team_first_work_day_detected(id, &result)
             }
 
             TeamMsg::CarryoverDelete(id, year) => {
@@ -339,11 +335,12 @@ impl EasyHarvest {
             carryover: BTreeMap::new(),
             overtime_adjustments: OvertimeAdjustmentStore::default(),
         });
-        if let Err(e) = self.save_team() {
+        let saved = self.save_team();
+        self.note_outcome("Failed to save team roster", &saved);
+        if saved.is_err() {
             self.team_settings
                 .members
                 .retain(|m| m.harvest_user_id != harvest_user_id);
-            self.error_banner = Some(format!("Failed to save team roster: {e}"));
             self.remove_entries_of([harvest_user_id]);
             return Task::none();
         }
@@ -389,7 +386,7 @@ impl EasyHarvest {
         self.pending_delete = None;
         self.overtime_adj_form = None;
         self.vacation.form = None;
-        self.error_banner = None;
+        self.clear_banner();
         self.entries.clear();
         self.year_balance = None;
         self.holiday_stats = None;
@@ -416,7 +413,7 @@ impl EasyHarvest {
         self.pending_delete = None;
         self.overtime_adj_form = None;
         self.vacation.form = None;
-        self.error_banner = None;
+        self.clear_banner();
         self.entries.clear();
         self.year_balance = None;
         self.holiday_stats = None;
@@ -451,12 +448,10 @@ impl EasyHarvest {
                     .and_then(|m| m.first_work_day)
                     .map_or_default(Date::swiss)
             });
-        let parsed = match parse_start_day(&raw, self.now.date()) {
-            Ok(date) => date,
-            Err(e) => {
-                self.error_banner = Some(e.to_string());
-                return Task::none();
-            }
+        let parsed = parse_start_day(&raw, self.now.date());
+        self.note_outcome("The day was not saved", &parsed);
+        let Ok(parsed) = parsed else {
+            return Task::none();
         };
         if !self.is_still_in_team_or_warn(Person::Member(id)) {
             return Task::none();
@@ -469,9 +464,10 @@ impl EasyHarvest {
     fn on_team_first_work_day_detected(
         &mut self,
         id: i64,
-        result: Result<Option<Date>, String>,
+        result: &Result<Option<Date>, String>,
     ) -> Task<Message> {
-        match result {
+        self.note_outcome("Auto-detect first work day failed", result);
+        match *result {
             Ok(Some(date)) if self.is_still_in_team(Person::Member(id)) => {
                 let member = self.team_settings.member(id);
                 if member.is_some_and(|m| m.first_work_day.is_some()) {
@@ -484,11 +480,7 @@ impl EasyHarvest {
                 task
             }
             // No entries yet — expected for a brand-new hire, not an error.
-            Ok(_) => Task::none(),
-            Err(e) => {
-                self.error_banner = Some(format!("Auto-detect first work day failed: {e}"));
-                Task::none()
-            }
+            Ok(_) | Err(_) => Task::none(),
         }
     }
 

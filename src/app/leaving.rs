@@ -1,7 +1,7 @@
 //! Quitting while a change of several requests is under way in Harvest: the app stays until the
 //! answer is there, so that no vacation is booked in part without anybody being told.
 
-use super::{EasyHarvest, Message, Task, UpdateState, startup, window, window_settings};
+use super::{EasyHarvest, Message, Page, Task, UpdateState, startup, window, window_settings};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -89,6 +89,8 @@ pub(super) struct Leaving {
     last_wish: u64,
     /// A downloaded version that is installed afterwards.
     update: Option<Vec<u8>>,
+    /// Only the user installs it now: the restart would take away what the banner says has failed.
+    is_update_left_to_user: bool,
     /// What to tell about a change that has failed since the last message.
     failure: Option<String>,
     pub(super) steps: Steps,
@@ -102,9 +104,10 @@ impl Leaving {
         self.failure = Some(text);
     }
 
-    /// Keeps a downloaded version until the changes are through.
+    /// Keeps a downloaded version until the changes are through and no form is open.
     pub(super) fn keep_update(&mut self, bytes: Vec<u8>) {
         self.update = Some(bytes);
+        self.is_update_left_to_user = false;
     }
 }
 
@@ -119,6 +122,49 @@ impl EasyHarvest {
     pub(super) fn change_under_way(&self) -> Option<Change> {
         let first = self.leaving.running.first().copied();
         first.or_else(|| self.is_correcting_bookings().then_some(Change::Correction))
+    }
+
+    /// Whether a downloaded version has to wait: for a change under way, or for a form, because the
+    /// restart takes away what is typed in it.
+    pub(super) fn must_update_wait(&self) -> bool {
+        self.change_under_way().is_some() || self.page_with_form().is_some()
+    }
+
+    /// The page on which a form is open that can be closed; the fields in the settings always are
+    /// there. The forms of members are on the settings page, in team lead mode only.
+    pub(super) fn page_with_form(&self) -> Option<Page> {
+        let is_lead = self.settings.team_lead_mode;
+        let has_adjustment = is_lead && !self.team.adjustment_forms.is_empty();
+        let forms = [
+            (
+                self.entry_form.is_some() || self.work_day_edit.edit_mode,
+                Page::Day,
+            ),
+            (self.vacation.form.is_some(), Page::Vacation),
+            (self.project_tracking.form.is_some(), Page::ProjectTracking),
+            (self.overtime_adj_form.is_some(), Page::Stats),
+            (self.template_form.open || has_adjustment, Page::Settings),
+        ];
+        let open = forms.into_iter().find(|(is_open, _)| *is_open);
+        open.map(|(_, page)| page)
+            .or_else(|| self.page_with_pensum_edit())
+    }
+
+    /// Whether the downloaded version can be installed but waits, for a form or for the user.
+    pub(super) fn is_update_ready(&self) -> bool {
+        let is_ready = matches!(self.update_state, UpdateState::Downloading { .. })
+            && self.leaving.update.is_some();
+        is_ready && self.change_under_way().is_none()
+    }
+
+    /// The button in the banner of the update: starts the download, or installs the version that
+    /// waits, also with an open form.
+    pub(super) fn on_update_pressed(&mut self) -> Task<Message> {
+        let is_ready = self.is_update_ready();
+        match self.leaving.update.take_if(|_| is_ready) {
+            Some(bytes) => self.install_update(bytes),
+            None => self.on_start_update(),
+        }
     }
 
     /// Whether the new version is being put in place: the app is about to end, so nothing may
@@ -165,7 +211,7 @@ impl EasyHarvest {
         }
     }
 
-    /// After every message: quits or installs what was waiting for a change that is through now. A
+    /// After every message: quits or installs when nothing is in the way any more. A
     /// change that failed ends the waiting, because its error would close with the window.
     pub(super) fn leave_when_done(&mut self) -> Task<Message> {
         if let Some(failure) = self.leaving.failure.take() {
@@ -177,23 +223,19 @@ impl EasyHarvest {
         if self.leaving.wish.is_some() {
             return iced::exit();
         }
+        if self.must_update_wait() || self.leaving.is_update_left_to_user {
+            return Task::none();
+        }
         match self.leaving.update.take() {
             Some(bytes) => self.on_update_downloaded(Ok(bytes)),
             None => Task::none(),
         }
     }
 
-    /// Gives up quitting and installing; the update is offered again. Who wanted to quit is told
-    /// the `failure`.
+    /// Gives up quitting; who wanted to is told the `failure`. A downloaded version stays ready:
+    /// it waits for the form that shows the failure, else for the user.
     fn stay_open(&mut self, failure: &str) -> Task<Message> {
-        if self.leaving.update.take().is_some()
-            && let UpdateState::Downloading { tag, assets } = &self.update_state
-        {
-            self.update_state = UpdateState::Available {
-                tag: tag.clone(),
-                assets: Some(assets.clone()),
-            };
-        }
+        self.leaving.is_update_left_to_user = self.page_with_form().is_none();
         if self.leaving.wish.take().is_some() {
             startup::append_banner_once(&mut self.error_banner, failure);
             self.show_window()

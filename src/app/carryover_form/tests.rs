@@ -331,12 +331,13 @@ async fn the_rows_of_the_card_have_the_same_columns() {
             let (vacation, overtime) = (place(row, "Vacation"), place(row, "Overtime"));
             assert!(same(vacation.x, first_value.x), "{width}: {row:?}");
             let is_beside = same(vacation.y, overtime.y);
-            let has_large_figures = row.iter().any(|(text, _)| text == "-1000.0h");
+            let has_large_figures = row.iter().any(|(text, _)| text == "-1000.00h");
             let has_room = width > 500.0 && !has_large_figures;
             assert_eq!(is_beside, has_room, "{width}: {row:?}");
             assert!(is_beside || same(vacation.x, overtime.x), "{row:?}");
             if has_large_figures {
-                let [days, hours] = ["-100.00d (-820.0h)", "-1000.0h"].map(|text| place(row, text));
+                let [days, hours] =
+                    ["-100.00d (-820.0h)", "-1000.00h"].map(|text| place(row, text));
                 assert!(same(days.x, hours.x), "{width}: {row:?}");
             }
             for (n, (text, at)) in row.iter().enumerate() {

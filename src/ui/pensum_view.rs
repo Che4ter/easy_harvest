@@ -5,10 +5,11 @@
 use iced::widget::{Column, Space, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
+use super::delete_question::{DeleteButton, delete_question, question_with};
 use super::{
     DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, TEXT_MUTED, TEXT_PRIMARY, WARNING, badge,
-    caption, card_btn_sm, card_btn_sm_wide, compact_ghost_btn, delete_question::delete_question,
-    field_label, input_style, primary_btn, section_heading,
+    caption, card_btn_sm, card_btn_sm_wide, compact_ghost_btn, field_label, input_style,
+    primary_btn, section_heading,
 };
 use crate::app::{
     EasyHarvest, Group, ListEntry, ListedPensum, Message, PensumEffect, PensumForm, PensumMsg,
@@ -232,7 +233,7 @@ fn ways_out(is_asking: bool, asks_first: bool) -> Element<'static, Message> {
     let buttons = if is_asking {
         let cancel = card_btn_sm_wide("Cancel", START_NEW_WIDTH)
             .on_press(Message::Pensum(PensumMsg::DeleteCancel));
-        delete_question(None, cancel, start)
+        question_with(DeleteButton::Card, None, cancel, start)
     } else {
         let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingHistory);
         let pressed = if asks_first {

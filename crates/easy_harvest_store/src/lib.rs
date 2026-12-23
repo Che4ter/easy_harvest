@@ -19,6 +19,8 @@ pub mod pensum_history;
 pub mod persistence;
 pub mod project_budgets;
 pub mod project_tracking_layout;
+#[cfg(unix)]
+pub mod rights;
 pub mod settings;
 pub mod team;
 pub mod templates;

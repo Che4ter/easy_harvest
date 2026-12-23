@@ -1,3 +1,4 @@
+use super::account::Retry;
 use super::work_day_edit::{BreakFields, apply_edit};
 use super::work_day_save::holds;
 use super::{EasyHarvest, Message, Task, UnsubmittedMsg, WorkDayEditState};
@@ -53,18 +54,7 @@ impl EasyHarvest {
 
             WorkDayMsg::Resume => self.on_resume(),
 
-            WorkDayMsg::Tick => {
-                self.recheck_split();
-                #[cfg(not(target_os = "macos"))]
-                self.sync_tray_phase();
-                let update = self.check_for_update_when_due();
-                if !self.window.visible {
-                    return update;
-                }
-                // Throttled, so this re-checks every few minutes while visible.
-                let unsubmitted = self.update_unsubmitted(UnsubmittedMsg::Check { force: false });
-                Task::batch([update, unsubmitted])
-            }
+            WorkDayMsg::Tick => self.by_clock(Self::on_tick),
 
             WorkDayMsg::EditStart => {
                 let day = self.work_day_store.get_or_default(self.current_date);
@@ -115,6 +105,22 @@ impl EasyHarvest {
 
             WorkDayMsg::EditSave => self.on_edit_save(),
         }
+    }
+
+    fn on_tick(&mut self) -> Task<Message> {
+        self.recheck_split();
+        #[cfg(not(target_os = "macos"))]
+        self.sync_tray_phase();
+        let update = self.check_for_update_when_due();
+        let carryover = self.try_failed_jobs_again();
+        let profile = self.retry_profile(Retry::WhenDue);
+        let day = self.retry_day();
+        if !self.window.visible {
+            return Task::batch([update, carryover, profile, day]);
+        }
+        // Throttled, so this re-checks every few minutes while visible.
+        let unsubmitted = self.update_unsubmitted(UnsubmittedMsg::Check { force: false });
+        Task::batch([update, carryover, profile, day, unsubmitted])
     }
 
     /// Clears the end time, records the gap as a break, saves the day and syncs the tray. A day
@@ -199,12 +205,10 @@ impl EasyHarvest {
     /// failed save the edit stays open.
     fn on_edit_save(&mut self) -> Task<Message> {
         let shown = self.work_day_store.get_or_default(self.current_date);
-        let edited = match apply_edit(&self.work_day_edit, &shown, &self.zone) {
-            Ok(day) => day,
-            Err(e) => {
-                self.error_banner = Some(e.to_string());
-                return Task::none();
-            }
+        let edited = apply_edit(&self.work_day_edit, &shown, &self.zone);
+        self.note_outcome("The work day was not saved", &edited);
+        let Ok(edited) = edited else {
+            return Task::none();
         };
         let Some(mut month) = self.open_work_month(self.current_date) else {
             return Task::none();

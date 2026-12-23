@@ -1,6 +1,8 @@
+use super::account::{DayRequest, RETRY_SECS};
 use super::entry_save::{CreatedEntry, SaveError, SaveRequest};
 use super::{
-    AssignmentsLoad, EasyHarvest, Message, ProjectAssignment, RunningSince, Task, TimeEntry,
+    AssignmentsLoad, Date, EasyHarvest, Message, Page, ProjectAssignment, RunningSince, Task,
+    TimeEntry,
 };
 
 // ── Entry form ──────────────────────────────────────────────────────────────
@@ -134,7 +136,7 @@ pub enum EntryMsg {
     DeleteCancel,
     Delete(i64),
     /// The entry with this id was deleted, or why it was not.
-    Deleted(i64, Result<(), String>),
+    Deleted(i64, Result<(), SaveError>),
     TimerStart(i64),
     TimerStop(i64),
     TimerStarted(Result<TimeEntry, String>),
@@ -275,6 +277,32 @@ impl EasyHarvest {
         }
     }
 
+    /// What the day page says in the place of its entries while Harvest has not told them.
+    pub(crate) fn day_note(&self) -> Option<&'static str> {
+        let is_missing = self.client.is_some() && self.day_loaded != Some(self.current_date);
+        if self.loading {
+            Some("Loading\u{2026}")
+        } else {
+            (self.entries.is_empty() && is_missing).then_some("Not loaded.")
+        }
+    }
+
+    /// On the clock tick: asks again for the shown day after a failure, as
+    /// [`Self::retry_profile`] does for the user. "Loading…" does not flash meanwhile, and an
+    /// open question about an entry is not closed.
+    pub(super) fn retry_day(&mut self) -> Task<Message> {
+        let DayRequest::Failed(asked) = self.account_requests.day else {
+            return Task::none();
+        };
+        let is_due = self.now_stamp.seconds_since(asked) >= RETRY_SECS;
+        let is_shown = self.page == Page::Day && self.pending_delete.is_none();
+        if is_due && is_shown && self.client.is_some() && !self.is_setup_open() {
+            self.reload_day()
+        } else {
+            Task::none()
+        }
+    }
+
     fn on_entries_loaded(
         &mut self,
         r#gen: u64,
@@ -283,18 +311,19 @@ impl EasyHarvest {
         if r#gen != self.entries_gen {
             return Task::none();
         }
-        self.loading = false;
+        self.end_loading(&Page::Day);
+        self.account_requests.day = match (&result, self.account_requests.day) {
+            (Err(_), DayRequest::Running(asked)) => DayRequest::Failed(asked),
+            _ => DayRequest::Over,
+        };
+        self.day_loaded = result.is_ok().then_some(self.current_date);
         self.pending_delete = None;
-        match result {
-            Ok(entries) => {
-                self.entries = entries;
-                self.booking.hours_read_at = self.now_stamp;
-            }
-            Err(e) => {
-                self.error_banner = Some(e);
-                return Task::none();
-            }
-        }
+        self.note_repeated("Could not load the day", &result);
+        let Ok(entries) = result else {
+            return Task::none();
+        };
+        self.entries = entries;
+        self.booking.hours_read_at = self.now_stamp;
         if self.current_date == self.now.date() {
             return self.load_running_entry_task();
         }
@@ -323,6 +352,9 @@ impl EasyHarvest {
         }
         // Nothing was cached for an unknown user, so the next load may not use the cache either.
         self.account_requests.is_refresh_awaited &= self.harvest_user_id.is_none();
+        if result.is_ok() || !self.tells_missing_tasks() {
+            self.note_outcome("Could not load your projects and tasks", &result);
+        }
         match result {
             Ok(assignments) => {
                 self.assignments = assignments;
@@ -330,12 +362,7 @@ impl EasyHarvest {
                 self.recompute_project_options();
                 self.recompute_task_list();
             }
-            Err(e) => {
-                self.assignments_load = AssignmentsLoad::Failed(e.clone());
-                if !self.tells_missing_tasks() {
-                    self.error_banner = Some(e);
-                }
-            }
+            Err(e) => self.assignments_load = AssignmentsLoad::Failed(e),
         }
         Task::none()
     }
@@ -367,29 +394,25 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        if !self.booking.start_deletion(id) {
+        if !self.booking.start_deletion(id, self.current_date) {
             return Task::none();
         }
         self.answer_for_account(Task::perform(
-            async move {
-                client
-                    .delete_time_entry(id)
-                    .await
-                    .map_err(|e| super::report(&e))
-            },
+            async move { client.delete_time_entry(id).await.map_err(Into::into) },
             move |result| Message::Entry(Box::new(EntryMsg::Deleted(id, result))),
         ))
     }
 
     /// Removes the entry from the list and its hours from the budget bookings.
-    fn on_deleted(&mut self, id: i64, result: Result<(), String>) -> Task<Message> {
-        self.booking.end_deletion(id);
-        if self.take_own_answer(result).is_some() {
+    fn on_deleted(&mut self, id: i64, result: Result<(), SaveError>) -> Task<Message> {
+        let date = self.booking.end_deletion(id, &result);
+        let what = "A booking was not deleted";
+        if self.take_own_answer(what, result).is_some() {
             let old = self.entries.iter().find(|e| e.id == id).cloned();
             self.apply_booking_to_budgets(old.as_ref(), None);
             self.entries.retain(|e| e.id != id);
         }
-        Task::none()
+        date.map_or_else(Task::none, |date| self.follow_own_booking(date))
     }
 
     /// Asks Harvest to restart the entry's timer.
@@ -427,42 +450,33 @@ impl EasyHarvest {
 
     /// Stores the started entry as the only running one; ignores responses for another date.
     fn on_timer_started(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
-        let Some(updated) = self.take_own_answer(result) else {
+        let what = "The timer was not started";
+        let Some(updated) = self.take_own_answer(what, result) else {
             return Task::none();
         };
-        // discard responses for entries that belong to a
-        // different date — the user navigated away while the request
-        // was in flight, so these entries are no longer displayed.
-        if updated.spent_date != self.current_date.iso() {
-            return Task::none();
+        let stopped = self.stop_other_timers();
+        // The user may have moved to another day while the request was in flight.
+        if updated.spent_date == self.current_date.iso()
+            && let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id)
+        {
+            *e = updated;
         }
-        self.booking.hours_read_at = self.now_stamp;
-        // Harvest allows only one running timer at a time;
-        // clear is_running on all other entries so the UI stays
-        // consistent with the server state.
-        for e in &mut self.entries {
-            if e.id == updated.id {
-                *e = updated.clone();
-            } else {
-                e.is_running = false;
-            }
-        }
-        Task::none()
+        stopped
     }
 
     /// Stores the stopped entry; ignores responses for another date.
     fn on_timer_stopped(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
-        let Some(updated) = self.take_own_answer(result) else {
-            return Task::none();
-        };
-        // discard stale responses for a different date.
-        if updated.spent_date != self.current_date.iso() {
-            return Task::none();
-        }
-        if let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id) {
+        let date = result.as_ref().map(|e| Date::parse_iso(&e.spent_date));
+        let date = date.ok().flatten();
+        // The user may have moved to another day while the request was in flight.
+        let what = "The timer was not stopped";
+        if let Some(updated) = self.take_own_answer(what, result)
+            && updated.spent_date == self.current_date.iso()
+            && let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id)
+        {
             *e = updated;
         }
-        Task::none()
+        date.map_or_else(Task::none, |date| self.follow_own_booking(date))
     }
 
     /// Fills the hours input with the gap between the work-day timer and the booked hours.

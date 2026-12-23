@@ -2,7 +2,7 @@
 //! and, after an error, again, so double days and days left behind are named.
 
 use super::{
-    Change, CreateTimeEntry, EasyHarvest, Message, Person, Task, TimeEntry, VacationForm,
+    Change, CreateTimeEntry, EasyHarvest, Message, Page, Person, Task, TimeEntry, VacationForm,
     VacationMsg,
 };
 use easy_harvest_core::holidays::swiss_public_holidays;
@@ -406,7 +406,8 @@ impl EasyHarvest {
         self.before_leaving(Change::Vacation, answer)
     }
 
-    /// Shows a failed booking in the form that sent it, else in the banner. The list is loaded
+    /// Shows a failed booking in the form that sent it, and in the banner when that form is not on
+    /// screen. The list is loaded
     /// again when days may have stayed.
     pub(super) fn on_vacation_booking_failed(
         &mut self,
@@ -414,20 +415,25 @@ impl EasyHarvest {
     ) -> Task<Message> {
         self.leaving.note_failure(error.banner_text());
         let own_form = self.vacation.form.as_mut().filter(|f| f.submitting);
+        let is_in_form = own_form.is_some();
         if let Some(form) = own_form {
             form.submitting = false;
             form.error = Some(error.to_string());
             form.allow_double = matches!(error, VacationBookingError::AlreadyBooked(_));
-        } else {
+        }
+        if !is_in_form || self.page != Page::Vacation {
             super::append_banner(&mut self.error_banner, error.banner_text());
         }
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         match error {
-            VacationBookingError::Leftovers { .. } | VacationBookingError::Unchecked { .. } => {
+            VacationBookingError::Leftovers { days, .. }
+            | VacationBookingError::Unchecked { days, .. } => {
+                let left = days.first();
+                let follow = left.map_or_else(Task::none, |day| self.follow_own_booking(*day));
+                if self.impersonating.is_some() {
+                    return follow;
+                }
                 self.vacation_gen += 1;
-                self.load_vacation_task()
+                Task::batch([follow, self.load_vacation_task()])
             }
             VacationBookingError::AlreadyBooked(_) | VacationBookingError::NotBooked(_) => {
                 Task::none()

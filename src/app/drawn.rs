@@ -76,13 +76,19 @@ pub(super) async fn enter_in(app: &EasyHarvest, text: &str) -> Vec<Message> {
 
 /// What each text field of `app` shows; a field does not tell its placeholder.
 pub(super) async fn fields(app: &EasyHarvest) -> Vec<String> {
+    let fields = fields_in(app, 520.0).await;
+    fields.into_iter().map(|(shown, _)| shown).collect()
+}
+
+/// [`fields`] in a window of `width`, and where they are.
+pub(super) async fn fields_in(app: &EasyHarvest, width: f32) -> Vec<(String, Rectangle)> {
     let mut renderer = new_renderer().await;
     let view = app.view(window::Id::unique());
-    let size = Size::new(520.0, 1600.0);
+    let size = Size::new(width, 1600.0);
     let mut window = UserInterface::build(view, size, Cache::new(), &mut renderer);
     let mut fields = Fields(Vec::new());
     window.operate(&renderer, &mut fields);
-    fields.0.into_iter().map(|(shown, _)| shown).collect()
+    fields.0
 }
 
 /// Collects every text of a view and where it is.
@@ -155,4 +161,44 @@ pub(super) async fn drawn_on(
 pub(super) async fn shown(app: &EasyHarvest) -> Vec<String> {
     let texts = texts_in(app.view(window::Id::unique()), 520.0).await;
     texts.into_iter().map(|(text, _)| text).collect()
+}
+
+/// Clicks on the first button `label` and sends what the click says.
+pub(super) async fn click(app: &mut EasyHarvest, label: &str) {
+    clicks(app, label, 1).await;
+}
+
+/// [`click`], and once more on the same point.
+pub(super) async fn double_click(app: &mut EasyHarvest, label: &str) {
+    clicks(app, label, 2).await;
+}
+
+async fn clicks(app: &mut EasyHarvest, label: &str, count: usize) {
+    let mut renderer = new_renderer().await;
+    let mut point = None;
+    for _ in 0..count {
+        let mut messages = Vec::new();
+        {
+            let view = app.view(window::Id::unique());
+            let size = Size::new(520.0, 4000.0);
+            let mut window = UserInterface::build(view, size, Cache::new(), &mut renderer);
+            let mut texts = Texts(Vec::new());
+            window.operate(&renderer, &mut texts);
+            let point = *point.get_or_insert_with(|| {
+                let found = texts.0.iter().find(|(text, _)| text == label);
+                let (_, bounds) = found.unwrap_or_else(|| panic!("no {label}: {:?}", texts.0));
+                bounds.center()
+            });
+            let events = [
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ];
+            let cursor = mouse::Cursor::Available(point);
+            let clipboard = &mut clipboard::Null;
+            let _ = window.update(&events, cursor, &mut renderer, clipboard, &mut messages);
+        }
+        for message in messages {
+            drop(app.update(message));
+        }
+    }
 }

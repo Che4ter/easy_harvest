@@ -322,7 +322,7 @@ async fn assert_not_shown(app: &EasyHarvest, text: &str) {
     assert!(!has(&texts, text), "{text}: {texts:?}");
 }
 
-/// Every file below `dir` with its bytes.
+/// Every file below `dir` with its bytes; the names have `/` on every system.
 fn files(dir: &Path) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
     let mut folders = vec![dir.to_path_buf()];
@@ -332,7 +332,8 @@ fn files(dir: &Path) -> BTreeMap<String, String> {
             if path.is_dir() {
                 folders.push(path);
             } else {
-                let name = path.strip_prefix(dir).unwrap().display().to_string();
+                let name = path.strip_prefix(dir).unwrap().display();
+                let name = name.to_string().replace(std::path::MAIN_SEPARATOR, "/");
                 found.insert(name, std::fs::read_to_string(&path).unwrap());
             }
         }

@@ -1,9 +1,11 @@
 //! The hours booked on the shown day while a Harvest timer may be running, and which pages must
 //! reload after a booking.
 
+use super::entry_save::SaveError;
 use super::{EasyHarvest, Message, Page, Task, TimeEntry};
-use easy_harvest_core::time::Timestamp;
-use std::collections::BTreeSet;
+use easy_harvest_core::time::{Date, Timestamp};
+use std::collections::BTreeMap;
+use std::fmt::Display;
 
 #[cfg(test)]
 mod tests;
@@ -15,8 +17,8 @@ pub struct BookingState {
     pub last_request: u64,
     /// When the hours of the running entry were last read from Harvest.
     pub hours_read_at: Timestamp,
-    /// The entries whose deletion Harvest has not answered yet.
-    deleting: BTreeSet<i64>,
+    /// The entries whose deletion Harvest has not answered yet, with their dates.
+    deleting: BTreeMap<i64, Date>,
 }
 
 impl BookingState {
@@ -25,18 +27,20 @@ impl BookingState {
         Self {
             last_request: 0,
             hours_read_at: now,
-            deleting: BTreeSet::new(),
+            deleting: BTreeMap::new(),
         }
     }
 
-    /// Notes the request that deletes entry `id`; `false` when one is on its way.
-    pub(super) fn start_deletion(&mut self, id: i64) -> bool {
-        self.deleting.insert(id)
+    /// Notes the request that deletes entry `id` of `date`; `false` when one is on its way.
+    pub(super) fn start_deletion(&mut self, id: i64, date: Date) -> bool {
+        self.deleting.insert(id, date).is_none()
     }
 
-    /// Harvest has answered the request that deletes entry `id`.
-    pub(super) fn end_deletion(&mut self, id: i64) {
-        self.deleting.remove(&id);
+    /// Harvest has answered the request that deletes entry `id` with `result`; returns its date
+    /// when it can be gone.
+    pub(super) fn end_deletion(&mut self, id: i64, result: &Result<(), SaveError>) -> Option<Date> {
+        let date = self.deleting.remove(&id);
+        date.filter(|_| !matches!(result, Err(SaveError::Refused(_))))
     }
 
     /// Forgets the deletions of the account that was left: their answers do not count any more.
@@ -48,7 +52,7 @@ impl BookingState {
 impl EasyHarvest {
     /// Whether the request that deletes entry `id` has no answer yet.
     pub(crate) fn is_deleting_entry(&self, id: i64) -> bool {
-        self.booking.deleting.contains(&id)
+        self.booking.deleting.contains_key(&id)
     }
 
     /// The hours of `entry` now: a running one has grown since Harvest sent its hours.
@@ -97,6 +101,22 @@ impl EasyHarvest {
             .unbooked_hours(booked, self.now_stamp, &self.zone)
     }
 
+    /// Another timer was started, so Harvest has stopped every other one: the entries keep the hours
+    /// they have now, and one of an earlier day has ended too.
+    pub(super) fn stop_other_timers(&mut self) -> Task<Message> {
+        let mut stopped = self.running_since.take().map(|timer| timer.date);
+        let hours: Vec<_> = self.entries.iter().map(|e| self.live_hours(e)).collect();
+        for (entry, hours) in self.entries.iter_mut().zip(hours) {
+            if entry.is_running {
+                stopped = stopped.or(Date::parse_iso(&entry.spent_date));
+            }
+            entry.hours = hours;
+            entry.is_running = false;
+        }
+        self.booking.hours_read_at = self.now_stamp;
+        stopped.map_or_else(Task::none, |date| self.follow_own_booking(date))
+    }
+
     /// After a booking, or a new day: the Vacation, Billable, Projects and Bookings pages load
     /// again when they are next opened.
     pub(super) fn mark_booked_pages_stale(&mut self) {
@@ -107,17 +127,16 @@ impl EasyHarvest {
     }
 
     /// What Harvest answered to a change of an own booking, for the page to take over. A failure
-    /// is told in the banner; Harvest can have made the change all the same, so the other pages
+    /// is told in the banner, as `what`; Harvest can have made the change all the same, so the other pages
     /// load again. `None` also while a member of the team is shown: the lists hold their bookings.
-    pub(super) fn take_own_answer<T>(&mut self, result: Result<T, String>) -> Option<T> {
+    pub(super) fn take_own_answer<T, E: Display>(
+        &mut self,
+        what: &str,
+        result: Result<T, E>,
+    ) -> Option<T> {
         self.mark_booked_pages_stale();
-        match result {
-            Ok(answer) => self.impersonating.is_none().then_some(answer),
-            Err(e) => {
-                self.error_banner = Some(e);
-                None
-            }
-        }
+        self.note_outcome(what, &result);
+        result.ok().filter(|_| self.impersonating.is_none())
     }
 
     /// Reloads the open page if it is one of those and stale.

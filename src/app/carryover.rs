@@ -21,23 +21,23 @@ use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::{
     CalculatedWith, ComputedCarryover, PensumHistory, PersonPensum,
 };
-use easy_harvest_core::time::Date;
+use easy_harvest_core::time::{Date, Timestamp};
 use easy_harvest_harvest::client::HarvestError;
 use easy_harvest_store::{NotTakenOver, Tracked};
 
+mod new_day;
 #[cfg(test)]
 pub(super) mod tests;
 
 /// How the banner for the user ends, after the cause.
-const OWN_CARRYOVER_FAILED: &str =
-    ", so your balance is not complete. It is tried again tomorrow and at the next start.";
+const OWN_CARRYOVER_FAILED: &str = ", so your balance is not complete. The app tries again later.";
 
 fn is_own_failure(line: &str) -> bool {
     line.ends_with(OWN_CARRYOVER_FAILED)
 }
 
 /// The banner for team members; one line for all of them, since one cause fails them all.
-const TEAM_CARRYOVER_FAILED: &str = "The carryover of some team members could not be updated, so their balances are not complete. It is tried again tomorrow and at the next start.";
+const TEAM_CARRYOVER_FAILED: &str = "The carryover of some team members could not be updated, so their balances are not complete. The app tries again later.";
 
 /// How long after the first start with a history the file with the adjustments may still be on its way.
 const DAYS_FOR_ADJUSTMENTS: i64 = 7;
@@ -69,6 +69,8 @@ pub(super) struct CarryoverJobs {
     running: HashMap<Person, Job>,
     /// Whose last job failed or could not be saved; it is tried again on the next day.
     failed: HashSet<Person>,
+    /// When the jobs of a new day started, until those that failed got their second try.
+    new_day_at: Option<Timestamp>,
     /// Members are calculated one after the other: Harvest allows 100 requests in 15 seconds, and
     /// a team has many years to load.
     team_turn: Arc<Semaphore>,
@@ -80,6 +82,7 @@ impl Default for CarryoverJobs {
             last_number: 0,
             running: HashMap::new(),
             failed: HashSet::new(),
+            new_day_at: None,
             team_turn: Arc::new(Semaphore::new(1)),
         }
     }
@@ -95,6 +98,7 @@ impl CarryoverJobs {
     pub(super) fn stop_all(&mut self) {
         self.running.clear();
         self.failed.clear();
+        self.new_day_at = None;
     }
 
     /// The job this answer belongs to, `None` for one that was stopped or replaced.
@@ -284,6 +288,7 @@ impl EasyHarvest {
             }
             Person::Member(_) => append_banner_once(banner, TEAM_CARRYOVER_FAILED),
         }
+        self.hide_closed_lines();
     }
 
     /// Forgets the last failure of `who` with its line in the banner. The one line of the team
@@ -292,9 +297,14 @@ impl EasyHarvest {
         let failed = &mut self.carryover_jobs.failed;
         failed.remove(&who);
         match who {
-            Person::Own => remove_banner_lines(&mut self.error_banner, is_own_failure),
+            Person::Own => {
+                remove_banner_lines(&mut self.error_banner, is_own_failure);
+                self.forget_closed_lines(is_own_failure);
+            }
             Person::Member(_) if failed.iter().all(|who| *who == Person::Own) => {
-                remove_banner_lines(&mut self.error_banner, |line| line == TEAM_CARRYOVER_FAILED);
+                let is_theirs = |line: &str| line == TEAM_CARRYOVER_FAILED;
+                remove_banner_lines(&mut self.error_banner, is_theirs);
+                self.forget_closed_lines(is_theirs);
             }
             Person::Member(_) => {}
         }
@@ -329,6 +339,9 @@ impl EasyHarvest {
     pub(super) fn on_carryover_reset(&mut self, who: Person) -> Task<Message> {
         if !self.mark_carryovers(|h, files| mark_everything(h, who, &files.settings, &files.team)) {
             return Task::none();
+        }
+        if who == Person::Own {
+            self.forget_not_counted();
         }
         self.start_carryover_job(who)
     }
@@ -487,25 +500,6 @@ impl EasyHarvest {
         self.start_carryover_jobs_of(|_| true)
     }
 
-    /// After the date moved forward from `previous`: starts the jobs of everyone when the last year
-    /// became a past one or a late history `arrived`. On any other day those that failed are tried
-    /// again, with those that are due after what `arrived`.
-    pub(super) fn follow_day_with_carryover_jobs(
-        &mut self,
-        previous: Date,
-        arrived: &Arrived,
-    ) -> Task<Message> {
-        if self.harvest_user_id.is_none() {
-            return Task::none();
-        }
-        if self.now.date().year() > previous.year() || arrived.is_first_history {
-            return self.start_carryover_jobs();
-        }
-        let mut wanted = self.carryover_jobs.failed.clone();
-        wanted.extend(self.due_carryover_jobs(arrived));
-        self.start_carryover_jobs_of(|who| wanted.contains(who))
-    }
-
     /// Starts the jobs that are due after what `arrived`; after a late history those of a start.
     pub(super) fn start_due_carryover_jobs(&mut self, arrived: &Arrived) -> Task<Message> {
         if self.harvest_user_id.is_none() {
@@ -586,6 +580,7 @@ impl EasyHarvest {
     /// Calculates the past years of `who` that are missing, marked or may have changed, in one
     /// task. It replaces a job of `who` that still runs.
     pub(super) fn start_carryover_job(&mut self, who: Person) -> Task<Message> {
+        self.say_closed_lines_again();
         self.run_carryover_job(who, Repeat::Once)
     }
 
@@ -706,6 +701,7 @@ impl EasyHarvest {
             return Task::none();
         }
         let before = self.computed_carryover(who);
+        let calculated = years.keys().copied().collect();
         let saved = self.change_history(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.extend(years);
@@ -715,7 +711,12 @@ impl EasyHarvest {
             }
         });
         match saved {
-            Ok(()) => self.settle_carryover(who),
+            Ok(()) => {
+                self.settle_carryover(who);
+                if who == Person::Own {
+                    self.forget_counted(&calculated);
+                }
+            }
             Err(HistorySaveError::Store(e)) => {
                 let cause = super::report(&e);
                 self.carryover_failed(who, &format!("The carryover could not be saved ({cause})"));

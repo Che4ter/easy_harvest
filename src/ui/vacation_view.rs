@@ -6,8 +6,8 @@ use super::delete_question::{DeleteButton, Deletion};
 use super::{
     ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, caption,
-    input_style, is_nothing, list_row_style, month_abbr, nav_arrow_btn, primary_btn, refresh_btn,
-    stat_chip, toggle_active_style, toggle_inactive_style, unsigned,
+    card_btn_sm, input_style, is_nothing, list_row_style, month_abbr, nav_arrow_btn, primary_btn,
+    refresh_btn, stat_chip, toggle_active_style, toggle_inactive_style, unsigned,
 };
 use crate::app::{
     EasyHarvest, ListEntry, Message, Person, VacationForm, VacationMsg, VacationSummary,
@@ -65,8 +65,18 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .collect();
     vac_entries.sort_by(|a, b| a.spent_date.cmp(&b.spent_date));
 
-    // Zeros while it is not computed.
-    let summary = state.vacation.summary.clone().unwrap_or_default();
+    let is_loaded = state.vacation.is_loaded || !state.vacation.entries.is_empty();
+    let summary = state.vacation.summary.as_ref().filter(|_| is_loaded);
+    let (figures, entries) = if let Some(summary) = summary {
+        let figures = column![
+            summary_row(summary, daily_hours),
+            caption(entitlement_text(year, summary, daily_hours)),
+        ];
+        let entries = entries_list(state, &vac_entries, &hours);
+        (figures.spacing(SECTION_GAP), Some(entries))
+    } else {
+        (column![muted_line("Not loaded.")], None)
+    };
 
     // Add form
     let form_el: Element<Message> = match &state.vacation.form {
@@ -78,10 +88,9 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         column![
             year_row,
             super::pensum_view::carryover_note(state, state.shown_person()),
-            summary_row(&summary, daily_hours),
-            caption(entitlement_text(year, &summary, daily_hours)),
+            figures,
             form_el,
-            entries_list(state, &vac_entries, &hours),
+            entries,
             super::extra_vacation_view::year_section(state, year),
         ]
         .spacing(SECTION_GAP)
@@ -94,19 +103,15 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 /// Year navigation row: previous/next year, refresh, and the add button if vacation can be booked.
 fn year_nav_row(state: &EasyHarvest, can_book: bool) -> Row<'_, Message> {
     let year = state.vacation.year;
-    let add_label = if state.vacation.form.is_some() {
-        "× Cancel"
-    } else {
-        "+ Add"
-    };
-    // While a booking runs its form stays, so its result has a place.
-    let add_msg = match &state.vacation.form {
-        Some(form) if form.submitting => None,
-        Some(_) => Some(Message::Vacation(VacationMsg::HideForm)),
-        None => Some(Message::Vacation(VacationMsg::ShowForm)),
-    };
 
-    let mut year_row = row![
+    // "Cancel" is in the form: here the second click of a double click would close it again.
+    // "Refresh" does not move into this place either.
+    let add = (can_book && state.vacation.form.is_none()).then(|| {
+        let add = primary_btn("+ Add").on_press(Message::Vacation(VacationMsg::ShowForm));
+        row![add, Space::new().width(8)]
+    });
+
+    row![
         nav_arrow_btn("‹").on_press(Message::Vacation(VacationMsg::YearPrev)),
         Space::new().width(10).height(10),
         text(year.to_string())
@@ -116,19 +121,19 @@ fn year_nav_row(state: &EasyHarvest, can_book: bool) -> Row<'_, Message> {
         Space::new().width(10).height(10),
         nav_arrow_btn("›").on_press(Message::Vacation(VacationMsg::YearNext)),
         Space::new().width(Length::Fill),
+        add,
         refresh_btn("↻  Refresh").on_press_maybe(if state.loading {
             None
         } else {
             Some(Message::Vacation(VacationMsg::Refresh))
         }),
     ]
-    .align_y(Alignment::Center);
-    if can_book {
-        year_row = year_row
-            .push(Space::new().width(8).height(8))
-            .push(primary_btn(add_label).on_press_maybe(add_msg));
-    }
-    year_row
+    .align_y(Alignment::Center)
+}
+
+/// What there is to say in the place of the figures.
+fn muted_line(line: &str) -> text::Text<'_> {
+    text(line).font(FONT_REGULAR).size(13).color(TEXT_MUTED)
 }
 
 /// Page showing only the year row, one muted line of text and the button that helps.
@@ -138,13 +143,9 @@ fn year_row_notice<'a>(
     help: Option<button::Button<'a, Message>>,
 ) -> Element<'a, Message> {
     scrollable(
-        column![
-            year_row,
-            text(notice).font(FONT_REGULAR).size(13).color(TEXT_MUTED),
-            help,
-        ]
-        .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING_END),
+        column![year_row, muted_line(notice), help,]
+            .spacing(SECTION_GAP)
+            .padding(PAGE_PADDING_END),
     )
     .height(Length::Fill)
     .into()
@@ -287,6 +288,10 @@ fn vacation_form_view<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Elemen
             .into()
     };
 
+    // While a booking runs its form stays, so its result has a place.
+    let cancel = (!form.submitting).then_some(Message::Vacation(VacationMsg::HideForm));
+    let cancel_btn = card_btn_sm("Cancel").on_press_maybe(cancel);
+
     let form_content = column![
         date_inputs(form),
         day_type_row(form, full_label, half_label),
@@ -294,7 +299,9 @@ fn vacation_form_view<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Elemen
         hint,
         planned_el,
         error_el,
-        row![submit_btn].align_y(Alignment::Center),
+        row![submit_btn, cancel_btn]
+            .spacing(8)
+            .align_y(Alignment::Center),
     ]
     .spacing(10);
 
@@ -394,6 +401,9 @@ fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Element<'a, M
 }
 
 /// Vacation form: the From / To date inputs.
+/// What the field "To" shows while it is empty.
+pub(crate) const TO_EXAMPLE: &str = "DD.MM.YYYY, empty for one day";
+
 fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
     row![
         column![
@@ -409,7 +419,7 @@ fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
         Space::new().width(10).height(10),
         column![
             super::field_label("To"),
-            text_input("DD.MM.YYYY  (same as From = single day)", &form.to_input)
+            text_input(TO_EXAMPLE, &form.to_input)
                 .style(input_style)
                 .size(13)
                 .padding([8, 10])

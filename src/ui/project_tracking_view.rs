@@ -5,18 +5,19 @@ use iced::widget::{
 };
 use iced::{Alignment, Color, Element, Length};
 
+use super::delete_question::{DeleteButton, Deletion};
 use super::project_picker;
 use super::search_field::search_field;
 use super::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
-    OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
-    badge, caption, card_btn_sm, card_style, field_label, format_hhmm, input_style, nav_arrow_btn,
-    outline_btn_sm, primary_btn, progress_bar, refresh_btn, section_heading, stacked_progress_bar,
-    toggle_active_style, toggle_inactive_style,
+    OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, SURFACE_RAISED, TEXT_MUTED,
+    TEXT_PRIMARY, badge, caption, card_btn_sm, card_style, field_label, format_hhmm, input_style,
+    nav_arrow_btn, outline_btn_sm, primary_btn, progress_bar, refresh_btn, section_heading,
+    stacked_progress_bar, toggle_active_style, toggle_inactive_style, unseen_badge,
 };
 use crate::app::{
-    BudgetForm, BudgetSummary, DragState, EasyHarvest, ManagedLoad, Message, ProjectTrackingMsg,
-    SplitState, managed_card_title, without_full_stop,
+    BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad, Message, Person,
+    ProjectTrackingMsg, SplitState, managed_card_title, without_full_stop,
 };
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit, Segment};
 
@@ -43,12 +44,11 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     ]
     .align_y(Alignment::Center);
 
-    let form_btn = if pt.form.is_some() {
-        outline_btn_sm("Cancel").on_press(Message::ProjectTracking(ProjectTrackingMsg::HideForm))
-    } else {
+    // "Cancel" is in the form: here the second click of a double click would close it again.
+    let form_btn = pt.form.is_none().then(|| {
         outline_btn_sm("+ Add manual budget")
             .on_press(Message::ProjectTracking(ProjectTrackingMsg::ShowForm))
-    };
+    });
     let search_row = row![
         search_field("Search project or client…", &pt.search, |text| {
             Message::ProjectTracking(ProjectTrackingMsg::SearchChanged(text))
@@ -244,7 +244,7 @@ fn card(state: &EasyHarvest, key: CardKey, place: Place) -> Option<Element<'_, M
         }
         CardKey::Manual(id) => {
             if let Some(summary) = pt.summaries.iter().find(|s| s.budget.id == id) {
-                return Some(budget_card(summary, place));
+                return Some(budget_card(state, summary, place));
             }
             let b = pt
                 .budgets
@@ -252,6 +252,7 @@ fn card(state: &EasyHarvest, key: CardKey, place: Place) -> Option<Element<'_, M
                 .iter()
                 .find(|b| b.id == id)?;
             Some(empty_budget_card(
+                state,
                 b.id,
                 &b.name,
                 b.budget_hours,
@@ -514,8 +515,26 @@ fn managed_card<'a>(
     card_shell(body, key, place)
 }
 
-fn manual_header(id: u64, name: &str, place: Place) -> iced::widget::Row<'_, Message> {
-    row![
+fn manual_header<'a>(
+    state: &EasyHarvest,
+    id: u64,
+    name: &str,
+    place: Place,
+) -> Element<'a, Message> {
+    let deletion = Deletion::new(
+        state,
+        Person::Own,
+        ListEntry::Budget(id),
+        DeleteButton::Card,
+        Message::ProjectTracking(ProjectTrackingMsg::DeleteBudget(id)),
+    );
+    // The question would cut it in the middle; without it the lines of a long name would move.
+    let badge = if deletion.is_asking() {
+        unseen_badge("Manual")
+    } else {
+        badge("Manual")
+    };
+    let header = row![
         // Fill width so a long name wraps instead of pushing the buttons out.
         container(
             row![
@@ -523,7 +542,7 @@ fn manual_header(id: u64, name: &str, place: Place) -> iced::widget::Row<'_, Mes
                     .font(FONT_SEMIBOLD)
                     .size(14)
                     .color(TEXT_PRIMARY),
-                badge("Manual"),
+                badge,
             ]
             .spacing(6)
             .align_y(Alignment::Center)
@@ -532,12 +551,11 @@ fn manual_header(id: u64, name: &str, place: Place) -> iced::widget::Row<'_, Mes
         .width(Length::Fill),
         card_btn_sm("Edit").on_press(Message::ProjectTracking(ProjectTrackingMsg::EditBudget(id))),
         visibility_btn(CardKey::Manual(id), place),
-        card_btn_sm("Delete").on_press(Message::ProjectTracking(ProjectTrackingMsg::DeleteBudget(
-            id
-        ))),
+        deletion.button(),
     ]
     .spacing(6)
-    .align_y(Alignment::Center)
+    .align_y(Alignment::Center);
+    deletion.over(header, SURFACE_RAISED)
 }
 
 /// Split segments a manual card shows as a stacked bar with legend. Empty
@@ -555,7 +573,11 @@ fn manual_split_segments(summary: &BudgetSummary) -> Vec<(&Segment, Color)> {
     }
 }
 
-fn budget_card(summary: &BudgetSummary, place: Place) -> Element<'_, Message> {
+fn budget_card<'a>(
+    state: &EasyHarvest,
+    summary: &'a BudgetSummary,
+    place: Place,
+) -> Element<'a, Message> {
     let pct = summary.pct_used;
     let bar_color = usage_color(pct);
 
@@ -570,7 +592,7 @@ fn budget_card(summary: &BudgetSummary, place: Place) -> Element<'_, Message> {
     };
 
     let mut body = column![
-        manual_header(summary.budget.id, &summary.budget.name, place),
+        manual_header(state, summary.budget.id, &summary.budget.name, place),
         bar
     ]
     .spacing(8);
@@ -614,6 +636,7 @@ enum Hours<'a> {
 }
 
 fn empty_budget_card<'a>(
+    state: &EasyHarvest,
     id: u64,
     name: &'a str,
     budget_hours: f64,
@@ -627,7 +650,7 @@ fn empty_budget_card<'a>(
         Hours::Missing(Some(reason)) => (budget, Some(not_loaded("The hours", reason))),
     };
     let budget = text(budget).font(FONT_REGULAR).size(13).color(TEXT_MUTED);
-    let body = column![manual_header(id, name, place), budget]
+    let body = column![manual_header(state, id, name, place), budget]
         .push(note.map(caption))
         .spacing(6);
     card_shell(body, CardKey::Manual(id), place)
@@ -684,8 +707,14 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
             suggestions,
             chips,
             error_el,
-            primary_btn("Save Budget")
-                .on_press(Message::ProjectTracking(ProjectTrackingMsg::FormSubmit)),
+            row![
+                primary_btn("Save Budget")
+                    .on_press(Message::ProjectTracking(ProjectTrackingMsg::FormSubmit)),
+                card_btn_sm("Cancel")
+                    .on_press(Message::ProjectTracking(ProjectTrackingMsg::HideForm)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ]
         .spacing(8),
     )

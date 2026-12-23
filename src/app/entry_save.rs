@@ -28,12 +28,14 @@ pub struct CreatedEntry {
     pub timer_error: Option<SaveError>,
 }
 
-/// Why a save failed, as text for the user.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Why a change in Harvest failed, as text for the user.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SaveError {
-    /// Nothing was saved.
+    /// Nothing was changed.
+    #[error("{0}")]
     Refused(String),
-    /// No usable answer: it may have been saved.
+    /// No usable answer: it may have been changed.
+    #[error("{0}")]
     Unconfirmed(String),
 }
 
@@ -147,6 +149,7 @@ impl EasyHarvest {
             Err(e) => return self.on_save_failed(SaveKind::Create, request, &e),
         };
         self.mark_booked_pages_stale();
+        let mut follow = vec![self.follow_own_booking(request.date)];
         // A create submitted as the lead can still be in flight when
         // impersonation starts; without this guard the response would
         // push the lead's own entry into the member's displayed list.
@@ -154,10 +157,7 @@ impl EasyHarvest {
             self.apply_booking_to_budgets(None, Some(&entry));
             // Harvest stops any other timer when a new one starts.
             if entry.is_running {
-                self.booking.hours_read_at = self.now_stamp;
-                for e in &mut self.entries {
-                    e.is_running = false;
-                }
+                follow.push(self.stop_other_timers());
             }
             // The user may have moved to another day while the request was in flight, or back to
             // this one, which then already lists the entry.
@@ -170,16 +170,15 @@ impl EasyHarvest {
         }
         let own_form = self.close_form_of(request);
         let Some(error) = timer_error else {
-            return Task::none();
+            return Task::batch(follow);
         };
         let text = timer_text(&error);
         self.show_banner(text.clone());
         self.leaving.note_failure(text);
         if own_form && matches!(error, SaveError::Unconfirmed(_)) {
-            self.reload_day()
-        } else {
-            Task::none()
+            follow.push(self.reload_day());
         }
+        Task::batch(follow)
     }
 
     /// Replaces the entry in the day's list and updates the budget bookings, then closes the
@@ -205,7 +204,7 @@ impl EasyHarvest {
             }
         }
         self.close_form_of(request);
-        Task::none()
+        self.follow_own_booking(request.date)
     }
 
     /// Unlocks the form that sent the request and shows the error in it, or in the banner when
@@ -218,24 +217,27 @@ impl EasyHarvest {
     ) -> Task<Message> {
         self.leaving.note_failure(banner_text(request.date, error));
         let unconfirmed = matches!(error, SaveError::Unconfirmed(_));
-        if unconfirmed {
+        let follow = if unconfirmed {
             self.mark_booked_pages_stale();
-        }
+            self.follow_own_booking(request.date)
+        } else {
+            Task::none()
+        };
         let Some(form) = self
             .entry_form
             .as_mut()
             .filter(|f| f.request == request.number)
         else {
             self.show_banner(banner_text(request.date, error));
-            return Task::none();
+            return follow;
         };
         form.submitting = false;
         form.error = Some(form_text(kind, error));
         form.check_day = unconfirmed && kind == SaveKind::Create;
         if unconfirmed {
-            self.reload_day()
+            Task::batch([follow, self.reload_day()])
         } else {
-            Task::none()
+            follow
         }
     }
 
@@ -252,6 +254,7 @@ impl EasyHarvest {
 
     /// Asks Harvest for the shown day again; the list stays until the answer arrives.
     pub(super) fn reload_day(&mut self) -> Task<Message> {
+        self.say_closed_lines_again();
         self.entries_gen += 1;
         self.load_entries_task()
     }
@@ -341,13 +344,12 @@ impl EasyHarvest {
 
         // Record usage in favorites
         self.favorites.record_use(opt.project_id, opt.task_id);
-        if let Err(e) = super::stores::save_store(
+        let saved = super::stores::save_store(
             &mut self.favorites,
             &self.settings.data_dir,
             &mut self.error_banner,
-        ) {
-            self.error_banner = Some(format!("Failed to save favorites: {e}"));
-        }
+        );
+        self.note_outcome("Failed to save favorites", &saved);
         self.recompute_project_options();
 
         let answer = if let Some(edit_id) = editing_id {

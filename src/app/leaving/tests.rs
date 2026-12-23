@@ -2,10 +2,11 @@ use super::super::harvest_stub::{
     NOBODY, client, connected, entry, entry_json, entry_msg, messages, no_entries, stub,
 };
 use super::super::{
-    CreatedEntry, EntryMsg, NavMsg, Page, SaveError, SaveRequest, VacationBookingError, VacationMsg,
+    CreatedEntry, EntryMsg, ExtraVacationMsg, NavMsg, Person, ProjectTrackingMsg, SaveError,
+    SaveRequest, SettingsMsg, StatsMsg, TeamMsg, VacationBookingError, VacationMsg, WorkDayMsg,
 };
 use super::*;
-use crate::app::drawn::shown;
+use crate::app::drawn::{click, double_click, shown};
 use crate::logging::capture::capture_log;
 use easy_harvest_update::installer::UpdateAssets;
 use iced::futures::{FutureExt, StreamExt};
@@ -160,6 +161,7 @@ async fn a_wish_given_up_says_why_on_every_page() {
 
     // Without a wish to quit the form alone says it.
     let (mut app, _booking) = booking(dir.path(), NOBODY);
+    app.page = Page::Vacation;
     drop(app.update(booked(Err(leftovers()))));
     assert_eq!(app.error_banner, None);
 }
@@ -182,7 +184,8 @@ async fn a_failed_booking_of_an_account_that_was_left_is_told_all_the_same() {
             app.client = Some(client(NOBODY));
         }
         let log = capture_log(|| assert!(!exits(app.update(answer))));
-        assert!(log.contains("16.01.2025"), "{log}");
+        assert!(log.contains("change=\"vacation booking\""), "{log}");
+        assert!(!log.contains("16.01.2025"), "{log}");
         assert!(!exits(app.update(finished(Change::Vacation))));
         let banner = app.error_banner.clone().unwrap();
         assert!(banner.contains("Still booked: 16.01.2025"), "{banner}");
@@ -236,8 +239,14 @@ async fn a_failed_entry_of_an_account_that_was_left_is_told_all_the_same() {
 async fn a_deletion_that_fails_for_an_account_that_was_left_lets_the_app_end() {
     let dir = tempfile::tempdir().unwrap();
     for deleted in [
-        entry_msg(EntryMsg::Deleted(5, Err("API error (404)".into()))),
-        Message::Vacation(VacationMsg::EntryDeleted(5, Err("API error (404)".into()))),
+        entry_msg(EntryMsg::Deleted(
+            5,
+            Err(SaveError::Refused("API error (404)".into())),
+        )),
+        Message::Vacation(VacationMsg::EntryDeleted(
+            5,
+            Err(SaveError::Refused("API error (404)".into())),
+        )),
     ] {
         let (mut app, _booking) = booking(dir.path(), NOBODY);
         let answer = of_account(&app, deleted).await;
@@ -484,14 +493,168 @@ async fn an_update_is_installed_after_the_booking() {
     drop(app.update(booked(Ok(()))));
     drop(app.update(finished(Change::Vacation)));
     assert!(matches!(app.update_state, UpdateState::Installing { .. }));
+}
 
-    // The restart would take the error of the booking away.
+/// The restart would take the error away, but there is no need to load the version twice.
+#[tokio::test]
+async fn a_change_that_fails_keeps_the_downloaded_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let failure = || VacationBookingError::NotBooked("Harvest did not answer.".into());
     let (mut app, _booking) = booking(dir.path(), NOBODY);
     download(&mut app);
-    let failure = VacationBookingError::NotBooked("Harvest did not answer.".into());
-    drop(app.update(booked(Err(failure))));
-    drop(app.update(finished(Change::Vacation)));
-    assert!(matches!(app.update_state, UpdateState::Available { .. }));
+    send(&mut app, Message::QuitApp);
+    send(&mut app, booked(Err(failure())));
+    send(&mut app, finished(Change::Vacation));
+    assert_eq!(app.leaving_notice(), None, "the wish to quit is over");
+    assert!(!app.is_installing());
+    let texts = shown(&app).await;
+    let waits = waits_for_form_on("Vacation");
+    assert!(texts.contains(&waits), "{texts:?}");
+    send(&mut app, Message::Vacation(VacationMsg::HideForm));
+    assert!(app.is_installing());
+
+    // Without the form only the banner says what failed.
+    let mut app = connected(dir.path(), NOBODY);
+    let _saving = save(&mut app);
+    send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Vacation)));
+    download(&mut app);
+    let refused = SaveError::Refused("The project is archived.".into());
+    let answer = EntryMsg::Created(request(), Err(refused));
+    send(&mut app, entry_msg(answer));
+    send(&mut app, finished(Change::Entry));
+    send(&mut app, Message::WorkDay(WorkDayMsg::Tick));
+    assert!(app.error_banner.is_some());
+    assert!(!app.is_installing());
+    let texts = shown(&app).await;
+    assert!(
+        texts.iter().any(|t| t == "The update is ready."),
+        "{texts:?}"
+    );
+    click(&mut app, "Restart now").await;
+    assert!(app.is_installing());
+}
+
+/// The page a form is on, how it is opened, and how it is closed again.
+type Form = (&'static str, fn(&mut EasyHarvest), fn(&mut EasyHarvest));
+
+const FORMS: [Form; 8] = [
+    (
+        "Day",
+        |app| send(app, entry_msg(EntryMsg::ShowForm)),
+        |app| send(app, entry_msg(EntryMsg::CancelForm)),
+    ),
+    (
+        "Vacation",
+        |app| send(app, Message::Vacation(VacationMsg::ShowForm)),
+        |app| send(app, Message::Vacation(VacationMsg::HideForm)),
+    ),
+    (
+        "Projects",
+        |app| send(app, Message::ProjectTracking(ProjectTrackingMsg::ShowForm)),
+        |app| send(app, Message::ProjectTracking(ProjectTrackingMsg::HideForm)),
+    ),
+    (
+        "Overtime",
+        |app| send(app, Message::Stats(StatsMsg::ShowAdjForm)),
+        |app| send(app, Message::Stats(StatsMsg::HideAdjForm)),
+    ),
+    (
+        "Settings",
+        |app| send(app, Message::Team(TeamMsg::AdjShowForm(9))),
+        |app| send(app, Message::Team(TeamMsg::AdjHideForm(9))),
+    ),
+    (
+        "Vacation",
+        |app| {
+            let open = ExtraVacationMsg::Open(Person::Own);
+            send(app, Message::ExtraVacation(open));
+        },
+        |app| send(app, Message::ExtraVacation(ExtraVacationMsg::Cancel)),
+    ),
+    (
+        "Settings",
+        |app| send(app, Message::Settings(SettingsMsg::TemplateAddOpen)),
+        |app| send(app, Message::Settings(SettingsMsg::TemplateAddCancel)),
+    ),
+    (
+        "Day",
+        |app| send(app, Message::WorkDay(WorkDayMsg::EditStart)),
+        |app| send(app, Message::WorkDay(WorkDayMsg::EditCancel)),
+    ),
+];
+
+fn send(app: &mut EasyHarvest, message: Message) {
+    drop(app.update(message));
+}
+
+fn waits_for_form_on(page: &str) -> String {
+    format!("The update is ready. Close the form on {page}, or restart now and lose what is typed.")
+}
+
+/// The download takes a while, and the restart would take away what is typed meanwhile.
+#[tokio::test]
+async fn an_update_waits_until_the_open_form_is_closed() {
+    for (nr, (page, open, close)) in FORMS.into_iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        app.settings.holiday_task_ids = vec![1];
+        app.settings.team_lead_mode = true;
+        open(&mut app);
+        download(&mut app);
+        send(&mut app, Message::WorkDay(WorkDayMsg::Tick));
+        assert!(!app.is_installing(), "form {nr}");
+        let texts = shown(&app).await;
+        for text in [&waits_for_form_on(page), "Restart now"] {
+            assert!(texts.iter().any(|shown| shown == text), "{nr}: {texts:?}");
+        }
+        close(&mut app);
+        assert!(app.is_installing(), "form {nr}");
+    }
+}
+
+/// Nobody finds the form of a member while the team is not shown.
+#[test]
+fn an_update_waits_for_the_form_of_a_member_in_team_lead_mode_only() {
+    let forms = [
+        Message::Team(TeamMsg::AdjShowForm(9)),
+        Message::ExtraVacation(ExtraVacationMsg::Open(Person::Member(9))),
+    ];
+    for form in forms {
+        for is_lead in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = connected(dir.path(), NOBODY);
+            let sam = crate::app::tests::team_member(9, "Wheatley");
+            app.team_settings.members.push(sam);
+            app.settings.team_lead_mode = true;
+            send(&mut app, form.clone());
+            app.settings.team_lead_mode = is_lead;
+            download(&mut app);
+            assert_eq!(app.is_installing(), !is_lead, "{form:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn pressing_again_restarts_with_an_open_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    send(&mut app, entry_msg(EntryMsg::ShowForm));
+    download(&mut app);
+    double_click(&mut app, "Restart now").await;
+    assert!(app.is_installing());
+
+    // Not while Harvest has not answered.
+    let (mut app, _booking) = booking(dir.path(), NOBODY);
+    send(&mut app, entry_msg(EntryMsg::ShowForm));
+    download(&mut app);
+    send(&mut app, Message::StartUpdate);
+    assert!(!app.is_installing());
+    assert!(app.leaving_notice().is_some());
+    send(&mut app, booked(Ok(())));
+    send(&mut app, finished(Change::Vacation));
+    assert!(!app.is_installing());
+    send(&mut app, Message::StartUpdate);
+    assert!(app.is_installing());
 }
 
 #[tokio::test]

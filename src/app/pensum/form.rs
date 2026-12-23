@@ -5,7 +5,8 @@ use super::super::person::hours_at;
 use super::super::profile::{is_plausible_year, parse_percentage};
 use super::extra_vacation::{ExtraVacationError, ExtraVacationForm};
 use super::{
-    EasyHarvest, HistorySaveError, Message, Person, Task, entry_mut, old_carryover, percentage_text,
+    EasyHarvest, HistorySaveError, Message, Page, Person, Task, entry_mut, old_carryover,
+    percentage_text,
 };
 use crate::ui::month_name;
 use easy_harvest_core::pensum::{ChangedPeriod, Pensum, PensumChange, Percentage, WorkHours};
@@ -99,6 +100,10 @@ pub enum ListEntry {
     Carryover(i32),
     /// A planned vacation; it is deleted in Harvest.
     Booking(i64),
+    /// A manual budget on the Projects page.
+    Budget(u64),
+    /// The entry template at this place of the list.
+    Template(usize),
     /// The team member with everything that is stored of them.
     Member,
     /// The user's pensum history that is missing: a new one takes its place.
@@ -400,6 +405,13 @@ impl EasyHarvest {
         self.pensum.question.take_if(|open| *open == (who, entry));
     }
 
+    /// Closes the question about any template: it names a place in the list, and another one can
+    /// stand there now.
+    pub(in crate::app) fn close_template_question(&mut self) {
+        let question = &mut self.pensum.question;
+        question.take_if(|(_, entry)| matches!(entry, ListEntry::Template(_)));
+    }
+
     /// Closes the question when its entry is not in the list any more: another computer deleted
     /// it, or the day of a planned vacation has come.
     pub(in crate::app) fn close_question_without_entry(&mut self) {
@@ -448,6 +460,12 @@ impl EasyHarvest {
                 let date = entry.and_then(|entry| Date::parse_iso(&entry.spent_date));
                 date.is_some_and(|date| date > self.now.date())
             }
+            ListEntry::Budget(id) => {
+                let projects = &self.project_tracking;
+                let list = projects.budgets.budgets_for(projects.year);
+                list.iter().any(|budget| budget.id == id)
+            }
+            ListEntry::Template(place) => place < self.templates.entries.len(),
             ListEntry::Member => member.is_some(),
             ListEntry::MissingHistory => self.asks_before_new_history(),
         }
@@ -513,6 +531,18 @@ impl EasyHarvest {
             input(form);
             form.error = None;
         }
+    }
+
+    /// The page on which such a form is open. Those of members are shown in team lead mode only.
+    pub(in crate::app) fn page_with_pensum_edit(&self) -> Option<Page> {
+        let (who, page) = match self.pensum.edit.as_ref()? {
+            PensumEdit::Form(form) => (form.who, Page::Settings),
+            PensumEdit::ExtraVacation(form) if form.who == Person::Own => {
+                (form.who, Page::Vacation)
+            }
+            PensumEdit::ExtraVacation(form) => (form.who, Page::Settings),
+        };
+        (who == Person::Own || self.settings.team_lead_mode).then_some(page)
     }
 
     /// Closes what is open on a list of `who`, who is not in the team any more. Returns whether

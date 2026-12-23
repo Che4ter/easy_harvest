@@ -1,3 +1,4 @@
+use super::banner::Notice;
 use super::{
     Color, ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, SetupMsg, TeamMsg,
     UnsubmittedMsg, UpdateState, billable_view, bookings_view, button, container, day_view,
@@ -53,14 +54,14 @@ impl EasyHarvest {
         }
 
         if let Some(notice) = &self.token_notice {
-            col = col.push(error_banner(notice.as_str()));
+            col = col.push(action_banner(notice, DANGER, Vec::new()));
         }
 
         if let Some(notice) = &self.old_token_notice {
             col = col.push(action_banner(
-                notice.clone(),
+                notice,
                 WARNING,
-                vec![banner_btn("×", Message::OldTokenNoticeClosed)],
+                vec![banner_btn("×", Message::NoticeClosed(Notice::OldToken))],
             ));
         }
 
@@ -73,26 +74,29 @@ impl EasyHarvest {
         }
 
         if let Some(notice) = self.leaving_notice() {
-            col = col.push(action_banner(notice, ACCENT, Vec::new()));
+            col = col.push(action_banner(&notice, ACCENT, Vec::new()));
         }
 
         if self.zone.is_unknown() {
-            col = col.push(action_banner(
-                UNKNOWN_ZONE_NOTICE.to_owned(),
-                WARNING,
-                Vec::new(),
-            ));
+            col = col.push(action_banner(UNKNOWN_ZONE_NOTICE, WARNING, Vec::new()));
         }
 
         if let Some(err) = self.banner_text() {
-            col = col.push(error_banner(err));
+            let close = banner_btn("×", Message::NoticeClosed(Notice::Errors));
+            col = col.push(action_banner(&err, DANGER, vec![close]));
         }
 
         if self.show_unsubmitted_banner() {
             col = col.push(unsubmitted_banner(self));
         }
 
-        if let Some(banner) = update_banner(&self.update_state) {
+        let update = if self.is_update_ready() {
+            let text = ready_text(self.page_with_form().as_ref());
+            Some(update_strip(text, Some(("Restart now", true))))
+        } else {
+            update_banner(&self.update_state)
+        };
+        if let Some(banner) = update {
             col = col.push(banner);
         }
 
@@ -161,6 +165,20 @@ const NAV_COLUMNS: usize = 4;
 const NAV_LINE_WITH_TEAM: f32 = 495.0;
 const NAV_LINE: f32 = 444.0;
 
+/// How the button of `page` and every text about it call it.
+const fn page_name(page: &Page) -> &'static str {
+    match page {
+        Page::Day => "Day",
+        Page::Vacation => "Vacation",
+        Page::Stats => "Overtime",
+        Page::Billable => "Billable",
+        Page::ProjectTracking => "Projects",
+        Page::Bookings => "Bookings",
+        Page::Team => "Team",
+        Page::Settings => "Settings",
+    }
+}
+
 /// The pages, and the settings on the right: on one line where they fit, else in two lines of
 /// equal buttons.
 fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element<'static, Message> {
@@ -168,28 +186,27 @@ fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element
     let bar = iced::widget::responsive(move |space| {
         // The second value: only for the user's own data.
         let mut pages = vec![
-            ("Day", Page::Day, false),
-            ("Vacation", Page::Vacation, false),
-            ("Overtime", Page::Stats, false),
-            ("Billable", Page::Billable, true),
-            ("Projects", Page::ProjectTracking, true),
-            ("Bookings", Page::Bookings, true),
+            (Page::Day, false),
+            (Page::Vacation, false),
+            (Page::Stats, false),
+            (Page::Billable, true),
+            (Page::ProjectTracking, true),
+            (Page::Bookings, true),
         ];
         if team_lead_mode {
-            pages.push(("Team", Page::Team, false));
+            pages.push((Page::Team, false));
         }
-        let button_of = |(label, page, is_own_only): (&'static str, Page, bool),
-                         width: iced::Length| {
+        let button_of = |(page, is_own_only): (Page, bool), width: iced::Length| {
             let disabled = is_own_only && impersonating;
             let style = nav_button_style(page == current, disabled);
-            let label = text(label).font(FONT_MEDIUM).size(13);
+            let label = text(page_name(&page)).font(FONT_MEDIUM).size(13);
             button(container(label).center_x(width))
                 .style(move |_, _| style)
                 .padding(NAV_BUTTON_PADDING)
                 .width(width)
                 .on_press_maybe((!disabled).then_some(Message::Nav(NavMsg::PageChanged(page))))
         };
-        let settings = ("Settings", Page::Settings, false);
+        let settings = (Page::Settings, false);
         let needed = if team_lead_mode {
             NAV_LINE_WITH_TEAM
         } else {
@@ -230,21 +247,19 @@ fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element
         .into()
 }
 
-/// Full-width coloured bar: message on the left, buttons on the right.
-fn action_banner(
-    message: String,
+/// Full-width coloured bar: message on the left, buttons on the right. Each line of the message is
+/// about something else, so there is a gap between them.
+fn action_banner<'a>(
+    message: &str,
     background: Color,
-    actions: Vec<Element<'_, Message>>,
-) -> Element<'_, Message> {
-    let mut content = row![
-        text(message)
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(Color::WHITE)
-            .width(iced::Length::Fill),
-    ]
-    .spacing(8)
-    .align_y(iced::Alignment::Center);
+    actions: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let lines = message.lines().map(|line| {
+        let line = text(line.to_owned()).font(FONT_REGULAR).size(13);
+        line.color(Color::WHITE).into()
+    });
+    let lines = column(lines).spacing(6).width(iced::Length::Fill);
+    let mut content = row![lines].spacing(8).align_y(iced::Alignment::Center);
     for action in actions {
         content = content.push(action);
     }
@@ -282,7 +297,7 @@ fn banner_btn(label: &str, msg: Message) -> Element<'_, Message> {
 
 fn impersonation_banner(name: &str) -> Element<'static, Message> {
     action_banner(
-        format!("Viewing {name} — read-only"),
+        &format!("Viewing {name} — read-only"),
         ACCENT,
         vec![banner_btn(
             "Exit",
@@ -293,7 +308,7 @@ fn impersonation_banner(name: &str) -> Element<'static, Message> {
 
 fn account_changed_banner() -> Element<'static, Message> {
     action_banner(
-        "The Harvest account was changed on another computer. Connect here too.".to_owned(),
+        "The Harvest account was changed on another computer. Connect here too.",
         WARNING,
         vec![banner_btn(
             "Open settings",
@@ -304,8 +319,7 @@ fn account_changed_banner() -> Element<'static, Message> {
 
 fn start_day_banner() -> Element<'static, Message> {
     action_banner(
-        "Easy Harvest does not know from when to count. Without that nothing is carried into a new year."
-            .to_owned(),
+        "Easy Harvest does not know from when to count. Without that nothing is carried into a new year.",
         WARNING,
         vec![
             banner_btn("Answer", Message::Setup(SetupMsg::AnswerStart)),
@@ -332,21 +346,21 @@ fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
         Message::Unsubmitted(UnsubmittedMsg::Dismiss),
     ));
     action_banner(
-        easy_harvest_core::unsubmitted::banner_text(&state.unsubmitted_weeks, today),
+        &easy_harvest_core::unsubmitted::banner_text(&state.unsubmitted_weeks, today),
         WARNING,
         actions,
     )
 }
 
-fn error_banner<'a>(msg: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    container(text(msg).font(FONT_REGULAR).size(13).color(Color::WHITE))
-        .style(|_| container::Style {
-            background: Some(iced::Background::Color(DANGER)),
-            ..Default::default()
-        })
-        .padding([8, 16])
-        .width(iced::Length::Fill)
-        .into()
+/// What the banner says while a downloaded version waits: for the form that is open on `page`, or
+/// for the user.
+fn ready_text(page: Option<&Page>) -> String {
+    match page.map(page_name) {
+        Some(page) => format!(
+            "The update is ready. Close the form on {page}, or restart now and lose what is typed."
+        ),
+        None => "The update is ready.".to_owned(),
+    }
 }
 
 /// What the update banner says; `None` without a banner.
@@ -361,7 +375,7 @@ fn update_text(state: &UpdateState) -> Option<String> {
         UpdateState::Downloading { .. } => "Downloading update…".to_owned(),
         UpdateState::Installing { .. } => "Installing update…".to_owned(),
         UpdateState::Failed { reason, .. } => format!("Update failed: {reason}"),
-        UpdateState::InstalledNeedsManualRestart(reason) => format!(
+        UpdateState::InstalledNeedsManualRestart { reason, .. } => format!(
             "Update installed but couldn't restart automatically: {}. Please launch Easy Harvest manually.",
             without_full_stop(reason)
         ),
@@ -381,15 +395,21 @@ const fn update_button(state: &UpdateState) -> Option<(&'static str, bool)> {
         | UpdateState::SwitchedOff
         | UpdateState::Available { assets: None, .. }
         | UpdateState::AvailableByHand { .. }
-        | UpdateState::InstalledNeedsManualRestart(_) => None,
+        | UpdateState::InstalledNeedsManualRestart { .. } => None,
     }
 }
 
 fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
-    let status_text = update_text(state)?;
+    Some(update_strip(update_text(state)?, update_button(state)))
+}
 
+/// The strip with `status_text`, the button of the update and the way to the release.
+fn update_strip(
+    status_text: String,
+    button: Option<(&'static str, bool)>,
+) -> Element<'static, Message> {
     let mut actions = row![].spacing(8).align_y(iced::Alignment::Center);
-    if let Some((label, can_press)) = update_button(state) {
+    if let Some((label, can_press)) = button {
         actions = actions.push(update_button_el(
             label,
             can_press.then_some(Message::StartUpdate),
@@ -397,27 +417,25 @@ fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
     }
     actions = actions.push(banner_btn("View release →", Message::OpenReleases));
 
-    Some(
-        container(
-            row![
-                text(status_text)
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(Color::WHITE)
-                    .width(iced::Length::Fill),
-                actions,
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center),
-        )
-        .style(|_| container::Style {
-            background: Some(iced::Background::Color(ACCENT)),
-            ..Default::default()
-        })
-        .padding([6, 16])
-        .width(iced::Length::Fill)
-        .into(),
+    container(
+        row![
+            text(status_text)
+                .font(FONT_REGULAR)
+                .size(13)
+                .color(Color::WHITE)
+                .width(iced::Length::Fill),
+            actions,
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center),
     )
+    .style(|_| container::Style {
+        background: Some(iced::Background::Color(ACCENT)),
+        ..Default::default()
+    })
+    .padding([6, 16])
+    .width(iced::Length::Fill)
+    .into()
 }
 
 fn update_button_el(label: &'static str, on_press: Option<Message>) -> Element<'static, Message> {

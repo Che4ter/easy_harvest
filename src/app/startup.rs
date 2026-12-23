@@ -233,6 +233,11 @@ pub(super) fn load_startup_stores(
     }
     easy_harvest_store::leftovers::remove_stale_temp_files(&settings.data_dir, now);
     easy_harvest_store::leftovers::remove_company_users(&settings.data_dir);
+    #[cfg(unix)]
+    easy_harvest_store::rights::restrict_data_dir(
+        &settings.data_dir,
+        &easy_harvest_store::bootstrap::default_data_dir(),
+    );
     StartupStores {
         settings,
         settings_seen,
@@ -291,9 +296,25 @@ pub(super) fn load_token(
 pub(super) fn start_log(data_dir: &Path, no_guard: Option<&str>, zone: &Zone) -> Logging {
     let logging = Logging::start(data_dir);
     log_degraded_start(no_guard, zone);
+    #[cfg(unix)]
+    restrict_app_folders();
     refresh_desktop_entries();
-    easy_harvest_update::installer::remove_replaced_version();
     logging
+}
+
+/// Takes the rights of other users from the folders of the log, the lock and the pointer to the data
+/// folder. The data folder comes later, once it is known to be set up.
+#[cfg(unix)]
+fn restrict_app_folders() {
+    let logs = crate::logging::log_dir();
+    let lock = logs.as_deref().and_then(Path::parent);
+    let pointer = BootstrapConfig::config_path();
+    for dir in [logs.as_deref(), lock, pointer.parent()]
+        .into_iter()
+        .flatten()
+    {
+        easy_harvest_store::rights::restrict_app_dir(dir);
+    }
 }
 
 /// Notes in the log what is not as it should be since before the log started.

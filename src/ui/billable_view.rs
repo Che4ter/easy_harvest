@@ -26,7 +26,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let entries = &state.billable.entries;
 
     let Some(summary) = &state.billable.summary else {
-        return message_page(year_row, month_row, "No entries for this period.");
+        return message_page(year_row, month_row, "Not loaded.");
     };
 
     if entries.is_empty() {

@@ -106,8 +106,8 @@ fn member_card<'a>(
                 row![
                     figure(
                         "Overtime",
-                        format!("{}h", signed(total_balance, Decimals::One)),
-                        balance_color(total_balance, Decimals::One),
+                        format!("{}h", signed(total_balance, Decimals::Two)),
+                        balance_color(total_balance, Decimals::Two),
                     ),
                     // Planned days too: "remaining" is without them.
                     figure(

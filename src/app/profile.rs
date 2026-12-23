@@ -466,7 +466,9 @@ mod tests {
                 app.error_banner = None;
                 drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(id))));
                 let start = app.team_settings.members[0].first_work_day;
-                (app.error_banner.clone(), start)
+                let line = app.error_banner.clone();
+                let what = "The day was not saved: ";
+                (line.map(|line| line.replace(what, "")), start)
             }
         }
     }

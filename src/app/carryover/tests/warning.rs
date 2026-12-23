@@ -3,9 +3,10 @@
 use std::sync::atomic::AtomicU16;
 
 use super::*;
+use crate::app::drawn::click;
 
 const OTHER: &str = "Something else is wrong";
-const AGAIN: &str = "It is tried again tomorrow and at the next start.";
+const AGAIN: &str = "The app tries again later.";
 
 /// A stub that answers the carryover requests for `user` with the returned status and everything
 /// else with no entries.
@@ -84,6 +85,32 @@ async fn the_line_of_the_team_stays_until_no_member_is_left_with_a_failure() {
     assert_eq!(app.error_banner, None);
 }
 
+/// The second try after five minutes and the next days are the clock's; "Recalculate All" is not.
+#[tokio::test]
+async fn a_closed_line_stays_closed_until_the_user_calculates_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _) = stub(|_, _| (500, String::new()));
+    let mut app = app(dir.path(), &url, 2023);
+    for who in [Person::Own, SAM] {
+        calculate(&mut app, who).await;
+    }
+    assert_eq!(lines(&app).len(), 2);
+    let own = lines(&app)[0].to_owned();
+    click(&mut app, "\u{d7}").await;
+    assert_eq!(app.error_banner, None);
+    let of_carryovers = |app: &EasyHarvest| {
+        let shown = lines(app).into_iter();
+        let found = shown.filter(|line| line.contains("carryover"));
+        found.map(ToOwned::to_owned).collect::<Vec<_>>()
+    };
+    for day in [16, 17] {
+        read_clock(&mut app, day).await;
+        assert_eq!(of_carryovers(&app), Vec::<String>::new(), "{day}");
+    }
+    run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
+    assert_eq!(of_carryovers(&app), [own]);
+}
+
 /// Harvest answered, but the file cannot be written on that day.
 #[tokio::test]
 async fn an_answer_that_was_not_saved_is_asked_for_again_the_next_day() {
@@ -92,7 +119,7 @@ async fn an_answer_that_was_not_saved_is_asked_for_again_the_next_day() {
         let (url, log) = stub(|_, _| entry_list(&[]));
         let mut app = app(dir.path(), &url, 2024);
         know(&mut app, who, &[]);
-        know(&mut app, other, &[(2025, result(0.0, 0.0))]);
+        know(&mut app, other, &[(2025, adopted(0.0, 0.0))]);
         let task = app.start_carryover_job(who);
         let file = dir.path().join("pensum_history.json");
         let history = std::fs::read(&file).unwrap();

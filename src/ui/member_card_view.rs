@@ -39,10 +39,12 @@ pub(super) fn member_card<'a>(
         member_header(state, member),
         pensum_view::pensum_section(state, Person::Member(id)),
         member_first_work_day_row(state, member, id),
-        no_start.then(|| {
+        if no_start {
             caption("No start day: nothing is carried over for this person. Enter the day they started, or 1 January of this year.")
                 .color(WARNING)
-        }),
+        } else {
+            caption("The day they started, or 1 January of the year from which the app shall count.")
+        },
         caption("Carryover"),
         pensum_view::carryover_note(state, Person::Member(id)),
         empty_years_note(state, Person::Member(id)),
@@ -140,10 +142,10 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
                         .font(FONT_MEDIUM)
                         .size(12)
                         .color(carried_vacation_color(state, who, year, c)),
-                    text(format!("{}h OT", signed(c.overtime_hours, Decimals::One)))
+                    text(format!("{}h OT", signed(c.overtime_hours, Decimals::Two)))
                         .font(FONT_MEDIUM)
                         .size(12)
-                        .color(balance_color(c.overtime_hours, Decimals::One)),
+                        .color(balance_color(c.overtime_hours, Decimals::Two)),
                 ]
                 .spacing(8)
                 .wrap();
@@ -184,6 +186,7 @@ fn member_adjustment_list<'a>(
     let adj_rows: Vec<Element<Message>> = adjustments
         .iter()
         .map(|a| {
+            let date = Date::parse_iso(&a.date).map_or_else(|| a.date.clone(), Date::swiss);
             let deletion = Deletion::new(
                 state,
                 Person::Member(id),
@@ -192,7 +195,7 @@ fn member_adjustment_list<'a>(
                 Message::Team(TeamMsg::AdjDelete(id, a.id)),
             );
             let row = row![
-                caption(a.date.clone()),
+                caption(date),
                 text(format!("{}h", signed(a.hours, Decimals::Two)))
                     .font(FONT_MEDIUM)
                     .size(12)

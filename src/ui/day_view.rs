@@ -577,17 +577,12 @@ fn entry_list(state: &EasyHarvest) -> Element<'_, Message> {
         .padding(Padding::ZERO.bottom(12))
         .width(Length::Fill);
 
-    let entries: Element<Message> = if state.loading {
-        container(
-            text("Loading…")
-                .font(FONT_REGULAR)
-                .size(13)
-                .color(TEXT_MUTED),
-        )
-        .padding([32, 0])
-        .width(Length::Fill)
-        .center_x(Length::Fill)
-        .into()
+    let entries: Element<Message> = if let Some(note) = state.day_note() {
+        container(text(note).font(FONT_REGULAR).size(13).color(TEXT_MUTED))
+            .padding([32, 0])
+            .width(Length::Fill)
+            .center_x(Length::Fill)
+            .into()
     } else if state.entries.is_empty() {
         container(
             column![

@@ -19,6 +19,7 @@ mod setup_view;
 mod start_view;
 pub mod stats_view;
 pub mod team_view;
+mod templates_view;
 mod theme;
 pub mod update_channel_view;
 mod vacation_tasks_view;
@@ -410,10 +411,19 @@ pub fn stacked_progress_bar(segments: &[(f64, Color)], height: u16) -> Element<'
 
 /// Small muted outline chip, e.g. "Manual" next to a card title.
 pub fn badge<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    container(text(label).font(FONT_MEDIUM).size(11).color(TEXT_MUTED))
-        .style(|_: &iced::Theme| container::Style {
+    badge_in(label, TEXT_MUTED)
+}
+
+/// [`badge`] that takes its place without being seen.
+pub fn unseen_badge<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+    badge_in(label, Color::TRANSPARENT)
+}
+
+fn badge_in<'a>(label: impl text::IntoFragment<'a>, color: Color) -> Element<'a, Message> {
+    container(text(label).font(FONT_MEDIUM).size(11).color(color))
+        .style(move |_: &iced::Theme| container::Style {
             border: Border {
-                color: with_alpha(TEXT_MUTED, 0.5),
+                color: with_alpha(color, color.a * 0.5),
                 width: 1.0,
                 radius: 4.0.into(),
             },

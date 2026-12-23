@@ -271,7 +271,7 @@ async fn in_the_old_account() -> (Case, Arc<AtomicBool>) {
 /// What of `texts` comes from the old account: names, hours and addresses, and the balance of the
 /// member with the one booking.
 fn old_texts(texts: &[String]) -> Vec<&String> {
-    let known = ["Old", "7.2", "7:15", "old.example", "-74.7h"];
+    let known = ["Old", "7.2", "7:15", "old.example", "-74.75h"];
     let is_old = |t: &&String| known.iter().any(|k| t.contains(k));
     texts.iter().filter(is_old).collect()
 }
@@ -413,11 +413,14 @@ async fn a_change_that_fails_after_its_account_was_left_is_reported() {
             "The entry was saved, but its timer may not be running. (API error (500))",
         ),
         (
-            entry_msg(EntryMsg::Deleted(5, Err(error()))),
+            entry_msg(EntryMsg::Deleted(5, Err(SaveError::Refused(error())))),
             "A booking was not deleted: API error (404)",
         ),
         (
-            Message::Vacation(VacationMsg::EntryDeleted(6, Err(error()))),
+            Message::Vacation(VacationMsg::EntryDeleted(
+                6,
+                Err(SaveError::Refused(error())),
+            )),
             "A booking was not deleted: API error (404)",
         ),
         (

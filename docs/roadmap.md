@@ -28,6 +28,7 @@ Released with v1.13.0 (2026-12-17).
 | Owner acceptance of two decisions | open | [ADR-0002](decisions/0002-lint-profile.md) (lint profile) and [ADR-0003](decisions/0003-agent-lint-feedback.md) (clippy findings reach the agent through a hook) are in use, but still `proposed` |
 | Plan 3: move to buenzli | planned | the rules move into agent-buenzli, easy_harvest migrates to managed rules, then evaluation |
 | Signed updates | deferred | a signature the app checks before it installs an update; includes the question of code signing and build attestation. See [SECURITY.md](../SECURITY.md) |
+| Linux build on another runner | due before April 2027 | GitHub removes `ubuntu-22.04` on 17 April 2027 and lets it fail on some days from 23 March on; then no release can be built. Build in a container with an old glibc (at most 2.35) instead |
 | iced 0.15 | planned | own update after the rollout |
 | Team details without typing | planned | a member copies their pensum, vacation days, start, carryover and corrections (date and hours, no reasons) as a text in the settings; the team lead pastes it on the Team page, sees old and new, and saves. No server |
 | Choose team members from a list | planned | Harvest lets managers with assigned people read the list of users: offer it to them too, with a search field in case it holds the whole company. To be tried with a real manager account first |

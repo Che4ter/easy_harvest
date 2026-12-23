@@ -115,7 +115,7 @@ fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
 
         stat_card(format!("{year} Overtime Balance"), rows)
     } else {
-        empty_card("Overtime Balance", "No data yet")
+        empty_card("Overtime Balance", "Not loaded.")
     }
 }
 

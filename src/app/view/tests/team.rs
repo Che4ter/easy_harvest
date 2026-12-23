@@ -69,7 +69,7 @@ async fn the_figures_of_all_cards_stand_below_each_other() {
         });
         let steps = [columns[1] - columns[0], columns[2] - columns[1]];
         assert!((steps[0] - steps[1]).abs() < 0.1, "{columns:?}");
-        let number = all(&texts, "+1184.0h")[0];
+        let number = all(&texts, "+1184.00h")[0];
         assert!(number.x + number.width < columns[1], "{number:?}");
     }
 }

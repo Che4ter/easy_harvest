@@ -1,3 +1,4 @@
+use super::banner::Notice;
 use super::project_tracking::visible_and_hidden_cards;
 use super::tasks::{
     compute_budget_summaries, dedup_entries_by_id, load_project_cache, on_blocking_pool,
@@ -2671,7 +2672,8 @@ fn managed_loaded_error_sets_banner() {
     drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Err("boom".into()))));
 
     assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
-    assert_eq!(app.error_banner.as_deref(), Some("boom"));
+    let told = "Could not load the budgets of your projects: boom";
+    assert_eq!(app.error_banner.as_deref(), Some(told));
 }
 
 #[test]
@@ -3379,7 +3381,7 @@ mod token_storage {
         let notice = app.old_token_notice.clone().unwrap_or_default();
         assert!(notice.contains("create a new token in Harvest"), "{notice}");
 
-        drop(app.update(Message::OldTokenNoticeClosed));
+        drop(app.update(Message::NoticeClosed(Notice::OldToken)));
         assert_eq!(app.old_token_notice, None);
     }
 
@@ -3397,7 +3399,7 @@ mod token_storage {
         assert_eq!(app.token_notice, None);
         let notice = app.old_token_notice.clone().unwrap_or_default();
         assert!(notice.contains("The file has been deleted."), "{notice}");
-        drop(app.update(Message::OldTokenNoticeClosed));
+        drop(app.update(Message::NoticeClosed(Notice::OldToken)));
         assert_eq!(app.old_token_notice, None);
     }
 
@@ -3439,6 +3441,20 @@ mod token_storage {
     #[test]
     fn the_log_starts_before_anything_is_noted_in_it() {
         let dir = tempfile::tempdir().unwrap();
+        // Of an earlier version.
+        let mode = |path: &std::path::Path| {
+            std::os::unix::fs::PermissionsExt::mode(&path.metadata().unwrap().permissions()) & 0o777
+        };
+        let old = dir
+            .path()
+            .join("easy_harvest/logs/easy_harvest.2025-01-01.log");
+        let pointer = dir.path().join("easy_harvest/bootstrap.json");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        for file in [&old, &pointer] {
+            std::fs::write(file, "").unwrap();
+            let everybody = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+            std::fs::set_permissions(file, everybody).unwrap();
+        }
         let mut child = std::process::Command::new(std::env::current_exe().unwrap());
         for folder in [
             "HOME",
@@ -3459,6 +3475,12 @@ mod token_storage {
             .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
             .collect();
         assert!(log.contains("Permission denied"), "{log}");
+        for file in std::fs::read_dir(old.parent().unwrap()).unwrap() {
+            assert_eq!(mode(&file.unwrap().path()), 0o600);
+        }
+        assert_eq!(mode(&pointer), 0o600);
+        assert_eq!(mode(old.parent().unwrap()), 0o700);
+        assert_eq!(mode(pointer.parent().unwrap()), 0o700);
     }
 
     #[test]
@@ -3912,6 +3934,23 @@ fn startup(dir: &std::path::Path) -> StartupStores {
     };
     let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
     load_startup_stores(&bootstrap, None, (now, &Zone::utc()), false)
+}
+
+/// A version before 1.14 made it with the rights the system gives by default.
+#[cfg(unix)]
+#[test]
+fn a_start_takes_the_rights_of_other_users_from_the_data() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    easy_harvest_store::settings::save(&Settings::new(dir.path().to_path_buf())).unwrap();
+    let team = dir.path().join("team_settings.json");
+    std::fs::write(&team, "{}").unwrap();
+    for (path, mode) in [(team.as_path(), 0o644), (dir.path(), 0o755)] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    drop(startup(dir.path()));
+    let mode = |path: &std::path::Path| path.metadata().unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode(&team), mode(dir.path())), (0o600, 0o700));
 }
 
 #[test]
@@ -4969,7 +5008,7 @@ fn a_new_version_that_did_not_start_asks_for_a_restart() {
     drop(app.update(Message::UpdateInstalled(failed)));
     assert!(matches!(
         &app.update_state,
-        UpdateState::InstalledNeedsManualRestart(reason) if reason == "no such file"
+        UpdateState::InstalledNeedsManualRestart { reason, .. } if reason == "no such file"
     ));
     // A release check that ends now does not hide the notice.
     drop(app.update(Message::UpdateCheckResult(
@@ -4978,7 +5017,7 @@ fn a_new_version_that_did_not_start_asks_for_a_restart() {
     )));
     assert!(matches!(
         app.update_state,
-        UpdateState::InstalledNeedsManualRestart(_)
+        UpdateState::InstalledNeedsManualRestart { .. }
     ));
 }
 
@@ -5088,7 +5127,8 @@ fn a_two_digit_year_is_refused_everywhere() {
         .first_work_day_inputs
         .insert(9, "1.5.25".to_owned());
     drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(9))));
-    assert_eq!(app.error_banner.as_deref(), Some(text));
+    let told = format!("The day was not saved: {text}");
+    assert_eq!(app.error_banner, Some(told));
 }
 
 #[test]

@@ -7,6 +7,7 @@ use super::{
     append_problem_banner, setup,
 };
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::time::Timestamp;
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{cache, token};
@@ -25,6 +26,20 @@ fn failed_change(answer: &Message) -> Option<String> {
             Some(format!("A booking was not deleted: {e}"))
         }
         _ => None,
+    }
+}
+
+/// What kind of change `answer` is about, for the log: the text for the user names days.
+fn kind_of_change(answer: &Message) -> &'static str {
+    match answer {
+        Message::Entry(answer) => match **answer {
+            EntryMsg::Created(..) => "new entry",
+            EntryMsg::Updated(..) => "changed entry",
+            EntryMsg::Deleted(..) => "deleted entry",
+            _ => "timer",
+        },
+        Message::Vacation(VacationMsg::EntryDeleted(..)) => "deleted vacation",
+        _ => "vacation booking",
     }
 }
 
@@ -47,8 +62,36 @@ pub(super) struct AccountRequests {
     pub(super) is_refresh_awaited: bool,
     /// The number of the account; every other one gets a higher one.
     account: u64,
+    /// When Harvest was last asked who the user is.
+    user_asked_at: Option<Timestamp>,
+    pub(super) day: DayRequest,
+    /// The lines of the red banner that the user closed since the last thing they did.
+    pub(super) closed_lines: Vec<String>,
     /// The first number after the last change of the data folder that led to another account.
     since_folder_change: u64,
+}
+
+/// The last request for the entries of the shown day, with the time it was sent.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) enum DayRequest {
+    /// None was sent yet, or it was answered.
+    #[default]
+    Over,
+    Running(Timestamp),
+    Failed(Timestamp),
+}
+
+/// Seconds between two tries of the clock, for the user and for the shown day: the Wi-Fi is there
+/// soon after the start, and an outage of hours costs Harvest one small request a minute.
+pub(super) const RETRY_SECS: i64 = 60;
+
+/// When a failed request may be sent again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Retry {
+    /// The user came back to the app.
+    Now,
+    /// The clock asks, so only after a while.
+    WhenDue,
 }
 
 /// Requests whose answer carries no request number; one of each kind runs at a time.
@@ -153,7 +196,10 @@ impl EasyHarvest {
         let Some(failure) = failed_change(answer) else {
             return;
         };
-        tracing::warn!(error = %failure, "a change for an account that was left has failed");
+        tracing::warn!(
+            change = kind_of_change(answer),
+            "a change for an account that was left has failed"
+        );
         let text = if self.client.is_none() {
             failure
         } else if account < self.account_requests.since_folder_change {
@@ -175,8 +221,27 @@ impl EasyHarvest {
 
     /// Asks Harvest who the token belongs to; every such request goes through here.
     pub(super) fn load_profile(&mut self) -> Task<Message> {
+        self.say_closed_lines_again();
+        self.account_requests.user_asked_at = Some(self.now_stamp);
         let task = self.load_current_user_task();
         self.for_account(AccountRequest::User, task)
+    }
+
+    /// Asks again who the user is after a failure, which a start without a network ends in; the
+    /// answer loads the rest. With the clock at most every [`RETRY_SECS`].
+    pub(super) fn retry_profile(&mut self, retry: Retry) -> Task<Message> {
+        let requests = &self.account_requests;
+        let is_missing = self.client.is_some() && self.harvest_user_id.is_none();
+        let is_running = requests.running.contains_key(&AccountRequest::User);
+        let is_due = retry == Retry::Now
+            || requests
+                .user_asked_at
+                .is_none_or(|asked| self.now_stamp.seconds_since(asked) >= RETRY_SECS);
+        if is_missing && !is_running && is_due && !self.is_setup_open() {
+            self.load_profile()
+        } else {
+            Task::none()
+        }
     }
 
     /// Clears the token and all per-account state, then asks for the token again. The account in
@@ -190,7 +255,7 @@ impl EasyHarvest {
             self.forget_web_address();
         }
         self.connect = self.connect.after_logout();
-        self.error_banner = None;
+        self.clear_banner();
         self.save_settings_or_warn();
         self.client = None;
         self.forget_account();
@@ -248,9 +313,11 @@ impl EasyHarvest {
             request.abort();
         }
         self.account_requests.is_refresh_awaited = false;
+        self.account_requests.day = DayRequest::Over;
         self.account_requests.account += 1;
         self.forget_unsubmitted_weeks();
         self.harvest_user_id = None;
+        self.day_loaded = None;
         self.harvest_user_is_admin = false;
         self.impersonating = None;
         self.recompute_expected_hours();

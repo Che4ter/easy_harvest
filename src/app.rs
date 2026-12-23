@@ -28,6 +28,7 @@ use easy_harvest_update::release::Channel;
 
 mod account;
 mod assignments;
+mod banner;
 mod billable;
 mod booked_hours;
 mod bookings;
@@ -44,6 +45,7 @@ mod entries;
 mod entry_save;
 #[cfg(test)]
 mod harvest_stub;
+mod late_booking;
 mod leaving;
 mod managed_budgets;
 mod midnight;
@@ -82,7 +84,9 @@ mod work_day_save;
 pub use assignments::AssignmentsLoad;
 pub use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub use booked_hours::BookingState;
-pub use bookings::{BookingsMsg, BookingsPageState, Load, Period, PersonChoice, Whose};
+pub use bookings::{
+    BookingsMsg, BookingsPageState, Load, Period, PeriodError, PersonChoice, Whose,
+};
 pub use budget_form::BudgetForm;
 use connect::Hosts;
 pub(crate) use connect::{ConnectForm, TOKEN_INPUT_ID};
@@ -228,8 +232,8 @@ pub enum Message {
     // How the release check on this channel ended.
     UpdateCheckResult(Channel, UpdateCheck),
     TestVersionsToggled(bool),
-    OldTokenNoticeClosed,
-    // Open the GitHub releases page in the default browser
+    NoticeClosed(banner::Notice),
+    // Open the page of the offered release on GitHub in the default browser
     OpenReleases,
     // User clicked "Update now" (valid from Available or Failed states)
     StartUpdate,
@@ -238,6 +242,9 @@ pub enum Message {
     // Binary replace + relaunch finished: Ok(()) means the new process was
     // spawned and this process should now quit.
     UpdateInstalled(Result<(), InstallError>),
+
+    /// A window was drawn, reported until the first one was.
+    WindowDrawn,
 
     // Focus
     TabPressed {
@@ -303,7 +310,7 @@ pub struct EasyHarvest {
     /// own entries and not those of every member on their projects.
     pub harvest_user_id: Option<i64>,
     /// Requests to stop when the user logs out or changes the account.
-    account_requests: account::AccountRequests,
+    account_requests: Box<account::AccountRequests>,
     /// Whether the authenticated account has Harvest Administrator access.
     /// Resolved from `/v2/users/me` on each connect; not persisted, since it
     /// depends on the live token rather than a saved preference.
@@ -314,6 +321,8 @@ pub struct EasyHarvest {
     pub favorites: Tracked<Favorites>,
     pub current_date: Date,
     pub entries: Vec<TimeEntry>,
+    /// The day `entries` are the answer for; without entries the page says whether it is the shown one.
+    day_loaded: Option<Date>,
     pub entry_form: Option<EntryForm>,
     /// Request numbers and the age of the running entry's hours.
     pub booking: BookingState,
@@ -547,13 +556,14 @@ impl EasyHarvest {
             client: None,
             credentials,
             harvest_user_id: None,
-            account_requests: account::AccountRequests::default(),
+            account_requests: Box::default(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
             assignments_load: AssignmentsLoad::Waiting,
             favorites: stores.favorites,
             current_date: today,
             entries: Vec::new(),
+            day_loaded: None,
             entry_form: None,
             booking: BookingState::new(now_stamp),
             pending_delete: None,
@@ -718,13 +728,14 @@ impl EasyHarvest {
             client: None,
             credentials: Box::new(easy_harvest_store::token::fake::MemoryStore::default()),
             harvest_user_id: None,
-            account_requests: account::AccountRequests::default(),
+            account_requests: Box::default(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
             assignments_load: AssignmentsLoad::Waiting,
             favorites: Tracked::default(),
             current_date: today,
             entries: Vec::new(),
+            day_loaded: None,
             entry_form: None,
             booking: BookingState::new(now_stamp),
             pending_delete: None,

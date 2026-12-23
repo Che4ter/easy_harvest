@@ -1,6 +1,7 @@
 //! A history that cannot be used: nothing is calculated from it and nothing writes its file.
 
 use super::*;
+use crate::app::banner::Notice;
 
 /// How the history of a folder that had one cannot be used.
 pub(super) const WAYS: [&str; 3] = ["missing", "damaged", "unreadable"];
@@ -67,6 +68,7 @@ async fn the_statistics_page_ends_loading_with_the_reason() {
     let dir = folder("missing");
     let mut app = started(dir.path());
     app.error_banner = None;
+    app.page = Page::Stats;
     app.loading = true;
     let task = app.load_stats_task();
     for message in super::super::super::harvest_stub::messages(task).await {
@@ -473,6 +475,8 @@ fn the_page_that_shows_the_notice_has_no_banner_with_it() {
     assert!(other.is_none_or(|text| !text.contains("could not be read, so no balance")));
     app.error_banner = Some(format!("Not saved.\n{HISTORY_UNUSABLE}"));
     assert_eq!(app.banner_text().unwrap(), "Not saved.");
+    send(&mut app, Message::NoticeClosed(Notice::Errors));
+    assert_eq!(app.banner_text(), None);
     // It is not on any other page.
     app.page = Page::Stats;
     assert!(app.banner_text().unwrap().contains(HISTORY_UNUSABLE));

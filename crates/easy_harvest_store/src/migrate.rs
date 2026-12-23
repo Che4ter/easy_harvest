@@ -18,8 +18,13 @@ const OF_THE_SYSTEM: [&str; 3] = ["desktop.ini", "Thumbs.db", ".DS_Store"];
 
 /// Whether the app makes files of this `name`: a store, its backup (`settings.json.corrupt-2`), a
 /// temporary file, or one of [`OTHERS`].
-fn is_own_name(name: &str) -> bool {
+pub(crate) fn is_own_name(name: &str) -> bool {
     OTHERS.contains(&name) || FILES.iter().any(|file| name.starts_with(file)) || is_temp_name(name)
+}
+
+/// Whether the system puts files of this `name` into folders.
+pub(crate) fn is_of_the_system(name: &str) -> bool {
+    OF_THE_SYSTEM.iter().any(|s| s.eq_ignore_ascii_case(name))
 }
 
 /// Whether `dir` is in use for something else: it holds files, and none of this app. A folder that
@@ -29,7 +34,7 @@ pub fn is_used_otherwise(dir: &Path) -> bool {
     let Ok(mut names) = names_in(dir) else {
         return false;
     };
-    names.retain(|name| !OF_THE_SYSTEM.iter().any(|s| s.eq_ignore_ascii_case(name)));
+    names.retain(|name| !is_of_the_system(name));
     !names.is_empty() && !names.iter().any(|name| is_own_name(name))
 }
 

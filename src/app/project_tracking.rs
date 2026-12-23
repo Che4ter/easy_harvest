@@ -1,6 +1,6 @@
 use super::budget_form::BudgetForm;
 use super::stores::save_store;
-use super::{EasyHarvest, Message, ProjectAssignment, Task, TimeEntry};
+use super::{EasyHarvest, ListEntry, Message, Person, ProjectAssignment, Task, TimeEntry};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -327,6 +327,7 @@ impl EasyHarvest {
             return Task::none();
         }
         self.loading = false;
+        self.note_outcome("Could not load the hours of your manual budgets", &result);
         match result {
             Ok(entries) => {
                 self.project_tracking.entries = entries;
@@ -336,8 +337,7 @@ impl EasyHarvest {
             }
             Err(e) => {
                 self.project_tracking.stale = true;
-                self.project_tracking.entries_failed = Some(e.clone());
-                self.error_banner = Some(e);
+                self.project_tracking.entries_failed = Some(e);
             }
         }
         Task::none()
@@ -440,10 +440,12 @@ impl EasyHarvest {
             .budgets
             .budgets_for_mut(year)
             .retain(|b| b.id != id);
-        if let Err(e) = self.save_budgets() {
+        let saved = self.save_budgets();
+        self.note_outcome("Failed to save budgets", &saved);
+        self.close_delete_question(Person::Own, ListEntry::Budget(id));
+        if saved.is_err() {
             // Roll back so displayed data matches disk.
             self.project_tracking.budgets = previous;
-            self.error_banner = Some(format!("Failed to save budgets: {e}"));
             return Task::none();
         }
         self.recompute_project_tracking_summaries();
@@ -545,10 +547,11 @@ impl EasyHarvest {
                 });
         }
 
-        if let Err(e) = self.save_budgets() {
+        let saved = self.save_budgets();
+        self.note_outcome("Failed to save budgets", &saved);
+        if saved.is_err() {
             // Roll back in-memory change and keep the form open so the user can retry.
             self.project_tracking.budgets = previous;
-            self.error_banner = Some(format!("Failed to save budgets: {e}"));
             return Task::none();
         }
 
@@ -725,13 +728,14 @@ impl EasyHarvest {
     fn update_layout(&mut self, change: impl FnOnce(&mut ProjectTrackingLayout)) {
         let previous = self.project_tracking.layout.clone();
         change(&mut self.project_tracking.layout);
-        if let Err(e) = save_store(
+        let saved = save_store(
             &mut self.project_tracking.layout,
             &self.settings.data_dir,
             &mut self.error_banner,
-        ) {
+        );
+        self.note_outcome("Failed to save project layout", &saved);
+        if saved.is_err() {
             self.project_tracking.layout = previous;
-            self.error_banner = Some(format!("Failed to save project layout: {e}"));
         }
     }
 }

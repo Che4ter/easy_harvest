@@ -1,12 +1,8 @@
-use super::account::AccountRequest;
-use super::startup::remove_banner_lines;
+use super::account::{AccountRequest, Retry};
 use super::{
     AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, ManagedLoad,
     Message, Page, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
 };
-
-/// How the banner about a user who could not be loaded begins.
-const NO_PROFILE: &str = "Could not load user profile: ";
 
 // ── Date picker state ───────────────────────────────────────────────────────
 
@@ -84,7 +80,7 @@ impl EasyHarvest {
             Task::none()
         };
         let year = self.follow_new_year(previous, &idle_pages);
-        let jobs = self.follow_day_with_carryover_jobs(previous, &arrived);
+        let jobs = self.start_jobs_of_new_day();
         let balances = self.reload_changed_balances(&arrived);
         Task::batch([task, follow, year, self.reload_stale_page(), jobs, balances])
     }
@@ -92,7 +88,10 @@ impl EasyHarvest {
     pub(super) fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             // ── Navigation / Date ──
-            Message::Nav(msg) => self.update_navigation(msg),
+            Message::Nav(msg) => {
+                self.say_closed_lines_again();
+                self.update_navigation(msg)
+            }
 
             // ── Entries / Timer ──
             Message::Entry(msg) => self.update_entries(*msg),
@@ -182,6 +181,8 @@ impl EasyHarvest {
 
             Message::TrayToggle => self.on_tray_toggle(),
 
+            Message::WindowDrawn => self.on_window_drawn(),
+
             Message::WindowIdReceived(id) => {
                 self.window_id = id;
                 Task::none()
@@ -216,22 +217,21 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            Message::OldTokenNoticeClosed => {
-                self.old_token_notice = None;
+            Message::NoticeClosed(notice) => {
+                self.on_notice_closed(notice);
                 Task::none()
             }
 
             Message::TestVersionsToggled(on) => self.on_test_versions_toggled(on),
 
             Message::OpenReleases => {
-                let url = format!("{}/releases", env!("CARGO_PKG_REPOSITORY"));
-                if let Err(e) = open::that_detached(url) {
-                    tracing::warn!(error = %e, "could not open the releases page");
+                if let Err(e) = open::that_detached(self.update_state.release_page()) {
+                    tracing::warn!(error = %e, "could not open the page of the release");
                 }
                 Task::none()
             }
 
-            Message::StartUpdate => self.on_start_update(),
+            Message::StartUpdate => self.on_update_pressed(),
 
             Message::UpdateDownloaded(result) => self.on_update_downloaded(result),
 
@@ -241,10 +241,10 @@ impl EasyHarvest {
 
     /// Stores the user and starts the page load plus the background carryover jobs, unsubmitted check, company and budget loads.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
+        self.account_requests.running.remove(&AccountRequest::User);
+        self.note_repeated("Could not load user profile", &result);
         match result {
             Ok(info) => {
-                // A second try has worked.
-                remove_banner_lines(&mut self.error_banner, |line| line.starts_with(NO_PROFILE));
                 let known = self.harvest_user_id == Some(info.id);
                 self.harvest_user_id = Some(info.id);
                 self.harvest_user_is_admin = info.is_admin;
@@ -268,7 +268,6 @@ impl EasyHarvest {
                     self.assignments_load = AssignmentsLoad::Failed(e.clone());
                 }
                 self.budgets_without_user(&e);
-                self.error_banner = Some(format!("{NO_PROFILE}{e}"));
                 Task::none()
             }
         }
@@ -348,10 +347,11 @@ impl EasyHarvest {
         } else {
             Task::none()
         };
-        Task::batch([followed, setup, shown])
+        let profile = self.retry_profile(Retry::Now);
+        Task::batch([followed, setup, shown, profile])
     }
 
-    /// Verifies the checksum, then installs and relaunches on the blocking pool.
+    /// Verifies the checksum, then installs, unless something has to end first.
     pub(super) fn on_update_downloaded(
         &mut self,
         result: Result<Vec<u8>, String>,
@@ -373,21 +373,11 @@ impl EasyHarvest {
                     };
                     return Task::none();
                 }
-                if self.change_under_way().is_some() {
+                if self.must_update_wait() {
                     self.leaving.keep_update(bytes);
                     return Task::none();
                 }
-                self.update_state = UpdateState::Installing { tag, assets };
-                Task::perform(
-                    async move {
-                        tokio::task::spawn_blocking(move || {
-                            easy_harvest_update::installer::install_and_relaunch(&bytes)
-                        })
-                        .await
-                        .unwrap_or_else(|e| install_join_failure(&e))
-                    },
-                    Message::UpdateInstalled,
-                )
+                self.install_update(bytes)
             }
             Err(reason) => {
                 self.update_state = UpdateState::Failed {
@@ -400,6 +390,27 @@ impl EasyHarvest {
         }
     }
 
+    /// Installs the checked `bytes` and relaunches on the blocking pool.
+    pub(super) fn install_update(&mut self, bytes: Vec<u8>) -> Task<Message> {
+        let UpdateState::Downloading { tag, assets } = &self.update_state else {
+            return Task::none();
+        };
+        self.update_state = UpdateState::Installing {
+            tag: tag.clone(),
+            assets: assets.clone(),
+        };
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    easy_harvest_update::installer::install_and_relaunch(&bytes)
+                })
+                .await
+                .unwrap_or_else(|e| install_join_failure(&e))
+            },
+            Message::UpdateInstalled,
+        )
+    }
+
     /// Ends the app for the new version, or says what the user can do now.
     fn on_update_installed(&mut self, result: Result<(), InstallError>) -> Task<Message> {
         let Err(e) = result else {
@@ -407,8 +418,11 @@ impl EasyHarvest {
         };
         let next = match (e, &self.update_state) {
             // The new version is in place already: another download would be wrong.
-            (InstallError::RelaunchFailed(reason), _) => {
-                UpdateState::InstalledNeedsManualRestart(reason)
+            (InstallError::RelaunchFailed(reason), UpdateState::Installing { tag, .. }) => {
+                UpdateState::InstalledNeedsManualRestart {
+                    tag: tag.clone(),
+                    reason,
+                }
             }
             (InstallError::NotAllowed, UpdateState::Installing { tag, .. }) => {
                 UpdateState::AvailableByHand { tag: tag.clone() }
@@ -428,6 +442,15 @@ impl EasyHarvest {
     }
 
     // ── Navigation / Date ────────────────────────────────────────────────────
+
+    /// After an answer for `page`: ends "Loading…", unless the open page waits for its own answer.
+    /// Viewing a member loads three pages at once.
+    pub(super) fn end_loading(&mut self, page: &Page) {
+        let has_own_answer = matches!(self.page, Page::Day | Page::Stats | Page::Vacation);
+        if self.page == *page || !has_own_answer {
+            self.loading = false;
+        }
+    }
 
     /// Fire the background load task appropriate for `page`, bumping that
     /// page's generation counter so stale in-flight responses are discarded.
@@ -455,6 +478,7 @@ impl EasyHarvest {
                     self.vacation_gen += 1;
                     self.load_vacation_task()
                 } else {
+                    self.loading = false;
                     // The vacation tasks or the pensum may have changed.
                     if self.vacation.summary.is_some() {
                         self.recompute_vacation_summary();
@@ -530,7 +554,7 @@ impl EasyHarvest {
         }
         self.entry_form = None;
         self.pensum.close_lists();
-        self.error_banner = None;
+        self.clear_banner();
         self.project_tracking.drag = None;
         let arrived = self.follow_other_computers();
         let jobs = self.start_due_carryover_jobs(&arrived);

@@ -27,7 +27,7 @@ const LABEL_WIDTH: f32 = 52.0;
 
 /// Fits `Vacation -12.50d (-102.5h)`, so that "Overtime" begins at the same place in each row;
 /// longer figures take more.
-const VACATION_WIDTH: f32 = 158.0;
+const VACATION_WIDTH: f32 = 156.0;
 
 /// Kept free in a row without the button, so that all are in one column.
 const EDIT_WIDTH: f32 = 40.0;
@@ -119,15 +119,15 @@ fn carryover_row<'a>(
     let year_chip =
         container(column![years, Space::new().width(YEARS_WIDTH)].align_x(Alignment::Center))
             .style(|_| accent_chip_style(0.12, 0.30))
-            .padding([4, 10]);
+            .padding([4, 8]);
 
     let value = |label, content, color| {
         let content = text(content).font(FONT_SEMIBOLD).size(12).color(color);
-        row![caption(label).width(LABEL_WIDTH), content].spacing(4)
+        row![caption(label).width(LABEL_WIDTH), content].spacing(3)
     };
     let vacation = state.carried_vacation_text(Person::Own, year, entry);
-    let overtime = format!("{}h", signed(entry.overtime_hours, Decimals::One));
-    let color = balance_color(entry.overtime_hours, Decimals::One);
+    let overtime = format!("{}h", signed(entry.overtime_hours, Decimals::Two));
+    let color = balance_color(entry.overtime_hours, Decimals::Two);
     let vacation_color = carried_vacation_color(state, Person::Own, year, entry);
     // On two lines where they do not fit on one.
     let values = row![
@@ -137,7 +137,7 @@ fn carryover_row<'a>(
         ],
         value("Overtime", overtime, color),
     ]
-    .spacing(8)
+    .spacing(7)
     .wrap()
     .vertical_spacing(2);
     let typed = entry.is_user_defined.then(|| caption("entered by you"));
@@ -148,7 +148,7 @@ fn carryover_row<'a>(
     });
     let row = row![
         year_chip,
-        Space::new().width(9),
+        Space::new().width(8),
         column![values, typed].spacing(2).width(Length::Fill),
         Space::new().width(4),
         container(edit).width(EDIT_WIDTH),

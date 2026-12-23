@@ -1,4 +1,5 @@
-use super::{EasyHarvest, HolidayStats, ListEntry, Message, Person, Task, YearBalance};
+use super::startup::append_banner_once;
+use super::{EasyHarvest, HolidayStats, ListEntry, Message, Page, Person, Task, YearBalance};
 use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
@@ -167,14 +168,19 @@ impl EasyHarvest {
         if r#gen != self.stats_gen {
             return Task::none();
         }
-        self.loading = false;
-        match result {
-            Ok((balance, holidays, months)) => {
-                self.year_balance = Some(balance);
-                self.holiday_stats = Some(holidays);
-                self.month_summaries = Some(months);
-            }
-            Err(e) => self.error_banner = Some(e),
+        self.end_loading(&Page::Stats);
+        // The banner has the notice about the history already, or gets it as it is elsewhere.
+        if let (Err(e), Some(notice)) = (&result, self.history_notice())
+            && e == notice
+        {
+            append_banner_once(&mut self.error_banner, notice);
+            return Task::none();
+        }
+        self.note_outcome("Could not load the overtime", &result);
+        if let Ok((balance, holidays, months)) = result {
+            self.year_balance = Some(balance);
+            self.holiday_stats = Some(holidays);
+            self.month_summaries = Some(months);
         }
         Task::none()
     }
@@ -262,18 +268,19 @@ impl EasyHarvest {
                 reason: validated.reason,
             },
         );
-        if let Err(e) = super::stores::save_store(
+        let saved = super::stores::save_store(
             &mut self.overtime_adjustments,
             &self.settings.data_dir,
             &mut self.error_banner,
-        ) {
+        );
+        self.note_outcome("Failed to save adjustments", &saved);
+        if saved.is_err() {
             // Roll back the in-memory change so displayed data matches disk,
             // and leave the form open so the user can retry.
             self.overtime_adjustments
                 .adjustments_for_mut(year)
                 .retain(|a| a.id != id);
             self.overtime_adjustments.next_id -= 1;
-            self.error_banner = Some(format!("Failed to save adjustments: {e}"));
             return Task::none();
         }
         self.overtime_adj_form = None;
@@ -302,16 +309,17 @@ impl EasyHarvest {
         self.overtime_adjustments
             .adjustments_for_mut(year)
             .retain(|a| a.id != id);
-        if let Err(e) = super::stores::save_store(
+        let saved = super::stores::save_store(
             &mut self.overtime_adjustments,
             &self.settings.data_dir,
             &mut self.error_banner,
-        ) {
+        );
+        self.note_outcome("Failed to save adjustments", &saved);
+        if saved.is_err() {
             // Roll back so displayed data matches disk.
             self.overtime_adjustments
                 .adjustments_for_mut(year)
                 .extend(removed);
-            self.error_banner = Some(format!("Failed to save adjustments: {e}"));
             return Task::none();
         }
         self.follow_adjusted_year(Person::Own, year, Message::Stats(StatsMsg::Refresh))

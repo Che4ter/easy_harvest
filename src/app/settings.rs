@@ -475,6 +475,7 @@ impl EasyHarvest {
     fn on_settings_template_delete(&mut self, idx: usize) -> Task<Message> {
         if idx < self.templates.entries.len() {
             self.templates.entries.remove(idx);
+            self.close_template_question();
             self.save_templates_or_warn();
         }
         Task::none()
@@ -487,6 +488,7 @@ impl EasyHarvest {
             TemplateMove::Down => self.templates.move_down(idx),
         };
         if moved {
+            self.close_template_question();
             self.save_templates_or_warn();
         }
         Task::none()
@@ -500,14 +502,10 @@ impl EasyHarvest {
         } else {
             easy_harvest_platform::autostart::disable()
         };
-        match result {
-            Ok(()) => {
-                self.settings.autostart = enabled;
-                self.save_settings_or_warn();
-            }
-            Err(e) => {
-                self.error_banner = Some(format!("Autostart: {e}"));
-            }
+        self.note_outcome("Autostart", &result);
+        if result.is_ok() {
+            self.settings.autostart = enabled;
+            self.save_settings_or_warn();
         }
         Task::none()
     }

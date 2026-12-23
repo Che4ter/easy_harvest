@@ -56,12 +56,21 @@ is the case, and the log has a line each time it begins. Linux with neither `TZ`
 
 Time-entry requests always name a user: Harvest answers one without a user id with
 everybody's entries. `own_requests` (`src/app/tasks.rs`) is the one guard. While the profile is
-not known, a page load asks for it first, and its arrival loads the open page.
+not known, a page load asks for it first, and its arrival loads the open page. A profile that did
+not load, as after a start without a network, is asked for again once a minute and when the tray
+icon is clicked (`retry_profile` in `src/app/account.rs`). With a known user the clock asks for the
+shown day in the same way when its load failed (`retry_day` in `src/app/entries.rs`).
+
+What the clock tries again would bring back a line of the red banner that the user has closed. So
+closed lines are kept until the user does something new, and for these causes the banner leaves
+them out until it has worked once or another cause comes (`note_repeated` and `by_clock` in
+`src/app/banner.rs`).
 
 ## Carryover jobs
 
 `start_carryover_job` (`src/app/carryover.rs`) is the one way a carryover is calculated: at
-start, when the year changes while the app runs, after a change of the data folder, after a change
+start, on each new day while the app runs, after an own booking of a past year was made, changed or
+deleted, after a change of the data folder, after a change
 of the pensum, the first work day, the full-time week or the vacation tasks, after a carryover was
 typed or deleted, after an adjustment or an extra vacation day of a past year was added or deleted,
 after vacation bookings were corrected, when another computer left a mark or a year is missing, and
@@ -79,12 +88,19 @@ it is switched on. They are calculated one after the other, so the 100 requests 
    counts only for the job that runs now: a newer job, log out, another data folder and removing
    the member stop the requests and drop the answer. After an error nothing is stored, the mark
    stays and the banner says so. An answer that cannot be saved counts as an error too. The next
-   start tries again, and while the app runs each new day does so once for the persons whose last
-   job failed. The banner has one line for the user and one for the whole team. A new cause
+   start and the next day try again. The jobs of a new day that failed also get a second try after
+   five minutes, because the computer may have just woken up without a network. The banner has one line for the user and one for the whole team. A new cause
    replaces the user's line, and a success removes only these lines.
 4. After the save the files are read again. When anything of what the job used (`Basis`, with the
    extra vacation days) is not what applies now, the years are marked and the job runs once more,
    not a third time.
+
+A new day starts the jobs of everybody as a start does, so what was booked late for last year counts
+although the app stays in the tray for weeks. For an older year only the app's own bookings are
+known: `follow_own_booking` (`src/app/late_booking.rs`) marks their year and starts the user's job.
+A carryover taken over from an older version stays in both cases. After an own booking before it
+the banner says that it does not count and that "Recalculate All" counts it. The line goes as soon
+as that carryover was calculated in any way. A deletion that Harvest refuses gives no line.
 
 Each result also notes what its year was calculated with (`calculated_with`): the pensum of the
 year, the extra vacation days, the sum of the adjustments, the vacation tasks (of a member without
@@ -131,7 +147,7 @@ and the settings:
    read, a balance on screen. A list of bookings with the old hours, or their correction, ends. An
    open form stays and is checked against the new list when it is saved.
 2. A mark or a missing year starts the job of that person, unless one runs or the last one failed
-   today. A mark that is new here starts it in any case. While bookings are corrected the user's
+   today; on a new day everybody's job starts anyway. A mark that is new here starts it in any case. While bookings are corrected the user's
    own mark stays, even when the other computer removed it: it calculated with half of them.
 3. A file is written only when something is left to change, for example the copy of a planned pensum
    that comes into force today.
@@ -388,7 +404,8 @@ booked in part without a word. `src/app/leaving.rs` therefore holds the end back
 3. After every message `leave_when_done` looks whether the last change is through and then ends the
    app. If the change failed, the app stays open, because its error would close with the window, and
    the banner says why, with the days that are still booked: the form or the list with the error can
-   be on another page.
+   be on another page. A downloaded version is kept: it waits for the form with the error, and
+   without one for the user to press "Restart now".
 4. When 60 seconds pass without a step, the app ends all the same, and after 5 minutes in any case.
    A step is a day that is booked or taken back, or an answer to a correction (`Steps`). The log then
    says that the last answer is missing and that the change may be there in part. Nothing about it is
@@ -445,6 +462,8 @@ whether it is shown.
      (`Installation::can_replace_itself`; on macOS in the folder around the bundle). Otherwise it
      gives `AvailableByHand`: the banner names the version and says that the folder is
      write-protected, with the link to the release and no "Update now".
+   - The link of the banner opens the page of the offered version, never the list of all releases,
+     where a test version can stand on top (`UpdateState::release_page`).
    - No newer release gives `Idle`. After a failed check the
      state stays as it is; the reason goes to the log once and no banner is shown. A result from a
      channel the setting has since left, or one that arrives while an update is under way, is
@@ -454,14 +473,20 @@ whether it is shown.
    workflow rejects any other tag, writes the tag's version into the workspace
    version and the `Cargo.lock` member entries of its own checkout before it
    tests and builds (`scripts/apply-release-version.sh`), and publishes a `-beta.N` tag as a
-   pre-release. Cargo.toml's version is not bumped by hand and nothing is committed back. A
+   pre-release, with notes that begin with a link to the normal version
+   (`scripts/prepare-release.sh`). The release is a draft until all files are uploaded, and it is
+   published only if `cargo deny` passes. Cargo.toml's version is not bumped by hand and nothing is committed back. A
    stable release deletes the betas it supersedes.
 2. The user chooses "Update now" (`Message::StartUpdate`): state `Downloading`. After another look
    for `updates-off`, `installer::download_bytes` fetches the platform asset and stops at the
    release's declared size (at most 64 MiB).
 3. `Message::UpdateDownloaded` checks the bytes against the release's SHA-256
    digest. A mismatch ends in `UpdateState::Failed`; a match moves to
-   `Installing`, once no booking is under way any more (see above).
+   `Installing`, once no booking is under way any more (see above) and no form is open, because
+   the restart would take away what is typed. The banner names the page with the form, and its
+   button "Restart now" does not wait for it (`page_with_form`, `on_update_pressed` in
+   `src/app/leaving.rs`). The forms of members count in team lead mode only: without it nobody finds
+   them.
 4. `install_and_relaunch` writes and syncs a temporary file next to the executable, swaps
    it in by renaming (`easy_harvest_update::swap`; the previous version stays as
    `<name>.old`), starts the new process and watches it for three seconds; on success the
@@ -470,5 +495,8 @@ whether it is shown.
    other step fails, or the new version ends with a
    failure in that time, the previous version is put back and the state is a retryable
    `Failed`. Only if it cannot be put back (`InstallError::RelaunchFailed`) is the state
-   `UpdateState::InstalledNeedsManualRestart` (`src/app/update.rs`). Unix removes the kept
-   version at once, Windows at the next start (`remove_replaced_version`).
+   `UpdateState::InstalledNeedsManualRestart` (`src/app/update.rs`).
+5. The new version first waits for the lock of the old one, so the three seconds show only whether
+   the system can load it. `<name>.old` therefore stays until the new version has drawn its first
+   window, on every system (`Message::WindowDrawn`, `remove_replaced_version`). If it fails before
+   that, nothing is put back by itself: the user gives `<name>.old` the name of the program again.
