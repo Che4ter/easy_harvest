@@ -271,7 +271,7 @@ async fn in_the_old_account() -> (Case, Arc<AtomicBool>) {
 /// What of `texts` comes from the old account: names, hours and addresses, and the balance of the
 /// member with the one booking.
 fn old_texts(texts: &[String]) -> Vec<&String> {
-    let known = ["Old", "7.2", "7:15", "old.example", "-74.7h"];
+    let known = ["Old", "7.2", "7:15", "old.example", "-74.75h"];
     let is_old = |t: &&String| known.iter().any(|k| t.contains(k));
     texts.iter().filter(is_old).collect()
 }
