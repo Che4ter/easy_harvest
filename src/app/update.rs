@@ -147,6 +147,13 @@ impl EasyHarvest {
                 Task::none()
             }
 
+            // A window that is closed already stays so: GNOME takes the icons away on its lock
+            // screen, too, and brings them back.
+            Message::TrayHidden => {
+                self.window.tray_available = false;
+                Task::none()
+            }
+
             // The answer is for an account that is no longer in use.
             Message::TrayMenuRefreshed | Message::OfAccount(..) => Task::none(),
 

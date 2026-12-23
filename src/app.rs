@@ -137,15 +137,6 @@ pub enum Page {
     Team,
 }
 
-// ── Sub-state structs ────────────────────────────────────────────────────────
-// Moved to their domain modules:
-//   EntryForm          → entries.rs
-//   VacationForm etc.  → vacation.rs
-//   BillablePageState  → billable.rs
-//   SettingsFormState   → settings.rs
-//   WorkDayEditState   → work_day_edit.rs
-//   DatePickerState    → update.rs
-
 // ── Message ───────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
@@ -159,7 +150,10 @@ pub enum Message {
     // Tray
     TrayToggle,
     TrayReady,
+    /// No icon, and none will come.
     TrayUnavailable,
+    /// The desktop shows no icons at the moment.
+    TrayHidden,
     TrayMenuRefreshed,
     QuitApp,
 

@@ -182,11 +182,61 @@ impl Drop for TrayCommands {
 /// The platform event source of the tray thread on Linux: the GTK main context.
 #[cfg(target_os = "linux")]
 mod platform {
+    use gtk::gio;
+    use gtk::prelude::ObjectExt;
+    use tokio::sync::mpsc::{UnboundedSender, WeakUnboundedSender};
+
+    use super::TrayEvent;
+
     /// A wake that makes the GTK main context return from its blocking
     /// iteration, or skip blocking in the next one if it is not waiting yet.
     pub(super) fn waker() -> super::Wake {
         let context = gtk::glib::MainContext::default();
         Box::new(move || context.wakeup())
+    }
+
+    /// The name the program that shows the tray icons of a Wayland desktop has on the session bus.
+    /// The indicator library looks for the same name.
+    const TRAY_HOST: &str = "org.kde.StatusNotifierWatcher";
+
+    /// Reports whether the desktop shows tray icons, now and at each change: GNOME does only with
+    /// an extension, which can come and go. On X11 nothing is reported, because the indicator
+    /// library has an older kind of icon there for a desktop without such a program. Call on the
+    /// tray thread; the reports come while it dispatches events.
+    pub(super) fn watch_host(events: &UnboundedSender<TrayEvent>) {
+        let wayland = gtk::gdk::Display::default()
+            .is_some_and(|display| display.type_().name() == "GdkWaylandDisplay");
+        if wayland {
+            watch_name(events);
+        }
+    }
+
+    /// Reports [`TrayEvent::HostFound`] or [`TrayEvent::HostGone`] for the owner of [`TRAY_HOST`].
+    fn watch_name(events: &UnboundedSender<TrayEvent>) {
+        // Weak: the watch must not keep the channel open after the tray thread has ended.
+        let report = |events: &WeakUnboundedSender<TrayEvent>, event| {
+            if let Some(events) = events.upgrade()
+                && events.send(event).is_err()
+            {
+                tracing::debug!("a tray host report came after the tray was dropped");
+            }
+        };
+        let (found, gone) = (events.downgrade(), events.downgrade());
+        match gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
+            Ok(bus) => {
+                gio::bus_watch_name_on_connection(
+                    &bus,
+                    TRAY_HOST,
+                    gio::BusNameWatcherFlags::NONE,
+                    move |_, _, _| report(&found, TrayEvent::HostFound),
+                    move |_, _| report(&gone, TrayEvent::HostGone),
+                );
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "no session bus, so no tray icon is shown");
+                report(&gone, TrayEvent::HostGone);
+            }
+        }
     }
 
     /// Block until GTK has dispatched one event (menu clicks arrive this way)
@@ -251,7 +301,7 @@ mod platform {
 fn run_event_loop(
     tray_icon: &TrayIcon,
     mut ids: MenuIds,
-    action_tx: &tokio::sync::mpsc::UnboundedSender<TrayAction>,
+    event_tx: &tokio::sync::mpsc::UnboundedSender<TrayEvent>,
     cmd_rx: &std::sync::mpsc::Receiver<TrayCommand>,
 ) {
     // Event loop: block on the platform event source, then handle what
@@ -263,7 +313,7 @@ fn run_event_loop(
     loop {
         while let Ok(event) = menu_rx.try_recv() {
             if let Some(action) = map_menu_event(&event.id, &ids)
-                && action_tx.send(action).is_err()
+                && event_tx.send(TrayEvent::Action(action)).is_err()
             {
                 return; // handle dropped
             }
@@ -280,7 +330,9 @@ fn run_event_loop(
                     button: tray_icon::MouseButton::Left,
                     ..
                 }
-            ) && action_tx.send(TrayAction::ToggleWindow).is_err()
+            ) && event_tx
+                .send(TrayEvent::Action(TrayAction::ToggleWindow))
+                .is_err()
             {
                 return;
             }
@@ -304,12 +356,12 @@ fn run_event_loop(
     }
 }
 
-/// The handle to the OS tray: the menu actions that come from it, and the
+/// The handle to the OS tray: the events that come from it, and the
 /// commands that go to it.
 ///
 /// Dropping it ends the tray thread.
 pub struct Tray {
-    action_rx: UnboundedReceiver<TrayAction>,
+    event_rx: UnboundedReceiver<TrayEvent>,
     cmds: TrayCommands,
 }
 
@@ -324,8 +376,14 @@ impl std::fmt::Debug for Tray {
 pub enum TrayEvent {
     /// The user picked a tray menu item or clicked the icon.
     Action(TrayAction),
+    /// The desktop shows tray icons now.
+    HostFound,
+    /// The desktop shows no tray icons. It can start to at any time.
+    HostGone,
     /// The app signalled a work-phase change; the caller sets the new phase.
     PhaseChanged,
+    /// The tray thread has ended and the icon with it: no other event comes any more.
+    Ended,
 }
 
 impl Tray {
@@ -339,7 +397,7 @@ impl Tray {
     /// - [`TrayError::ThreadSpawn`] if the tray thread cannot be spawned.
     /// - [`TrayError::InitTimedOut`] if the thread does not report back within `TRAY_INIT_TIMEOUT` (5 seconds), or ends before it does.
     pub async fn start(initial_phase: WorkPhase) -> Result<Self, TrayError> {
-        let (action_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
+        let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<TrayEvent>();
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<TrayCommand>();
 
         // One-shot channel so the spawned thread can report success or failure.
@@ -398,14 +456,17 @@ impl Tray {
                 )]
                 let _ = ready_tx.send(Ok(platform::waker()));
 
-                run_event_loop(&tray_icon, ids, &action_tx, &cmd_rx);
+                #[cfg(target_os = "linux")]
+                platform::watch_host(&event_tx);
+
+                run_event_loop(&tray_icon, ids, &event_tx, &cmd_rx);
             })
             .map_err(TrayError::ThreadSpawn)?;
 
         // Wait for the tray to initialise, without blocking a runtime thread.
         match tokio::time::timeout(TRAY_INIT_TIMEOUT, ready_rx).await {
             Ok(Ok(Ok(wake))) => Ok(Self {
-                action_rx,
+                event_rx,
                 cmds: TrayCommands {
                     tx: Some(cmd_tx),
                     wake,
@@ -419,15 +480,15 @@ impl Tray {
 
     /// Wait for the next tray action or phase change, without a timed wake-up.
     ///
-    /// A pending action comes before a pending phase change.  Once the tray
-    /// thread has ended, only phase changes come.  Cancel-safe: `recv` loses
-    /// no message when dropped, and a `notify_one` with no waiter stays stored
-    /// for the next `notified`.
+    /// A pending tray event comes before a pending phase change.  Once the tray
+    /// thread has ended and its events are taken, only [`TrayEvent::Ended`]
+    /// comes.  Cancel-safe: `recv` loses no message when dropped, and a
+    /// `notify_one` with no waiter stays stored for the next `notified`.
     pub async fn next_event(&mut self, phase_changed: &Notify) -> TrayEvent {
         tokio::select! {
             biased;
-            // A closed channel yields `None`, which disables this branch.
-            Some(action) = self.action_rx.recv() => TrayEvent::Action(action),
+            // The tray thread holds the other end as long as it runs.
+            event = self.event_rx.recv() => event.unwrap_or(TrayEvent::Ended),
             () = phase_changed.notified() => TrayEvent::PhaseChanged,
         }
     }
@@ -508,11 +569,11 @@ mod tests {
         // `select!` picks a random branch first unless biased; 64 rounds make
         // an unbiased pick fail this test all but certainly.
         for _ in 0..64 {
-            let (tx, action_rx) = tokio::sync::mpsc::unbounded_channel();
+            let (tx, event_rx) = tokio::sync::mpsc::unbounded_channel();
             let (cmds, _seen) = recording_commands();
-            let mut tray = Tray { action_rx, cmds };
+            let mut tray = Tray { event_rx, cmds };
             let notify = Notify::new();
-            tx.send(TrayAction::Quit).unwrap();
+            tx.send(TrayEvent::Action(TrayAction::Quit)).unwrap();
             notify.notify_one();
             assert!(matches!(
                 tray.next_event(&notify).await,
@@ -525,26 +586,40 @@ mod tests {
         }
     }
 
+    /// Also when the phase changed at the same moment: nobody can take the new menu.
     #[tokio::test]
-    async fn phase_changes_still_come_after_the_tray_thread_ended() {
-        let (tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
+    async fn the_end_of_the_tray_thread_is_told() {
+        let (tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<TrayEvent>();
+        tx.send(TrayEvent::Action(TrayAction::ToggleWindow))
+            .unwrap();
         drop(tx);
         let (cmds, _seen) = recording_commands();
-        let mut tray = Tray { action_rx, cmds };
+        let mut tray = Tray { event_rx, cmds };
         let notify = Notify::new();
         notify.notify_one();
-        let woke =
-            tokio::time::timeout(std::time::Duration::from_secs(5), tray.next_event(&notify))
-                .await
-                .unwrap();
-        assert!(matches!(woke, TrayEvent::PhaseChanged));
+        let mut events = Vec::new();
+        for _ in 0..2 {
+            let next = tray.next_event(&notify);
+            let limit = std::time::Duration::from_secs(5);
+            events.push(tokio::time::timeout(limit, next).await.unwrap());
+        }
+        assert!(
+            matches!(
+                events[..],
+                [
+                    TrayEvent::Action(TrayAction::ToggleWindow),
+                    TrayEvent::Ended
+                ]
+            ),
+            "{events:?}"
+        );
     }
 
     #[test]
     fn set_phase_queues_the_command_and_wakes_the_thread() {
-        let (_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
+        let (_tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<TrayEvent>();
         let (cmds, seen) = recording_commands();
-        let tray = Tray { action_rx, cmds };
+        let tray = Tray { event_rx, cmds };
         tray.set_phase(WorkPhase::Working);
         assert_eq!(*seen.lock().unwrap(), [Seen::Command]);
     }
