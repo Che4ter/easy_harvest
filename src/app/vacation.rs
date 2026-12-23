@@ -59,10 +59,14 @@ impl Default for VacationForm {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct VacationSummary {
     pub used_days: f64,
+    /// The hours of the used days as they are booked.
+    pub used_hours: f64,
     pub booked_days: f64,
+    /// The hours of the planned days as they are booked.
+    pub booked_hours: f64,
     pub days_remaining: f64,
     pub total_days: f64,
     pub carryover_days: f64,
@@ -444,27 +448,31 @@ impl EasyHarvest {
         };
         let today = self.now.date();
 
-        // Single pass: parse the date once per entry and bucket into used vs booked.
-        let entries = &self.vacation.entries;
-        let (used_days, booked_days) = entries
-            .iter()
-            .filter(|e| inputs.holiday_task_ids.contains(&e.task.id))
-            .filter_map(|e| {
-                Date::parse_iso(&e.spent_date).map(|d| (d, inputs.hours.days(e.hours, d)))
-            })
-            .fold((0.0_f64, 0.0_f64), |(used, booked), (d, days)| {
-                if d <= today {
-                    (used + days, booked)
-                } else {
-                    (used, booked + days)
-                }
-            });
+        // Days and hours of what is used and of what is planned.
+        let mut used = (0.0_f64, 0.0_f64);
+        let mut booked = (0.0_f64, 0.0_f64);
+        let entries = self.vacation.entries.iter();
+        for entry in entries.filter(|e| inputs.holiday_task_ids.contains(&e.task.id)) {
+            let Some(date) = Date::parse_iso(&entry.spent_date) else {
+                continue;
+            };
+            let sum = if date <= today {
+                &mut used
+            } else {
+                &mut booked
+            };
+            sum.0 += inputs.hours.days(entry.hours, date);
+            sum.1 += entry.hours;
+        }
+        let ((used_days, used_hours), (booked_days, booked_hours)) = (used, booked);
 
         let total_days = inputs.total_holiday_days();
         let days_remaining = total_days - used_days - booked_days;
         self.vacation.summary = Some(VacationSummary {
             used_days,
+            used_hours,
             booked_days,
+            booked_hours,
             days_remaining,
             total_days,
             carryover_days: inputs.carried.vacation_days,

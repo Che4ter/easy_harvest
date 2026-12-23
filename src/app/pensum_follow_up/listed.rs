@@ -219,6 +219,7 @@ pub(super) fn by_hand_lines(
     adjustments: &OvertimeAdjustmentStore,
     carryover: &BTreeMap<i32, YearCarryover>,
     hours: &WorkHours,
+    today: Date,
 ) -> Vec<String> {
     let adjusted = adjustments.years.range(year..);
     let adjusted = adjusted.flat_map(|(year, all)| all.iter().map(move |one| (*year, one)));
@@ -237,7 +238,7 @@ pub(super) fn by_hand_lines(
     });
     let typed = carryover.range(year..).filter(|(_, c)| c.is_user_defined);
     let typed = typed.map(|(&into, c)| {
-        let vacation = vacation_text(c.vacation_days(into, hours), into, hours);
+        let vacation = vacation_text(c.vacation_days(into, hours), hours.daily_hours(today));
         let (from, overtime) = (into - 1, signed(c.overtime_hours, Decimals::One));
         format!("Carryover {from} \u{2192} {into}: {vacation} vacation, {overtime}h overtime")
     });
