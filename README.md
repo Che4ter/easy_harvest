@@ -11,9 +11,12 @@ A desktop app for quickly booking and reviewing time entries in [Harvest](https:
 - **Billable overview** — per-project billable breakdown for the year, filterable by month
 - **Project budgets** — define hour budgets across one or more projects and track usage with a live progress bar
 - **Entry templates** — save project+task+notes combinations for entries you book often (e.g. "Travel Luzern-Olten")
-- **Settings** — work profile (weekly hours, vacation days), the pensum with its changes by date, carryover values, Swiss public holidays, data folder, and launch-at-startup
+- **Team** — for team leads: overtime and vacation of the members, see [Team lead mode](#team-lead-mode)
+- **Settings** — work profile (weekly hours, vacation days), the pensum with its changes by date, carryover values, Swiss public holidays, data folder, and launch at startup (Linux and Windows)
 
-The API token is stored in the system keyring (GNOME Keyring, KWallet, Windows Credential Manager, macOS Keychain). It is never written to disk in plain text: if the keyring is unavailable, the token is kept only until the app is closed.
+The API token is stored in the credential store of the system (GNOME Keyring, KWallet, Windows Credential Manager, macOS Keychain). It is never written to disk in plain text: if the store is unavailable, the token is kept only until the app is closed.
+
+[SECURITY.md](SECURITY.md) lists what the app keeps, what it sends to whom, and how to report a security problem.
 
 ## Platform
 
@@ -21,11 +24,90 @@ The API token is stored in the system keyring (GNOME Keyring, KWallet, Windows C
 |---|---|
 | Linux (X11 / Wayland with AppIndicator) | Full support, system tray icon via D-Bus SNI |
 | Windows | Full support, system tray icon in the taskbar notification area |
-| macOS | Supported — no system tray (closing the window exits the app) |
+| macOS 12 or newer, Apple Silicon only | Supported — no system tray (closing the window exits the app), no launch at startup, updates are installed by hand |
 
 On GNOME Wayland, tray icons require the [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/) shell extension.
 
+## Install
+
+The programs are on the [releases page](https://github.com/Che4ter/easy_harvest/releases/latest). They are not code-signed, so Windows and macOS warn at the first start. There is no installer: put the program where it shall stay. A folder that you can write to lets the app update itself (Linux and Windows).
+
+### Windows
+
+1. Download `easy_harvest-windows-x86_64.exe` and move it to a folder of yours, for example `%LOCALAPPDATA%\Programs\EasyHarvest`.
+2. Start it. If Windows shows "Windows protected your PC", choose **More info → Run anyway**. On a managed computer this choice can be missing; then your IT has to allow the program.
+
+### macOS
+
+Only for Macs with Apple Silicon (M1 or newer). There is no program for Intel Macs.
+
+1. Download `easy_harvest-macos-aarch64.zip`, open it and drag `Easy Harvest.app` to `/Applications`.
+2. Start it. macOS refuses, because the app is not signed and not checked by Apple.
+3. Open **System Settings → Privacy & Security**, scroll down to the message about Easy Harvest, choose **Open Anyway** and confirm. You may have to repeat this for each new version. A managed Mac can forbid it; then your IT has to allow the app.
+
+### Linux
+
+Needs x86-64, glibc 2.35 or newer (for example Ubuntu 22.04, Debian 12) and GTK 3. The tray icon also needs `libayatana-appindicator3` or `libappindicator3`; without it the app runs without a tray icon and ends when its window is closed. The token needs a running keyring (GNOME Keyring or KWallet).
+
+```sh
+mkdir -p ~/.local/bin
+mv ~/Downloads/easy_harvest-linux-x86_64 ~/.local/bin/easy_harvest
+chmod +x ~/.local/bin/easy_harvest
+~/.local/bin/easy_harvest
+```
+
+### First start
+
+A wizard asks for:
+
+1. the data folder (see [Data](#data)),
+2. a Harvest Personal Access Token and the Account ID, both from harvestapp.com → Settings → Developers,
+3. your work profile.
+
+## Updates
+
+The app asks GitHub for a newer version at the start and once a day while it runs. It installs nothing on its own:
+
+- **Linux and Windows:** a banner offers the version. **Update now** downloads it, compares its SHA-256 checksum with the one GitHub names for the file, replaces the program and restarts it. If the new version does not start, the previous one is put back.
+- **macOS:** a banner links to the release. Install it by hand as above.
+- **Write-protected folder:** if the app may not write to its program folder, the banner says so and links to the release. Your IT, or you with the needed rights, replaces the program.
+- **Test versions:** **Settings → Receive test versions** also offers versions that are not finished (`-beta.N`). The setting is stored in the data folder, so it counts for every computer that uses this folder.
+
+A check that fails shows no message; the reason is in the [log](#where-things-are).
+
+## For IT departments
+
+**Switching updates off.** Put a file named `updates-off` (no extension, any content) into the folder of the program file. The app then makes no request to GitHub, offers no version, and its settings say "Updates are managed by your IT." On macOS the folder is `Easy Harvest.app/Contents/MacOS`, so a new copy of the app needs the file again.
+
+**Addresses.** All requests use HTTPS on port 443:
+
+| Address | What for |
+|---|---|
+| `api.harvestapp.com` | all Harvest data |
+| `api.github.com` | the check for a new version |
+| `github.com`, `release-assets.githubusercontent.com` | the download of an update (Linux and Windows). GitHub chooses the second address and can change it |
+
+The last two rows are not needed with `updates-off`. Buttons that open Harvest or the release page use the browser (`<company>.harvestapp.com`, `github.com`). Windows and macOS may contact the issuer of a certificate to check it.
+
+**Proxy.** On Windows and macOS the app uses the proxy of the system settings. The environment variable `HTTPS_PROXY` works on every system and is the only way on Linux. A proxy script (PAC, WPAD) is not read.
+
+**Certificates.** The app trusts the certificates that the system trusts, including a company's own root certificate.
+
+**Release files.** Beside the programs, a release holds the license texts of everything built in (`THIRD-PARTY-LICENSES.txt`, `RUST-LIBRARY-LICENSES.html`) and a CycloneDX list of the components per system (`easy_harvest-<system>.cdx.json`). There are no signatures and no build attestation.
+
+## Team lead mode
+
+**Settings → Team Lead Mode** adds the **Team** page. The switch is shown to Harvest administrators.
+
+- Add the members in the settings, each with pensum, vacation days, first work day and carryover. The Team page shows their overtime and their vacation taken and left, worked out from their Harvest entries.
+- **Impersonate** shows the app as this member sees it, read-only. Nothing can be booked or changed for the member.
+- A project budget can count the hours of **Me + team**.
+
+The app shows only what Harvest gives to your token. The names and values of the members are stored in `team_settings.json` in your data folder; whoever can read this folder can read them. The members are not told by the app.
+
 ## Building
+
+A build from source shows the version in `Cargo.toml`. That number is not raised for a release, so it can be lower than the release with the same code, and the app then offers that release as an update.
 
 ### Linux
 
@@ -62,15 +144,11 @@ cargo run --release
 To distribute as a proper `.app` bundle (so the app appears in Finder and Spotlight), install [`cargo-bundle`](https://github.com/burtonageo/cargo-bundle) and run:
 
 ```sh
-cargo install cargo-bundle
+cargo install cargo-bundle --version 0.12.0 --locked
 cargo bundle --release
 ```
 
 This produces `target/release/bundle/osx/Easy Harvest.app`. You can drag it to `/Applications` like any other Mac app.
-
-> **Note:** Without code signing the app will be blocked by Gatekeeper on first launch. Right-click → Open to bypass it, or sign with an Apple Developer certificate.
-
-**Launch at startup** is managed via a `LaunchAgent` plist written to `~/Library/LaunchAgents/com.easyharvest.plist`. The toggle in Settings handles this automatically.
 
 ### Cross-compiling for Windows (from Linux)
 
@@ -94,28 +172,48 @@ cargo build --release --target x86_64-pc-windows-gnu
 
 The binary is produced at `target/x86_64-pc-windows-gnu/release/easy_harvest.exe`.
 
-The first run shows a wizard to set the data folder and connect to Harvest (Personal Access Token + Account ID from harvestapp.com → Settings → Developers).
-
-> **Windows SmartScreen:** Because the binary is not code-signed, Windows may show a "Windows protected your PC" warning on first launch. Click **More info → Run anyway** to proceed. This is expected for unsigned open-source apps.
-
 ## Releasing
 
 A release is a pushed tag; nothing else is edited by hand.
 
-- **Stable:** `git tag v1.13.0 && git push origin v1.13.0`
-- **Test version (beta):** `git tag v1.13.0-beta.1 && git push origin v1.13.0-beta.1`; the next one is `-beta.2`.
+- **Stable:** `git tag vX.Y.Z && git push origin vX.Y.Z`
+- **Test version (beta):** `git tag vX.Y.Z-beta.1 && git push origin vX.Y.Z-beta.1`; the next one is `-beta.2`.
 
-The release workflow accepts only `vMAJOR.MINOR.PATCH` and `vMAJOR.MINOR.PATCH-beta.N` (N ≥ 1, no leading zeros) and fails on any other tag. It writes the tag's version into `Cargo.toml` and `Cargo.lock` of its own checkout before building (the version in the repository is not bumped), publishes a beta as a GitHub pre-release, and, when a stable `vX.Y.Z` is published, deletes every pre-release of `X.Y.Z` or lower.
+The release workflow accepts only `vMAJOR.MINOR.PATCH` and `vMAJOR.MINOR.PATCH-beta.N` (N ≥ 1, no leading zeros) and fails on any other tag. It writes the tag's version into `Cargo.toml` and `Cargo.lock` of its own checkout before building (the version in the repository is not bumped), and publishes a beta as a GitHub pre-release. After a stable `vX.Y.Z` is published, it deletes the test versions `-beta.N` of `X.Y.Z` and lower, release and tag. Pre-releases with another name stay.
 
-The app offers a beta only to users who turned on **Settings → Receive test versions**; everyone else is offered stable releases only. A beta user is moved to the next higher stable release (for `1.13.0-beta.2` that is `1.13.0`); there are no downgrades.
+The app offers a beta only to users who turned on **Settings → Receive test versions**; everyone else is offered stable releases only. A beta user is moved to the next higher stable release (for `1.14.0-beta.2` that is `1.14.0`); there are no downgrades.
 
 ## Data
 
-All state (settings, pensum history, favorites, work day records, templates, overtime adjustments, project budgets) is stored as JSON in the data folder you choose during setup. Pointing this at a OneDrive or Dropbox folder syncs everything across devices. A change is applied to what the file holds at that moment, so the changes of two computers both stay.
+All state (settings, pensum history, favorites, work day records, templates, overtime adjustments, project budgets, team settings) is stored as JSON in the data folder you choose during setup. Pointing this at a OneDrive or Dropbox folder syncs everything across devices. A change is applied to what the file holds at that moment, so the changes of two computers both stay.
 
 Changing the data folder in Settings copies all existing files to the new location. If that folder already holds Easy Harvest data, that data is used instead and nothing is overwritten. The files in the previous folder stay where they are.
 
 Only one copy of the app runs per user on a computer.
+
+An old version stored the token as the plain file `harvest_token` in the data folder. The app moves it to the credential store, deletes the file and tells you. Copies may remain in the history of a synced folder: create a new token in Harvest and delete the old one.
+
+### Where things are
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Data folder, if you choose no other | `%USERPROFILE%\OneDrive\EasyHarvest`; without OneDrive `%APPDATA%\easy_harvest` | `~/Library/Application Support/easy_harvest` | `~/.local/share/easy_harvest` |
+| Settings folder: `bootstrap.json`, which names the data folder | `%APPDATA%\easy_harvest` | `~/Library/Application Support/easy_harvest` | `~/.config/easy_harvest` |
+| Log: one file per day, the last 14 are kept | `%LOCALAPPDATA%\easy_harvest\logs` | `~/Library/Caches/easy_harvest/logs` | `~/.local/state/easy_harvest/logs` |
+| Token | Credential Manager, `harvest_api_token.easy_harvest` | Keychain, `easy_harvest` | keyring, `keyring:harvest_api_token@easy_harvest` |
+| Launch at startup | registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `EasyHarvest` | none | `~/.config/autostart/easy_harvest.desktop` |
+
+No log is written while the log folder lies inside the data folder.
+
+## Uninstall
+
+1. In the app: **Settings → Log out** deletes the token from the credential store. Switch **Launch at startup** off. Then quit the app (Linux and Windows: **Quit Easy Harvest** in the tray menu; closing the window is not enough).
+2. Delete the program: the file and, if there is one, `<name>.old` beside it; on macOS `Easy Harvest.app`.
+3. Delete the data folder, unless you want to keep your records. If you changed it once, the earlier folder still holds its files.
+4. Delete the settings folder and the folder that holds `logs` (table above). On Linux also `~/.local/share/icons/hicolor/128x128/apps/easy_harvest.png`.
+5. Delete the Personal Access Token in Harvest (Settings → Developers).
+
+If the program is gone already, delete the token and the startup entry by hand; the table above names them. Your time entries stay in Harvest.
 
 ## Notes
 
