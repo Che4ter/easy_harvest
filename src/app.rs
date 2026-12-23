@@ -197,6 +197,7 @@ pub enum Message {
     // How the release check on this channel ended.
     UpdateCheckResult(Channel, UpdateCheck),
     TestVersionsToggled(bool),
+    OldTokenNoticeClosed,
     // Open the GitHub releases page in the default browser
     OpenReleases,
     // User clicked "Update now" (valid from Available or Failed states)
@@ -278,6 +279,8 @@ pub struct EasyHarvest {
     /// Shown above `error_banner` and kept across page changes; cleared by a
     /// successful token save or Disconnect.
     pub token_notice: Option<String>,
+    /// The advice after a token was found in a plaintext file; stays until the user closes it.
+    pub old_token_notice: Option<String>,
     /// `Some(harvest_user_id)` of the `TeamMember` currently being viewed
     /// read-only via the Team tab's "Impersonate" button; `None` when the
     /// team lead is viewing their own data (the normal state).
@@ -506,6 +509,7 @@ impl EasyHarvest {
             month_summaries: None,
             loading: false,
             token_notice: None,
+            old_token_notice: None,
             impersonating: None,
             entries_gen: 0,
             running_since: None,
@@ -624,10 +628,19 @@ impl EasyHarvest {
         self.impersonating.or(self.harvest_user_id)
     }
 
+    /// The storage problems of `loaded` replace the earlier ones; the advice about an old
+    /// plaintext token stays until it is closed.
+    fn keep_token_notices(&mut self, loaded: &easy_harvest_store::token::TokenLoad) {
+        self.token_notice = loaded.notice();
+        if let Some(notice) = loaded.old_file_notice() {
+            self.old_token_notice = Some(notice);
+        }
+    }
+
     /// Apply the token loaded at startup: build the client, pick the first
     /// page and keep any storage problem as the token notice.
     fn apply_token_load(&mut self, loaded: easy_harvest_store::token::TokenLoad) {
-        self.token_notice = loaded.notice();
+        self.keep_token_notices(&loaded);
         self.client = loaded
             .token
             .and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());
@@ -695,6 +708,7 @@ impl EasyHarvest {
             loading: false,
             error_banner: None,
             token_notice: None,
+            old_token_notice: None,
             impersonating: None,
             entries_gen: 0,
             running_since: None,

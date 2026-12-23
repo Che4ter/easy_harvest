@@ -17,7 +17,9 @@ changes (`app::work_day_save`), the read and save of a changed store
    which starts `iced::daemon`.
 2. `EasyHarvest::new` loads bootstrap config, settings, the current month's work
    days, favorites, templates and the other stores from the data directory, and
-   reads the API token from the OS keyring. When `midnight_split_since` is
+   reads the API token from the OS keyring. A token in the plaintext file `harvest_token` of an
+   older version is moved there and the file deleted; a banner then advises to replace the token,
+   until the user closes it. When `midnight_split_since` is
    unset it records today's date there, saving `settings.json` only when the
    file was read. When `settings.json` could not be read, no settings save
    writes it for the rest of the session. Before the first frame it runs

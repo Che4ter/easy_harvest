@@ -176,6 +176,11 @@ impl EasyHarvest {
                 Task::none()
             }
 
+            Message::OldTokenNoticeClosed => {
+                self.old_token_notice = None;
+                Task::none()
+            }
+
             Message::TestVersionsToggled(on) => self.on_test_versions_toggled(on),
 
             Message::OpenReleases => {

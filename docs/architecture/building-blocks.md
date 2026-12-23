@@ -104,7 +104,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `io`, `error` | atomic write (own temporary name per save, on Windows up to 0.2 s of retries while the target is locked), files 0600 and folders 0700 on Unix, up to five backups of a damaged file, tolerant load; the store's error | `CorruptFile`, `LoadProblem`, `StoreError` |
 | `leftovers` | removes temporary files older than a day at startup | `remove_stale_temp_files` |
 | `bootstrap`, `migrate` | data-folder location; whether a folder holds data, and the copy of the data files into one that does not | `BootstrapConfig`, `holds_data`, `copy_data_files` |
-| `token` | API token in the OS keyring | `CredentialStore`, `TokenStoreError`; `token::fake::MemoryStore` behind feature `test-utils` |
+| `token` | API token in the OS keyring; takes over and deletes the plaintext file `harvest_token` of an older version | `CredentialStore`, `TokenStoreError`; `token::fake::MemoryStore` behind feature `test-utils` |
 
 ### `easy_harvest_platform` (depends on core, except on macOS)
 

@@ -3496,6 +3496,32 @@ mod token_storage {
         assert_eq!(app.page, Page::Settings);
     }
 
+    /// The old file is gone after it was read, so this is the only time the user is told.
+    #[test]
+    fn the_notice_about_an_old_plaintext_token_stays_until_it_is_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.credentials = Box::new(MemoryStore::default());
+        app.settings.account_id = "12345".into();
+        std::fs::write(legacy_file_path(dir.path()), "old-secret").unwrap();
+        let log = crate::logging::capture::capture_log(|| {
+            let loaded = easy_harvest_store::token::load(&*app.credentials, dir.path());
+            app.apply_token_load(loaded);
+        });
+        assert_eq!(log, "");
+        assert!(app.client.is_some());
+        assert_eq!(app.token_notice, None);
+
+        drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
+        drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+        connect(&mut app);
+        let notice = app.old_token_notice.clone().unwrap_or_default();
+        assert!(notice.contains("create a new token in Harvest"), "{notice}");
+
+        drop(app.update(Message::OldTokenNoticeClosed));
+        assert_eq!(app.old_token_notice, None);
+    }
+
     #[test]
     fn apply_token_load_with_token_builds_client_and_opens_day() {
         let dir = tempfile::tempdir().unwrap();

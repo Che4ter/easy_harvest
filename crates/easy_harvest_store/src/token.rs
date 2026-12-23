@@ -122,6 +122,8 @@ const KEYRING_HINT: &str = "";
 pub struct TokenLoad {
     pub token: Option<ApiToken>,
     pub problems: Vec<TokenStoreError>,
+    /// The token comes from the plaintext file of an older version.
+    pub from_old_file: bool,
 }
 
 impl TokenLoad {
@@ -138,6 +140,25 @@ impl TokenLoad {
                 .join(" "),
         )
     }
+
+    /// What the user is told about a token from the plaintext file of an older version. Copies of
+    /// the file may be out of the app's reach, so only a new token helps.
+    pub fn old_file_notice(&self) -> Option<String> {
+        let is_stored = !self
+            .problems
+            .iter()
+            .any(|problem| matches!(problem, TokenStoreError::NotSaved(_)));
+        self.from_old_file.then(|| {
+            let stored = if is_stored {
+                " It is now in the system's credential store."
+            } else {
+                ""
+            };
+            format!(
+                "Your Harvest token was stored as plain text in the data folder by an older version.{stored} Copies may remain in the sync history of the folder: create a new token in Harvest and delete the old one."
+            )
+        })
+    }
 }
 
 /// Load the API token from the credential store.
@@ -150,6 +171,7 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
     let mut problems = Vec::new();
     let stored = store.get();
     let legacy = take_legacy_file(data_dir, &mut problems);
+    let from_old_file = stored.is_err() && legacy.is_some();
     let token = match stored {
         Ok(token) => Some(token),
         // The keyring read error is dropped when a legacy token exists: the
@@ -169,7 +191,11 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
             }
         }
     };
-    TokenLoad { token, problems }
+    TokenLoad {
+        token,
+        problems,
+        from_old_file,
+    }
 }
 
 /// Read and delete the legacy plaintext token file, if any.
@@ -408,6 +434,13 @@ mod tests {
             Some("legacy-token")
         );
         assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        assert_eq!(
+            loaded.old_file_notice().as_deref(),
+            Some(
+                "Your Harvest token was stored as plain text in the data folder by an older version. It is now in the system's credential store. Copies may remain in the sync history of the folder: create a new token in Harvest and delete the old one."
+            )
+        );
+        assert_eq!(load(&store, dir.path()).old_file_notice(), None, "once");
         assert_eq!(store.stored().as_deref(), Some("legacy-token"));
         assert!(
             !legacy_file_path(dir.path()).exists(),
@@ -442,6 +475,9 @@ mod tests {
                 .unwrap()
                 .contains("only valid until the app is closed")
         );
+        let old_file = loaded.old_file_notice().unwrap();
+        assert!(old_file.contains("create a new token"), "{old_file}");
+        assert!(!old_file.contains("credential store"), "{old_file}");
     }
 
     #[test]
@@ -454,6 +490,7 @@ mod tests {
 
         assert_eq!(loaded.token.as_ref().map(ApiToken::expose), Some("current"));
         assert!(loaded.problems.is_empty());
+        assert_eq!(loaded.old_file_notice(), None, "it was not used");
         assert!(!legacy_file_path(dir.path()).exists());
     }
 
@@ -521,6 +558,7 @@ mod tests {
         let loaded = TokenLoad {
             token: Some(ApiToken::new("secret-token")),
             problems: Vec::new(),
+            from_old_file: false,
         };
 
         let debug = format!("{loaded:?}");

@@ -231,7 +231,7 @@ impl EasyHarvest {
     /// Builds the client for the account of the settings with the stored token.
     fn reconnect(&mut self) {
         let loaded = token::load(&*self.credentials, &self.settings.data_dir);
-        self.token_notice = loaded.notice();
+        self.keep_token_notices(&loaded);
         self.harvest_user_id = None;
         self.harvest_user_is_admin = false;
         self.client = loaded

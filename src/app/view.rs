@@ -48,6 +48,14 @@ impl EasyHarvest {
             col = col.push(error_banner(notice.as_str()));
         }
 
+        if let Some(notice) = &self.old_token_notice {
+            col = col.push(action_banner(
+                notice.clone(),
+                WARNING,
+                vec![banner_btn("✕", Message::OldTokenNoticeClosed)],
+            ));
+        }
+
         if let Some(err) = self.banner_text() {
             col = col.push(error_banner(err));
         }
