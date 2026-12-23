@@ -102,7 +102,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | Module | Role | Key types and functions |
 |---|---|---|
 | `client` | async wrapper over reqwest for the Harvest v2 API. As in the update crate, the proxy is the one in `HTTPS_PROXY` or, on Windows and macOS, the one in the system settings; a proxy script (PAC, WPAD) is not read | `HarvestClient`, `HarvestError` |
-| `accounts` | asks `id.getharvest.com` for the Harvest accounts of a token, with the same limits, second try and refused redirects as `client`; the name and e-mail address in the answer are not read | `AccountsClient`, `HarvestAccount` |
+| `accounts` | asks `id.getharvest.com` for the Harvest accounts of a token, with the same limits, second try and refused redirects as `client`; the name and e-mail address in the answer are not read | `AccountsClient`, `TokenAccounts`, `HarvestAccount` |
 
 ### `easy_harvest_store` (depends on core)
 

@@ -1,9 +1,11 @@
 //! Connecting to Harvest with a token, in the wizard and in the settings: the account it belongs
 //! to is asked for, the token is tried, and only then both are saved.
 
+use std::collections::BTreeSet;
+
 use easy_harvest_core::models::User;
 use easy_harvest_core::secret::ApiToken;
-use easy_harvest_harvest::accounts::{AccountsClient, HarvestAccount};
+use easy_harvest_harvest::accounts::{AccountsClient, HarvestAccount, TokenAccounts};
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
 use easy_harvest_store::token;
 
@@ -19,8 +21,13 @@ const NO_TOKEN: &str = "Paste the token.";
 const ID_AS_TOKEN: &str = "This looks like the account ID. Paste the token.";
 const NO_ID: &str =
     "Enter the account ID. It is on the same page as the token, under Harvest, not Forecast.";
-const NO_HARVEST: &str = "This token belongs to an account without Harvest, for example Forecast only. Log in to Harvest with your work address and create the token there.";
+const NO_HARVEST: &str =
+    "No Harvest account was found for this token. Do you know your account ID? Enter it here.";
+const FORECAST: &str = "This token belongs to an account without Harvest, for example Forecast only. Log in to Harvest with your work address and create the token there.";
 const REFUSED: &str = "Harvest does not accept this. Copy the token again, or create a new one.";
+
+/// How much of the names of unknown products goes to the log.
+const LOGGED_PRODUCT_CHARS: usize = 60;
 
 /// What the user typed to connect, and what came of it.
 #[derive(Clone, Default)]
@@ -35,6 +42,8 @@ pub(crate) struct ConnectForm {
     pub error: Option<String>,
     /// The user and the account, as far as their names are known.
     pub connected_as: Option<String>,
+    /// Harvest named the accounts of the last token, so those of another one are worth asking for.
+    is_lookup_usable: bool,
     /// The number of the last request; the answer of an earlier one is not used.
     request: u64,
 }
@@ -129,7 +138,7 @@ pub enum ConnectMsg {
     AccountChanged(String),
     Submit,
     /// The accounts of the token, with the number of the request.
-    AccountsLoaded(u64, Result<Vec<HarvestAccount>, String>),
+    AccountsLoaded(u64, Result<TokenAccounts, String>),
     /// One of several accounts, by its ID.
     Choose(i64),
     /// Whether Harvest accepts the token with the account, with the number of the request.
@@ -178,6 +187,22 @@ async fn check(
     })
 }
 
+/// Notes how many accounts are of a product the app does not know, and its name: should Harvest
+/// call itself something else than its documentation says, the log is where to see it.
+fn log_unknown_products(products: &[String]) {
+    if products.is_empty() {
+        return;
+    }
+    let names: BTreeSet<&str> = products.iter().map(String::as_str).collect();
+    let names = names.into_iter().collect::<Vec<_>>().join(", ");
+    let mut shown: String = names.chars().take(LOGGED_PRODUCT_CHARS).collect();
+    if shown.len() < names.len() {
+        shown.push('…');
+    }
+    // `?` escapes line breaks, so the name cannot look like a line of its own.
+    tracing::warn!(accounts = products.len(), products = ?shown, "accounts of an unknown product");
+}
+
 /// Why the user has to type the account ID. It never says that the token is wrong: Harvest does
 /// not document the lookup for personal tokens, so a refusal there proves nothing.
 fn not_found_text(e: &HarvestError) -> String {
@@ -215,6 +240,9 @@ impl EasyHarvest {
             ConnectMsg::TokenChanged(token) => {
                 self.connect.start_over();
                 self.connect.token_input = token;
+                if self.connect.is_lookup_usable {
+                    self.connect.needs_account_id = false;
+                }
                 Task::none()
             }
             ConnectMsg::AccountChanged(id) => {
@@ -266,8 +294,12 @@ impl EasyHarvest {
         self.connect.connecting = true;
         let request = self.connect.request;
         let hosts = self.hosts.clone();
-        let accounts = async move { hosts.accounts(&token)?.accounts().await };
-        Task::perform(accounts, move |result| {
+        let accounts = async move {
+            let found = hosts.accounts(&token)?.accounts().await?;
+            log_unknown_products(&found.unknown_products);
+            Ok(found)
+        };
+        Task::perform(accounts, move |result: Result<_, HarvestError>| {
             let result = result.map_err(|e| not_found_text(&e));
             Message::Connect(ConnectMsg::AccountsLoaded(request, result))
         })
@@ -282,28 +314,36 @@ impl EasyHarvest {
     fn on_connect_accounts(
         &mut self,
         request: u64,
-        result: Result<Vec<HarvestAccount>, String>,
+        result: Result<TokenAccounts, String>,
     ) -> Task<Message> {
         if request != self.connect.request {
             return Task::none();
         }
         self.connect.connecting = false;
-        let accounts = match result {
-            Ok(accounts) => accounts,
+        self.connect.is_lookup_usable = result.is_ok();
+        let found = match result {
+            Ok(found) => found,
             Err(text) => {
                 self.connect.needs_account_id = true;
                 return self.connect_error(text);
             }
         };
         let in_use = |a: &&HarvestAccount| a.id.to_string() == self.settings.account_id;
-        if let Some(account) = accounts.iter().find(in_use) {
+        if let Some(account) = found.harvest.iter().find(in_use) {
             return self.check_account(account.clone());
         }
-        match accounts.as_slice() {
-            [] => self.connect_error(NO_HARVEST),
+        match found.harvest.as_slice() {
+            [] => {
+                self.connect.needs_account_id = true;
+                self.connect_error(if found.has_forecast {
+                    format!("{FORECAST} {NO_HARVEST}")
+                } else {
+                    NO_HARVEST.to_owned()
+                })
+            }
             [only] => self.check_account(only.clone()),
             _ => {
-                self.connect.choices = accounts;
+                self.connect.choices = found.harvest;
                 Task::none()
             }
         }

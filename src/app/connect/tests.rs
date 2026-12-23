@@ -181,18 +181,85 @@ async fn accounts_of_the_same_name_show_their_number() {
     }
 }
 
+/// The names of the products are known from the documentation of Harvest only, so nobody may be
+/// stuck when they are others.
 #[tokio::test]
-async fn a_token_without_harvest_is_told() {
-    for found in [&[(88888, "Aperture Science", "forecast")][..], &[]] {
+async fn without_a_harvest_account_the_account_id_is_typed() {
+    let ask =
+        "No Harvest account was found for this token. Do you know your account ID? Enter it here.";
+    let forecast = "This token belongs to an account without Harvest, for example Forecast only. Log in to Harvest with your work address and create the token there.";
+    let both = format!("{forecast} {ask}");
+    let only_forecast = (88888, "Aperture Science", "forecast");
+    let unknown = (10254, "Aperture Science", "harvest-2");
+    for (found, text) in [
+        (&[only_forecast][..], both.as_str()),
+        (&[unknown], ask),
+        (&[], ask),
+        (&[unknown, only_forecast], &both),
+    ] {
         let mut case = Case::new(accounts(found), chell());
         case.submit().await;
-        assert_eq!(
-            case.error(),
-            "This token belongs to an account without Harvest, for example Forecast only. Log in to Harvest with your work address and create the token there."
-        );
+        assert_eq!(case.error(), text);
         assert_eq!(case.asked(0), ["/accounts"]);
         case.assert_nothing_saved();
+        let texts = shown(&case.app).await;
+        assert!(has(&texts, text) && has(&texts, "Account ID"), "{texts:?}");
+        assert!(!has(&texts, "Aperture Science"), "{texts:?}");
+
+        case.type_account("10254");
+        case.submit().await;
+        assert_eq!(case.asked(1), ["/users/me"]);
+        case.assert_connected("10254", "Chell Johnson");
     }
+}
+
+/// The text tells the user to make another token: that one has its account.
+#[tokio::test]
+async fn another_token_is_looked_up_after_one_without_harvest() {
+    let mut case = Case::new(
+        accounts(&[(88888, "Aperture Science", "forecast")]),
+        chell(),
+    );
+    case.submit().await;
+    case.type_token("GLaDOS-2");
+    assert!(!has(&shown(&case.app).await, "Account ID"));
+    case.submit().await;
+    assert_eq!(case.asked(0), ["/accounts", "/accounts"]);
+}
+
+/// Without this line nobody would know why the account is not found.
+#[test]
+fn accounts_of_an_unknown_product_are_counted_in_the_log() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let endless = format!("crystal\nERROR {}", "é".repeat(500));
+    let mut case = Case::new(
+        accounts(&[
+            SCIENCE,
+            (3, "Black Mesa", "portal"),
+            (4, "Black Mesa", "portal"),
+            (5, "Black Mesa", &endless),
+        ]),
+        chell(),
+    );
+    let log = crate::logging::capture::capture_log(|| runtime.block_on(case.submit()));
+    assert!(log.contains("accounts=3"), "{log}");
+    assert!(
+        log.contains("crystal\\nERROR é") && log.contains('…'),
+        "{log}"
+    );
+    assert_eq!(log.lines().count(), 1, "{log}");
+    assert!(log.chars().count() < 300, "{log}");
+    for known in [TOKEN, "Chell", "chell", "Mesa", "Aperture", "10254"] {
+        assert!(!log.contains(known), "{known}: {log}");
+    }
+    case.assert_connected("10254", "Chell Johnson, Aperture Science");
+
+    let mut case = Case::new(accounts(&[SCIENCE, (3, "Black Mesa", "forecast")]), chell());
+    let log = crate::logging::capture::capture_log(|| runtime.block_on(case.submit()));
+    assert_eq!(log, "", "both products are known");
 }
 
 /// The company can block the address, and Harvest does not document it for personal tokens: the

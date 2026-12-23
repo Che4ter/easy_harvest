@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::sync::mpsc;
 
 use easy_harvest_core::secret::ApiToken;
-use easy_harvest_harvest::accounts::{AccountsClient, HarvestAccount};
+use easy_harvest_harvest::accounts::{AccountsClient, HarvestAccount, TokenAccounts};
 use easy_harvest_harvest::client::HarvestError;
 
 /// A server that gives every request the answer `status`, with `headers` and `body`; its address
@@ -31,7 +31,7 @@ fn server(status: u16, headers: &str, body: &str) -> (String, mpsc::Receiver<Vec
     (url, requests)
 }
 
-async fn ask(url: &str) -> Result<Vec<HarvestAccount>, HarvestError> {
+async fn ask(url: &str) -> Result<TokenAccounts, HarvestError> {
     let client = AccountsClient::for_stub(&ApiToken::new("tok-1"), url)?;
     client.accounts().await
 }
@@ -49,8 +49,14 @@ const ANSWER: &str = r#"{
 async fn the_harvest_accounts_of_the_token_are_found() {
     let (url, requests) = server(200, "", ANSWER);
     let found = ask(&url).await.unwrap();
-    let found: Vec<_> = found.iter().map(|a| (a.id, a.name.as_str())).collect();
-    assert_eq!(found, [(10254, "Aperture Science")]);
+    assert!(found.has_forecast);
+    assert_eq!(found.unknown_products, ["crystal"]);
+    let harvest: Vec<_> = found
+        .harvest
+        .iter()
+        .map(|a| (a.id, a.name.as_str()))
+        .collect();
+    assert_eq!(harvest, [(10254, "Aperture Science")]);
 
     let head = requests.recv().unwrap();
     assert_eq!(head[0], "get /accounts http/1.1");
@@ -65,7 +71,9 @@ async fn the_harvest_accounts_of_the_token_are_found() {
 #[tokio::test]
 async fn a_token_without_accounts_has_none() {
     let (url, requests) = server(200, "", r#"{"user": {}, "accounts": []}"#);
-    assert!(ask(&url).await.unwrap().is_empty());
+    let found = ask(&url).await.unwrap();
+    assert!(found.harvest.is_empty() && found.unknown_products.is_empty());
+    assert!(!found.has_forecast);
     assert_eq!(requests.try_iter().count(), 1);
 }
 
@@ -114,12 +122,13 @@ async fn debug_texts_and_errors_hold_no_personal_data() {
         id: 10254,
         name: "Aperture Science".into(),
     };
+    let accounts = ask(&server(200, "", ANSWER).0).await.unwrap();
     for text in [
-        format!("{client:?} {account:?}"),
+        format!("{client:?} {account:?} {accounts:?}"),
         format!("{not_reached:?} {not_reached}"),
         format!("{unreadable:?} {unreadable}"),
     ] {
-        for known in ["tok-1", "hell", "aperture", "Aperture", "10254"] {
+        for known in ["tok-1", "hell", "aperture", "Aperture", "10254", "crystal"] {
             assert!(!text.contains(known), "{known}: {text}");
         }
     }

@@ -9,9 +9,10 @@ use crate::client::{HarvestError, check_response, client_builder, headers, read_
 /// Where the accounts of a token are asked for.
 const BASE_URL: &str = "https://id.getharvest.com/api/v2";
 
-/// The accounts of other products, for example Forecast, have IDs of their own that do not work
-/// for Harvest.
+/// The names of the products, as Harvest documents them. The accounts of another product have IDs
+/// of their own that do not work for Harvest.
 const HARVEST: &str = "harvest";
+const FORECAST: &str = "forecast";
 
 /// A Harvest account the token belongs to.
 #[derive(Clone, PartialEq, Eq)]
@@ -25,6 +26,22 @@ pub struct HarvestAccount {
 impl std::fmt::Debug for HarvestAccount {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HarvestAccount").finish_non_exhaustive()
+    }
+}
+
+/// What the accounts of a token are for.
+#[derive(Clone, Default)]
+pub struct TokenAccounts {
+    pub harvest: Vec<HarvestAccount>,
+    pub has_forecast: bool,
+    /// The product of each other account, as the answer names it.
+    pub unknown_products: Vec<String>,
+}
+
+/// Prints no fields, as [`HarvestAccount`].
+impl std::fmt::Debug for TokenAccounts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TokenAccounts").finish_non_exhaustive()
     }
 }
 
@@ -90,7 +107,7 @@ impl AccountsClient {
         })
     }
 
-    /// The Harvest accounts of the token. A 429 is an error at once: the user can type the
+    /// The accounts of the token. A 429 is an error at once: the user can type the
     /// account ID instead of waiting.
     ///
     /// # Errors
@@ -100,14 +117,19 @@ impl AccountsClient {
     /// - [`HarvestError::RateLimited`] if the answer is 429
     /// - [`HarvestError::Api`] for any other non-success status, a redirect among them
     /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
-    pub async fn accounts(&self) -> Result<Vec<HarvestAccount>, HarvestError> {
+    pub async fn accounts(&self) -> Result<TokenAccounts, HarvestError> {
         let url = format!("{}/accounts", self.base_url);
         let response = self.http.send(|http| http.get(&url)).await?;
         let answer: Answer = read_json(check_response(response)?).await?;
-        let harvest = answer.accounts.into_iter().filter(|a| a.product == HARVEST);
-        Ok(harvest
-            .map(|Account { id, name, .. }| HarvestAccount { id, name })
-            .collect())
+        let mut found = TokenAccounts::default();
+        for Account { id, name, product } in answer.accounts {
+            match product.as_str() {
+                HARVEST => found.harvest.push(HarvestAccount { id, name }),
+                FORECAST => found.has_forecast = true,
+                _ => found.unknown_products.push(product),
+            }
+        }
+        Ok(found)
     }
 }
 

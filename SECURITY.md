@@ -21,7 +21,7 @@ The paths per system are in the [README](README.md#where-things-are).
 | Team lead mode: names and Harvest user IDs of the members, their pensum, vacation days, first work day, carryover and adjustments with reasons | data folder, `team_settings.json` | entered by the team lead |
 | Projects, clients and tasks you can book on | data folder, `cache/` | |
 | Path of the data folder | settings folder, `bootstrap.json` | |
-| Log: errors and warnings with file paths and the addresses of failed requests, without the user and the dates asked for; no token and no answers from Harvest | log folder, 14 daily files | |
+| Log: errors and warnings with file paths and the addresses of failed requests, without the user and the dates asked for; no token and no answers from Harvest, except the name of a product the app does not know | log folder, 14 daily files | |
 
 - The files are **not encrypted**. On Linux and macOS the app creates its data files and folders for the user alone (0600 and 0700). On Windows the rights of the folder apply.
 - If the data folder is synced (OneDrive, Dropbox), all of it except the token goes to that service. On Windows the suggested folder lies in OneDrive if there is a folder named exactly `OneDrive`. The folder of a company account has another name and is not suggested.
