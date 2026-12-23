@@ -1,3 +1,5 @@
+> **Status (2026-12-23):** history — implementation plan for the pensum history (done, not released yet)
+
 # Pensum History Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
