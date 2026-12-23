@@ -297,8 +297,8 @@ async fn every_button_of_the_setup_can_be_reached_with_many_accounts() {
         "{last:?} {back:?}"
     );
     assert!(back.y > last.y + last.height, "{last:?} {back:?}");
-    // The card of 420 is in the middle, and the text 34 from its edge.
-    assert_eq!(back.x, 64.0);
+    // The card of 460 is in the middle, and the text 34 from its edge.
+    assert_eq!(back.x, 44.0);
 }
 
 /// Without this line nobody would know why the account is not found.

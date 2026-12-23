@@ -129,7 +129,8 @@ mod tests {
         let company = root.path().join("OneDrive - Aperture Science");
         let default = root.path().join("default");
         let suggest = |company: Option<&Path>, holds_data| {
-            let found = suggestion(company, default.clone(), holds_data);
+            let company = existing_folder(company.map(Path::to_path_buf));
+            let found = suggestion(company.as_deref(), default.clone(), holds_data);
             found.strip_prefix(root.path()).unwrap().to_path_buf()
         };
         assert_eq!(suggest(None, false), Path::new("default"));
