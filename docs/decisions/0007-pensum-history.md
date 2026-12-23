@@ -54,7 +54,7 @@ Chosen: (B). The owner approved the design on 2026-12-22.
   entry is removed only when the member is removed in this app, or was in the team this session knew and is
   gone from a team file that was really read.
 * **A file that cannot be read is not an empty one.** The app then shows no balance and writes nothing, until
-  the user chooses "Try again" or "Start a new history".
+  the file can be read or the user chooses "Start a new history". It tries again whenever a page is opened.
 
 ### Consequences
 
@@ -90,3 +90,27 @@ rest exists already.
 * Bad, because the list is lost too when the file is damaged and the user chooses "Start a new history". A
   backup of the file stays.
 * Bad, because v1.13.0 does not count the days.
+
+## Amendment 2 (2026-12-23): typed vacation in days
+
+A carryover the user types stays an entry of `settings.json` with `is_user_defined`, so older versions read
+it. That entry holds vacation in hours: 3 days typed at 60 % would be 1.8 days once the pensum is corrected
+to 100 %. Considered:
+
+* (A) The days as a new field in `settings.json`.
+* (B) The days beside the pensum in `pensum_history.json`, with the hours that were written for them. (chosen)
+
+With (A) the next save of v1.13.0 deletes the days. With (B) each person has
+`"typed_vacation": {"2026": {"vacation_days": 3.0, "holiday_hours": 15.12}}`, left out while there is none.
+The days count while the entry in `settings.json` is typed and holds the same hours. When v1.13.0 types
+other hours, those count, with the pensum of 1 January as before. When it saves without a change, the days
+stay. The history is saved first; the days alone count nowhere, so half a save changes no figure.
+
+A year notes in days what it started with. Hours that mean the same days are therefore no change, a corrected
+pensum marks no year because of typed days, and other days mark the years after them once. v1.13.0 writes
+neither the days nor the notes, so it cannot start the calculation again by saving.
+
+* Good, because the days stay as typed and no old file gets a new field.
+* Bad, because v1.13.0 still turns the hours into days with the pensum of today.
+* Bad, because the days are lost when the user chooses "Start a new history". Then the hours count.
+* Only the user's own carryover is typed in days. A member's stays as it was; the app has no form for it.

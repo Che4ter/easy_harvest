@@ -875,6 +875,7 @@ mod extra_vacation;
 mod folder;
 mod form;
 mod form_text;
+mod late_history;
 mod member_extra_vacation;
 mod members;
 mod other_computer;

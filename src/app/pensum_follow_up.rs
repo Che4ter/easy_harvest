@@ -6,6 +6,7 @@ use super::{EasyHarvest, HarvestClient, Message, Page, PensumMsg, Person, Task};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{StaleBooking, VacationScope, WorkHours, stale_bookings};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
+use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
 use std::collections::BTreeMap;
 
@@ -204,8 +205,18 @@ impl EasyHarvest {
                 Person::Member(_) => today.year(),
             };
             let year = first.year();
-            listed.by_hand =
-                by_hand_lines(year, first_editable, adjustments, carryover, after, today);
+            let typed = carryover.iter().filter(|(_, entry)| entry.is_user_defined);
+            let typed: Vec<_> = typed
+                .map(|(&into, entry)| {
+                    let carried = Carried {
+                        vacation_days: self.vacation_days_into(who, into, entry, after),
+                        overtime_hours: entry.overtime_hours,
+                    };
+                    (into, carried)
+                })
+                .collect();
+            let daily_hours = after.daily_hours(today);
+            listed.by_hand = by_hand_lines(year, first_editable, adjustments, &typed, daily_hours);
         }
         let hint = match who {
             Person::Own if self.impersonating.is_none() => None,

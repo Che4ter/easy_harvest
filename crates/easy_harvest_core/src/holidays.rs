@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::pensum::WorkHours;
-use crate::state::pensum_history::ComputedCarryover;
+use crate::state::pensum_history::{Carried, ComputedCarryover};
 use crate::time::Date;
 
 // ---------------------------------------------------------------------------
@@ -35,11 +35,21 @@ impl YearCarryover {
     /// The entry that carries what was `computed` into `year`, its vacation in the hours of
     /// 1 January: the opposite of [`YearCarryover::vacation_days`].
     pub fn of_computed(year: i32, computed: &ComputedCarryover, hours: &WorkHours) -> Self {
+        Self {
+            is_user_defined: false,
+            ..Self::typed(year, computed.into(), hours)
+        }
+    }
+
+    /// The entry for what the user typed for the start of `year`, its vacation in the hours of
+    /// 1 January. No calculation replaces it.
+    pub fn typed(year: i32, typed: Carried, hours: &WorkHours) -> Self {
         let daily = Date::new(year, 1, 1).map_or(0.0, |start| hours.daily_hours(start));
         Self {
-            overtime_hours: computed.overtime_hours,
-            holiday_hours: computed.vacation_days * daily,
-            ..Self::default()
+            holiday_hours: typed.vacation_days * daily,
+            legacy_holiday_days: 0.0,
+            overtime_hours: typed.overtime_hours,
+            is_user_defined: true,
         }
     }
 

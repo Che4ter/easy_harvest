@@ -390,7 +390,7 @@ async fn two_computers_settle_and_never_mark_each_other_in_turn() {
     };
     let carryover: Edit = |app| {
         app.settings_form.carryover_year_input = "2025".into();
-        app.settings_form.carryover_holiday_input = "8.2".into();
+        app.settings_form.carryover_holiday_input = "1".into();
         app.settings_form.carryover_overtime_input = "77".into();
         app.settings_form.carryover_overwrite_confirm = Some(2025);
         send(app, Message::Settings(SettingsMsg::CarryoverSave));

@@ -130,6 +130,20 @@ impl EasyHarvest {
         computed.filter(|_| !is_typed)
     }
 
+    /// The vacation days that `entry` of the old field of `who` carries into `year`.
+    pub(super) fn vacation_days_into(
+        &self,
+        who: Person,
+        year: i32,
+        entry: &YearCarryover,
+        hours: &WorkHours,
+    ) -> f64 {
+        self.person_pensum(who).map_or_else(
+            || entry.vacation_days(year, hours),
+            |person| person.vacation_days_into(year, entry, hours),
+        )
+    }
+
     /// What `who` carries into `year`: the typed entry, else the computed one, else nothing.
     /// Of a person without an entry in the history every entry of the old field counts.
     fn carried_into(
@@ -151,7 +165,7 @@ impl EasyHarvest {
                     overtime_hours: 0.0,
                 },
                 |entry| Carried {
-                    vacation_days: entry.vacation_days(year, hours),
+                    vacation_days: self.vacation_days_into(who, year, entry, hours),
                     overtime_hours: entry.overtime_hours,
                 },
             )
@@ -171,7 +185,10 @@ impl EasyHarvest {
         let hours = self.work_hours(who);
         let computed = old_carryover(who, &self.settings, &self.team_settings)
             .and_then(|(_, old)| self.computed_into(who, year, old));
-        let days = computed.map_or_else(|| entry.vacation_days(year, &hours), |c| c.vacation_days);
+        let days = computed.map_or_else(
+            || self.vacation_days_into(who, year, entry, &hours),
+            |c| c.vacation_days,
+        );
         vacation_text(days, hours.daily_hours(self.now.date()))
     }
 

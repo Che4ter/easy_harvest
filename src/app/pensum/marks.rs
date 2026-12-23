@@ -146,7 +146,7 @@ impl Basis {
         let computed = person.carryover.iter();
         let typed = typed_entries(old).map(|(&year, entry)| {
             let carried = Carried {
-                vacation_days: entry.vacation_days(year, &hours),
+                vacation_days: person.vacation_days_into(year, entry, &hours),
                 overtime_hours: entry.overtime_hours,
             };
             (year, carried)

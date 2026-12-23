@@ -66,6 +66,10 @@ fn merge_fields(
         if before == after || keeps_users_carryover(before, after, theirs.get(key)) {
             continue;
         }
+        if key == "typed_vacation" {
+            merge_typed_vacation(before, after, &mut theirs);
+            continue;
+        }
         let Some(after) = after else {
             theirs.shift_remove(key);
             continue;
@@ -109,6 +113,24 @@ fn keeps_users_carryover(
     typed(theirs) && !typed(before) && !typed(after)
 }
 
+/// The typed vacation in the file after this session's change. The field is left out while there is
+/// none, so without it nothing is typed there: what another computer deleted does not come back,
+/// and what it typed stays when the last one is deleted here.
+fn merge_typed_vacation(
+    before: Option<&Value>,
+    after: Option<&Value>,
+    theirs: &mut Map<String, Value>,
+) {
+    let nothing = Value::Object(Map::new());
+    let found = theirs.get("typed_vacation").unwrap_or(&nothing).clone();
+    let merged = merge(before.unwrap_or(&nothing), after.unwrap_or(&nothing), found);
+    if merged == nothing {
+        theirs.shift_remove("typed_vacation");
+    } else {
+        theirs.insert("typed_vacation".to_owned(), merged);
+    }
+}
+
 /// The use counter in the file plus the uses this session added.
 fn added_uses(before: Option<&Value>, after: &Value, theirs: &Value) -> Value {
     let count = |value: &Value| value.as_u64().unwrap_or(0);
@@ -150,7 +172,7 @@ fn seen_of_person(
             seen.insert("carryover".to_owned(), known.into());
         }
     } else if mine.get("recalculate_from").is_some_and(Value::is_i64)
-        && ["initial", "changes", "extra_vacation"]
+        && ["initial", "changes", "extra_vacation", "typed_vacation"]
             .iter()
             .any(|field| seen.get(*field) != mine.get(*field))
     {

@@ -15,7 +15,7 @@ pub(super) async fn one_hour_a_year(dir: &Path) -> EasyHarvest {
     app
 }
 
-/// What the form for a carryover does, the second press on "Add" included.
+/// What the form for a carryover does, the second press on "Save" included.
 fn type_own(app: &mut EasyHarvest, year: i32, hours: &str) -> Task<Message> {
     let form = &mut app.settings_form;
     form.carryover_year_input = year.to_string();

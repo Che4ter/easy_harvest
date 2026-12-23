@@ -1,5 +1,6 @@
 mod amount;
 pub mod billable_view;
+mod carryover_view;
 mod connect_view;
 pub mod data_folder_view;
 mod day_check;
@@ -634,7 +635,17 @@ pub fn outline_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<
 
 /// [`outline_btn_sm`] with a border that is visible on a card.
 pub fn card_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
-    outline_btn_sm(label).style(|theme, status| {
+    on_card(outline_btn_sm(label))
+}
+
+/// [`card_btn_sm`] with a label of `width`, for a button that takes the place of another one.
+pub fn card_btn_sm_wide(label: &str, width: f32) -> button::Button<'_, Message> {
+    let label = text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED);
+    on_card(button(label.width(width).align_x(Alignment::Center)).padding([8, 12]))
+}
+
+fn on_card(button: button::Button<'_, Message>) -> button::Button<'_, Message> {
+    button.style(|theme, status| {
         let style = outline_btn_style(theme, status);
         let border = style.border.color(with_alpha(TEXT_MUTED, 0.5));
         button::Style { border, ..style }

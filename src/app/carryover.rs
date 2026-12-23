@@ -13,11 +13,9 @@ use super::pensum::{
     typed_years,
 };
 use super::person::YearInputs;
-use super::profile::ProfileSaveError;
 use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
 use super::tasks::load_year;
 use super::{EasyHarvest, HarvestClient, ListEntry, Message, Page, Person, Task};
-use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::pensum_history::{CalculatedWith, ComputedCarryover, PersonPensum};
 use easy_harvest_core::time::Date;
 use easy_harvest_store::NotTakenOver;
@@ -273,28 +271,6 @@ impl EasyHarvest {
         self.start_carryover_job(who)
     }
 
-    /// Saves the carryover into `year` that the user typed for themselves and calculates the
-    /// years after it again.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::store_profile`].
-    pub(super) fn save_typed_carryover(
-        &mut self,
-        year: i32,
-        typed: YearCarryover,
-    ) -> Result<Task<Message>, ProfileSaveError> {
-        self.change_history(|history| {
-            if let Some(own) = entry_mut(history, Person::Own) {
-                mark_from(own, Some(year));
-            }
-        })?;
-        self.settings.carryover.insert(year, typed);
-        self.save_settings()?;
-        self.recompute_vacation_summary();
-        Ok(self.start_carryover_job(Person::Own))
-    }
-
     /// Before an adjustment of `who` in `year` is changed: marks a past year. Returns `false` when
     /// that could not be saved, and the banner says why.
     pub(super) fn mark_adjusted_year(&mut self, who: Person, year: i32) -> bool {
@@ -361,6 +337,7 @@ impl EasyHarvest {
         let is_removed = self.change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.remove(&year);
+                person.typed_vacation.remove(&year);
                 mark_from(person, Some(year));
             }
         });
@@ -421,9 +398,9 @@ impl EasyHarvest {
         self.start_carryover_jobs_of(|_| true)
     }
 
-    /// After the date moved forward from `previous`: a new year makes the last one a past year
-    /// for everyone, and on any other day the failed jobs are tried again, with those that are due
-    /// after what `arrived`.
+    /// After the date moved forward from `previous`: starts the jobs of everyone when the last year
+    /// became a past one or a late history `arrived`. On any other day those that failed are tried
+    /// again, with those that are due after what `arrived`.
     pub(super) fn follow_day_with_carryover_jobs(
         &mut self,
         previous: Date,
@@ -432,7 +409,7 @@ impl EasyHarvest {
         if self.harvest_user_id.is_none() {
             return Task::none();
         }
-        if self.now.date().year() > previous.year() {
+        if self.now.date().year() > previous.year() || arrived.is_first_history {
             return self.start_carryover_jobs();
         }
         let mut wanted = self.carryover_jobs.failed.clone();
@@ -440,23 +417,30 @@ impl EasyHarvest {
         self.start_carryover_jobs_of(|who| wanted.contains(who))
     }
 
-    /// Starts the jobs that are due after what `arrived`.
+    /// Starts the jobs that are due after what `arrived`; after a late history those of a start.
     pub(super) fn start_due_carryover_jobs(&mut self, arrived: &Arrived) -> Task<Message> {
         if self.harvest_user_id.is_none() {
             return Task::none();
+        }
+        if arrived.is_first_history {
+            return self.start_carryover_jobs();
         }
         let due = self.due_carryover_jobs(arrived);
         self.start_carryover_jobs_of(|who| due.contains(who))
     }
 
     /// Those who have a mark or miss a year, unless their job runs already or the last one failed
-    /// today; after a mark that `arrived` in any case.
+    /// today; after a mark or a member that `arrived` in any case.
     fn due_carryover_jobs(&self, arrived: &Arrived) -> Vec<Person> {
         let members = self.team_settings.members.iter();
         members
             .map(|member| Person::Member(member.harvest_user_id))
             .chain([Person::Own])
-            .filter(|who| arrived.marked.contains(who) || self.is_carryover_job_due(*who))
+            .filter(|who| {
+                arrived.marked.contains(who)
+                    || arrived.joined.contains(who)
+                    || self.is_carryover_job_due(*who)
+            })
             .collect()
     }
 
@@ -640,7 +624,7 @@ impl EasyHarvest {
                 return Task::none();
             }
             // The way out of an unusable history starts the jobs again.
-            Err(HistorySaveError::Unusable) => {
+            Err(HistorySaveError::Unusable(_)) => {
                 self.warn_history_not_saved(saved);
                 return Task::none();
             }
@@ -682,7 +666,8 @@ impl EasyHarvest {
                 .is_some_and(|person| person.recalculate_from.is_some())
     }
 
-    /// [`Self::reload_shown_balance`] of everyone for whom other figures `arrived`.
+    /// [`Self::reload_shown_balance`] of everyone for whom other figures `arrived`, and of who
+    /// joined the team.
     pub(super) fn reload_changed_balances(&mut self, arrived: &Arrived) -> Task<Message> {
         if self.harvest_user_id.is_none() {
             return Task::none();
@@ -690,6 +675,8 @@ impl EasyHarvest {
         // Someone who is not in the team has no card.
         let is_known = |who| old_carryover(who, &self.settings, &self.team_settings).is_some();
         let mut people = arrived.changed.clone();
+        let joined = arrived.joined.iter();
+        people.extend(joined.filter(|who| !arrived.changed.contains(who)));
         people.retain(|&who| is_known(who));
         let loads = people.into_iter().map(|who| self.reload_shown_balance(who));
         Task::batch(loads.collect::<Vec<_>>())

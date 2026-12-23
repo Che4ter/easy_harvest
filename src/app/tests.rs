@@ -76,60 +76,6 @@ fn validate_profile_max_weekly_hours() {
     f.validate_profile().unwrap_err();
 }
 
-// ── validate_carryover tests ────────────────────────────────────────────────
-
-fn carryover_form(year: &str, holiday: &str, overtime: &str) -> SettingsFormState {
-    SettingsFormState {
-        carryover_year_input: year.into(),
-        carryover_holiday_input: holiday.into(),
-        carryover_overtime_input: overtime.into(),
-        ..Default::default()
-    }
-}
-
-#[test]
-fn validate_carryover_valid() {
-    let f = carryover_form("2025", "16,5", "-10,2");
-    let c = f.validate_carryover().unwrap();
-    assert_eq!(c.year, 2025);
-    assert!((c.holiday_hours - 16.5).abs() < f64::EPSILON);
-    assert!((c.overtime_hours - (-10.2)).abs() < f64::EPSILON);
-}
-
-#[test]
-fn validate_carryover_bad_year() {
-    let f = carryover_form("1999", "0", "0");
-    f.validate_carryover().unwrap_err();
-    let f = carryover_form("abc", "0", "0");
-    f.validate_carryover().unwrap_err();
-}
-
-#[test]
-fn validate_carryover_bad_hours() {
-    let f = carryover_form("2025", "abc", "0");
-    f.validate_carryover().unwrap_err();
-    let f = carryover_form("2025", "5", "xyz");
-    f.validate_carryover().unwrap_err();
-}
-
-#[test]
-fn validate_carryover_year_boundaries() {
-    // 2000 and 2100 are both within the valid range.
-    carryover_form("2000", "0", "0")
-        .validate_carryover()
-        .unwrap();
-    carryover_form("2100", "0", "0")
-        .validate_carryover()
-        .unwrap();
-    // One outside each boundary must be rejected.
-    carryover_form("1999", "0", "0")
-        .validate_carryover()
-        .unwrap_err();
-    carryover_form("2101", "0", "0")
-        .validate_carryover()
-        .unwrap_err();
-}
-
 // ── compute_budget_summaries tests ─────────────────────────────────────────
 
 fn make_entry(id: i64, project_id: i64, task_id: i64, hours: f64, billable: bool) -> TimeEntry {
@@ -460,54 +406,6 @@ fn adj_form_validate_empty_reason() {
         ..Default::default()
     };
     form.validate(2025).unwrap_err();
-}
-
-#[test]
-fn validate_carryover_zero_values_are_valid() {
-    // Zero carryover (explicitly clearing a balance) must be accepted.
-    let f = carryover_form("2025", "0", "0");
-    let c = f.validate_carryover().unwrap();
-    assert_eq!(c.year, 2025);
-    assert_eq!(c.holiday_hours, 0.0);
-    assert_eq!(c.overtime_hours, 0.0);
-}
-
-#[test]
-fn validate_carryover_negative_overtime_is_valid() {
-    // A negative overtime carryover (debt from prior year) must be accepted.
-    let f = carryover_form("2026", "0", "-8.2");
-    let c = f.validate_carryover().unwrap();
-    assert!((c.overtime_hours - (-8.2)).abs() < f64::EPSILON);
-}
-
-// ── validate_carryover must reject non-finite inputs ─────────────────
-
-#[test]
-fn validate_carryover_rejects_infinity_holiday() {
-    let f = carryover_form("2025", "inf", "0");
-    assert!(
-        f.validate_carryover().is_err(),
-        "inf holiday_hours must be rejected"
-    );
-}
-
-#[test]
-fn validate_carryover_rejects_infinity_overtime() {
-    let f = carryover_form("2025", "0", "inf");
-    assert!(
-        f.validate_carryover().is_err(),
-        "inf overtime_hours must be rejected"
-    );
-}
-
-#[test]
-fn validate_carryover_rejects_nan_holiday() {
-    // "nan" parses as f64::NAN, which must be rejected.
-    let f = carryover_form("2025", "nan", "0");
-    assert!(
-        f.validate_carryover().is_err(),
-        "NaN holiday_hours must be rejected"
-    );
 }
 
 // ── BudgetForm::validate must reject infinity ─────────────────────────
@@ -4079,19 +3977,6 @@ fn profile_first_work_day_error_is_its_own_variant() {
         .validate_profile()
         .unwrap_err();
     assert!(matches!(e, super::settings::ProfileError::FirstWorkDay));
-}
-
-#[test]
-fn carryover_error_texts_are_unchanged() {
-    let text = |y: &str, h: &str, o: &str| {
-        carryover_form(y, h, o)
-            .validate_carryover()
-            .unwrap_err()
-            .to_string()
-    };
-    assert_eq!(text("1999", "1", "1"), "Invalid year (2000\u{2013}2100)");
-    assert_eq!(text("2025", "x", "1"), "Invalid vacation hours");
-    assert_eq!(text("2025", "1", "x"), "Invalid overtime hours");
 }
 
 #[test]

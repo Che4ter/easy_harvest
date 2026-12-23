@@ -2,9 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::pensum::{Pensum, Percentage};
+use crate::holidays::YearCarryover;
+use crate::pensum::{Pensum, Percentage, WorkHours};
 use crate::state::extra_vacation::ExtraVacationDays;
 use crate::time::Date;
+
+/// Hours that differ by less are the same, written by another version.
+const SAME_HOURS: f64 = 1e-9;
 
 /// The pensum history of the user and of each team member.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -38,6 +42,33 @@ pub struct PersonPensum {
     /// Days given once; left out of the file until the first entry.
     #[serde(default, skip_serializing_if = "ExtraVacationDays::is_unused")]
     pub extra_vacation: ExtraVacationDays,
+    /// The vacation days the user typed for the start of a year. Their carryover itself is in
+    /// the old field, which holds hours; see [`PersonPensum::vacation_days_into`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub typed_vacation: BTreeMap<i32, TypedVacation>,
+}
+
+impl PersonPensum {
+    /// The vacation days that `entry` of the old carryover field carries into `year`: the typed
+    /// ones while `entry` still holds the hours written with them, whatever the pensum is now.
+    /// Other hours were typed in an older version, or have not arrived here yet, and count.
+    pub fn vacation_days_into(&self, year: i32, entry: &YearCarryover, hours: &WorkHours) -> f64 {
+        let typed = self.typed_vacation.get(&year).filter(|typed| {
+            entry.is_user_defined && (typed.holiday_hours - entry.holiday_hours).abs() < SAME_HOURS
+        });
+        typed.map_or_else(
+            || entry.vacation_days(year, hours),
+            |typed| typed.vacation_days,
+        )
+    }
+}
+
+/// Vacation days typed for the start of a year.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TypedVacation {
+    pub vacation_days: f64,
+    /// The hours written into the old field with them.
+    pub holiday_hours: f64,
 }
 
 /// The settings a carryover depends on besides the pensum.
@@ -100,5 +131,78 @@ impl From<&ComputedCarryover> for Carried {
             vacation_days: computed.vacation_days,
             overtime_hours: computed.overtime_hours,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hours(share: f64) -> WorkHours {
+        WorkHours {
+            weekly: 42.0,
+            pensum: Pensum::constant(Percentage::new(share).unwrap()),
+        }
+    }
+
+    /// Someone who typed 3 days at 60 % of 42 hours, with the entry of the old field.
+    fn three_days_typed() -> (PersonPensum, YearCarryover) {
+        let three = Carried {
+            vacation_days: 3.0,
+            overtime_hours: 12.5,
+        };
+        let entry = YearCarryover::typed(2026, three, &hours(0.6));
+        let typed = TypedVacation {
+            vacation_days: 3.0,
+            holiday_hours: entry.holiday_hours,
+        };
+        let person = PersonPensum {
+            pensum: Pensum::constant(Percentage::FULL),
+            mirrored: Percentage::FULL,
+            carryover: BTreeMap::new(),
+            recalculate_from: None,
+            computed_for: None,
+            extra_vacation: ExtraVacationDays::default(),
+            typed_vacation: BTreeMap::from([(2026, typed)]),
+        };
+        (person, entry)
+    }
+
+    #[test]
+    fn typed_days_count_while_the_old_field_holds_their_hours() {
+        let (person, entry) = three_days_typed();
+        assert!((entry.holiday_hours - 15.12).abs() < 1e-9, "{entry:?}");
+        assert!(entry.is_user_defined);
+        assert_eq!(entry.overtime_hours, 12.5);
+        let days =
+            |entry: &YearCarryover, year| person.vacation_days_into(year, entry, &hours(1.0));
+        assert_eq!(days(&entry, 2026), 3.0);
+        // An older version writes the number with fewer digits.
+        let rounded = YearCarryover {
+            holiday_hours: 15.12,
+            ..entry
+        };
+        assert_eq!(days(&rounded, 2026), 3.0);
+
+        let by_hours = 15.12 / 8.4;
+        assert!((days(&entry, 2027) - by_hours).abs() < 1e-9, "another year");
+        let computed = YearCarryover {
+            is_user_defined: false,
+            ..entry
+        };
+        assert!((days(&computed, 2026) - by_hours).abs() < 1e-9);
+        let other = YearCarryover {
+            holiday_hours: 25.2,
+            ..entry
+        };
+        assert!(
+            (days(&other, 2026) - 3.0).abs() < 1e-9,
+            "25.2 h are 3 days of 8.4 h"
+        );
+        let other = YearCarryover {
+            holiday_hours: 42.0,
+            ..other
+        };
+        assert!((days(&other, 2026) - 5.0).abs() < 1e-9);
     }
 }

@@ -1,8 +1,5 @@
 use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
-use super::{
-    EasyHarvest, HISTORY_UNUSABLE, ListEntry, Message, Person, Task, TimeEntry,
-    VACATION_TASK_SEARCH_ID,
-};
+use super::{EasyHarvest, ListEntry, Message, Person, Task, TimeEntry, VACATION_TASK_SEARCH_ID};
 use easy_harvest_core::time::Date;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
@@ -315,15 +312,15 @@ impl EasyHarvest {
             return Task::none();
         }
         let work_hours = self.work_hours(Person::Own);
-        let is_pensum_known = self.has_usable_history();
+        let history_notice = self.history_notice();
         let Some(form) = &mut self.vacation.form else {
             return Task::none();
         };
         if form.submitting {
             return Task::none();
         }
-        if !is_pensum_known {
-            form.error = Some(HISTORY_UNUSABLE.to_owned());
+        if let Some(notice) = history_notice {
+            form.error = Some(notice.to_owned());
             return Task::none();
         }
         if let Some((from, to)) = form.range() {

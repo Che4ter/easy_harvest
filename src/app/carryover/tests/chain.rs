@@ -2,6 +2,7 @@
 
 use super::two_computers::{assert_carried_into_all, give, harvest, two_computers};
 use super::*;
+use crate::app::carryover_form::BroughtAlong;
 
 /// Changes the results of `who` in the file, as another computer's save leaves them.
 fn change_there(dir: &Path, who: Person, edit: impl FnOnce(&mut PersonPensum)) {
@@ -20,12 +21,12 @@ async fn look(app: &mut EasyHarvest) {
 async fn a_typed_carryover_deleted_after_a_job_of_the_other_computer_is_calculated() {
     let dir = tempfile::tempdir().unwrap();
     let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
-    let typed = YearCarryover {
+    let typed = BroughtAlong {
+        year: 2023,
+        vacation_days: 0.0,
         overtime_hours: 9.0,
-        is_user_defined: true,
-        ..Default::default()
     };
-    let job = there.save_typed_carryover(2023, typed).unwrap();
+    let job = there.save_typed_carryover(&typed).unwrap();
     finish(&mut there, job).await;
     look(&mut here).await;
     let right = [(0.0, 1.0), (0.0, 9.0), (0.0, 10.0), (0.0, 11.0)];
