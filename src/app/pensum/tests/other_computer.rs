@@ -85,8 +85,12 @@ fn a_change_of_today_follows_at_each_moment_without_a_write() {
         let (dir, mut here, mut there) = two_computers();
         enter(&mut there, "10.01.2025", "60");
         let written = state_of(dir.path());
+        here.vacation.entries = vec![entry(1, "2025-01-10", 4.92, 99, false)];
+        here.recompute_vacation_summary();
         follow(&mut here);
         assert_eq!(target(&here), 4.92, "{moment}");
+        let vacation = here.vacation.summary.as_ref().unwrap();
+        assert!((vacation.used_days - 1.0).abs() < 1e-9, "{moment}");
         assert_eq!(here.settings.work_percentage, 0.6, "{moment}");
         assert_eq!(here.pensum_changed_outside(Person::Own), None, "{moment}");
         assert_eq!(here.error_banner, None, "{moment}");

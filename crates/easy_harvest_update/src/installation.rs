@@ -63,23 +63,29 @@ impl Installation {
         let Some(folder) = self.replaced_in() else {
             return false;
         };
-        let name = format!(".easy_harvest-write-test-{:016x}", crate::random_number());
-        let probe = folder.join(name);
-        // `create_new` never opens a file that is there already.
-        let tried = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&probe)
-            .and_then(|file| {
-                // Windows removes no open file.
-                drop(file);
-                std::fs::remove_file(&probe)
-            });
+        let tried = create_and_remove(&folder.join(test_file_name()));
         if let Err(e) = &tried {
             tracing::info!(error = %e, "this copy cannot replace itself");
         }
         tried.is_ok()
     }
+}
+
+/// Another name each time: two users of one folder must not meet at the same file.
+fn test_file_name() -> String {
+    format!(".easy_harvest-write-test-{:016x}", crate::random_number())
+}
+
+/// Never opens a file that is there already.
+fn create_and_remove(file: &Path) -> io::Result<()> {
+    // Closed at once: Windows removes no open file.
+    drop(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(file)?,
+    );
+    std::fs::remove_file(file)
 }
 
 #[cfg(test)]
@@ -116,12 +122,37 @@ mod tests {
         assert!(app.updates_are_off());
     }
 
+    /// It may be there, and an IT that put it there does not want a request to GitHub.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_looked_at_counts_as_there() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (dir, app) = installed("easy_harvest");
+        let mode = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        mode(0o000);
+        let are_off = app.updates_are_off();
+        mode(0o700);
+        assert!(are_off);
+    }
+
     #[test]
     fn a_writable_folder_can_be_updated_and_keeps_no_trace_of_the_test() {
         let (dir, app) = installed("easy_harvest");
         assert!(app.can_replace_itself());
         assert!(app.can_replace_itself());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_file_of_the_user_is_never_touched_by_the_test() {
+        assert_ne!(test_file_name(), test_file_name());
+        let (dir, _app) = installed("easy_harvest");
+        let theirs = dir.path().join("theirs");
+        std::fs::write(&theirs, "keep").unwrap();
+        create_and_remove(&theirs).unwrap_err();
+        assert_eq!(std::fs::read(&theirs).unwrap(), b"keep");
     }
 
     #[test]

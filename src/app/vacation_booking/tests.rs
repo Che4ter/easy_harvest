@@ -98,6 +98,22 @@ async fn a_day_that_cannot_be_undone_is_named() {
     assert!(text.contains("Still booked: 02.06.2025. "), "{text}");
 }
 
+/// The banner has no room for the reason, so the log is the only place where IT finds it.
+#[test]
+fn the_reason_why_a_day_could_not_be_undone_is_in_the_log() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (url, _) = harvest(refused(), false, NO_ANSWER.0);
+    let log = crate::logging::capture::capture_log(|| {
+        runtime.block_on(failure(&url));
+    });
+    let undo = |line: &&str| line.contains("could not undo a vacation day");
+    let line = log.lines().find(undo).unwrap_or_default();
+    assert!(
+        line.contains("broke off. <- error sending request"),
+        "{log}"
+    );
+}
+
 #[tokio::test]
 async fn a_day_whose_answer_was_lost_is_named_only_if_it_is_there() {
     let (url, _) = harvest(NO_ANSWER, true, 200);

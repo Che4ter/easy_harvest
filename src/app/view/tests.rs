@@ -82,6 +82,20 @@ async fn the_settings_show_who_manages_the_updates() {
     }
 }
 
+/// Smaller, the settings are cut off; a new window shows all pages on one line.
+#[tokio::test]
+async fn a_window_starts_large_enough_and_cannot_be_made_too_small() {
+    let window = crate::app::window_settings();
+    let smallest = window.min_size.unwrap();
+    assert_eq!((smallest.width, smallest.height), (480.0, 480.0));
+    let texts = texts_in(nav_bar(&Page::Day, true, false), window.size.width).await;
+    let line = texts[0].1.y.to_bits();
+    assert!(
+        texts.iter().all(|(_, text)| text.y.to_bits() == line),
+        "{texts:?}"
+    );
+}
+
 /// Every label is as wide as in a wide window, on one line, inside the bar and beside the others.
 #[tokio::test]
 async fn all_navigation_buttons_are_fully_visible() {
