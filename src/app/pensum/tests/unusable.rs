@@ -70,15 +70,22 @@ type Action = (&'static str, fn(&mut EasyHarvest));
 fn saving_actions() -> Vec<Action> {
     vec![
         ("save the profile", |app| {
-            app.settings_form.percentage_input = "60".into();
             app.settings_form.first_work_day_input = "01.02.2023".into();
             app.settings_form.weekly_hours_input = "42".into();
             send(app, Message::Settings(SettingsMsg::SaveProfile));
         }),
         ("finish the wizard", |app| {
-            app.settings_form.percentage_input = "60".into();
             app.settings_form.weekly_hours_input = "24".into();
             send(app, Message::Settings(SettingsMsg::WizardProfileContinue));
+        }),
+        ("change the pensum", |app| {
+            for who in [Person::Own, SAM] {
+                drop(set_in_force(app, who, "60"));
+                let error = app.pensum_form(who).unwrap().error.clone().unwrap();
+                assert!(error.contains(HISTORY_UNUSABLE), "{error}");
+                let delete = PensumMsg::Delete(who, d(2024, 7, 1));
+                send(app, Message::Pensum(delete));
+            }
         }),
         ("toggle a setting", |app| {
             send(app, Message::Settings(SettingsMsg::TeamLeadModeToggle));
@@ -111,11 +118,10 @@ fn saving_actions() -> Vec<Action> {
             send(app, Message::Stats(loaded));
         }),
         ("save a member", |app| {
-            app.team.work_percentage_inputs.insert(9, "80".into());
             app.team
                 .first_work_day_inputs
                 .insert(9, "01.02.2024".into());
-            send(app, Message::Team(TeamMsg::MemberSave(9)));
+            send(app, Message::Team(TeamMsg::FirstWorkDaySave(9)));
         }),
         ("add a member", |app| {
             app.team.add_form.id_input = "10".into();
@@ -196,14 +202,14 @@ fn no_carryover_is_stored_and_no_pensum_changed() {
 fn a_profile_change_that_needs_it_is_refused_with_the_reason() {
     let dir = folder("missing");
     let mut app = started(dir.path());
-    app.settings_form.percentage_input = "60".into();
+    app.settings_form.weekly_hours_input = "42".into();
     send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
     let error = app.settings_form.profile_error.clone().unwrap();
     assert!(error.contains(HISTORY_UNUSABLE), "{error}");
-    assert_eq!(app.settings.work_percentage, 0.8);
+    assert_eq!(app.settings.total_weekly_hours, 41.0);
 
     // The vacation days do not need it.
-    app.settings_form.percentage_input = "80".into();
+    app.settings_form.weekly_hours_input = "41".into();
     app.settings_form.holidays_input = "30".into();
     send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
     assert_eq!(app.settings_form.profile_error, None);
@@ -331,7 +337,6 @@ fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
     std::fs::create_dir(dir.path().join(HISTORY)).unwrap();
     let before = state_of(dir.path());
     let history = app.person_pensum(Person::Own).cloned();
-    app.settings_form.percentage_input = "60".into();
     app.settings_form.weekly_hours_input = "42".into();
     app.settings_form.holidays_input = "30".into();
     app.settings_form.first_work_day_input = "01.06.2024".into();
@@ -344,11 +349,10 @@ fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
     assert_eq!(app.settings.first_work_day, Some(d(2023, 3, 1)));
     assert_eq!(app.person_pensum(Person::Own).cloned(), history);
 
-    app.team.work_percentage_inputs.insert(9, "70".into());
     app.team
         .first_work_day_inputs
         .insert(9, "01.08.2024".into());
-    send(&mut app, Message::Team(TeamMsg::MemberSave(9)));
+    send(&mut app, Message::Team(TeamMsg::FirstWorkDaySave(9)));
     let sam = app.team_settings.member(9).unwrap();
     assert_eq!(sam.first_work_day, Some(d(2024, 7, 1)));
     app.team.add_form.id_input = "10".into();

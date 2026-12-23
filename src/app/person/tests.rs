@@ -1,4 +1,5 @@
 use super::super::harvest_stub::{client, entry, entry_json, entry_list, run, stub};
+use super::super::pensum::tests::set_in_force;
 use super::super::{Message, NavMsg, TeamMsg};
 use super::*;
 use easy_harvest_core::state::overtime_adjustments::{OvertimeAdjustment, OvertimeAdjustmentStore};
@@ -44,8 +45,7 @@ fn the_day_target_follows_the_viewed_member() {
     assert_target(&app, 4.1);
     drop(app.update_navigation(NavMsg::DateNext));
     assert_target(&app, 4.1);
-    app.team.work_percentage_inputs.insert(9, "80".into());
-    drop(app.update_team(TeamMsg::WorkPercentageSave(9)));
+    drop(set_in_force(&mut app, Person::Member(9), "80"));
     assert_target(&app, 6.56);
 
     drop(app.update_team(TeamMsg::ImpersonationExit));

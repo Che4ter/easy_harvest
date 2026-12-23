@@ -361,7 +361,7 @@ impl EasyHarvest {
                     self.vacation_gen += 1;
                     self.load_vacation_task()
                 } else {
-                    // The holiday tasks or the work percentage may have changed.
+                    // The holiday tasks or the pensum may have changed.
                     if self.vacation.summary.is_some() {
                         self.recompute_vacation_summary();
                     }
@@ -431,6 +431,7 @@ impl EasyHarvest {
             self.wizard_step = 1;
         }
         self.entry_form = None;
+        self.pensum.edit = None;
         self.error_banner = None;
         self.project_tracking.drag = None;
         let task = if page == Page::Settings {

@@ -1,6 +1,11 @@
-use super::profile::{field_text, field_value, parse_first_work_day, rounded};
+use super::pensum::PensumFormError;
+use super::person::hours_at;
+use super::profile::{
+    field_text, field_value, parse_first_work_day, parse_percentage, percentage_text, rounded,
+};
 use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
 use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, swiss_public_holidays};
+use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::unsubmitted::normalize_web_address;
@@ -30,7 +35,9 @@ pub struct SettingsFormState {
     pub account_input: String,
     pub connecting: bool,
     pub error: Option<String>,
+    /// The full-time week; in the wizard the hours at the pensum.
     pub weekly_hours_input: String,
+    /// The pensum of someone without a history, asked for by the wizard only.
     pub percentage_input: String,
     pub holidays_input: String,
     pub first_work_day_input: String,
@@ -57,13 +64,14 @@ pub struct SettingsFormState {
     pub wizard_hours_manual: bool,
 }
 
+/// The most hours a week can have.
+const HOURS_A_WEEK: f64 = 168.0;
+
 /// Why the profile inputs were rejected. `Display` is the text the form shows.
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
     #[error("Invalid weekly hours (must be 1\u{2013}168)")]
     WeeklyHours,
-    #[error("Invalid percentage (1\u{2013}100)")]
-    Percentage,
     #[error("Invalid holiday days")]
     Holidays,
     #[error("Invalid first work day \u{2014} use DD.MM.YYYY")]
@@ -83,6 +91,12 @@ pub enum CarryoverError {
     OvertimeHours,
 }
 
+/// Hours a week, with a point or a comma; `None` unless they are above 0 and fit into a week.
+fn parse_weekly_hours(text: &str) -> Option<f64> {
+    let hours: f64 = text.replace(',', ".").parse().ok()?;
+    (hours > 0.0 && hours <= HOURS_A_WEEK).then_some(hours)
+}
+
 impl SettingsFormState {
     pub fn new(year: i32) -> Self {
         Self {
@@ -96,23 +110,10 @@ impl SettingsFormState {
     ///
     /// # Errors
     ///
-    /// - A message if the weekly hours are not a number above 0 up to 168, the percentage is not above 0 up to 100, the holiday days are not a whole number up to 365, or the first work day is not empty and not a `DD.MM.YYYY` date in a plausible year.
+    /// - A message if the weekly hours are not a number above 0 up to 168, the holiday days are not a whole number up to 365, or the first work day is not empty and not a `DD.MM.YYYY` date in a plausible year.
     pub fn validate_profile(&self) -> Result<ValidatedProfile, ProfileError> {
-        let weekly_hours: f64 = self
-            .weekly_hours_input
-            .replace(',', ".")
-            .parse()
-            .ok()
-            .filter(|&v: &f64| v > 0.0 && v <= 168.0)
-            .ok_or(ProfileError::WeeklyHours)?;
-        let percentage: f64 = self
-            .percentage_input
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
-            .filter(|&v| v > 0.0 && v <= 100.0)
-            .map(|v| v / 100.0)
-            .ok_or(ProfileError::Percentage)?;
+        let weekly_hours =
+            parse_weekly_hours(&self.weekly_hours_input).ok_or(ProfileError::WeeklyHours)?;
         let holidays: u32 = self
             .holidays_input
             .parse::<u32>()
@@ -122,7 +123,7 @@ impl SettingsFormState {
         let first_work_day = parse_first_work_day(&self.first_work_day_input)?;
         Ok(ValidatedProfile {
             weekly_hours,
-            percentage,
+            first_pensum: None,
             holidays,
             first_work_day,
         })
@@ -168,7 +169,8 @@ impl SettingsFormState {
 #[derive(Debug)]
 pub struct ValidatedProfile {
     pub weekly_hours: f64,
-    pub percentage: f64,
+    /// Where the history of someone without one starts; any other pensum is changed in its list.
+    pub first_pensum: Option<Percentage>,
     pub holidays: u32,
     pub first_work_day: Option<Date>,
 }
@@ -205,7 +207,6 @@ pub enum SettingsMsg {
     Save,
     Connected(Result<String, String>),
     WeeklyHoursChanged(String),
-    PercentageChanged(String),
     HolidaysChanged(String),
     FirstWorkDayChanged(String),
     SaveProfile,
@@ -291,8 +292,6 @@ impl EasyHarvest {
             SettingsMsg::WizardProfileContinue => self.on_settings_wizard_profile_continue(),
 
             SettingsMsg::WeeklyHoursChanged(v) => self.on_settings_weekly_hours_changed(v),
-
-            SettingsMsg::PercentageChanged(v) => self.on_settings_percentage_changed(v),
 
             SettingsMsg::HolidaysChanged(v) => self.on_settings_holidays_changed(v),
 
@@ -456,12 +455,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn on_settings_percentage_changed(&mut self, v: String) -> Task<Message> {
-        self.settings_form.percentage_input = v;
-        self.settings_form.saved.profile = false;
-        Task::none()
-    }
-
     fn on_settings_holidays_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.holidays_input = v;
         self.settings_form.saved.profile = false;
@@ -510,6 +503,7 @@ impl EasyHarvest {
     /// load waits for that answer, which loads the shown page.
     fn open_day_page(&mut self) -> Task<Message> {
         self.page = Page::Day;
+        self.pensum.edit = None;
         if self.harvest_user_id.is_some() {
             self.dispatch_page_load(&Page::Day)
         } else {
@@ -584,13 +578,9 @@ impl EasyHarvest {
                 // so every request is filtered to the current user.
                 self.harvest_user_id = None;
                 let task = self.load_profile();
-                // Pre-fill wizard profile form from current settings defaults.
-                let eff = self.work_hours(Person::Own).weekly_hours(self.now.date());
-                self.fill_profile_form();
-                self.settings_form.weekly_hours_input = field_text(eff);
-                self.settings_form.wizard_hours_manual = false;
-                self.settings_form.profile_error = None;
                 self.wizard_step = 2;
+                self.fill_profile_form();
+                self.settings_form.profile_error = None;
                 task
             }
             Err(e) => {
@@ -603,15 +593,49 @@ impl EasyHarvest {
     /// Recomputes the weekly hours from the pensum unless they were typed by hand.
     fn on_settings_wizard_pensum_changed(&mut self, v: String) -> Task<Message> {
         if !self.settings_form.wizard_hours_manual
-            && let Ok(pct) = v.replace(',', ".").parse::<f64>()
-            && pct > 0.0
+            && let Some(pensum) = parse_percentage(&v)
         {
-            let full_time = self.settings.total_weekly_hours;
-            self.settings_form.weekly_hours_input = field_text(full_time * pct / 100.0);
+            self.settings_form.weekly_hours_input = self.wizard_hours_text(pensum);
         }
         self.settings_form.percentage_input = v;
         self.settings_form.profile_error = None;
         Task::none()
+    }
+
+    /// Whether the wizard asks for the pensum: someone with a history changes it in the list, and
+    /// while the history cannot be used nobody knows whether there is one.
+    pub(crate) fn wizard_asks_for_pensum(&self) -> bool {
+        self.has_no_own_pensum()
+    }
+
+    /// The pensum the hours of the wizard are at; `None` while the typed one is wrong.
+    fn wizard_pensum(&self) -> Option<Percentage> {
+        if self.wizard_asks_for_pensum() {
+            parse_percentage(&self.settings_form.percentage_input)
+        } else {
+            Some(self.pensum_today(Person::Own))
+        }
+    }
+
+    /// The hours of a week at `pensum`, as the wizard shows them.
+    fn wizard_hours_text(&self, pensum: Percentage) -> String {
+        let hours = hours_at(self.settings.total_weekly_hours, pensum);
+        field_text(hours.weekly_hours(self.now.date()))
+    }
+
+    /// The full-time week behind the hours in the wizard; `None` while an input is wrong.
+    ///
+    /// The field shows the hours rounded: unless others were typed, the full-time week stays
+    /// exactly as it is.
+    pub(crate) fn wizard_full_time_week(&self) -> Option<f64> {
+        let pensum = self.wizard_pensum()?;
+        let text = &self.settings_form.weekly_hours_input;
+        let typed = parse_weekly_hours(text)?;
+        Some(if text.trim() == self.wizard_hours_text(pensum) {
+            self.settings.total_weekly_hours
+        } else {
+            rounded(typed / pensum.share())
+        })
     }
 
     fn on_settings_wizard_weekly_hours_changed(&mut self, v: String) -> Task<Message> {
@@ -623,25 +647,11 @@ impl EasyHarvest {
 
     /// Validates and saves the profile and leaves the wizard.
     fn on_settings_wizard_profile_continue(&mut self) -> Task<Message> {
-        let Some(pensum) = self
-            .settings_form
-            .percentage_input
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
-            .filter(|&v| v > 0.0 && v <= 100.0)
-        else {
-            self.settings_form.profile_error = Some("Pensum must be between 1 and 100.".into());
+        let Some(pensum) = self.wizard_pensum() else {
+            self.settings_form.profile_error = Some(format!("{}.", PensumFormError::Percentage));
             return Task::none();
         };
-        let Some(eff_hours) = self
-            .settings_form
-            .weekly_hours_input
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
-            .filter(|&v| v > 0.0 && v <= 168.0)
-        else {
+        let Some(full_time) = self.wizard_full_time_week() else {
             self.settings_form.profile_error =
                 Some("Weekly hours must be a positive number.".into());
             return Task::none();
@@ -653,20 +663,11 @@ impl EasyHarvest {
                 return Task::none();
             }
         };
-        let work_percentage =
-            self.own_percentage_value(&self.settings_form.percentage_input, pensum / 100.0);
-        // The field shows the hours of the part-time week, rounded: unless other hours were
-        // typed, the full-time week stays exactly as it is.
-        let full_time = self.settings.total_weekly_hours;
-        let hours_text = self.settings_form.weekly_hours_input.trim();
-        let total_weekly_hours = if hours_text == field_text(full_time * work_percentage) {
-            full_time
-        } else {
-            rounded(eff_hours / work_percentage)
-        };
-        if total_weekly_hours > 168.0 {
+        if full_time > HOURS_A_WEEK {
             self.settings_form.profile_error = Some(format!(
-                "At {pensum}% pensum, {eff_hours}h/week implies {total_weekly_hours:.1}h full-time, which exceeds the 168h maximum."
+                "At {}% pensum, {}h/week implies {full_time:.1}h full-time, which exceeds the {HOURS_A_WEEK}h maximum.",
+                percentage_text(pensum),
+                self.settings_form.weekly_hours_input.trim(),
             ));
             return Task::none();
         }
@@ -686,8 +687,8 @@ impl EasyHarvest {
         self.settings_form.web_address_input = web_address.clone().unwrap_or_default();
         self.settings.harvest_web_address = web_address;
         let saved = self.store_profile(&ValidatedProfile {
-            weekly_hours: total_weekly_hours,
-            percentage: work_percentage,
+            weekly_hours: full_time,
+            first_pensum: Some(pensum),
             holidays,
             first_work_day,
         });
@@ -698,9 +699,9 @@ impl EasyHarvest {
                 return Task::none();
             }
         };
+        self.wizard_step = 1; // clear wizard flag (client is set, so step 1 never shows)
         // The Settings page shows the values as they are saved.
         self.fill_profile_form();
-        self.wizard_step = 1; // clear wizard flag (client is set, so step 1 never shows)
         Task::batch([self.open_day_page(), carryover])
     }
 
@@ -770,8 +771,6 @@ impl EasyHarvest {
             profile.weekly_hours,
             self.settings.total_weekly_hours,
         );
-        profile.percentage =
-            self.own_percentage_value(&self.settings_form.percentage_input, profile.percentage);
         match self.store_profile(&profile) {
             Ok(task) => {
                 self.settings_form.saved.profile = true;

@@ -86,8 +86,8 @@ pub(crate) use entries::template_choice_message;
 pub use entries::{EntryForm, EntryMsg};
 pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
 pub use midnight::MidnightState;
-pub(crate) use pensum::HISTORY_UNUSABLE;
-pub use pensum::{PensumMsg, PensumState};
+pub(crate) use pensum::{HISTORY_UNUSABLE, ListedPensum, PensumForm};
+pub use pensum::{PensumFormError, PensumMsg, PensumState, Row as PensumRow};
 pub use person::Person;
 pub(crate) use profile::percentage_text;
 pub use project_tracking::{

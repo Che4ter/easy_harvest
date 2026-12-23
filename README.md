@@ -120,5 +120,6 @@ Only one copy of the app runs per user on a computer.
 ## Notes
 
 - Swiss public holidays (central cantons) are used for working day calculations and vacation entry creation.
-- Expected hours per day are calculated from weekly hours × work percentage.
+- Expected hours per day are the full-time weekly hours × the pensum of that day, divided by 5.
+- **Settings → Pensum** lists the pensum since the start and every change with its date. A change can be entered ahead; earlier days keep their pensum, and the carryover of past years is calculated again when a change affects them. A team lead keeps the same list for each member; it does not change the member's own app.
 - Harvest API entries that are locked or billed cannot be edited from the app.

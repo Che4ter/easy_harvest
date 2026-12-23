@@ -36,8 +36,7 @@ fn a_member_added_again_starts_fresh_also_after_another_computer_wrote_them_back
     let dir = old_folder();
     let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
     send(&mut here, Message::Team(TeamMsg::RemoveMember(9)));
-    there.settings_form.percentage_input = "60".into();
-    send(&mut there, Message::Settings(SettingsMsg::SaveProfile));
+    drop(set_in_force(&mut there, Person::Own, "60"));
     read_clock_on(&mut there, d(2025, 1, 16));
     let back = &json(dir.path(), HISTORY)["members"]["9"];
     assert_eq!(back["initial"], 0.5);
@@ -81,16 +80,37 @@ fn a_member_who_could_not_be_added_has_no_history() {
     assert_eq!(*members, serde_json::json!({}));
 }
 
-/// Nothing is known of the member's old fields while the settings are not real.
 #[test]
-fn a_member_pensum_that_cannot_be_saved_is_kept_in_its_field() {
+fn a_new_member_starts_with_the_pensum_of_the_form() {
     let dir = old_folder();
-    std::fs::write(dir.path().join("settings.json"), "{").unwrap();
     let mut app = started(dir.path());
-    app.error_banner = None;
-    app.team.work_percentage_inputs.insert(9, "70".into());
-    send(&mut app, Message::Team(TeamMsg::MemberSave(9)));
-    assert_eq!(app.team.work_percentage_inputs[&9], "70");
-    let banner = app.error_banner.clone().unwrap();
-    assert!(banner.contains("Save your work profile first"), "{banner}");
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
+    assert_eq!(app.team.add_form.percentage_input, "100");
+    for wrong in ["", "0.5", "101"] {
+        let typed = TeamMsg::PercentageChanged(wrong.into());
+        send(&mut app, Message::Team(typed));
+        add_sam(&mut app);
+        assert_eq!(
+            app.team.add_form.error.as_deref(),
+            Some("Invalid pensum (1\u{2013}100)"),
+            "{wrong}"
+        );
+        assert!(app.team_settings.members.is_empty());
+        assert_eq!(app.person_pensum(SAM), None);
+    }
+    let typed = TeamMsg::PercentageChanged("62,5".into());
+    send(&mut app, Message::Team(typed));
+    assert_eq!(app.team.add_form.error, None);
+    add_sam(&mut app);
+    let sam = &json(dir.path(), HISTORY)["members"]["9"];
+    assert_eq!(
+        (&sam["initial"], &sam["mirrored"]),
+        (&0.625.into(), &0.625.into())
+    );
+    let team = json(dir.path(), "team_settings.json");
+    assert_eq!(team["members"][0]["work_percentage"], 0.625);
+    assert_eq!(
+        app.team.add_form.percentage_input, "100",
+        "for the next one"
+    );
 }

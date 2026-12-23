@@ -13,10 +13,9 @@ use easy_harvest_core::stats::PeriodStats;
 
 // ── validate_profile tests ──────────────────────────────────────────────────
 
-fn profile_form(weekly: &str, pct: &str, holidays: &str, first_day: &str) -> SettingsFormState {
+fn profile_form(weekly: &str, holidays: &str, first_day: &str) -> SettingsFormState {
     SettingsFormState {
         weekly_hours_input: weekly.into(),
-        percentage_input: pct.into(),
         holidays_input: holidays.into(),
         first_work_day_input: first_day.into(),
         ..Default::default()
@@ -25,10 +24,9 @@ fn profile_form(weekly: &str, pct: &str, holidays: &str, first_day: &str) -> Set
 
 #[test]
 fn validate_profile_valid() {
-    let f = profile_form("41", "80", "25", "01.06.2025");
+    let f = profile_form("41", "25", "01.06.2025");
     let p = f.validate_profile().unwrap();
     assert!((p.weekly_hours - 41.0).abs() < f64::EPSILON);
-    assert!((p.percentage - 0.80).abs() < f64::EPSILON);
     assert_eq!(p.holidays, 25);
     assert_eq!(
         p.first_work_day,
@@ -38,50 +36,41 @@ fn validate_profile_valid() {
 
 #[test]
 fn validate_profile_empty_first_day() {
-    let f = profile_form("42", "100", "25", "");
+    let f = profile_form("42", "25", "");
     let p = f.validate_profile().unwrap();
     assert!(p.first_work_day.is_none());
 }
 
 #[test]
 fn validate_profile_comma_decimal() {
-    let f = profile_form("41,5", "80,5", "25", "");
+    let f = profile_form("41,5", "25", "");
     let p = f.validate_profile().unwrap();
     assert!((p.weekly_hours - 41.5).abs() < f64::EPSILON);
-    assert!((p.percentage - 0.805).abs() < f64::EPSILON);
 }
 
 #[test]
 fn validate_profile_bad_hours() {
-    let f = profile_form("0", "80", "25", "");
+    let f = profile_form("0", "25", "");
     f.validate_profile().unwrap_err();
-    let f = profile_form("200", "80", "25", "");
+    let f = profile_form("200", "25", "");
     f.validate_profile().unwrap_err();
-    let f = profile_form("abc", "80", "25", "");
-    f.validate_profile().unwrap_err();
-}
-
-#[test]
-fn validate_profile_bad_percentage() {
-    let f = profile_form("41", "0", "25", "");
-    f.validate_profile().unwrap_err();
-    let f = profile_form("41", "101", "25", "");
+    let f = profile_form("abc", "25", "");
     f.validate_profile().unwrap_err();
 }
 
 #[test]
 fn validate_profile_bad_date() {
-    let f = profile_form("41", "80", "25", "2025-06-01");
+    let f = profile_form("41", "25", "2025-06-01");
     f.validate_profile().unwrap_err();
 }
 
 #[test]
 fn validate_profile_max_weekly_hours() {
     // 168h/week is the maximum valid value (24h × 7 days).
-    let f = profile_form("168", "100", "0", "");
+    let f = profile_form("168", "0", "");
     f.validate_profile().unwrap();
     // One over the limit must be rejected.
-    let f = profile_form("168.01", "100", "0", "");
+    let f = profile_form("168.01", "0", "");
     f.validate_profile().unwrap_err();
 }
 
@@ -1433,8 +1422,7 @@ fn add_member_succeeds_and_persists() {
     assert_eq!(app.team_settings.members.len(), 1);
     assert_eq!(app.team_settings.members[0].harvest_user_id, 555);
     assert_eq!(app.team_settings.members[0].display_name, "Alex");
-    // New members default to 100% work percentage regardless of the team
-    // lead's own current percentage.
+    // The form proposes 100 %, whatever the team lead's own pensum is.
     assert_eq!(app.team_settings.members[0].work_percentage, 1.0);
 
     let reloaded = easy_harvest_store::team::load(dir.path()).0;
@@ -1463,36 +1451,6 @@ fn remove_member_clears_stats_and_forms() {
         reloaded.members.is_empty(),
         "RemoveMember must persist to disk"
     );
-}
-
-#[test]
-fn work_percentage_save_parses_and_persists_valid_input() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.team_settings.members.push(team_member(7, "Alex"));
-    drop(app.update_team(TeamMsg::WorkPercentageInputChanged(7, "50".into())));
-    drop(app.update_team(TeamMsg::WorkPercentageSave(7)));
-
-    assert_eq!(app.team_settings.member(7).unwrap().work_percentage, 0.5);
-    assert!(!app.team.work_percentage_inputs.contains_key(&7));
-    let reloaded = easy_harvest_store::team::load(dir.path()).0;
-    assert_eq!(reloaded.member(7).unwrap().work_percentage, 0.5);
-}
-
-#[test]
-fn work_percentage_save_rejects_out_of_range_input() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.team_settings.members.push(team_member(7, "Alex"));
-    drop(app.update_team(TeamMsg::WorkPercentageInputChanged(7, "150".into())));
-    drop(app.update_team(TeamMsg::WorkPercentageSave(7)));
-
-    assert_eq!(
-        app.team_settings.member(7).unwrap().work_percentage,
-        1.0,
-        "invalid input must not change the stored percentage"
-    );
-    assert!(app.error_banner.is_some());
 }
 
 #[test]
@@ -2390,7 +2348,6 @@ fn settings_save_profile_unaffected_by_impersonation() {
     app.team_settings.members.push(team_member(9, "Sam"));
     app.impersonating = Some(9);
     app.settings_form.weekly_hours_input = "42".into();
-    app.settings_form.percentage_input = "100".into();
     app.settings_form.holidays_input = "25".into();
     app.settings_form.first_work_day_input = String::new();
 
@@ -4049,23 +4006,19 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
 
 #[test]
 fn profile_error_texts_are_unchanged() {
-    let text = |w: &str, p: &str, h: &str, f: &str| {
-        profile_form(w, p, h, f)
+    let text = |w: &str, h: &str, f: &str| {
+        profile_form(w, h, f)
             .validate_profile()
             .unwrap_err()
             .to_string()
     };
     assert_eq!(
-        text("0", "80", "25", ""),
+        text("0", "25", ""),
         "Invalid weekly hours (must be 1\u{2013}168)"
     );
+    assert_eq!(text("41", "400", ""), "Invalid holiday days");
     assert_eq!(
-        text("41", "0", "25", ""),
-        "Invalid percentage (1\u{2013}100)"
-    );
-    assert_eq!(text("41", "80", "400", ""), "Invalid holiday days");
-    assert_eq!(
-        text("41", "80", "25", "nope"),
+        text("41", "25", "nope"),
         "Invalid first work day \u{2014} use DD.MM.YYYY"
     );
 }
@@ -4073,7 +4026,7 @@ fn profile_error_texts_are_unchanged() {
 #[test]
 fn profile_first_work_day_error_is_its_own_variant() {
     // The facade parser carries no cause, so the variant is unit-like.
-    let e = profile_form("41", "80", "25", "nope")
+    let e = profile_form("41", "25", "nope")
         .validate_profile()
         .unwrap_err();
     assert!(matches!(e, super::settings::ProfileError::FirstWorkDay));
@@ -5066,6 +5019,8 @@ fn on_the_profile_step(dir: &std::path::Path) -> EasyHarvest {
     app.client = HarvestClient::for_stub(&ApiToken::new("t"), "1", "http://127.0.0.1:9").ok();
     app.page = Page::Settings;
     app.wizard_step = 2;
+    // As on a first run: nothing was read and nothing entered yet.
+    app.pensum.set_settings_known(false);
     drop(app.update(Message::CurrentUserLoaded(Ok(CurrentUserInfo {
         id: 1,
         is_admin: false,

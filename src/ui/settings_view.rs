@@ -12,7 +12,7 @@ use super::{
     month_abbr, nav_arrow_btn, outline_btn, outline_btn_sm, outline_btn_style, primary_btn,
     section_heading, suggestion_btn_style, toggle_active_style, toggle_inactive_style,
 };
-use super::{data_folder_view, update_channel_view};
+use super::{data_folder_view, pensum_view, update_channel_view};
 use crate::app::{
     EasyHarvest, EntryMsg, Message, OvertimeAdjustmentForm, Person, SettingsMsg, TeamMsg,
 };
@@ -39,6 +39,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         column![
             sync_section(state),
             profile_section(state),
+            card(pensum_view::pensum_section(state, Person::Own)),
             carryover_section(state),
             holidays_section(state),
             holiday_tasks_section(state),
@@ -198,7 +199,8 @@ fn wizard_profile(state: &EasyHarvest) -> Element<'_, Message> {
                 .font(FONT_REGULAR)
                 .size(12)
                 .color(TEXT_MUTED),
-            wizard_pensum_row(state),
+            pensum_view::problem_notice(state),
+            pensum_view::wizard_row(state),
             wizard_weekly_hours_row(state),
             wizard_vacation_row(state),
             wizard_first_work_day_row(state),
@@ -219,32 +221,6 @@ fn wizard_profile(state: &EasyHarvest) -> Element<'_, Message> {
     .max_width(420);
 
     container(card).center(Length::Fill).into()
-}
-
-/// Wizard step 2: the Pensum percentage input row.
-fn wizard_pensum_row(state: &EasyHarvest) -> Element<'_, Message> {
-    row![
-        text("Pensum")
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_MUTED)
-            .width(Length::Fill),
-        text_input("100", &state.settings_form.percentage_input)
-            .on_input(|v| Message::Settings(SettingsMsg::WizardPensumChanged(v)))
-            .size(13)
-            .padding([7, 8])
-            .align_x(iced::alignment::Horizontal::Right)
-            .style(input_style)
-            .width(72),
-        Space::new().width(8).height(8),
-        text("%")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .width(84),
-    ]
-    .align_y(Alignment::Center)
-    .into()
 }
 
 /// Wizard step 2: the weekly-hours input row, with the derived full-time label.
@@ -347,23 +323,9 @@ fn wizard_web_address_field(state: &EasyHarvest) -> Element<'_, Message> {
 
 /// Label showing the derived full-time hours next to the weekly-hours input.
 fn full_time_label(state: &EasyHarvest) -> String {
-    let pct: f64 = state
-        .settings_form
-        .percentage_input
-        .replace(',', ".")
-        .parse()
-        .unwrap_or(100.0);
-    let hrs: f64 = state
-        .settings_form
-        .weekly_hours_input
-        .replace(',', ".")
-        .parse()
+    let full_time = state
+        .wizard_full_time_week()
         .unwrap_or(state.settings.total_weekly_hours);
-    let full_time = if pct > 0.0 {
-        hrs / pct * 100.0
-    } else {
-        state.settings.total_weekly_hours
-    };
     format!("h/week  ({full_time:.1}h full-time)")
 }
 
@@ -420,22 +382,17 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
                 "h (100%)",
             ),
             numeric_row(
-                "Pensum",
-                &state.settings_form.percentage_input,
-                "100",
-                |v| Message::Settings(SettingsMsg::PercentageChanged(v)),
-                "%",
-            ),
-            numeric_row(
                 "Vacation days / year",
                 &state.settings_form.holidays_input,
                 "25",
                 |v| Message::Settings(SettingsMsg::HolidaysChanged(v)),
                 "days (100%)",
             ),
-            super::pensum_view::outside_notice(state, Person::Own),
-            super::pensum_view::problem_notice(state),
             first_work_day_row(state),
+            caption(
+                "Changing the weekly hours changes all past days too. Another number of \
+                 vacation days counts from this year on; Recalculate All applies it to past years.",
+            ),
             summary,
             save_row,
         ]
@@ -544,7 +501,7 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
         column![
             section_heading("Carryover"),
             caption("Unused vacation days and overtime from the end of each year are carried into the next year. Computed automatically — delete an entry to force recalculation."),
-            super::pensum_view::carryover_note(state, Person::Own),
+            pensum_view::carryover_note(state, Person::Own),
             list,
             row![
                 Space::new().width(Length::Fill),
@@ -910,6 +867,20 @@ fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
                 .padding([8, 10])
                 .style(input_style)
                 .width(Length::FillPortion(1)),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+        row![
+            field_label("Pensum"),
+            text_input("100", &add_form.percentage_input)
+                .on_input(|v| Message::Team(TeamMsg::PercentageChanged(v)))
+                .size(13)
+                .padding([8, 10])
+                .align_x(iced::alignment::Horizontal::Right)
+                .style(input_style)
+                .width(72),
+            caption("%"),
+            Space::new().width(Length::Fill),
             outline_btn_sm("+ Add").on_press(Message::Team(TeamMsg::AddMember)),
         ]
         .spacing(8)
@@ -1098,11 +1069,10 @@ fn team_member_settings_card<'a>(
 
     let mut body = column![
         member_header(member, id),
-        super::pensum_view::member_row(state, id),
-        super::pensum_view::outside_notice(state, Person::Member(id)),
+        pensum_view::pensum_section(state, Person::Member(id)),
         member_first_work_day_row(state, member, id),
         caption("Carryover"),
-        super::pensum_view::carryover_note(state, Person::Member(id)),
+        pensum_view::carryover_note(state, Person::Member(id)),
         member_carryover_list(member, id),
         row![Space::new().width(Length::Fill), recalc_btn],
         caption(format!("Manual overtime adjustments ({year})")),
@@ -1163,6 +1133,8 @@ fn member_first_work_day_row<'a>(
             .padding([6, 10])
             .style(input_style)
             .width(Length::Fixed(120.0)),
+        Space::new().width(Length::Fill),
+        outline_btn_sm("Save").on_press(Message::Team(TeamMsg::FirstWorkDaySave(id))),
     ]
     .spacing(8)
     .align_y(Alignment::Center)
@@ -1463,6 +1435,15 @@ fn connection_error(state: &EasyHarvest) -> Element<'_, Message> {
 }
 
 // ── Layout helpers ────────────────────────────────────────────────────────────
+
+/// A section of its own on the page.
+fn card(content: Element<'_, Message>) -> Element<'_, Message> {
+    container(content)
+        .style(card_style)
+        .padding(12)
+        .width(Length::Fill)
+        .into()
+}
 
 /// A label-fill | input(width=72) | unit row with consistent alignment.
 fn numeric_row<'a>(

@@ -15,7 +15,7 @@ use easy_harvest_core::time::{Date, Weekday, Zone};
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SUCCESS, SURFACE,
     SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, caption, compact_ghost_btn,
-    danger_btn_style, dropdown_container_style, field_label, ghost_btn_lg, list_row_style,
+    delete_question, dropdown_container_style, field_label, ghost_btn_lg, list_row_style,
     month_name, nav_arrow_btn, primary_btn_lg, progress_bar_with_marker, section_heading,
     suggestion_btn_style, with_alpha,
 };
@@ -780,25 +780,10 @@ fn entry_actions<'a>(
     if locked_or_pending {
         Space::new().into()
     } else if pending_delete == Some(entry.id) {
-        // Confirmation row
-        row![
-            text("Delete?").font(FONT_MEDIUM).size(12).color(DANGER),
-            Space::new().width(6).height(6),
-            compact_ghost_btn("Cancel", TEXT_MUTED)
-                .on_press(Message::Entry(Box::new(EntryMsg::DeleteCancel))),
-            Space::new().width(4).height(4),
-            button(
-                text("Confirm")
-                    .font(FONT_SEMIBOLD)
-                    .size(12)
-                    .color(Color::WHITE)
-            )
-            .style(danger_btn_style)
-            .padding([3, 8])
-            .on_press(Message::Entry(Box::new(EntryMsg::Delete(entry.id)))),
-        ]
-        .align_y(Alignment::Center)
-        .into()
+        delete_question(
+            Message::Entry(Box::new(EntryMsg::DeleteCancel)),
+            Message::Entry(Box::new(EntryMsg::Delete(entry.id))),
+        )
     } else {
         row![
             timer_btn,

@@ -395,7 +395,7 @@ pub fn stacked_progress_bar(segments: &[(f64, Color)], height: u16) -> Element<'
 }
 
 /// Small muted outline chip, e.g. "Manual" next to a card title.
-pub fn badge(label: &str) -> Element<'_, Message> {
+pub fn badge<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     container(text(label).font(FONT_MEDIUM).size(11).color(TEXT_MUTED))
         .style(|_: &iced::Theme| container::Style {
             border: Border {
@@ -584,6 +584,26 @@ pub fn compact_ghost_btn(label: &str, color: Color) -> button::Button<'_, Messag
     button(text(label).font(FONT_MEDIUM).size(12).color(color))
         .style(ghost_btn_style)
         .padding([3, 8])
+}
+
+/// The question in place of a row's buttons before the row is deleted.
+pub fn delete_question<'a>(cancel: Message, delete: Message) -> Element<'a, Message> {
+    let confirm = text("Confirm")
+        .font(FONT_SEMIBOLD)
+        .size(12)
+        .color(Color::WHITE);
+    row![
+        text("Delete?").font(FONT_MEDIUM).size(12).color(DANGER),
+        Space::new().width(6).height(6),
+        compact_ghost_btn("Cancel", TEXT_MUTED).on_press(cancel),
+        Space::new().width(4).height(4),
+        button(confirm)
+            .style(danger_btn_style)
+            .padding([3, 8])
+            .on_press(delete),
+    ]
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// Large ghost — `FONT_MEDIUM` 14, `TEXT_MUTED`, padding [10, 16].

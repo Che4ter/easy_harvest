@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::HISTORY_UNUSABLE;
+use super::form::PensumEdit;
 use super::marks::basis;
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
@@ -44,6 +45,8 @@ pub struct PensumState {
     /// The user's entry from the folder used before, when their settings went along to one
     /// without: taken over in place of an entry made from the old fields.
     pub(super) own_before: Option<PersonPensum>,
+    /// What is open on a list of the settings page. Goes with the history it changes.
+    pub(in crate::app) edit: Option<PensumEdit>,
 }
 
 impl PensumState {
@@ -69,6 +72,7 @@ impl PensumState {
             settings_known,
             unsaved: OldFieldsChanged::default(),
             own_before: None,
+            edit: None,
         }
     }
 

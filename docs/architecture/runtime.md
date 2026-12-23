@@ -34,7 +34,7 @@ changes (`app::work_day_save`), the read and save of a changed store
    again and are not copied over its values. When the history is damaged, cannot be
    read or is missing although `pensum_history_since` is set, no balance and no
    vacation is calculated and nothing writes its file until the user chooses
-   "Try again" or "Start a new history" in the settings.
+   "Try again" or "Start a new history" in the settings or the wizard.
 3. With a token and an account id it builds a `HarvestClient` and opens the day
    page; otherwise it opens settings. It opens the window and starts the
    background tasks (fetching the user, entries, project assignments and the

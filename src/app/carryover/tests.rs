@@ -2,6 +2,7 @@ use super::super::harvest_stub::{
     Log, NOBODY, asked, carryover_answer, connected, entry_json, entry_list, finish, messages, run,
     stub,
 };
+use super::super::pensum::tests::set_in_force;
 use super::super::tasks::balance_end_for_year;
 use super::super::{Clock, NavMsg, SettingsMsg, StatsMsg, TeamMsg, WorkDayMsg};
 use super::*;
@@ -854,7 +855,7 @@ async fn other_weekly_hours_calculate_the_user_and_the_team_again() {
 }
 
 #[tokio::test]
-async fn a_pensum_saved_in_the_fields_calculates_the_years_it_changes() {
+async fn a_pensum_saved_in_the_list_calculates_the_years_it_changes() {
     let dir = tempfile::tempdir().unwrap();
     let (url, _) = stub(|request, _| {
         let eighty = Pensum::constant(pct(80.0));
@@ -865,12 +866,9 @@ async fn a_pensum_saved_in_the_fields_calculates_the_years_it_changes() {
         calculate(&mut app, who).await;
         assert!(stored(&app, who).carryover[&2025].overtime_hours < -700.0);
     }
-    app.fill_profile_form();
-    app.settings_form.percentage_input = "80".into();
-    run(&mut app, Message::Settings(SettingsMsg::SaveProfile)).await;
-    app.team.work_percentage_inputs.insert(9, "80".into());
-    run(&mut app, Message::Team(TeamMsg::MemberSave(9))).await;
     for who in BOTH {
+        let job = set_in_force(&mut app, who, "80");
+        finish(&mut app, job).await;
         assert_carried(&app, who, 2025, 0.0, 0.0);
     }
 }

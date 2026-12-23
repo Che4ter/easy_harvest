@@ -1,26 +1,164 @@
-//! The pensum in the settings and on the team member card: what is wrong with the history, a
-//! change made by an older version, the percentage field of a member, and the note beside figures
-//! that are being calculated again.
+//! The pensum in the settings and on the team member card: the list with its form, what is wrong
+//! with the history, a change made by an older version, and the note beside figures that are
+//! being calculated again.
 
-use iced::widget::{Row, Space, column, row, text, text_input};
+use iced::widget::{Column, Space, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
-use super::{DANGER, FONT_REGULAR, WARNING, caption, field_label, input_style, outline_btn_sm};
+use super::{
+    DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, TEXT_MUTED, TEXT_PRIMARY, WARNING, badge,
+    caption, compact_ghost_btn, delete_question, field_label, input_style, outline_btn_sm,
+    primary_btn, section_heading,
+};
 use crate::app::{
-    EasyHarvest, HISTORY_UNUSABLE, Message, PensumMsg, Person, TeamMsg, percentage_text,
+    EasyHarvest, HISTORY_UNUSABLE, ListedPensum, Message, PensumForm, PensumMsg, PensumRow, Person,
+    SettingsMsg, percentage_text,
 };
 
-/// Why the history cannot be used and the ways out; nothing while it can.
-pub(super) fn problem_notice(state: &EasyHarvest) -> Element<'_, Message> {
-    let Some(problem) = state.history_problem() else {
-        return Space::new().into();
+// Fixed widths, so the columns line up whatever buttons a row has.
+const VALUE_WIDTH: f32 = 72.0;
+const EDIT_WIDTH: f32 = 42.0;
+const DELETE_WIDTH: f32 = 56.0;
+const ROW_GAP: f32 = 8.0;
+
+/// The pensum of `who`: the list with its form, or why it cannot be shown.
+pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Message> {
+    let mut section = match who {
+        Person::Own => column![section_heading("Pensum")],
+        Person::Member(_) => column![field_label("Pensum")],
+    }
+    .spacing(8);
+    if !state.has_usable_history() {
+        return match who {
+            Person::Own => section.push(problem_notice(state)),
+            // The way out is beside the user's own pensum.
+            Person::Member(_) => section.push(history_unusable()),
+        }
+        .into();
+    }
+    let rows = state.pensum_rows(who).into_iter();
+    let rows = rows.map(|listed| pensum_row(state, who, listed));
+    section = section
+        .push(outside_notice(state, who))
+        .push(Column::with_children(rows).spacing(LIST_ROW_SPACING));
+    section = match state.pensum_form(who) {
+        Some(form) => section.push(form_view(state, form)),
+        None => section.push(
+            outline_btn_sm("+ Pensum change").on_press(Message::Pensum(PensumMsg::AddOpen(who))),
+        ),
     };
-    column![
-        field_label("Pensum"),
-        text(HISTORY_UNUSABLE)
-            .font(FONT_REGULAR)
+    if who != Person::Own {
+        let whose = caption("Your entries here do not change this person\u{2019}s own app.");
+        section = section.push(Element::from(whose));
+    }
+    section.into()
+}
+
+fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element<'_, Message> {
+    let mark = listed.mark.map(|mark| badge(mark.to_string()));
+    let value = |content: String| {
+        text(content)
+            .font(FONT_MEDIUM)
             .size(12)
-            .color(DANGER),
+            .color(TEXT_PRIMARY)
+            .align_x(Alignment::End)
+            .width(VALUE_WIDTH)
+    };
+    let edit = compact_ghost_btn("Edit", TEXT_MUTED)
+        .width(EDIT_WIDTH)
+        .on_press(Message::Pensum(PensumMsg::EditOpen(who, listed.row)));
+    let hours_and_edit = row![value(listed.hours), edit]
+        .spacing(ROW_GAP)
+        .align_y(Alignment::Center);
+    let buttons: Element<Message> = match listed.row {
+        PensumRow::Start => hours_and_edit.into(),
+        PensumRow::From(date) if state.is_deleting_pensum(who, listed.row) => delete_question(
+            Message::Pensum(PensumMsg::Cancel),
+            Message::Pensum(PensumMsg::Delete(who, date)),
+        ),
+        PensumRow::From(date) => hours_and_edit
+            .push(
+                compact_ghost_btn("Delete", DANGER)
+                    .width(DELETE_WIDTH)
+                    .on_press(Message::Pensum(PensumMsg::DeleteAsk(who, date))),
+            )
+            .into(),
+    };
+    row![
+        caption(listed.row),
+        mark,
+        Space::new().width(Length::Fill),
+        value(listed.percentage),
+        container(buttons).width(VALUE_WIDTH + EDIT_WIDTH + DELETE_WIDTH + 2.0 * ROW_GAP),
+    ]
+    .spacing(ROW_GAP)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Message> {
+    let date: Element<Message> = if form.is_start() {
+        caption(PensumRow::Start).into()
+    } else {
+        row![
+            field_label("Valid from"),
+            text_input("DD.MM.YYYY", &form.date_input)
+                .on_input(|v| Message::Pensum(PensumMsg::DateChanged(v)))
+                .size(13)
+                .padding([6, 10])
+                .style(input_style)
+                .width(110),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+    };
+    let inputs = row![
+        date,
+        Space::new().width(8),
+        field_label("New pensum"),
+        text_input("", &form.percentage_input)
+            .on_input(|v| Message::Pensum(PensumMsg::PercentageChanged(v)))
+            .size(13)
+            .padding([6, 10])
+            .align_x(Alignment::End)
+            .style(input_style)
+            .width(72),
+        caption("%"),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    let note = |content: String, color| text(content).font(FONT_REGULAR).size(12).color(color);
+    column![
+        inputs,
+        state.pensum_sentence(form).map(|s| note(s, TEXT_PRIMARY)),
+        state.pensum_start_warning(form).map(|w| note(w, WARNING)),
+        form.error.clone().map(|e| note(e, DANGER)),
+        row![
+            Space::new().width(Length::Fill),
+            outline_btn_sm("Cancel").on_press(Message::Pensum(PensumMsg::Cancel)),
+            primary_btn("Save").on_press(Message::Pensum(PensumMsg::Save)),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn history_unusable() -> Element<'static, Message> {
+    text(HISTORY_UNUSABLE)
+        .font(FONT_REGULAR)
+        .size(12)
+        .color(DANGER)
+        .into()
+}
+
+/// Why the history cannot be used and the ways out; nothing while it can.
+pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>> {
+    let problem = state.history_problem()?;
+    let notice = column![
+        history_unusable(),
         caption(problem),
         caption(
             "A new history starts with the current pensum for all days. Changes entered before are lost."
@@ -31,15 +169,13 @@ pub(super) fn problem_notice(state: &EasyHarvest) -> Element<'_, Message> {
         ]
         .spacing(8),
     ]
-    .spacing(6)
-    .into()
+    .spacing(6);
+    Some(notice.into())
 }
 
 /// Says that an older version changed the pensum of `who`; nothing when none did.
-pub(super) fn outside_notice(state: &EasyHarvest, who: Person) -> Element<'_, Message> {
-    let Some(outside) = state.pensum_changed_outside(who) else {
-        return Space::new().into();
-    };
+fn outside_notice(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
+    let outside = state.pensum_changed_outside(who)?;
     let (whose, place) = match who {
         Person::Own => ("Your pensum", "Settings \u{2192} Pensum"),
         Person::Member(_) => ("This pensum", "Settings \u{2192} Team"),
@@ -48,7 +184,7 @@ pub(super) fn outside_notice(state: &EasyHarvest, who: Person) -> Element<'_, Me
         "{whose} was changed to {} % outside this version. Add it with its date under {place}.",
         percentage_text(outside)
     );
-    row![
+    let notice = row![
         text(notice)
             .font(FONT_REGULAR)
             .size(12)
@@ -57,8 +193,8 @@ pub(super) fn outside_notice(state: &EasyHarvest, who: Person) -> Element<'_, Me
         outline_btn_sm("Ignore").on_press(Message::Pensum(PensumMsg::IgnoreOutside(who))),
     ]
     .spacing(8)
-    .align_y(Alignment::Center)
-    .into()
+    .align_y(Alignment::Center);
+    Some(notice.into())
 }
 
 /// Says that wrong carryovers of `who` are being calculated again; the figures shown are the old
@@ -69,21 +205,40 @@ pub(super) fn carryover_note(state: &EasyHarvest, who: Person) -> Option<Element
         .then(|| caption("Carryover is being updated").into())
 }
 
-/// Team member card: the pensum input row with its save button.
-pub(super) fn member_row(state: &EasyHarvest, id: i64) -> Row<'_, Message> {
-    let typed = state.team.work_percentage_inputs.get(&id).cloned();
-    let shown = typed.unwrap_or_else(|| percentage_text(state.pensum_today(Person::Member(id))));
-    row![
-        field_label("Pensum %"),
-        text_input("100", &shown)
-            .on_input(move |v| Message::Team(TeamMsg::WorkPercentageInputChanged(id, v)))
+/// Wizard step 2: the pensum, as an input only for someone who has no history yet.
+pub(super) fn wizard_row(state: &EasyHarvest) -> Element<'_, Message> {
+    let pensum: Element<Message> = if state.wizard_asks_for_pensum() {
+        text_input("100", &state.settings_form.percentage_input)
+            .on_input(|v| Message::Settings(SettingsMsg::WizardPensumChanged(v)))
             .size(13)
-            .padding([6, 10])
+            .padding([7, 8])
+            .align_x(Alignment::End)
             .style(input_style)
-            .width(Length::Fixed(80.0)),
-        Space::new().width(Length::Fill),
-        outline_btn_sm("Save").on_press(Message::Team(TeamMsg::MemberSave(id))),
+            .width(72)
+            .into()
+    } else {
+        text(percentage_text(state.pensum_today(Person::Own)))
+            .font(FONT_MEDIUM)
+            .size(13)
+            .color(TEXT_PRIMARY)
+            .align_x(Alignment::End)
+            .width(72)
+            .into()
+    };
+    row![
+        text("Pensum")
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_MUTED)
+            .width(Length::Fill),
+        pensum,
+        Space::new().width(8).height(8),
+        text("%")
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+            .width(84),
     ]
-    .spacing(8)
     .align_y(Alignment::Center)
+    .into()
 }

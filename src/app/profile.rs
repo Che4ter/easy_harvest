@@ -1,6 +1,6 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
-use super::pensum::{HistorySaveError, mark_outdated, old_percentage, set_in_force};
+use super::pensum::{HistorySaveError, entry_mut, mark_outdated};
 use super::settings::ProfileError;
 use super::settings_save::{SettingsSaveError, SettingsWrites};
 use super::{EasyHarvest, Message, Person, Task, ValidatedProfile};
@@ -11,8 +11,8 @@ use easy_harvest_core::time::Date;
 /// every whole percentage gives the exact hours back.
 const DECIMALS: i32 = 4;
 
-/// The years a first work day can be in; anything else is a typing error.
-const FIRST_WORK_DAY_YEARS: std::ops::RangeInclusive<i32> = 1950..=2100;
+/// The years a typed first work day or pensum change can be in; anything else is a typing error.
+const PLAUSIBLE_YEARS: std::ops::RangeInclusive<i32> = 1950..=2100;
 
 /// `v` as a number field shows it: at most four decimals, without trailing zeros.
 pub(super) fn field_text(v: f64) -> String {
@@ -35,10 +35,22 @@ pub(crate) fn percentage_text(pensum: Percentage) -> String {
     field_text(pensum.share() * 100.0)
 }
 
+/// A pensum typed in percent, with a point or a comma; `None` unless it is 1 to 100.
+pub(super) fn parse_percentage(text: &str) -> Option<Percentage> {
+    let percent: f64 = text.trim().replace(',', ".").parse().ok()?;
+    let is_allowed = (1.0..=100.0).contains(&percent);
+    Percentage::new(percent / 100.0).filter(|_| is_allowed)
+}
+
 /// `v` without the noise of a division, to the digits a number field shows.
 pub(super) fn rounded(v: f64) -> f64 {
     let scale = 10_f64.powi(DECIMALS);
     (v * scale).round() / scale
+}
+
+/// Whether a typed date has a plausible year: "1.5.25" is a date in the year 25.
+pub(super) fn is_plausible_year(date: Date) -> bool {
+    PLAUSIBLE_YEARS.contains(&date.year())
 }
 
 /// The first work day typed as `DD.MM.YYYY`, `None` for an empty field.
@@ -46,14 +58,14 @@ pub(super) fn rounded(v: f64) -> f64 {
 /// # Errors
 ///
 /// - [`ProfileError::FirstWorkDay`] when it is no such date.
-/// - [`ProfileError::FirstWorkDayYear`] when its year is not one of [`FIRST_WORK_DAY_YEARS`]: "1.5.25" is a date in the year 25.
+/// - [`ProfileError::FirstWorkDayYear`] when its year is not plausible.
 pub(super) fn parse_first_work_day(text: &str) -> Result<Option<Date>, ProfileError> {
     let text = text.trim();
     if text.is_empty() {
         return Ok(None);
     }
     let date = Date::parse_swiss(text).ok_or(ProfileError::FirstWorkDay)?;
-    if !FIRST_WORK_DAY_YEARS.contains(&date.year()) {
+    if !is_plausible_year(date) {
         return Err(ProfileError::FirstWorkDayYear);
     }
     Ok(Some(date))
@@ -69,19 +81,8 @@ pub(super) enum ProfileSaveError {
 }
 
 impl EasyHarvest {
-    /// The share behind a percentage field: the pensum in force while the field still shows
-    /// it, because the field shows fewer digits, otherwise the `typed` one.
-    pub(super) fn own_percentage_value(&self, text: &str, typed: f64) -> f64 {
-        let in_force = self.pensum_today(Person::Own);
-        if text.trim() == percentage_text(in_force) {
-            in_force.share()
-        } else {
-            typed
-        }
-    }
-
     /// Saves the profile, the pensum history first, and calculates the carryovers again that
-    /// another pensum, first work day or full-time week makes wrong.
+    /// another first work day or full-time week makes wrong.
     ///
     /// # Errors
     ///
@@ -96,13 +97,11 @@ impl EasyHarvest {
             self.warn_settings_blocked();
             return Err(SettingsSaveError::Blocked.into());
         }
-        let today = self.now.date();
-        let percentage = old_percentage(profile.percentage);
         let has_new_start = self.settings.first_work_day != profile.first_work_day;
         let has_new_week =
             self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();
         let mut affected = Vec::new();
-        if has_new_start || has_new_week || self.pensum_today(Person::Own) != percentage {
+        if has_new_start || has_new_week {
             affected.push(Person::Own);
         }
         // Every member's stored carryover was calculated with the lead's full-time week.
@@ -116,12 +115,18 @@ impl EasyHarvest {
         self.settings.total_holiday_days_per_year = profile.holidays;
         self.settings.first_work_day = profile.first_work_day;
         let was_known = self.pensum.set_settings_known(true);
-        let needs_history = !affected.is_empty()
-            || (self.has_usable_history() && self.person_pensum(Person::Own).is_none());
+        let is_first = self.has_no_own_pensum();
+        let needs_history = !affected.is_empty() || is_first;
         if needs_history {
             let (settings, team) = (self.settings.clone(), self.team_settings.clone());
             let saved = self.change_history(|history| {
-                set_in_force(history, Person::Own, percentage, today);
+                if let (true, Some(start), Some(own)) = (
+                    is_first,
+                    profile.first_pensum,
+                    entry_mut(history, Person::Own),
+                ) {
+                    own.pensum.initial = start;
+                }
                 for &who in &affected {
                     mark_outdated(history, who, &settings, &team);
                 }
@@ -146,11 +151,24 @@ impl EasyHarvest {
         Ok(Task::batch(jobs.collect::<Vec<_>>()))
     }
 
-    /// Shows the saved profile in the settings form.
+    /// Whether the history can be used and says nothing of the user yet.
+    pub(super) fn has_no_own_pensum(&self) -> bool {
+        self.has_usable_history() && self.person_pensum(Person::Own).is_none()
+    }
+
+    /// Shows the saved profile in the settings form, or in the wizard on its profile step.
     pub(super) fn fill_profile_form(&mut self) {
         let percentage = percentage_text(self.pensum_today(Person::Own));
+        let hours = self.work_hours(Person::Own);
+        // The wizard asks for the hours at the pensum, the settings for the full-time week.
+        let weekly = if self.wizard_step == 2 {
+            hours.weekly_hours(self.now.date())
+        } else {
+            hours.weekly
+        };
         let form = &mut self.settings_form;
-        form.weekly_hours_input = field_text(self.settings.total_weekly_hours);
+        form.wizard_hours_manual = false;
+        form.weekly_hours_input = field_text(weekly);
         form.percentage_input = percentage;
         form.holidays_input = self.settings.total_holiday_days_per_year.to_string();
         form.first_work_day_input = self.settings.first_work_day.map_or_default(Date::swiss);

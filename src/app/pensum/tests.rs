@@ -148,6 +148,24 @@ fn plan(app: &mut EasyHarvest, who: Person, date: Date, percent: f64) {
     app.copy_pensum_to_old_fields();
 }
 
+/// Enters `percent` in the row of the list that is in force today, and saves it.
+pub(in crate::app) fn set_in_force(
+    app: &mut EasyHarvest,
+    who: Person,
+    percent: &str,
+) -> Task<Message> {
+    let mut rows = app.pensum_rows(who).into_iter();
+    let now = rows.find(|row| row.mark == Some(super::form::RowMark::Now));
+    let row = now.expect("a row is in force").row;
+    for msg in [
+        PensumMsg::EditOpen(who, row),
+        PensumMsg::PercentageChanged(percent.into()),
+    ] {
+        send(app, Message::Pensum(msg));
+    }
+    app.update(Message::Pensum(PensumMsg::Save))
+}
+
 fn send(app: &mut EasyHarvest, message: Message) {
     drop(app.update(message));
 }
@@ -445,11 +463,8 @@ fn the_pensum_before_the_latest_change_is_not_a_change_from_outside() {
 fn a_change_made_by_this_version_on_another_computer_is_not_reported() {
     let dir = old_folder();
     let [mut here, mut team_page, mut there] = [(); 3].map(|()| started(dir.path()));
-    there.settings_form.percentage_input = "60".into();
-    send(&mut there, Message::Settings(SettingsMsg::SaveProfile));
-
-    there.team.work_percentage_inputs.insert(9, "70".into());
-    send(&mut there, Message::Team(TeamMsg::MemberSave(9)));
+    drop(set_in_force(&mut there, Person::Own, "60"));
+    drop(set_in_force(&mut there, SAM, "70"));
 
     // Saves the team file and nothing in the history.
     send(&mut team_page, Message::Team(TeamMsg::FirstWorkDaySave(9)));
@@ -466,13 +481,11 @@ fn a_change_made_by_this_version_on_another_computer_is_not_reported() {
 }
 
 #[test]
-fn the_percentage_fields_set_the_pensum_in_force_and_the_old_field() {
+fn a_changed_row_reaches_the_old_field_and_the_next_start() {
     let dir = old_folder();
     let mut app = started(dir.path());
-    app.settings_form.percentage_input = "60".into();
-    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
-    app.team.work_percentage_inputs.insert(9, "70".into());
-    send(&mut app, Message::Team(TeamMsg::MemberSave(9)));
+    drop(set_in_force(&mut app, Person::Own, "60"));
+    drop(set_in_force(&mut app, SAM, "70"));
 
     assert_eq!(app.error_banner, None);
     for app in [app, started(dir.path())] {
@@ -521,7 +534,6 @@ fn midnight_puts_a_planned_change_in_force_also_with_only_the_tray() {
         assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.5);
         let team = json(dir.path(), "team_settings.json");
         assert_eq!(team["members"][0]["work_percentage"], 1.0);
-        assert_eq!(app.settings_form.percentage_input, "50");
         app.current_date = app.now.date();
         app.recompute_expected_hours();
         assert!((app.cached_expected_hours - 4.1).abs() < 1e-9);
@@ -627,13 +639,16 @@ fn a_midnight_within_the_year_starts_no_job() {
 }
 
 #[test]
-fn a_percentage_being_typed_survives_midnight() {
+fn an_open_form_survives_midnight() {
     let dir = old_folder();
     let mut app = started(dir.path());
     plan(&mut app, Person::Own, d(2025, 1, 16), 50.0);
-    app.settings_form.percentage_input = "75".into();
+    send(&mut app, Message::Pensum(PensumMsg::AddOpen(Person::Own)));
+    let typed = PensumMsg::PercentageChanged("75".into());
+    send(&mut app, Message::Pensum(typed));
     read_clock_on(&mut app, d(2025, 1, 16));
-    assert_eq!(app.settings_form.percentage_input, "75");
+    let form = app.pensum_form(Person::Own).unwrap();
+    assert_eq!(form.percentage_input, "75");
 }
 
 // ── Whose data is written ────────────────────────────────────────────────────
@@ -650,15 +665,13 @@ fn viewing_a_member_never_mixes_the_two_histories() {
     let (balance, holidays) = year_result();
     let loaded = StatsMsg::Loaded(app.stats_gen, Ok((balance, holidays, Vec::new())));
     send(&mut app, Message::Stats(loaded));
-    app.team.work_percentage_inputs.insert(9, "60".into());
-    send(&mut app, Message::Team(TeamMsg::MemberSave(9)));
+    drop(set_in_force(&mut app, SAM, "60"));
     assert_eq!(app.person_pensum(Person::Own).cloned(), own);
     assert_eq!(read(dir.path(), "settings.json"), own_settings);
 
     let sam = app.person_pensum(SAM).cloned();
     let team = read(dir.path(), "team_settings.json");
-    app.settings_form.percentage_input = "90".into();
-    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
+    drop(set_in_force(&mut app, Person::Own, "90"));
     calculate(&mut app, Person::Own, &[2025]);
     assert_eq!(app.pensum_today(Person::Own), pct(90.0));
     assert_eq!(app.person_pensum(SAM).cloned(), sam);
@@ -802,5 +815,6 @@ fn vacation_on_both_sides_of_a_pensum_change_counts_whole_days() {
 
 mod computed_for;
 mod folder;
+mod form;
 mod members;
 mod unusable;

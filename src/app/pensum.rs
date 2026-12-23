@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 pub use adopt::PensumState;
 pub(super) use adopt::old_percentage;
 use adopt::{OldFieldsChanged, adopt_missing, constant};
+use form::PensumEdit;
+pub(crate) use form::{ListedPensum, PensumForm};
+pub use form::{PensumFormError, Row};
 use marks::mark_changed_pensum;
 pub(super) use marks::{
     Basis, is_outdated, mark_everything, mark_from, mark_outdated, mark_superseded, old_carryover,
@@ -25,9 +28,10 @@ use easy_harvest_core::time::Date;
 use easy_harvest_store::{StoreError, Tracked};
 
 mod adopt;
+mod form;
 mod marks;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// What is shown in place of a balance while the history cannot be used.
 pub(crate) const HISTORY_UNUSABLE: &str =
@@ -46,9 +50,21 @@ pub(super) enum HistorySaveError {
     Store(#[from] StoreError),
 }
 
-/// Messages of the pensum notices.
-#[derive(Debug, Clone, Copy)]
+/// Messages of the pensum list, its form and the notices.
+#[derive(Debug, Clone)]
 pub enum PensumMsg {
+    /// Open the form for a new change.
+    AddOpen(Person),
+    /// Open the form for a row of the list.
+    EditOpen(Person, Row),
+    DateChanged(String),
+    PercentageChanged(String),
+    Save,
+    /// Close the form or the question before a deletion.
+    Cancel,
+    /// Ask before the change on the date is deleted.
+    DeleteAsk(Person, Date),
+    Delete(Person, Date),
     /// Read the history file again.
     TryAgain,
     /// Replace a history that cannot be used by one made from the old fields.
@@ -154,23 +170,6 @@ fn copy_carryover(
         }
     }
     changed
-}
-
-/// Sets the percentage that is in force today for all days since the last change, the way the
-/// one percentage field of the forms works.
-pub(super) fn set_in_force(
-    history: &mut PensumHistory,
-    who: Person,
-    percentage: Percentage,
-    today: Date,
-) {
-    let Some(person) = entry_mut(history, who) else {
-        return;
-    };
-    match person.pensum.changes.range_mut(..=today).next_back() {
-        Some((_, change)) => change.percentage = percentage,
-        None => person.pensum.initial = percentage,
-    }
 }
 
 impl EasyHarvest {
@@ -448,9 +447,9 @@ impl EasyHarvest {
     pub(super) fn follow_pensum_since(&mut self, previous: Date) {
         let before = self.work_hours(Person::Own).pensum.at(previous);
         self.bring_pensum_up_to_date(|_| {});
-        // Saving the old text later would undo the change. A text typed meanwhile stays.
-        if self.settings_form.percentage_input == percentage_text(before) {
-            self.settings_form.percentage_input = percentage_text(self.pensum_today(Person::Own));
+        // The wizard shows the hours of the pensum that was in force before.
+        if self.wizard_step == 2 && self.pensum_today(Person::Own) != before {
+            self.fill_profile_form();
         }
     }
 
@@ -485,21 +484,31 @@ impl EasyHarvest {
 
     pub(super) fn update_pensum(&mut self, msg: PensumMsg) -> Task<Message> {
         match msg {
+            PensumMsg::AddOpen(who) => self.open_new_pensum(who),
+            PensumMsg::EditOpen(who, row) => self.open_pensum_row(who, row),
+            PensumMsg::DateChanged(v) => self.type_in_pensum_form(|form| form.date_input = v),
+            PensumMsg::PercentageChanged(v) => {
+                self.type_in_pensum_form(|form| form.percentage_input = v);
+            }
+            PensumMsg::Save => return self.save_pensum_form(),
+            PensumMsg::Cancel => self.pensum.edit = None,
+            PensumMsg::DeleteAsk(who, date) => {
+                self.pensum.edit = Some(PensumEdit::DeleteQuestion(who, date));
+            }
+            PensumMsg::Delete(who, date) => return self.delete_pensum_change(who, date),
             PensumMsg::TryAgain => {
                 self.error_banner = None;
                 self.load_history_uncompared();
-                self.show_with_history()
+                return self.show_with_history();
             }
             PensumMsg::StartNew => {
                 self.error_banner = None;
                 self.start_new_history();
-                self.show_with_history()
+                return self.show_with_history();
             }
-            PensumMsg::IgnoreOutside(who) => {
-                self.ignore_outside(who);
-                Task::none()
-            }
+            PensumMsg::IgnoreOutside(who) => self.ignore_outside(who),
         }
+        Task::none()
     }
 
     /// The one place that may replace a history file that cannot be used: the user asked for
@@ -571,12 +580,12 @@ impl EasyHarvest {
 
     /// Starts the history of a member who is about to be added, also when an earlier one with
     /// this id exists. Returns `false` when that could not be saved.
-    pub(super) fn add_member_pensum(&mut self, id: i64) -> bool {
+    pub(super) fn add_member_pensum(&mut self, id: i64, start: Percentage) -> bool {
         // Another computer may have written an entry back: only a known one is replaced.
         let read = self.reread_history();
         self.warn_history_not_saved(read)
             && self.change_history_or_warn(|history| {
-                history.members.insert(id, constant(Percentage::FULL));
+                history.members.insert(id, constant(start));
             })
     }
 
@@ -588,32 +597,5 @@ impl EasyHarvest {
                 history.members.remove(&id);
             });
         }
-    }
-
-    /// Saves the percentage typed on the member card, the one in force today.
-    pub(super) fn on_team_work_percentage_save(&mut self, id: i64) -> Task<Message> {
-        // Nothing typed: an untouched field must not be saved from its rounded text.
-        let Some(raw) = self.team.work_percentage_inputs.get(&id) else {
-            return Task::none();
-        };
-        let typed = raw.trim().replace(',', ".").parse::<f64>().ok();
-        let Some(percentage) = typed.and_then(|v| Percentage::new(v / 100.0)) else {
-            self.error_banner = Some("Invalid pensum (1\u{2013}100).".into());
-            return Task::none();
-        };
-        let who = Person::Member(id);
-        let today = self.now.date();
-        if !self.change_history_or_warn(|h| set_in_force(h, who, percentage, today)) {
-            return Task::none();
-        }
-        if self.person_pensum(who).is_none() {
-            self.error_banner = Some("The pensum was not saved, because your settings are missing or could not be read. Save your work profile first.".into());
-            return Task::none();
-        }
-        self.copy_pensum_to_old_fields();
-        self.recompute_expected_hours();
-        self.recompute_vacation_summary();
-        self.team.work_percentage_inputs.remove(&id);
-        self.start_carryover_job(who)
     }
 }

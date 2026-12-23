@@ -1,10 +1,12 @@
 use super::account::AccountRequest;
-use super::profile::parse_first_work_day;
+use super::pensum::PensumFormError;
+use super::profile::{parse_first_work_day, parse_percentage, percentage_text};
 use super::{
     EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
     Person, Task, YearBalance,
 };
 use easy_harvest_core::models::User;
+use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::{cache::UserDirectoryCache, team::TeamMember};
 use easy_harvest_core::time::Date;
@@ -13,11 +15,24 @@ use std::collections::{BTreeMap, HashMap};
 
 // ── Sub-state ────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct TeamMemberForm {
     pub name_input: String,
     pub id_input: String,
+    /// The pensum the member's history starts with.
+    pub percentage_input: String,
     pub error: Option<String>,
+}
+
+impl Default for TeamMemberForm {
+    fn default() -> Self {
+        Self {
+            name_input: String::new(),
+            id_input: String::new(),
+            percentage_input: percentage_text(Percentage::FULL),
+            error: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -36,7 +51,6 @@ pub struct TeamPageState {
     pub stats: HashMap<i64, TeamMemberStats>,
     pub adjustment_forms: HashMap<i64, OvertimeAdjustmentForm>,
     pub first_work_day_inputs: HashMap<i64, String>,
-    pub work_percentage_inputs: HashMap<i64, String>,
     /// The number of the last request for a member's card. Only goes up.
     pub last_card_request: u64,
 
@@ -68,6 +82,7 @@ pub enum TeamMsg {
 
     NameChanged(String),
     HarvestIdChanged(String),
+    PercentageChanged(String),
     AddMember,
     RemoveMember(i64),
     /// Start read-only impersonation of a roster member. Navigates to the
@@ -82,18 +97,9 @@ pub enum TeamMsg {
     ImpersonationExit,
     FirstWorkDayInputChanged(i64, String),
     FirstWorkDaySave(i64),
-    /// Single "Save" button for a member card that covers both the first
-    /// work day and work % fields, since having one Save button per field
-    /// was confusing. Only dispatches the underlying save for a field the
-    /// user actually edited (has a pending entry in the input map) — see
-    /// `FirstWorkDaySave`/`WorkPercentageSave` for why an untouched field
-    /// must not be re-saved from a blank input.
-    MemberSave(i64),
     /// Auto-detect result for a newly added member's `first_work_day`,
     /// dispatched automatically right after `AddMember` — no manual button.
     FirstWorkDayDetected(i64, Result<Option<Date>, String>),
-    WorkPercentageInputChanged(i64, String),
-    WorkPercentageSave(i64),
 
     /// Load the company user directory if it isn't already loaded this
     /// session, preferring a fresh disk cache over a live fetch. No-op for
@@ -159,6 +165,12 @@ impl EasyHarvest {
                 Task::none()
             }
 
+            TeamMsg::PercentageChanged(v) => {
+                self.team.add_form.percentage_input = v;
+                self.team.add_form.error = None;
+                Task::none()
+            }
+
             TeamMsg::AddMember => self.on_team_add_member(),
 
             TeamMsg::RemoveMember(id) => self.on_team_remove_member(id),
@@ -174,18 +186,9 @@ impl EasyHarvest {
 
             TeamMsg::FirstWorkDaySave(id) => self.on_team_first_work_day_save(id),
 
-            TeamMsg::MemberSave(id) => self.on_team_member_save(id),
-
             TeamMsg::FirstWorkDayDetected(id, result) => {
                 self.on_team_first_work_day_detected(id, result)
             }
-
-            TeamMsg::WorkPercentageInputChanged(id, v) => {
-                self.team.work_percentage_inputs.insert(id, v);
-                Task::none()
-            }
-
-            TeamMsg::WorkPercentageSave(id) => self.on_team_work_percentage_save(id),
 
             TeamMsg::CarryoverDelete(id, year) => {
                 self.on_carryover_delete(Person::Member(id), year)
@@ -289,13 +292,17 @@ impl EasyHarvest {
                 Some("A team member with this Harvest user ID already exists.".into());
             return Task::none();
         }
-        if !self.add_member_pensum(harvest_user_id) {
+        let Some(start) = parse_percentage(&self.team.add_form.percentage_input) else {
+            self.team.add_form.error = Some(PensumFormError::Percentage.to_string());
+            return Task::none();
+        };
+        if !self.add_member_pensum(harvest_user_id, start) {
             return Task::none();
         }
         self.team_settings.members.push(TeamMember {
             harvest_user_id,
             display_name: name,
-            work_percentage: 1.0,
+            work_percentage: start.share(),
             total_holiday_days_per_year: self.settings.total_holiday_days_per_year,
             holiday_task_ids: self.settings.holiday_task_ids.clone(),
             first_work_day: None,
@@ -330,7 +337,7 @@ impl EasyHarvest {
         self.team.stats.remove(&id);
         self.team.adjustment_forms.remove(&id);
         self.team.first_work_day_inputs.remove(&id);
-        self.team.work_percentage_inputs.remove(&id);
+        self.close_pensum_edit_of(Person::Member(id));
         self.carryover_jobs.stop(Person::Member(id));
         self.invalidate_project_tracking_entries();
         // Delegate to the real exit path: clearing the flag alone would
@@ -356,6 +363,7 @@ impl EasyHarvest {
         self.recompute_expected_hours();
         self.page = Page::Day;
         self.date_picker.open = false;
+        self.pensum.edit = None;
         self.entry_form = None;
         self.pending_delete = None;
         self.overtime_adj_form = None;
@@ -430,18 +438,6 @@ impl EasyHarvest {
             }
         };
         self.set_member_first_work_day(id, parsed)
-    }
-
-    /// Saves whichever of the member's work percentage and first work day have pending edits.
-    fn on_team_member_save(&mut self, id: i64) -> Task<Message> {
-        let mut tasks = Vec::new();
-        if self.team.work_percentage_inputs.contains_key(&id) {
-            tasks.push(self.update_team(TeamMsg::WorkPercentageSave(id)));
-        }
-        if self.team.first_work_day_inputs.contains_key(&id) {
-            tasks.push(self.update_team(TeamMsg::FirstWorkDaySave(id)));
-        }
-        Task::batch(tasks)
     }
 
     /// Stores the detected first work day; no entries yet is not an error.

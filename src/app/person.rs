@@ -61,6 +61,14 @@ impl From<ComputedCarryover> for Carried {
     }
 }
 
+/// The full-time week of `weekly` hours at one percentage for all days.
+pub(super) fn hours_at(weekly: f64, percentage: Percentage) -> WorkHours {
+    WorkHours {
+        weekly,
+        pensum: Pensum::constant(percentage),
+    }
+}
+
 impl EasyHarvest {
     /// Whose data the pages show: the viewed team member, else the signed-in user.
     pub(crate) fn shown_person(&self) -> Person {

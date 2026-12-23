@@ -248,8 +248,7 @@ fn midnight_after_a_member_was_saved_with_old_settings_marks_nobody() {
     there.copy_pensum_to_old_fields();
     let calculated = json(dir.path(), HISTORY)["own"].clone();
 
-    here.team.work_percentage_inputs.insert(9, "70".into());
-    send(&mut here, Message::Team(TeamMsg::MemberSave(9)));
+    drop(set_in_force(&mut here, SAM, "70"));
     read_clock_on(&mut here, d(2025, 1, 16));
     assert_eq!(here.settings.first_work_day, Some(d(2023, 3, 1)));
     assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
@@ -272,8 +271,7 @@ fn without_a_computed_year_nothing_is_noted() {
     });
     let [mut here, mut there] = two_computers(dir.path(), d(2025, 1, 15));
     correct_first_work_day(&mut there);
-    here.team.work_percentage_inputs.insert(9, "70".into());
-    send(&mut here, Message::Team(TeamMsg::MemberSave(9)));
+    drop(set_in_force(&mut here, SAM, "70"));
     read_clock_on(&mut here, d(2025, 1, 16));
     let own = &json(dir.path(), HISTORY)["own"];
     assert_eq!(own["computed_for"], serde_json::Value::Null);
@@ -367,10 +365,8 @@ async fn two_computers_settle_and_never_mark_each_other_in_turn() {
         send(app, Message::Settings(SettingsMsg::SaveProfile));
     };
     let pensums: Edit = |app| {
-        app.settings_form.percentage_input = "60".into();
-        send(app, Message::Settings(SettingsMsg::SaveProfile));
-        app.team.work_percentage_inputs.insert(9, "70".into());
-        send(app, Message::Team(TeamMsg::MemberSave(9)));
+        drop(set_in_force(app, Person::Own, "60"));
+        drop(set_in_force(app, SAM, "70"));
     };
     let carryover: Edit = |app| {
         app.settings_form.carryover_year_input = "2025".into();
