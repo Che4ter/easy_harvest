@@ -45,7 +45,7 @@ fn days_of_a_past_year_calculate_the_years_after_it() {
 fn a_year_in_which_the_days_would_not_count_is_refused() {
     let before_the_first =
         "2023 is before the year of the first work day, so the days would not count.";
-    let without_one = "Enter this person's first work day first. Without it nothing is carried over from a past year.";
+    let without_one = "Enter the day under \u{201c}Counts from\u{201d} on this person's card first. Without it nothing is carried over from a past year.";
     let four_digits = "Enter the year with four digits, for example 2027.";
     for (has_first, year, text) in [
         (true, "2023", before_the_first),

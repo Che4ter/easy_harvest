@@ -8,7 +8,7 @@ use super::carryover_view::{carried_vacation_color, empty_years_note};
 use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
-    DANGER, Decimals, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE, TEXT_PRIMARY,
+    DANGER, Decimals, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE, TEXT_PRIMARY, WARNING,
     balance_color, caption, card_btn_sm, field_label, input_style, signed,
 };
 use super::{extra_vacation_view, pensum_view};
@@ -34,10 +34,15 @@ pub(super) fn member_card<'a>(
         ),
     };
 
+    let no_start = member.first_work_day.is_none();
     let body = column![
         member_header(state, member),
         pensum_view::pensum_section(state, Person::Member(id)),
         member_first_work_day_row(state, member, id),
+        no_start.then(|| {
+            caption("No start day: nothing is carried over for this person. Enter the day they started, or 1 January of this year.")
+                .color(WARNING)
+        }),
         caption("Carryover"),
         pensum_view::carryover_note(state, Person::Member(id)),
         empty_years_note(state, Person::Member(id)),
@@ -108,7 +113,7 @@ fn member_first_work_day_row<'a>(
         .cloned()
         .unwrap_or_else(|| member.first_work_day.map_or_default(Date::swiss));
     row![
-        field_label("First work day"),
+        field_label("Counts from"),
         text_input("DD.MM.YYYY", &fwd_display)
             .on_input(move |v| Message::Team(TeamMsg::FirstWorkDayInputChanged(id, v)))
             .size(13)

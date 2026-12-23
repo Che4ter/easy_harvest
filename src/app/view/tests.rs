@@ -10,6 +10,7 @@ use easy_harvest_harvest::client::HarvestClient;
 
 mod buttons;
 mod day;
+mod member_card;
 mod overtime;
 mod projects;
 mod symbols;

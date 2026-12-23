@@ -46,7 +46,7 @@ pub(super) enum ExtraVacationError {
     )]
     NoFirstWorkDay,
     #[error(
-        "Enter this person's first work day first. Without it nothing is carried over from a past year."
+        "Enter the day under \u{201c}Counts from\u{201d} on this person's card first. Without it nothing is carried over from a past year."
     )]
     MemberWithoutFirstWorkDay,
 }
