@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
+use std::sync::Arc;
 
 use super::super::pensum_follow_up::{BookedParts, FollowUp};
 use super::super::person::Person;
@@ -22,7 +23,7 @@ use easy_harvest_store::pensum_history::HistoryFile;
 use easy_harvest_store::{NotTakenOver, StoreError, Tracked};
 
 /// Why the history cannot be used. `Display` is the text the settings show.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub(super) enum HistoryProblem {
     /// The settings say that there is one.
     #[error(
@@ -37,7 +38,7 @@ pub(super) enum HistoryProblem {
     )]
     Half,
     #[error("The file pensum_history.json could not be read: {0}")]
-    Unreadable(#[source] StoreError),
+    Unreadable(#[source] Arc<StoreError>),
 }
 
 impl HistoryProblem {
@@ -62,8 +63,34 @@ impl From<LoadProblem> for HistoryProblem {
     fn from(problem: LoadProblem) -> Self {
         match problem {
             LoadProblem::Corrupt(corrupt) => Self::Damaged(corrupt),
-            LoadProblem::Unreadable(e) => Self::Unreadable(e),
+            LoadProblem::Unreadable(e) => Self::Unreadable(Arc::new(e)),
         }
+    }
+}
+
+/// The history as the setup finds it in a data folder.
+#[derive(Debug, Clone)]
+pub(in crate::app) struct FoundHistory(Result<Tracked<PensumHistory>, HistoryProblem>);
+
+impl FoundHistory {
+    /// Reads the history in `data_dir`, without writing anything.
+    pub(in crate::app) fn read(data_dir: &Path) -> Self {
+        let mut history = Tracked::<PensumHistory>::default();
+        Self(match history.take_over(data_dir) {
+            Ok(()) => Ok(history),
+            Err(NotTakenOver::Missing) => Err(HistoryProblem::Missing),
+            Err(NotTakenOver::Unreadable(e)) => Err(HistoryProblem::Unreadable(Arc::new(e))),
+            Err(NotTakenOver::Damaged(_)) => Err(HistoryProblem::Half),
+        })
+    }
+
+    pub(in crate::app) const fn missing() -> Self {
+        Self(Err(HistoryProblem::Missing))
+    }
+
+    /// Whether the file is there, in whatever state.
+    pub(in crate::app) fn is_there(&self) -> bool {
+        !matches!(self.0, Err(HistoryProblem::Missing))
     }
 }
 
@@ -139,21 +166,19 @@ impl PensumState {
         Self::of(Ok(Tracked::default()))
     }
 
-    /// Reads the history of the setup, without writing anything. With `starts_new` an empty one is
-    /// in the place of one that cannot be used.
-    pub(in crate::app) fn look(&mut self, settings: &Settings, starts_new: bool) {
-        let mut history = Tracked::<PensumHistory>::default();
-        let found = match history.take_over(&settings.data_dir) {
-            Ok(()) => Ok(history),
+    /// Uses the history the setup has found. With `starts_new` an empty one is in the place of one
+    /// that cannot be used; one that is missing counts as such when it `is_expected`.
+    pub(in crate::app) fn use_found(
+        &mut self,
+        found: FoundHistory,
+        is_expected: bool,
+        starts_new: bool,
+    ) {
+        self.history = match found.0 {
             Err(_) if starts_new => Ok(Tracked::default()),
-            Err(NotTakenOver::Missing) if settings.pensum_history_since.is_none() => {
-                Ok(Tracked::default())
-            }
-            Err(NotTakenOver::Missing) => Err(HistoryProblem::Missing),
-            Err(NotTakenOver::Unreadable(e)) => Err(HistoryProblem::Unreadable(e)),
-            Err(NotTakenOver::Damaged(_)) => Err(HistoryProblem::Half),
+            Err(HistoryProblem::Missing) if !is_expected => Ok(Tracked::default()),
+            found => found,
         };
-        self.history = found;
     }
 
     /// Reads a history that could not be used so far once more: it may have arrived. The file is
@@ -166,7 +191,7 @@ impl PensumState {
         let found = match history.take_over(data_dir) {
             Ok(()) => Ok(history),
             Err(NotTakenOver::Missing) => Err(HistoryProblem::Missing),
-            Err(NotTakenOver::Unreadable(e)) => Err(HistoryProblem::Unreadable(e)),
+            Err(NotTakenOver::Unreadable(e)) => Err(HistoryProblem::Unreadable(Arc::new(e))),
             // There is a backup already, and maybe the rest of the file is still on its way.
             Err(NotTakenOver::Damaged(_)) if matches!(before, HistoryProblem::Damaged(_)) => return,
             Err(NotTakenOver::Damaged(_)) => {

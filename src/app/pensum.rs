@@ -2,7 +2,7 @@
 //! it, and the messages of its list.
 
 pub use adopt::PensumState;
-pub(super) use adopt::old_percentage;
+pub(super) use adopt::{FoundHistory, old_percentage};
 use adopt::{HistoryProblem, adopt_missing, constant};
 pub(crate) use extra_vacation::ExtraVacationForm;
 pub use extra_vacation::ExtraVacationMsg;
@@ -337,14 +337,19 @@ impl EasyHarvest {
         }
         self.pensum = PensumState::load(&self.settings, self.pensum.settings_known);
         self.pensum.own_before = own;
-        // The field comes from the other folder, so a difference is no change by anybody.
-        if let Some(found) = self.person_pensum(Person::Own) {
-            self.settings.work_percentage = found.pensum.at(self.now.date()).share();
-        }
+        self.follow_found_history();
         self.start_with_loaded_history();
         // An entry that could not be written is missed at the next start, not made up.
         if !self.pensum.in_file {
             self.settings.pensum_history_since = since;
+        }
+    }
+
+    /// Puts today's pensum of the history into the old field of settings that were not in its folder:
+    /// a difference is no change by anybody.
+    pub(super) fn follow_found_history(&mut self) {
+        if let Some(found) = self.person_pensum(Person::Own) {
+            self.settings.work_percentage = found.pensum.at(self.now.date()).share();
         }
     }
 
@@ -384,7 +389,7 @@ impl EasyHarvest {
         match msg {
             PensumMsg::TryAgain | PensumMsg::StartNew if self.is_setup_open() => {
                 let is_new = matches!(msg, PensumMsg::StartNew);
-                self.look_at_history_again(is_new);
+                return self.look_at_history_again(is_new);
             }
             PensumMsg::AddOpen(who) => self.open_new_pensum(who),
             PensumMsg::EditOpen(who, row) => self.open_pensum_row(who, row),

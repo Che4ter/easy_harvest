@@ -46,6 +46,8 @@ pub(crate) struct ConnectForm {
     pub error: Option<String>,
     /// The user and the account, as far as their names are known.
     pub connected_as: Option<String>,
+    /// The name of the account in use; `None` when its ID was typed.
+    pub account_name: Option<String>,
     /// The user wants to choose, so the account in use is no answer.
     asks_which: bool,
     /// How many Harvest accounts the token has; `None` as long as nobody asked.
@@ -525,6 +527,7 @@ impl EasyHarvest {
         } else {
             self.forget_account();
         }
+        self.connect.account_name = Some(account.name.clone()).filter(|name| !name.is_empty());
         let names = [user_name, account.name];
         let names: Vec<_> = names.into_iter().filter(|n| !n.is_empty()).collect();
         self.connect.connected_as = (!names.is_empty()).then(|| names.join(", "));

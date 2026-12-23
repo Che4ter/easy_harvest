@@ -5,16 +5,17 @@ use super::folder::texts;
 use super::*;
 use crate::app::connect::Hosts;
 use crate::app::connect::tests::{MESA, SCIENCE, TOKEN, accounts, chell, has, nothing};
-use crate::app::drawn::drawn_on;
+use crate::app::drawn::{drawn_on, enter_in};
 use crate::app::harvest_stub::{Log, NO_ANSWER, client, finish, run, stub};
 use crate::app::pensum::tests::{d, old_folder};
-use crate::app::startup::load_token;
+use crate::app::startup::{load_token, setup_start};
 use crate::app::{Clock, ConnectMsg, HarvestClient, NavMsg, Person, TeamMsg, load_start};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::{Date, Time, Timestamp, Zone};
 use easy_harvest_store::settings as settings_file;
 use easy_harvest_store::token::fake::MemoryStore;
 
+mod folder_page;
 mod second_computer;
 mod work_page;
 
@@ -185,6 +186,13 @@ async fn connect(app: &mut EasyHarvest) {
     assert_eq!(app.connect.error, None);
 }
 
+/// Goes on with a folder that has files but no settings.
+async fn choose_anew(app: &mut EasyHarvest, dir: &Path) {
+    choose(app, dir).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Folder));
+    send(app, SetupMsg::SetUpAnew).await;
+}
+
 /// Enters the token and presses the button.
 async fn connect_with(app: &mut EasyHarvest) {
     let token = ConnectMsg::TokenChanged(ApiToken::new(TOKEN));
@@ -254,7 +262,7 @@ fn step(app: &EasyHarvest) -> (Option<SetupStep>, SetupReason) {
 fn the_first_page_follows_from_the_token_and_the_settings() {
     assert_eq!(first_step(true, false), None);
     assert_eq!(first_step(false, false), Some(SetupStep::Connect));
-    assert_eq!(first_step(true, true), Some(SetupStep::Work));
+    assert_eq!(first_step(true, true), Some(SetupStep::Folder));
     assert_eq!(first_step(false, true), Some(SetupStep::Folder));
 }
 
@@ -326,6 +334,7 @@ async fn nothing_is_written_into_the_folder_before_the_end() {
 
     // The app was ended; the token is kept, the rest is asked again.
     let mut app = computer.start(&dir, true).await;
+    send(&mut app, SetupMsg::Next).await;
     assert_eq!(step(&app), (Some(SetupStep::Work), SetupReason::First));
     assert_shown(&app, "Connected as Chell Johnson, Aperture Science.").await;
     assert_eq!(computer.store.stored().as_deref(), Some(TOKEN));
@@ -488,7 +497,7 @@ async fn an_empty_folder_in_onedrive_may_be_that_of_another_computer() {
     ] {
         app.setup.company = Some(company.clone());
         app.settings_form.data_dir_input = dir.display().to_string();
-        app.look_at_typed_folder();
+        run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
         let texts = page(&app).await;
         assert_eq!(
             has(&texts, texts::OTHER_COMPUTER),
@@ -500,38 +509,6 @@ async fn an_empty_folder_in_onedrive_may_be_that_of_another_computer() {
         app.setup.company = None;
         assert_not_shown(&app, texts::OUTSIDE).await;
     }
-}
-
-#[tokio::test]
-async fn work_days_without_settings_are_told_once_and_stay() {
-    let computer = Computer::new();
-    let dir = computer.root.path().join("Portal");
-    let month = dir.join("work_days").join("2026-11.json");
-    std::fs::create_dir_all(month.parent().unwrap()).unwrap();
-    std::fs::write(&month, "{}").unwrap();
-    let before = files(&dir);
-    // Also for somebody who has the token already.
-    let app = computer.start(&dir, true).await;
-    assert_eq!(step(&app), (Some(SetupStep::Folder), SetupReason::First));
-    assert_shown(&app, texts::STILL_LOADING).await;
-
-    let mut app = computer
-        .start(&computer.root.path().join("default"), false)
-        .await;
-    choose(&mut app, &dir).await;
-    assert_eq!(app.setup.step, Some(SetupStep::Folder));
-    assert_shown(&app, texts::STILL_LOADING).await;
-    // Whoever knows that there are no settings goes on.
-    send(&mut app, SetupMsg::Next).await;
-    connect(&mut app).await;
-    assert_eq!(files(&dir), before);
-    count_from(&mut app, "01.01.2026").await;
-    send(&mut app, SetupMsg::FitsMe).await;
-    assert_eq!(
-        (app.setup.error.clone(), app.page.clone()),
-        (None, Page::Day)
-    );
-    assert_eq!(std::fs::read(month).unwrap(), b"{}");
 }
 
 #[cfg(unix)]
@@ -570,8 +547,7 @@ async fn an_old_token_file_stays_until_the_end() {
     let mut app = computer
         .start(&computer.root.path().join("default"), false)
         .await;
-    choose(&mut app, &dir).await;
-    send(&mut app, SetupMsg::Next).await;
+    choose_anew(&mut app, &dir).await;
     connect(&mut app).await;
     assert!(file.exists());
     count_from(&mut app, "01.01.2026").await;

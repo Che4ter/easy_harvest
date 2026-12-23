@@ -4,9 +4,12 @@ use std::sync::RwLockWriteGuard;
 
 use iced::advanced::graphics::text::{FontSystem, font_system};
 use iced::advanced::renderer::Headless as _;
+use iced::advanced::widget::operation::TextInput;
 use iced::advanced::widget::{Id, Operation, Tree};
-use iced::advanced::{Layout, layout, renderer};
-use iced::{Color, Element, Pixels, Rectangle, Size, mouse, window};
+use iced::advanced::{Layout, clipboard, layout, renderer};
+use iced::keyboard::{self, key};
+use iced::{Color, Element, Event, Pixels, Rectangle, Size, mouse, window};
+use iced_runtime::user_interface::{Cache, UserInterface};
 
 use super::{EasyHarvest, Message};
 use crate::ui::FONT_REGULAR;
@@ -18,6 +21,57 @@ pub(super) fn fonts() -> RwLockWriteGuard<'static, FontSystem> {
         fonts.load_font(font.into());
     }
     fonts
+}
+
+async fn new_renderer() -> iced::Renderer {
+    drop(fonts());
+    let renderer = iced::Renderer::new(FONT_REGULAR, Pixels(16.0), Some("tiny-skia"));
+    renderer.await.unwrap()
+}
+
+/// Collects every text field of a view, by what it shows, and where it is.
+struct Fields(Vec<(String, Rectangle)>);
+
+impl Operation for Fields {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn text_input(&mut self, _id: Option<&Id>, bounds: Rectangle, field: &mut dyn TextInput) {
+        self.0.push((field.text().to_owned(), bounds));
+    }
+}
+
+/// The messages `app` gets when the user clicks into the field that shows `text` and presses Enter.
+pub(super) async fn enter_in(app: &EasyHarvest, text: &str) -> Vec<Message> {
+    let mut renderer = new_renderer().await;
+    let view = app.view(window::Id::unique());
+    let size = Size::new(520.0, 1600.0);
+    let mut window = UserInterface::build(view, size, Cache::new(), &mut renderer);
+    let mut fields = Fields(Vec::new());
+    window.operate(&renderer, &mut fields);
+    let field = fields.0.iter().find(|(shown, _)| shown == text);
+    let Some((_, bounds)) = field else {
+        panic!("no field shows {text}: {:?}", fields.0);
+    };
+    let events = [
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key::Named::Enter),
+            modified_key: keyboard::Key::Named(key::Named::Enter),
+            physical_key: key::Physical::Code(key::Code::Enter),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::default(),
+            text: None,
+            repeat: false,
+        }),
+    ];
+    let mut messages = Vec::new();
+    let cursor = mouse::Cursor::Available(bounds.center());
+    let clipboard = &mut clipboard::Null;
+    let _ = window.update(&events, cursor, &mut renderer, clipboard, &mut messages);
+    messages
 }
 
 /// Collects every text of a view and where it is.
@@ -57,10 +111,7 @@ pub(super) async fn drawn_on(
     mut element: Element<'_, Message>,
     size: Size,
 ) -> (Vec<(String, Rectangle)>, Picture) {
-    drop(fonts());
-    let mut renderer = iced::Renderer::new(FONT_REGULAR, Pixels(16.0), Some("tiny-skia"))
-        .await
-        .unwrap();
+    let mut renderer = new_renderer().await;
     let mut tree = Tree::new(&element);
     let limits = layout::Limits::new(Size::ZERO, size);
     let node = element

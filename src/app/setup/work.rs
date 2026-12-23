@@ -1,10 +1,10 @@
 //! The page with the usual working hours: sentences to confirm, and the fields for whoever they do
 //! not fit.
 
-use super::{FolderState, SetupStep, TaskChoice};
+use super::{SetupStep, TaskChoice};
 use crate::app::profile::{field_text, field_value, parse_percentage, parse_start_day};
 use crate::app::settings::ProfileError;
-use crate::app::{EasyHarvest, Message, Person, Task, ValidatedProfile, percentage_text};
+use crate::app::{EasyHarvest, Message, Person, Task, ValidatedProfile, percentage_text, report};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::time::Date;
 
@@ -69,7 +69,7 @@ impl Work {
     pub(crate) fn sentences(&self) -> [String; 3] {
         let (week, pensum) = (hours_text(self.week), percentage_text(self.pensum));
         [
-            format!("You work {week} hours in a full-time week."),
+            format!("A full-time week is {week} hours."),
             format!(
                 "Your pensum is {pensum} %, so you work {} hours a week.",
                 self.hours()
@@ -304,12 +304,12 @@ impl EasyHarvest {
         self.setup.error = None;
         let is_setup = self.is_setup_open();
         let look = if is_setup {
-            let read = self.setup.folder.clone();
-            let look = self.look_into_folder();
-            let dir = self.settings.data_dir.clone();
-            let is_read = read == Some(FolderState::WithoutSettings) && read == self.setup.folder;
-            if self.setup.error.is_none() && !is_read {
-                self.setup.error = self.setup.folder_problem(&dir);
+            if self.is_waiting_for_folder() {
+                return Task::none();
+            }
+            let look = self.look_into_folder_now();
+            if self.setup.error.is_none() && self.setup.step == Some(SetupStep::Work) {
+                self.setup.error = self.setup_folder_problem();
             }
             if self.setup.step != Some(SetupStep::Work)
                 || self.setup.error.is_some()
@@ -328,6 +328,10 @@ impl EasyHarvest {
                 return look;
             }
         };
+        if is_setup && let Err(e) = self.keep_found_history() {
+            self.setup.error = Some(format!("Save failed: {}", report(&e)));
+            return look;
+        }
         let tasks = self.settings.holiday_task_ids.clone();
         // From here on the folder is written.
         let step = self.setup.step.take();

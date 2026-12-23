@@ -25,7 +25,7 @@ async fn the_usual_values_are_sentences_and_the_button_names_them() {
         "Is this right for you?",
         "Connected as Chell Johnson, Aperture Science.",
         "Not you?",
-        "You work 41 hours in a full-time week.",
+        "A full-time week is 41 hours.",
         "Your pensum is 100 %, so you work 41 hours a week.",
         "You have 25 vacation days a year.",
         "You book vacation in Harvest on \"Vacation\" (Aperture Science, Absences).",
@@ -254,7 +254,8 @@ async fn a_token_that_harvest_does_not_answer_leads_to_its_page_after_a_restart(
     let computer = Computer::with(vec![NO_ANSWER], vec![nothing()]).connected();
     let dir = computer.root.path().join("Portal");
     std::fs::create_dir(&dir).unwrap();
-    let app = computer.start(&dir, true).await;
+    let mut app = computer.start(&dir, true).await;
+    send(&mut app, SetupMsg::Next).await;
     assert_eq!(app.setup.step, Some(SetupStep::Connect));
     assert_shown(&app, "Account ID").await;
     assert_eq!(computer.store.stored().as_deref(), Some(TOKEN));
@@ -274,6 +275,106 @@ async fn a_save_that_fails_leaves_the_page_open() {
     std::fs::create_dir(&dir).unwrap();
     send(&mut app, SetupMsg::FitsMe).await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
+}
+
+// ── The buttons ──────────────────────────────────────────────────────────────
+
+fn is_confirmed(messages: &[Message]) -> bool {
+    matches!(messages, [Message::Setup(SetupMsg::FitsMe)])
+}
+
+#[tokio::test]
+async fn enter_confirms_only_with_the_fields_open() {
+    let (_computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    let messages = enter_in(&app, "01.01.2026").await;
+    assert!(messages.is_empty(), "the values are not read: {messages:?}");
+    send(&mut app, SetupMsg::Change).await;
+    for field in ["41", "100", "25", "01.01.2026"] {
+        let messages = enter_in(&app, field).await;
+        assert!(is_confirmed(&messages), "{field}: {messages:?}");
+    }
+}
+
+#[tokio::test]
+async fn nothing_is_confirmed_without_a_connection() {
+    let (computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    assert!(app.can_confirm_work());
+    app.client = None;
+    assert!(!app.can_confirm_work());
+    drop(app.on_fits_me());
+    assert!(files(&computer.root.path().join("Portal")).is_empty());
+}
+
+/// Where the text of each button of the page is.
+async fn button_places(app: &EasyHarvest, width: f32, labels: &[&str]) -> Vec<iced::Rectangle> {
+    let view = app.view(iced::window::Id::unique());
+    let texts = drawn_on(view, iced::Size::new(width, 1600.0)).await.0;
+    let place = |label: &&str| {
+        let found = texts.iter().find(|(text, _)| text == label);
+        found.unwrap_or_else(|| panic!("{label}: {texts:?}")).1
+    };
+    labels.iter().map(place).collect()
+}
+
+/// As on the other pages: back at the left, the main button at the right.
+#[tokio::test]
+async fn the_buttons_of_the_page_are_in_one_line() {
+    let (_computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    for width in [480.0, 520.0] {
+        app.fill_work();
+        app.preselect_task();
+        let labels = ["Back", "No, change", "Yes, 100 % and 41 h a week"];
+        let places = button_places(&app, width, &labels).await;
+        let [back, change, yes] = places[..] else {
+            panic!("{places:?}");
+        };
+        assert!(back.x < change.x && change.x < yes.x, "{places:?}");
+        for place in &places {
+            assert!(
+                (place.center_y() - yes.center_y()).abs() < 1.5,
+                "{places:?}"
+            );
+        }
+        app.open_work_fields();
+        let places = button_places(&app, width, &["Back", labels[2]]).await;
+        let sides = [places[0].x, places[1].x];
+        assert_eq!(sides, [back.x, yes.x], "the same place with the fields");
+    }
+}
+
+/// A long label does not push the button out of the card.
+#[tokio::test]
+async fn a_long_main_button_stays_at_the_right() {
+    let (_computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    let labels = ["Yes, 100 % and 41 h a week"];
+    let right = |places: &[iced::Rectangle]| places[0].x + places[0].width;
+    let usual = button_places(&app, 480.0, &labels).await;
+    app.settings.total_weekly_hours = 41.25;
+    app.settings.work_percentage = 0.333;
+    let labels = ["Yes, 33.3 % and 13.74 h a week", "No, change", "Back"];
+    let places = button_places(&app, 480.0, &labels).await;
+    assert!((right(&places) - right(&usual)).abs() < 1.0, "{places:?}");
+    for place in &places {
+        assert_eq!(place.height, usual[0].height, "in one line: {places:?}");
+    }
+    assert!(places[2].x < places[1].x, "{places:?}");
+}
+
+#[tokio::test]
+async fn back_leads_to_the_folder() {
+    let (computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    let dir = computer.root.path().join("Portal");
+    for is_changing in [false, true] {
+        if is_changing {
+            send(&mut app, SetupMsg::Change).await;
+        }
+        assert_shown(&app, "Back").await;
+        send(&mut app, SetupMsg::Back).await;
+        assert_eq!(app.setup.step, Some(SetupStep::Folder));
+        assert_eq!(app.settings_form.data_dir_input, dir.display().to_string());
+        send(&mut app, SetupMsg::Next).await;
+        assert_eq!(app.setup.step, Some(SetupStep::Work));
+    }
 }
 
 /// The connection worked, but the first question after it did not.

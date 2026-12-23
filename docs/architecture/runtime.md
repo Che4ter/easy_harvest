@@ -141,15 +141,25 @@ page with the usual values says when the pensum is another one than it showed.
 Without a `settings.json` in the data folder, or with a half one, the start opens the setup
 (`app/setup.rs`) in place of the app. Until its last button nothing is written into the data
 folder: it may be that of another computer whose files are still arriving. Only the pointer file
-and the credential store are written, so the setup goes on after a restart.
+and the credential store are written. After a restart the setup begins with the folder again, so
+that everybody sees which one it is; with a stored token the page for it is left out.
 
 - `update_in_setup` lets through only the messages the setup needs. There are no tabs, no saves,
   no carryover jobs and no midnight split, and the tray menu has no work day.
-- The folder is looked at on every clock tick, when the window is shown, after the connection and
-  before the last button, without a trace (`settings::read`, `PensumState::look`): a half file
-  gets no backup.
+- The folder is looked at (`setup/look.rs`) on every clock tick, when the window is shown, after the
+  connection and before the last button, without a trace: a half file gets no backup.
+- Only the last button looks in `update`, so that nothing comes between the look and the save. All
+  other looks, also the one of "Continue", run in a `Task`, one at a time: a network drive that is
+  gone may take minutes to answer. Until it does, the buttons say so and do nothing.
+- A chosen folder that is gone is told and not created again, also the default one.
 - A `settings.json` that has arrived wins over everything typed: "This folder is set up already."
-  Half a file, or data without settings, is told in place of a save.
+  Half a file is told in place of a save. With another account than the one in use, the account of
+  the settings is taken if the token has it; else the last page says what "Start" changes.
+- Files of the app without settings mean that the folder may still be loading. The setup stays on
+  page 1 or goes back there until the settings are there or the user chooses "Set up anew". That
+  choice counts for this folder and not for a pensum history that comes later.
+- After "Set up anew" today's pensum of the history stays. The file is copied to
+  `pensum_history.json.before-setup` first, because the new first work day can take years out.
 - The last button saves, then reads the whole folder as a start does (`start_with_folder`).
 
 Whoever has settings never sees the setup. After a log out they connect on the same page, with the

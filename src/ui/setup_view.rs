@@ -4,9 +4,10 @@ use iced::widget::{Space, button, column, container, row, scrollable, text, text
 use iced::{Alignment, Element, Length};
 
 use super::{
-    DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, SECTION_GAP, TEXT_MUTED, TEXT_PRIMARY,
-    WARNING, accent_chip_style, caption, card_btn_sm, card_style, dropdown_container_style,
-    field_label, input_style, on_card, outline_btn, primary_btn, suggestion_btn_style,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, SECTION_GAP, TEXT_PRIMARY, WARNING,
+    accent_btn_style, accent_chip_style, caption, card_btn_sm, card_style,
+    dropdown_container_style, field_label, input_style, on_card, outline_btn, primary_btn,
+    suggestion_btn_style, with_alpha,
 };
 use super::{connect_view, data_folder_view, pensum_view};
 use crate::app::{
@@ -24,6 +25,9 @@ const NUMBER_WIDTH: f32 = 72.0;
 
 /// The width of the field for a day.
 const DAY_WIDTH: f32 = 110.0;
+
+/// How much of its colour the main button keeps while it is off.
+const OFF: f32 = 0.35;
 
 /// How many pages the setup has.
 const PAGES: usize = 5;
@@ -77,9 +81,35 @@ fn buttons<'a>(
         .into()
 }
 
+/// The main button with another way on beside it. With a long label the main one goes below.
+fn answers<'a>(
+    other: Option<Element<'a, Message>>,
+    main: button::Button<'a, Message>,
+) -> Element<'a, Message> {
+    let answers = row![other, main].spacing(8).align_y(Alignment::Center);
+    let answers = answers.wrap().vertical_spacing(8).align_x(Alignment::End);
+    answers.into()
+}
+
+/// The orange button, dimmed while it is off.
+fn main_button<'a>(label: String, msg: Option<SetupMsg>) -> button::Button<'a, Message> {
+    let button = primary_btn(label).style(|theme, status| {
+        let style = accent_btn_style(theme, status);
+        match status {
+            button::Status::Disabled => style.with_background(with_alpha(ACCENT, OFF)),
+            _ => style,
+        }
+    });
+    button.on_press_maybe(msg.map(Message::Setup))
+}
+
+fn other_answer(label: &str, msg: SetupMsg) -> Element<'_, Message> {
+    let answer = on_card(outline_btn(label));
+    answer.on_press(Message::Setup(msg)).into()
+}
+
 fn back() -> Element<'static, Message> {
-    let back = on_card(outline_btn("Back")).on_press(Message::Setup(SetupMsg::Back));
-    back.into()
+    other_answer("Back", SetupMsg::Back)
 }
 
 fn folder(state: &EasyHarvest) -> Element<'_, Message> {
@@ -95,7 +125,12 @@ fn folder(state: &EasyHarvest) -> Element<'_, Message> {
         let notes = state.setup.folder_notes(typed).into_iter();
         column(notes.map(|note| caption(note).color(WARNING).into())).spacing(8)
     });
-    let go_on = primary_btn("Continue").on_press(Message::Setup(SetupMsg::Next));
+    let is_loading = state.is_setup_open() && state.setup.may_be_loading();
+    let anew = is_loading.then(|| other_answer("Set up anew", SetupMsg::SetUpAnew));
+    let go_on = main_button(
+        "Continue".to_owned(),
+        (!is_loading).then_some(SetupMsg::Next),
+    );
     column![
         caption(
             "Your start and end times and your settings are files in this folder. In OneDrive they are backed up, and a second computer can use them too."
@@ -103,7 +138,7 @@ fn folder(state: &EasyHarvest) -> Element<'_, Message> {
         row![path, browse].spacing(8).align_y(Alignment::Center),
         notes,
         error(state),
-        buttons(None, Some(go_on.into())),
+        buttons(None, Some(answers(anew, go_on))),
     ]
     .spacing(SECTION_GAP)
     .into()
@@ -149,10 +184,9 @@ fn work(state: &EasyHarvest) -> Element<'_, Message> {
         column(sentences.map(sentence)).spacing(8).into()
     };
     let yes = work.map_or_else(|_| "Yes".to_owned(), |work| work.yes());
-    let yes = answer(yes, state.can_confirm_work().then_some(SetupMsg::FitsMe));
-    let change = answer("No, change".to_owned(), Some(SetupMsg::Change));
-    // Both look the same, so that the values are read first.
-    let answers = row![yes, (!is_changing).then_some(change)].spacing(12);
+    let fits = state.can_confirm_work().then_some(SetupMsg::FitsMe);
+    let yes = main_button(yes, fits);
+    let change = (!is_changing).then(|| other_answer("No, change", SetupMsg::Change));
     // The button says it again, in the place of an error.
     let folder = state.setup_folder_problem();
     let folder = folder.filter(|problem| state.setup.error.as_ref() != Some(problem));
@@ -167,23 +201,10 @@ fn work(state: &EasyHarvest) -> Element<'_, Message> {
         ),
         counts_from(state),
         error(state),
-        answers.wrap(),
+        buttons(Some(back()), Some(answers(change, yes))),
     ]
     .spacing(SECTION_GAP)
     .into()
-}
-
-/// A button for an answer, muted while it cannot be given.
-fn answer(label: String, msg: Option<SetupMsg>) -> Element<'static, Message> {
-    let color = if msg.is_some() {
-        TEXT_PRIMARY
-    } else {
-        TEXT_MUTED
-    };
-    let label = text(label).font(FONT_MEDIUM).size(14).color(color);
-    on_card(button(label).padding([9, 16]))
-        .on_press_maybe(msg.map(Message::Setup))
-        .into()
 }
 
 /// A label with its field on the right.
@@ -329,7 +350,6 @@ fn check(state: &EasyHarvest) -> Element<'_, Message> {
     let start = start.map(|day| sentence(format!("The app counts from {}.", day.swiss())));
     let is_ready = state.client.is_some() && state.setup.folder == Some(FolderState::SetUp);
     let problem = state.setup_folder_problem();
-    let next = Message::Setup(SetupMsg::Next);
     column![
         connected_as(state),
         problem.map(|problem| caption(problem).color(WARNING)),
@@ -338,15 +358,14 @@ fn check(state: &EasyHarvest) -> Element<'_, Message> {
             .map(|notice| caption(notice).color(WARNING)),
         column(sentences.map(sentence)).spacing(8),
         start,
+        state
+            .other_account_notice()
+            .map(|notice| caption(notice).color(WARNING)),
         caption("You can change this in the settings."),
         error(state),
         buttons(
             Some(back()),
-            Some(
-                primary_btn("Start")
-                    .on_press_maybe(is_ready.then_some(next))
-                    .into()
-            )
+            Some(main_button("Start".to_owned(), is_ready.then_some(SetupMsg::Next)).into())
         ),
     ]
     .spacing(SECTION_GAP)

@@ -17,11 +17,13 @@ use super::{
     AssignmentsLoad, BootstrapConfig, EasyHarvest, EntryMsg, Message, MidnightState, Page,
     PensumMsg, SettingsMsg, Task, UnsubmittedMsg, WorkDayMsg, append_banner, load_startup_stores,
 };
-pub(crate) use folder::FolderState;
-pub(super) use folder::unfinished;
+pub(crate) use look::FolderState;
+pub(super) use look::unfinished;
+use look::{GoOn, Look};
 pub(crate) use work::{VacationTask, Work};
 
 mod folder;
+mod look;
 #[cfg(test)]
 pub(super) mod tests;
 mod work;
@@ -79,8 +81,12 @@ pub(crate) struct SetupState {
     pub company: Option<PathBuf>,
     /// The file that names the data folder.
     pub pointer: PathBuf,
-    /// The folder whose [`FolderState`] the user has read.
-    told: Option<PathBuf>,
+    /// The looks into the folder that are on their way.
+    looks: look::Looks,
+    /// The folder without settings the user sets up anew.
+    anew: Option<look::Anew>,
+    /// The account in the settings of another computer.
+    folder_account: String,
     /// The chosen folder that was not there at the start.
     not_there: Option<PathBuf>,
     /// The user starts a new pensum history in place of one that cannot be used.
@@ -115,6 +121,10 @@ pub(super) struct SetupStart {
 pub enum SetupMsg {
     /// The orange button.
     Next,
+    /// The settings of the folder are gone for good.
+    SetUpAnew,
+    /// What is in the folder, with the number of the look.
+    Looked(u64, Box<Look>),
     Back,
     /// The values are right.
     FitsMe,
@@ -129,13 +139,13 @@ pub enum SetupMsg {
     NotMe,
 }
 
-/// The page to begin with; `None` for somebody who is connected and has settings.
+/// The page to begin with; `None` for somebody who is connected and has settings. A setup that is
+/// not finished begins with the folder again, so that everybody sees which one it is.
 pub(super) fn first_step(is_connected: bool, is_unfinished: bool) -> Option<SetupStep> {
     match (is_connected, is_unfinished) {
         (true, false) => None,
         (false, false) => Some(SetupStep::Connect),
-        (true, true) => Some(SetupStep::Work),
-        (false, true) => Some(SetupStep::Folder),
+        (_, true) => Some(SetupStep::Folder),
     }
 }
 
@@ -225,8 +235,7 @@ impl EasyHarvest {
         self.client = None;
         self.page = Page::Settings;
         self.setup.reason = SetupReason::First;
-        let is_ready = has_token && start.is_chosen && found == FolderState::Empty;
-        self.setup.step = first_step(is_ready, true);
+        self.setup.step = first_step(has_token, true);
         let dir = if start.is_chosen {
             self.settings.data_dir.clone()
         } else {
@@ -237,17 +246,19 @@ impl EasyHarvest {
         }
         self.settings_form.data_dir_input = dir.display().to_string();
         self.fill_work();
-        self.look_at_typed_folder();
+        self.setup.folder = self.place().map(|place| place.look().state);
     }
 
     pub(super) fn update_setup(&mut self, msg: SetupMsg) -> Task<Message> {
         match msg {
             SetupMsg::Next => match self.setup_step() {
-                Some(SetupStep::Folder) => return self.leave_folder_page(),
+                Some(SetupStep::Folder) => return self.leave_folder_page(GoOn::AsItIs),
                 Some(SetupStep::Check) => return self.finish_on_second_computer(),
                 Some(SetupStep::Connect | SetupStep::Work) | None => {}
             },
-            SetupMsg::Back => self.back_to_folder(),
+            SetupMsg::SetUpAnew => return self.leave_folder_page(GoOn::Anew),
+            SetupMsg::Looked(number, look) => return self.on_looked(number, *look),
+            SetupMsg::Back => return self.back_to_folder(),
             SetupMsg::FitsMe => return self.on_fits_me(),
             SetupMsg::Change => self.open_work_fields(),
             SetupMsg::WeekChanged(v) => self.type_work(|setup| setup.week_input = v),
@@ -332,8 +343,16 @@ impl EasyHarvest {
 
     /// Goes on with the settings of another computer, unless they are gone again.
     fn finish_on_second_computer(&mut self) -> Task<Message> {
-        let look = self.look_into_folder();
-        if self.setup.folder != Some(FolderState::SetUp) || self.client.is_none() {
+        if self.is_waiting_for_folder() {
+            return Task::none();
+        }
+        let account = self.setup.folder_account.clone();
+        let look = self.look_into_folder_now();
+        if self.setup.folder != Some(FolderState::SetUp)
+            || self.client.is_none()
+            // The page says it only now.
+            || self.setup.folder_account != account
+        {
             return look;
         }
         self.setup.step = None;

@@ -69,8 +69,7 @@ impl StartupStores {
 pub(super) fn setup_start(data_dir: &Path, default: &Path, is_chosen: Option<bool>) -> SetupStart {
     let is_default = data_dir == default;
     let has_chosen = is_chosen == Some(true);
-    // The default folder is created again when it is gone.
-    let unfinished = setup::unfinished(data_dir, has_chosen && !is_default);
+    let unfinished = setup::unfinished(data_dir, has_chosen);
     SetupStart {
         is_first_start: is_default && is_chosen.is_some() && unfinished == Some(FolderState::Empty),
         suggested: if has_chosen || unfinished.is_none() {

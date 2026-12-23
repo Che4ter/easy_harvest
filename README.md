@@ -74,6 +74,8 @@ The setup asks for:
 
 Nothing is written into the data folder before the last page. On a second computer choose the same folder once OneDrive has loaded it: the app then asks only for the token.
 
+If the folder has files of Easy Harvest but no settings, OneDrive may still be loading: wait, the page looks again by itself. **Set up anew** is for settings that are really gone. Your pensum stays, and the old history is kept as `pensum_history.json.before-setup`.
+
 ## Updates
 
 The app asks GitHub for a newer version at the start and once a day while it runs, or an hour later if GitHub could not be reached. It installs nothing on its own:
@@ -218,7 +220,7 @@ An old version stored the token as the plain file `harvest_token` in the data fo
 
 No log is written while the log folder lies inside the data folder.
 
-The OneDrive folder of a company account is normally named `OneDrive - <company>`. The app does not suggest it; choose it by hand if your data shall be synced.
+The OneDrive folder of a company account is normally named `OneDrive - <company>`. The setup suggests it (Windows), unless the folder in the table holds data already.
 
 ## Uninstall
 

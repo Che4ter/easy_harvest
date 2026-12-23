@@ -221,8 +221,8 @@ impl EasyHarvest {
             self.settings_form.saved.data_dir = false;
             self.settings_form.data_dir_note = None;
             if self.is_setup_open() {
-                self.setup.error = None;
-                self.look_at_typed_folder();
+                self.forget_typed_folder();
+                return self.look_into_folder();
             }
         }
         Task::none()
