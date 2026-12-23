@@ -105,14 +105,25 @@ fn program_path(
     }
 }
 
-/// Writes the entry `path` beside it first: a failed write leaves no cut entry, which the switch
-/// would show as on.
+/// Writes the entry `path` beside it first: a failed write or a power cut leaves no cut entry,
+/// which the switch would show as on.
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn write_entry(path: &std::path::Path, content: &str) -> Result<(), AutostartError> {
     let new = path.with_extension("new");
-    std::fs::write(&new, content)
+    write_synced(&new, content)
         .and_then(|()| std::fs::rename(&new, path))
-        .map_err(AutostartError::Write)
+        .map_err(|e| {
+            // Nobody would remove it later. When this fails too, the first error says more.
+            drop(std::fs::remove_file(&new));
+            AutostartError::Write(e)
+        })
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn write_synced(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    std::io::Write::write_all(&mut file, content.as_bytes())?;
+    file.sync_all()
 }
 
 /// `text` as XML character data.
@@ -343,19 +354,27 @@ mod tests {
 
     #[test]
     fn an_entry_is_replaced_whole_or_not_at_all() {
-        let dir = std::env::temp_dir().join(format!("eh-autostart-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let entry = dir.join("easy_harvest.desktop");
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("easy_harvest.desktop");
         write_entry(&entry, "Exec=glados").unwrap();
         write_entry(&entry, "Exec=wheatley").unwrap();
         assert_eq!(std::fs::read_to_string(&entry).unwrap(), "Exec=wheatley");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 
-        std::fs::create_dir(dir.join("easy_harvest.new")).unwrap();
+        std::fs::create_dir(dir.path().join("easy_harvest.new")).unwrap();
         let err = write_entry(&entry, "Exec=chell").unwrap_err();
         assert!(matches!(err, AutostartError::Write(_)), "{err:?}");
         assert_eq!(std::fs::read_to_string(&entry).unwrap(), "Exec=wheatley");
-        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_replaced_leaves_no_file_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("easy_harvest.desktop");
+        // No file can take the place of a folder that holds something.
+        std::fs::create_dir_all(entry.join("cake")).unwrap();
+        write_entry(&entry, "Exec=glados").unwrap_err();
+        assert!(!dir.path().join("easy_harvest.new").exists());
     }
 
     /// Linux adds " (deleted)" to the path of a program file that was replaced.
