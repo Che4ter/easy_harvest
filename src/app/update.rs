@@ -293,28 +293,6 @@ impl EasyHarvest {
         Task::batch([followed, shown])
     }
 
-    /// Starts downloading the update binary.
-    fn on_start_update(&mut self) -> Task<Message> {
-        let assets = match &self.update_state {
-            UpdateState::Available {
-                assets: Some(a), ..
-            } => a.clone(),
-            UpdateState::Failed { assets, .. } => assets.clone(),
-            _ => return Task::none(),
-        };
-        self.update_state = UpdateState::Downloading {
-            assets: assets.clone(),
-        };
-        Task::perform(
-            async move {
-                super::tasks::download_update(&assets.binary_url, assets.size)
-                    .await
-                    .map_err(|e| super::report(&e))
-            },
-            Message::UpdateDownloaded,
-        )
-    }
-
     /// Verifies the checksum, then installs and relaunches on the blocking pool.
     fn on_update_downloaded(&mut self, result: Result<Vec<u8>, String>) -> Task<Message> {
         let assets = match &self.update_state {

@@ -241,6 +241,9 @@ and names the days that are left. One booking runs at a time, whatever form is o
    tag with the running version, which the app passes in. On `Stable` it reads the latest release
    and never offers a pre-release; on `Test` it reads the release list and offers the highest
    `-beta.N` or stable tag.
+   - Before each check it looks for a file `updates-off` (any content) beside the program file,
+     links resolved. With it nothing is asked, no version is offered and Settings says "Updates are
+     managed by your IT." (`UpdateState::SwitchedOff`), until a later check finds the file gone.
    - It runs at startup, then on the clock tick once 24 hours plus a spread have passed since the
      last check, also while the window is closed. The spread is chosen at random at each start (0
      to 60 minutes), so that the computers of a company do not ask at the same moment.
@@ -248,7 +251,12 @@ and names the days that are left. One booking runs at a time, whatever form is o
      computer. A change to `Stable` first withdraws an offer or a failed install.
    - None of this happens while an update is downloaded or installed or waits for a restart; it is
      made up for if the update fails.
-   - A newer release gives `UpdateState::Available`, no newer one `Idle`. After a failed check the
+   - A newer release gives `UpdateState::Available` if this copy can replace itself: a file with a
+     random name is created in the program folder and removed again
+     (`Installation::can_replace_itself`; on macOS in the folder around the bundle). Otherwise it
+     gives `AvailableByHand`: the banner names the version and says that the folder is
+     write-protected, with the link to the release and no "Update now".
+   - No newer release gives `Idle`. After a failed check the
      state stays as it is; the reason goes to the log once and no banner is shown. A result from a
      channel the setting has since left, or one that arrives while an update is under way, is
      dropped.
@@ -259,8 +267,8 @@ and names the days that are left. One booking runs at a time, whatever form is o
    tests and builds (`scripts/apply-release-version.sh`), and publishes a `-beta.N` tag as a
    pre-release. Cargo.toml's version is not bumped by hand and nothing is committed back. A
    stable release deletes the betas it supersedes.
-2. The user chooses "Update now" (`Message::StartUpdate`): state `Downloading`,
-   `update_installer::download_bytes` fetches the platform asset and stops at the
+2. The user chooses "Update now" (`Message::StartUpdate`): state `Downloading`. After another look
+   for `updates-off`, `installer::download_bytes` fetches the platform asset and stops at the
    release's declared size (at most 64 MiB).
 3. `Message::UpdateDownloaded` checks the bytes against the release's SHA-256
    digest. A mismatch ends in `UpdateState::Failed`; a match moves to

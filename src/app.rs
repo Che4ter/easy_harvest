@@ -21,6 +21,8 @@ use easy_harvest_platform::autostart;
 use easy_harvest_store::bootstrap::BootstrapConfig;
 use easy_harvest_store::persistence::WorkDayStore;
 use easy_harvest_store::{Seen, Tracked};
+#[cfg(test)]
+use easy_harvest_update::installation::Installation;
 use easy_harvest_update::installer::{InstallError, UpdateAssets};
 use easy_harvest_update::release::Channel;
 
@@ -471,7 +473,8 @@ impl EasyHarvest {
         #[cfg(not(target_os = "macos"))]
         let initial_tray_phase = stores.work_day_store.get_or_default(today).phase();
 
-        let update_schedule = UpdateSchedule::new(&settings, now_stamp);
+        let update_schedule =
+            UpdateSchedule::new(&settings, now_stamp, update_check::this_installation());
 
         let mut state = Self {
             page: Page::Settings,
@@ -656,7 +659,13 @@ impl EasyHarvest {
         let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
         let clock = Clock::Fixed(now_stamp);
         let zone = clock.zone();
-        let update_schedule = UpdateSchedule::new(&settings, now_stamp);
+        let update_schedule = UpdateSchedule::new(
+            &settings,
+            now_stamp,
+            Some(Installation::at(
+                data_dir.join("program").join("easy_harvest"),
+            )),
+        );
         let mut state = Self {
             page: Page::Day,
             now: zone.local(now_stamp),

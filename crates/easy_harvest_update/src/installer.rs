@@ -1,5 +1,7 @@
 use serde_json::Value;
 
+use crate::installation::Installation;
+
 // ── Update assets ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,13 +229,12 @@ const START_WATCH: std::time::Duration = std::time::Duration::from_secs(3);
 /// - [`InstallError::ReplaceFailed`] if the executable path cannot be determined, if the new file cannot be written or swapped in, or if the new version did not start and the previous one was put back.
 /// - [`InstallError::RelaunchFailed`] if the new version did not start and the previous one could not be put back.
 pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
-    let exe = std::env::current_exe()
-        .and_then(|exe| exe.canonicalize())
-        .map_err(replace_failed)?;
-    crate::swap::replace(&exe, bytes).map_err(replace_failed)?;
-    if let Err(e) = start_and_watch(&exe, START_WATCH) {
+    let installation = Installation::current().map_err(replace_failed)?;
+    let exe = installation.program();
+    crate::swap::replace(exe, bytes).map_err(replace_failed)?;
+    if let Err(e) = start_and_watch(exe, START_WATCH) {
         tracing::warn!(error = %e, "the new version did not start");
-        return Err(match crate::swap::roll_back(&exe) {
+        return Err(match crate::swap::roll_back(exe) {
             Ok(()) => InstallError::ReplaceFailed(format!(
                 "the new version did not start ({e}); the previous version was kept"
             )),
@@ -245,7 +246,7 @@ pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
     }
     // Windows keeps this process's own file open; the next start removes it there.
     #[cfg(unix)]
-    crate::swap::remove_previous(&exe);
+    crate::swap::remove_previous(exe);
     Ok(())
 }
 
@@ -287,8 +288,8 @@ fn start_and_watch(exe: &std::path::Path, watch: std::time::Duration) -> std::io
 /// updating process cannot delete its own file.
 pub fn remove_replaced_version() {
     #[cfg(windows)]
-    if let Ok(exe) = std::env::current_exe().and_then(|exe| exe.canonicalize()) {
-        crate::swap::remove_previous(&exe);
+    if let Ok(installation) = Installation::current() {
+        crate::swap::remove_previous(installation.program());
     }
 }
 

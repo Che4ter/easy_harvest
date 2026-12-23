@@ -31,7 +31,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `lib.rs` | declares `app`, `instance`, `logging` and `ui` | |
 | `instance` | one running copy per user and computer: an operating-system lock on `instance.lock` beside the log folder, released with the process; a start waits 8 s for it, longer than an update watches the new version | `claim`, `Instance` |
 | `app` | the iced application; `app.rs` holds the state, `run()` (`iced::daemon`), the files below it are in the next table | `EasyHarvest`, `Message`, `Page`, `UpdateState`, `run` |
-| `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`, `update_channel_view`: the settings section for the update channel, `data_folder_view`: the one for the data folder, `pensum_view`: the pensum list with its form in the settings and on the member card, the wizard's pensum row, the notices about the pensum history, what to look at after a change, and the note about a carryover that is not up to date, `running_notice`: the notice for a Harvest timer running since an earlier day, `day_check`: the entries of the day below a form whose request was not confirmed), shared helpers in `ui.rs`, `amount`: the one place that says how a balance is shown (sign, colour, half a unit of the last decimal as 0), fonts and palette in `theme` (re-exported from `ui`) | `format_hhmm`, `parse_hours`, `month_abbr` |
+| `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`, `update_channel_view`: the settings section for the update channel, or the note that IT manages updates, `data_folder_view`: the one for the data folder, `pensum_view`: the pensum list with its form in the settings and on the member card, the wizard's pensum row, the notices about the pensum history, what to look at after a change, and the note about a carryover that is not up to date, `running_notice`: the notice for a Harvest timer running since an earlier day, `day_check`: the entries of the day below a form whose request was not confirmed), shared helpers in `ui.rs`, `amount`: the one place that says how a balance is shown (sign, colour, half a unit of the last decimal as 0), fonts and palette in `theme` (re-exported from `ui`) | `format_hhmm`, `parse_hours`, `month_abbr` |
 | `logging` | log folder, file subscriber, the switch that turns logging off | `log_dir`, `Switchable`, `Gated` |
 
 #### Modules of `app` (`src/app/`)
@@ -48,7 +48,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `update.rs` | dispatches each message to the file of its area; page changes, the tray and the self-update | `update`, `dispatch_page_load` |
 | `entries.rs`, `work_day.rs`, `settings.rs`, `stats.rs`, `vacation.rs`, `billable.rs`, `project_tracking.rs`, `team.rs`, `unsubmitted_warning.rs` | one area each: its messages and handlers | |
 | `tasks.rs` | startup and background tasks; every request for time entries names a user | `own_requests` |
-| `update_check.rs` | the release check: passes the app's version, repository URL and channel to the update crate at the start, once a day and when the channel of the settings changes; what each result does to the offer | `UpdateState`, `UpdateCheck`, `UpdateSchedule` |
+| `update_check.rs` | the release check: passes the app's version, repository URL and channel to the update crate at the start, once a day and when the channel of the settings changes; what each result does to the offer; nothing is asked while the file `updates-off` lies beside the program | `UpdateState`, `UpdateCheck`, `UpdateSchedule` |
 | `subscription.rs` | timers, window and tray events | maps `TrayEvent` to `Message` |
 | `view.rs` | the window: the navigation and the banners around the open page | |
 | `assignments.rs` | the project assignments, from the cache or from Harvest | |
@@ -117,6 +117,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
+| `installation` | where the running copy is installed: whether the file `updates-off` switches updates off, and whether the copy can replace itself | `Installation`, `UPDATES_OFF` |
 | `installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`swap`: by renaming, the previous version is put back if the new one does not start) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` |
 | `release` | checks GitHub for a newer release on a channel: `Stable` reads `/releases/latest` and never offers a pre-release; `Test` reads the release list and offers the highest `vX.Y.Z` or `vX.Y.Z-beta.N` tag. `Version` orders a beta below its own stable release. The crate reads no `env!`; the app passes its version and repository URL | `Version` (`parse_semver`), `Channel`, `release_url`, `newer_release` |
 

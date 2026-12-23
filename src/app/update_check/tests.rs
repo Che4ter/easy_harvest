@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::Clock;
 use crate::app::WorkDayMsg;
-use crate::app::harvest_stub::{NOBODY, stub};
+use crate::app::harvest_stub::{Log, NOBODY, run, stub};
 use crate::logging::capture::capture_log;
 
 const DAY: i64 = 24 * 60 * 60;
@@ -34,6 +34,12 @@ fn failed() -> UpdateState {
     UpdateState::Failed {
         reason: "disk full".into(),
         assets: assets(),
+    }
+}
+
+fn by_hand() -> UpdateState {
+    UpdateState::AvailableByHand {
+        tag: "v9.0.0".into(),
     }
 }
 
@@ -93,7 +99,7 @@ fn the_spread_is_at_most_an_hour_and_differs() {
     let settings = Settings::default();
     let now = Timestamp::from_unix_seconds(0).unwrap();
     let spreads: std::collections::BTreeSet<i64> = (0..50)
-        .map(|_| UpdateSchedule::new(&settings, now).spread_secs)
+        .map(|_| UpdateSchedule::new(&settings, now, None).spread_secs)
         .collect();
     assert!(spreads.len() > 10, "{spreads:?}");
     let within = |s: &i64| (0..=3600).contains(s);
@@ -123,7 +129,7 @@ fn no_check_runs_while_an_update_is_under_way() {
 fn an_offer_stays_when_a_check_fails_and_goes_when_there_is_no_newer_version() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
-    for state in [UpdateState::Idle, available(), failed()] {
+    for state in [UpdateState::Idle, available(), by_hand(), failed()] {
         let before = format!("{state:?}");
         app.update_state = state;
         apply(&mut app, UpdateCheck::Failed);
@@ -139,7 +145,7 @@ fn checked(url: &str) -> (UpdateCheck, String) {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let mut result = None;
     let log = capture_log(|| {
-        result = Some(runtime.block_on(check(Ok(url.to_owned()), Channel::Stable)));
+        result = Some(runtime.block_on(check(None, Ok(url.to_owned()), Channel::Stable)));
     });
     (result.unwrap(), log)
 }
@@ -202,4 +208,103 @@ fn an_offer_of_the_stable_channel_stays_when_test_versions_are_switched_on() {
     app.update_state = available();
     drop(app.update(Message::TestVersionsToggled(true)));
     assert!(matches!(app.update_state, UpdateState::Available { .. }));
+}
+
+/// A program in a folder of its own, and GitHub with a newer version.
+fn installed(files: &[&str]) -> (tempfile::TempDir, Installation, String, Log) {
+    let dir = tempfile::tempdir().unwrap();
+    for file in files {
+        std::fs::write(dir.path().join(file), "").unwrap();
+    }
+    let program = Installation::at(dir.path().join("easy_harvest"));
+    let (url, log) = stub(|_, _| (200, r#"{"tag_name":"v999.0.0"}"#.into()));
+    (dir, program, url, log)
+}
+
+#[tokio::test]
+async fn updates_switched_off_ask_nobody() {
+    let (_dir, program, url, log) = installed(&["easy_harvest", "updates-off"]);
+    let result = check(Some(&program), Ok(url), Channel::Stable).await;
+    assert_eq!(result, UpdateCheck::SwitchedOff);
+    assert_eq!(log.all().len(), 0, "GitHub was asked");
+}
+
+/// Without "Update now": the button would fail.
+#[tokio::test]
+async fn a_copy_that_cannot_replace_itself_only_names_the_version() {
+    let (dir, program, url, _) = installed(&["easy_harvest"]);
+    let result = check(Some(&program), Ok(url.clone()), Channel::Stable).await;
+    assert!(matches!(result, UpdateCheck::Newer { .. }), "{result:?}");
+
+    dir.close().unwrap();
+    let result = check(Some(&program), Ok(url), Channel::Stable).await;
+    let tag = "v999.0.0".to_owned();
+    assert_eq!(result, UpdateCheck::NewerByHand { tag });
+}
+
+#[test]
+fn a_version_to_install_by_hand_is_shown_and_cannot_be_started() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    drop(app.update(Message::TestVersionsToggled(true)));
+    let tag = "v9.0.0".to_owned();
+    apply(&mut app, UpdateCheck::NewerByHand { tag });
+    assert!(matches!(&app.update_state, UpdateState::AvailableByHand { tag } if tag == "v9.0.0"));
+    assert_eq!(app.update(Message::StartUpdate).units(), 0);
+    drop(app.update(Message::TestVersionsToggled(false)));
+    assert!(matches!(app.update_state, UpdateState::Idle), "withdrawn");
+}
+
+#[test]
+fn switched_off_takes_every_offer_away_until_the_file_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    for state in [UpdateState::Idle, available(), by_hand(), failed()] {
+        app.update_state = state;
+        apply(&mut app, UpdateCheck::SwitchedOff);
+        assert!(matches!(app.update_state, UpdateState::SwitchedOff));
+    }
+    // The settings of another computer change the channel: the page keeps saying it.
+    drop(app.update(Message::TestVersionsToggled(true)));
+    drop(app.update(Message::TestVersionsToggled(false)));
+    assert!(matches!(app.update_state, UpdateState::SwitchedOff));
+    assert!(tick(&mut app, 2 * DAY), "it is looked for again");
+
+    apply(&mut app, UpdateCheck::Failed);
+    assert!(matches!(app.update_state, UpdateState::Idle));
+}
+
+/// The file was put there after the check that made the offer.
+#[tokio::test]
+async fn update_now_downloads_nothing_once_updates_are_switched_off() {
+    let (_dir, program, url, log) = installed(&["easy_harvest", "updates-off"]);
+    let data = tempfile::tempdir().unwrap();
+    let mut app = app(data.path());
+    app.update_schedule.installation = Some(program);
+    app.update_state = UpdateState::Available {
+        tag: "v999.0.0".into(),
+        assets: Some(UpdateAssets {
+            binary_url: format!("{url}/bin"),
+            ..assets()
+        }),
+    };
+    run(&mut app, Message::StartUpdate).await;
+    assert_eq!(log.all().len(), 0, "the download was started");
+    assert!(matches!(app.update_state, UpdateState::SwitchedOff));
+}
+
+/// The new version is in place already.
+#[test]
+fn switched_off_does_not_hide_a_running_install() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    for state in [
+        UpdateState::Installing { assets: assets() },
+        UpdateState::InstalledNeedsManualRestart("no".into()),
+    ] {
+        let before = format!("{state:?}");
+        app.update_state = state;
+        apply(&mut app, UpdateCheck::SwitchedOff);
+        assert_eq!(format!("{:?}", app.update_state), before);
+    }
 }

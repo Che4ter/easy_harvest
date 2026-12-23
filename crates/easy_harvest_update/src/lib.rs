@@ -3,9 +3,18 @@
 //! The crate reads no `env!`: the app passes its own version and repository URL, so every
 //! request names the app's version and not this crate's.
 
+use std::hash::BuildHasher as _;
+
+pub mod installation;
 pub mod installer;
 pub mod release;
 mod swap;
+
+/// A random number from the standard library's hash keys, so no crate is needed for it. Not for
+/// secrets.
+pub fn random_number() -> u64 {
+    std::hash::RandomState::new().hash_one(())
+}
 
 /// The `User-Agent` of every request: the app's name and the version the app passed.
 fn user_agent(app_version: &str) -> String {

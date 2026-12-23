@@ -1,11 +1,10 @@
 //! The release check: when it runs, on which channel, and what its result does to the offer.
 
-use std::hash::BuildHasher as _;
-
-use super::tasks::{APP_VERSION, REPOSITORY};
+use super::tasks::{APP_VERSION, REPOSITORY, download_update, on_blocking_pool};
 use super::{EasyHarvest, Message, Task, UpdateAssets, full_text};
 use easy_harvest_core::state::settings::{Settings, UpdateChannel};
 use easy_harvest_core::time::Timestamp;
+use easy_harvest_update::installation::Installation;
 use easy_harvest_update::installer::UpdateError;
 use easy_harvest_update::release::{Channel, newer_release, release_url};
 
@@ -22,6 +21,13 @@ pub enum UpdateState {
         tag: String,
         assets: Option<UpdateAssets>,
     },
+    /// A newer version is available, but this copy cannot replace itself: its folder takes no
+    /// files. The banner says so and has the link only.
+    AvailableByHand {
+        tag: String,
+    },
+    /// The file `updates-off` lies beside the program: nothing is checked and nothing offered.
+    SwitchedOff,
     Downloading {
         assets: UpdateAssets,
     },
@@ -50,6 +56,10 @@ pub enum UpdateCheck {
         tag: String,
         assets: Option<UpdateAssets>,
     },
+    /// A newer version that this copy cannot put in place.
+    NewerByHand { tag: String },
+    /// Updates are switched off for this copy; GitHub was not asked.
+    SwitchedOff,
     /// Nothing is known. The reason is in the log.
     Failed,
 }
@@ -64,6 +74,8 @@ const MAX_SPREAD_SECS: u64 = 60 * 60;
 /// When the last release check started and on which channel.
 #[derive(Debug)]
 pub struct UpdateSchedule {
+    /// `None` if the system does not name the program file; no update can be installed then.
+    installation: Option<Installation>,
     channel: Channel,
     checked_at: Timestamp,
     /// Added to the interval; differs between computers.
@@ -71,8 +83,13 @@ pub struct UpdateSchedule {
 }
 
 impl UpdateSchedule {
-    pub(super) fn new(settings: &Settings, now: Timestamp) -> Self {
+    pub(super) fn new(
+        settings: &Settings,
+        now: Timestamp,
+        installation: Option<Installation>,
+    ) -> Self {
         Self {
+            installation,
             channel: channel_of(settings),
             checked_at: now,
             spread_secs: random_spread(),
@@ -86,21 +103,63 @@ impl UpdateSchedule {
     }
 }
 
-/// The standard library's random hash keys, so no other source of random numbers is needed.
 fn random_spread() -> i64 {
-    let random = std::hash::RandomState::new().hash_one(());
+    let random = easy_harvest_update::random_number();
     i64::try_from(random % (MAX_SPREAD_SECS + 1)).unwrap_or(0)
+}
+
+/// The running app's program file.
+pub(super) fn this_installation() -> Option<Installation> {
+    Installation::current()
+        .inspect_err(|e| tracing::warn!(error = %e, "the program file could not be found"))
+        .ok()
 }
 
 fn channel_of(settings: &Settings) -> Channel {
     Channel::from_setting(settings.update_channel == UpdateChannel::Test)
 }
 
-/// Looks for a release newer than this app at `url`. A failure is logged here, once per check.
-pub(super) async fn check(url: Result<String, UpdateError>, channel: Channel) -> UpdateCheck {
+/// Asks `installation` off the runtime; `otherwise` if there is none.
+async fn ask(
+    installation: Option<&Installation>,
+    question: fn(&Installation) -> bool,
+    otherwise: bool,
+) -> bool {
+    let Some(installation) = installation.cloned() else {
+        return otherwise;
+    };
+    on_blocking_pool(move || question(&installation))
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "could not look at the program folder");
+            otherwise
+        })
+}
+
+/// Whether updates are switched off for this copy.
+pub(super) async fn is_switched_off(installation: Option<&Installation>) -> bool {
+    ask(installation, Installation::updates_are_off, false).await
+}
+
+/// Looks for a release newer than this app at `url`, unless updates are switched off for this
+/// copy. A failure is logged here, once per check.
+pub(super) async fn check(
+    installation: Option<&Installation>,
+    url: Result<String, UpdateError>,
+    channel: Channel,
+) -> UpdateCheck {
+    if is_switched_off(installation).await {
+        return UpdateCheck::SwitchedOff;
+    }
     let result = async { newer_release(&url?, APP_VERSION, channel).await }.await;
     match result {
-        Ok(Some((tag, assets))) => UpdateCheck::Newer { tag, assets },
+        Ok(Some((tag, assets))) => {
+            if ask(installation, Installation::can_replace_itself, false).await {
+                UpdateCheck::Newer { tag, assets }
+            } else {
+                UpdateCheck::NewerByHand { tag }
+            }
+        }
         Ok(None) => UpdateCheck::NoNewer,
         Err(e) => {
             tracing::warn!(error = %full_text(&e), "the update check failed");
@@ -126,8 +185,12 @@ impl EasyHarvest {
         let channel = channel_of(&self.settings);
         self.update_schedule.channel = channel;
         self.update_schedule.checked_at = self.now_stamp;
+        let installation = self.update_schedule.installation.clone();
         Task::perform(
-            check(release_url(REPOSITORY, channel), channel),
+            async move {
+                let url = release_url(REPOSITORY, channel);
+                check(installation.as_ref(), url, channel).await
+            },
             move |result| Message::UpdateCheckResult(channel, result),
         )
     }
@@ -159,21 +222,56 @@ impl EasyHarvest {
         if channel == self.update_schedule.channel || self.is_updating() {
             return Task::none();
         }
-        if channel == Channel::Stable {
+        if channel == Channel::Stable && !matches!(self.update_state, UpdateState::SwitchedOff) {
             self.update_state = UpdateState::Idle;
         }
         self.check_for_update()
     }
 
+    /// Starts downloading the update, unless updates were switched off since the check.
+    pub(super) fn on_start_update(&mut self) -> Task<Message> {
+        let assets = match &self.update_state {
+            UpdateState::Available {
+                assets: Some(a), ..
+            } => a.clone(),
+            UpdateState::Failed { assets, .. } => assets.clone(),
+            _ => return Task::none(),
+        };
+        self.update_state = UpdateState::Downloading {
+            assets: assets.clone(),
+        };
+        let channel = channel_of(&self.settings);
+        let installation = self.update_schedule.installation.clone();
+        Task::future(async move {
+            if is_switched_off(installation.as_ref()).await {
+                return Message::UpdateCheckResult(channel, UpdateCheck::SwitchedOff);
+            }
+            let bytes = download_update(&assets.binary_url, assets.size).await;
+            Message::UpdateDownloaded(bytes.map_err(|e| super::report(&e)))
+        })
+    }
+
     /// Applies a check result, unless it ran under a channel the settings have left since or an
-    /// update is under way. After a failed check an offer stays.
+    /// update is under way. After a failed check an offer stays. Updates that are switched off end
+    /// a download too, but not an install: that one is about to replace the program.
     pub(super) fn on_update_check_result(&mut self, channel: Channel, result: UpdateCheck) {
-        if channel != channel_of(&self.settings) || self.is_updating() {
+        let is_ignored = if result == UpdateCheck::SwitchedOff {
+            self.is_updating() && !matches!(self.update_state, UpdateState::Downloading { .. })
+        } else {
+            self.is_updating() || channel != channel_of(&self.settings)
+        };
+        if is_ignored {
             return;
         }
         self.update_state = match result {
             UpdateCheck::Newer { tag, assets } => UpdateState::Available { tag, assets },
+            UpdateCheck::NewerByHand { tag } => UpdateState::AvailableByHand { tag },
             UpdateCheck::NoNewer => UpdateState::Idle,
+            UpdateCheck::SwitchedOff => UpdateState::SwitchedOff,
+            // GitHub was asked, so updates are switched on again.
+            UpdateCheck::Failed if matches!(self.update_state, UpdateState::SwitchedOff) => {
+                UpdateState::Idle
+            }
             UpdateCheck::Failed => return,
         };
     }

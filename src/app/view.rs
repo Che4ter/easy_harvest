@@ -1,7 +1,7 @@
 use super::{
     Color, EasyHarvest, Element, Message, NavMsg, Page, Space, TeamMsg, UnsubmittedMsg,
     UpdateState, billable_view, button, container, day_view, project_tracking_view, row,
-    settings_view, stats_view, team_view, text, vacation_view, window,
+    settings_view, stats_view, team_view, text, vacation_view, window, without_full_stop,
 };
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use crate::ui::{
@@ -10,6 +10,9 @@ use crate::ui::{
 };
 use easy_harvest_core::unsubmitted::harvest_site;
 use iced::widget::column;
+
+#[cfg(test)]
+mod tests;
 
 // ── View ──────────────────────────────────────────────────────────────────────
 
@@ -177,8 +180,8 @@ fn action_banner(
         text(message)
             .font(FONT_REGULAR)
             .size(13)
-            .color(Color::WHITE),
-        Space::new().width(iced::Length::Fill),
+            .color(Color::WHITE)
+            .width(iced::Length::Fill),
     ]
     .spacing(8)
     .align_y(iced::Alignment::Center);
@@ -263,63 +266,53 @@ fn error_banner<'a>(msg: impl text::IntoFragment<'a>) -> Element<'a, Message> {
         .into()
 }
 
-fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
-    let (status_text, update_button): (String, Option<Element<Message>>) = match state {
-        UpdateState::Idle => return None,
-        UpdateState::Available { tag, assets } => (
-            format!("Update available: {tag}"),
-            assets
-                .as_ref()
-                .map(|_| update_button_el("Update now", Some(Message::StartUpdate))),
+/// What the update banner says; `None` without a banner.
+fn update_text(state: &UpdateState) -> Option<String> {
+    Some(match state {
+        UpdateState::Idle | UpdateState::SwitchedOff => return None,
+        UpdateState::Available { tag, .. } => format!("Update available: {tag}"),
+        UpdateState::AvailableByHand { tag } => format!(
+            "Version {} is available. This copy cannot update itself because its folder is write-protected. Ask your IT or install it by hand.",
+            tag.trim_start_matches('v')
         ),
-        UpdateState::Downloading { .. } => (
-            "Downloading update…".to_string(),
-            Some(update_button_el("Downloading…", None)),
+        UpdateState::Downloading { .. } => "Downloading update…".to_owned(),
+        UpdateState::Installing { .. } => "Installing update…".to_owned(),
+        UpdateState::Failed { reason, .. } => format!("Update failed: {reason}"),
+        UpdateState::InstalledNeedsManualRestart(reason) => format!(
+            "Update installed but couldn't restart automatically: {}. Please launch Easy Harvest manually.",
+            without_full_stop(reason)
         ),
-        UpdateState::Installing { .. } => (
-            "Installing update…".to_string(),
-            Some(update_button_el("Installing…", None)),
-        ),
-        UpdateState::Failed { reason, .. } => (
-            format!("Update failed: {reason}"),
-            Some(update_button_el("Update now", Some(Message::StartUpdate))),
-        ),
-        UpdateState::InstalledNeedsManualRestart(reason) => (
-            format!(
-                "Update installed but couldn't restart automatically: {reason}. Please launch Easy Harvest manually."
-            ),
-            None,
-        ),
-    };
-
-    let link = button(
-        text("View release →")
-            .font(FONT_MEDIUM)
-            .size(13)
-            .color(Color::WHITE),
-    )
-    .style(|_, _| button::Style {
-        background: Some(iced::Background::Color(Color {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 0.20,
-        })),
-        text_color: Color::WHITE,
-        border: iced::Border {
-            radius: 4.0.into(),
-            ..Default::default()
-        },
-        ..Default::default()
     })
-    .padding([4, 10])
-    .on_press(Message::OpenReleases);
+}
+
+/// The label of the button in the update banner, and whether it can be pressed.
+const fn update_button(state: &UpdateState) -> Option<(&'static str, bool)> {
+    match state {
+        UpdateState::Available {
+            assets: Some(_), ..
+        }
+        | UpdateState::Failed { .. } => Some(("Update now", true)),
+        UpdateState::Downloading { .. } => Some(("Downloading…", false)),
+        UpdateState::Installing { .. } => Some(("Installing…", false)),
+        UpdateState::Idle
+        | UpdateState::SwitchedOff
+        | UpdateState::Available { assets: None, .. }
+        | UpdateState::AvailableByHand { .. }
+        | UpdateState::InstalledNeedsManualRestart(_) => None,
+    }
+}
+
+fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
+    let status_text = update_text(state)?;
 
     let mut actions = row![].spacing(8).align_y(iced::Alignment::Center);
-    if let Some(btn) = update_button {
-        actions = actions.push(btn);
+    if let Some((label, can_press)) = update_button(state) {
+        actions = actions.push(update_button_el(
+            label,
+            can_press.then_some(Message::StartUpdate),
+        ));
     }
-    actions = actions.push(link);
+    actions = actions.push(banner_btn("View release →", Message::OpenReleases));
 
     Some(
         container(
@@ -327,10 +320,11 @@ fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
                 text(status_text)
                     .font(FONT_REGULAR)
                     .size(13)
-                    .color(Color::WHITE),
-                Space::new().width(iced::Length::Fill),
+                    .color(Color::WHITE)
+                    .width(iced::Length::Fill),
                 actions,
             ]
+            .spacing(8)
             .align_y(iced::Alignment::Center),
         )
         .style(|_| container::Style {
