@@ -389,3 +389,60 @@ async fn an_answer_without_a_network_keeps_the_figures() {
     assert_eq!(app.settings.first_work_day, Some(d(2026, 1, 1)));
     assert_eq!(figures(&mut app, 2026).await, before);
 }
+
+/// Without an answer too: somebody types an official figure in place of the calculated one, and the
+/// older version writes the calculated one back.
+#[tokio::test]
+async fn a_figure_typed_without_a_start_day_survives_an_older_version_too() {
+    let mut computer = computer_with_bookings();
+    let dir = computer.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+    let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
+    for msg in [
+        SettingsMsg::CarryoverYearChanged("2026".into()),
+        SettingsMsg::CarryoverHolidayChanged("2".into()),
+        SettingsMsg::CarryoverOvertimeChanged("5".into()),
+        SettingsMsg::CarryoverSave,
+        SettingsMsg::CarryoverSave,
+    ] {
+        run(&mut app, Message::Settings(msg)).await;
+    }
+    assert_eq!(carried(&app), [5.0, 2.0]);
+    std::fs::write(dir.join("settings.json"), old_settings).unwrap();
+    for runs in [true, false] {
+        app = find(&mut computer, &dir, app, runs).await;
+        assert_eq!(app.typed_before(2026), None);
+        assert_eq!(carried(&app), [5.0, 2.0], "runs: {runs}");
+        // So that no start reads the year before again to replace it.
+        assert!(app.person_pensum(Person::Own).unwrap().carryover[&2026].adopted);
+    }
+}
+
+/// An official figure for a later year than that of the start day.
+#[tokio::test]
+async fn a_figure_typed_for_a_later_year_survives_an_older_version_too() {
+    let mut computer = computer_with_bookings();
+    let dir = computer.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+    let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
+    answer(&mut app).await;
+    finish_question(&mut app).await;
+    for msg in [
+        SettingsMsg::CarryoverYearChanged("2027".into()),
+        SettingsMsg::CarryoverHolidayChanged("1".into()),
+        SettingsMsg::CarryoverOvertimeChanged("7".into()),
+        SettingsMsg::CarryoverSave,
+    ] {
+        run(&mut app, Message::Settings(msg)).await;
+    }
+    let mut app = on(&mut computer, &dir, JANUARY).await;
+    assert_eq!(carried(&app), [7.0, 1.0]);
+    std::fs::write(dir.join("settings.json"), old_settings).unwrap();
+    for runs in [true, false] {
+        app = find(&mut computer, &dir, app, runs).await;
+        assert_eq!(app.settings.first_work_day, None);
+        assert_eq!(carried(&app), [7.0, 1.0], "runs: {runs}");
+    }
+}

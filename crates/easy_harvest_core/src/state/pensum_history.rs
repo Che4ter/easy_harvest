@@ -69,9 +69,8 @@ pub struct TypedVacation {
     pub vacation_days: f64,
     /// The hours written into the old field with them.
     pub holiday_hours: f64,
-    /// The overtime typed with them, when nothing else says what the year starts with: nothing is
-    /// calculated into the year of the start day. An older version on another computer writes
-    /// the settings it has in memory, without the start day and the entry; then this is left.
+    /// The overtime typed with them. An older version on another computer writes the settings it has
+    /// in memory, maybe without the start day and the entry; then this is what is left.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overtime_hours: Option<f64>,
 }

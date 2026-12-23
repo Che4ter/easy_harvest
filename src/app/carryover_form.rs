@@ -11,7 +11,6 @@ use super::{EasyHarvest, Message, Person, Task};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::state::pensum_history::{Carried, TypedVacation};
-use easy_harvest_core::time::Date;
 
 #[cfg(test)]
 mod tests;
@@ -41,19 +40,13 @@ impl BroughtAlong {
         }
     }
 
-    /// The entry for the settings, and its days for the history. `hours` are those of the person who
-    /// started on `first_work_day`.
-    pub(super) fn entries(
-        &self,
-        hours: &WorkHours,
-        first_work_day: Option<Date>,
-    ) -> (YearCarryover, TypedVacation) {
-        let is_first_year = first_work_day.is_none_or(|first| first.year() == self.year);
+    /// The entry for the settings, and what the history keeps of it. `hours` are those of the person.
+    pub(super) fn entries(&self, hours: &WorkHours) -> (YearCarryover, TypedVacation) {
         let entry = YearCarryover::typed(self.year, self.carried(), hours);
         let vacation = TypedVacation {
             vacation_days: self.vacation_days,
             holiday_hours: entry.holiday_hours,
-            overtime_hours: is_first_year.then_some(self.overtime_hours),
+            overtime_hours: Some(self.overtime_hours),
         };
         (entry, vacation)
     }
@@ -256,8 +249,7 @@ impl EasyHarvest {
             self.warn_settings_blocked();
             return Err(SettingsSaveError::Blocked.into());
         }
-        let (entry, vacation) =
-            typed.entries(&self.work_hours(Person::Own), self.settings.first_work_day);
+        let (entry, vacation) = typed.entries(&self.work_hours(Person::Own));
         let is_change = self.typed_before(year) != Some(typed.carried());
         let mut days_before = None;
         self.change_history(|history| {

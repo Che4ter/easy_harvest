@@ -102,7 +102,7 @@ What is wrong on page 4 stands below its field, and the field has a red border. 
   `pensum_history.json` therefore gets, per person, `"typed_vacation": {"2026": {"vacation_days": 3.0, "holiday_hours": 15.12}}`. The days
   count while the hours equal those of the old entry; when an older version typed others, those win.
 - **v1.13.0 on another computer** writes the whole `settings.json` it has in memory when a setting changes there, so the start day and the typed
-  entry are gone. The overtime is therefore kept beside the days, as `"overtime_hours"`, for the year of the start day, or for any typed year without one.
+  entry are gone. The overtime is therefore kept beside the days, as `"overtime_hours"`.
   When neither a start day nor the entry is in the settings any more, the figure comes back from there and the bar asks again. What was typed last
   counts: another figure replaces the kept one, and "Delete" removes it too.
 - **See and correct later:** Settings → Carryover gets its form back: year, days, hours, "entered by you", Edit, Delete.

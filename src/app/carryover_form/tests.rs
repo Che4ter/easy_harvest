@@ -6,7 +6,7 @@ use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::{Clock, Page, SettingsMsg};
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::team::TeamMember;
-use easy_harvest_core::time::{Time, Zone};
+use easy_harvest_core::time::{Date, Time, Zone};
 use iced::Rectangle;
 use std::path::Path;
 
