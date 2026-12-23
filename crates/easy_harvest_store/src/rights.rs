@@ -33,12 +33,16 @@ pub fn restrict_app_dir(dir: &Path) {
 /// logged only.
 ///
 /// The user can have chosen a folder that holds other things too. Those stay as they are, and so
-/// does the folder then, unless it is `default`, which is the app's alone.
+/// does the folder then, unless it is `default`, which is the app's alone. A subfolder that is a link
+/// is left alone, with what it leads to.
 pub fn restrict_data_dir(data_dir: &Path, default: &Path) {
     let is_default = is_same_folder(data_dir, default);
     log_failure(data_dir, restrict(data_dir, is_default, is_own_name));
     for name in SUBFOLDERS {
         let dir = data_dir.join(name);
+        if dir.is_symlink() {
+            continue;
+        }
         log_failure(&dir, restrict(&dir, is_default, is_own_name_below));
     }
 }
@@ -192,6 +196,19 @@ mod tests {
         restrict_data_dir(dir.path(), &no_default());
         assert_eq!(mode(&shared), 0o644);
         assert_eq!(mode(&dir.path().join("favorites.json")), 0o600);
+    }
+
+    /// The user made the link, and what it leads to can hold other things.
+    #[test]
+    fn a_subfolder_that_is_a_link_leads_nowhere() {
+        let elsewhere = folder(&["project_assignments.json", "cake.txt"]);
+        let dir = folder(&["settings.json"]);
+        std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("cache")).unwrap();
+        restrict_data_dir(dir.path(), dir.path());
+        assert_eq!(mode(elsewhere.path()), 0o755);
+        let projects = elsewhere.path().join("project_assignments.json");
+        assert_eq!(mode(&projects), 0o644);
+        assert_eq!(mode(&dir.path().join("settings.json")), 0o600);
     }
 
     #[test]
