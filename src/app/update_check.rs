@@ -78,7 +78,8 @@ const MAX_SPREAD_SECS: u64 = 60 * 60;
 /// When the last release check started and on which channel.
 #[derive(Debug)]
 pub struct UpdateSchedule {
-    /// `None` if the system does not name the program file; no update can be installed then.
+    /// `None` if the system does not name the program file. Then nothing is checked: nobody could
+    /// say whether updates are switched off or an update can be installed.
     installation: Option<Installation>,
     channel: Channel,
     checked_at: Timestamp,
@@ -123,7 +124,7 @@ fn random_spread() -> i64 {
 /// The running app's program file.
 pub(super) fn this_installation() -> Option<Installation> {
     Installation::current()
-        .inspect_err(|e| tracing::warn!(error = %e, "the program file could not be found"))
+        .inspect_err(|e| tracing::warn!(error = %e, "the program file could not be found, so nothing looks for updates"))
         .ok()
 }
 
@@ -131,32 +132,26 @@ fn channel_of(settings: &Settings) -> Channel {
     Channel::from_setting(settings.update_channel == UpdateChannel::Test)
 }
 
-/// Asks `installation` off the runtime; `otherwise` if there is none.
-async fn ask(
-    installation: Option<&Installation>,
-    question: fn(&Installation) -> bool,
-    otherwise: bool,
-) -> bool {
-    let Some(installation) = installation.cloned() else {
-        return otherwise;
-    };
+/// Asks `installation` off the runtime.
+async fn ask(installation: &Installation, question: fn(&Installation) -> bool) -> bool {
+    let installation = installation.clone();
     on_blocking_pool(move || question(&installation))
         .await
         .unwrap_or_else(|e| {
             tracing::warn!(error = %e, "could not look at the program folder");
-            otherwise
+            false
         })
 }
 
 /// Whether updates are switched off for this copy.
-pub(super) async fn is_switched_off(installation: Option<&Installation>) -> bool {
-    ask(installation, Installation::updates_are_off, false).await
+pub(super) async fn is_switched_off(installation: &Installation) -> bool {
+    ask(installation, Installation::updates_are_off).await
 }
 
 /// Looks for a release newer than this app at `url`, unless updates are switched off for this
 /// copy. A failure is logged here, once per check.
 pub(super) async fn check(
-    installation: Option<&Installation>,
+    installation: &Installation,
     url: Result<String, UpdateError>,
     channel: Channel,
 ) -> UpdateCheck {
@@ -166,7 +161,7 @@ pub(super) async fn check(
     let result = async { newer_release(&url?, APP_VERSION, channel).await }.await;
     match result {
         Ok(Some((tag, assets))) => {
-            if ask(installation, Installation::can_replace_itself, false).await {
+            if ask(installation, Installation::can_replace_itself).await {
                 UpdateCheck::Newer { tag, assets }
             } else {
                 UpdateCheck::NewerByHand { tag }
@@ -192,16 +187,18 @@ impl EasyHarvest {
         )
     }
 
-    /// Starts a release check on the channel of the settings.
+    /// Starts a release check on the channel of the settings, if the program file is known.
     pub(super) fn check_for_update(&mut self) -> Task<Message> {
         let channel = channel_of(&self.settings);
         self.update_schedule.channel = channel;
         self.update_schedule.checked_at = self.now_stamp;
-        let installation = self.update_schedule.installation.clone();
+        let Some(installation) = self.update_schedule.installation.clone() else {
+            return Task::none();
+        };
         Task::perform(
             async move {
                 let url = release_url(REPOSITORY, channel);
-                check(installation.as_ref(), url, channel).await
+                check(&installation, url, channel).await
             },
             move |result| Message::UpdateCheckResult(channel, result),
         )
@@ -242,6 +239,9 @@ impl EasyHarvest {
 
     /// Starts downloading the update, unless updates were switched off since the check.
     pub(super) fn on_start_update(&mut self) -> Task<Message> {
+        let Some(installation) = self.update_schedule.installation.clone() else {
+            return Task::none();
+        };
         let assets = match &self.update_state {
             UpdateState::Available {
                 assets: Some(a), ..
@@ -253,9 +253,8 @@ impl EasyHarvest {
             assets: assets.clone(),
         };
         let channel = channel_of(&self.settings);
-        let installation = self.update_schedule.installation.clone();
         Task::future(async move {
-            if is_switched_off(installation.as_ref()).await {
+            if is_switched_off(&installation).await {
                 return Message::UpdateCheckResult(channel, UpdateCheck::SwitchedOff);
             }
             let bytes = download_update(&assets.binary_url, assets.size).await;

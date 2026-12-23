@@ -4336,7 +4336,9 @@ fn app_user_agent_line() -> String {
 #[tokio::test]
 async fn release_check_agent_carries_the_app_version() {
     let (url, head) = one_shot_stub(r#"{"tag_name":"v0.0.1","assets":[]}"#);
-    drop(super::update_check::check(None, Ok(url), Channel::Stable).await);
+    let dir = tempfile::tempdir().unwrap();
+    let program = Installation::at(dir.path().join("easy_harvest"));
+    drop(super::update_check::check(&program, Ok(url), Channel::Stable).await);
     let head = head
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the stub received no request within 10 s");
@@ -4392,8 +4394,10 @@ async fn update_download_rejects_plain_http() {
 #[tokio::test]
 async fn release_check_rejects_plain_http() {
     let url = localhost_stub(r#"{"tag_name":"v999.0.0","assets":[]}"#);
+    let dir = tempfile::tempdir().unwrap();
+    let program = Installation::at(dir.path().join("easy_harvest"));
     assert_eq!(
-        super::update_check::check(None, Ok(url), Channel::Stable).await,
+        super::update_check::check(&program, Ok(url), Channel::Stable).await,
         UpdateCheck::Failed
     );
 }

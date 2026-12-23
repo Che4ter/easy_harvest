@@ -246,6 +246,7 @@ and names the days that are left. One booking runs at a time, whatever form is o
    - Before each check it looks for a file `updates-off` (any content) beside the program file,
      links resolved. With it nothing is asked, no version is offered and Settings says "Updates are
      managed by your IT." (`UpdateState::SwitchedOff`), until a later check finds the file gone.
+     If the system does not name the program file, nothing is asked either; the log says so.
    - It runs at startup, then on the clock tick once 24 hours plus a spread have passed since the
      last check, also while the window is closed. The spread is chosen at random at each start (0
      to 60 minutes), so that the computers of a company do not ask at the same moment. After a

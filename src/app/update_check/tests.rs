@@ -190,9 +190,11 @@ fn an_offer_stays_when_a_check_fails_and_goes_when_there_is_no_newer_version() {
 /// The result of a check at `url` and what it wrote to the log.
 fn checked(url: &str) -> (UpdateCheck, String) {
     let runtime = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let program = Installation::at(dir.path().join("easy_harvest"));
     let mut result = None;
     let log = capture_log(|| {
-        result = Some(runtime.block_on(check(None, Ok(url.to_owned()), Channel::Stable)));
+        result = Some(runtime.block_on(check(&program, Ok(url.to_owned()), Channel::Stable)));
     });
     (result.unwrap(), log)
 }
@@ -271,20 +273,35 @@ fn installed(files: &[&str]) -> (tempfile::TempDir, Installation, String, Log) {
 #[tokio::test]
 async fn updates_switched_off_ask_nobody() {
     let (_dir, program, url, log) = installed(&["easy_harvest", "updates-off"]);
-    let result = check(Some(&program), Ok(url), Channel::Stable).await;
+    let result = check(&program, Ok(url), Channel::Stable).await;
     assert_eq!(result, UpdateCheck::SwitchedOff);
     assert_eq!(log.all().len(), 0, "GitHub was asked");
+}
+
+/// Neither `updates-off` nor the folder can be looked at then.
+#[test]
+fn without_a_program_file_nobody_is_asked_and_nothing_is_offered() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    app.update_schedule.installation = None;
+    assert_eq!(app.check_for_update().units(), 0, "at the start");
+    app.update_schedule.checked_at = Timestamp::from_unix_seconds(0).unwrap();
+    assert_eq!(app.check_for_update_when_due().units(), 0, "a day later");
+    drop(app.update(Message::TestVersionsToggled(true)));
+    let task = app.update(Message::TestVersionsToggled(false));
+    assert_eq!(task.units(), 0, "on another channel");
+    assert!(matches!(app.update_state, UpdateState::Idle));
 }
 
 /// Without "Update now": the button would fail.
 #[tokio::test]
 async fn a_copy_that_cannot_replace_itself_only_names_the_version() {
     let (dir, program, url, _) = installed(&["easy_harvest"]);
-    let result = check(Some(&program), Ok(url.clone()), Channel::Stable).await;
+    let result = check(&program, Ok(url.clone()), Channel::Stable).await;
     assert!(matches!(result, UpdateCheck::Newer { .. }), "{result:?}");
 
     dir.close().unwrap();
-    let result = check(Some(&program), Ok(url), Channel::Stable).await;
+    let result = check(&program, Ok(url), Channel::Stable).await;
     let tag = "v999.0.0".to_owned();
     assert_eq!(result, UpdateCheck::NewerByHand { tag });
 }
