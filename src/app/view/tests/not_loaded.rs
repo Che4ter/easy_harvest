@@ -76,6 +76,20 @@ async fn a_failed_load_does_not_look_empty() {
     }
 }
 
+#[tokio::test]
+async fn an_overtime_year_that_did_not_load_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = opened(dir.path(), &Page::Stats);
+    let failed = StatsMsg::Loaded(app.stats_gen, Err("The lift is stuck.".into()));
+    drop(app.update(Message::Stats(failed)));
+    let texts = shown(&app).await;
+    assert!(says(&texts, "Not loaded."), "{texts:?}");
+    let loaded = overtime(&app);
+    drop(app.update(loaded));
+    let texts = shown(&app).await;
+    assert!(!says(&texts, "Not loaded."), "{texts:?}");
+}
+
 /// Then no page asks for its entries at all.
 #[tokio::test]
 async fn a_page_without_a_user_does_not_look_empty() {

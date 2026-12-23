@@ -412,11 +412,11 @@ async fn a_failure_is_said_once_per_person_and_once_for_the_team() {
     assert_eq!(lines.len(), 2, "{banner}");
     assert!(
         lines[0].starts_with("The carryover into 2024 could not be calculated (")
-            && lines[0].ends_with("), so your balance is not complete. It is tried again tomorrow and at the next start."),
+            && lines[0].ends_with("), so your balance is not complete. The app tries again later."),
         "{banner}"
     );
     assert_eq!(lines[1], TEAM_CARRYOVER_FAILED);
-    let when = "It is tried again tomorrow and at the next start.";
+    let when = "The app tries again later.";
     assert!(lines[1].ends_with(when), "{banner}");
     assert!(app.settings.carryover.keys().all(|year| *year == 2023));
 }

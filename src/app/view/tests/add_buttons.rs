@@ -1,8 +1,10 @@
 //! The buttons that open a form.
 
-use crate::app::drawn::{double_click, shown};
+use crate::app::drawn::{double_click, fields_in, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::{EasyHarvest, Page};
+use crate::ui::FONT_REGULAR;
+use crate::ui::vacation_view::TO_EXAMPLE;
 
 /// A page, the button that opens its form, and whether that is open.
 type Case = (Page, &'static str, fn(&EasyHarvest) -> bool);
@@ -50,4 +52,21 @@ async fn the_form_of_a_running_vacation_booking_cannot_be_closed() {
     app.vacation.form.as_mut().unwrap().submitting = true;
     double_click(&mut app, "Cancel").await;
     assert!(app.vacation.form.is_some());
+}
+
+#[tokio::test]
+async fn the_example_in_an_empty_date_field_is_not_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = opened(dir.path(), Page::Vacation);
+    double_click(&mut app, "+ Add").await;
+    app.vacation.form.as_mut().unwrap().to_input = "the last day".into();
+    let example = iced::widget::text(TO_EXAMPLE).font(FONT_REGULAR).size(13);
+    let needed = texts_in(example.into(), 2000.0).await[0].1.width;
+    for width in [480.0, 520.0] {
+        let fields = fields_in(&app, width).await;
+        let to = fields.iter().find(|(text, _)| text == "the last day");
+        // Without its padding.
+        let field = to.unwrap().1.width - 20.0;
+        assert!(needed <= field, "{needed} in {field} at {width}");
+    }
 }

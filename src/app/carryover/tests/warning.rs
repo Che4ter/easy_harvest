@@ -6,7 +6,7 @@ use super::*;
 use crate::app::drawn::click;
 
 const OTHER: &str = "Something else is wrong";
-const AGAIN: &str = "It is tried again tomorrow and at the next start.";
+const AGAIN: &str = "The app tries again later.";
 
 /// A stub that answers the carryover requests for `user` with the returned status and everything
 /// else with no entries.

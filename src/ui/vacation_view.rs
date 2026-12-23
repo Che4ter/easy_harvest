@@ -401,6 +401,9 @@ fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Element<'a, M
 }
 
 /// Vacation form: the From / To date inputs.
+/// What the field "To" shows while it is empty.
+pub(crate) const TO_EXAMPLE: &str = "DD.MM.YYYY, empty for one day";
+
 fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
     row![
         column![
@@ -416,7 +419,7 @@ fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
         Space::new().width(10).height(10),
         column![
             super::field_label("To"),
-            text_input("DD.MM.YYYY  (same as From = single day)", &form.to_input)
+            text_input(TO_EXAMPLE, &form.to_input)
                 .style(input_style)
                 .size(13)
                 .padding([8, 10])

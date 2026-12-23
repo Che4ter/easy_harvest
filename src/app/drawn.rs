@@ -76,13 +76,19 @@ pub(super) async fn enter_in(app: &EasyHarvest, text: &str) -> Vec<Message> {
 
 /// What each text field of `app` shows; a field does not tell its placeholder.
 pub(super) async fn fields(app: &EasyHarvest) -> Vec<String> {
+    let fields = fields_in(app, 520.0).await;
+    fields.into_iter().map(|(shown, _)| shown).collect()
+}
+
+/// [`fields`] in a window of `width`, and where they are.
+pub(super) async fn fields_in(app: &EasyHarvest, width: f32) -> Vec<(String, Rectangle)> {
     let mut renderer = new_renderer().await;
     let view = app.view(window::Id::unique());
-    let size = Size::new(520.0, 1600.0);
+    let size = Size::new(width, 1600.0);
     let mut window = UserInterface::build(view, size, Cache::new(), &mut renderer);
     let mut fields = Fields(Vec::new());
     window.operate(&renderer, &mut fields);
-    fields.0.into_iter().map(|(shown, _)| shown).collect()
+    fields.0
 }
 
 /// Collects every text of a view and where it is.

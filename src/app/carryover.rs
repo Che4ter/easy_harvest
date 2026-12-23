@@ -30,15 +30,14 @@ mod new_day;
 pub(super) mod tests;
 
 /// How the banner for the user ends, after the cause.
-const OWN_CARRYOVER_FAILED: &str =
-    ", so your balance is not complete. It is tried again tomorrow and at the next start.";
+const OWN_CARRYOVER_FAILED: &str = ", so your balance is not complete. The app tries again later.";
 
 fn is_own_failure(line: &str) -> bool {
     line.ends_with(OWN_CARRYOVER_FAILED)
 }
 
 /// The banner for team members; one line for all of them, since one cause fails them all.
-const TEAM_CARRYOVER_FAILED: &str = "The carryover of some team members could not be updated, so their balances are not complete. It is tried again tomorrow and at the next start.";
+const TEAM_CARRYOVER_FAILED: &str = "The carryover of some team members could not be updated, so their balances are not complete. The app tries again later.";
 
 /// How long after the first start with a history the file with the adjustments may still be on its way.
 const DAYS_FOR_ADJUSTMENTS: i64 = 7;
