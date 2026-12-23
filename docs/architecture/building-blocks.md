@@ -28,12 +28,12 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `main.rs` | claims to be the only running copy, installs the icon, calls `app::run()` | `main` |
+| `main.rs` | claims to be the only running copy, calls `app::run()` | `main` |
 | `lib.rs` | declares `app`, `instance`, `logging` and `ui` | |
-| `instance` | one running copy per user and computer: an operating-system lock on `instance.lock` beside the log folder, released with the process; a start waits 8 s for it, longer than an update watches the new version | `claim`, `Instance` |
+| `instance` | one running copy per user and computer: an operating-system lock on `instance.lock` beside the log folder, released with the process; a start waits 8 s for it, longer than an update watches the new version. Without the lock the app starts all the same and logs the reason | `claim`, `Instance` |
 | `app` | the iced application; `app.rs` holds the state, `run()` (`iced::daemon`), the files below it are in the next table | `EasyHarvest`, `Message`, `Page`, `UpdateState`, `run` |
 | `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `bookings_view`, `team_view`, `update_channel_view`: the settings section for the update channel, or the note that IT manages updates, `data_folder_view`: the one for the data folder, `connect_view`: the way to the token and its field, for the wizard and the settings, `pensum_view`: the pensum list with its form in the settings and on the member card, the wizard's pensum row, the notices about the pensum history, what to look at after a change, and the note about a carryover that is not up to date, `member_card_view`: the card of a team member in the settings, `carryover_view`: the user's carryover card with its form, `extra_vacation_view`: the extra vacation days on the vacation page and on the member card, `running_notice`: the notice for a Harvest timer running since an earlier day, `delete_question`: the question before an entry is deleted and the button that asks it, "Cancel" in the place of that button, `search_field`: the field that filters a list, with its cross, `project_picker`: the list to choose projects from and the chosen ones, in the budget form and on the Bookings page, `day_check`: the entries of the day below a form whose request was not confirmed), shared helpers in `ui.rs`, `amount`: the one place that says how a balance is shown (sign, colour, half a unit of the last decimal as 0), fonts and palette in `theme` (re-exported from `ui`) | `format_hhmm`, `parse_hours`, `month_abbr` |
-| `logging` | log folder, file subscriber, the switch that turns logging off | `log_dir`, `Switchable`, `Gated` |
+| `logging` | log folder, file subscriber, the switch that turns logging off, and why there is no log (`Logging::problem`, shown in the settings) | `log_dir`, `Logging`, `Switchable`, `Gated` |
 
 #### Modules of `app` (`src/app/`)
 
@@ -46,8 +46,9 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `settings_save.rs` | the one settings save; it writes nothing for the session when `settings.json` could not be read at startup. Also takes over what another computer wrote there, without a write | `save_settings`, `take_over_settings`, `SettingsWrites` |
 | `data_folder.rs` | the change of the data folder in the wizard and the settings. A folder that holds data is taken over, any other gets a verified copy, nothing is overwritten and the pointer is written last. Every store of the new folder, the pensum history last, is read before anything is saved there. A folder with data but no settings gets the current ones and, if it has none, the user's own pensum history | |
 | `connect.rs` | connects with a token in the wizard and the settings: finds the account, asks when there are several or when it cannot be found, tries the token and saves both. A changed field, or leaving the page, makes an answer on its way void | `ConnectForm`, `ConnectMsg`, `Hosts`, `ask_for_account` |
-| `account.rs` | log out and the change to another account or person: forgets what the account could see, in memory and in `cache/`, stops its requests or ignores their answers, and only ever raises the request numbers. What the user entered stays | `forget_account`, `AccountRequest` |
+| `account.rs` | the client for the stored token, with the reason in the notice when it cannot be built; log out and the change to another account or person: forgets what the account could see, in memory and in `cache/`, stops its requests or ignores their answers, and only ever raises the request numbers. What the user entered stays | `set_up_client`, `forget_account`, `AccountRequest` |
 | `update.rs` | dispatches each message to the file of its area; page changes, the tray and the self-update | `update`, `dispatch_page_load` |
+| `leaving.rs` | quitting and installing an update wait for a change of several requests in Harvest, at most 60 seconds | `quit`, `before_leaving`, `leave_when_done` |
 | `entries.rs`, `work_day.rs`, `settings.rs`, `stats.rs`, `vacation.rs`, `billable.rs`, `project_tracking.rs`, `team.rs`, `unsubmitted_warning.rs` | one area each: its messages and handlers | |
 | `project_search.rs` | the search on the Projects page: which cards are listed while something is in its field | `listed_cards` |
 | `bookings.rs` | the Bookings page: its choice, its load and what the filters leave | `BookingsPageState`, `Period`, `BookingsMsg` |
@@ -60,7 +61,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `assignments.rs` | the project assignments, from the cache or from Harvest | |
 | `entry_save.rs` | the create and update requests of the entry form and their results | |
 | `running_timer.rs` | a Harvest timer running since an earlier day (shown by `ui::running_notice` on today's day view) | `RunningSince` |
-| `booked_hours.rs` | the live hours of a running timer, the deletions Harvest has not answered yet, and the pages to reload after a booking | |
+| `booked_hours.rs` | the live hours of a running timer, the deletions Harvest has not answered yet, the answers that come while a member is shown, and the pages to reload after a booking | `take_own_answer` |
 | `vacation_booking.rs` | booking a vacation range, all days or none | `days_to_book` |
 | `budget_form.rs` | the project rows of the budget form | |
 | `work_day_edit.rs` | the work-day edit mode; it compares whole minutes and keeps the UTC offset of a day recorded in another time zone | `WorkDayEditState`, `EditField`, `apply_edit` |
@@ -98,13 +99,13 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `budget_split` | budget hours per project and per person | `ManagedBudget`, `PersonSplit`, `Segment`, `compute_person_split` |
 | `bookings` | the bookings of projects as a list: by day, filtered, with the sums | `Booking`, `Filter`, `Listing` |
 | `search` | the search in a list: every word must occur, whatever its case and accents | `Search`, `SearchText` |
-| `state` | persisted data: `settings`, `work_day`, `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`, `pensum_history` (the pensum of the user and each team member with their extra vacation days, the vacation days typed for a carryover and the carryover computed from it), `extra_vacation` (the list of these days by year), `midnight_split` (ends an open work day at 24:00 and continues it on each later date up to today; zone and instant are arguments); data and pure methods only (the legacy budget format converts in `LegacyProjectBudgets::into_store`), no file I/O | `Settings` (`new`, `normalized`), `WorkDay` (times with optional UTC offsets; `DayEnd` for a 24:00 end, `Stamp` for a time with its offset), `split_open_day` and `SplitOutcome`, `latest_open_before`, `WorkPhase`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings`, `UpdateChannel` (the `update_channel` setting: `Stable` by default, `Test` for beta releases; it is written to `settings.json` only when `Test`) |
+| `state` | persisted data: `settings`, `work_day`, `favorites`, `templates`, `cache` (24-hour TTL), `project_budgets`, `project_tracking_layout`, `overtime_adjustments`, `team`, `pensum_history` (the pensum of the user and each team member with their extra vacation days, the vacation days typed for a carryover and the carryover computed from it), `extra_vacation` (the list of these days by year), `midnight_split` (ends an open work day at 24:00 and continues it on each later date up to today; zone and instant are arguments), `later_fields` (what a later version added to a work day or a break, kept through a save); data and pure methods only (the legacy budget format converts in `LegacyProjectBudgets::into_store`), no file I/O | `Settings` (`new`, `normalized`), `WorkDay` (times with optional UTC offsets; `DayEnd` for a 24:00 end, `Stamp` for a time with its offset), `split_open_day` and `SplitOutcome`, `latest_open_before`, `WorkPhase`, `Favorites`, `Templates`, `ProjectCache`, `ProjectBudgetStore`, `TeamSettings`, `UpdateChannel` (the `update_channel` setting: `Stable` by default, `Test` for beta releases; it is written to `settings.json` only when `Test`) |
 
 ### `easy_harvest_http` (no internal dependency)
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `lib.rs` | what the requests to Harvest and to GitHub have in common: the limits of a client (time, HTTPS only), what the user is told when no answer comes (an untrusted certificate has its own text), and whether anything was sent. When no connection comes about, a new client reads the proxy settings again and the request is tried once more; a request that was sent is never repeated | `HttpClient`, `client_builder`, `no_answer_text`, `without_query`, `nothing_was_sent` |
+| `lib.rs` | what the requests to Harvest and to GitHub have in common: the limits of a client (time, HTTPS only), what the user is told when no answer comes (an untrusted certificate has its own text), and whether anything was sent, and the one way to read an answer up to a limit. When no connection comes about, a new client reads the proxy settings again and the request is tried once more; a request that was sent is never repeated | `HttpClient`, `client_builder`, `no_answer_text`, `without_query`, `nothing_was_sent`, `read_up_to` |
 
 ### `easy_harvest_harvest` (depends on core and http)
 
@@ -129,8 +130,8 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `tray` | system tray icon and menu; compiled everywhere except macOS | `Tray`, `TrayEvent`, `TrayAction`, `TrayError` |
-| `autostart` | per-platform autostart entry and the freedesktop icon install | `AutostartError`, `enable`, `disable`, `is_enabled` |
+| `tray` | system tray icon and menu, its end, and on Wayland whether the desktop shows tray icons; compiled everywhere except macOS | `Tray`, `TrayEvent`, `TrayAction`, `TrayError` |
+| `autostart` | per-platform autostart entry, refused when the program file is gone, and the freedesktop icon install | `AutostartError`, `enable`, `disable`, `is_enabled` |
 
 ### `easy_harvest_update` (depends on http)
 

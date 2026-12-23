@@ -13,8 +13,11 @@ changes (`app::work_day_save`), the read and save of a changed store
 ## Startup
 
 1. `main` claims to be the only running copy (`instance::claim`): a second one
-   shows a message and ends. Then it installs the icon and calls `app::run()`,
-   which starts `iced::daemon`.
+   shows a message and ends. Then it calls `app::run()`, which starts
+   `iced::daemon`. If the lock file cannot be used, the app starts without that
+   guard and hands the reason to `EasyHarvest::new`, which starts the log first
+   and then notes it there; the icon is installed after that too. If the log
+   itself cannot be started, the data folder section of the settings says so.
 2. `EasyHarvest::new` loads bootstrap config, settings, the current month's work
    days, favorites, templates and the other stores from the data directory, and
    reads the API token from the OS keyring. A token in the plaintext file `harvest_token` of an
@@ -44,6 +47,10 @@ changes (`app::work_day_save`), the read and save of a changed store
    background tasks (fetching the user, entries, project assignments and the
    update check). Once the user is known, the carryover jobs start
    (next section).
+
+The zone of the system is read with every message. Without one the app counts in UTC, which would
+put work times and the change of day off by hours: a notice says so as long as it is the case, and
+the log has a line each time it begins.
 
 Time-entry requests always name a user: Harvest answers one without a user id with
 everybody's entries. `own_requests` (`src/app/tasks.rs`) is the one guard. While the profile is
@@ -260,6 +267,10 @@ A running entry counts with its hours at the last answer plus the time since (`l
 `src/app/booked_hours.rs`): in the day's sum, in "to book" and in Fill. The last two compare the
 bookings with the recorded work time and leave out vacation; the bar and its target count it.
 
+What is not known is not shown as a result: a personal budget has no figures until the user's own
+hours are loaded, a manual budget none without the entries of its year, and a load that failed is
+named on the page with its reason (`src/app/project_tracking.rs`).
+
 After a booking the Vacation, Billable, Projects and Bookings pages are marked stale and load again
 when opened. The Bookings page also does so while it is open.
 
@@ -284,11 +295,45 @@ booked until the user presses "Book anyway".
 Then it creates one entry per day. When one fails it deletes the created ones, reads the range again
 and names the days that are left. One booking runs at a time, whatever form is open.
 
+## Quitting while Harvest is being changed
+
+Some changes are more than one request: a vacation booking, an entry with its timer, and the
+correction of bookings after a pensum change. If the app ended in between, a vacation would be
+booked in part without a word. `src/app/leaving.rs` therefore holds the end back.
+
+1. `before_leaving` notes the change and appends the message that it is through. It does not depend
+   on the account, because a booking goes on after a log out. A correction is no single task, so
+   its state is asked instead (`is_correcting`).
+2. `quit` ends the app at once when nothing is under way. Otherwise the window, opened again if
+   only the tray icon was left, says for example "Booking your vacation. The app closes when it is
+   done." Closing the window hides it as before while there is a tray icon.
+3. After every message `leave_when_done` looks whether the last change is through and then ends the
+   app. If the change failed, the app stays open, because its error would close with the window.
+4. After 60 seconds the app ends in any case. The log then says that the last answer is missing and
+   that the change may be there in part. Nothing about it is stored: the next start reads from
+   Harvest what is really booked.
+
+A downloaded update waits in the same way; after a failed change it is offered again. While an
+update is being installed no such change starts. Changes of one request (a deletion, a timer) are
+not waited for: they are either made or not, and the next start shows which. On macOS the system
+closes the window without asking the app, and a log out of the operating system does not wait on
+any system.
+
+## When the tray icon is not there
+
+Closing the window hides it only while something can bring it back. `TrayUnavailable` (the tray did
+not start, or its thread has ended) opens a hidden window again, and closing it then ends the app.
+On Wayland the tray thread also watches the name `org.kde.StatusNotifierWatcher` on the session bus:
+GNOME has nobody there without its extension, so no icon is shown. Then closing the window ends the
+app too, until the name appears (`TrayHidden`, `TrayReady`). A window that is hidden already stays
+so, because GNOME takes the icons away on its lock screen as well. On X11 this is not looked at: the
+indicator library has an older kind of icon there, and the app cannot tell whether it is shown.
+
 ## Self-update
 
 1. `check_for_update` (`src/app/update_check.rs`) asks the GitHub releases API for a release on
-   the channel of the `update_channel` setting (`easy_harvest_update::release`) and compares its
-   tag with the running version, which the app passes in. On `Stable` it reads the latest release
+   the channel of the `update_channel` setting (`easy_harvest_update::release`), reads at most 8 MB
+   of the answer and compares its tag with the running version, which the app passes in. On `Stable` it reads the latest release
    and never offers a pre-release; on `Test` it reads the release list and offers the highest
    `-beta.N` or stable tag.
    - Before each check it looks for a file `updates-off` (any content) beside the program file,
@@ -327,7 +372,7 @@ and names the days that are left. One booking runs at a time, whatever form is o
    release's declared size (at most 64 MiB).
 3. `Message::UpdateDownloaded` checks the bytes against the release's SHA-256
    digest. A mismatch ends in `UpdateState::Failed`; a match moves to
-   `Installing`.
+   `Installing`, once no booking is under way any more (see above).
 4. `install_and_relaunch` writes and syncs a temporary file next to the executable, swaps
    it in by renaming (`easy_harvest_update::swap`; the previous version stays as
    `<name>.old`), starts the new process and watches it for three seconds; on success the
