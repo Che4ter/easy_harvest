@@ -247,28 +247,18 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
         Some(member) => member.overtime_adjustments.adjustments_for(year),
         None => state.overtime_adjustments.adjustments_for(year),
     };
-    let impersonating = state.impersonating.is_some();
 
-    let toggle_btn: Option<Element<Message>> = if impersonating {
-        None
-    } else if state.overtime_adj_form.is_some() {
-        Some(Element::from(
-            outline_btn_sm("Cancel").on_press(Message::Stats(StatsMsg::HideAdjForm)),
-        ))
-    } else {
-        Some(Element::from(
-            outline_btn_sm("+ Add Adjustment").on_press(Message::Stats(StatsMsg::ShowAdjForm)),
-        ))
-    };
-
-    let mut heading_row = row![
+    // "Cancel" is in the form: here the second click of a double click would close it again.
+    let may_open = state.impersonating.is_none() && state.overtime_adj_form.is_none();
+    let button = may_open.then(|| {
+        outline_btn_sm("+ Add Adjustment").on_press(Message::Stats(StatsMsg::ShowAdjForm))
+    });
+    let heading_row = row![
         section_heading("Adjustments"),
-        Space::new().width(Length::Fill)
+        Space::new().width(Length::Fill),
+        button,
     ]
     .align_y(Alignment::Center);
-    if let Some(btn) = toggle_btn {
-        heading_row = heading_row.push(btn);
-    }
 
     let mut content = column![heading_row].spacing(8);
 
@@ -373,7 +363,12 @@ fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
                 .size(13)
                 .padding([8, 10]),
             error_el,
-            primary_btn("Add Adjustment").on_press(Message::Stats(StatsMsg::AdjSubmit)),
+            row![
+                primary_btn("Add Adjustment").on_press(Message::Stats(StatsMsg::AdjSubmit)),
+                card_btn_sm("Cancel").on_press(Message::Stats(StatsMsg::HideAdjForm)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ]
         .spacing(8),
     )

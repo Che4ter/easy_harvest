@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::NavMsg;
+use crate::app::drawn::texts_in;
 
 const EVERYONE: [Person; 2] = [Person::Own, SAM];
 
@@ -166,6 +167,17 @@ fn days_of_a_past_year_calculate_the_years_after_it() {
     assert!(app.is_carryover_updating(Person::Own));
 }
 
+/// A double click on the button, or Enter twice.
+#[test]
+fn saving_twice_adds_one_entry() {
+    let dir = old_folder();
+    let mut app = page_of(dir.path(), 2025);
+    enter(&mut app, Person::Own, "5", "ten years of testing");
+    drop(act(&mut app, ExtraVacationMsg::Save));
+    assert_eq!(in_file(dir.path(), Person::Own, 2025).len(), 1);
+    assert!(app.extra_vacation_form(Person::Own).is_none());
+}
+
 /// On the page of a later year too.
 #[test]
 fn a_member_gets_days_for_this_year_in_their_own_list() {
@@ -250,11 +262,13 @@ fn a_history_that_cannot_be_used_is_not_written() {
     for way in super::unusable::WAYS {
         let dir = super::unusable::folder(way);
         let mut app = page_of(dir.path(), 2025);
+        let before = super::unusable::at_history(dir.path());
         for who in EVERYONE {
             enter(&mut app, who, "5", "cake");
             let expected = format!("Save failed: {HISTORY_UNUSABLE}");
             assert_eq!(error(&app, who), Some(expected), "{way}");
         }
+        assert_eq!(super::unusable::at_history(dir.path()), before, "{way}");
     }
 }
 
@@ -440,6 +454,38 @@ async fn the_form_is_in_the_section_with_its_error() {
         assert_eq!(count(&texts, text), 1, "{text}: {texts:?}");
     }
     assert_eq!(count(&texts, "+ Add days"), 0);
+}
+
+/// The second click of a double click does not close what the first one opened.
+#[tokio::test]
+async fn where_the_button_was_that_opens_the_form_is_nothing_to_click() {
+    for (page, label, open) in [
+        (
+            Page::Vacation,
+            "+ Add days",
+            Message::ExtraVacation(ExtraVacationMsg::Open(Person::Own)),
+        ),
+        (
+            Page::Stats,
+            "+ Add Adjustment",
+            Message::Stats(StatsMsg::ShowAdjForm),
+        ),
+    ] {
+        let dir = old_folder();
+        let mut app = page_of(dir.path(), 2025);
+        app.page = page;
+        let window = iced::window::Id::unique();
+        let texts = texts_in(app.view(window), 520.0).await;
+        let button = texts.iter().find(|(text, _)| text == label).unwrap().1;
+        send(&mut app, open);
+        let texts = texts_in(app.view(window), 520.0).await;
+        assert!(texts.iter().any(|(text, _)| text == "Cancel"), "{label}");
+        // The padding of the button is 12 and 8 px.
+        let there = texts
+            .iter()
+            .find(|(_, text)| text.intersects(&button.expand([8.0, 12.0])));
+        assert_eq!(there, None, "{label}");
+    }
 }
 
 #[tokio::test]

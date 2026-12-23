@@ -53,7 +53,8 @@ pub struct PensumState {
     pub(super) own_before: Option<PersonPensum>,
     /// Members who left the team while the app ran and whose entry could not be removed yet.
     pub(in crate::app) gone: BTreeSet<i64>,
-    /// What is open on a list of the settings page or of the vacation page. Goes with the history it changes.
+    /// What is open on a list of the settings, the vacation or the overtime page. Goes with the
+    /// history it changes.
     pub(in crate::app) edit: Option<PensumEdit>,
     /// What was found after the last change of each person. Goes with the history that changed.
     pub(in crate::app) follow_ups: HashMap<Person, FollowUp>,

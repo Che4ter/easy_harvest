@@ -23,13 +23,10 @@ pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Messag
     let who = state.shown_person();
     let is_own = who == Person::Own;
     let form = state.extra_vacation_form(who).filter(|_| is_own);
-    let button = is_own.then(|| {
-        if form.is_some() {
-            outline_btn_sm("Cancel").on_press(Message::ExtraVacation(ExtraVacationMsg::Cancel))
-        } else {
-            let open = ExtraVacationMsg::Open(who);
-            outline_btn_sm("+ Add days").on_press(Message::ExtraVacation(open))
-        }
+    // "Cancel" is in the form: here the second click of a double click would close it again.
+    let button = (is_own && form.is_none()).then(|| {
+        let open = ExtraVacationMsg::Open(who);
+        outline_btn_sm("+ Add days").on_press(Message::ExtraVacation(open))
     });
     let heading = row![
         section_heading(format!("Extra vacation days {year}")),
@@ -123,7 +120,12 @@ fn form_card(form: &ExtraVacationForm) -> Element<'_, Message> {
                 ExtraVacationMsg::NoteChanged
             ),
             error,
-            primary_btn("Add days").on_press(save()),
+            row![
+                primary_btn("Add days").on_press(save()),
+                card_btn_sm("Cancel").on_press(Message::ExtraVacation(ExtraVacationMsg::Cancel)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ]
         .spacing(8),
     )
