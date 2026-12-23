@@ -30,8 +30,8 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year_row = year_nav_row(state, impersonating);
 
     let task_ids = state
-        .impersonated_member()
-        .map_or(&state.settings.holiday_task_ids, |m| &m.holiday_task_ids);
+        .vacation_tasks(state.shown_person())
+        .unwrap_or_default();
 
     // Guard: no holiday tasks configured
     if task_ids.is_empty() {

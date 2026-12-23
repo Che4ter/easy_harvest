@@ -296,12 +296,8 @@ impl EasyHarvest {
 
     /// What counts as vacation of `who` by the settings now, for the list and for each change.
     fn vacation_scope(&self, who: Person) -> Option<VacationScope> {
-        let task_ids = match who {
-            Person::Own => &self.settings.holiday_task_ids,
-            Person::Member(id) => &self.team_settings.member(id)?.holiday_task_ids,
-        };
         Some(VacationScope {
-            task_ids: task_ids.clone(),
+            task_ids: self.vacation_tasks(who)?.to_vec(),
             first_work_day: self.first_work_day(who),
         })
     }

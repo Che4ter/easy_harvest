@@ -1013,6 +1013,7 @@ async fn the_statistics_page_stores_no_carryover() {
 mod adjusted;
 mod any_order;
 mod extra_vacation;
+mod tasks_of_the_lead;
 mod two_computers;
 mod typed;
 mod vacation_days;

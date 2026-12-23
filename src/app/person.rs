@@ -8,6 +8,8 @@ use crate::ui::{Decimals, unsigned};
 use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
+use easy_harvest_core::state::settings::Settings;
+use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::time::Date;
 
 #[cfg(test)]
@@ -81,7 +83,30 @@ pub(super) fn vacation_text(days: f64, daily_hours: f64) -> String {
     format!("{days}d ({hours}h)")
 }
 
+/// The tasks that count as vacation of `who`: a member without own ones, added before the team
+/// lead had chosen any, has those of the lead. `None` for someone who is not in the team.
+pub(super) fn vacation_tasks<'a>(
+    who: Person,
+    settings: &'a Settings,
+    team: &'a TeamSettings,
+) -> Option<&'a [i64]> {
+    let own = match who {
+        Person::Own => &settings.holiday_task_ids,
+        Person::Member(id) => &team.member(id)?.holiday_task_ids,
+    };
+    Some(if own.is_empty() {
+        &settings.holiday_task_ids
+    } else {
+        own
+    })
+}
+
 impl EasyHarvest {
+    /// See [`vacation_tasks`].
+    pub(crate) fn vacation_tasks(&self, who: Person) -> Option<&[i64]> {
+        vacation_tasks(who, &self.settings, &self.team_settings)
+    }
+
     /// Whose data the pages show: the viewed team member, else the signed-in user.
     pub(crate) fn shown_person(&self) -> Person {
         self.impersonated_member()
@@ -172,28 +197,25 @@ impl EasyHarvest {
             return None;
         }
         let hours = self.work_hours(who);
-        let (user_id, days_per_year, first_work_day, carryover, holiday_task_ids, adjustments) =
-            match who {
-                Person::Own => (
-                    self.harvest_user_id,
-                    self.settings.total_holiday_days_per_year,
-                    self.settings.first_work_day,
-                    &self.settings.carryover,
-                    &self.settings.holiday_task_ids,
-                    &*self.overtime_adjustments,
-                ),
-                Person::Member(id) => {
-                    let member = self.team_settings.member(id)?;
-                    (
-                        Some(id),
-                        member.total_holiday_days_per_year,
-                        member.first_work_day,
-                        &member.carryover,
-                        &member.holiday_task_ids,
-                        &member.overtime_adjustments,
-                    )
-                }
-            };
+        let (user_id, days_per_year, first_work_day, carryover, adjustments) = match who {
+            Person::Own => (
+                self.harvest_user_id,
+                self.settings.total_holiday_days_per_year,
+                self.settings.first_work_day,
+                &self.settings.carryover,
+                &*self.overtime_adjustments,
+            ),
+            Person::Member(id) => {
+                let member = self.team_settings.member(id)?;
+                (
+                    Some(id),
+                    member.total_holiday_days_per_year,
+                    member.first_work_day,
+                    &member.carryover,
+                    &member.overtime_adjustments,
+                )
+            }
+        };
         let carried = self.carried_into(who, year, carryover, &hours);
         let is_past = year < self.now.date().year();
         let result = self
@@ -207,7 +229,7 @@ impl EasyHarvest {
                 .unwrap_or(days_per_year),
             hours,
             carried,
-            holiday_task_ids: holiday_task_ids.clone(),
+            holiday_task_ids: self.vacation_tasks(who)?.to_vec(),
             first_work_day,
             adjustments: adjustments.adjustments_total(year),
             extra_days: self
