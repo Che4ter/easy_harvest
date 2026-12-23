@@ -50,7 +50,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `tasks.rs` | startup and background tasks; every request for time entries names a user | `own_requests` |
 | `update_check.rs` | the release check: passes the app's version, repository URL and channel to the update crate at the start, once a day and when the channel of the settings changes; what each result does to the offer; nothing is asked while the file `updates-off` lies beside the program | `UpdateState`, `UpdateCheck`, `UpdateSchedule` |
 | `subscription.rs` | timers, window and tray events | maps `TrayEvent` to `Message` |
-| `view.rs` | the window: the navigation and the banners around the open page | |
+| `view.rs` | the window: the navigation, which takes a second line when the window is too narrow for one, and the banners around the open page | |
 | `assignments.rs` | the project assignments, from the cache or from Harvest | |
 | `entry_save.rs` | the create and update requests of the entry form and their results | |
 | `running_timer.rs` | a Harvest timer running since an earlier day (shown by `ui::running_notice` on today's day view) | `RunningSince` |

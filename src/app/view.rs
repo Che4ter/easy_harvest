@@ -1,7 +1,7 @@
 use super::{
-    Color, EasyHarvest, Element, Message, NavMsg, Page, Space, TeamMsg, UnsubmittedMsg,
-    UpdateState, billable_view, button, container, day_view, project_tracking_view, row,
-    settings_view, stats_view, team_view, text, vacation_view, window, without_full_stop,
+    Color, EasyHarvest, Element, Message, NavMsg, Page, TeamMsg, UnsubmittedMsg, UpdateState,
+    billable_view, button, container, day_view, project_tracking_view, row, settings_view,
+    stats_view, team_view, text, vacation_view, window, without_full_stop,
 };
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use crate::ui::{
@@ -121,22 +121,28 @@ fn nav_button_style(active: bool, disabled: bool) -> button::Style {
     }
 }
 
+/// Narrow enough for all seven buttons on one line in a new window.
+const NAV_BUTTON_PADDING: [u16; 2] = [6, 10];
+
+const NAV_SPACING: f32 = 4.0;
+
+/// The pages on the left, in as many lines as they need, and the settings on the right.
 fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element<'static, Message> {
     let btn = |label: &'static str, page: Page, active: bool, disabled: bool| {
         let style = nav_button_style(active, disabled);
         button(text(label).font(FONT_MEDIUM).size(13))
             .style(move |_, _| style)
-            .padding([6, 14])
+            .padding(NAV_BUTTON_PADDING)
             .on_press_maybe((!disabled).then_some(Message::Nav(NavMsg::PageChanged(page))))
     };
 
     let settings_active = *current == Page::Settings;
     let settings_btn = button(text("Settings").font(FONT_MEDIUM).size(13))
         .style(move |_, _| nav_button_style(settings_active, false))
-        .padding([6, 12])
+        .padding(NAV_BUTTON_PADDING)
         .on_press(Message::Nav(NavMsg::PageChanged(Page::Settings)));
 
-    let mut nav_row = row![
+    let mut pages = row![
         btn("Day", Page::Day, *current == Page::Day, false),
         btn(
             "Vacation",
@@ -158,17 +164,16 @@ fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element
             impersonating
         ),
     ]
-    .spacing(6)
-    .align_y(iced::Alignment::Center);
+    .spacing(NAV_SPACING)
+    .width(iced::Length::Fill);
 
     if team_lead_mode {
-        nav_row = nav_row.push(btn("Team", Page::Team, *current == Page::Team, false));
+        pages = pages.push(btn("Team", Page::Team, *current == Page::Team, false));
     }
 
-    nav_row = nav_row.push(Space::new().width(iced::Length::Fill));
-    nav_row = nav_row.push(settings_btn);
+    let pages = pages.wrap().vertical_spacing(NAV_SPACING);
 
-    container(nav_row)
+    container(row![pages, settings_btn].spacing(NAV_SPACING))
         .style(|_| container::Style {
             background: Some(iced::Background::Color(SURFACE)),
             ..Default::default()

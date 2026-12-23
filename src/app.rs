@@ -1,4 +1,4 @@
-use iced::widget::{Space, button, container, row, text};
+use iced::widget::{button, container, row, text};
 use iced::{self, Color, Element, Subscription, Task, Theme, font, keyboard, window};
 
 use crate::ui::{
@@ -376,9 +376,17 @@ fn app_theme() -> Theme {
 
 // ── Run ───────────────────────────────────────────────────────────────────────
 
+/// The Inter weights the app uses.
+const FONTS: [&[u8]; 2] = [
+    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+];
+
 fn window_settings() -> window::Settings {
     window::Settings {
         size: iced::Size::new(520.0, 720.0),
+        // Narrower, the rows of the pensum list in the settings run over their card.
+        min_size: Some(iced::Size::new(480.0, 480.0)),
         resizable: true,
         decorations: true,
         // Intercept close on Linux/Windows so the tray can keep the process
@@ -412,11 +420,12 @@ pub fn run() -> iced::Result {
     // Use `daemon` instead of `application` so the process (and tray icon)
     // stays alive when the window is closed.  The initial window is opened
     // manually inside `EasyHarvest::new`.
+    let [regular, medium] = FONTS;
     iced::daemon(EasyHarvest::new, EasyHarvest::update, EasyHarvest::view)
         .title(window_title)
         .theme(window_theme)
-        .font(include_bytes!("../assets/fonts/Inter-Regular.ttf").as_slice())
-        .font(include_bytes!("../assets/fonts/Inter-Medium.ttf").as_slice())
+        .font(regular)
+        .font(medium)
         .subscription(EasyHarvest::subscription)
         .run()
 }
