@@ -74,6 +74,7 @@ fn days_and_hours_take_a_comma_a_point_and_a_minus() {
     assert_eq!(parse_overtime(" -4,5 "), Some(-4.5));
     assert_eq!(parse_overtime("12.5"), Some(12.5));
     assert_eq!(parse_overtime("-1000"), Some(-1000.0));
+    assert_eq!(parse_overtime("\u{2212}1'000"), Some(-1000.0));
     assert_eq!(parse_vacation_days("2.5"), Some(2.5));
     assert_eq!(parse_vacation_days("0"), Some(0.0));
     assert_eq!(parse_vacation_days("100"), Some(100.0));

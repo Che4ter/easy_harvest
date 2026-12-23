@@ -37,9 +37,29 @@ pub(crate) fn percentage_text(pensum: Percentage) -> String {
     field_text(pensum.share() * 100.0)
 }
 
+/// What sets thousands apart: the straight and the curly apostrophe, and the thin and the
+/// unbreakable spaces of Word and Excel.
+const THOUSANDS: [char; 5] = ['\'', '\u{2019}', '\u{2009}', '\u{202f}', '\u{a0}'];
+
+/// A number typed with a point or a comma, or copied from Word or Excel, which write a longer
+/// minus and set thousands apart.
+pub(super) fn typed_number(text: &str) -> Option<f64> {
+    let text = text.trim().replace(',', ".");
+    let text = text.replace(['\u{2212}', '\u{2013}'], "-");
+    if !text.contains(THOUSANDS) {
+        return text.parse().ok();
+    }
+    let whole = text.split('.').next()?.trim_start_matches('-');
+    let mut groups = whole.split(THOUSANDS);
+    let first = groups.next()?.len();
+    let are_thousands = (1..=3).contains(&first) && groups.all(|group| group.len() == 3);
+    let number = text.replace(THOUSANDS, "").parse().ok();
+    number.filter(|_| are_thousands)
+}
+
 /// A pensum typed in percent, with a point or a comma; `None` unless it is 1 to 100.
 pub(super) fn parse_percentage(text: &str) -> Option<Percentage> {
-    let percent: f64 = text.trim().replace(',', ".").parse().ok()?;
+    let percent = typed_number(text)?;
     let is_allowed = (1.0..=100.0).contains(&percent);
     Percentage::new(percent / 100.0).filter(|_| is_allowed)
 }
@@ -370,6 +390,31 @@ mod tests {
         assert_eq!(field_text(stored), "13.6667");
         assert_eq!(field_value("13.6667", 13.6667, stored), stored);
         assert_eq!(field_value("14", 14.0, stored), 14.0);
+    }
+
+    #[test]
+    fn a_number_can_be_copied_from_word_or_excel() {
+        for (typed, number) in [
+            (" 12,5 ", 12.5),
+            ("-4.5", -4.5),
+            // The long minus and the dash that Word makes of it.
+            ("\u{2212}4.5", -4.5),
+            ("\u{2013}4,5", -4.5),
+            ("1'000", 1000.0),
+            ("-1\u{2019}000.5", -1000.5),
+            ("1\u{2009}000", 1000.0),
+            ("1\u{202f}000", 1000.0),
+            ("1\u{a0}000", 1000.0),
+            ("1'234'567", 1_234_567.0),
+        ] {
+            assert_eq!(typed_number(typed), Some(number), "{typed}");
+        }
+        // Not thousands: nobody knows what was meant.
+        for typed in [
+            "12'5", "'500", "1'0000", "1'", "4'-5", "1''000", "1000'000", "x", "",
+        ] {
+            assert_eq!(typed_number(typed), None, "{typed}");
+        }
     }
 
     const TOO_FAR: &str = "This day is more than a year away. Check the year.";

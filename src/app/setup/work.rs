@@ -2,7 +2,7 @@
 //! not fit.
 
 use super::{SetupReason, SetupStep, StartForm, TaskChoice};
-use crate::app::profile::{field_text, field_value, parse_percentage};
+use crate::app::profile::{field_text, field_value, parse_percentage, typed_number};
 use crate::app::{EasyHarvest, Message, Person, Task, ValidatedProfile, percentage_text};
 use easy_harvest_core::pensum::Percentage;
 
@@ -45,11 +45,6 @@ fn preselected_task(tasks: &[(i64, String, String)]) -> Option<i64> {
 /// Hours for reading, with at most two decimals.
 fn hours_text(hours: f64) -> String {
     field_text((hours * 100.0).round() / 100.0)
-}
-
-/// A number typed with a point or a comma.
-fn typed_number(text: &str) -> Option<f64> {
-    text.trim().replace(',', ".").parse().ok()
 }
 
 /// The values the page asks about.
