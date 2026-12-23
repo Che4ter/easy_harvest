@@ -92,7 +92,15 @@ impl EasyHarvest {
             col = col.push(unsubmitted_banner(self));
         }
 
-        if let Some(banner) = update_banner(&self.update_state) {
+        let update = if self.is_update_waiting_for_form() {
+            Some(update_strip(
+                UPDATE_WAITS.into(),
+                Some(("Restart now", true)),
+            ))
+        } else {
+            update_banner(&self.update_state)
+        };
+        if let Some(banner) = update {
             col = col.push(banner);
         }
 
@@ -349,6 +357,9 @@ fn error_banner<'a>(msg: impl text::IntoFragment<'a>) -> Element<'a, Message> {
         .into()
 }
 
+/// What the banner says while a downloaded version waits for a form.
+const UPDATE_WAITS: &str = "The update is ready. The app restarts when the open form is closed.";
+
 /// What the update banner says; `None` without a banner.
 fn update_text(state: &UpdateState) -> Option<String> {
     Some(match state {
@@ -386,10 +397,16 @@ const fn update_button(state: &UpdateState) -> Option<(&'static str, bool)> {
 }
 
 fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
-    let status_text = update_text(state)?;
+    Some(update_strip(update_text(state)?, update_button(state)))
+}
 
+/// The strip with `status_text`, the button of the update and the way to the release.
+fn update_strip(
+    status_text: String,
+    button: Option<(&'static str, bool)>,
+) -> Element<'static, Message> {
     let mut actions = row![].spacing(8).align_y(iced::Alignment::Center);
-    if let Some((label, can_press)) = update_button(state) {
+    if let Some((label, can_press)) = button {
         actions = actions.push(update_button_el(
             label,
             can_press.then_some(Message::StartUpdate),
@@ -397,27 +414,25 @@ fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
     }
     actions = actions.push(banner_btn("View release →", Message::OpenReleases));
 
-    Some(
-        container(
-            row![
-                text(status_text)
-                    .font(FONT_REGULAR)
-                    .size(13)
-                    .color(Color::WHITE)
-                    .width(iced::Length::Fill),
-                actions,
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center),
-        )
-        .style(|_| container::Style {
-            background: Some(iced::Background::Color(ACCENT)),
-            ..Default::default()
-        })
-        .padding([6, 16])
-        .width(iced::Length::Fill)
-        .into(),
+    container(
+        row![
+            text(status_text)
+                .font(FONT_REGULAR)
+                .size(13)
+                .color(Color::WHITE)
+                .width(iced::Length::Fill),
+            actions,
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center),
     )
+    .style(|_| container::Style {
+        background: Some(iced::Background::Color(ACCENT)),
+        ..Default::default()
+    })
+    .padding([6, 16])
+    .width(iced::Length::Fill)
+    .into()
 }
 
 fn update_button_el(label: &'static str, on_press: Option<Message>) -> Element<'static, Message> {

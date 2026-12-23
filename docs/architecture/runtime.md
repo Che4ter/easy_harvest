@@ -465,7 +465,9 @@ whether it is shown.
    release's declared size (at most 64 MiB).
 3. `Message::UpdateDownloaded` checks the bytes against the release's SHA-256
    digest. A mismatch ends in `UpdateState::Failed`; a match moves to
-   `Installing`, once no booking is under way any more (see above).
+   `Installing`, once no booking is under way any more (see above) and no form is open, because
+   the restart would take away what is typed. The banner says so, and its button "Restart now"
+   does not wait for the form (`must_update_wait`, `on_update_pressed` in `src/app/leaving.rs`).
 4. `install_and_relaunch` writes and syncs a temporary file next to the executable, swaps
    it in by renaming (`easy_harvest_update::swap`; the previous version stays as
    `<name>.old`), starts the new process and watches it for three seconds; on success the

@@ -2,10 +2,11 @@ use super::super::harvest_stub::{
     NOBODY, client, connected, entry, entry_json, entry_msg, messages, no_entries, stub,
 };
 use super::super::{
-    CreatedEntry, EntryMsg, NavMsg, Page, SaveError, SaveRequest, VacationBookingError, VacationMsg,
+    CreatedEntry, EntryMsg, ExtraVacationMsg, NavMsg, Page, Person, ProjectTrackingMsg, SaveError,
+    SaveRequest, SettingsMsg, StatsMsg, TeamMsg, VacationBookingError, VacationMsg, WorkDayMsg,
 };
 use super::*;
-use crate::app::drawn::shown;
+use crate::app::drawn::{double_click, shown};
 use crate::logging::capture::capture_log;
 use easy_harvest_update::installer::UpdateAssets;
 use iced::futures::{FutureExt, StreamExt};
@@ -493,6 +494,96 @@ async fn an_update_is_installed_after_the_booking() {
     drop(app.update(booked(Err(failure))));
     drop(app.update(finished(Change::Vacation)));
     assert!(matches!(app.update_state, UpdateState::Available { .. }));
+}
+
+/// How a form is opened, and how it is closed again.
+type Form = (fn(&mut EasyHarvest), fn(&mut EasyHarvest));
+
+const FORMS: [Form; 8] = [
+    (
+        |app| send(app, entry_msg(EntryMsg::ShowForm)),
+        |app| send(app, entry_msg(EntryMsg::CancelForm)),
+    ),
+    (
+        |app| send(app, Message::Vacation(VacationMsg::ShowForm)),
+        |app| send(app, Message::Vacation(VacationMsg::HideForm)),
+    ),
+    (
+        |app| send(app, Message::ProjectTracking(ProjectTrackingMsg::ShowForm)),
+        |app| send(app, Message::ProjectTracking(ProjectTrackingMsg::HideForm)),
+    ),
+    (
+        |app| send(app, Message::Stats(StatsMsg::ShowAdjForm)),
+        |app| send(app, Message::Stats(StatsMsg::HideAdjForm)),
+    ),
+    (
+        |app| send(app, Message::Team(TeamMsg::AdjShowForm(9))),
+        |app| send(app, Message::Team(TeamMsg::AdjHideForm(9))),
+    ),
+    (
+        |app| {
+            let open = ExtraVacationMsg::Open(Person::Own);
+            send(app, Message::ExtraVacation(open));
+        },
+        |app| send(app, Message::ExtraVacation(ExtraVacationMsg::Cancel)),
+    ),
+    (
+        |app| send(app, Message::Settings(SettingsMsg::TemplateAddOpen)),
+        |app| send(app, Message::Settings(SettingsMsg::TemplateAddCancel)),
+    ),
+    (
+        |app| send(app, Message::WorkDay(WorkDayMsg::EditStart)),
+        |app| send(app, Message::WorkDay(WorkDayMsg::EditCancel)),
+    ),
+];
+
+fn send(app: &mut EasyHarvest, message: Message) {
+    drop(app.update(message));
+}
+
+const WAITS_FOR_FORM: &str = "The update is ready. The app restarts when the open form is closed.";
+
+/// The download takes a while, and the restart would take away what is typed meanwhile.
+#[tokio::test]
+async fn an_update_waits_until_the_open_form_is_closed() {
+    for (nr, (open, close)) in FORMS.into_iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        app.settings.holiday_task_ids = vec![1];
+        open(&mut app);
+        download(&mut app);
+        send(&mut app, Message::WorkDay(WorkDayMsg::Tick));
+        assert!(!app.is_installing(), "form {nr}");
+        let texts = shown(&app).await;
+        for text in [WAITS_FOR_FORM, "Restart now"] {
+            assert!(texts.iter().any(|shown| shown == text), "{nr}: {texts:?}");
+        }
+        close(&mut app);
+        assert!(app.is_installing(), "form {nr}");
+    }
+}
+
+#[tokio::test]
+async fn pressing_again_restarts_with_an_open_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    send(&mut app, entry_msg(EntryMsg::ShowForm));
+    download(&mut app);
+    double_click(&mut app, "Restart now").await;
+    assert!(app.is_installing());
+
+    // Not while Harvest has not answered.
+    let (mut app, _booking) = booking(dir.path(), NOBODY);
+    send(&mut app, entry_msg(EntryMsg::ShowForm));
+    download(&mut app);
+    send(&mut app, Message::StartUpdate);
+    assert!(!app.is_installing());
+    assert!(app.leaving_notice().is_some());
+    send(&mut app, booked(Ok(())));
+    send(&mut app, finished(Change::Vacation));
+    assert!(!app.is_installing());
+    send(&mut app, Message::StartUpdate);
+    assert!(app.is_installing());
 }
 
 #[tokio::test]

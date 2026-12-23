@@ -227,7 +227,7 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            Message::StartUpdate => self.on_start_update(),
+            Message::StartUpdate => self.on_update_pressed(),
 
             Message::UpdateDownloaded(result) => self.on_update_downloaded(result),
 
@@ -347,7 +347,7 @@ impl EasyHarvest {
         Task::batch([followed, setup, shown, profile])
     }
 
-    /// Verifies the checksum, then installs and relaunches on the blocking pool.
+    /// Verifies the checksum, then installs, unless something has to end first.
     pub(super) fn on_update_downloaded(
         &mut self,
         result: Result<Vec<u8>, String>,
@@ -369,21 +369,11 @@ impl EasyHarvest {
                     };
                     return Task::none();
                 }
-                if self.change_under_way().is_some() {
+                if self.must_update_wait() {
                     self.leaving.keep_update(bytes);
                     return Task::none();
                 }
-                self.update_state = UpdateState::Installing { tag, assets };
-                Task::perform(
-                    async move {
-                        tokio::task::spawn_blocking(move || {
-                            easy_harvest_update::installer::install_and_relaunch(&bytes)
-                        })
-                        .await
-                        .unwrap_or_else(|e| install_join_failure(&e))
-                    },
-                    Message::UpdateInstalled,
-                )
+                self.install_update(bytes)
             }
             Err(reason) => {
                 self.update_state = UpdateState::Failed {
@@ -394,6 +384,27 @@ impl EasyHarvest {
                 Task::none()
             }
         }
+    }
+
+    /// Installs the checked `bytes` and relaunches on the blocking pool.
+    pub(super) fn install_update(&mut self, bytes: Vec<u8>) -> Task<Message> {
+        let UpdateState::Downloading { tag, assets } = &self.update_state else {
+            return Task::none();
+        };
+        self.update_state = UpdateState::Installing {
+            tag: tag.clone(),
+            assets: assets.clone(),
+        };
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    easy_harvest_update::installer::install_and_relaunch(&bytes)
+                })
+                .await
+                .unwrap_or_else(|e| install_join_failure(&e))
+            },
+            Message::UpdateInstalled,
+        )
     }
 
     /// Ends the app for the new version, or says what the user can do now.

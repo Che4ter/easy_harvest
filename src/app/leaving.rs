@@ -102,7 +102,7 @@ impl Leaving {
         self.failure = Some(text);
     }
 
-    /// Keeps a downloaded version until the changes are through.
+    /// Keeps a downloaded version until the changes are through and no form is open.
     pub(super) fn keep_update(&mut self, bytes: Vec<u8>) {
         self.update = Some(bytes);
     }
@@ -119,6 +119,41 @@ impl EasyHarvest {
     pub(super) fn change_under_way(&self) -> Option<Change> {
         let first = self.leaving.running.first().copied();
         first.or_else(|| self.is_correcting_bookings().then_some(Change::Correction))
+    }
+
+    /// Whether a downloaded version has to wait: for a change under way, or for a form, because the
+    /// restart takes away what is typed in it.
+    pub(super) fn must_update_wait(&self) -> bool {
+        self.change_under_way().is_some() || self.has_open_form()
+    }
+
+    /// Whether a form is open that can be closed; the fields in the settings always are there.
+    fn has_open_form(&self) -> bool {
+        self.entry_form.is_some()
+            || self.vacation.form.is_some()
+            || self.project_tracking.form.is_some()
+            || self.overtime_adj_form.is_some()
+            || self.pensum.edit.is_some()
+            || self.template_form.open
+            || self.work_day_edit.edit_mode
+            || !self.team.adjustment_forms.is_empty()
+    }
+
+    /// Whether only the open form keeps the downloaded version from being installed.
+    pub(super) fn is_update_waiting_for_form(&self) -> bool {
+        let is_ready = matches!(self.update_state, UpdateState::Downloading { .. })
+            && self.leaving.update.is_some();
+        is_ready && self.change_under_way().is_none()
+    }
+
+    /// The button in the banner of the update: starts the download, or installs the version that
+    /// waits, also with an open form.
+    pub(super) fn on_update_pressed(&mut self) -> Task<Message> {
+        let is_waiting = self.is_update_waiting_for_form();
+        match self.leaving.update.take_if(|_| is_waiting) {
+            Some(bytes) => self.install_update(bytes),
+            None => self.on_start_update(),
+        }
     }
 
     /// Whether the new version is being put in place: the app is about to end, so nothing may
@@ -165,7 +200,7 @@ impl EasyHarvest {
         }
     }
 
-    /// After every message: quits or installs what was waiting for a change that is through now. A
+    /// After every message: quits or installs when nothing is in the way any more. A
     /// change that failed ends the waiting, because its error would close with the window.
     pub(super) fn leave_when_done(&mut self) -> Task<Message> {
         if let Some(failure) = self.leaving.failure.take() {
@@ -176,6 +211,9 @@ impl EasyHarvest {
         }
         if self.leaving.wish.is_some() {
             return iced::exit();
+        }
+        if self.must_update_wait() {
+            return Task::none();
         }
         match self.leaving.update.take() {
             Some(bytes) => self.on_update_downloaded(Ok(bytes)),
