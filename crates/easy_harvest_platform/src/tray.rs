@@ -207,12 +207,19 @@ mod platform {
         let wayland = gtk::gdk::Display::default()
             .is_some_and(|display| display.type_().name() == "GdkWaylandDisplay");
         if wayland {
-            watch_name(events);
+            watch_name(
+                gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE),
+                events,
+            );
         }
     }
 
-    /// Reports [`TrayEvent::HostFound`] or [`TrayEvent::HostGone`] for the owner of [`TRAY_HOST`].
-    fn watch_name(events: &UnboundedSender<TrayEvent>) {
+    /// Reports [`TrayEvent::HostFound`] or [`TrayEvent::HostGone`] for the owner of [`TRAY_HOST`]
+    /// on the session bus `bus`.
+    pub(super) fn watch_name(
+        bus: Result<gio::DBusConnection, gtk::glib::Error>,
+        events: &UnboundedSender<TrayEvent>,
+    ) {
         // Weak: the watch must not keep the channel open after the tray thread has ended.
         let report = |events: &WeakUnboundedSender<TrayEvent>, event| {
             if let Some(events) = events.upgrade()
@@ -222,7 +229,7 @@ mod platform {
             }
         };
         let (found, gone) = (events.downgrade(), events.downgrade());
-        match gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
+        match bus {
             Ok(bus) => {
                 gio::bus_watch_name_on_connection(
                     &bus,
@@ -499,6 +506,9 @@ impl Tray {
         self.cmds.send(TrayCommand::UpdatePhase(phase));
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod host_tests;
 
 #[cfg(test)]
 mod tests {
