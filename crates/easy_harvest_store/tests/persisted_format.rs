@@ -276,10 +276,11 @@ const PENSUM_HISTORY: &str = r#"{
     "changes": { "2025-03-01": { "percentage": 0.9 }, "2026-07-01": { "percentage": 0.8 } },
     "mirrored": 0.8,
     "carryover": {
-      "2025": { "vacation_days": 2.5, "overtime_hours": -3.25, "adopted": true },
-      "2026": { "vacation_days": 3.0, "overtime_hours": 12.5, "adopted": false }
+      "2025": { "vacation_days": 2.5, "overtime_hours": -3.25, "adopted": true, "vacation_days_per_year": 25 },
+      "2026": { "vacation_days": 3.0, "overtime_hours": 12.5, "adopted": false, "vacation_days_per_year": 27 }
     },
-    "recalculate_from": null
+    "recalculate_from": null,
+    "computed_for": { "first_work_day": "2024-04-01", "weekly_hours": 41.0 }
   },
   "members": {
     "4001": { "initial": 0.6, "changes": {}, "mirrored": 0.6, "carryover": {}, "recalculate_from": 2025 }
