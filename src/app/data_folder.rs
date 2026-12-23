@@ -6,6 +6,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::settings_save::SettingsWrites;
+use super::setup::FiguresOf;
 use super::{EasyHarvest, Message, SettingsMsg, Task};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::bootstrap::{BootstrapConfig, FOLDER_NAME, default_data_dir};
@@ -312,6 +313,8 @@ impl EasyHarvest {
         self.pensum.set_settings_known(true);
         found.autostart = self.settings.autostart;
         let account = std::mem::replace(&mut self.settings, found).account_id;
+        // As after a start with that folder.
+        self.set_figures_of(FiguresOf::User);
         self.settings_form.web_address_input = self
             .settings
             .harvest_web_address

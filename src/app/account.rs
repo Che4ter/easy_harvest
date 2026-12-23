@@ -189,6 +189,7 @@ impl EasyHarvest {
             self.settings.account_id = String::new();
             self.forget_web_address();
         }
+        self.forget_whose_figures();
         self.connect = self.connect.after_logout();
         self.error_banner = None;
         self.save_settings_or_warn();

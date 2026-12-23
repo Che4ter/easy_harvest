@@ -10,9 +10,11 @@ use crate::app::{ExtraVacationMsg, StatsMsg, UpdateState, VacationMsg};
 use easy_harvest_core::models::TimeEntry;
 
 mod later;
+mod whose;
 
 const BAR: &str = "Easy Harvest does not know from when to count. Without that nothing is carried into a new year.";
 const USED: &str = "The app has used these values until now.";
+const FOLDER: &str = "These values are from the settings in this folder. If somebody else used them, enter your own.";
 const EARLIER: &str = "Earlier years are not calculated any more.";
 const CHRISTMAS: (i32, u32, u32) = (2026, 12, 23);
 const JANUARY: (i32, u32, u32) = (2027, 1, 4);
@@ -581,10 +583,12 @@ async fn the_values_are_there_after_a_log_in_too() {
         send(&mut app, msg).await;
     }
     assert_eq!(typed(&app), ["17.6", "10"]);
-    assert_shown(&app, USED).await;
+    assert_shown(&app, FOLDER).await;
     send(&mut app, SetupMsg::Next).await;
     finish_question(&mut app).await;
     assert_eq!(figures(&mut app, 2026).await, before);
+    // They have confirmed them.
+    assert_eq!(app.setup.figures_of, FiguresOf::User);
 }
 
 /// Nothing is saved, so everything is as before, on the page and in the files.

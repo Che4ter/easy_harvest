@@ -221,9 +221,10 @@ impl EasyHarvest {
         };
         let adjustments = self.setup.adjustments;
         let today = self.now.date();
-        let until_now = (!self.is_setup_open() && self.setup.figures_of == FiguresOf::User)
-            .then(|| self.year_inputs(Person::Own, today.year()))
-            .flatten();
+        let until_now = (!self.is_setup_open()
+            && !matches!(self.setup.figures_of, FiguresOf::Another(_)))
+        .then(|| self.year_inputs(Person::Own, today.year()))
+        .flatten();
         let tried = self.try_out(|app| {
             let mut brought_along = None;
             if let Some(profile) = &profile {

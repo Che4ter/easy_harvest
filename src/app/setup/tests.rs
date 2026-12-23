@@ -114,6 +114,8 @@ struct Computer {
     log: Log,
     day: Date,
     bookings: Bookings,
+    /// Whose token it is.
+    user: Arc<Mutex<Reply>>,
 }
 
 impl Computer {
@@ -136,6 +138,8 @@ impl Computer {
         };
         let bookings = Bookings::new(Mutex::new(Ok(Vec::new())));
         let known = Arc::clone(&bookings);
+        let user = Arc::new(Mutex::new(chell()));
+        let me = Arc::clone(&user);
         let (url, log) = stub(move |request, _| match request.path.as_str() {
             // The running timer and the days without a submission are asked for without a start.
             path if path.starts_with("/time_entries") && !path.contains("from=") => nothing(),
@@ -152,7 +156,7 @@ impl Computer {
                 Err(status) => (*status, String::new()),
             },
             "/accounts" => next(0, &lookups),
-            "/users/me" => chell(),
+            "/users/me" => me.lock().unwrap().clone(),
             path if path.starts_with("/users/me/project_assignments") => next(1, &tasks),
             _ => nothing(),
         });
@@ -163,6 +167,7 @@ impl Computer {
             log,
             day: d(2026, 12, 23),
             bookings,
+            user,
         }
     }
 

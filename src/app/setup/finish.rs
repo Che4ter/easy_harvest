@@ -1,7 +1,7 @@
 //! The end of the setup: a last look into the data folder, and the first write into it.
 
 use super::look::Anew;
-use super::{Preview, SetupReason, SetupStep, TaskChoice};
+use super::{FiguresOf, Preview, SetupReason, SetupStep, TaskChoice};
 use crate::app::profile::ProfileSaveError;
 use crate::app::{
     EasyHarvest, Message, PensumState, Person, Task, ValidatedProfile, report, without_full_stop,
@@ -115,6 +115,8 @@ impl EasyHarvest {
             return self.start_with_folder();
         }
         self.setup.is_changing = false;
+        // They have confirmed them.
+        self.set_figures_of(FiguresOf::User);
         self.fill_profile_form();
         let jobs = if self.settings.holiday_task_ids == before.holiday_task_ids {
             jobs

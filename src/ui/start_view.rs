@@ -127,7 +127,7 @@ fn left(state: &EasyHarvest) -> Element<'_, Message> {
         ]
         .spacing(4),
         field(state, StartField::Vacation, "Vacation", Some("days")),
-        caption(state.setup.start.hint()),
+        caption(state.start_hint()),
         earlier,
     ]
     .spacing(SECTION_GAP)

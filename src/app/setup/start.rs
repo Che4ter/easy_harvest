@@ -123,7 +123,7 @@ impl StartForm {
     }
 
     /// What the page says about the two fields.
-    pub(crate) fn hint(&self) -> String {
+    pub(super) fn hint(&self) -> String {
         match self.known {
             None => "Nothing left: enter 0. Not known yet: enter 0 and correct it later in Settings → Carryover.".to_owned(),
             Some(known) if is_something(known) => {

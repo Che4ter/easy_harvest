@@ -140,7 +140,9 @@ Until then everything works and shows as today. The bar can be closed until the 
   What the app carries into it now is in the fields: `The app has used these values until now.` (in place of "Nothing left: enter 0 …"). When that is
   nothing: `Until now the app carried nothing into 2026. Enter what you had left, or 0.` A figure that changes while the page is open changes in a field nobody has touched. Whoever confirms them keeps the balance to the last digit, also when a value is
   beyond what can be typed. Whoever answers only in January gets the figures of the year before unchanged, and what it left is now carried into the new one.
-- After a log in without a start day the fields hold the same. They are empty, and page 5 compares nothing, when the account is known to be another one.
+- After a log in without a start day the fields hold the same. They are empty, and page 5 compares nothing, when it is known to be another person: another account, or another
+  user of the same one. Whoever comes back to the first account before the app is closed finds the figures again. After a log out, or when nothing
+  tells who used the app, page 4 says instead of "The app has used …": `These values are from the settings in this folder. If somebody else used them, enter your own.`
 - Page 5 compares: `By yesterday that gives +17.6 h overtime, as until now.` or `By yesterday that gives +5.0 h overtime. Until now it was +17.6 h.` When other days are left: `… 7.6 are left. Until now it was 30.` Nothing is saved before "Start".
 - Price: years before the start show no balance any more. Page 4 says so: `Earlier years are not calculated any more.`
 

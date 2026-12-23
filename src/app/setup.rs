@@ -28,6 +28,7 @@ pub(crate) use look::FolderState;
 pub(super) use look::unfinished;
 pub use preview::Balance;
 pub(crate) use preview::Preview;
+pub(super) use question::FiguresOf;
 pub use start::Since;
 pub(crate) use start::{StartField, StartForm};
 pub(crate) use work::{VacationTask, Work};
@@ -76,15 +77,6 @@ pub(crate) enum SetupReason {
     Login,
     /// Somebody who is logged in answers since when to count. The other pages stay open.
     StartDay,
-}
-
-/// Whose carryovers the app has.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum FiguresOf {
-    #[default]
-    User,
-    /// Somebody of another Harvest account than before has connected since the start.
-    AnotherAccount,
 }
 
 /// The task somebody books vacation on.
@@ -417,14 +409,6 @@ impl EasyHarvest {
         self.follow_preview().unwrap_or_else(Task::none)
     }
 
-    /// Before the settings get the account somebody connects with.
-    pub(super) fn meet_account(&mut self, account: &str) {
-        let known = &self.settings.account_id;
-        if !known.is_empty() && known != account {
-            self.setup.figures_of = FiguresOf::AnotherAccount;
-        }
-    }
-
     /// Goes to the page after the connection. Whoever `is_same_person` or `is_usual_account` has
     /// confirmed the values before.
     pub(super) fn follow_connection(
@@ -488,6 +472,7 @@ impl EasyHarvest {
         self.start_with_loaded_history();
         // Moves a token out of the plaintext file of an older version.
         self.stored_token();
+        self.take_figures_of_folder();
         if self.settings.account_id != account {
             if !self.settings.account_id.is_empty() {
                 self.forget_web_address();

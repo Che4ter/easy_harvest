@@ -2,11 +2,44 @@
 //! beside the text about years without bookings lets the others count from a later year. Both open
 //! the last two pages of the setup, and nothing is saved before their last button.
 
-use super::{FiguresOf, SetupReason, SetupStep, Since, StartForm};
+use super::{SetupReason, SetupStep, Since, StartForm};
 use crate::app::carryover_form::BroughtAlong;
 use crate::app::{EasyHarvest, Page, Person};
+use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_core::state::pensum_history::{Carried, PersonPensum};
 use easy_harvest_core::time::Date;
+
+/// Whose carryovers the app has.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(in crate::app) enum FiguresOf {
+    /// Those of the user.
+    #[default]
+    User,
+    /// Those of somebody else, who can come back.
+    Another(Owner),
+    /// Nobody can tell: the user has logged out, or no file says who used the app.
+    Unknown(Owner),
+}
+
+/// Who the carryovers belong to, as far as it is known.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(in crate::app) struct Owner {
+    /// Empty when it is not known.
+    account_id: String,
+    user_id: Option<i64>,
+}
+
+impl FiguresOf {
+    fn seen_by(owner: Owner, user: &CacheOwner) -> Self {
+        let is_other_account = !owner.account_id.is_empty() && owner.account_id != user.account_id;
+        match owner.user_id {
+            _ if is_other_account => Self::Another(owner),
+            None => Self::Unknown(owner),
+            Some(id) if id == user.user_id => Self::User,
+            Some(_) => Self::Another(owner),
+        }
+    }
+}
 
 /// Whether it is more than two zeros.
 pub(super) fn is_something(carried: Carried) -> bool {
@@ -73,12 +106,70 @@ impl EasyHarvest {
         }
     }
 
-    /// What the app carries into `year` now, for the fields. Nothing is known of somebody of another
-    /// account: these are the figures of the person before.
+    /// Whose figures the app has once `user` is connected, asked before that. `cached` is whose
+    /// projects are in the cache. The setup of a folder says it at its end.
+    pub(in crate::app) fn figures_for(
+        &self,
+        user: &CacheOwner,
+        cached: Option<&CacheOwner>,
+    ) -> FiguresOf {
+        let owner = match &self.setup.figures_of {
+            FiguresOf::Another(owner) | FiguresOf::Unknown(owner) => owner.clone(),
+            FiguresOf::User => {
+                let account_id = self.settings.account_id.clone();
+                let is_in_use = !account_id.is_empty() && account_id == self.account_id_in_use();
+                let user_id = self.harvest_user_id.filter(|_| is_in_use);
+                let cached = cached.filter(|cached| cached.account_id == account_id);
+                Owner {
+                    user_id: user_id.or(cached.map(|cached| cached.user_id)),
+                    account_id,
+                }
+            }
+        };
+        FiguresOf::seen_by(owner, user)
+    }
+
+    pub(in crate::app) fn set_figures_of(&mut self, whose: FiguresOf) {
+        if !self.is_setup_open() {
+            self.setup.figures_of = whose;
+        }
+    }
+
+    /// At the end of the setup the figures are those of the folder, whose settings name its account.
+    pub(super) fn take_figures_of_folder(&mut self) {
+        let account_id = &self.settings.account_id;
+        let is_other = !account_id.is_empty() && account_id != self.account_id_in_use();
+        self.setup.figures_of = if is_other {
+            FiguresOf::Another(Owner {
+                account_id: account_id.clone(),
+                user_id: None,
+            })
+        } else {
+            FiguresOf::User
+        };
+    }
+
+    /// A log out forgets who it was.
+    pub(in crate::app) fn forget_whose_figures(&mut self) {
+        self.setup.figures_of = FiguresOf::Unknown(Owner::default());
+    }
+
+    /// What the page says about the two fields.
+    pub(crate) fn start_hint(&self) -> String {
+        let is_unknown = matches!(self.setup.figures_of, FiguresOf::Unknown(_));
+        if is_unknown && self.setup.start.known.is_some_and(is_something) {
+            "These values are from the settings in this folder. If somebody else used them, enter your own.".to_owned()
+        } else {
+            self.setup.start.hint()
+        }
+    }
+
+    /// What the app carries into `year` now, for the fields; `None` when it is known that these are
+    /// the figures of another person.
     pub(super) fn known_into(&self, year: i32) -> Option<Carried> {
         let inputs = self.year_inputs(Person::Own, year);
         inputs
-            .filter(|_| self.setup.figures_of == FiguresOf::User)
+            .filter(|_| !matches!(self.setup.figures_of, FiguresOf::Another(_)))
             .map(|inputs| inputs.carried)
     }
 

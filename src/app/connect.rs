@@ -465,11 +465,12 @@ impl EasyHarvest {
         };
         let is_same_person = self.is_same_person(&connected);
         let is_usual_account = self.is_usual_account(&connected);
-        self.meet_account(&connected.owner().account_id);
+        let whose = self.figures_for(&connected.owner(), connected.cached.as_ref());
         let task = self.finish_connect(connected);
         if self.connect.error.is_some() {
             return task;
         }
+        self.set_figures_of(whose);
         let next = self.follow_connection(is_same_person, is_usual_account);
         Task::batch([task, next])
     }
