@@ -39,8 +39,10 @@ impl EasyHarvest {
     /// only after it, so a click acts on the day the user saw.
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.update_by_clock(message);
-        // Any message can change the settings: a save also takes over what another computer wrote.
-        Task::batch([task, self.follow_vacation_scopes()])
+        // Any message can change the settings and the team: a save also takes over what another
+        // computer wrote.
+        let left = self.leave_removed_member();
+        Task::batch([task, left, self.follow_vacation_scopes()])
     }
 
     fn update_by_clock(&mut self, message: Message) -> Task<Message> {

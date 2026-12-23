@@ -13,6 +13,8 @@ use easy_harvest_core::time::Date;
 use easy_harvest_store as store;
 use std::collections::{BTreeMap, HashMap};
 
+mod removed;
+
 // ── Sub-state ────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
@@ -129,11 +131,7 @@ impl EasyHarvest {
     /// back an in-memory change on failure (rather than leave displayed data
     /// diverged from disk) can check it.
     pub(super) fn save_team_or_warn(&mut self) -> bool {
-        match super::stores::save_store(
-            &mut self.team_settings,
-            &self.settings.data_dir,
-            &mut self.error_banner,
-        ) {
+        match self.save_team() {
             Ok(()) => {
                 self.reread_history_if_changed_outside();
                 true
@@ -191,10 +189,20 @@ impl EasyHarvest {
             }
 
             TeamMsg::CarryoverDelete(id, year) => {
-                self.on_carryover_delete(Person::Member(id), year)
+                let who = Person::Member(id);
+                if !self.is_still_in_team_or_warn(who) {
+                    return Task::none();
+                }
+                self.on_carryover_delete(who, year)
             }
 
-            TeamMsg::CarryoverReset(id) => self.on_carryover_reset(Person::Member(id)),
+            TeamMsg::CarryoverReset(id) => {
+                let who = Person::Member(id);
+                if !self.is_still_in_team_or_warn(who) {
+                    return Task::none();
+                }
+                self.on_carryover_reset(who)
+            }
 
             TeamMsg::AdjShowForm(id) => self.on_team_adj_show_form(id),
 
@@ -309,11 +317,7 @@ impl EasyHarvest {
             carryover: BTreeMap::new(),
             overtime_adjustments: OvertimeAdjustmentStore::default(),
         });
-        if let Err(e) = super::stores::save_store(
-            &mut self.team_settings,
-            &self.settings.data_dir,
-            &mut self.error_banner,
-        ) {
+        if let Err(e) = self.save_team() {
             self.team_settings
                 .members
                 .retain(|m| m.harvest_user_id != harvest_user_id);
@@ -334,13 +338,7 @@ impl EasyHarvest {
         self.team_settings
             .members
             .retain(|m| m.harvest_user_id != id);
-        self.team.stats.remove(&id);
-        self.team.adjustment_forms.remove(&id);
-        self.team.first_work_day_inputs.remove(&id);
-        self.close_pensum_edit_of(Person::Member(id));
-        self.pensum.follow_ups.remove(&Person::Member(id));
-        self.carryover_jobs.stop(Person::Member(id));
-        self.invalidate_project_tracking_entries();
+        self.forget_member(id);
         // Delegate to the real exit path: clearing the flag alone would
         // leave the removed member's cached entries, vacation and stats
         // on screen with no read-only banner and every mutation control
@@ -438,6 +436,9 @@ impl EasyHarvest {
                 return Task::none();
             }
         };
+        if !self.is_still_in_team_or_warn(Person::Member(id)) {
+            return Task::none();
+        }
         self.set_member_first_work_day(id, parsed)
     }
 
@@ -448,9 +449,11 @@ impl EasyHarvest {
         result: Result<Option<Date>, String>,
     ) -> Task<Message> {
         match result {
-            Ok(Some(date)) => self.set_member_first_work_day(id, Some(date)),
+            Ok(Some(date)) if self.is_still_in_team(Person::Member(id)) => {
+                self.set_member_first_work_day(id, Some(date))
+            }
             // No entries yet — expected for a brand-new hire, not an error.
-            Ok(None) => Task::none(),
+            Ok(_) => Task::none(),
             Err(e) => {
                 self.error_banner = Some(format!("Auto-detect first work day failed: {e}"));
                 Task::none()
@@ -504,6 +507,9 @@ impl EasyHarvest {
                 return Task::none();
             }
         };
+        if !self.is_still_in_team_or_warn(Person::Member(id)) {
+            return Task::none();
+        }
         let adj_year = validated.date.year();
         if let Some(member) = self.team_settings.member_mut(id) {
             let adj_id = member.overtime_adjustments.next_id;
@@ -536,6 +542,9 @@ impl EasyHarvest {
 
     /// Deletes the member's overtime adjustment, restoring it if the save fails, and refreshes the team.
     fn on_team_adj_delete(&mut self, id: i64, adj_id: u64) -> Task<Message> {
+        if !self.is_still_in_team_or_warn(Person::Member(id)) {
+            return Task::none();
+        }
         let current_year = self.now.date().year();
         let removed: Vec<_> = self.team_settings.member(id).map_or_default(|m| {
             m.overtime_adjustments

@@ -1,0 +1,180 @@
+//! A member removed on another computer while something of theirs is on its way here.
+
+use super::form::{act, fill};
+use super::*;
+
+const GONE: &str = "Sam was removed on another computer, so nothing was changed for them.";
+
+/// A folder with Sam, a change of theirs, an adjustment, and two computers that opened it.
+fn two_computers() -> (tempfile::TempDir, EasyHarvest, EasyHarvest) {
+    let dir = old_folder();
+    edit(dir.path(), "team_settings.json", |team| {
+        let adjustment =
+            serde_json::json!({ "id": 0, "date": "2025-01-10", "hours": 1.0, "reason": "x" });
+        team["members"][0]["overtime_adjustments"] =
+            serde_json::json!({ "next_id": 1, "years": { "2025": [adjustment] } });
+    });
+    let mut app = started(dir.path());
+    plan(&mut app, SAM, d(2025, 1, 10), 60.0);
+    let [here, there] = [(); 2].map(|()| started(dir.path()));
+    (dir, here, there)
+}
+
+fn remove_sam(app: &mut EasyHarvest) {
+    send(app, Message::Team(TeamMsg::RemoveMember(9)));
+}
+
+/// The answer of a job of Sam that runs in `app`.
+fn awaited_answer(app: &mut EasyHarvest) -> Message {
+    send(app, Message::Team(TeamMsg::CarryoverReset(9)));
+    assert!(app.is_carryover_updating(SAM));
+    carryover_answer(app, SAM, BTreeMap::from([(2025, COMPUTED)]))
+}
+
+/// Sam is in no file, and nothing of them is left in `app`.
+fn assert_gone(dir: &Path, app: &EasyHarvest, what: &str) {
+    let team = json(dir, "team_settings.json");
+    assert_eq!(team["members"], serde_json::json!([]), "{what}");
+    let history = json(dir, HISTORY);
+    assert_eq!(history["members"], serde_json::json!({}), "{what}");
+    assert!(app.team_settings.members.is_empty(), "{what}");
+    assert!(app.pensum.edit.is_none(), "{what}");
+    assert!(app.team.adjustment_forms.is_empty(), "{what}");
+    assert!(app.team.first_work_day_inputs.is_empty(), "{what}");
+}
+
+#[test]
+fn the_answer_of_their_job_is_dropped() {
+    let (dir, mut here, mut there) = two_computers();
+    let answer = awaited_answer(&mut here);
+    remove_sam(&mut there);
+    send(&mut here, answer);
+    assert_gone(dir.path(), &here, "job");
+    assert_eq!(here.error_banner, None, "nobody entered anything");
+}
+
+#[test]
+fn a_planned_change_that_comes_into_force_does_not_bring_them_back() {
+    let (dir, mut here, mut there) = two_computers();
+    plan(&mut here, SAM, d(2025, 1, 16), 70.0);
+    remove_sam(&mut there);
+    read_clock_on(&mut here, d(2025, 1, 16));
+    assert_gone(dir.path(), &here, "midnight");
+    assert_eq!(here.error_banner, None);
+}
+
+#[test]
+fn a_detected_first_work_day_is_dropped() {
+    let (dir, mut here, mut there) = two_computers();
+    remove_sam(&mut there);
+    let detected = TeamMsg::FirstWorkDayDetected(9, Ok(Some(d(2023, 1, 1))));
+    send(&mut here, Message::Team(detected));
+    assert_gone(dir.path(), &here, "detected");
+    assert_eq!(here.error_banner, None);
+}
+
+/// What is pressed on a card, and pressing it.
+type Press = (&'static str, fn(&mut EasyHarvest));
+
+/// Everything that saves on their card.
+#[test]
+fn nothing_saved_on_their_card_brings_them_back() {
+    let actions: [Press; 8] = [
+        ("add a change", |app| {
+            act(app, PensumMsg::AddOpen(SAM));
+            fill(app, "01.08.2025", "70");
+            act(app, PensumMsg::Save);
+        }),
+        ("edit a change", |app| {
+            act(app, PensumMsg::EditOpen(SAM, Row::From(d(2025, 1, 10))));
+            act(app, PensumMsg::PercentageChanged("70".into()));
+            act(app, PensumMsg::Save);
+        }),
+        ("delete a change", |app| {
+            act(app, PensumMsg::DeleteAsk(SAM, d(2025, 1, 10)));
+            act(app, PensumMsg::Delete(SAM, d(2025, 1, 10)));
+        }),
+        ("save the first work day", |app| {
+            let typed = TeamMsg::FirstWorkDayInputChanged(9, "01.02.2024".into());
+            send(app, Message::Team(typed));
+            send(app, Message::Team(TeamMsg::FirstWorkDaySave(9)));
+        }),
+        ("delete a carryover", |app| {
+            send(app, Message::Team(TeamMsg::CarryoverDelete(9, 2025)));
+        }),
+        ("recalculate all", |app| {
+            send(app, Message::Team(TeamMsg::CarryoverReset(9)));
+        }),
+        ("add an adjustment", |app| {
+            for msg in [
+                TeamMsg::AdjShowForm(9),
+                TeamMsg::AdjDateChanged(9, "10.01.2025".into()),
+                TeamMsg::AdjHoursChanged(9, "2".into()),
+                TeamMsg::AdjReasonChanged(9, "y".into()),
+                TeamMsg::AdjSubmit(9),
+            ] {
+                send(app, Message::Team(msg));
+            }
+        }),
+        ("delete an adjustment", |app| {
+            send(app, Message::Team(TeamMsg::AdjDelete(9, 0)));
+        }),
+    ];
+    for (name, action) in actions {
+        let (dir, mut here, mut there) = two_computers();
+        remove_sam(&mut there);
+        action(&mut here);
+        assert_gone(dir.path(), &here, name);
+        assert_eq!(here.error_banner.as_deref(), Some(GONE), "{name}");
+    }
+}
+
+#[test]
+fn ignoring_a_change_from_outside_does_not_bring_them_back() {
+    let (dir, _, mut there) = two_computers();
+    edit(dir.path(), "team_settings.json", |team| {
+        team["members"][0]["work_percentage"] = 0.3.into();
+    });
+    let mut here = started(dir.path());
+    assert_eq!(here.pensum_changed_outside(SAM), Some(pct(30.0)));
+    remove_sam(&mut there);
+    act(&mut here, PensumMsg::IgnoreOutside(SAM));
+    assert_gone(dir.path(), &here, "ignore");
+    assert_eq!(here.error_banner.as_deref(), Some(GONE));
+}
+
+/// Another save of the team notices it while something is typed for them.
+#[test]
+fn an_open_form_of_theirs_is_closed_and_says_so() {
+    let (dir, mut here, mut there) = two_computers();
+    act(&mut here, PensumMsg::AddOpen(SAM));
+    remove_sam(&mut there);
+    here.team.add_form.id_input = "10".into();
+    here.team.add_form.name_input = "Kim".into();
+    send(&mut here, Message::Team(TeamMsg::AddMember));
+    assert!(here.pensum.edit.is_none());
+    assert_eq!(here.error_banner.as_deref(), Some(GONE));
+    let members = &json(dir.path(), "team_settings.json")["members"];
+    assert_eq!(members.as_array().unwrap().len(), 1);
+    assert_eq!(members[0]["display_name"], "Kim");
+
+    // The form of somebody else stays.
+    act(&mut there, PensumMsg::AddOpen(Person::Own));
+    there.save_team_or_warn();
+    assert!(there.pensum_form(Person::Own).is_some());
+    assert_eq!(there.error_banner, None);
+}
+
+#[test]
+fn viewing_them_ends() {
+    let (_dir, mut here, mut there) = two_computers();
+    here.impersonating = Some(9);
+    here.page = Page::Stats;
+    let answer = awaited_answer(&mut here);
+    remove_sam(&mut there);
+    here.error_banner = Some("Something else".into());
+    send(&mut here, answer);
+    assert_eq!(here.impersonating, None);
+    assert_eq!(here.page, Page::Stats);
+    assert_eq!(here.error_banner.as_deref(), Some("Something else"));
+}

@@ -1,0 +1,104 @@
+//! Members who are in the team here and were removed on another computer: a change saved for them
+//! would bring them back.
+
+use super::super::startup::append_banner_once;
+use super::super::stores::save_store;
+use super::{EasyHarvest, Message, Person, Task};
+use easy_harvest_store::StoreError;
+
+impl EasyHarvest {
+    /// Whether `who` is in the team file too. Asked before a change of theirs is made, because a
+    /// changed member stays in the file at the next save.
+    pub(in crate::app) fn is_still_in_team(&mut self, who: Person) -> bool {
+        let Person::Member(id) = who else {
+            return true;
+        };
+        self.take_over_team();
+        self.team_settings.member(id).is_some()
+    }
+
+    /// [`Self::is_still_in_team`] for a change the user makes: the banner says why it is dropped.
+    pub(in crate::app) fn is_still_in_team_or_warn(&mut self, who: Person) -> bool {
+        let name = match who {
+            Person::Own => None,
+            Person::Member(id) => self.team_settings.member(id),
+        }
+        .map(|member| member.display_name.clone());
+        let is_in_team = self.is_still_in_team(who);
+        if let Some(name) = name.filter(|_| !is_in_team) {
+            self.warn_member_removed(&name);
+        }
+        is_in_team
+    }
+
+    fn warn_member_removed(&mut self, name: &str) {
+        let line =
+            format!("{name} was removed on another computer, so nothing was changed for them.");
+        append_banner_once(&mut self.error_banner, &line);
+    }
+
+    /// Takes over what other computers wrote into the team file.
+    pub(in crate::app) fn take_over_team(&mut self) {
+        let before = self.member_names();
+        self.team_settings.take_over(&self.settings.data_dir);
+        self.forget_removed_members(before);
+        self.reread_history_if_changed_outside();
+    }
+
+    /// Saves the team, which also takes over what other computers wrote.
+    pub(super) fn save_team(&mut self) -> Result<(), StoreError> {
+        let before = self.member_names();
+        save_store(
+            &mut self.team_settings,
+            &self.settings.data_dir,
+            &mut self.error_banner,
+        )?;
+        self.forget_removed_members(before);
+        Ok(())
+    }
+
+    fn member_names(&self) -> Vec<(i64, String)> {
+        let members = self.team_settings.members.iter();
+        members
+            .map(|m| (m.harvest_user_id, m.display_name.clone()))
+            .collect()
+    }
+
+    /// Lets go of everyone in `before` who is not in the team any more.
+    fn forget_removed_members(&mut self, before: Vec<(i64, String)>) {
+        for (id, name) in before {
+            if self.team_settings.member(id).is_none() && self.forget_member(id) {
+                self.warn_member_removed(&name);
+            }
+        }
+    }
+
+    /// Removes what is open, shown or on its way for member `id`. Returns whether something was
+    /// being entered for them.
+    pub(super) fn forget_member(&mut self, id: i64) -> bool {
+        let who = Person::Member(id);
+        self.team.stats.remove(&id);
+        self.pensum.follow_ups.remove(&who);
+        self.carryover_jobs.stop(who);
+        self.invalidate_project_tracking_entries();
+        let open = [
+            self.team.adjustment_forms.remove(&id).is_some(),
+            self.team.first_work_day_inputs.remove(&id).is_some(),
+            self.close_pensum_edit_of(who),
+        ];
+        open.contains(&true)
+    }
+
+    /// Goes back to the user's own data when the viewed member was removed on another computer.
+    /// Any message can find that out.
+    pub(in crate::app) fn leave_removed_member(&mut self) -> Task<Message> {
+        let viewed = self.impersonating;
+        if viewed.is_none_or(|id| self.team_settings.member(id).is_some()) {
+            return Task::none();
+        }
+        let banner = self.error_banner.take();
+        let task = self.on_team_impersonation_exit();
+        self.error_banner = banner;
+        task
+    }
+}

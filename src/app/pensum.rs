@@ -476,6 +476,7 @@ impl EasyHarvest {
     /// After the date moved forward from `previous`: a planned change may be in force now.
     pub(super) fn follow_pensum_since(&mut self, previous: Date) {
         let before = self.work_hours(Person::Own).pensum.at(previous);
+        self.take_over_team();
         self.bring_pensum_up_to_date(|_| {});
         // The wizard shows the hours of the pensum that was in force before.
         if self.wizard_step == 2 && self.pensum_today(Person::Own) != before {
@@ -598,7 +599,7 @@ impl EasyHarvest {
 
     /// The history stays right, so the old field gets its pensum back.
     fn ignore_outside(&mut self, who: Person) {
-        if self.pensum_changed_outside(who).is_none() {
+        if self.pensum_changed_outside(who).is_none() || !self.is_still_in_team_or_warn(who) {
             return;
         }
         let share = self.pensum_today(who).share();

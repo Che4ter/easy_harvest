@@ -411,12 +411,14 @@ impl EasyHarvest {
         }
     }
 
-    /// Closes what is open on the list of `who`, who is not in the team any more.
-    pub(in crate::app) fn close_pensum_edit_of(&mut self, who: Person) {
-        self.pensum.edit.take_if(|edit| match edit {
+    /// Closes what is open on the list of `who`, who is not in the team any more. Returns whether
+    /// something was.
+    pub(in crate::app) fn close_pensum_edit_of(&mut self, who: Person) -> bool {
+        let closed = self.pensum.edit.take_if(|edit| match edit {
             PensumEdit::Form(form) => form.who == who,
             PensumEdit::DeleteQuestion(of, _) => *of == who,
         });
+        closed.is_some()
     }
 
     /// Saves the open form and closes it; without a save it stays open and says why.
@@ -434,9 +436,12 @@ impl EasyHarvest {
         }
     }
 
-    /// Saves what `form` says. Nothing is written when it changes nothing.
+    /// Saves what `form` says. Nothing is written when it changes nothing or the member is gone.
     fn store_pensum_form(&mut self, form: &PensumForm) -> Result<Task<Message>, PensumSaveError> {
         let who = form.who;
+        if !self.is_still_in_team_or_warn(who) {
+            return Ok(Task::none());
+        }
         let before = self.work_hours(who);
         let (row, percentage) = form.checked(&before.pensum, self.first_work_day(who))?;
         let mut after = before.pensum.clone();
@@ -457,6 +462,9 @@ impl EasyHarvest {
 
     /// Deletes the change of `who` on `date`; when that cannot be saved the banner says why.
     pub(super) fn delete_pensum_change(&mut self, who: Person, date: Date) -> Task<Message> {
+        if !self.is_still_in_team_or_warn(who) {
+            return Task::none();
+        }
         let before = self.work_hours(who);
         let is_deleted = self.change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {

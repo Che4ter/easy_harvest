@@ -1365,7 +1365,7 @@ fn test_instance_has_empty_team_roster() {
 
 use easy_harvest_core::state::team::TeamMember;
 
-fn team_member(id: i64, name: &str) -> TeamMember {
+pub(super) fn team_member(id: i64, name: &str) -> TeamMember {
     TeamMember {
         harvest_user_id: id,
         display_name: name.into(),

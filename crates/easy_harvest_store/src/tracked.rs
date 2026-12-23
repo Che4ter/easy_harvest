@@ -119,6 +119,26 @@ impl<T: Stored> Tracked<T> {
         }
     }
 
+    /// Take over what other sessions wrote into the store's file in `data_dir`, without writing
+    /// it. Changes of this session that are not saved yet stay. A file that is missing or cannot
+    /// be used changes nothing: the next save reports it.
+    pub fn take_over(&mut self, data_dir: &Path) {
+        let Ok(Some(text)) = io::read(&data_dir.join(T::FILE_NAME)) else {
+            return;
+        };
+        let (Ok(raw), Ok(theirs), Ok(mine)) = (
+            serde_json::from_str::<Value>(&text),
+            serde_json::from_str::<T>(&text),
+            serde_json::to_value(&self.value),
+        ) else {
+            return;
+        };
+        if let Ok(value) = serde_json::from_value(merge(&self.seen.0, &mine, raw)) {
+            self.value = value;
+            self.seen = Seen::of(&theirs);
+        }
+    }
+
     /// Save this session's changes to the store's file in `data_dir`. Afterwards the store also
     /// holds what another session wrote there meanwhile. Returns the report of a file that
     /// was corrupt; the store then replaced it.
@@ -254,6 +274,38 @@ mod tests {
         add(&mut a, "a2");
         a.save(dir.path()).unwrap();
         assert_eq!(reasons(&load(dir.path())), [(1, "b"), (2, "a2")]);
+    }
+
+    #[test]
+    fn taking_over_reads_the_others_changes_keeps_the_own_ones_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(OvertimeAdjustmentStore::FILE_NAME);
+        let (mut a, mut b) = (load(dir.path()), load(dir.path()));
+        add(&mut a, "a");
+        a.save(dir.path()).unwrap();
+        b.take_over(dir.path());
+        assert_eq!(reasons(&b), [(0, "a")]);
+
+        add(&mut b, "b");
+        a.adjustments_for_mut(2025).clear();
+        a.save(dir.path()).unwrap();
+        let written = std::fs::read(&path).unwrap();
+        b.take_over(dir.path());
+        assert_eq!(reasons(&b), [(1, "b")]);
+        assert_eq!(std::fs::read(&path).unwrap(), written);
+        b.save(dir.path()).unwrap();
+        assert_eq!(reasons(&load(dir.path())), [(1, "b")]);
+
+        for unusable in [Some("damaged"), None] {
+            match unusable {
+                Some(text) => std::fs::write(&path, text).unwrap(),
+                None => std::fs::remove_file(&path).unwrap(),
+            }
+            b.take_over(dir.path());
+            assert_eq!(reasons(&b), [(1, "b")], "{unusable:?}");
+        }
+        let files = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(files, 0, "no backup, no new file");
     }
 
     /// Bytes that are no text give the same error as a locked or not yet downloaded file.

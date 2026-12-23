@@ -450,7 +450,7 @@ impl EasyHarvest {
     }
 
     /// Replaces the calculated `years` together, in the history and its copy, clears the mark and
-    /// shows the new figures.
+    /// shows the new figures. Those of a member who was removed meanwhile are dropped.
     fn store_carryovers(
         &mut self,
         who: Person,
@@ -458,6 +458,9 @@ impl EasyHarvest {
         basis: &Basis,
         repeat: Repeat,
     ) -> Task<Message> {
+        if !self.is_still_in_team(who) {
+            return Task::none();
+        }
         let before = self.computed_carryover(who);
         let saved = self.change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {

@@ -309,6 +309,8 @@ fn viewing_a_member_sends_no_change() {
     for change in changes() {
         assert!(app.update(change).units() > 0, "the lead's own entry");
     }
+    let sam = crate::app::tests::team_member(9, "Sam");
+    app.team_settings.members.push(sam);
     app.impersonating = Some(9);
     for change in changes() {
         let name = format!("{change:?}");
