@@ -489,6 +489,30 @@ fn steps(body: &str) -> Vec<Vec<&str>> {
     found
 }
 
+/// Whether the job `deny` of the release is the workflow `deny.yml`.
+fn looks_for_vulnerabilities(release: &str) -> bool {
+    jobs(release).iter().any(|(name, body)| {
+        name == "deny"
+            && body
+                .lines()
+                .any(|line| line.trim() == "uses: $/.github/workflows/deny.yml")
+    })
+}
+
+/// Whether the step `upload` fills a draft and only the last step makes it public.
+fn is_public_at_the_end(steps: &[Vec<&str>], upload: usize) -> bool {
+    // GitHub refuses a draft that is to be "Latest", so only the last step says that.
+    let is_draft = steps[upload].contains(&"draft: true")
+        && !steps[upload]
+            .iter()
+            .any(|line| line.starts_with("make_latest:"));
+    is_draft
+        && steps.last().is_some_and(|step| {
+            step.contains(&"run: gh release edit \"$TAG\" --draft=false --latest=\"$LATEST\"")
+                && !step.iter().any(|line| line.starts_with("if:"))
+        })
+}
+
 /// What is wrong with the way `release.yml` hands the files to the release: the programs come from
 /// the build jobs only, by name and checksum, the documents from a folder of their own, and a
 /// missing file or a failed job stops the release. Nobody sees the release before all of it is there.
@@ -511,12 +535,7 @@ fn publish_faults(release: &str, documents: &[String]) -> Vec<String> {
     {
         faults.push("publish does not wait for build, documents and deny".to_owned());
     }
-    if !jobs(release).iter().any(|(name, body)| {
-        name == "deny"
-            && body
-                .lines()
-                .any(|line| line.trim() == "uses: $/.github/workflows/deny.yml")
-    }) {
+    if !looks_for_vulnerabilities(release) {
         faults.push("known vulnerabilities do not stop the release".to_owned());
     }
     let steps = steps(&body);
@@ -589,16 +608,7 @@ fn publish_faults(release: &str, documents: &[String]) -> Vec<String> {
     if !steps[publish].contains(&"fail_on_unmatched_files: true") {
         faults.push("a missing file does not fail the release".to_owned());
     }
-    // GitHub refuses a draft that is to be "Latest", so only the last step says that.
-    let is_draft = steps[publish].contains(&"draft: true")
-        && !steps[publish]
-            .iter()
-            .any(|line| line.starts_with("make_latest:"));
-    let is_last = steps.last().is_some_and(|step| {
-        step.contains(&"run: gh release edit \"$TAG\" --draft=false --latest=\"$LATEST\"")
-            && !step.iter().any(|line| line.starts_with("if:"))
-    });
-    if !is_draft || !is_last {
+    if !is_public_at_the_end(&steps, publish) {
         faults.push("the release is public before its files are there".to_owned());
     }
     faults
