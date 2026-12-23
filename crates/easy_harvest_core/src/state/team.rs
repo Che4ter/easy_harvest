@@ -8,7 +8,7 @@ fn default_work_percentage() -> f64 {
     1.0
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct TeamMember {
     pub harvest_user_id: i64,
     pub display_name: String,
@@ -23,6 +23,16 @@ pub struct TeamMember {
     pub carryover: BTreeMap<i32, YearCarryover>,
     #[serde(default)]
     pub overtime_adjustments: OvertimeAdjustmentStore,
+}
+
+/// Leaves out the name, and the reasons of the adjustments, which are free text.
+impl std::fmt::Debug for TeamMember {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TeamMember")
+            .field("harvest_user_id", &self.harvest_user_id)
+            .field("first_work_day", &self.first_work_day)
+            .finish_non_exhaustive()
+    }
 }
 
 impl TeamMember {

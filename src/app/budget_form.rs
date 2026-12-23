@@ -93,6 +93,10 @@ impl EasyHarvest {
         if let Some(a) = self.assignments.iter().find(|a| a.project.id == id) {
             return Some((&a.project.name, &a.client.name));
         }
+        let mut managed = self.project_tracking.managed.iter();
+        if let Some(m) = managed.find(|m| m.project_id == id) {
+            return Some((&m.project_name, &m.client_name));
+        }
         let mut entries = self.project_tracking.entries.iter();
         let entry = entries.find(|e| e.project.id == id)?;
         Some((&entry.project.name, &entry.client.name))

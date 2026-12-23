@@ -2,7 +2,9 @@
 //! whose outcome is unknown is told apart from a refused one, so nobody books twice unaware.
 
 use super::entries::entry_hours;
-use super::{CreateTimeEntry, EasyHarvest, EntryMsg, Message, Task, TimeEntry, UpdateTimeEntry};
+use super::{
+    Change, CreateTimeEntry, EasyHarvest, EntryMsg, Message, Task, TimeEntry, UpdateTimeEntry,
+};
 use easy_harvest_core::state::favorites::ProjectOption;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
@@ -90,7 +92,8 @@ fn timer_text(error: &SaveError) -> String {
     }
 }
 
-/// What to tell when the entry form can no longer show the failure, if `answer` is one.
+/// What went wrong by `answer`, for when the entry form can no longer show it; `None` for an answer
+/// without an error.
 pub(super) fn failed_entry(answer: &EntryMsg) -> Option<String> {
     match answer {
         EntryMsg::Created(request, Err(e)) | EntryMsg::Updated(request, Err(e)) => {
@@ -169,7 +172,9 @@ impl EasyHarvest {
         let Some(error) = timer_error else {
             return Task::none();
         };
-        self.show_banner(timer_text(&error));
+        let text = timer_text(&error);
+        self.show_banner(text.clone());
+        self.leaving.note_failure(text);
         if own_form && matches!(error, SaveError::Unconfirmed(_)) {
             self.reload_day()
         } else {
@@ -211,6 +216,7 @@ impl EasyHarvest {
         request: SaveRequest,
         error: &SaveError,
     ) -> Task<Message> {
+        self.leaving.note_failure(banner_text(request.date, error));
         let unconfirmed = matches!(error, SaveError::Unconfirmed(_));
         if unconfirmed {
             self.mark_booked_pages_stale();
@@ -315,6 +321,9 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
+        if self.is_installing() {
+            return self.reject_form(super::leaving::UPDATE_RUNS);
+        }
 
         self.booking.last_request += 1;
         let request = SaveRequest {
@@ -341,7 +350,7 @@ impl EasyHarvest {
         }
         self.recompute_project_options();
 
-        if let Some(edit_id) = editing_id {
+        let answer = if let Some(edit_id) = editing_id {
             let update = UpdateTimeEntry {
                 project_id: Some(opt.project_id),
                 task_id: Some(opt.task_id),
@@ -366,6 +375,7 @@ impl EasyHarvest {
                 create_entry(client, create, start_timer),
                 move |result| Message::Entry(Box::new(EntryMsg::Created(request, result))),
             ))
-        }
+        };
+        self.before_leaving(Change::Entry, answer)
     }
 }

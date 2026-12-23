@@ -85,7 +85,7 @@ pub enum TaskChoice {
 }
 
 /// What the setup shows and what was typed there.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct SetupState {
     pub step: Option<SetupStep>,
     pub reason: SetupReason,
@@ -125,6 +125,16 @@ pub(crate) struct SetupState {
     chosen: BTreeSet<PathBuf>,
     /// The user starts a new pensum history in place of one that cannot be used.
     starts_new_history: bool,
+}
+
+/// Leaves out what was typed and the folders, whose paths can name a person.
+impl std::fmt::Debug for SetupState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SetupState")
+            .field("step", &self.step)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SetupState {
@@ -218,6 +228,7 @@ fn is_for_setup(message: &Message) -> bool {
         | Message::Vacation(_)
         | Message::Billable(_)
         | Message::ProjectTracking(_)
+        | Message::Bookings(_)
         | Message::Team(_)
         | Message::ExtraVacation(_)
         | Message::CarryoverComputed(..)

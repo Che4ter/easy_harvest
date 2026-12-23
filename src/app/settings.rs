@@ -44,6 +44,8 @@ pub struct SettingsFormState {
     pub data_dir_input: String,
     /// What the last change of the data folder did, when it was not a plain copy.
     pub data_dir_note: Option<String>,
+    /// Why there is no log since the start.
+    pub log_problem: Option<String>,
     /// Text field for `Settings::harvest_web_address`.
     pub web_address_input: String,
     pub web_address_error: Option<String>,

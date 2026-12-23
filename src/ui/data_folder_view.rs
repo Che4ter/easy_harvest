@@ -53,6 +53,7 @@ pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
             save_row,
             note(state),
         ]
+        .push(state.settings_form.log_problem.as_deref().map(caption))
         .spacing(SECTION_GAP),
     )
     .style(card_style)

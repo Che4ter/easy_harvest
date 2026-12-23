@@ -1,4 +1,5 @@
 use crate::app::harvest_stub::{NOBODY, connected, entry, entry_msg};
+use crate::app::tests::team_member;
 use crate::app::{
     BillableMsg, Clock, CreatedEntry, EasyHarvest, EntryMsg, Message, NavMsg, Page,
     ProjectTrackingMsg, SaveRequest, SettingsMsg, VacationMsg, WorkDayMsg,
@@ -178,4 +179,38 @@ fn a_budget_keeps_projects_without_an_assignment() {
     let budget = &app.project_tracking.budgets.budgets_for(2025)[0];
     assert_eq!(budget.name, "Renamed");
     assert_eq!(budget.project_ids, vec![10, 555]);
+}
+
+/// A team lead looks at a member while the answer to an own deletion or timer is on its way.
+#[test]
+fn an_answer_that_comes_while_a_member_is_shown_counts_too() {
+    type Answer = fn(Result<TimeEntry, String>) -> Message;
+    let answers: [Answer; 4] = [
+        |r| entry_msg(EntryMsg::Deleted(5, r.map(drop))),
+        |r| entry_msg(EntryMsg::TimerStarted(r)),
+        |r| entry_msg(EntryMsg::TimerStopped(r)),
+        |r| Message::Vacation(VacationMsg::EntryDeleted(5, r.map(drop))),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    for (nr, answer) in answers.into_iter().enumerate() {
+        for failure in [None, Some("The server did not answer in time.")] {
+            let mut app = with_loaded_pages(dir.path());
+            app.team_settings.members = vec![team_member(9, "Wheatley")];
+            app.impersonating = Some(9);
+            let members = vec![entry(7, TODAY, 1.0, 1, true)];
+            app.entries.clone_from(&members);
+            let result = failure.map_or(Ok(entry(5, TODAY, 1.0, 1, true)), |e| Err(e.to_owned()));
+            drop(app.update(answer(result)));
+            let stale = [
+                app.vacation.stale,
+                app.billable.stale,
+                app.project_tracking.stale,
+                app.bookings.stale,
+            ];
+            assert_eq!(stale, [true; 4], "{nr} {failure:?}");
+            assert_eq!(app.error_banner.as_deref(), failure, "{nr}");
+            let ids: Vec<_> = app.entries.iter().map(|e| (e.id, e.is_running)).collect();
+            assert_eq!(ids, [(7, true)], "{nr}: the entries of the member");
+        }
+    }
 }

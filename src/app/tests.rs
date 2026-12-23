@@ -799,6 +799,7 @@ fn work_day_break_outside_envelope_rejected() {
     app.work_day_edit.breaks = vec![BreakFields {
         start: EditField::typed("07:00"),
         end: EditField::typed("08:00"),
+        ..BreakFields::default()
     }];
 
     drop(app.update_work_day(WorkDayMsg::EditSave));
@@ -983,21 +984,15 @@ fn page_changed_clears_work_day_edit() {
     );
 }
 
-// ── ProjectSelected (project_tracking) uses active-only index ─────────
+// ── ProjectSelected (project_tracking) ─────────
 
-/// Verified not a bug: the view enumerates AFTER `filter(is_active)` and
-/// the handler uses `.filter(is_active).nth(idx)` — both use the same
-/// active-only subsequence. This test documents that with inactive assignments
-/// interspersed, clicking on an active one still selects the correct project.
 #[test]
-fn project_tracking_project_selected_correct_with_inactive_interspersed() {
+fn a_budget_form_takes_an_active_project_once() {
     use easy_harvest_core::models::ProjectAssignment;
 
     let dir = tempfile::TempDir::new().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
 
-    // assignments = [inactive_B, active_A, active_C]
-    // active-only subsequence: [active_A (idx 0), active_C (idx 1)]
     let inactive_b = ProjectAssignment {
         id: 10,
         project: ProjectRef {
@@ -1052,9 +1047,10 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
     drop(app.update_project_tracking(ProjectTrackingMsg::ShowForm));
     assert!(app.project_tracking.form.is_some());
 
-    // Click the 2nd active project (active_C, active-only idx 1).
-    // The inactive_B at the start must NOT shift the index.
-    drop(app.update_project_tracking(ProjectTrackingMsg::ProjectSelected(1)));
+    // The inactive project is not offered, so it cannot be selected either.
+    for id in [1000, 3000, 3000] {
+        drop(app.update_project_tracking(ProjectTrackingMsg::ProjectSelected(id)));
+    }
 
     let selected = &app
         .project_tracking
@@ -1062,11 +1058,8 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
         .as_ref()
         .unwrap()
         .selected_projects;
-    assert_eq!(selected.len(), 1);
-    assert_eq!(
-        selected[0].0, 3000,
-        "active-only idx 1 must resolve to Active C (project_id 3000), not the inactive or Active A"
-    );
+    let active_c = (3000, "Active C".to_owned(), "Client".to_owned());
+    assert_eq!(*selected, [active_c]);
 }
 
 // ── EntryForm.submitting is cleared on Created/Updated error ───────────
@@ -1317,6 +1310,39 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
     );
     let reloaded = easy_harvest_store::team::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
+}
+
+/// Typed while the detection was running, or from the data folder that was chosen meanwhile.
+#[test]
+fn a_detected_first_work_day_does_not_replace_a_known_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.team_settings.members.push(team_member(7, "Chell"));
+    let typed = TeamMsg::FirstWorkDayInputChanged(7, "01.02.2024".into());
+    let detected = || TeamMsg::FirstWorkDayDetected(7, Ok(Date::new(2026, 3, 17)));
+    for msg in [typed, TeamMsg::FirstWorkDaySave(7), detected()] {
+        drop(app.update_team(msg));
+    }
+    let known = Date::new(2024, 2, 1);
+    assert_eq!(app.team_settings.member(7).unwrap().first_work_day, known);
+    let saved = easy_harvest_store::team::load(dir.path()).0;
+    assert_eq!(saved.member(7).unwrap().first_work_day, known);
+}
+
+/// The day is stored, but what the user is typing is not taken from them.
+#[test]
+fn a_detected_first_work_day_leaves_the_field_that_is_being_typed_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.team_settings.members.push(team_member(7, "Chell"));
+    let typed = TeamMsg::FirstWorkDayInputChanged(7, "01.02.20".into());
+    let day = Date::new(2025, 1, 6);
+    for msg in [typed, TeamMsg::FirstWorkDayDetected(7, Ok(day))] {
+        drop(app.update_team(msg));
+    }
+    assert_eq!(app.team_settings.member(7).unwrap().first_work_day, day);
+    let field = app.team.first_work_day_inputs.get(&7);
+    assert_eq!(field.map(String::as_str), Some("01.02.20"));
 }
 
 #[test]
@@ -2522,14 +2548,14 @@ fn failed_layout_save_rolls_back_and_raises_the_banner() {
 fn managed_loaded_403_shows_manual_only() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.project_tracking.managed_loading = true;
+    app.project_tracking.managed_load = ManagedLoad::Loading;
     let r#gen = app.managed_budgets_gen;
 
     drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Ok(None))));
 
     assert!(app.project_tracking.managed.is_empty());
     assert!(app.project_tracking.managed_splits.is_empty());
-    assert!(!app.project_tracking.managed_loading);
+    assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
     assert_eq!(app.error_banner, None);
 }
 
@@ -2579,7 +2605,7 @@ fn managed_loaded_computes_budgets_and_marks_splits_loading() {
         budget_spent: 30.0,
         budget_remaining: Some(70.0),
     };
-    app.project_tracking.managed_loading = true;
+    app.project_tracking.managed_load = ManagedLoad::Loading;
     let r#gen = app.managed_budgets_gen;
 
     drop(
@@ -2589,7 +2615,7 @@ fn managed_loaded_computes_budgets_and_marks_splits_loading() {
         )),
     );
 
-    assert!(!app.project_tracking.managed_loading);
+    assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
     assert_eq!(app.project_tracking.managed.len(), 1);
     assert_eq!(app.project_tracking.managed[0].project_id, 42);
     assert!(matches!(
@@ -2604,11 +2630,11 @@ fn stale_managed_loaded_ignored() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.managed_budgets_gen = 2;
-    app.project_tracking.managed_loading = true;
+    app.project_tracking.managed_load = ManagedLoad::Loading;
 
     drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(1, Err("boom".into()))));
 
-    assert!(app.project_tracking.managed_loading);
+    assert_eq!(app.project_tracking.managed_load, ManagedLoad::Loading);
     assert_eq!(app.error_banner, None);
 }
 
@@ -2629,9 +2655,9 @@ fn managed_gen_survives_projects_state_rebuild() {
     assert_eq!(app.managed_budgets_gen, 3);
 
     app.managed_budgets_gen += 1;
-    app.project_tracking.managed_loading = true;
+    app.project_tracking.managed_load = ManagedLoad::Loading;
     drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(3, Err("stale".into()))));
-    assert!(app.project_tracking.managed_loading);
+    assert_eq!(app.project_tracking.managed_load, ManagedLoad::Loading);
     assert_eq!(app.error_banner, None);
 }
 
@@ -2639,12 +2665,12 @@ fn managed_gen_survives_projects_state_rebuild() {
 fn managed_loaded_error_sets_banner() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.project_tracking.managed_loading = true;
+    app.project_tracking.managed_load = ManagedLoad::Loading;
     let r#gen = app.managed_budgets_gen;
 
     drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Err("boom".into()))));
 
-    assert!(!app.project_tracking.managed_loading);
+    assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
     assert_eq!(app.error_banner.as_deref(), Some("boom"));
 }
 
@@ -2714,7 +2740,7 @@ fn failed_split_keeps_totals() {
 
     assert!(matches!(
         app.project_tracking.managed_splits.get(&42),
-        Some(SplitState::Failed)
+        Some(SplitState::Failed(e)) if e == "nope"
     ));
     assert!(
         app.project_tracking
@@ -3373,6 +3399,96 @@ mod token_storage {
         assert!(notice.contains("The file has been deleted."), "{notice}");
         drop(app.update(Message::OldTokenNoticeClosed));
         assert_eq!(app.old_token_notice, None);
+    }
+
+    #[test]
+    fn a_start_without_a_guard_or_a_zone_is_in_the_log() {
+        let log = |no_guard, zone: Zone| {
+            crate::logging::capture::capture_log(|| startup::log_degraded_start(no_guard, &zone))
+        };
+        assert_eq!(log(None, Zone::utc()), "");
+        let told = log(Some("Permission denied"), Zone::unknown());
+        assert!(told.contains("second running copy"), "{told}");
+        assert!(told.contains("Permission denied"), "{told}");
+        assert!(told.contains("time zone"), "{told}");
+    }
+
+    /// Names the folder in which [`a_start_child`] starts the log.
+    #[cfg(target_os = "linux")]
+    const START_IN: &str = "EASY_HARVEST_TEST_START_IN";
+
+    /// The child half of [`the_log_starts_before_anything_is_noted_in_it`]: there is one log for
+    /// each process.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "child process of the_log_starts_before_anything_is_noted_in_it"]
+    fn a_start_child() {
+        // Run by hand with `--ignored` and no parent: nothing to do.
+        if let Some(dir) = std::env::var_os(START_IN) {
+            let data_dir = std::path::Path::new(&dir).join("data");
+            drop(startup::start_log(
+                &data_dir,
+                Some("Permission denied"),
+                &Zone::utc(),
+            ));
+        }
+    }
+
+    /// Linux only: elsewhere no variable moves the folders of the user to a temporary one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_log_starts_before_anything_is_noted_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        for folder in [
+            "HOME",
+            "XDG_STATE_HOME",
+            "XDG_DATA_HOME",
+            "XDG_CONFIG_HOME",
+            START_IN,
+        ] {
+            child.env(folder, dir.path());
+        }
+        let name = "app::tests::token_storage::a_start_child";
+        let args = ["--exact", name, "--ignored", "--test-threads=1"];
+        let out = child.args(args).output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("1 passed"), "{stdout}");
+        let logs = std::fs::read_dir(dir.path().join("easy_harvest/logs")).unwrap();
+        let log: String = logs
+            .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+            .collect();
+        assert!(log.contains("Permission denied"), "{log}");
+    }
+
+    #[test]
+    fn the_settings_are_told_when_there_is_no_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = EasyHarvest::test_instance(dir.path());
+        let logging = crate::logging::Logging::start_in(None, dir.path());
+        let form = startup::initial_settings_form(&app.settings, app.now.date(), &logging);
+        let told = form.log_problem.unwrap_or_default();
+        assert!(told.starts_with("There is no log file"), "{told}");
+    }
+
+    /// The settings file can be edited by hand, and the token can come from an older version.
+    #[test]
+    fn a_stored_connection_that_cannot_be_set_up_is_told_without_the_token() {
+        let dir = tempfile::tempdir().unwrap();
+        for (token, account) in [("cake-is-a-lie\n", "1234567"), ("cake-is-a-lie", "12\n34")] {
+            let mut app = EasyHarvest::test_instance(dir.path());
+            app.settings.account_id = account.into();
+            let store = MemoryStore::with_token(token);
+            app.apply_token_load(easy_harvest_store::token::load(&store, dir.path()));
+            assert!(app.client.is_none());
+            assert_eq!(app.page, Page::Settings);
+            let notice = app.token_notice.unwrap();
+            assert!(
+                notice.starts_with("The connection to Harvest could not be set up: "),
+                "{notice}"
+            );
+            assert!(!notice.contains("cake"), "{notice}");
+        }
     }
 
     #[test]

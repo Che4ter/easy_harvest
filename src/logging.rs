@@ -169,6 +169,21 @@ pub struct Logging {
     on: Arc<AtomicBool>,
     /// The log folder is inside the data folder: the notice is due.
     inside_data_dir: bool,
+    /// Why no log was started, unless it is for that reason.
+    failed: Option<LogError>,
+}
+
+/// Why there is no log. `Display` is the text for the settings page.
+#[derive(Debug, thiserror::Error)]
+enum LogError {
+    #[error("the system names no folder for it")]
+    NoFolder,
+    #[error("{0}")]
+    Folder(#[source] easy_harvest_store::StoreError),
+    #[error("{0}")]
+    File(#[source] tracing_appender::rolling::InitError),
+    #[error("another one is set up already")]
+    Taken(#[source] tracing_subscriber::util::TryInitError),
 }
 
 impl Logging {
@@ -181,19 +196,39 @@ impl Logging {
     }
 
     /// [`Self::start`] with the log directory given.
-    fn start_in(dir: Option<PathBuf>, data_dir: &Path) -> Self {
+    pub(crate) fn start_in(dir: Option<PathBuf>, data_dir: &Path) -> Self {
         let on = Arc::new(AtomicBool::new(false));
         let inside_data_dir = dir.as_deref().is_some_and(|d| is_inside(d, data_dir));
-        if let Some(dir) = dir.as_deref().filter(|_| !inside_data_dir)
-            && install(dir, Arc::clone(&on))
-        {
-            on.store(true, Ordering::Relaxed);
-        }
+        let failed = if inside_data_dir {
+            None
+        } else {
+            dir.as_deref()
+                .ok_or(LogError::NoFolder)
+                .and_then(|dir| install(dir, Arc::clone(&on)))
+                .err()
+        };
+        on.store(!inside_data_dir && failed.is_none(), Ordering::Relaxed);
         Self {
             dir,
             on,
             inside_data_dir,
+            failed,
         }
+    }
+
+    /// The line for the settings page when no log could be started.
+    #[must_use]
+    pub fn problem(&self) -> Option<String> {
+        let reason = self.failed.as_ref()?;
+        let place = self
+            .dir
+            .as_ref()
+            .map_or_default(|dir| format!(" in {}", dir.display()));
+        let reason = reason.to_string();
+        Some(format!(
+            "There is no log file{place}: {}.",
+            reason.trim_end_matches('.')
+        ))
     }
 
     /// Checks the log directory against the data folder the settings name and
@@ -208,34 +243,32 @@ impl Logging {
     }
 }
 
-/// Sets up the global subscriber and the panic hook; `false` when the log
-/// file cannot be created or a subscriber is already set.
-fn install(dir: &Path, on: Arc<AtomicBool>) -> bool {
+/// Sets up the global subscriber and the panic hook.
+///
+/// # Errors
+///
+/// - [`LogError::Folder`] or [`LogError::File`] if the folder or the log file cannot be created.
+/// - [`LogError::Taken`] if a subscriber is already set.
+fn install(dir: &Path, on: Arc<AtomicBool>) -> Result<(), LogError> {
     // The appender prunes old files before it creates the directory, and on a
     // missing one prints an error to stderr: create the directory first.
-    if easy_harvest_store::io::create_dir(dir).is_err() {
-        return false;
-    }
-    let Ok(appender) = tracing_appender::rolling::RollingFileAppender::builder()
+    easy_harvest_store::io::create_dir(dir).map_err(LogError::Folder)?;
+    let appender = tracing_appender::rolling::RollingFileAppender::builder()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
         .filename_prefix("easy_harvest")
         .filename_suffix("log")
         .max_log_files(LOG_FILES_KEPT)
         .build(dir)
-    else {
-        return false;
-    };
+        .map_err(LogError::File)?;
     // A blocking writer loses nothing at exit.
     let writer = Switchable::new(appender, on);
     let layer = fmt::layer()
         .with_writer(writer)
         .with_ansi(false)
         .with_filter(targets());
-    if registry().with(layer).try_init().is_err() {
-        return false;
-    }
+    registry().with(layer).try_init().map_err(LogError::Taken)?;
     install_panic_hook();
-    true
+    Ok(())
 }
 
 /// `easy_harvest` at `info`, every other target at `warn`.
@@ -388,6 +421,7 @@ mod tests {
             logging.check_data_dir(Path::new("/elsewhere")),
             Some(LOGGING_OFF_NOTICE)
         );
+        assert_eq!(logging.problem(), None, "the notice says it");
     }
 
     #[test]
@@ -395,6 +429,10 @@ mod tests {
         let mut logging = Logging::start_in(None, Path::new("/data/sync"));
         assert!(!logging.on.load(Ordering::Relaxed));
         assert_eq!(logging.check_data_dir(Path::new("/data/sync")), None);
+        assert_eq!(
+            logging.problem().as_deref(),
+            Some("There is no log file: the system names no folder for it.")
+        );
     }
 
     #[test]
@@ -403,8 +441,12 @@ mod tests {
         let file = tmp.path().join("a_file");
         std::fs::write(&file, b"x").expect("write");
         // A directory below a regular file can never be created.
-        let on = Arc::new(AtomicBool::new(true));
-        assert!(!install(&file.join("logs"), on));
+        let logs = file.join("logs");
+        let logging = Logging::start_in(Some(logs.clone()), Path::new("/data/sync"));
+        assert!(!logging.on.load(Ordering::Relaxed));
+        let told = logging.problem().unwrap();
+        assert!(told.starts_with("There is no log file in "), "{told}");
+        assert!(told.contains(&logs.display().to_string()), "{told}");
     }
 
     /// Names the missing log directory the child test installs into.
@@ -419,7 +461,7 @@ mod tests {
         let Some(dir) = std::env::var_os(FIRST_RUN_DIR).map(PathBuf::from) else {
             return;
         };
-        assert!(install(&dir, Arc::new(AtomicBool::new(true))));
+        install(&dir, Arc::new(AtomicBool::new(true))).unwrap();
         assert!(dir.is_dir());
     }
 
@@ -468,6 +510,7 @@ mod tests {
             dir: p!("/data/sync/logs"),
             on: Arc::new(AtomicBool::new(true)),
             inside_data_dir: false,
+            failed: None,
         };
         assert_eq!(logging.check_data_dir(Path::new("/elsewhere")), None);
         assert!(logging.on.load(Ordering::Relaxed));

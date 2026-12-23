@@ -135,6 +135,10 @@ impl EasyHarvest {
         let Some(first_year) = pressed.iter().map(|booking| booking.date.year()).min() else {
             return Task::none();
         };
+        if self.is_installing() {
+            self.error_banner = Some(crate::app::leaving::UPDATE_RUNS.to_owned());
+            return Task::none();
+        }
         let (client, user_id) = match self.own_requests(self.harvest_user_id) {
             Ok(request) => request,
             Err(profile_first) => {
@@ -236,6 +240,7 @@ impl EasyHarvest {
         if !self.is_awaited(Person::Own, number) {
             return Task::none();
         }
+        self.leaving.steps.step();
         // Another computer may have changed the hours: then these are the wrong ones to send.
         let is_current = self.follow_up(Person::Own).is_some();
         let scope = self.vacation_scope(Person::Own);
@@ -294,9 +299,11 @@ impl EasyHarvest {
         if let Some(correction) = self.correction() {
             correction.done = correction.pressed.len();
         }
+        let date = booking.date.swiss();
+        let text = format!("The correction stopped at {date}: {cause}");
         if let Some(follow_up) = self.pensum.follow_ups.get_mut(&Person::Own) {
-            let date = booking.date.swiss();
-            follow_up.stopped = Some(format!("The correction stopped at {date}: {cause}"));
+            follow_up.stopped = Some(text.clone());
         }
+        self.leaving.note_failure(text);
     }
 }

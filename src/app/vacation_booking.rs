@@ -2,7 +2,8 @@
 //! and, after an error, again, so double days and days left behind are named.
 
 use super::{
-    CreateTimeEntry, EasyHarvest, Message, Person, Task, TimeEntry, VacationForm, VacationMsg,
+    Change, CreateTimeEntry, EasyHarvest, Message, Person, Task, TimeEntry, VacationForm,
+    VacationMsg,
 };
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::{ROUNDING_HOURS, WorkHours};
@@ -10,6 +11,8 @@ use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestClient;
 use std::collections::{BTreeMap, BTreeSet};
+
+use super::leaving::Steps;
 
 #[cfg(test)]
 mod tests;
@@ -180,20 +183,26 @@ pub enum VacationBookingError {
 }
 
 impl VacationBookingError {
-    /// The text for an account that is no longer in use: the app has neither its form nor its
-    /// bookings any more.
-    pub(super) fn text_for_left_account(&self) -> String {
+    /// The text away from the form, where nobody can press "Book anyway".
+    pub(super) fn banner_text(&self) -> String {
         match self {
             Self::AlreadyBooked(days) => format!(
-                "The vacation was not booked: some of it is already booked on {}",
+                "The vacation was not booked: there is vacation on {} already.",
                 swiss_list(days)
             ),
+            _ => self.to_string(),
+        }
+    }
+
+    /// The text for an account that is no longer in use: its bookings are not in the app any more.
+    pub(super) fn text_for_left_account(&self) -> String {
+        match self {
             Self::Leftovers { reason, days } => format!(
                 "The vacation was not booked completely: {}. Still booked: {}. Delete these days in Harvest, then try again.",
                 super::without_full_stop(reason),
                 swiss_list(days)
             ),
-            Self::NotBooked(_) | Self::Unchecked { .. } => self.to_string(),
+            _ => self.banner_text(),
         }
     }
 }
@@ -251,10 +260,12 @@ impl VacationBooking {
 }
 
 /// Books every entry. When one fails, the ones already created are deleted and the range is read
-/// again; the error names the days that are left.
+/// again; the error names the days that are left. Every day that is booked or deleted is a step of
+/// `steps`.
 pub(super) async fn book_all_or_undo(
     client: &HarvestClient,
     booking: &VacationBooking,
+    steps: &Steps,
 ) -> Result<Vec<TimeEntry>, VacationBookingError> {
     let Some((from, to)) = booking.range() else {
         return Ok(Vec::new());
@@ -273,15 +284,19 @@ pub(super) async fn book_all_or_undo(
         let e = match client.create_time_entry(entry).await {
             Ok(done) => {
                 created.push(done);
+                steps.step();
                 continue;
             }
             Err(e) => e,
         };
         let mut maybe_left = Vec::new();
         for done in &created {
-            if let Err(e) = client.delete_time_entry(done.id).await {
-                tracing::warn!(error = %super::full_text(&e), "could not undo a vacation day");
-                maybe_left.extend(Date::parse_iso(&done.spent_date));
+            match client.delete_time_entry(done.id).await {
+                Ok(()) => steps.step(),
+                Err(e) => {
+                    tracing::warn!(error = %super::full_text(&e), "could not undo a vacation day");
+                    maybe_left.extend(Date::parse_iso(&done.spent_date));
+                }
             }
         }
         if e.outcome_unknown() {
@@ -354,12 +369,17 @@ impl EasyHarvest {
     /// Sends the entries of the form. One booking runs at a time, whatever form is open.
     pub(super) fn start_vacation_booking(&mut self, entries: Vec<NewVacation>) -> Task<Message> {
         let busy = self.vacation.booking;
+        let installs = self.is_installing();
         let request = self.own_requests(self.harvest_user_id);
         let Some(form) = &mut self.vacation.form else {
             return Task::none();
         };
         if busy {
             form.error = Some("Another vacation booking is still running. Please wait.".into());
+            return Task::none();
+        }
+        if installs {
+            form.error = Some(super::leaving::UPDATE_RUNS.to_owned());
             return Task::none();
         }
         let (client, user_id) = match request {
@@ -378,10 +398,12 @@ impl EasyHarvest {
             allow_double: std::mem::take(&mut form.allow_double),
         };
         self.vacation.booking = true;
-        self.answer_for_account(Task::perform(
-            async move { book_all_or_undo(&client, &booking).await },
+        let steps = self.leaving.steps.clone();
+        let answer = self.answer_for_account(Task::perform(
+            async move { book_all_or_undo(&client, &booking, &steps).await },
             |result| Message::Vacation(VacationMsg::EntriesCreated(result)),
-        ))
+        ));
+        self.before_leaving(Change::Vacation, answer)
     }
 
     /// Shows a failed booking in the form that sent it, else in the banner. The list is loaded
@@ -390,13 +412,14 @@ impl EasyHarvest {
         &mut self,
         error: &VacationBookingError,
     ) -> Task<Message> {
+        self.leaving.note_failure(error.banner_text());
         let own_form = self.vacation.form.as_mut().filter(|f| f.submitting);
         if let Some(form) = own_form {
             form.submitting = false;
             form.error = Some(error.to_string());
             form.allow_double = matches!(error, VacationBookingError::AlreadyBooked(_));
         } else {
-            super::append_banner(&mut self.error_banner, error.to_string());
+            super::append_banner(&mut self.error_banner, error.banner_text());
         }
         if self.impersonating.is_some() {
             return Task::none();

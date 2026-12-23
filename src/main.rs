@@ -3,16 +3,14 @@
 use easy_harvest::{app, instance};
 
 fn main() -> iced::Result {
-    let instance = instance::claim();
-    if matches!(instance, instance::Instance::Second) {
-        instance::show_already_running();
-        return Ok(());
-    }
-    // Install the freedesktop icon so app launchers (GNOME, KDE, etc.) show
-    // the Easy Harvest icon.  No-op on non-Linux platforms.
-    easy_harvest_platform::autostart::install_icon();
-
-    let result = app::run();
-    drop(instance);
+    let guard = match instance::claim() {
+        instance::Instance::Only(guard) => guard,
+        instance::Instance::Second => {
+            instance::show_already_running();
+            return Ok(());
+        }
+    };
+    let result = app::run(guard.as_ref().err().map(ToString::to_string));
+    drop(guard);
     result
 }

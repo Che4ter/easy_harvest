@@ -1,4 +1,6 @@
 use easy_harvest_core::time::{LocalDateTime, Timestamp, Zone};
+use std::ffi::OsStr;
+use std::path::Path;
 
 /// Where the app reads the current instant from (ADR-0005): the system clock,
 /// or a fixed instant for tests. A plain enum, not a trait object.
@@ -27,7 +29,7 @@ impl Clock {
     #[must_use]
     pub fn zone(&self) -> Zone {
         match self {
-            Self::System => Zone::system(),
+            Self::System => system_zone(),
             Self::Fixed(_) => Zone::utc(),
             Self::FixedIn(_, zone) => zone.clone(),
         }
@@ -52,4 +54,53 @@ impl Clock {
 )]
 pub fn system_now() -> Timestamp {
     Timestamp::from_system_time(std::time::SystemTime::now())
+}
+
+/// The zone of this computer. Without any setting Linux runs in UTC (localtime(5)), so that is
+/// known; only a zone that is set and cannot be read is unknown.
+fn system_zone() -> Zone {
+    let zone = Zone::system();
+    let tz = std::env::var_os("TZ");
+    if zone.is_unknown()
+        && cfg!(target_os = "linux")
+        && no_zone_is_set(tz.as_deref(), Path::new("/etc/localtime"))
+    {
+        return Zone::utc();
+    }
+    zone
+}
+
+/// Whether neither `tz`, the variable `TZ`, nor the file `localtime` names a zone.
+fn no_zone_is_set(tz: Option<&OsStr>, localtime: &Path) -> bool {
+    // Not `exists`, which follows a link: one to a missing file is a setting too.
+    let no_file = |e: std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    tz.is_none() && localtime.symlink_metadata().is_err_and(no_file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zone_that_cannot_be_read_is_set_all_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let localtime = dir.path().join("localtime");
+        assert!(no_zone_is_set(None, &localtime));
+        assert!(!no_zone_is_set(
+            Some(OsStr::new("Mars/Olympus")),
+            &localtime
+        ));
+        std::fs::write(&localtime, "cake").unwrap();
+        assert!(!no_zone_is_set(None, &localtime));
+    }
+
+    /// The zone database may be missing, so that the link leads nowhere.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_missing_zone_is_a_zone_that_is_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let localtime = dir.path().join("localtime");
+        std::os::unix::fs::symlink("/nowhere/zoneinfo/Europe/Zurich", &localtime).unwrap();
+        assert!(!no_zone_is_set(None, &localtime));
+    }
 }

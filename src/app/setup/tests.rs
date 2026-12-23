@@ -25,6 +25,7 @@ mod change_links;
 mod figures;
 mod folder_page;
 mod last_page;
+mod notices;
 mod other_account;
 mod people;
 mod second_computer;
@@ -333,8 +334,8 @@ fn files(dir: &Path) -> BTreeMap<String, String> {
     found
 }
 
-const TABS: [&str; 6] = [
-    "Day", "Vacation", "Overtime", "Billable", "Projects", "Settings",
+const TABS: [&str; 7] = [
+    "Day", "Vacation", "Overtime", "Billable", "Projects", "Bookings", "Settings",
 ];
 
 async fn assert_tabs(app: &EasyHarvest, are_there: bool) {

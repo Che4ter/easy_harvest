@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+use easy_harvest_core::state::later_fields::LaterFields;
 use easy_harvest_core::state::midnight_split::midnight_offset;
 use easy_harvest_core::state::work_day::{Break, DayEnd, Stamp, WorkDay};
 use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
@@ -128,6 +129,8 @@ impl EditField {
 pub struct BreakFields {
     pub start: EditField,
     pub end: EditField,
+    /// What a later version of the app noted for the stored break.
+    pub(super) later: LaterFields,
 }
 
 /// The work-day edit form.
@@ -153,6 +156,7 @@ impl WorkDayEditState {
                 .map(|b| BreakFields {
                     start: EditField::opened(Some(start_as_end(b.start_stamp()))),
                     end: EditField::opened(b.end_stamp()),
+                    later: b.later.clone(),
                 })
                 .collect(),
         }
@@ -295,6 +299,7 @@ type Moment = (Stamp<DayEnd>, Timestamp);
 struct EditedBreak {
     start: Moment,
     end: Option<Moment>,
+    later: LaterFields,
 }
 
 impl EditedBreak {
@@ -331,10 +336,12 @@ impl EditedBreak {
     fn into_break(self) -> Option<Break> {
         let (start, _) = self.start;
         match start.value {
-            DayEnd::At(time) => Some(Break::new(
-                Stamp::new(time, start.offset),
-                self.end.map(|(end, _)| end),
-            )),
+            DayEnd::At(time) => {
+                let end = self.end.map(|(end, _)| end);
+                let mut saved = Break::new(Stamp::new(time, start.offset), end);
+                saved.later = self.later;
+                Some(saved)
+            }
             DayEnd::Midnight => None,
         }
     }
@@ -432,7 +439,11 @@ fn resolve_break(
                 Err(EditError::InvalidBreaks)
             }
         }
-        _ => Ok(Some(EditedBreak { start, end })),
+        _ => Ok(Some(EditedBreak {
+            start,
+            end,
+            later: fields.later.clone(),
+        })),
     }
 }
 
@@ -478,6 +489,7 @@ mod tests {
         BreakFields {
             start: EditField::typed(start),
             end: EditField::typed(end),
+            ..BreakFields::default()
         }
     }
 
@@ -791,5 +803,25 @@ mod tests {
         let saved = apply_edit(&edit, &day, &utc()).unwrap();
         assert_eq!(saved.phase(), WorkPhase::OnBreak);
         assert_eq!(saved.breaks[0].start, t(10, 0));
+    }
+
+    /// Whatever moves in the form, a break keeps what a later version of the app noted for it.
+    #[test]
+    fn an_edit_keeps_what_this_version_does_not_know() {
+        let day: WorkDay = serde_json::from_str(
+            r#"{"date":"2025-01-14","start_time":"08:00:00","breaks":[
+                {"start":"10:00:00","end":"10:15:00","place":"Test Chamber 17"},
+                {"start":"12:00:00","end":"12:30:00","place":"Test Chamber 18"}
+            ],"end_time":"17:00:00","site":"Enrichment Center"}"#,
+        )
+        .unwrap();
+        let mut edit = WorkDayEditState::open(&day);
+        edit.breaks.remove(0);
+        edit.breaks[0].start.input = "13:00".into();
+        edit.breaks[0].end.input = "13:30".into();
+        let saved = serde_json::to_value(apply_edit(&edit, &day, &utc()).unwrap()).unwrap();
+        assert_eq!(saved["site"], "Enrichment Center");
+        assert_eq!(saved["breaks"][0]["start"], "13:00:00");
+        assert_eq!(saved["breaks"][0]["place"], "Test Chamber 18");
     }
 }

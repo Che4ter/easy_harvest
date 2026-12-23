@@ -151,6 +151,7 @@ fn folder(state: &EasyHarvest) -> Element<'_, Message> {
         row![path, browse].spacing(8).align_y(Alignment::Center),
         notes,
         error(state),
+        state.settings_form.log_problem.as_deref().map(caption),
         buttons(None, Some(answers(anew, go_on))),
     ]
     .spacing(SECTION_GAP)

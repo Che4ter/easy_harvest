@@ -1,7 +1,7 @@
 use super::{
     Color, ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, TeamMsg, UnsubmittedMsg,
-    UpdateState, billable_view, button, container, day_view, project_tracking_view, row,
-    settings_view, stats_view, team_view, text, vacation_view, window, without_full_stop,
+    UpdateState, billable_view, bookings_view, button, container, day_view, project_tracking_view,
+    row, settings_view, stats_view, team_view, text, vacation_view, window, without_full_stop,
 };
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use crate::ui::{
@@ -14,6 +14,9 @@ use iced::widget::column;
 #[cfg(test)]
 mod tests;
 
+/// The zone is read again with every message, so this goes as soon as the system has one.
+const UNKNOWN_ZONE_NOTICE: &str = "The time zone of this computer is not known, so the app counts in UTC. Work times can be wrong by hours. Set the time zone in the system settings.";
+
 // ── View ──────────────────────────────────────────────────────────────────────
 
 impl EasyHarvest {
@@ -25,6 +28,7 @@ impl EasyHarvest {
             Page::Vacation => vacation_view::view(self),
             Page::Billable => billable_view::view(self),
             Page::ProjectTracking => project_tracking_view::view(self),
+            Page::Bookings => bookings_view::view(self),
             Page::Team => team_view::view(self),
         };
 
@@ -61,6 +65,18 @@ impl EasyHarvest {
 
         if !is_setup && self.is_account_changed_elsewhere() {
             col = col.push(account_changed_banner());
+        }
+
+        if let Some(notice) = self.leaving_notice() {
+            col = col.push(action_banner(notice, ACCENT, Vec::new()));
+        }
+
+        if self.zone.is_unknown() {
+            col = col.push(action_banner(
+                UNKNOWN_ZONE_NOTICE.to_owned(),
+                WARNING,
+                Vec::new(),
+            ));
         }
 
         if let Some(err) = self.banner_text() {
@@ -128,64 +144,83 @@ fn nav_button_style(active: bool, disabled: bool) -> button::Style {
     }
 }
 
-/// Narrow enough for all seven buttons on one line in a new window.
-const NAV_BUTTON_PADDING: [u16; 2] = [6, 10];
+/// Narrow enough for all eight buttons on one line in a new window.
+const NAV_BUTTON_PADDING: [u16; 2] = [6, 6];
 
-const NAV_SPACING: f32 = 4.0;
+const NAV_SPACING: f32 = 3.0;
 
-/// The pages on the left, in as many lines as they need, and the settings on the right.
+/// The buttons of a line when the pages take two.
+const NAV_COLUMNS: usize = 4;
+
+/// The width all buttons need on one line, with "Team" and without.
+const NAV_LINE_WITH_TEAM: f32 = 495.0;
+const NAV_LINE: f32 = 444.0;
+
+/// The pages, and the settings on the right: on one line where they fit, else in two lines of
+/// equal buttons.
 fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element<'static, Message> {
-    let btn = |label: &'static str, page: Page, active: bool, disabled: bool| {
-        let style = nav_button_style(active, disabled);
-        button(text(label).font(FONT_MEDIUM).size(13))
-            .style(move |_, _| style)
-            .padding(NAV_BUTTON_PADDING)
-            .on_press_maybe((!disabled).then_some(Message::Nav(NavMsg::PageChanged(page))))
-    };
+    let current = current.clone();
+    let bar = iced::widget::responsive(move |space| {
+        // The second value: only for the user's own data.
+        let mut pages = vec![
+            ("Day", Page::Day, false),
+            ("Vacation", Page::Vacation, false),
+            ("Overtime", Page::Stats, false),
+            ("Billable", Page::Billable, true),
+            ("Projects", Page::ProjectTracking, true),
+            ("Bookings", Page::Bookings, true),
+        ];
+        if team_lead_mode {
+            pages.push(("Team", Page::Team, false));
+        }
+        let button_of = |(label, page, is_own_only): (&'static str, Page, bool),
+                         width: iced::Length| {
+            let disabled = is_own_only && impersonating;
+            let style = nav_button_style(page == current, disabled);
+            let label = text(label).font(FONT_MEDIUM).size(13);
+            button(container(label).center_x(width))
+                .style(move |_, _| style)
+                .padding(NAV_BUTTON_PADDING)
+                .width(width)
+                .on_press_maybe((!disabled).then_some(Message::Nav(NavMsg::PageChanged(page))))
+        };
+        let settings = ("Settings", Page::Settings, false);
+        let needed = if team_lead_mode {
+            NAV_LINE_WITH_TEAM
+        } else {
+            NAV_LINE
+        };
+        if space.width >= needed {
+            let pages = pages
+                .into_iter()
+                .map(|page| button_of(page, iced::Length::Shrink).into());
+            return row![
+                row(pages).spacing(NAV_SPACING).width(iced::Length::Fill),
+                button_of(settings, iced::Length::Shrink),
+            ]
+            .spacing(NAV_SPACING)
+            .into();
+        }
+        let second = pages.split_off(NAV_COLUMNS);
+        let free = NAV_COLUMNS - 1 - second.len();
+        let cell = |page| button_of(page, iced::Length::Fill).into();
+        let second = row(second.into_iter().map(cell))
+            .extend((0..free).map(|_| iced::widget::Space::new().width(iced::Length::Fill).into()))
+            .push(button_of(settings, iced::Length::Fill));
+        column![
+            row(pages.into_iter().map(cell)).spacing(NAV_SPACING),
+            second.spacing(NAV_SPACING),
+        ]
+        .spacing(NAV_SPACING)
+        .into()
+    });
 
-    let settings_active = *current == Page::Settings;
-    let settings_btn = button(text("Settings").font(FONT_MEDIUM).size(13))
-        .style(move |_, _| nav_button_style(settings_active, false))
-        .padding(NAV_BUTTON_PADDING)
-        .on_press(Message::Nav(NavMsg::PageChanged(Page::Settings)));
-
-    let mut pages = row![
-        btn("Day", Page::Day, *current == Page::Day, false),
-        btn(
-            "Vacation",
-            Page::Vacation,
-            *current == Page::Vacation,
-            false
-        ),
-        btn("Overtime", Page::Stats, *current == Page::Stats, false),
-        btn(
-            "Billable",
-            Page::Billable,
-            *current == Page::Billable,
-            impersonating
-        ),
-        btn(
-            "Projects",
-            Page::ProjectTracking,
-            *current == Page::ProjectTracking,
-            impersonating
-        ),
-    ]
-    .spacing(NAV_SPACING)
-    .width(iced::Length::Fill);
-
-    if team_lead_mode {
-        pages = pages.push(btn("Team", Page::Team, *current == Page::Team, false));
-    }
-
-    let pages = pages.wrap().vertical_spacing(NAV_SPACING);
-
-    container(row![pages, settings_btn].spacing(NAV_SPACING))
+    container(bar.height(iced::Length::Shrink))
         .style(|_| container::Style {
             background: Some(iced::Background::Color(SURFACE)),
             ..Default::default()
         })
-        .padding([10, 16])
+        .padding([10, 12])
         .width(iced::Length::Fill)
         .into()
 }

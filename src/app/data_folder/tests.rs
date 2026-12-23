@@ -1,5 +1,7 @@
 use super::*;
+use crate::app::{VacationBookingError, VacationMsg};
 use easy_harvest_core::state::templates::{EntryTemplate, Templates};
+use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::{Tracked, token};
 // Only the tests in a child process need them.
 #[cfg(target_os = "linux")]
@@ -490,6 +492,87 @@ fn what_the_account_before_showed_is_forgotten_with_the_folder() {
     assert!(app.unsubmitted_weeks.is_empty() && app.assignments.is_empty());
 }
 
+/// The user changed a folder, not the account, even when the new folder names another one.
+#[tokio::test]
+async fn a_booking_that_fails_after_the_change_of_the_folder_is_told_as_such() {
+    use crate::app::harvest_stub::{NOBODY, connected, messages};
+    for (account, start) in [
+        ("1", "The vacation was not booked: "),
+        (
+            "2",
+            "This is from before you changed the data folder. The vacation was not",
+        ),
+    ] {
+        let Folders {
+            _root,
+            old,
+            new,
+            pointer,
+        } = folders();
+        let mut app = connected(&old, NOBODY);
+        app.settings.account_id = "1".into();
+        app.credentials = Box::new(token::fake::MemoryStore::with_token("t"));
+        let failure = VacationBookingError::NotBooked("Harvest did not answer.".into());
+        let failure = Message::Vacation(VacationMsg::EntriesCreated(Err(failure)));
+        let answer = messages(app.answer_for_account(Task::done(failure))).await;
+        std::fs::create_dir_all(&new).unwrap();
+        settings_file::save(&settings(&new, account, 40.0)).unwrap();
+        app.settings_form.data_dir_input = new.display().to_string();
+        drop(app.change_data_folder(&pointer).unwrap());
+        assert!(app.client.is_some());
+        for message in answer {
+            drop(app.update(message));
+        }
+        let banner = app.error_banner.unwrap_or_default();
+        assert!(banner.starts_with(start), "{account}: {banner}");
+    }
+}
+
+/// The account stays the same: its booking goes on, and a second one has to wait for it.
+#[tokio::test]
+async fn a_booking_on_its_way_is_still_known_after_the_change_of_the_folder() {
+    use crate::app::harvest_stub::{NOBODY, connected, messages};
+    let Folders {
+        _root,
+        old,
+        new,
+        pointer,
+    } = folders();
+    let mut app = connected(&old, NOBODY);
+    app.settings.account_id = "1".into();
+    let assignments = app.assignments.clone();
+    let book = |app: &mut EasyHarvest| {
+        app.assignments.clone_from(&assignments);
+        app.settings.holiday_task_ids = vec![1];
+        let day = VacationMsg::FromChanged("16.01.2025".into());
+        for msg in [VacationMsg::ShowForm, day] {
+            drop(app.update(Message::Vacation(msg)));
+        }
+        let task = app.update(Message::Vacation(VacationMsg::FormSubmit));
+        let error = app.vacation.form.as_ref().and_then(|f| f.error.clone());
+        (task, error)
+    };
+    let (_first, error) = book(&mut app);
+    assert_eq!(error, None);
+    let answer = Message::Vacation(VacationMsg::EntriesCreated(Ok(Vec::new())));
+    let answer = messages(app.answer_for_account(Task::done(answer))).await;
+
+    std::fs::create_dir_all(&new).unwrap();
+    settings_file::save(&settings(&new, "1", 40.0)).unwrap();
+    app.settings_form.data_dir_input = new.display().to_string();
+    drop(app.change_data_folder(&pointer).unwrap());
+    let wait = "Another vacation booking is still running. Please wait.";
+    assert_eq!(book(&mut app).1.as_deref(), Some(wait));
+    drop(app.update(Message::QuitApp));
+    let notice = "Booking your vacation. The app closes when it is done.";
+    assert_eq!(app.leaving_notice().as_deref(), Some(notice));
+
+    for message in answer {
+        drop(app.update(message));
+    }
+    assert_eq!(book(&mut app).1, None, "the first one is through");
+}
+
 /// The answer belongs to the folder in which the user pressed "Connect".
 #[test]
 fn a_connection_on_its_way_ends_with_the_change_of_the_folder() {
@@ -612,4 +695,21 @@ fn the_folder_page_writes_nothing_while_the_settings_are_blocked() {
     run_child(
         "app::data_folder::tests::the_folder_page_writes_nothing_while_the_settings_are_blocked_child",
     );
+}
+
+/// The settings of the new folder can hold an account ID that no request can carry.
+#[test]
+fn a_connection_the_new_folder_cannot_set_up_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.credentials = Box::new(token::fake::MemoryStore::with_token("cake-is-a-lie"));
+    app.settings.account_id = "12\n34".into();
+    app.reconnect();
+    assert!(app.client.is_none());
+    let notice = app.token_notice.unwrap();
+    assert!(
+        notice.starts_with("The connection to Harvest could not be set up: "),
+        "{notice}"
+    );
+    assert!(!notice.contains("cake"), "{notice}");
 }

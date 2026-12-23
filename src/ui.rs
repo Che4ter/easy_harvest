@@ -1,5 +1,6 @@
 mod amount;
 pub mod billable_view;
+pub mod bookings_view;
 mod carryover_view;
 mod connect_view;
 pub mod data_folder_view;
@@ -9,6 +10,7 @@ mod delete_question;
 mod extra_vacation_view;
 mod member_card_view;
 mod pensum_view;
+mod project_picker;
 pub mod project_tracking_view;
 mod running_notice;
 mod search_field;
@@ -142,7 +144,7 @@ pub fn field_label<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Messag
         .into()
 }
 
-pub fn caption(content: impl std::fmt::Display) -> iced::widget::Text<'static> {
+pub fn caption<'a>(content: impl std::fmt::Display) -> iced::widget::Text<'a> {
     text(content.to_string())
         .font(FONT_REGULAR)
         .size(12)

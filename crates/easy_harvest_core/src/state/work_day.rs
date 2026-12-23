@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::later_fields::LaterFields;
 use crate::time::{Date, Duration, Time, Timestamp, UtcOffset, Zone};
 
 /// Convert decimal hours to whole minutes, rounding to the nearest minute
@@ -149,6 +150,8 @@ pub struct Break {
     // their old shape.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ends_at_midnight: bool,
+    #[serde(flatten)]
+    pub later: LaterFields,
 }
 
 impl Break {
@@ -160,6 +163,7 @@ impl Break {
             end: None,
             end_offset: None,
             ends_at_midnight: false,
+            later: LaterFields::default(),
         };
         this.set_end(end);
         this
@@ -214,6 +218,8 @@ pub struct WorkDay {
     // their old shape.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ends_at_midnight: bool,
+    #[serde(flatten)]
+    pub later: LaterFields,
 }
 
 impl WorkDay {
@@ -226,6 +232,7 @@ impl WorkDay {
             end_time: None,
             end_offset: None,
             ends_at_midnight: false,
+            later: LaterFields::default(),
         }
     }
 
@@ -416,6 +423,14 @@ mod tests {
     }
 
     // --- hours_to_minutes ---
+
+    /// A month file is shared by computers that are not updated at the same moment.
+    #[test]
+    fn fields_of_a_later_version_survive_a_load_and_a_save() {
+        let json = r#"{"date":"2026-11-20","start_time":"08:00:00","breaks":[{"start":"12:00:00","end":"12:30:00","place":"Test Chamber 17"}],"end_time":"17:00:00","cake":{"is_a_lie":true,"portions":[1,-2,0.5,null]},"site":"Enrichment Center"}"#;
+        let day: WorkDay = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&day).unwrap(), json);
+    }
 
     #[test]
     fn hours_to_minutes_rounds_to_nearest_minute() {

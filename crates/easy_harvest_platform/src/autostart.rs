@@ -1,11 +1,17 @@
 /// Why the autostart entry could not be created or removed.
 ///
-/// Each variant's text is the OS error text, which is what the user is shown.
+/// Each variant's text is what the user is shown: the OS error text, except for a program that is
+/// gone.
 #[derive(Debug, thiserror::Error)]
 pub enum AutostartError {
     /// The path of the running executable cannot be determined.
     #[error("{0}")]
     CurrentExe(#[source] std::io::Error),
+    /// The program file is no longer where this copy was started from.
+    #[error(
+        "The program file was moved, replaced or deleted while the app was running. Restart the app and try again."
+    )]
+    ProgramGone,
     /// The directory for the autostart entry cannot be created.
     #[error("{0}")]
     CreateDir(#[source] std::io::Error),
@@ -31,6 +37,7 @@ pub fn is_enabled() -> bool {
 /// # Errors
 ///
 /// - [`AutostartError::CurrentExe`] if the current executable path cannot be determined.
+/// - [`AutostartError::ProgramGone`] if there is no file at that path any more.
 /// - [`AutostartError::CreateDir`] if (Linux and macOS) the entry's directory cannot be created.
 /// - [`AutostartError::Write`] if (Linux and macOS) the `.desktop` or plist file cannot be written.
 /// - `AutostartError::Registry` if (Windows) the `Run` registry key cannot be opened or set.
@@ -85,6 +92,40 @@ fn desktop_exec(exe: &str) -> std::io::Result<String> {
     Ok(value)
 }
 
+/// The path of the running program for the autostart entry.
+fn program_path(
+    exe: std::io::Result<std::path::PathBuf>,
+) -> Result<std::path::PathBuf, AutostartError> {
+    let exe = exe.map_err(AutostartError::CurrentExe)?;
+    // An entry with another path would do nothing, and the switch would say that it is on.
+    if exe.exists() {
+        Ok(exe)
+    } else {
+        Err(AutostartError::ProgramGone)
+    }
+}
+
+/// Writes the entry `path` beside it first: a failed write or a power cut leaves no cut entry,
+/// which the switch would show as on.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn write_entry(path: &std::path::Path, content: &str) -> Result<(), AutostartError> {
+    let new = path.with_extension("new");
+    write_synced(&new, content)
+        .and_then(|()| std::fs::rename(&new, path))
+        .map_err(|e| {
+            // Nobody would remove it later. When this fails too, the first error says more.
+            drop(std::fs::remove_file(&new));
+            AutostartError::Write(e)
+        })
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn write_synced(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    std::io::Write::write_all(&mut file, content.as_bytes())?;
+    file.sync_all()
+}
+
 /// `text` as XML character data.
 #[cfg(any(target_os = "macos", test))]
 fn xml_text(text: &str) -> String {
@@ -121,7 +162,7 @@ mod platform {
     }
 
     pub(super) fn enable() -> Result<(), AutostartError> {
-        let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
+        let exe = super::program_path(std::env::current_exe())?;
         let path = desktop_path();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(AutostartError::CreateDir)?;
@@ -139,7 +180,7 @@ mod platform {
              Hidden=false\n\
              X-GNOME-Autostart-enabled=true\n"
         );
-        std::fs::write(&path, content).map_err(AutostartError::Write)
+        super::write_entry(&path, &content)
     }
 
     /// Write the embedded 128×128 PNG to the freedesktop hicolor icon theme so
@@ -152,7 +193,8 @@ mod platform {
             return;
         };
         let icon_dir = data_home.join("icons/hicolor/128x128/apps");
-        if std::fs::create_dir_all(&icon_dir).is_err() {
+        if let Err(e) = std::fs::create_dir_all(&icon_dir) {
+            tracing::warn!(error = %e, "could not create the folder of the application icon");
             return;
         }
         let icon_path = icon_dir.join("easy_harvest.png");
@@ -161,7 +203,7 @@ mod platform {
         }
 
         // Best-effort: update the icon cache so the icon is visible immediately.
-        if let Err(e) = std::process::Command::new("gtk-update-icon-cache")
+        match std::process::Command::new("gtk-update-icon-cache")
             .arg("-f")
             .arg("-t")
             .arg(data_home.join("icons/hicolor"))
@@ -169,7 +211,9 @@ mod platform {
             .stderr(std::process::Stdio::null())
             .status()
         {
-            tracing::warn!(error = %e, "could not run gtk-update-icon-cache");
+            Ok(status) if status.success() => {}
+            Ok(status) => tracing::warn!(%status, "gtk-update-icon-cache failed"),
+            Err(e) => tracing::warn!(error = %e, "could not run gtk-update-icon-cache"),
         }
     }
 
@@ -202,7 +246,7 @@ mod platform {
     }
 
     pub(super) fn enable() -> Result<(), AutostartError> {
-        let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
+        let exe = super::program_path(std::env::current_exe())?;
         let exe_str = super::run_command(&exe.to_string_lossy());
         RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
@@ -247,7 +291,7 @@ mod platform {
     }
 
     pub(super) fn enable() -> Result<(), AutostartError> {
-        let exe = std::env::current_exe().map_err(AutostartError::CurrentExe)?;
+        let exe = super::program_path(std::env::current_exe())?;
         let exe_str = super::xml_text(&exe.to_string_lossy());
         let path = plist_path();
         if let Some(parent) = path.parent() {
@@ -270,7 +314,7 @@ mod platform {
              </dict>\n\
              </plist>\n"
         );
-        std::fs::write(&path, content).map_err(AutostartError::Write)
+        super::write_entry(&path, &content)
     }
 
     pub(super) fn disable() -> Result<(), AutostartError> {
@@ -306,6 +350,41 @@ mod tests {
 
     fn io_error() -> std::io::Error {
         std::io::Error::other("disk on fire")
+    }
+
+    #[test]
+    fn an_entry_is_replaced_whole_or_not_at_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("easy_harvest.desktop");
+        write_entry(&entry, "Exec=glados").unwrap();
+        write_entry(&entry, "Exec=wheatley").unwrap();
+        assert_eq!(std::fs::read_to_string(&entry).unwrap(), "Exec=wheatley");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        std::fs::create_dir(dir.path().join("easy_harvest.new")).unwrap();
+        let err = write_entry(&entry, "Exec=chell").unwrap_err();
+        assert!(matches!(err, AutostartError::Write(_)), "{err:?}");
+        assert_eq!(std::fs::read_to_string(&entry).unwrap(), "Exec=wheatley");
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_replaced_leaves_no_file_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("easy_harvest.desktop");
+        // No file can take the place of a folder that holds something.
+        std::fs::create_dir_all(entry.join("cake")).unwrap();
+        write_entry(&entry, "Exec=glados").unwrap_err();
+        assert!(!dir.path().join("easy_harvest.new").exists());
+    }
+
+    /// Linux adds " (deleted)" to the path of a program file that was replaced.
+    #[test]
+    fn a_program_that_is_gone_gets_no_entry() {
+        let here = std::env::current_exe().unwrap();
+        assert_eq!(program_path(Ok(here.clone())).unwrap(), here);
+        let gone = format!("{} (deleted)", here.display());
+        let err = program_path(Ok(gone.into())).unwrap_err();
+        assert!(matches!(err, AutostartError::ProgramGone), "{err:?}");
     }
 
     #[test]

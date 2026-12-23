@@ -2,7 +2,7 @@ use iced::widget::{button, container, row, text};
 use iced::{self, Color, Element, Subscription, Task, Theme, font, keyboard, window};
 
 use crate::ui::{
-    ACCENT, BACKGROUND, DANGER, SUCCESS, TEXT_PRIMARY, billable_view, day_view,
+    ACCENT, BACKGROUND, DANGER, SUCCESS, TEXT_PRIMARY, billable_view, bookings_view, day_view,
     project_tracking_view, settings_view, stats_view, team_view, vacation_view,
 };
 use easy_harvest_core::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, UpdateTimeEntry};
@@ -30,6 +30,7 @@ mod account;
 mod assignments;
 mod billable;
 mod booked_hours;
+mod bookings;
 mod budget_form;
 mod carryover;
 mod carryover_form;
@@ -43,11 +44,14 @@ mod entries;
 mod entry_save;
 #[cfg(test)]
 mod harvest_stub;
+mod leaving;
+mod managed_budgets;
 mod midnight;
 mod pensum;
 mod pensum_follow_up;
 mod person;
 mod profile;
+mod project_choice;
 mod project_search;
 mod project_tracking;
 mod report;
@@ -78,6 +82,7 @@ mod work_day_save;
 pub use assignments::AssignmentsLoad;
 pub use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub use booked_hours::BookingState;
+pub use bookings::{BookingsMsg, BookingsPageState, Load, Period, PersonChoice, Whose};
 pub use budget_form::BudgetForm;
 use connect::Hosts;
 pub(crate) use connect::{ConnectForm, TOKEN_INPUT_ID};
@@ -85,6 +90,8 @@ pub use connect::{ConnectMsg, CurrentUserInfo};
 pub(crate) use entries::template_choice_message;
 pub use entries::{EntryForm, EntryMsg};
 pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
+pub use leaving::{Change, LeavingMsg};
+pub use managed_budgets::ManagedLoad;
 pub use midnight::MidnightState;
 pub(crate) use pensum::{ExtraVacationForm, ListedPensum, PensumEffect, PensumForm};
 pub use pensum::{
@@ -93,6 +100,7 @@ pub use pensum::{
 pub use pensum_follow_up::{CorrectionStep, Group};
 pub use person::Person;
 pub(crate) use profile::percentage_text;
+pub(crate) use project_choice::{Offered, project_label, project_name};
 pub use project_tracking::{
     BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };
@@ -136,17 +144,9 @@ pub enum Page {
     Vacation,
     Billable,
     ProjectTracking,
+    Bookings,
     Team,
 }
-
-// ── Sub-state structs ────────────────────────────────────────────────────────
-// Moved to their domain modules:
-//   EntryForm          → entries.rs
-//   VacationForm etc.  → vacation.rs
-//   BillablePageState  → billable.rs
-//   SettingsFormState   → settings.rs
-//   WorkDayEditState   → work_day_edit.rs
-//   DatePickerState    → update.rs
 
 // ── Message ───────────────────────────────────────────────────────────────────
 
@@ -161,9 +161,13 @@ pub enum Message {
     // Tray
     TrayToggle,
     TrayReady,
+    /// No icon, and none will come.
     TrayUnavailable,
+    /// The desktop shows no icons at the moment.
+    TrayHidden,
     TrayMenuRefreshed,
     QuitApp,
+    Leaving(LeavingMsg),
 
     // Entries / Timer
     Entry(Box<EntryMsg>),
@@ -187,6 +191,7 @@ pub enum Message {
 
     // Project Tracking
     ProjectTracking(ProjectTrackingMsg),
+    Bookings(BookingsMsg),
 
     // Team
     Team(TeamMsg),
@@ -249,6 +254,18 @@ pub struct WindowState {
     pub tray_available: bool,
     /// The window is on screen; the clock tick runs faster while it is.
     pub visible: bool,
+    /// The app may bring its window to the front. Wayland leaves that to the user: `winit`
+    /// ignores it there and writes a warning, so a covered window stays covered.
+    pub can_come_to_front: bool,
+}
+
+/// Decided by the same variables as in `winit`, which makes the window.
+fn runs_on_wayland() -> bool {
+    let is_set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    cfg!(target_os = "linux")
+        && ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+            .into_iter()
+            .any(is_set)
 }
 
 impl WindowState {
@@ -257,6 +274,7 @@ impl WindowState {
         Self {
             tray_available: cfg!(not(target_os = "macos")),
             visible: true,
+            can_come_to_front: !runs_on_wayland(),
         }
     }
 }
@@ -348,6 +366,7 @@ pub struct EasyHarvest {
     pub vacation: VacationPageState,
     pub billable: BillablePageState,
     pub project_tracking: ProjectTrackingPageState,
+    pub bookings: Box<BookingsPageState>,
     pub team_settings: Tracked<easy_harvest_core::state::team::TeamSettings>,
     pub team: TeamPageState,
     /// The pensum history of the user and the team members, with their computed carryover.
@@ -356,6 +375,7 @@ pub struct EasyHarvest {
 
     pub window_id: Option<window::Id>,
     pub window: WindowState,
+    leaving: Box<leaving::Leaving>,
     pub update_state: UpdateState,
     pub update_schedule: UpdateSchedule,
 
@@ -443,17 +463,19 @@ fn window_theme(_state: &EasyHarvest, _window: window::Id) -> Theme {
     app_theme()
 }
 
-/// Run the application until its last window closes.
+/// Run the application until its last window closes. `no_guard` is why a second running copy
+/// cannot be noticed, for the log.
 ///
 /// # Errors
 ///
 /// - Returns the [`iced::Error`] if the runtime or the window system cannot be started.
-pub fn run() -> iced::Result {
+pub fn run(no_guard: Option<String>) -> iced::Result {
     // Use `daemon` instead of `application` so the process (and tray icon)
     // stays alive when the window is closed.  The initial window is opened
     // manually inside `EasyHarvest::new`.
     let [regular, medium] = FONTS;
-    iced::daemon(EasyHarvest::new, EasyHarvest::update, EasyHarvest::view)
+    let boot = move || EasyHarvest::new(no_guard.as_deref());
+    iced::daemon(boot, EasyHarvest::update, EasyHarvest::view)
         .title(window_title)
         .theme(window_theme)
         .font(regular)
@@ -461,18 +483,6 @@ pub fn run() -> iced::Result {
         .default_font(crate::ui::FONT_REGULAR)
         .subscription(EasyHarvest::subscription)
         .run()
-}
-
-/// Re-registers the autostart entry with the current executable path, so the registry key stays
-/// correct if the binary is ever renamed or moved.
-/// A no-op on other platforms.
-fn refresh_autostart_entry() {
-    #[cfg(target_os = "windows")]
-    if autostart::is_enabled()
-        && let Err(e) = autostart::enable()
-    {
-        tracing::warn!(error = %e, "could not refresh the autostart entry");
-    }
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
@@ -491,21 +501,22 @@ impl EasyHarvest {
     /// Re-read the clock; called at the top of every `update`. Returns the date before a forward
     /// date change.
     pub(super) fn refresh_now(&mut self) -> Option<Date> {
+        let had_zone = !self.zone.is_unknown();
         (self.now_stamp, self.zone, self.now) = self.clock.read();
+        if had_zone {
+            startup::log_unknown_zone(&self.zone);
+        }
         self.on_clock_read()
     }
 
-    pub(crate) fn new() -> (Self, Task<Message>) {
+    pub(crate) fn new(no_guard: Option<&str>) -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
         let pointer = BootstrapConfig::config_path();
         let is_chosen = pointer.exists();
         let (bootstrap, boot_problem) = BootstrapConfig::load();
-        let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
-        // After logging starts, so a failed refresh reaches the log.
-        refresh_autostart_entry();
-        easy_harvest_update::installer::remove_replaced_version();
         let (now_stamp, zone, now) = Clock::System.read();
+        let mut logging = startup::start_log(&bootstrap.data_dir, no_guard, &zone);
         let today = now.date();
         let at = (now_stamp, &zone);
         let autostart = autostart::is_enabled();
@@ -518,17 +529,16 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
-        let update_schedule = UpdateSchedule::new(&settings, now_stamp);
-
         let mut state = Self {
             page: Page::Settings,
             clock: Clock::System,
             now,
             now_stamp,
             zone,
-            // Both borrow `settings`, so they come before it moves in.
+            // They borrow `settings`, so they come before it moves in.
             error_banner: join_notices(stores.banner, logging.check_data_dir(&settings.data_dir)),
-            settings_form: initial_settings_form(&settings, today),
+            settings_form: initial_settings_form(&settings, today, &logging),
+            update_schedule: UpdateSchedule::new(&settings, now_stamp),
             connect: ConnectForm::new(&settings.account_id),
             hosts: Hosts::Harvest,
             settings,
@@ -571,13 +581,14 @@ impl EasyHarvest {
             vacation: VacationPageState::new(today.year()),
             date_picker: DatePickerState::new(today),
             billable: BillablePageState::new(today.year()),
+            bookings: Box::default(),
             project_tracking: stores.project_tracking,
             team_settings: stores.team_settings,
             pensum: stores.pensum,
             team: TeamPageState::new(),
             window_id: None,
+            leaving: Box::default(),
             update_state: UpdateState::Idle,
-            update_schedule,
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
@@ -671,29 +682,6 @@ impl EasyHarvest {
         self.impersonating.or(self.harvest_user_id)
     }
 
-    /// The storage problems of `loaded` replace the earlier ones; the advice about an old
-    /// plaintext token stays until it is closed.
-    fn keep_token_notices(&mut self, loaded: &easy_harvest_store::token::TokenLoad) {
-        self.token_notice = loaded.notice();
-        if let Some(notice) = loaded.old_file_notice() {
-            self.old_token_notice = Some(notice);
-        }
-    }
-
-    /// Apply the token loaded at startup: build the client, pick the first
-    /// page and keep any storage problem as the token notice.
-    fn apply_token_load(&mut self, loaded: easy_harvest_store::token::TokenLoad) {
-        self.keep_token_notices(&loaded);
-        self.client = loaded
-            .token
-            .and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());
-        self.page = if self.client.is_some() && !self.settings.account_id.is_empty() {
-            Page::Day
-        } else {
-            Page::Settings
-        };
-    }
-
     /// Construct a minimal `EasyHarvest` for unit tests.
     ///
     /// All I/O-backed sub-states are loaded from `data_dir`; they return
@@ -767,6 +755,7 @@ impl EasyHarvest {
             midnight: MidnightState::new(today),
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
+            bookings: Box::default(),
             project_tracking: ProjectTrackingPageState::new(data_dir, today.year(), today).0,
             team_settings,
             team: TeamPageState::new(),
@@ -775,7 +764,9 @@ impl EasyHarvest {
             window: WindowState {
                 tray_available: false,
                 visible: false,
+                can_come_to_front: true,
             },
+            leaving: Box::default(),
             update_state: UpdateState::Idle,
             update_schedule,
             unsubmitted_weeks: Vec::new(),

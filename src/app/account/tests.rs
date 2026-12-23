@@ -1,7 +1,6 @@
-use super::super::{CurrentUserInfo, EntryMsg, SettingsMsg};
+use super::super::{CurrentUserInfo, SettingsMsg};
 use super::*;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
-use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::cache::test_data::owner as cache_owner;
 
 fn signed_in(dir: &std::path::Path) -> EasyHarvest {

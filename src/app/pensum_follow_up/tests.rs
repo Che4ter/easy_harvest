@@ -1,5 +1,6 @@
 use super::super::harvest_stub::{
-    Log, NO_ANSWER, NOBODY, Request, connected, entry_json, entry_list, finish, messages, run, stub,
+    Log, NO_ANSWER, NOBODY, Request, connected, entry_json, entry_list, finish, messages,
+    messages_and_exit, run, stub,
 };
 use super::super::{Clock, NavMsg, PensumRow, SettingsMsg, TeamMsg, WorkDayMsg};
 use super::listed::{UnsureGroup, booking_lines};

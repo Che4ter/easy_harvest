@@ -94,6 +94,9 @@ pub enum UpdateError {
     /// The body grows past `limit` bytes, the expected size; the download stops there.
     #[error("the download is larger than the expected {limit} bytes")]
     TooLarge { limit: u64 },
+    /// The answer to a release check grows past what is read of one.
+    #[error("GitHub sent more data than the app accepts.")]
+    AnswerTooLarge,
     /// The answer to a release check is no JSON.
     #[error("{UNREADABLE}")]
     NoJson(#[from] serde_json::Error),
@@ -165,20 +168,10 @@ pub async fn download_bytes(
     app_version: &str,
 ) -> Result<Vec<u8>, UpdateError> {
     let limit = download_limit(expected_size);
-    let mut resp = http_get(url, 300, app_version, "*/*").await?;
-    // A declared length past the limit is refused before any byte is read.
-    if resp.content_length().is_some_and(|length| length > limit) {
-        return Err(UpdateError::TooLarge { limit });
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await? {
-        let length = u64::try_from(body.len() + chunk.len()).unwrap_or(u64::MAX);
-        if length > limit {
-            return Err(UpdateError::TooLarge { limit });
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
+    let resp = http_get(url, 300, app_version, "*/*").await?;
+    easy_harvest_http::read_up_to(resp, limit)
+        .await?
+        .ok_or(UpdateError::TooLarge { limit })
 }
 
 // ── Install + relaunch ───────────────────────────────────────────────────────

@@ -1,8 +1,8 @@
 use super::account::AccountRequest;
 use super::startup::remove_banner_lines;
 use super::{
-    AssignmentsLoad, CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page, Task,
-    TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
+    AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, ManagedLoad,
+    Message, Page, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
 };
 
 /// How the banner about a user who could not be loaded begins.
@@ -55,7 +55,11 @@ impl EasyHarvest {
         let vacation = self.follow_vacation_scopes();
         let directory = self.follow_directory();
         let update = self.follow_update_channel();
-        Task::batch([task, setup, left, vacation, directory, update])
+        let bookings = self.follow_stale_bookings();
+        let leave = self.leave_when_done();
+        Task::batch([
+            task, setup, left, vacation, directory, update, bookings, leave,
+        ])
     }
 
     fn update_by_clock(&mut self, message: Message) -> Task<Message> {
@@ -113,6 +117,9 @@ impl EasyHarvest {
             // ── Project Tracking ──
             Message::ProjectTracking(msg) => self.update_project_tracking(msg),
 
+            // ── Bookings ──
+            Message::Bookings(msg) => self.update_bookings(msg),
+
             // ── Team ──
             Message::Team(msg) => self.update_team(msg),
 
@@ -153,8 +160,15 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            Message::OfAccount(_, answer) => {
-                self.on_answer_for_left_account(&answer);
+            // A window that is closed already stays so: GNOME takes the icons away on its lock
+            // screen, too, and brings them back.
+            Message::TrayHidden => {
+                self.window.tray_available = false;
+                Task::none()
+            }
+
+            Message::OfAccount(account, answer) => {
+                self.on_answer_of_left_account(account, &answer);
                 Task::none()
             }
 
@@ -162,7 +176,9 @@ impl EasyHarvest {
 
             Message::TrayUnavailable => self.on_tray_unavailable(),
 
-            Message::QuitApp => iced::exit(),
+            Message::QuitApp => self.quit(),
+
+            Message::Leaving(msg) => self.update_leaving(msg),
 
             Message::TrayToggle => self.on_tray_toggle(),
 
@@ -191,7 +207,7 @@ impl EasyHarvest {
                     self.window.visible = false;
                     window::close(id)
                 } else {
-                    iced::exit()
+                    self.quit()
                 }
             }
 
@@ -232,6 +248,7 @@ impl EasyHarvest {
                 let known = self.harvest_user_id == Some(info.id);
                 self.harvest_user_id = Some(info.id);
                 self.harvest_user_is_admin = info.is_admin;
+                self.bookings.own_name = Some(info.name.clone()).filter(|name| !name.is_empty());
                 if self.connect.connected_as.is_none() {
                     self.connect.connected_as = Some(info.name).filter(|name| !name.is_empty());
                 }
@@ -250,6 +267,7 @@ impl EasyHarvest {
                 if self.assignments_load == AssignmentsLoad::Waiting {
                     self.assignments_load = AssignmentsLoad::Failed(e.clone());
                 }
+                self.budgets_without_user(&e);
                 self.error_banner = Some(format!("{NO_PROFILE}{e}"));
                 Task::none()
             }
@@ -282,7 +300,9 @@ impl EasyHarvest {
             self.for_account(AccountRequest::Company, company),
             // Background: budgets, so the entry form can show
             // what's left on the selected project.
-            if self.project_tracking.managed.is_empty() && !self.project_tracking.managed_loading {
+            if self.project_tracking.managed.is_empty()
+                && self.project_tracking.managed_load != ManagedLoad::Loading
+            {
                 self.start_managed_budgets_load()
             } else {
                 Task::none()
@@ -290,19 +310,11 @@ impl EasyHarvest {
         ])
     }
 
-    /// Marks the tray unavailable and reopens the window if it was closed.
+    /// Marks the tray unavailable and reopens the window if it was closed under the assumption
+    /// that the tray worked, so that the app remains reachable.
     fn on_tray_unavailable(&mut self) -> Task<Message> {
         self.window.tray_available = false;
-        // The window may have already been closed under the assumption that
-        // the tray was working.  Re-open it so the app remains reachable.
-        if self.window_id.is_none() {
-            let (new_id, open_task) = window::open(window_settings());
-            self.window_id = Some(new_id);
-            self.window.visible = true;
-            open_task.map(|id| Message::WindowIdReceived(Some(id)))
-        } else {
-            Task::none()
-        }
+        self.open_window_if_closed()
     }
 
     /// Focuses the window, or reopens it with an unsubmitted check when it was closed. Other
@@ -314,18 +326,11 @@ impl EasyHarvest {
         } else {
             self.follow_other_computers_on_page()
         };
-        let shown = if let Some(id) = self.window_id {
-            // Window exists — bring it to front.
-            window::gain_focus(id)
+        let was_open = self.window_id.is_some();
+        let window = self.show_window();
+        let shown = if was_open || is_setup {
+            window
         } else {
-            // Window was closed — reopen it.
-            let (new_id, open_task) = window::open(window_settings());
-            self.window_id = Some(new_id);
-            self.window.visible = true;
-            if is_setup {
-                let open = open_task.map(|id| Message::WindowIdReceived(Some(id)));
-                return Task::batch([open, self.resume_setup()]);
-            }
             // A timer may have been started or stopped elsewhere meanwhile.
             let day = if self.page == Page::Day && self.harvest_user_id.is_some() {
                 self.reload_day()
@@ -333,7 +338,7 @@ impl EasyHarvest {
                 Task::none()
             };
             Task::batch([
-                open_task.map(|id| Message::WindowIdReceived(Some(id))),
+                window,
                 self.update_unsubmitted(UnsubmittedMsg::Check { force: false }),
                 day,
             ])
@@ -347,7 +352,10 @@ impl EasyHarvest {
     }
 
     /// Verifies the checksum, then installs and relaunches on the blocking pool.
-    fn on_update_downloaded(&mut self, result: Result<Vec<u8>, String>) -> Task<Message> {
+    pub(super) fn on_update_downloaded(
+        &mut self,
+        result: Result<Vec<u8>, String>,
+    ) -> Task<Message> {
         let UpdateState::Downloading { tag, assets } = &self.update_state else {
             return Task::none();
         };
@@ -363,6 +371,10 @@ impl EasyHarvest {
                         tag,
                         assets,
                     };
+                    return Task::none();
+                }
+                if self.change_under_way().is_some() {
+                    self.leaving.keep_update(bytes);
                     return Task::none();
                 }
                 self.update_state = UpdateState::Installing { tag, assets };
@@ -476,7 +488,7 @@ impl EasyHarvest {
                 };
                 let managed = if stale
                     || (self.project_tracking.managed.is_empty()
-                        && !self.project_tracking.managed_loading)
+                        && self.project_tracking.managed_load != ManagedLoad::Loading)
                 {
                     self.start_managed_budgets_load()
                 } else {
@@ -484,6 +496,7 @@ impl EasyHarvest {
                 };
                 Task::batch([manual, managed])
             }
+            Page::Bookings => self.open_bookings(),
             Page::Team => {
                 // Team page tracks loading per-member (`TeamMemberStats::loading`),
                 // not via the global `self.loading` flag, so we don't set it here —
@@ -496,8 +509,12 @@ impl EasyHarvest {
     }
 
     /// Switches the page, dismissing open forms, and loads its data; the load waits until the current user is known.
-    fn on_page_changed(&mut self, page: Page) -> Task<Message> {
-        if self.impersonating.is_some() && matches!(page, Page::Billable | Page::ProjectTracking) {
+    pub(super) fn on_page_changed(&mut self, page: Page) -> Task<Message> {
+        let is_own_only = matches!(
+            page,
+            Page::Billable | Page::ProjectTracking | Page::Bookings
+        );
+        if self.impersonating.is_some() && is_own_only {
             return Task::none();
         }
         // ensure the date-picker popup is always dismissed when the
@@ -627,7 +644,7 @@ fn chooses_date(message: &Message) -> bool {
         message,
         Message::Nav(
             NavMsg::DatePrev | NavMsg::DateNext | NavMsg::DateToday | NavMsg::DatePickerSelect(_)
-        )
+        ) | Message::Bookings(BookingsMsg::DayOpened(_))
     )
 }
 

@@ -1,10 +1,13 @@
-//! Leaving one Harvest account, by a log out or for another one, so that nothing of it reaches the next one.
+//! The client of the Harvest account in use, and leaving that account, by a log out or for another one, so that nothing of it reaches the next one.
 
+use super::entry_save::failed_entry;
 use super::{
-    BillablePageState, EasyHarvest, HarvestClient, Message, Page, ProjectTrackingPageState, Task,
-    TeamPageState, TemplateFormState, VacationMsg, VacationPageState, append_problem_banner,
-    entry_save, setup,
+    BillablePageState, EasyHarvest, EntryMsg, Message, Page, ProjectTrackingPageState, Task,
+    TeamPageState, TemplateFormState, VacationMsg, VacationPageState, append_banner,
+    append_problem_banner, setup,
 };
+use easy_harvest_core::secret::ApiToken;
+use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{cache, token};
 use iced::task::Handle;
@@ -16,12 +19,23 @@ mod tests;
 /// What `answer` says about a change in Harvest that failed; `None` for every other answer.
 fn failed_change(answer: &Message) -> Option<String> {
     match answer {
-        Message::Entry(answer) => entry_save::failed_entry(answer),
+        Message::Entry(answer) => failed_entry(answer),
         Message::Vacation(VacationMsg::EntriesCreated(Err(e))) => Some(e.text_for_left_account()),
         Message::Vacation(VacationMsg::EntryDeleted(_, Err(e))) => {
             Some(format!("A booking was not deleted: {e}"))
         }
         _ => None,
+    }
+}
+
+/// Whether quitting waits for the change that `answer` is about.
+fn is_waited_for(answer: &Message) -> bool {
+    match answer {
+        Message::Entry(answer) => {
+            matches!(**answer, EntryMsg::Created(..) | EntryMsg::Updated(..))
+        }
+        Message::Vacation(answer) => matches!(answer, VacationMsg::EntriesCreated(_)),
+        _ => false,
     }
 }
 
@@ -33,6 +47,8 @@ pub(super) struct AccountRequests {
     pub(super) is_refresh_awaited: bool,
     /// The number of the account; every other one gets a higher one.
     account: u64,
+    /// The first number after the last change of the data folder that led to another account.
+    since_folder_change: u64,
 }
 
 /// Requests whose answer carries no request number; one of each kind runs at a time.
@@ -51,6 +67,44 @@ pub(super) enum AccountRequest {
 }
 
 impl EasyHarvest {
+    /// The storage problems of `loaded` replace the earlier ones; the advice about an old
+    /// plaintext token stays until it is closed.
+    pub(super) fn keep_token_notices(&mut self, loaded: &token::TokenLoad) {
+        self.token_notice = loaded.notice();
+        if let Some(notice) = loaded.old_file_notice() {
+            self.old_token_notice = Some(notice);
+        }
+    }
+
+    /// Builds the client for the account of the settings with the stored token, if there is one.
+    /// The notice says why it cannot be done; it never holds the token.
+    pub(super) fn set_up_client(&mut self, token: Option<ApiToken>) {
+        let client = token.map(|token| HarvestClient::new(&token, &self.settings.account_id));
+        self.client = client.and_then(|client| {
+            client
+                .map_err(|e| {
+                    let reason = super::report(&e);
+                    append_banner(
+                        &mut self.token_notice,
+                        format!("The connection to Harvest could not be set up: {reason}"),
+                    );
+                })
+                .ok()
+        });
+    }
+
+    /// Apply the token loaded at startup: build the client, pick the first
+    /// page and keep any storage problem as the token notice.
+    pub(super) fn apply_token_load(&mut self, loaded: token::TokenLoad) {
+        self.keep_token_notices(&loaded);
+        self.set_up_client(loaded.token);
+        self.page = if self.client.is_some() && !self.settings.account_id.is_empty() {
+            Page::Day
+        } else {
+            Page::Settings
+        };
+    }
+
     /// `task`, stopped when the user logs out or changes the account: its answer would be taken for the next account's.
     /// It replaces an earlier request of its kind.
     pub(super) fn for_account(
@@ -93,20 +147,30 @@ impl EasyHarvest {
         !common.is_empty() && self.account_id_in_use() != common
     }
 
+    /// Takes an answer for `account`, which is no longer in use. A change that failed there is told
+    /// all the same, because it can have left something in Harvest; the rest is of no interest.
+    pub(super) fn on_answer_of_left_account(&mut self, account: u64, answer: &Message) {
+        let Some(failure) = failed_change(answer) else {
+            return;
+        };
+        tracing::warn!(error = %failure, "a change for an account that was left has failed");
+        let text = if self.client.is_none() {
+            failure
+        } else if account < self.account_requests.since_folder_change {
+            // The user did not choose another account; the settings in the folder name it.
+            format!("This is from before you changed the data folder. {failure}")
+        } else {
+            format!("This is about the account you used before. {failure}")
+        };
+        append_banner(&mut self.error_banner, text.clone());
+        if is_waited_for(answer) {
+            self.leaving.note_failure(text);
+        }
+    }
+
     /// Whether `account` is the number of the account in use.
     pub(super) fn is_account_in_use(&self, account: u64) -> bool {
         self.account_requests.account == account
-    }
-
-    /// Reports a change that failed after its account was left: the user takes it for done.
-    /// Everything else in `answer` is about data the app no longer shows.
-    pub(super) fn on_answer_for_left_account(&mut self, answer: &Message) {
-        if let Some(text) = failed_change(answer) {
-            super::append_banner(
-                &mut self.error_banner,
-                format!("From an earlier login: {text}"),
-            );
-        }
     }
 
     /// Asks Harvest who the token belongs to; every such request goes through here.
@@ -167,6 +231,13 @@ impl EasyHarvest {
         self.pensum.booked_parts = booked_parts;
     }
 
+    /// [`Self::forget_loaded`] when the settings of another data folder name another account.
+    pub(super) fn forget_loaded_with_folder(&mut self) {
+        // Every store of the new folder is read after this, with its problems.
+        self.forget_loaded();
+        self.account_requests.since_folder_change = self.account_requests.account;
+    }
+
     /// The part of [`Self::forget_account`] in memory; returns the problems of the budgets,
     /// which are read again.
     ///
@@ -200,6 +271,7 @@ impl EasyHarvest {
             ProjectTrackingPageState::new(&self.settings.data_dir, cur_year, cur_today)
         };
         self.project_tracking = project_tracking;
+        *self.bookings = self.bookings.for_next_account();
         self.template_form = TemplateFormState::default();
         self.year_balance = None;
         self.holiday_stats = None;

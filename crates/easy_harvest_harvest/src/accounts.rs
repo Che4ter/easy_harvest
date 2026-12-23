@@ -15,7 +15,7 @@ const HARVEST: &str = "harvest";
 const FORECAST: &str = "forecast";
 
 /// The most bytes of the answer, which holds a line or two for each account.
-const MAX_ANSWER_BYTES: usize = 1024 * 1024;
+const MAX_ANSWER_BYTES: u64 = 1024 * 1024;
 /// How many accounts are shown, and how many characters of a name.
 const MAX_ACCOUNTS: usize = 100;
 const MAX_NAME_CHARS: usize = 80;

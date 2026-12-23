@@ -9,10 +9,12 @@ use super::{
     BootstrapConfig, Favorites, OvertimeAdjustmentStore, PensumState, ProjectTrackingPageState,
     SettingsFormState, SettingsWrites, Templates, WorkDayStore, midnight,
 };
+use crate::logging::Logging;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::state::work_day::WorkDay;
 use easy_harvest_core::time::{Date, Timestamp, Zone};
+use easy_harvest_platform::autostart;
 use easy_harvest_store::io::{LoadProblem, problem_banner};
 use easy_harvest_store::settings::SettingsFile;
 use easy_harvest_store::token::{self, CredentialStore, TokenLoad, TokenStoreError};
@@ -285,6 +287,42 @@ pub(super) fn load_token(
     loaded
 }
 
+/// Starts the log, and then what puts its failures there.
+pub(super) fn start_log(data_dir: &Path, no_guard: Option<&str>, zone: &Zone) -> Logging {
+    let logging = Logging::start(data_dir);
+    log_degraded_start(no_guard, zone);
+    refresh_desktop_entries();
+    easy_harvest_update::installer::remove_replaced_version();
+    logging
+}
+
+/// Notes in the log what is not as it should be since before the log started.
+pub(super) fn log_degraded_start(no_guard: Option<&str>, zone: &Zone) {
+    if let Some(reason) = no_guard {
+        tracing::warn!(error = reason, "no guard against a second running copy");
+    }
+    log_unknown_zone(zone);
+}
+
+/// Notes a system without a known time zone in the log.
+pub(super) fn log_unknown_zone(zone: &Zone) {
+    if zone.is_unknown() {
+        tracing::warn!("the time zone of the system is not known; times are in UTC");
+    }
+}
+
+/// Installs the icon that launchers show (Linux) and registers the autostart entry again with the
+/// path of this program, in case it was renamed or moved (Windows).
+fn refresh_desktop_entries() {
+    autostart::install_icon();
+    #[cfg(target_os = "windows")]
+    if autostart::is_enabled()
+        && let Err(e) = autostart::enable()
+    {
+        tracing::warn!(error = %e, "could not refresh the autostart entry");
+    }
+}
+
 /// The start-up banner: the corrupt-file report and the logging notice, if any.
 pub(super) fn join_notices(banner: Option<String>, logging_notice: Option<&str>) -> Option<String> {
     match (banner, logging_notice) {
@@ -295,7 +333,11 @@ pub(super) fn join_notices(banner: Option<String>, logging_notice: Option<&str>)
 }
 
 /// Settings-page inputs prefilled from the loaded settings.
-pub(super) fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState {
+pub(super) fn initial_settings_form(
+    settings: &Settings,
+    today: Date,
+    logging: &Logging,
+) -> SettingsFormState {
     let init_data_dir = settings.data_dir.display().to_string();
     let init_weekly = field_text(settings.total_weekly_hours);
     let init_holidays = settings.total_holiday_days_per_year.to_string();
@@ -310,6 +352,7 @@ pub(super) fn initial_settings_form(settings: &Settings, today: Date) -> Setting
         holiday_view_year: today.year(),
         data_dir_input: init_data_dir,
         web_address_input: init_web_address,
+        log_problem: logging.problem(),
         ..SettingsFormState::new(today.year())
     }
 }

@@ -151,6 +151,12 @@ fn event_message(event: TrayEvent, refresh: impl FnOnce()) -> Message {
             refresh();
             Message::TrayMenuRefreshed
         }
+        TrayEvent::HostFound => Message::TrayReady,
+        TrayEvent::HostGone => Message::TrayHidden,
+        TrayEvent::Ended => {
+            tracing::warn!("the tray has ended");
+            Message::TrayUnavailable
+        }
     }
 }
 
@@ -209,18 +215,22 @@ impl iced::advanced::subscription::Recipe for TrayRecipe {
                         phase,
                     } => {
                         let event = tray.next_event(&notify).await;
+                        // Dropping the tray ends the stream after the last message.
+                        let ended = matches!(event, TrayEvent::Ended);
                         let msg = event_message(event, || {
                             let new_phase = phase.lock().map_or_default(|p| *p);
                             tray.set_phase(new_phase);
                         });
-                        Some((
-                            msg,
+                        let next = if ended {
+                            TrayState::Failed
+                        } else {
                             TrayState::Active {
                                 tray,
                                 notify,
                                 phase,
-                            },
-                        ))
+                            }
+                        };
+                        Some((msg, next))
                     }
                     TrayState::Failed => None,
                 }
@@ -323,5 +333,13 @@ mod tests {
         assert!(next(pressed(Named::Enter, false)));
         assert!(!next(pressed(Named::Enter, true)));
         assert!(!next(pressed(Named::Space, false)));
+    }
+
+    #[test]
+    fn a_tray_that_nobody_can_see_is_told_to_the_app() {
+        let told = |event| event_message(event, || panic!("no phase change"));
+        assert!(matches!(told(TrayEvent::Ended), Message::TrayUnavailable));
+        assert!(matches!(told(TrayEvent::HostGone), Message::TrayHidden));
+        assert!(matches!(told(TrayEvent::HostFound), Message::TrayReady));
     }
 }

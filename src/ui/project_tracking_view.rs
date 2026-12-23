@@ -5,25 +5,25 @@ use iced::widget::{
 };
 use iced::{Alignment, Color, Element, Length};
 
+use super::project_picker;
 use super::search_field::search_field;
 use super::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
-    badge, caption, card_btn_sm, card_style, delete_chip_btn, dropdown_container_style,
-    field_label, format_hhmm, input_style, nav_arrow_btn, outline_btn_sm, primary_btn,
-    progress_bar, refresh_btn, section_heading, stacked_progress_bar, suggestion_btn_style,
+    badge, caption, card_btn_sm, card_style, field_label, format_hhmm, input_style, nav_arrow_btn,
+    outline_btn_sm, primary_btn, progress_bar, refresh_btn, section_heading, stacked_progress_bar,
     toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{
-    BudgetForm, BudgetSummary, DragState, EasyHarvest, Message, ProjectTrackingMsg, SplitState,
-    managed_card_title,
+    BudgetForm, BudgetSummary, DragState, EasyHarvest, ManagedLoad, Message, ProjectTrackingMsg,
+    SplitState, managed_card_title, without_full_stop,
 };
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit, Segment};
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let pt = &state.project_tracking;
     let year = pt.year;
-    let any_loading = state.loading || pt.managed_loading;
+    let any_loading = state.loading || pt.managed_load == ManagedLoad::Loading;
 
     let year_row = row![
         nav_arrow_btn("‹").on_press(Message::ProjectTracking(ProjectTrackingMsg::YearPrev)),
@@ -65,6 +65,10 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         content = content.push(budget_form(state, form));
     }
 
+    if let ManagedLoad::Failed(reason) = &pt.managed_load {
+        content = content.push(caption(not_loaded("The budgets of your projects", reason)));
+    }
+
     let (visible, hidden) = state.listed_cards();
     let searched = pt.search.trim();
     let is_searching = !searched.is_empty();
@@ -75,8 +79,17 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         } else if is_searching {
             format!("No project matches \"{searched}\".")
         } else {
-            "No managed projects with an hour budget and no manual budgets for this year."
-                .to_owned()
+            match pt.managed_load {
+                ManagedLoad::Loaded => {
+                    "No managed projects with an hour budget and no manual budgets for this year."
+                }
+                ManagedLoad::Failed(_) => "No manual budgets for this year.",
+                ManagedLoad::NotLoaded if state.client.is_none() => {
+                    "Connect to Harvest in Settings to see your projects"
+                }
+                ManagedLoad::NotLoaded | ManagedLoad::Loading => "Loading…",
+            }
+            .to_owned()
         };
         content = content.push(text(message).font(FONT_REGULAR).size(13).color(TEXT_MUTED));
     } else if !visible.is_empty() {
@@ -242,7 +255,11 @@ fn card(state: &EasyHarvest, key: CardKey, place: Place) -> Option<Element<'_, M
                 b.id,
                 &b.name,
                 b.budget_hours,
-                state.loading,
+                if state.loading {
+                    Hours::Loading
+                } else {
+                    Hours::Missing(pt.entries_failed.as_deref())
+                },
                 place,
             ))
         }
@@ -378,6 +395,19 @@ fn split_legend<'a>(segments: &[(&'a Segment, Color)], approximate: bool) -> Ele
         .into()
 }
 
+/// That `what` could not be loaded, and why.
+fn not_loaded(what: &str, reason: &str) -> String {
+    format!(
+        "{what} could not be loaded. {} Press Refresh to try again.",
+        sentence(reason)
+    )
+}
+
+/// `reason` with one full stop: some of the errors are sentences, some are not.
+fn sentence(reason: &str) -> String {
+    format!("{}.", without_full_stop(reason))
+}
+
 fn managed_card<'a>(
     m: &'a ManagedBudget,
     split: Option<&'a SplitState>,
@@ -417,6 +447,18 @@ fn managed_card<'a>(
 
     let plain_bar = || progress_bar(pct.min(1.0), bar_color, 6);
     let mut body = column![header].spacing(8);
+    // What is used of a personal budget is known only from the user's own hours.
+    if m.personal && !matches!(split, Some(SplitState::Ready(_))) {
+        let budget = text(format!("Budget: {}", format_hhmm(m.budget_hours)))
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_MUTED);
+        let note = match split {
+            Some(SplitState::Failed(reason)) => not_loaded("Your hours", reason),
+            _ => "Loading your hours…".to_owned(),
+        };
+        return card_shell(body.push(budget).push(caption(note)), key, place);
+    }
     match split {
         // A personal budget only ever holds the user's own hours: plain bar.
         Some(SplitState::Ready(_)) if m.personal => body = body.push(plain_bar()),
@@ -433,7 +475,13 @@ fn managed_card<'a>(
                     .push(split_legend(&segments, split.approximate));
             }
         }
-        Some(SplitState::Failed) => body = body.push(plain_bar()),
+        Some(SplitState::Failed(reason)) => {
+            let note = format!(
+                "The hours by person could not be loaded. {}",
+                sentence(reason)
+            );
+            body = body.push(plain_bar()).push(caption(note));
+        }
         Some(SplitState::Loading) | None => {
             let loading: Element<Message> = caption("loading split…").into();
             body = body.push(plain_bar()).push(loading);
@@ -557,30 +605,32 @@ fn budget_card(summary: &BudgetSummary, place: Place) -> Element<'_, Message> {
     card_shell(body, CardKey::Manual(summary.budget.id), place)
 }
 
-fn empty_budget_card(
+/// The hours of a manual budget that are not there.
+#[derive(Clone, Copy)]
+enum Hours<'a> {
+    Loading,
+    /// With the reason, if a load has failed.
+    Missing(Option<&'a str>),
+}
+
+fn empty_budget_card<'a>(
     id: u64,
-    name: &str,
+    name: &'a str,
     budget_hours: f64,
-    loading: bool,
+    hours: Hours<'_>,
     place: Place,
-) -> Element<'_, Message> {
-    let status = if loading {
-        "loading…"
-    } else {
-        "press Refresh to load data"
+) -> Element<'a, Message> {
+    let budget = format!("Budget: {}", format_hhmm(budget_hours));
+    let (budget, note) = match hours {
+        Hours::Loading => (format!("{budget} — loading…"), None),
+        Hours::Missing(None) => (format!("{budget} — press Refresh to load data"), None),
+        Hours::Missing(Some(reason)) => (budget, Some(not_loaded("The hours", reason))),
     };
-    card_shell(
-        column![
-            manual_header(id, name, place),
-            text(format!("Budget: {} — {status}", format_hhmm(budget_hours)))
-                .font(FONT_REGULAR)
-                .size(13)
-                .color(TEXT_MUTED),
-        ]
-        .spacing(6),
-        CardKey::Manual(id),
-        place,
-    )
+    let budget = text(budget).font(FONT_REGULAR).size(13).color(TEXT_MUTED);
+    let body = column![manual_header(id, name, place), budget]
+        .push(note.map(caption))
+        .spacing(6);
+    card_shell(body, CardKey::Manual(id), place)
 }
 
 fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, Message> {
@@ -599,6 +649,15 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
     } else {
         Space::new().into()
     };
+
+    let offered = state.offered_projects(&form.project_query, &form.selected_projects);
+    let suggestions = project_picker::suggestions(&offered, |id| {
+        Message::ProjectTracking(ProjectTrackingMsg::ProjectSelected(id))
+    });
+    let chips = project_picker::chips(&form.selected_projects, |id| {
+        Message::ProjectTracking(ProjectTrackingMsg::ProjectRemoved(id))
+    })
+    .unwrap_or_else(|| caption("No projects selected").into());
 
     container(
         column![
@@ -622,8 +681,8 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
                 .style(input_style)
                 .size(13)
                 .padding([8, 10]),
-            project_suggestions(state, form),
-            selected_project_chips(form),
+            suggestions,
+            chips,
             error_el,
             primary_btn("Save Budget")
                 .on_press(Message::ProjectTracking(ProjectTrackingMsg::FormSubmit)),
@@ -634,90 +693,6 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
     .padding(14)
     .width(Length::Fill)
     .into()
-}
-
-/// Budget form: dropdown of active projects matching the search query, empty while the query is.
-fn project_suggestions<'a>(state: &'a EasyHarvest, form: &BudgetForm) -> Element<'a, Message> {
-    let query = form.project_query.to_lowercase();
-    let selected_ids: Vec<i64> = form
-        .selected_projects
-        .iter()
-        .map(|(id, _, _)| *id)
-        .collect();
-    let suggestions: Vec<(usize, &str, &str)> = state
-        .assignments
-        .iter()
-        .filter(|a| a.is_active)
-        .enumerate()
-        .filter(|(_, a)| !selected_ids.contains(&a.project.id))
-        .filter(|(_, a)| {
-            !query.is_empty()
-                && (a.project.name.to_lowercase().contains(&query)
-                    || a.client.name.to_lowercase().contains(&query))
-        })
-        .take(6)
-        .map(|(i, a)| (i, a.project.name.as_str(), a.client.name.as_str()))
-        .collect();
-
-    if suggestions.is_empty() {
-        Space::new().into()
-    } else {
-        let items: Vec<Element<Message>> = suggestions
-            .iter()
-            .map(|&(idx, proj, client)| {
-                button(
-                    text(format!("{proj} — {client}"))
-                        .font(FONT_REGULAR)
-                        .size(13)
-                        .color(TEXT_PRIMARY),
-                )
-                .style(suggestion_btn_style)
-                .padding([8, 12])
-                .width(Length::Fill)
-                .on_press(Message::ProjectTracking(
-                    ProjectTrackingMsg::ProjectSelected(idx),
-                ))
-                .into()
-            })
-            .collect();
-        container(column(items).spacing(1))
-            .style(dropdown_container_style)
-            .width(Length::Fill)
-            .into()
-    }
-}
-
-/// Budget form: the selected projects as removable chips, or a hint when none are selected.
-fn selected_project_chips(form: &BudgetForm) -> Element<'_, Message> {
-    let chips: Vec<Element<Message>> = form
-        .selected_projects
-        .iter()
-        .map(|(pid, name, client)| {
-            let pid = *pid;
-            row![
-                container(
-                    text(format!("{name} — {client}"))
-                        .font(FONT_REGULAR)
-                        .size(12)
-                        .color(TEXT_PRIMARY),
-                )
-                .style(|_| super::raised_container_style(4.0))
-                .padding([4, 8]),
-                delete_chip_btn(Message::ProjectTracking(
-                    ProjectTrackingMsg::ProjectRemoved(pid)
-                )),
-            ]
-            .spacing(4)
-            .align_y(Alignment::Center)
-            .into()
-        })
-        .collect();
-
-    if chips.is_empty() {
-        caption("No projects selected").into()
-    } else {
-        column(chips).spacing(4).into()
-    }
 }
 
 /// Budget form: the Me / Me + team toggle, only for team leads who have members.

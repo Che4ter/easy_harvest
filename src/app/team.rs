@@ -17,13 +17,20 @@ use directory::DirectoryUser;
 
 // ── Sub-state ────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TeamMemberForm {
     pub name_input: String,
     pub id_input: String,
     /// The pensum the member's history starts with.
     pub percentage_input: String,
     pub error: Option<String>,
+}
+
+/// Prints no fields: they hold what the user types about a person.
+impl std::fmt::Debug for TeamMemberForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TeamMemberForm").finish_non_exhaustive()
+    }
 }
 
 impl Default for TeamMemberForm {
@@ -47,7 +54,7 @@ pub struct TeamMemberStats {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct TeamPageState {
     pub add_form: TeamMemberForm,
     pub stats: HashMap<i64, TeamMemberStats>,
@@ -65,6 +72,16 @@ pub struct TeamPageState {
     pub directory_query: String,
 }
 
+/// Leaves out the list of the users and what is typed.
+impl std::fmt::Debug for TeamPageState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TeamPageState")
+            .field("last_card_request", &self.last_card_request)
+            .field("directory_loading", &self.directory_loading)
+            .finish_non_exhaustive()
+    }
+}
+
 impl TeamPageState {
     pub fn new() -> Self {
         Self::default()
@@ -73,7 +90,7 @@ impl TeamPageState {
 
 // ── Messages ─────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum TeamMsg {
     /// Re-fetch current-year stats for every roster member.
     Refresh,
@@ -118,6 +135,13 @@ pub enum TeamMsg {
     AdjReasonChanged(i64, String),
     AdjSubmit(i64),
     AdjDelete(i64, u64),
+}
+
+/// Prints no message: many hold what the user types about a person.
+impl std::fmt::Debug for TeamMsg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TeamMsg").finish_non_exhaustive()
+    }
 }
 
 impl EasyHarvest {
@@ -440,7 +464,8 @@ impl EasyHarvest {
         self.set_member_first_work_day(id, parsed)
     }
 
-    /// Stores the detected first work day; no entries yet is not an error.
+    /// Stores the detected first work day of a member who has none yet; no entries yet is not an
+    /// error. What the user is typing stays in the field.
     fn on_team_first_work_day_detected(
         &mut self,
         id: i64,
@@ -448,7 +473,15 @@ impl EasyHarvest {
     ) -> Task<Message> {
         match result {
             Ok(Some(date)) if self.is_still_in_team(Person::Member(id)) => {
-                self.set_member_first_work_day(id, Some(date))
+                let member = self.team_settings.member(id);
+                if member.is_some_and(|m| m.first_work_day.is_some()) {
+                    return Task::none();
+                }
+                let typed = self.team.first_work_day_inputs.get(&id).cloned();
+                let task = self.set_member_first_work_day(id, Some(date));
+                let typed = typed.map(|text| (id, text));
+                self.team.first_work_day_inputs.extend(typed);
+                task
             }
             // No entries yet — expected for a brand-new hire, not an error.
             Ok(_) => Task::none(),

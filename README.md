@@ -10,6 +10,7 @@ A desktop app for quickly booking and reviewing time entries in [Harvest](https:
 - **Stats** — year-to-date balance, overtime, holiday days used and remaining; manual overtime adjustments
 - **Billable overview** — per-project billable breakdown for the year, filterable by month
 - **Project budgets** — define hour budgets across one or more projects and track usage with a live progress bar; a search finds a project, its client or a budget
+- **Bookings** — what was booked on one or more projects, by everybody whose time Harvest lets you see; filter by person, text or missing note
 - **Entry templates** — save project+task+notes combinations for entries you book often (e.g. "Travel Luzern-Olten")
 - **Team** — for team leads: overtime and vacation of the members, see [Team lead mode](#team-lead-mode)
 - **Settings** — work profile (weekly hours, vacation days), the pensum with its changes by date, carryover values, Swiss public holidays, data folder, and launch at startup (Linux and Windows)
@@ -26,7 +27,7 @@ The API token is stored in the credential store of the system (GNOME Keyring, KW
 | Windows | Full support, system tray icon in the taskbar notification area |
 | macOS 12 or newer, Apple Silicon only | Supported — no system tray (closing the window exits the app), no launch at startup, updates are installed by hand |
 
-On GNOME Wayland, tray icons require the [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/) shell extension.
+On GNOME Wayland, tray icons require the [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/) shell extension. Without it, closing the window quits the app.
 
 ## Install
 
@@ -218,7 +219,7 @@ An old version stored the token as the plain file `harvest_token` in the data fo
 | Token | Credential Manager, `harvest_api_token.easy_harvest` | Keychain, `easy_harvest` | keyring, `keyring:harvest_api_token@easy_harvest` |
 | Launch at startup | registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `EasyHarvest` | none | `~/.config/autostart/easy_harvest.desktop` |
 
-No log is written while the log folder lies inside the data folder.
+No log is written while the log folder lies inside the data folder. If the log cannot be created, the settings say so below the data folder.
 
 The OneDrive folder of a company account is normally named `OneDrive - <company>`. The setup suggests it (Windows), unless the folder in the table holds data already.
 

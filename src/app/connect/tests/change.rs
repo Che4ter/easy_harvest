@@ -434,7 +434,7 @@ async fn a_change_that_fails_after_its_account_was_left_is_reported() {
         ),
         (
             vacation(VacationBookingError::AlreadyBooked(vec![day(20)])),
-            "The vacation was not booked: some of it is already booked on 20.01.2025",
+            "The vacation was not booked: there is vacation on 20.01.2025 already.",
         ),
         (
             vacation(VacationBookingError::Leftovers {
@@ -460,7 +460,8 @@ async fn a_change_that_fails_after_its_account_was_left_is_reported() {
         app.error_banner = Some("Another problem".into());
         finish(app, late).await;
         let banner = app.error_banner.as_deref();
-        let expected = format!("Another problem\nFrom an earlier login: {text}");
+        let expected =
+            format!("Another problem\nThis is about the account you used before. {text}");
         assert_eq!(banner, Some(expected.as_str()));
     }
 }

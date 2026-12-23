@@ -97,12 +97,27 @@ impl EasyHarvest {
             .unbooked_hours(booked, self.now_stamp, &self.zone)
     }
 
-    /// After a booking, or a new day: the Vacation, Billable and Projects pages load again when
-    /// they are next opened.
+    /// After a booking, or a new day: the Vacation, Billable, Projects and Bookings pages load
+    /// again when they are next opened.
     pub(super) fn mark_booked_pages_stale(&mut self) {
         self.vacation.stale = true;
         self.billable.stale = true;
         self.project_tracking.stale = true;
+        self.bookings.stale = true;
+    }
+
+    /// What Harvest answered to a change of an own booking, for the page to take over. A failure
+    /// is told in the banner; Harvest can have made the change all the same, so the other pages
+    /// load again. `None` also while a member of the team is shown: the lists hold their bookings.
+    pub(super) fn take_own_answer<T>(&mut self, result: Result<T, String>) -> Option<T> {
+        self.mark_booked_pages_stale();
+        match result {
+            Ok(answer) => self.impersonating.is_none().then_some(answer),
+            Err(e) => {
+                self.error_banner = Some(e);
+                None
+            }
+        }
     }
 
     /// Reloads the open page if it is one of those and stale.

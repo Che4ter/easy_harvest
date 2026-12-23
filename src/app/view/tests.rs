@@ -1,13 +1,17 @@
 use iced::Rectangle;
 
 use super::*;
+use crate::app::Clock;
 use crate::app::drawn::{shown, texts_in};
-use crate::app::harvest_stub::entry;
+use crate::app::harvest_stub::{NOBODY, connected, entry};
+use crate::logging::capture::capture_log;
+use easy_harvest_core::time::Zone;
 use easy_harvest_harvest::client::HarvestClient;
 
 mod buttons;
 mod day;
 mod overtime;
+mod projects;
 mod symbols;
 mod team;
 
@@ -103,26 +107,55 @@ async fn a_window_starts_large_enough_and_cannot_be_made_too_small() {
     );
 }
 
-/// Every label is as wide as in a wide window, on one line, inside the bar and beside the others.
+/// Every label is as wide as in a wide window, inside the bar and beside the others; there are at
+/// most two lines, with the settings at the end of the last one.
 #[tokio::test]
 async fn all_navigation_buttons_are_fully_visible() {
     let window = crate::app::window_settings();
     let smallest = window.min_size.map_or(window.size.width, |s| s.width);
-    for (is_team_lead, count) in [(false, 6), (true, 7)] {
+    for (is_team_lead, count) in [(false, 7), (true, 8)] {
         let bar = || nav_bar(&Page::Day, is_team_lead, false);
         let size = |(_, text): &(_, Rectangle)| (text.width.to_bits(), text.height.to_bits());
         let wide: Vec<_> = texts_in(bar(), 2000.0).await.iter().map(size).collect();
         assert_eq!(wide.len(), count);
-        for width in [window.size.width, smallest] {
+        let widths = (0u8..100).map(|step| smallest + 2.0 * f32::from(step));
+        for width in widths.chain([window.size.width]) {
             let texts = texts_in(bar(), width).await;
             let case = format!("{width} wide, team lead {is_team_lead}: {texts:?}");
             assert_eq!(texts.iter().map(size).collect::<Vec<_>>(), wide, "{case}");
+            let lines: std::collections::BTreeSet<_> =
+                texts.iter().map(|t| t.1.y.to_bits()).collect();
+            assert!(lines.len() <= 2, "{case}");
+            let (label, settings) = texts.last().unwrap();
+            assert_eq!(label, "Settings", "{case}");
+            let last = |(_, t): &(_, Rectangle)| {
+                t.y <= settings.y && t.center_x() <= settings.center_x() + 1.0
+            };
+            assert!(texts.iter().all(last), "{case}");
             for (i, (_, text)) in texts.iter().enumerate() {
                 assert!(text.x >= 0.0 && text.x + text.width <= width, "{case}");
                 let mut others = texts.iter().skip(i + 1);
                 assert!(!others.any(|(_, other)| text.intersects(other)), "{case}");
             }
         }
+    }
+}
+
+/// On two lines the buttons are below each other.
+#[tokio::test]
+async fn two_lines_of_pages_have_the_same_columns() {
+    let texts = texts_in(nav_bar(&Page::Bookings, true, false), 480.0).await;
+    let center = |label: &str| {
+        let (_, text) = texts.iter().find(|(text, _)| text == label).unwrap();
+        text.center_x().round()
+    };
+    for (above, below) in [
+        ("Day", "Projects"),
+        ("Vacation", "Bookings"),
+        ("Overtime", "Team"),
+        ("Billable", "Settings"),
+    ] {
+        assert!((center(above) - center(below)).abs() <= 1.0, "{texts:?}");
     }
 }
 
@@ -187,4 +220,38 @@ async fn the_numbers_are_in_the_middle_of_their_boxes() {
     let planned = bounds_of(&app, |text| text == "Planned").await;
     let middle = planned[0].x + planned[0].width / 2.0;
     assert!((middle - 260.0).abs() <= 1.0, "{planned:?}");
+}
+
+const UNKNOWN_ZONE_START: &str = "The time zone of this computer is not known";
+
+/// Times then count as UTC, one or two hours off here.
+#[tokio::test]
+async fn an_unknown_time_zone_is_told_as_long_as_it_is_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let is_told = |texts: Vec<String>| texts.iter().any(|t| t.starts_with(UNKNOWN_ZONE_START));
+    assert!(!is_told(shown(&app).await));
+
+    let utc = app.clock.clone();
+    let log = capture_log(|| {
+        app.clock = Clock::FixedIn(app.now_stamp, Zone::unknown());
+        app.refresh_now();
+        app.refresh_now();
+    });
+    assert_eq!(log.matches("time zone").count(), 1, "{log}");
+    assert!(is_told(shown(&app).await));
+
+    app.clock = utc;
+    app.refresh_now();
+    assert!(!is_told(shown(&app).await));
+}
+
+#[tokio::test]
+async fn the_settings_say_that_there_is_no_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.page = Page::Settings;
+    let line = "There is no log file: the system names no folder for it.";
+    app.settings_form.log_problem = Some(line.into());
+    assert!(shown(&app).await.iter().any(|t| t == line));
 }
