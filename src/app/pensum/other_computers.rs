@@ -74,10 +74,9 @@ impl EasyHarvest {
             }
         });
         let arrived = Arrived::between(&before, &self.history_now());
-        if !arrived.changed.is_empty() {
-            self.recompute_expected_hours();
-            self.recompute_vacation_summary();
-        }
+        // Also without a change found here: a save may have read it before.
+        self.recompute_expected_hours();
+        self.recompute_vacation_summary();
         for &who in &arrived.changed {
             self.drop_outdated_follow_up(who);
         }

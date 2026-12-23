@@ -26,6 +26,14 @@ fn open(app: &mut EasyHarvest, page: Page) {
     send(app, Message::Nav(NavMsg::PageChanged(page)));
 }
 
+/// Takes the user's carryover into 2025 out of the history file, so that it is calculated.
+fn forget_last_year(dir: &Path) {
+    edit(dir, HISTORY, |history| {
+        let carryover = &mut history["own"]["carryover"];
+        carryover.as_object_mut().unwrap().remove("2025").unwrap();
+    });
+}
+
 /// A moment at which the history file is taken over.
 type Moment = (&'static str, fn(&mut EasyHarvest));
 
@@ -169,10 +177,7 @@ fn a_mark_starts_the_job() {
 fn a_missing_year_starts_the_job() {
     for (moment, follow) in MOMENTS {
         let (dir, mut here, _) = two_computers();
-        edit(dir.path(), HISTORY, |history| {
-            let carryover = &mut history["own"]["carryover"];
-            carryover.as_object_mut().unwrap().remove("2025").unwrap();
-        });
+        forget_last_year(dir.path());
         let number = here.carryover_jobs.last_number;
         follow(&mut here);
         assert!(here.carryover_jobs.last_number > number, "{moment}");
@@ -206,6 +211,23 @@ fn the_balance_on_screen_follows() {
         let is_reloaded = here.stats_gen > before;
         // An opened page loads itself.
         assert_eq!(is_reloaded, here.page == Page::Stats, "{moment}");
+    }
+}
+
+/// The answer of a job is saved, and that save already reads the change: the look at the file
+/// finds nothing new afterwards.
+#[test]
+fn a_change_that_came_in_through_a_save_follows_too() {
+    for (moment, follow) in MOMENTS {
+        let (dir, mut here, mut there) = two_computers();
+        forget_last_year(dir.path());
+        open(&mut here, Page::Stats);
+        enter(&mut there, "10.01.2025", "60");
+        let answer = carryover_answer(&here, Person::Own, [(2025, COMPUTED)].into());
+        send(&mut here, answer);
+        assert_eq!(here.pensum_today(Person::Own).share(), 0.6, "{moment}");
+        follow(&mut here);
+        assert_eq!(target(&here), 4.92, "{moment}");
     }
 }
 
