@@ -259,6 +259,13 @@ async fn quitting_from_the_tray_brings_an_open_window_to_the_front() {
             [format!("shown {open:?}"), format!("in front {open:?}")]
         );
     }
+
+    app.window.can_come_to_front = false;
+    for message in [Message::QuitApp, Message::TrayToggle] {
+        let done = window_actions(app.update(message));
+        assert!(done.is_empty(), "on Wayland: {done:?}");
+    }
+    assert_eq!(app.window_id, Some(open));
 }
 
 #[tokio::test]

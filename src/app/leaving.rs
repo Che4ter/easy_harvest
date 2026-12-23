@@ -219,10 +219,14 @@ impl EasyHarvest {
         Some(format!("{change} {then}"))
     }
 
-    /// Brings the window to the front, also when it is minimised, or opens it.
+    /// Brings the window to the front, also when it is minimised, or opens it. On Wayland an open
+    /// window stays where it is, covered or not.
     pub(super) fn show_window(&mut self) -> Task<Message> {
         match self.window_id {
-            Some(id) => Task::batch([window::minimize(id, false), window::gain_focus(id)]),
+            Some(id) if self.window.can_come_to_front => {
+                Task::batch([window::minimize(id, false), window::gain_focus(id)])
+            }
+            Some(_) => Task::none(),
             None => self.open_window_if_closed(),
         }
     }

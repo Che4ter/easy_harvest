@@ -246,6 +246,18 @@ pub struct WindowState {
     pub tray_available: bool,
     /// The window is on screen; the clock tick runs faster while it is.
     pub visible: bool,
+    /// The app may bring its window to the front. Wayland leaves that to the user: `winit`
+    /// ignores it there and writes a warning, so a covered window stays covered.
+    pub can_come_to_front: bool,
+}
+
+/// Decided by the same variables as in `winit`, which makes the window.
+fn runs_on_wayland() -> bool {
+    let is_set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    cfg!(target_os = "linux")
+        && ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+            .into_iter()
+            .any(is_set)
 }
 
 impl WindowState {
@@ -254,6 +266,7 @@ impl WindowState {
         Self {
             tray_available: cfg!(not(target_os = "macos")),
             visible: true,
+            can_come_to_front: !runs_on_wayland(),
         }
     }
 }
@@ -753,6 +766,7 @@ impl EasyHarvest {
             window: WindowState {
                 tray_available: false,
                 visible: false,
+                can_come_to_front: true,
             },
             leaving: leaving::Leaving::default(),
             update_state: UpdateState::Idle,
