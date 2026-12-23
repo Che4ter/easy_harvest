@@ -2,20 +2,18 @@ use iced::widget::{Space, button, column, container, row, scrollable, text, text
 use iced::{Alignment, Element, Length};
 
 use super::{
-    ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
-    PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, balance_color,
-    caption, card_btn_sm, card_style, card_style_bordered, dropdown_container_style, field_label,
-    input_style, month_abbr, nav_arrow_btn, outline_btn, primary_btn, section_heading, signed,
-    suggestion_btn_style, toggle_active_style, toggle_inactive_style, with_alpha,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
+    SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm, card_style,
+    card_style_bordered, dropdown_container_style, field_label, input_style, month_abbr,
+    nav_arrow_btn, outline_btn, primary_btn, section_heading, suggestion_btn_style,
+    toggle_active_style, toggle_inactive_style, with_alpha,
 };
 use super::{
-    connect_view, data_folder_view,
-    delete_question::{DeleteButton, Deletion},
-    member_card_view, pensum_view, update_channel_view, vacation_tasks_view,
+    carryover_view, connect_view, data_folder_view, member_card_view, pensum_view,
+    update_channel_view, vacation_tasks_view,
 };
 use crate::app::{
-    AssignmentsLoad, EasyHarvest, EntryMsg, ListEntry, Message, Person, SETTINGS_PAGE_ID,
-    SettingsMsg, TeamMsg,
+    AssignmentsLoad, EasyHarvest, EntryMsg, Message, Person, SETTINGS_PAGE_ID, SettingsMsg, TeamMsg,
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -47,7 +45,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             sync_section(state),
             profile_section(state),
             card(pensum_view::pensum_section(state, Person::Own)),
-            carryover_section(state),
+            carryover_view::carryover_section(state),
             holidays_section(state),
         ]
         .spacing(SECTION_GAP),
@@ -405,8 +403,6 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
     .into()
 }
 
-// ── Carryover section ─────────────────────────────────────────────────────────
-
 /// A darker surface on a card.
 pub(super) fn surface_style() -> container::Style {
     container::Style {
@@ -417,95 +413,6 @@ pub(super) fn surface_style() -> container::Style {
         },
         ..Default::default()
     }
-}
-
-fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
-    let newest_first = state.settings.carryover.iter().rev();
-    let rows: Vec<Element<Message>> = newest_first
-        .map(|(&year, c)| {
-            let deletion = Deletion::new(
-                state,
-                Person::Own,
-                ListEntry::Carryover(year),
-                DeleteButton::Chip,
-                Message::Settings(SettingsMsg::CarryoverDelete(year)),
-            );
-
-            // Year chip — shows "PREV → YEAR" to clarify this is unused balance
-            // from the prior year carried into `year`.
-            let year_chip = container(
-                text(format!("{} → {}", year - 1, year))
-                    .font(FONT_SEMIBOLD)
-                    .size(13)
-                    .color(ACCENT),
-            )
-            .style(|_| super::accent_chip_style(0.12, 0.30))
-            .padding([4, 10]);
-
-            let values = row![
-                caption("Vacation"),
-                Space::new().width(4).height(4),
-                text(state.carried_vacation_text(Person::Own, year, c))
-                    .font(FONT_SEMIBOLD)
-                    .size(12)
-                    .color(TEXT_PRIMARY),
-                Space::new().width(16).height(16),
-                container(Space::new().width(1).height(1))
-                    .style(|_| container::Style {
-                        background: Some(iced::Background::Color(TEXT_MUTED)),
-                        ..Default::default()
-                    })
-                    .width(1)
-                    .height(12),
-                Space::new().width(16).height(16),
-                caption("Overtime"),
-                Space::new().width(4).height(4),
-                text(format!("{}h", signed(c.overtime_hours, Decimals::One)))
-                    .font(FONT_SEMIBOLD)
-                    .size(12)
-                    .color(balance_color(c.overtime_hours, Decimals::One)),
-            ]
-            .align_y(Alignment::Center);
-            let row = row![
-                year_chip,
-                Space::new().width(12).height(12),
-                container(values).width(Length::Fill),
-                deletion.button(),
-            ]
-            .align_y(Alignment::Center);
-            container(deletion.over(row, SURFACE))
-                .style(|_| surface_style())
-                .padding([8, 10])
-                .width(Length::Fill)
-                .into()
-        })
-        .collect();
-
-    let list: Element<Message> = if rows.is_empty() {
-        caption("No carryover entries yet.").into()
-    } else {
-        column(rows).spacing(LIST_ROW_SPACING).into()
-    };
-
-    // Add form — three labeled fields + button
-    container(
-        column![
-            section_heading("Carryover"),
-            caption("Unused vacation days and overtime from the end of each year are carried into the next year. Computed automatically — delete an entry to force recalculation."),
-            pensum_view::carryover_note(state, Person::Own),
-            list,
-            row![
-                Space::new().width(Length::Fill),
-                card_btn_sm("↺ Recalculate All")
-                    .on_press(Message::Settings(SettingsMsg::CarryoverReset)),
-            ],
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
-    .into()
 }
 
 // ── Public Holidays section (read-only) ──────────────────────────────────────

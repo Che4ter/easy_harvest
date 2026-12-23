@@ -187,6 +187,7 @@ pub(super) fn constant(percentage: Percentage) -> PersonPensum {
         recalculate_from: None,
         computed_for: None,
         extra_vacation: ExtraVacationDays::default(),
+        typed_vacation: BTreeMap::new(),
     }
 }
 

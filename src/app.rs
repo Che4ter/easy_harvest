@@ -32,6 +32,7 @@ mod billable;
 mod booked_hours;
 mod budget_form;
 mod carryover;
+mod carryover_form;
 mod clock;
 mod connect;
 mod data_folder;
@@ -95,9 +96,7 @@ pub(crate) use project_tracking::{budget_preview, managed_card_title, visible_an
 pub(crate) use report::{full_text, report, without_full_stop};
 pub use running_timer::RunningSince;
 pub use settings::SettingsMsg;
-pub use settings::{
-    SavedNotices, SettingsFormState, TemplateFormState, ValidatedCarryover, ValidatedProfile,
-};
+pub use settings::{SavedNotices, SettingsFormState, TemplateFormState, ValidatedProfile};
 pub use settings_save::SettingsWrites;
 #[cfg(test)]
 use startup::StartupStores;

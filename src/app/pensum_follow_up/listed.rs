@@ -1,11 +1,12 @@
 //! What the list after a pensum change says: the bookings by group and run of days with their
 //! buttons, and what was entered by hand.
 
-use super::{BTreeMap, Date, OvertimeAdjustmentStore, StaleBooking, WorkHours};
+use super::{Date, OvertimeAdjustmentStore, StaleBooking, WorkHours};
 use crate::app::person::vacation_text;
 use crate::ui::{Decimals, signed};
-use easy_harvest_core::holidays::{YearCarryover, swiss_public_holidays};
+use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::CorrectHours;
+use easy_harvest_core::state::pensum_history::Carried;
 
 /// Bookings that one button corrects.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,15 +212,14 @@ pub(super) fn booking_lines(bookings: &[StaleBooking], hours: &WorkHours) -> Vec
     runs.iter().map(ToString::to_string).collect()
 }
 
-/// The adjustments and the typed carryovers from `year` on, with what the user sees elsewhere.
+/// The adjustments and the `typed` carryovers from `year` on, with what the user sees elsewhere.
 /// No page changes the adjustments before `first_editable`.
 pub(super) fn by_hand_lines(
     year: i32,
     first_editable: i32,
     adjustments: &OvertimeAdjustmentStore,
-    carryover: &BTreeMap<i32, YearCarryover>,
-    hours: &WorkHours,
-    today: Date,
+    typed: &[(i32, Carried)],
+    daily_hours: f64,
 ) -> Vec<String> {
     let adjusted = adjustments.years.range(year..);
     let adjusted = adjusted.flat_map(|(year, all)| all.iter().map(move |one| (*year, one)));
@@ -236,10 +236,10 @@ pub(super) fn by_hand_lines(
         }
         line
     });
-    let typed = carryover.range(year..).filter(|(_, c)| c.is_user_defined);
-    let typed = typed.map(|(&into, c)| {
-        let vacation = vacation_text(c.vacation_days(into, hours), hours.daily_hours(today));
-        let (from, overtime) = (into - 1, signed(c.overtime_hours, Decimals::One));
+    let typed = typed.iter().filter(|(into, _)| *into >= year);
+    let typed = typed.map(|(into, carried)| {
+        let vacation = vacation_text(carried.vacation_days, daily_hours);
+        let (from, overtime) = (into - 1, signed(carried.overtime_hours, Decimals::One));
         format!("Carryover {from} \u{2192} {into}: {vacation} vacation, {overtime}h overtime")
     });
     adjusted.chain(typed).collect()

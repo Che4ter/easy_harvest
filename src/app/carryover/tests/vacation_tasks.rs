@@ -3,6 +3,7 @@
 use super::extra_vacation::known_by_an_older_version;
 use super::two_computers::push_adjustment;
 use super::*;
+use crate::app::carryover_form::BroughtAlong;
 
 /// 25 days are booked on `VACATION` each year; with the wrong task all of them are left.
 pub(super) const NONE_TAKEN: [f64; 4] = [25.0, 50.0, 75.0, 100.0];
@@ -82,12 +83,12 @@ async fn choosing_the_task_calculates_the_past_years_again() {
 async fn choosing_the_task_leaves_a_typed_carryover_alone() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = calculated(dir.path(), &[]).await;
-    let typed = YearCarryover {
-        holiday_hours: 8.2,
-        is_user_defined: true,
-        ..Default::default()
+    let typed = BroughtAlong {
+        year: 2024,
+        vacation_days: 1.0,
+        overtime_hours: 0.0,
     };
-    drop(app.save_typed_carryover(2024, typed));
+    drop(app.save_typed_carryover(&typed));
     calculate(&mut app, Person::Own).await;
     let job = toggle(&mut app, VACATION);
     finish(&mut app, job).await;

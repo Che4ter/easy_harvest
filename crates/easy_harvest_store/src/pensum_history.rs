@@ -44,7 +44,9 @@ mod tests {
     use crate::migrate::{create_writable, holds_data};
     use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
     use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
-    use easy_harvest_core::state::pensum_history::{ComputedCarryover, ComputedFor, PersonPensum};
+    use easy_harvest_core::state::pensum_history::{
+        ComputedCarryover, ComputedFor, PersonPensum, TypedVacation,
+    };
     use easy_harvest_core::time::Date;
 
     fn pct(share: f64) -> Percentage {
@@ -63,6 +65,7 @@ mod tests {
             recalculate_from: None,
             computed_for: None,
             extra_vacation: ExtraVacationDays::default(),
+            typed_vacation: BTreeMap::new(),
         }
     }
 
@@ -214,6 +217,87 @@ mod tests {
         );
         assert_eq!(saved["members"]["7"].get("extra_vacation"), None);
         assert_eq!(*loaded(dir.path()), *history);
+    }
+
+    fn type_days(history: &mut PensumHistory, year: i32, vacation_days: f64) {
+        let typed = TypedVacation {
+            vacation_days,
+            holiday_hours: vacation_days * 5.04,
+        };
+        let own = history.own.as_mut().unwrap();
+        own.typed_vacation.insert(year, typed);
+    }
+
+    fn typed_in(dir: &Path) -> Vec<(i32, f64)> {
+        let history = loaded(dir);
+        let typed = history.own.as_ref().unwrap().typed_vacation.iter();
+        typed
+            .map(|(&year, typed)| (year, typed.vacation_days))
+            .collect()
+    }
+
+    #[test]
+    fn typed_vacation_is_saved_with_its_hours_and_left_out_without_any() {
+        let dir = folder();
+        let mut history = loaded(dir.path());
+        assert_eq!(json_in(dir.path())["own"].get("typed_vacation"), None);
+        let typed = TypedVacation {
+            vacation_days: 3.0,
+            holiday_hours: 15.12,
+        };
+        let own = history.own.as_mut().unwrap();
+        own.typed_vacation.insert(2026, typed);
+        history.save(dir.path()).unwrap();
+        let saved = json_in(dir.path());
+        assert_eq!(
+            saved["own"]["typed_vacation"],
+            json!({"2026": {"vacation_days": 3.0, "holiday_hours": 15.12}})
+        );
+        assert_eq!(saved["members"]["7"].get("typed_vacation"), None);
+        assert_eq!(*loaded(dir.path()), *history);
+    }
+
+    #[test]
+    fn days_typed_for_two_years_in_two_sessions_are_both_kept() {
+        let dir = folder();
+        let (mut a, mut b) = (loaded(dir.path()), loaded(dir.path()));
+        type_days(&mut a, 2026, 3.0);
+        a.save(dir.path()).unwrap();
+        type_days(&mut b, 2027, 2.0);
+        b.save(dir.path()).unwrap();
+        assert_eq!(typed_in(dir.path()), [(2026, 3.0), (2027, 2.0)]);
+    }
+
+    #[test]
+    fn days_typed_there_stay_when_the_only_ones_are_deleted_here() {
+        for types_first in [true, false] {
+            let dir = folder();
+            let mut before = loaded(dir.path());
+            type_days(&mut before, 2026, 3.0);
+            before.save(dir.path()).unwrap();
+            let [mut deleting, mut typing] = [(); 2].map(|()| loaded(dir.path()));
+            deleting.own.as_mut().unwrap().typed_vacation.clear();
+            type_days(&mut typing, 2027, 2.0);
+            let mut sessions = [deleting, typing];
+            if types_first {
+                sessions.reverse();
+            }
+            for mut session in sessions {
+                session.save(dir.path()).unwrap();
+            }
+            assert_eq!(typed_in(dir.path()), [(2027, 2.0)], "{types_first}");
+        }
+    }
+
+    #[test]
+    fn the_last_typed_days_leave_the_file_with_their_key() {
+        let dir = folder();
+        let mut history = loaded(dir.path());
+        type_days(&mut history, 2026, 3.0);
+        history.save(dir.path()).unwrap();
+        history.own.as_mut().unwrap().typed_vacation.clear();
+        history.save(dir.path()).unwrap();
+        assert_eq!(json_in(dir.path())["own"].get("typed_vacation"), None);
     }
 
     /// The extra vacation of the user and of member 7.
@@ -496,10 +580,17 @@ mod tests {
     /// The other session's calculation does not know the change made here.
     #[test]
     fn a_changed_pensum_keeps_the_mark_another_session_cleared() {
-        let edits: [fn(&mut PersonPensum); 3] = [
+        let edits: [fn(&mut PersonPensum); 4] = [
             |own| change(own, 3, 0.8),
             |own| own.pensum.initial = pct(0.9),
             |own| own.extra_vacation.add(2025, 5.0, "gift".into()),
+            |own| {
+                let typed = TypedVacation {
+                    vacation_days: 3.0,
+                    holiday_hours: 15.12,
+                };
+                own.typed_vacation.insert(2025, typed);
+            },
         ];
         for edit in edits {
             for (seen, mine, theirs, left) in [

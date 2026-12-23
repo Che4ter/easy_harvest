@@ -2,6 +2,7 @@
 
 use super::adjusted::adjustments;
 use super::two_computers::{carried, give, harvest, push_adjustment, reduce, two_computers};
+use super::typed_days::save_in_form;
 use super::vacation_tasks::set_tasks;
 use super::*;
 
@@ -26,7 +27,7 @@ async fn send_off(waiting: &mut Waiting, at: usize, task: Task<Message>) {
 }
 
 /// Changes `edit` in `file` alone, as v1.13.0 or a folder that is half synced has it.
-fn edit_file(dir: &Path, file: &str, edit: impl FnOnce(&mut serde_json::Value)) {
+pub(super) fn edit_file(dir: &Path, file: &str, edit: impl FnOnce(&mut serde_json::Value)) {
     let path = dir.join(file);
     let mut json = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     edit(&mut json);
@@ -68,20 +69,39 @@ fn toggle_pensum(person: &mut PersonPensum, year: i32) {
     }
 }
 
+/// The vacation days that were typed last for each year.
+type TypedDays = BTreeMap<i32, f64>;
+
 /// Types a carryover into `year`, or deletes the typed one.
-fn toggle_typed(app: &mut EasyHarvest, year: i32) -> Task<Message> {
+fn toggle_typed(app: &mut EasyHarvest, year: i32, days: &mut TypedDays) -> Task<Message> {
     let mut years = app.settings.carryover.iter();
     let typed = years.find(|(_, entry)| entry.is_user_defined);
     if let Some((&year, _)) = typed {
+        days.remove(&year);
         return app.on_carryover_delete(Person::Own, year);
     }
-    let typed = YearCarryover {
-        holiday_hours: 16.4,
-        overtime_hours: 9.0,
-        is_user_defined: true,
-        ..Default::default()
-    };
-    app.save_typed_carryover(year, typed).unwrap()
+    type_days(app, year, 2.0, days)
+}
+
+/// Types `vacation_days` into `year`, over what is typed there already.
+fn type_days(
+    app: &mut EasyHarvest,
+    year: i32,
+    vacation_days: f64,
+    days: &mut TypedDays,
+) -> Task<Message> {
+    days.insert(year, vacation_days);
+    save_in_form(app, year, vacation_days)
+}
+
+/// v1.13.0 types 20 hours into every year that has a typed carryover.
+fn type_hours_in_v1_13_0(dir: &Path) {
+    edit_file(dir, "settings.json", |settings| {
+        let years = settings["carryover"].as_object_mut().into_iter().flatten();
+        for (_, entry) in years.filter(|(_, entry)| entry["is_user_defined"] == true) {
+            entry["holiday_hours"] = 20.0.into();
+        }
+    });
 }
 
 /// 1 January 2021 or 1 March 2022, as the form and the card set it.
@@ -106,10 +126,11 @@ async fn one_step(
     dir: &Path,
     apps: &mut [EasyHarvest; 2],
     waiting: &mut Waiting,
+    days: &mut TypedDays,
 ) -> String {
     let (at, who) = (dice.roll(2), BOTH[dice.roll(2)]);
     let year = 2021 + i32::try_from(dice.roll(6)).unwrap();
-    let step = dice.roll(20);
+    let step = dice.roll(22);
     let app = &mut apps[at];
     let task = match step {
         0 | 1 => {
@@ -165,9 +186,18 @@ async fn one_step(
             Task::none()
         }
         10 | 11 => app.follow_other_computers_on_page(),
-        12 if who == Person::Own => toggle_typed(app, year.clamp(2022, 2025)),
+        12 if who == Person::Own => toggle_typed(app, year.clamp(2022, 2025), days),
         12 => app.on_carryover_delete(who, year.clamp(2022, 2025)),
         13 => toggle_first_work_day(app, who),
+        14 => {
+            let vacation_days = [1.0, 2.5, 4.0][dice.roll(3)];
+            type_days(app, year.clamp(2022, 2025), vacation_days, days)
+        }
+        15 => {
+            type_hours_in_v1_13_0(dir);
+            days.clear();
+            Task::none()
+        }
         _ if waiting.is_empty() => Task::none(),
         _ => {
             let (at, answer) = waiting.remove(dice.roll(waiting.len()));
@@ -193,8 +223,9 @@ async fn in_any_order_both_end_with_the_right_carryover() {
         let mut apps = two_computers(dir.path(), &url).await;
         let mut dice = Dice(chamber.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let (mut waiting, mut log) = (Waiting::new(), Vec::new());
+        let mut days = TypedDays::new();
         for _ in 0..20 {
-            log.push(one_step(&mut dice, dir.path(), &mut apps, &mut waiting).await);
+            log.push(one_step(&mut dice, dir.path(), &mut apps, &mut waiting, &mut days).await);
         }
         while !waiting.is_empty() {
             let (at, answer) = waiting.remove(0);
@@ -215,6 +246,15 @@ async fn in_any_order_both_end_with_the_right_carryover() {
             after, numbers,
             "chamber {chamber} does not settle: {log:#?}"
         );
+        for (year, typed) in days {
+            for app in &apps {
+                let carried = app.year_inputs(Person::Own, year).unwrap().carried;
+                assert_eq!(
+                    carried.vacation_days, typed,
+                    "chamber {chamber}, typed for {year}: {log:#?}"
+                );
+            }
+        }
         let ends = apps.each_ref().map(|app| BOTH.map(|who| carried(app, who)));
         for (n, who) in BOTH.into_iter().enumerate() {
             let reset = apps[0].on_carryover_reset(who);

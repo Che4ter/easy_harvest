@@ -114,6 +114,8 @@ async fn the_form_starts_with_this_year_and_shows_its_error() {
     let mut app = card(dir.path());
     let window = iced::window::Id::unique();
     let texts = texts_in(app.view(window), 520.0).await;
+    // The form of the carryover asks for a year too.
+    let before: Vec<_> = texts.iter().map(|(text, _)| text.clone()).collect();
     let button = texts
         .iter()
         .find(|(text, _)| text == "+ Add days")
@@ -132,7 +134,8 @@ async fn the_form_starts_with_this_year_and_shows_its_error() {
     let texts = shown(&app).await;
     let error = "Enter between -100 and 100 days.";
     for text in ["Year", "Days (negative to take away)", "Note", error] {
-        assert_eq!(count(&texts, text), 1, "{text}: {texts:?}");
+        let found = count(&texts, text) - count(&before, text);
+        assert_eq!(found, 1, "{text}: {texts:?}");
     }
     assert_eq!(count(&texts, "+ Add days"), 0);
 }

@@ -13,11 +13,9 @@ use super::pensum::{
     typed_years,
 };
 use super::person::YearInputs;
-use super::profile::ProfileSaveError;
 use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
 use super::tasks::load_year;
 use super::{EasyHarvest, HarvestClient, ListEntry, Message, Page, Person, Task};
-use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::pensum_history::{CalculatedWith, ComputedCarryover, PersonPensum};
 use easy_harvest_core::time::Date;
 use easy_harvest_store::NotTakenOver;
@@ -273,28 +271,6 @@ impl EasyHarvest {
         self.start_carryover_job(who)
     }
 
-    /// Saves the carryover into `year` that the user typed for themselves and calculates the
-    /// years after it again.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::store_profile`].
-    pub(super) fn save_typed_carryover(
-        &mut self,
-        year: i32,
-        typed: YearCarryover,
-    ) -> Result<Task<Message>, ProfileSaveError> {
-        self.change_history(|history| {
-            if let Some(own) = entry_mut(history, Person::Own) {
-                mark_from(own, Some(year));
-            }
-        })?;
-        self.settings.carryover.insert(year, typed);
-        self.save_settings()?;
-        self.recompute_vacation_summary();
-        Ok(self.start_carryover_job(Person::Own))
-    }
-
     /// Before an adjustment of `who` in `year` is changed: marks a past year. Returns `false` when
     /// that could not be saved, and the banner says why.
     pub(super) fn mark_adjusted_year(&mut self, who: Person, year: i32) -> bool {
@@ -361,6 +337,7 @@ impl EasyHarvest {
         let is_removed = self.change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.remove(&year);
+                person.typed_vacation.remove(&year);
                 mark_from(person, Some(year));
             }
         });

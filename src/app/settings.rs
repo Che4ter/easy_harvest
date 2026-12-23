@@ -4,7 +4,7 @@ use super::profile::{
     field_text, parse_first_work_day, parse_percentage, percentage_text, rounded,
 };
 use super::{EasyHarvest, Message, Page, Person, Task};
-use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, swiss_public_holidays};
+use easy_harvest_core::holidays::{PublicHoliday, swiss_public_holidays};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::time::Date;
 use easy_harvest_store as store;
@@ -38,6 +38,7 @@ pub struct SettingsFormState {
     pub saved: SavedNotices,
     pub profile_error: Option<String>,
     pub carryover_year_input: String,
+    /// Vacation days.
     pub carryover_holiday_input: String,
     pub carryover_overtime_input: String,
     pub carryover_error: Option<String>,
@@ -77,17 +78,6 @@ pub enum ProfileError {
     TooFarAhead,
 }
 
-/// Why the carryover inputs were rejected. `Display` is the text the form shows.
-#[derive(Debug, thiserror::Error)]
-pub enum CarryoverError {
-    #[error("Invalid year (2000\u{2013}2100)")]
-    Year,
-    #[error("Invalid vacation hours")]
-    HolidayHours,
-    #[error("Invalid overtime hours")]
-    OvertimeHours,
-}
-
 /// Hours a week, with a point or a comma; `None` unless they are above 0 and fit into a week.
 fn parse_weekly_hours(text: &str) -> Option<f64> {
     let hours: f64 = text.replace(',', ".").parse().ok()?;
@@ -125,42 +115,6 @@ impl SettingsFormState {
             first_work_day,
         })
     }
-
-    /// Check the carryover inputs and return the validated carryover.
-    ///
-    /// # Errors
-    ///
-    /// - A message if the year is not a whole number from 2000 to 2100, or the vacation or overtime hours are not finite numbers.
-    pub fn validate_carryover(&self) -> Result<ValidatedCarryover, CarryoverError> {
-        let year: i32 = self
-            .carryover_year_input
-            .trim()
-            .parse()
-            .ok()
-            .filter(|y: &i32| (2000..=2100).contains(y))
-            .ok_or(CarryoverError::Year)?;
-        // reject non-finite values (NaN / Infinity) — they would silently
-        // corrupt carryover calculations downstream.
-        let holiday_hours: f64 = self
-            .carryover_holiday_input
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .ok_or(CarryoverError::HolidayHours)?;
-        let overtime_hours: f64 = self
-            .carryover_overtime_input
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .ok_or(CarryoverError::OvertimeHours)?;
-        Ok(ValidatedCarryover {
-            year,
-            holiday_hours,
-            overtime_hours,
-        })
-    }
 }
 
 #[derive(Debug)]
@@ -170,13 +124,6 @@ pub struct ValidatedProfile {
     pub first_pensum: Option<Percentage>,
     pub holidays: u32,
     pub first_work_day: Option<Date>,
-}
-
-#[derive(Debug)]
-pub struct ValidatedCarryover {
-    pub year: i32,
-    pub holiday_hours: f64,
-    pub overtime_hours: f64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -208,6 +155,8 @@ pub enum SettingsMsg {
     CarryoverOvertimeChanged(String),
     CarryoverSave,
     CarryoverConfirmOverwrite,
+    /// Fills the form with a typed one.
+    CarryoverEdit(i32),
     CarryoverDelete(i32),
     HolidayTaskToggle(i64),
     HolidayTaskQueryChanged(String),
@@ -282,7 +231,7 @@ impl EasyHarvest {
 
             SettingsMsg::FirstWorkDayChanged(v) => self.on_settings_first_work_day_changed(v),
 
-            SettingsMsg::CarryoverYearChanged(v) => self.on_settings_carryover_year_changed(v),
+            SettingsMsg::CarryoverYearChanged(v) => self.on_carryover_year_changed(v),
 
             SettingsMsg::CarryoverHolidayChanged(v) => {
                 self.on_settings_carryover_holiday_changed(v)
@@ -292,7 +241,7 @@ impl EasyHarvest {
                 self.on_settings_carryover_overtime_changed(v)
             }
 
-            SettingsMsg::CarryoverSave => self.on_settings_carryover_save(),
+            SettingsMsg::CarryoverSave => self.on_carryover_save(),
 
             SettingsMsg::CarryoverConfirmOverwrite => {
                 // Alias: re-dispatch CarryoverSave with the confirm flag already set.
@@ -300,6 +249,8 @@ impl EasyHarvest {
                 // so this message is only here for potential future explicit confirm buttons.
                 Task::done(Message::Settings(SettingsMsg::CarryoverSave))
             }
+
+            SettingsMsg::CarryoverEdit(year) => self.on_carryover_edit(year),
 
             SettingsMsg::CarryoverDelete(year) => self.on_carryover_delete(Person::Own, year),
 
@@ -589,58 +540,6 @@ impl EasyHarvest {
         // The Settings page shows the values as they are saved.
         self.fill_profile_form();
         Task::batch([self.open_day_page(), carryover])
-    }
-
-    fn on_settings_carryover_year_changed(&mut self, v: String) -> Task<Message> {
-        self.settings_form.carryover_year_input = v;
-        // Reset the overwrite-confirm state when the year changes.
-        self.settings_form.carryover_overwrite_confirm = None;
-        self.settings_form.carryover_error = None;
-        Task::none()
-    }
-
-    /// Adds a user-defined carryover for the year; an existing year needs a second press to overwrite.
-    fn on_settings_carryover_save(&mut self) -> Task<Message> {
-        let validated = match self.settings_form.validate_carryover() {
-            Ok(v) => v,
-            Err(e) => {
-                self.settings_form.carryover_error = Some(e.to_string());
-                return Task::none();
-            }
-        };
-        // If an entry for this year already exists, ask for confirmation
-        // instead of silently overwriting.
-        if self.settings.carryover.contains_key(&validated.year)
-            && self.settings_form.carryover_overwrite_confirm != Some(validated.year)
-        {
-            self.settings_form.carryover_overwrite_confirm = Some(validated.year);
-            self.settings_form.carryover_error = Some(format!(
-                "A carryover entry for {} already exists. Press Add again to overwrite.",
-                validated.year
-            ));
-            return Task::none();
-        }
-        self.settings_form.carryover_overwrite_confirm = None;
-        let typed = YearCarryover {
-            holiday_hours: validated.holiday_hours,
-            overtime_hours: validated.overtime_hours,
-            legacy_holiday_days: 0.0,
-            // No calculation replaces it.
-            is_user_defined: true,
-        };
-        match self.save_typed_carryover(validated.year, typed) {
-            Ok(job) => {
-                self.settings_form.carryover_year_input.clear();
-                self.settings_form.carryover_holiday_input.clear();
-                self.settings_form.carryover_overtime_input.clear();
-                self.settings_form.carryover_error = None;
-                job
-            }
-            Err(e) => {
-                self.settings_form.carryover_error = Some(format!("Save failed: {e}"));
-                Task::none()
-            }
-        }
     }
 
     /// Validates and saves the profile.

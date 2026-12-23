@@ -71,6 +71,7 @@ fn person(carryover: &[(i32, ComputedCarryover)], mark: Option<i32>) -> PersonPe
         recalculate_from: mark,
         computed_for: None,
         extra_vacation: ExtraVacationDays::default(),
+        typed_vacation: BTreeMap::new(),
     }
 }
 
@@ -1022,6 +1023,7 @@ mod late_files;
 mod tasks_of_the_lead;
 mod two_computers;
 mod typed;
+mod typed_days;
 mod vacation_days;
 mod vacation_tasks;
 mod warning;

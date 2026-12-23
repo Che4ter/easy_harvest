@@ -88,6 +88,12 @@ their file was read, that is at the start, at each look at the folder and for ea
 cannot be read is not compared. A result without a note counts as calculated with what applies when
 it is first read, and gets its note then.
 
+A carryover the user typed is an entry in the settings, in hours, with its days in the pensum
+history (`typed_vacation`). `PersonPensum::vacation_days_into` gives the days: the typed ones while
+the entry holds the hours written with them, otherwise those the hours are worth on 1 January.
+`carried` notes and compares days, so a corrected pensum changes the hours of a typed carryover and
+not its days.
+
 The files of a synced folder can arrive one after the other, so a note holds only what was read.
 Without `settings.json` or the team file nothing is noted for the people in it. The adjustments
 stay open in the note until their file can be read. Nobody who never entered one has that file;
