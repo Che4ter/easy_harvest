@@ -60,6 +60,10 @@ impl EasyHarvest {
             ));
         }
 
+        if let Some(notice) = self.leaving_notice() {
+            col = col.push(action_banner(notice, ACCENT, Vec::new()));
+        }
+
         if self.zone.is_unknown() {
             col = col.push(action_banner(
                 UNKNOWN_ZONE_NOTICE.to_owned(),

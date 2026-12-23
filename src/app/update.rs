@@ -1,7 +1,7 @@
 use super::account::AccountRequest;
 use super::{
     AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page,
-    Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
+    Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
 };
 
 // ── Date picker state ───────────────────────────────────────────────────────
@@ -47,7 +47,8 @@ impl EasyHarvest {
         let directory = self.follow_directory();
         let update = self.follow_update_channel();
         let bookings = self.follow_stale_bookings();
-        Task::batch([task, left, vacation, directory, update, bookings])
+        let leave = self.leave_when_done();
+        Task::batch([task, left, vacation, directory, update, bookings, leave])
     }
 
     fn update_by_clock(&mut self, message: Message) -> Task<Message> {
@@ -159,7 +160,9 @@ impl EasyHarvest {
 
             Message::TrayUnavailable => self.on_tray_unavailable(),
 
-            Message::QuitApp => iced::exit(),
+            Message::QuitApp => self.quit(),
+
+            Message::Leaving(msg) => self.update_leaving(msg),
 
             Message::TrayToggle => self.on_tray_toggle(),
 
@@ -188,7 +191,7 @@ impl EasyHarvest {
                     self.window.visible = false;
                     window::close(id)
                 } else {
-                    iced::exit()
+                    self.quit()
                 }
             }
 
@@ -279,19 +282,11 @@ impl EasyHarvest {
         }
     }
 
-    /// Marks the tray unavailable and reopens the window if it was closed.
+    /// Marks the tray unavailable and reopens the window if it was closed under the assumption
+    /// that the tray worked, so that the app remains reachable.
     fn on_tray_unavailable(&mut self) -> Task<Message> {
         self.window.tray_available = false;
-        // The window may have already been closed under the assumption that
-        // the tray was working.  Re-open it so the app remains reachable.
-        if self.window_id.is_none() {
-            let (new_id, open_task) = window::open(window_settings());
-            self.window_id = Some(new_id);
-            self.window.visible = true;
-            open_task.map(|id| Message::WindowIdReceived(Some(id)))
-        } else {
-            Task::none()
-        }
+        self.open_window_if_closed()
     }
 
     /// Focuses the window, or reopens it with an unsubmitted check when it was closed. Other
@@ -303,9 +298,7 @@ impl EasyHarvest {
             window::gain_focus(id)
         } else {
             // Window was closed — reopen it.
-            let (new_id, open_task) = window::open(window_settings());
-            self.window_id = Some(new_id);
-            self.window.visible = true;
+            let opened = self.open_window_if_closed();
             // A timer may have been started or stopped elsewhere meanwhile.
             let day = if self.page == Page::Day && self.harvest_user_id.is_some() {
                 self.reload_day()
@@ -313,7 +306,7 @@ impl EasyHarvest {
                 Task::none()
             };
             Task::batch([
-                open_task.map(|id| Message::WindowIdReceived(Some(id))),
+                opened,
                 self.update_unsubmitted(UnsubmittedMsg::Check { force: false }),
                 day,
             ])
@@ -322,7 +315,10 @@ impl EasyHarvest {
     }
 
     /// Verifies the checksum, then installs and relaunches on the blocking pool.
-    fn on_update_downloaded(&mut self, result: Result<Vec<u8>, String>) -> Task<Message> {
+    pub(super) fn on_update_downloaded(
+        &mut self,
+        result: Result<Vec<u8>, String>,
+    ) -> Task<Message> {
         let UpdateState::Downloading { tag, assets } = &self.update_state else {
             return Task::none();
         };
@@ -338,6 +334,10 @@ impl EasyHarvest {
                         tag,
                         assets,
                     };
+                    return Task::none();
+                }
+                if self.change_under_way().is_some() {
+                    self.leaving.keep_update(bytes);
                     return Task::none();
                 }
                 self.update_state = UpdateState::Installing { tag, assets };

@@ -384,3 +384,28 @@ async fn a_correction_that_is_out_of_date_reads_nothing_more() {
     assert!(!app.is_correcting_bookings());
     assert_eq!(mark(&app), None, "the job ran");
 }
+
+/// Each answer asks for the next request, so what is under way is more than the running task.
+#[tokio::test]
+async fn quitting_waits_for_the_last_booking_of_a_correction() {
+    for fault in [None, Some((2, Fault::Refused))] {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, log, _) = harvest(&full_days(), fault);
+        let mut app = app(dir.path(), &url);
+        changed(&mut app, OWN, "01.02.2025", "50").await;
+        let mut waiting = messages(app.update(Message::Pensum(CORRECT))).await;
+        // The limit of the wait is a task of its own.
+        drop(app.update(Message::QuitApp));
+        let notice = "Correcting your bookings. The app closes when it is done.";
+        assert_eq!(app.leaving_notice().as_deref(), Some(notice));
+        let mut has_ended = false;
+        while let Some(message) = waiting.pop().filter(|_| !has_ended) {
+            let (next, exits) = messages_and_exit(app.update(message)).await;
+            waiting.extend(next);
+            has_ended = exits;
+        }
+        assert_eq!(sent(&log), [patch(1, 4.1), patch(2, 4.1)]);
+        assert_eq!(has_ended, fault.is_none(), "an error stays on the screen");
+        assert_eq!(app.leaving_notice(), None);
+    }
+}

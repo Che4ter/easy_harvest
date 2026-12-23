@@ -167,20 +167,24 @@ pub(super) fn connected(dir: &std::path::Path, url: &str) -> EasyHarvest {
 
 /// Runs `task` to its end and returns the messages it sent.
 pub(super) async fn messages(task: Task<Message>) -> Vec<Message> {
-    let Some(stream) = iced_runtime::task::into_stream(task) else {
-        return Vec::new();
-    };
-    let messages = stream
-        .filter_map(|action| async {
+    messages_and_exit(task).await.0
+}
+
+/// [`messages`], and whether the task ends the app.
+pub(super) async fn messages_and_exit(task: Task<Message>) -> (Vec<Message>, bool) {
+    let mut messages = Vec::new();
+    let mut exits = false;
+    if let Some(mut actions) = iced_runtime::task::into_stream(task) {
+        while let Some(action) = actions.next().await {
             match action {
-                iced_runtime::Action::Output(message) => Some(message),
-                _ => None,
+                iced_runtime::Action::Output(message) => messages.push(message),
+                iced_runtime::Action::Exit => exits = true,
+                _ => {}
             }
-        })
-        .collect()
-        .await;
+        }
+    }
     assert_no_stub_crashed();
-    messages
+    (messages, exits)
 }
 
 #[tokio::test]

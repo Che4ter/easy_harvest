@@ -2,7 +2,9 @@
 //! whose outcome is unknown is told apart from a refused one, so nobody books twice unaware.
 
 use super::entries::entry_hours;
-use super::{CreateTimeEntry, EasyHarvest, EntryMsg, Message, Task, TimeEntry, UpdateTimeEntry};
+use super::{
+    Change, CreateTimeEntry, EasyHarvest, EntryMsg, Message, Task, TimeEntry, UpdateTimeEntry,
+};
 use easy_harvest_core::state::favorites::ProjectOption;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
@@ -140,6 +142,9 @@ impl EasyHarvest {
             }
         }
         let own_form = self.close_form_of(request);
+        if timer_error.is_some() {
+            self.leaving.note_failure();
+        }
         match timer_error {
             None => Task::none(),
             Some(SaveError::Refused(text)) => {
@@ -195,6 +200,7 @@ impl EasyHarvest {
         request: SaveRequest,
         error: &SaveError,
     ) -> Task<Message> {
+        self.leaving.note_failure();
         let unconfirmed = matches!(error, SaveError::Unconfirmed(_));
         if unconfirmed {
             self.mark_booked_pages_stale();
@@ -299,6 +305,9 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
+        if self.is_installing() {
+            return self.reject_form(super::leaving::UPDATE_RUNS);
+        }
 
         self.booking.last_request += 1;
         let request = SaveRequest {
@@ -325,7 +334,7 @@ impl EasyHarvest {
         }
         self.recompute_project_options();
 
-        if let Some(edit_id) = editing_id {
+        let answer = if let Some(edit_id) = editing_id {
             let update = UpdateTimeEntry {
                 project_id: Some(opt.project_id),
                 task_id: Some(opt.task_id),
@@ -350,6 +359,7 @@ impl EasyHarvest {
                 create_entry(client, create, start_timer),
                 move |result| Message::Entry(Box::new(EntryMsg::Created(request, result))),
             ))
-        }
+        };
+        self.before_leaving(Change::Entry, answer)
     }
 }

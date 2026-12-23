@@ -2,7 +2,8 @@
 //! and, after an error, again, so double days and days left behind are named.
 
 use super::{
-    CreateTimeEntry, EasyHarvest, Message, Person, Task, TimeEntry, VacationForm, VacationMsg,
+    Change, CreateTimeEntry, EasyHarvest, Message, Person, Task, TimeEntry, VacationForm,
+    VacationMsg,
 };
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::{ROUNDING_HOURS, WorkHours};
@@ -335,12 +336,17 @@ impl EasyHarvest {
     /// Sends the entries of the form. One booking runs at a time, whatever form is open.
     pub(super) fn start_vacation_booking(&mut self, entries: Vec<NewVacation>) -> Task<Message> {
         let busy = self.vacation.booking;
+        let installs = self.is_installing();
         let request = self.own_requests(self.harvest_user_id);
         let Some(form) = &mut self.vacation.form else {
             return Task::none();
         };
         if busy {
             form.error = Some("Another vacation booking is still running. Please wait.".into());
+            return Task::none();
+        }
+        if installs {
+            form.error = Some(super::leaving::UPDATE_RUNS.to_owned());
             return Task::none();
         }
         let (client, user_id) = match request {
@@ -359,10 +365,11 @@ impl EasyHarvest {
             allow_double: std::mem::take(&mut form.allow_double),
         };
         self.vacation.booking = true;
-        self.answer_for_account(Task::perform(
+        let answer = self.answer_for_account(Task::perform(
             async move { book_all_or_undo(&client, &booking).await },
             |result| Message::Vacation(VacationMsg::EntriesCreated(result)),
-        ))
+        ));
+        self.before_leaving(Change::Vacation, answer)
     }
 
     /// Shows a failed booking in the form that sent it, else in the banner. The list is loaded
@@ -371,6 +378,7 @@ impl EasyHarvest {
         &mut self,
         error: &VacationBookingError,
     ) -> Task<Message> {
+        self.leaving.note_failure();
         let own_form = self.vacation.form.as_mut().filter(|f| f.submitting);
         if let Some(form) = own_form {
             form.submitting = false;

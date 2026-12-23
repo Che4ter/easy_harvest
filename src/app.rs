@@ -44,6 +44,7 @@ mod entries;
 mod entry_save;
 #[cfg(test)]
 mod harvest_stub;
+mod leaving;
 mod midnight;
 mod pensum;
 mod pensum_follow_up;
@@ -87,6 +88,7 @@ pub use connect::{ConnectMsg, CurrentUserInfo};
 pub(crate) use entries::template_choice_message;
 pub use entries::{EntryForm, EntryMsg};
 pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
+pub use leaving::{Change, LeavingMsg};
 pub use midnight::MidnightState;
 pub(crate) use pensum::{ExtraVacationForm, ListedPensum, PensumEffect, PensumForm};
 pub use pensum::{
@@ -156,6 +158,7 @@ pub enum Message {
     TrayHidden,
     TrayMenuRefreshed,
     QuitApp,
+    Leaving(LeavingMsg),
 
     // Entries / Timer
     Entry(Box<EntryMsg>),
@@ -349,6 +352,7 @@ pub struct EasyHarvest {
 
     pub window_id: Option<window::Id>,
     pub window: WindowState,
+    leaving: leaving::Leaving,
     pub update_state: UpdateState,
     pub update_schedule: UpdateSchedule,
 
@@ -569,6 +573,7 @@ impl EasyHarvest {
             pensum: stores.pensum,
             team: TeamPageState::new(),
             window_id: None,
+            leaving: leaving::Leaving::default(),
             update_state: UpdateState::Idle,
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
@@ -754,6 +759,7 @@ impl EasyHarvest {
                 tray_available: false,
                 visible: false,
             },
+            leaving: leaving::Leaving::default(),
             update_state: UpdateState::Idle,
             update_schedule,
             unsubmitted_weeks: Vec::new(),

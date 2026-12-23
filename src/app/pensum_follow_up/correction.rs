@@ -135,6 +135,10 @@ impl EasyHarvest {
         let Some(first_year) = pressed.iter().map(|booking| booking.date.year()).min() else {
             return Task::none();
         };
+        if self.is_installing() {
+            self.error_banner = Some(crate::app::leaving::UPDATE_RUNS.to_owned());
+            return Task::none();
+        }
         let (client, user_id) = match self.own_requests(self.harvest_user_id) {
             Ok(request) => request,
             Err(profile_first) => {
@@ -198,6 +202,12 @@ impl EasyHarvest {
             let sent = part.sent.take().filter(|_| is_changed);
             part.hours = sent.unwrap_or(part.hours);
         }
+    }
+
+    /// Whether a correction runs. It is no single task: each of its answers asks for the next one.
+    pub(in crate::app) fn is_correcting(&self) -> bool {
+        let own = self.pensum.follow_ups.get(&Person::Own);
+        own.is_some_and(|follow_up| matches!(follow_up.state, State::Correcting(_)))
     }
 
     fn correction(&mut self) -> Option<&mut Correction> {
@@ -291,6 +301,7 @@ impl EasyHarvest {
 
     /// Leaves the bookings from `booking` on alone and says why.
     fn stop_correction(&mut self, booking: &StaleBooking, cause: &str) {
+        self.leaving.note_failure();
         if let Some(correction) = self.correction() {
             correction.done = correction.pressed.len();
         }
