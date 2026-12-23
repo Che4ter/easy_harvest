@@ -67,6 +67,8 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `running_timer.rs` | a Harvest timer running since an earlier day (shown by `ui::running_notice` on today's day view) | `RunningSince` |
 | `banner.rs` | the line of the red banner for each thing that can fail: a new failure replaces its own line, a success removes it, the other lines stay | `note_outcome` |
 | `booked_hours.rs` | the live hours of a running timer, the deletions Harvest has not answered yet, the answers that come while a member is shown, and the pages to reload after a booking | `take_own_answer` |
+| `vacation_task.rs` | which tasks count as vacation: the list to choose from in the settings, the search in it, and the way there from the vacation page | `vacation_task_matches`, `open_settings_at` |
+| `web_address.rs` | the web address of Harvest the user types in the settings: checked before it is saved | `use_typed_web_address`, `NoHarvestAddress` |
 | `vacation_booking.rs` | booking a vacation range, all days or none | `days_to_book` |
 | `work_day_edit.rs` | the work-day edit mode; it compares whole minutes and keeps the UTC offset of a day recorded in another time zone | `WorkDayEditState`, `EditField`, `apply_edit` |
 | `work_day_save.rs` | the change of one work day. The month file is read fresh, the change is applied to what it holds, and the view changes only after the save. A transition that no longer fits a day another computer changed, and an edit of such a day, save nothing and show that day | |
