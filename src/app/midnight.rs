@@ -371,7 +371,7 @@ impl EasyHarvest {
     /// The pages of a year that show `year` with nothing open: a form keeps the year the user saw
     /// when they began to type, a question the row it is about.
     pub(super) fn idle_pages_of(&self, year: i32) -> Vec<Page> {
-        let has_edit_on = |page| self.page == page && self.pensum.edit.is_some();
+        let has_edit_on = |page| self.page == page && self.pensum.is_list_busy();
         let is_vacation_busy = self.vacation.form.is_some() || has_edit_on(Page::Vacation);
         let is_overtime_busy = self.overtime_adj_form.is_some() || has_edit_on(Page::Stats);
         let projects = &self.project_tracking;
@@ -404,6 +404,12 @@ impl EasyHarvest {
         }
         let mut moved = self.idle_pages_of(previous.year());
         moved.retain(|page| idle.contains(page));
+        // The answer that would end "Loading…" may be one that is dropped now. The day and the
+        // overtime page load whenever they are opened, so theirs is still to come.
+        let has_own_answer = matches!(self.page, Page::Day | Page::Stats);
+        if !moved.is_empty() && !has_own_answer && self.harvest_user_id.is_some() {
+            self.loading = false;
+        }
         for page in &moved {
             match page {
                 Page::Vacation => self.show_vacation_year(year),

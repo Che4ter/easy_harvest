@@ -1,6 +1,7 @@
 //! The question before an entry of a list is deleted: extra vacation days and overtime adjustments,
 //! of the user and of a member.
 
+use super::form::{act, fill};
 use super::*;
 use crate::app::NavMsg;
 
@@ -91,14 +92,13 @@ fn it_stands_in_the_row_until_it_is_answered() {
         let asked = [0, 1].map(|id| is_asked(&app, &list, id));
         assert_eq!(asked, [true, false], "{}", list.name);
         assert_eq!((list.left)(&app), 2, "{}", list.name);
-        assert_eq!(app.pensum_effect(), None, "{}", list.name);
-        send(&mut app, Message::Pensum(PensumMsg::Cancel));
+        send(&mut app, Message::Pensum(PensumMsg::DeleteCancel));
         assert!(!is_asked(&app, &list, 0), "{}", list.name);
 
         ask(&mut app, &list, 0);
         send(&mut app, (list.delete)(0));
         assert_eq!((list.left)(&app), 1, "{}", list.name);
-        assert!(app.pensum.edit.is_none(), "{}", list.name);
+        assert!(app.pensum.question.is_none(), "{}", list.name);
     }
 }
 
@@ -138,7 +138,7 @@ fn it_closes_when_the_year_or_the_page_is_left() {
             let mut app = opened(dir.path(), &list);
             ask(&mut app, &list, 0);
             send(&mut app, leave);
-            assert!(app.pensum.edit.is_none(), "{}", list.name);
+            assert!(app.pensum.question.is_none(), "{}", list.name);
         }
     }
 }
@@ -153,4 +153,53 @@ async fn it_is_not_asked_about_the_row_of_somebody_else() {
     assert!(!is_asked(&app, &sam, 0));
     let texts = shown(&app).await;
     assert!(!texts.iter().any(|text| text == "Delete?"), "{texts:?}");
+}
+
+/// What is typed anywhere stays: the question is open beside the form.
+#[tokio::test]
+async fn it_closes_no_form() {
+    let [_, own, sam] = lists();
+    let change = d(2025, 6, 1);
+    for who in [Person::Own, SAM] {
+        let dir = old_folder();
+        let mut app = opened(dir.path(), &sam);
+        plan(&mut app, SAM, change, 60.0);
+        act(&mut app, PensumMsg::AddOpen(who));
+        fill(&mut app, "01.08.2025", "70");
+        let effect = app.pensum_effect();
+        assert!(effect.is_some());
+        for entry in [ListEntry::Adjustment(0), ListEntry::PensumChange(change)] {
+            act(&mut app, PensumMsg::DeleteAsk(SAM, entry));
+            assert_eq!(app.pensum_effect(), effect, "{who:?} {entry:?}");
+            let texts = shown(&app).await;
+            assert_eq!(texts.iter().filter(|t| *t == "Delete?").count(), 1);
+            act(&mut app, PensumMsg::DeleteCancel);
+            assert_eq!(app.pensum_effect(), effect, "{who:?} {entry:?}");
+        }
+        ask(&mut app, &sam, 0);
+        send(&mut app, (sam.delete)(0));
+        act(&mut app, PensumMsg::Delete(SAM, change));
+        let form = app.pensum_form(who).unwrap();
+        assert_eq!(form.date_input, "01.08.2025", "{who:?}");
+    }
+
+    let dir = old_folder();
+    let mut app = opened(dir.path(), &own);
+    app.page = Page::Vacation;
+    let open = ExtraVacationMsg::Open(Person::Own);
+    send(&mut app, Message::ExtraVacation(open));
+    let question = PensumMsg::DeleteAsk(Person::Own, ListEntry::ExtraVacation(0));
+    act(&mut app, question);
+    assert!(app.extra_vacation_form(Person::Own).is_some());
+}
+
+#[test]
+fn the_form_of_a_deleted_change_closes() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    let change = d(2025, 6, 1);
+    plan(&mut app, SAM, change, 60.0);
+    act(&mut app, PensumMsg::EditOpen(SAM, Row::From(change)));
+    act(&mut app, PensumMsg::Delete(SAM, change));
+    assert!(app.pensum_form(SAM).is_none());
 }

@@ -139,7 +139,7 @@ fn a_change_is_deleted_after_a_question() {
     );
     assert!(app.is_asking_to_delete(Person::Own, entry));
     assert!(!app.is_asking_to_delete(SAM, entry));
-    act(&mut app, PensumMsg::Cancel);
+    act(&mut app, PensumMsg::DeleteCancel);
     assert!(!app.is_asking_to_delete(Person::Own, entry));
     assert_eq!(changes(dir.path(), Person::Own).len(), 1);
 
@@ -325,11 +325,6 @@ fn one_form_is_open_at_a_time() {
     assert!(app.pensum_form(Person::Own).is_none());
     assert_eq!(app.pensum_form(SAM).unwrap().percentage_input, "50");
     plan(&mut app, SAM, d(2025, 6, 1), 60.0);
-    act(
-        &mut app,
-        PensumMsg::DeleteAsk(SAM, ListEntry::PensumChange(d(2025, 6, 1))),
-    );
-    assert!(app.pensum_form(SAM).is_none());
     // A row that is gone cannot be edited.
     act(
         &mut app,

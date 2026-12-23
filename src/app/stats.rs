@@ -142,7 +142,7 @@ impl EasyHarvest {
     /// Moves the page by `years` and loads the statistics of that year.
     fn step_overtime_year(&mut self, years: i32) -> Task<Message> {
         self.show_overtime_year(self.overtime_year + years);
-        self.pensum.edit = None;
+        self.pensum.close_lists();
         if self.client.is_some() {
             self.loading = true;
             self.load_stats_task()

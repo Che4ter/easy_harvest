@@ -39,7 +39,7 @@ fn assert_gone(dir: &Path, app: &EasyHarvest, what: &str) {
     let history = json(dir, HISTORY);
     assert_eq!(history["members"], serde_json::json!({}), "{what}");
     assert!(app.team_settings.members.is_empty(), "{what}");
-    assert!(app.pensum.edit.is_none(), "{what}");
+    assert!(!app.pensum.is_list_busy(), "{what}");
     assert!(app.team.adjustment_forms.is_empty(), "{what}");
     assert!(app.team.first_work_day_inputs.is_empty(), "{what}");
 }
@@ -156,7 +156,7 @@ fn an_open_form_of_theirs_is_closed_and_says_so() {
     here.team.add_form.id_input = "10".into();
     here.team.add_form.name_input = "Kim".into();
     send(&mut here, Message::Team(TeamMsg::AddMember));
-    assert!(here.pensum.edit.is_none());
+    assert!(!here.pensum.is_list_busy());
     assert_eq!(here.error_banner.as_deref(), Some(GONE));
     let members = &json(dir.path(), "team_settings.json")["members"];
     assert_eq!(members.as_array().unwrap().len(), 1);

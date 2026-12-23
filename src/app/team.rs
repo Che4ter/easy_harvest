@@ -360,7 +360,7 @@ impl EasyHarvest {
         self.recompute_expected_hours();
         self.page = Page::Day;
         self.date_picker.open = false;
-        self.pensum.edit = None;
+        self.pensum.close_lists();
         self.entry_form = None;
         self.pending_delete = None;
         self.overtime_adj_form = None;

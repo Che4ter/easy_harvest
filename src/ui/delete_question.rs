@@ -36,7 +36,7 @@ pub(super) fn delete_button<'a>(
     delete: Message,
 ) -> Element<'a, Message> {
     if state.is_asking_to_delete(who, entry) {
-        delete_question(Message::Pensum(PensumMsg::Cancel), delete)
+        delete_question(Message::Pensum(PensumMsg::DeleteCancel), delete)
     } else {
         button(Message::Pensum(PensumMsg::DeleteAsk(who, entry)))
     }

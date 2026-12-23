@@ -175,7 +175,7 @@ impl EasyHarvest {
     /// Moves the page by `years` and loads the entries of that year.
     fn step_vacation_year(&mut self, years: i32) -> Task<Message> {
         self.show_vacation_year(self.vacation.year + years);
-        self.pensum.edit = None;
+        self.pensum.close_lists();
         if self.client.is_some() {
             self.loading = true;
             self.load_vacation_task()

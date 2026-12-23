@@ -285,6 +285,17 @@ fn an_open_budget_keeps_the_projects_page_on_its_year() {
     assert_eq!(project_years(&app), (2026, 2025));
 }
 
+fn budget() -> ProjectBudget {
+    ProjectBudget {
+        id: 0,
+        name: "Turrets".into(),
+        budget_hours: 40.0,
+        project_ids: vec![10],
+        task_ids: Vec::new(),
+        scope: BudgetScope::Me,
+    }
+}
+
 #[tokio::test]
 async fn billable_and_projects_load_the_new_year() {
     for page in [Page::Billable, Page::ProjectTracking] {
@@ -299,14 +310,7 @@ async fn billable_and_projects_load_the_new_year() {
         app.project_tracking.entries = old;
         for year in [2025, 2026] {
             let budgets = app.project_tracking.budgets.budgets_for_mut(year);
-            budgets.push(ProjectBudget {
-                id: 0,
-                name: "Turrets".into(),
-                budget_hours: 40.0,
-                project_ids: vec![10],
-                task_ids: Vec::new(),
-                scope: BudgetScope::Me,
-            });
+            budgets.push(budget());
         }
         app.clock = at_utc(d(2026, 1, 1), 0, 1);
         let task = app.update(Message::WorkDay(WorkDayMsg::Tick));
@@ -316,5 +320,45 @@ async fn billable_and_projects_load_the_new_year() {
         let requests = log.all();
         let is_asked = requests.iter().any(|r| r.path.contains("from=2026-01-01"));
         assert!(is_asked, "{page:?}: {requests:?}");
+    }
+}
+
+/// The answer for last year is dropped, and nothing else would end "Loading…": without a budget
+/// the Projects page asks for nothing.
+#[test]
+fn a_page_that_was_loading_in_the_background_does_not_leave_loading_on() {
+    for page in [Page::Vacation, Page::Billable, Page::ProjectTracking] {
+        for next in [Page::Settings, Page::Team] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = on_dec31(dir.path(), Page::Day);
+            let budgets = app.project_tracking.budgets.budgets_for_mut(2025);
+            budgets.push(budget());
+            act(&mut app, Message::Nav(NavMsg::PageChanged(page.clone())));
+            assert!(app.loading, "{page:?}");
+            act(&mut app, Message::Nav(NavMsg::PageChanged(next)));
+            assert!(app.loading, "{page:?}");
+            app.clock = at_utc(d(2026, 1, 1), 0, 1);
+            tick(&mut app);
+            assert!(!app.loading, "{page:?}");
+            let open = NavMsg::PageChanged(Page::ProjectTracking);
+            act(&mut app, Message::Nav(open));
+            assert!(!app.loading, "{page:?}");
+        }
+    }
+}
+
+/// These two load whenever they are opened, so an answer is on its way.
+#[test]
+fn the_day_and_the_overtime_page_go_on_loading() {
+    for page in [Page::Day, Page::Stats] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_dec31(dir.path(), Page::Vacation);
+        app.overtime_year = 2024;
+        act(&mut app, Message::Nav(NavMsg::PageChanged(page.clone())));
+        // Keeps the day page on its day.
+        app.pending_delete = Some(1);
+        app.clock = at_utc(d(2026, 1, 1), 0, 1);
+        tick(&mut app);
+        assert!(app.loading, "{page:?}");
     }
 }

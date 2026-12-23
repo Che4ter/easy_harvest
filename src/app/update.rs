@@ -447,7 +447,7 @@ impl EasyHarvest {
             self.wizard_step = 1;
         }
         self.entry_form = None;
-        self.pensum.edit = None;
+        self.pensum.close_lists();
         self.error_banner = None;
         self.project_tracking.drag = None;
         let arrived = self.follow_other_computers(self.now.date());

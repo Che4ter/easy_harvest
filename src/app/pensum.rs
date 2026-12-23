@@ -6,9 +6,8 @@ pub(super) use adopt::old_percentage;
 use adopt::{adopt_missing, constant};
 pub(crate) use extra_vacation::ExtraVacationForm;
 pub use extra_vacation::ExtraVacationMsg;
-use form::PensumEdit;
 pub use form::{ListEntry, PensumFormError, Row};
-pub(crate) use form::{ListedPensum, PensumForm};
+pub(crate) use form::{ListedPensum, PensumEffect, PensumForm};
 pub(super) use marks::{
     Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input, mark_outdated,
     mark_superseded, old_carryover, typed_years,
@@ -74,10 +73,12 @@ pub enum PensumMsg {
     DateChanged(String),
     PercentageChanged(String),
     Save,
-    /// Close the form or the question before a deletion.
+    /// Close the form.
     Cancel,
     /// Ask before the entry is deleted.
     DeleteAsk(Person, ListEntry),
+    /// Close that question.
+    DeleteCancel,
     Delete(Person, Date),
     /// Read the history file again.
     TryAgain,
@@ -353,8 +354,9 @@ impl EasyHarvest {
             }
             PensumMsg::Save => return self.save_pensum_form(),
             PensumMsg::Cancel => self.pensum.edit = None,
+            PensumMsg::DeleteCancel => self.pensum.question = None,
             PensumMsg::DeleteAsk(who, entry) => {
-                self.pensum.edit = Some(PensumEdit::DeleteQuestion(who, entry));
+                self.pensum.question = Some((who, entry));
             }
             PensumMsg::Delete(who, date) => return self.delete_pensum_change(who, date),
             PensumMsg::TryAgain => {
