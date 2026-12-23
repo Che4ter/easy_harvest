@@ -30,7 +30,7 @@ On GNOME Wayland, tray icons require the [AppIndicator and KStatusNotifierItem S
 
 ## Install
 
-The programs are on the [releases page](https://github.com/Che4ter/easy_harvest/releases/latest). They are not code-signed, so Windows and macOS warn at the first start. There is no installer: put the program where it shall stay. A folder that you can write to lets the app update itself (Linux and Windows).
+The programs are on the [releases page](https://github.com/Che4ter/easy_harvest/releases/latest). They are not signed with a certificate, so Windows and macOS warn at the first start. The app for macOS has an ad-hoc signature: it shows that the app is complete, not who made it. There is no installer: put the program where it shall stay. A folder that you can write to lets the app update itself (Linux and Windows).
 
 ### Windows
 
@@ -42,8 +42,16 @@ The programs are on the [releases page](https://github.com/Che4ter/easy_harvest/
 Only for Macs with Apple Silicon (M1 or newer). There is no program for Intel Macs.
 
 1. Download `easy_harvest-macos-aarch64.zip`, open it and drag `Easy Harvest.app` to `/Applications`.
-2. Start it. macOS refuses, because the app is not signed and not checked by Apple.
-3. Open **System Settings → Privacy & Security**, scroll down to the message about Easy Harvest, choose **Open Anyway** and confirm. You may have to repeat this for each new version. A managed Mac can forbid it; then your IT has to allow the app.
+2. Start it. macOS does not open it and says that it cannot verify the developer, or that the app is free of malware. Close the message.
+3. Open **System Settings → Privacy & Security**, scroll down to the message about Easy Harvest, choose **Open Anyway** and confirm with **Open**. You may have to repeat this for each new version. A managed Mac can forbid it; then your IT has to allow the app.
+
+If macOS says instead that the app **is damaged**, there is no **Open Anyway**. Then remove the mark that the browser gave to the download, and start the app again:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Easy Harvest.app"
+```
+
+Do this only with a file from the releases page above. The steps follow [Apple's description](https://support.apple.com/en-us/102445); we have not tried them, nor the command, on a Mac with this app.
 
 ### Linux
 
@@ -77,7 +85,7 @@ A check that fails shows no message; the reason is in the [log](#where-things-ar
 
 ## For IT departments
 
-**Switching updates off.** Put a file named `updates-off` (no extension, any content) into the folder of the program file. The app then makes no request to GitHub, offers no version, and its settings say "Updates are managed by your IT." On macOS the folder is `Easy Harvest.app/Contents/MacOS`, so a new copy of the app needs the file again.
+**Switching updates off.** Put a file named `updates-off` (no extension, any content) into the folder of the program file. The app then makes no request to GitHub, offers no version, and its settings say "Updates are managed by your IT." This is for Windows and Linux. On macOS do not put the file into `Easy Harvest.app`: it would break the signature of the app. The app for macOS installs no update by itself in any case; it only shows a link.
 
 **Addresses.** All requests use HTTPS on port 443:
 
@@ -93,7 +101,7 @@ The last two rows are not needed with `updates-off`. Buttons that open Harvest o
 
 **Certificates.** The app trusts the certificates that the system trusts, including a company's own root certificate.
 
-**Release files.** Beside the programs, a release holds the license texts of everything built in (`THIRD-PARTY-LICENSES.txt`, `RUST-LIBRARY-LICENSES.html`) and a CycloneDX list of the components per system (`easy_harvest-<system>.cdx.json`). There are no signatures and no build attestation.
+**Release files.** Beside the programs, a release holds the license texts of everything built in (`THIRD-PARTY-LICENSES.txt`, `RUST-LIBRARY-LICENSES.html`) and a CycloneDX list of the components per system (`easy_harvest-<system>.cdx.json`). This list is made from the lockfile and also names some optional crates that are not built in, for example `ring` and `quinn`; a scanner can report them although the program does not hold them. No file is signed with a certificate, and there is no build attestation.
 
 ## Team lead mode
 
@@ -181,6 +189,8 @@ A release is a pushed tag; nothing else is edited by hand.
 
 The release workflow accepts only `vMAJOR.MINOR.PATCH` and `vMAJOR.MINOR.PATCH-beta.N` (N ≥ 1, no leading zeros) and fails on any other tag. It writes the tag's version into `Cargo.toml` and `Cargo.lock` of its own checkout before building (the version in the repository is not bumped), and publishes a beta as a GitHub pre-release. After a stable `vX.Y.Z` is published, it deletes the test versions `-beta.N` of `X.Y.Z` and lower, release and tag. Pre-releases with another name stay.
 
+**Before a stable release** open the workflow `cargo-deny` on GitHub and look at the last weekly run. It looks up known vulnerabilities of the dependencies every Monday. GitHub mails a failed run only to the person who last changed its cron line, and it switches the schedule off after 60 days without activity in the repository. If the last run is older than a week, enable the workflow again and start it by hand.
+
 The app offers a beta only to users who turned on **Settings → Receive test versions**; everyone else is offered stable releases only. A beta user is moved to the next higher stable release (for `1.14.0-beta.2` that is `1.14.0`); there are no downgrades.
 
 ## Data
@@ -197,7 +207,7 @@ An old version stored the token as the plain file `harvest_token` in the data fo
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
-| Data folder, if you choose no other | `%USERPROFILE%\OneDrive\EasyHarvest`; without OneDrive `%APPDATA%\easy_harvest` | `~/Library/Application Support/easy_harvest` | `~/.local/share/easy_harvest` |
+| Data folder, if you choose no other | `%USERPROFILE%\OneDrive\EasyHarvest` if there is a folder named exactly `OneDrive`, else `%APPDATA%\easy_harvest` | `~/Library/Application Support/easy_harvest` | `~/.local/share/easy_harvest` |
 | Settings folder: `bootstrap.json`, which names the data folder | `%APPDATA%\easy_harvest` | `~/Library/Application Support/easy_harvest` | `~/.config/easy_harvest` |
 | Log: one file per day, the last 14 are kept | `%LOCALAPPDATA%\easy_harvest\logs` | `~/Library/Caches/easy_harvest/logs` | `~/.local/state/easy_harvest/logs` |
 | Token | Credential Manager, `harvest_api_token.easy_harvest` | Keychain, `easy_harvest` | keyring, `keyring:harvest_api_token@easy_harvest` |
@@ -205,15 +215,58 @@ An old version stored the token as the plain file `harvest_token` in the data fo
 
 No log is written while the log folder lies inside the data folder.
 
+The OneDrive folder of a company account is normally named `OneDrive - <company>`. The app does not suggest it; choose it by hand if your data shall be synced.
+
 ## Uninstall
 
-1. In the app: **Settings → Log out** deletes the token from the credential store. Switch **Launch at startup** off. Then quit the app (Linux and Windows: **Quit Easy Harvest** in the tray menu; closing the window is not enough).
-2. Delete the program: the file and, if there is one, `<name>.old` beside it; on macOS `Easy Harvest.app`.
-3. Delete the data folder, unless you want to keep your records. If you changed it once, the earlier folder still holds its files.
-4. Delete the settings folder and the folder that holds `logs` (table above). On Linux also `~/.local/share/icons/hicolor/128x128/apps/easy_harvest.png`.
-5. Delete the Personal Access Token in Harvest (Settings → Developers).
+Your time entries stay in Harvest. The start and end of your work days, breaks, adjustments and templates are only in the data folder: keep it if you still need them. Look up its path first, in **Settings**.
 
-If the program is gone already, delete the token and the startup entry by hand; the table above names them. Your time entries stay in Harvest.
+Go through the steps in this order. The settings are not shown any more after **Log out**.
+
+### Windows
+
+1. In the app, open **Settings** and switch **Launch at startup** to **Disabled**.
+2. **Settings → Log out**. This deletes the token from the Credential Manager.
+3. Right-click the tray icon and choose **Quit Easy Harvest**. Closing the window is not enough.
+4. Delete the program file and, if there is one, the file with the same name and `.old` at the end beside it.
+5. Delete the folder `%LOCALAPPDATA%\easy_harvest` (log).
+6. Delete the folder `%APPDATA%\easy_harvest` (settings). **If this is also your data folder and you keep your records, delete only `bootstrap.json` in it.**
+7. Delete the data folder, if you do not keep your records.
+
+### macOS
+
+1. **Settings → Log out**. This deletes the token from the Keychain.
+2. Close the window. This ends the app.
+3. Delete `Easy Harvest.app`.
+4. Delete the folder `~/Library/Caches/easy_harvest` (log).
+5. Delete the folder `~/Library/Application Support/easy_harvest` (settings). **If this is also your data folder and you keep your records, delete only `bootstrap.json` in it.** It is the data folder unless you chose another one.
+6. Delete the data folder, if you do not keep your records.
+
+### Linux
+
+1. In the app, open **Settings** and switch **Launch at startup** to **Disabled**.
+2. **Settings → Log out**. This deletes the token from the keyring.
+3. Choose **Quit Easy Harvest** in the menu of the tray icon. Without a tray icon, close the window.
+4. Delete the program file and, if there is one, the file with the same name and `.old` at the end beside it.
+5. Delete the folder `~/.local/state/easy_harvest` (log), the folder `~/.config/easy_harvest` (settings) and the file `~/.local/share/icons/hicolor/128x128/apps/easy_harvest.png`.
+6. Delete the data folder, if you do not keep your records.
+
+### On every system
+
+- If the data folder is synced, deleting it also deletes the data on your other computers. If you changed the data folder once, the earlier one still holds its files.
+- Last, delete the Personal Access Token in Harvest (Settings → Developers), unless another computer uses it.
+
+### If you are logged out already, or the program is gone
+
+The entry for the start with the system and, if you did not log out, the token are then still there. Delete them by hand:
+
+| | Entry for the start | Token |
+|---|---|---|
+| Windows | in a command prompt: `reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v EasyHarvest /f` | Control Panel → Credential Manager → Windows Credentials: `harvest_api_token.easy_harvest` |
+| macOS | none | Keychain Access: `easy_harvest` |
+| Linux | delete `~/.config/autostart/easy_harvest.desktop` | in the password app of your desktop: `keyring:harvest_api_token@easy_harvest` |
+
+An error that the entry was not found means that it was not switched on. Then go on with the step that quits the app.
 
 ## Notes
 
