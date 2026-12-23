@@ -68,7 +68,7 @@ jobs:
       - name: Core dependency boundary (host and Windows target)
         run: scripts/check-core-deps.sh
 
-      - name: deny.toml and about.toml name the same licenses
+      - name: deny.toml, about.toml and sbom.sh name the same licenses and platforms
         run: scripts/check-license-lists.sh
 
       - name: cargo test

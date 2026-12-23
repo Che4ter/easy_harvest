@@ -53,7 +53,7 @@ cargo deny check
 step "cargo deny check (scripts/clippy-probe lockfile)"
 cargo deny --manifest-path scripts/clippy-probe/Cargo.toml --config deny.toml check
 
-step "deny.toml and about.toml name the same licenses"
+step "deny.toml, about.toml and sbom.sh name the same licenses and platforms"
 scripts/check-license-lists.sh
 
 # Pinned like the CI job `documents`. Fedora's own Rust has no notices of the standard library, so

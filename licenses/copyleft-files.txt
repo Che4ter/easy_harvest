@@ -1,0 +1,9 @@
+# Crates that hold single files under a copyleft license although the crate names another one.
+# scripts/third-party-licenses.sh reads this list for the section "Source code" of the license file
+# and fails for a crate with such files (`SPDX-License-Identifier: GPL…, LGPL…, MPL…`) that is not
+# named here. To add one, find out which of the files are used: the interface names of a Wayland
+# protocol are strings in the finished program.
+#
+# crate (a shell pattern)   what is used
+wayland-protocols-plasma    The program for Linux uses blur.xml of them: winit asks KDE for a blurred window background.
+wayland-protocols-misc      None of them is used by a program.

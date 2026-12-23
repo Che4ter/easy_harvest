@@ -1,7 +1,8 @@
 # cargo-about: which crates are built in and which licenses are accepted. Used by
 # scripts/third-party-licenses.sh, which writes the license file of a release.
 
-# The same licenses as `allow` in deny.toml; scripts/check-license-lists.sh compares the two.
+# The same licenses as `allow` in deny.toml; scripts/check-license-lists.sh compares the two,
+# and `targets` below with scripts/sbom.sh.
 accepted = [
     "MIT",
     "Apache-2.0",
