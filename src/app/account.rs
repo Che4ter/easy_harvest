@@ -1,8 +1,9 @@
 //! Leaving one Harvest account, by a log out or for another one, so that nothing of it reaches the next one.
 
 use super::{
-    BillablePageState, EasyHarvest, Message, Page, ProjectTrackingPageState, Task, TeamPageState,
-    TemplateFormState, VacationMsg, VacationPageState, append_problem_banner, entry_save, startup,
+    BillablePageState, EasyHarvest, HarvestClient, Message, Page, ProjectTrackingPageState, Task,
+    TeamPageState, TemplateFormState, VacationMsg, VacationPageState, append_problem_banner,
+    entry_save, startup,
 };
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{cache, token};
@@ -76,6 +77,20 @@ impl EasyHarvest {
     pub(super) fn answer_for_account(&self, task: Task<Message>) -> Task<Message> {
         let account = self.account_requests.account;
         task.map(move |answer| Message::OfAccount(account, Box::new(answer)))
+    }
+
+    /// The ID of the account the requests go to. The one in the settings can be another: they are
+    /// common to all computers with this data folder, the token is not.
+    pub(crate) fn account_id_in_use(&self) -> &str {
+        let client = self.client.as_ref();
+        client.map_or(&self.settings.account_id, HarvestClient::account_id)
+    }
+
+    /// Whether another computer has changed the account and this one still uses the one before.
+    /// After a log out there no other account is known.
+    pub(crate) fn is_account_changed_elsewhere(&self) -> bool {
+        let common = &self.settings.account_id;
+        !common.is_empty() && self.account_id_in_use() != common
     }
 
     /// Whether `account` is the number of the account in use.

@@ -1,4 +1,4 @@
-use super::super::{CurrentUserInfo, EntryMsg, HarvestClient, SettingsMsg};
+use super::super::{CurrentUserInfo, EntryMsg, SettingsMsg};
 use super::*;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
 use easy_harvest_core::secret::ApiToken;

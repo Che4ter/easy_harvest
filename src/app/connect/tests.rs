@@ -5,6 +5,7 @@ use crate::app::{NavMsg, Page, SettingsMsg};
 use easy_harvest_store::token::fake::MemoryStore;
 
 mod change;
+mod other_computer;
 
 const TOKEN: &str = "GLaDOS-1";
 const NOT_FOUND: &str =

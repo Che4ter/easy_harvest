@@ -27,7 +27,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         };
     }
 
-    let mut sections = column![].spacing(SECTION_GAP);
+    let mut sections = column![connect_view::first_section(state)].spacing(SECTION_GAP);
 
     // The vacation page sends people here for it.
     let task_missing = state.settings.holiday_task_ids.is_empty();
@@ -80,7 +80,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     if !address_missing {
         sections = sections.push(unsubmitted_section(state));
     }
-    sections = sections.extend([startup_section(state), connect_view::section(state)]);
+    sections = sections.extend([startup_section(state), connect_view::last_section(state)]);
     let version_footer: Element<'_, Message> = container(caption(concat!(
         "Easy Harvest v",
         env!("CARGO_PKG_VERSION")

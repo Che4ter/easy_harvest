@@ -8,7 +8,7 @@ use super::{
     DANGER, FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style, field_label,
     input_style, outline_btn_style, primary_btn, section_heading, with_alpha,
 };
-use crate::app::{ConnectMsg, EasyHarvest, Message, SettingsMsg};
+use crate::app::{ConnectMsg, EasyHarvest, Message, SettingsMsg, TOKEN_INPUT_ID};
 
 /// The steps to the token and its field, and below it what is asked or wrong. The button that
 /// connects is [`connect_button`]: the wizard has another one beside it.
@@ -31,6 +31,7 @@ pub(super) fn form(state: &EasyHarvest) -> Element<'_, Message> {
     let token = text_input("Paste your token here…", form.token_input.expose())
         .on_input(|v| Message::Connect(ConnectMsg::TokenChanged(ApiToken::new(v))))
         .on_submit(Message::Connect(ConnectMsg::Submit))
+        .id(iced::widget::Id::new(TOKEN_INPUT_ID))
         .secure(true)
         .size(13)
         .padding([8, 10])
@@ -100,13 +101,24 @@ fn other_account_button(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     is_offered.then(|| button.into())
 }
 
+/// [`section`] at the top of the settings, while the banner sends people there.
+pub(super) fn first_section(state: &EasyHarvest) -> Option<Element<'_, Message>> {
+    state.is_account_changed_elsewhere().then(|| section(state))
+}
+
+/// [`section`] in its usual place; empty while it is at the top.
+pub(super) fn last_section(state: &EasyHarvest) -> Element<'_, Message> {
+    let is_here = !state.is_account_changed_elsewhere();
+    is_here.then(|| section(state)).into()
+}
+
 /// The section of the settings: who is connected, the log out, and the way to another token or
 /// account.
-pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
-    let connected = !state.settings.account_id.is_empty();
+fn section(state: &EasyHarvest) -> Element<'_, Message> {
+    let account = state.account_id_in_use();
+    let connected = !account.is_empty();
 
     let status_row: Element<Message> = if connected {
-        let account = &state.settings.account_id;
         let status = match &state.connect.connected_as {
             Some(names) => format!("Connected as {names} · Account {account}"),
             None => format!("Connected · Account {account}"),

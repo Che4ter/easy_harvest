@@ -1,7 +1,7 @@
 use super::{
-    Color, EasyHarvest, Element, Message, NavMsg, Page, TeamMsg, UnsubmittedMsg, UpdateState,
-    billable_view, button, container, day_view, project_tracking_view, row, settings_view,
-    stats_view, team_view, text, vacation_view, window, without_full_stop,
+    Color, ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, TeamMsg, UnsubmittedMsg,
+    UpdateState, billable_view, button, container, day_view, project_tracking_view, row,
+    settings_view, stats_view, team_view, text, vacation_view, window, without_full_stop,
 };
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use crate::ui::{
@@ -54,6 +54,10 @@ impl EasyHarvest {
                 WARNING,
                 vec![banner_btn("×", Message::OldTokenNoticeClosed)],
             ));
+        }
+
+        if self.is_account_changed_elsewhere() {
+            col = col.push(account_changed_banner());
         }
 
         if let Some(err) = self.banner_text() {
@@ -240,6 +244,17 @@ fn impersonation_banner(name: &str) -> Element<'static, Message> {
         vec![banner_btn(
             "Exit",
             Message::Team(TeamMsg::ImpersonationExit),
+        )],
+    )
+}
+
+fn account_changed_banner() -> Element<'static, Message> {
+    action_banner(
+        "The Harvest account was changed on another computer. Connect here too.".to_owned(),
+        WARNING,
+        vec![banner_btn(
+            "Open settings",
+            Message::Connect(ConnectMsg::OpenSettings),
         )],
     )
 }

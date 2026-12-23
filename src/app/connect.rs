@@ -15,6 +15,9 @@ use super::{EasyHarvest, Message, Task, report, without_full_stop};
 #[cfg(test)]
 pub(super) mod tests;
 
+/// The field for the token.
+pub(crate) const TOKEN_INPUT_ID: &str = "token_input";
+
 /// Where Harvest creates tokens and shows the account IDs.
 const TOKEN_PAGE: &str = "https://id.getharvest.com/developers";
 
@@ -171,6 +174,8 @@ pub enum ConnectMsg {
     Checked(u64, Result<Connected, String>),
     /// Open the page with the tokens in the browser.
     OpenHarvest,
+    /// Open the settings at the field for the token.
+    OpenSettings,
 }
 
 /// Where the two clients ask; the tests put a stub in the place of Harvest.
@@ -289,6 +294,7 @@ impl EasyHarvest {
             }
             ConnectMsg::OtherAccount => self.ask_for_account(),
             ConnectMsg::Checked(request, result) => self.on_connect_checked(request, result),
+            ConnectMsg::OpenSettings => self.open_settings_at(TOKEN_INPUT_ID),
             ConnectMsg::OpenHarvest => {
                 if let Err(e) = open::that_detached(TOKEN_PAGE) {
                     tracing::warn!(error = %e, "could not open the page with the tokens");
@@ -378,9 +384,15 @@ impl EasyHarvest {
                 return self.connect_error(text);
             }
         };
-        let in_use = |a: &&HarvestAccount| a.id.to_string() == self.settings.account_id;
-        let known = found.harvest.iter().find(in_use);
         let asks = self.connect.asks_which;
+        // A new token is for the account of the settings, which another computer may have changed.
+        let expected = if asks {
+            self.account_id_in_use()
+        } else {
+            &self.settings.account_id
+        };
+        let is_expected = |a: &&HarvestAccount| a.id.to_string() == expected;
+        let known = found.harvest.iter().find(is_expected);
         match (found.harvest.as_slice(), known) {
             ([], _) => {
                 self.connect.needs_account_id = true;
@@ -445,7 +457,7 @@ impl EasyHarvest {
     /// a company has the same. Without a known user it counts as somebody else.
     fn is_same_person(&self, connected: &Connected) -> bool {
         self.client.is_some()
-            && self.settings.account_id == connected.account.id.to_string()
+            && self.account_id_in_use() == connected.account.id.to_string()
             && self.harvest_user_id == Some(connected.user_id)
     }
 
@@ -457,7 +469,7 @@ impl EasyHarvest {
             user_id: connected.user_id,
         };
         self.harvest_user_id.is_none()
-            && self.settings.account_id == owner.account_id
+            && self.account_id_in_use() == owner.account_id
             && cache::load_projects(&self.settings.data_dir).is_some_and(|c| c.is_of(&owner))
     }
 

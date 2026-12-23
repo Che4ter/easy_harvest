@@ -92,15 +92,18 @@ async fn the_profile_is_asked_unless_the_same_person_connects_again() {
 /// cache tells who it was.
 #[tokio::test]
 async fn vacation_with_the_old_hours_stays_listed_when_the_last_user_connects_again() {
-    for (account, last, new, stays) in [
-        ("10255", Some(7), 7, true),
-        ("10255", Some(7), 8, false),
-        ("10254", Some(7), 7, false),
-        ("10255", None, 7, false),
+    for (used, account, last, new, stays) in [
+        ("10255", "10255", Some(7), 7, true),
+        ("10255", "10255", Some(7), 8, false),
+        ("10255", "10254", Some(7), 7, false),
+        ("10255", "10255", None, 7, false),
+        // Another computer changed the account and wrote the cache.
+        ("10254", "10255", Some(7), 7, false),
     ] {
-        let what = format!("{account} {last:?} {new}");
+        let what = format!("{used} {account} {last:?} {new}");
         let mut case = renewed_by(new);
         let app = &mut case.app;
+        app.client = app.hosts.harvest(&ApiToken::new("old"), used).ok();
         app.harvest_user_id = None;
         app.settings.total_weekly_hours = 40.0;
         app.settings.first_work_day = Date::new(2024, 1, 1);
