@@ -1,8 +1,9 @@
 //! `pensum_history.json` in the data folder.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::io::LoadProblem;
+use super::StoreError;
+use super::io::{self, LoadProblem};
 use super::tracked::{Stored, Tracked};
 use easy_harvest_core::state::pensum_history::PensumHistory;
 
@@ -32,6 +33,21 @@ pub fn load(data_dir: &Path) -> (Tracked<PensumHistory>, HistoryFile) {
         Ok(None) => (Tracked::default(), HistoryFile::Missing),
         Err(problem) => (Tracked::default(), HistoryFile::Unusable(problem)),
     }
+}
+
+/// Keep a copy of `pensum_history.json` in `data_dir`, for a setup that starts over with it: years
+/// before the new first work day leave the file. Returns the copy, `None` when there is no file.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Read`] when the file cannot be read.
+/// - Returns [`StoreError::Write`] when the copy cannot be made.
+pub fn back_up(data_dir: &Path) -> Result<Option<PathBuf>, StoreError> {
+    let path = data_dir.join(PensumHistory::FILE_NAME);
+    let contents = io::read(&path)?;
+    contents
+        .map(|contents| io::keep_copy(&path, &contents, "before-setup"))
+        .transpose()
 }
 
 #[cfg(test)]
@@ -85,6 +101,25 @@ mod tests {
             first_work_day: Some(date(month)),
             weekly_hours,
         }
+    }
+
+    #[test]
+    fn a_copy_of_the_history_is_kept_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(back_up(dir.path()).unwrap(), None);
+        let file = dir.path().join("pensum_history.json");
+        for (contents, name) in [
+            ("Wheatley", "pensum_history.json.before-setup"),
+            ("Wheatley", "pensum_history.json.before-setup"),
+            ("GLaDOS", "pensum_history.json.before-setup-2"),
+        ] {
+            std::fs::write(&file, contents).unwrap();
+            let copy = back_up(dir.path()).unwrap().unwrap();
+            assert_eq!(copy, dir.path().join(name));
+            assert_eq!(std::fs::read_to_string(copy).unwrap(), contents);
+        }
+        let first = dir.path().join("pensum_history.json.before-setup");
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "Wheatley");
     }
 
     fn change(person: &mut PersonPensum, month: u32, share: f64) {

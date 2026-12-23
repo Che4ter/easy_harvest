@@ -299,6 +299,22 @@ pub(crate) fn read(path: &Path) -> Result<Option<String>, StoreError> {
     }
 }
 
+/// What a backup of a damaged file is called after its name.
+const CORRUPT: &str = "corrupt";
+
+/// Keeps a copy of the file at `path` with these `contents` before they are replaced, and returns
+/// it: `x.json.` and `kind`.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Write`] when the copy cannot be made.
+pub(crate) fn keep_copy(path: &Path, contents: &str, kind: &str) -> Result<PathBuf, StoreError> {
+    back_up(path, contents, kind).map_err(|source| StoreError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
 /// Keeps a copy of the file at `path`, whose `contents` failed to parse with `cause`. The log
 /// gets the kind and position of the error only: its text can quote the file.
 pub(crate) fn back_up_corrupt(
@@ -306,7 +322,7 @@ pub(crate) fn back_up_corrupt(
     contents: &str,
     cause: &serde_json::Error,
 ) -> CorruptFile {
-    let backup = match back_up(path, contents) {
+    let backup = match back_up(path, contents, CORRUPT) {
         Ok(backup) => Some(backup),
         Err(e) => {
             tracing::warn!(path = %path.display(), error = %e, "failed to back up corrupt file");
@@ -327,22 +343,23 @@ pub(crate) fn back_up_corrupt(
     }
 }
 
-/// The name of backup `n` (from 1) of `path`: `x.json.corrupt`, `x.json.corrupt-2`, ...
-fn backup_path(path: &Path, n: usize) -> PathBuf {
+/// The name of backup `n` (from 1) of `path`: `x.json.corrupt`, `x.json.corrupt-2`, ... for the
+/// `kind` "corrupt".
+fn backup_path(path: &Path, kind: &str, n: usize) -> PathBuf {
     match n {
-        1 => path.with_extension("json.corrupt"),
-        n => path.with_extension(format!("json.corrupt-{n}")),
+        1 => path.with_extension(format!("json.{kind}")),
+        n => path.with_extension(format!("json.{kind}-{n}")),
     }
 }
 
 /// Writes `contents` to a backup of `path` that does not replace an earlier one, and returns it.
 /// The same contents are kept once. Of [`MAX_BACKUPS`] backups the first stays, the oldest of
 /// the others makes room.
-fn back_up(path: &Path, contents: &str) -> std::io::Result<PathBuf> {
+fn back_up(path: &Path, contents: &str, kind: &str) -> std::io::Result<PathBuf> {
     let mut free = None;
     let mut oldest: Option<(std::time::SystemTime, PathBuf)> = None;
     for n in 1..=MAX_BACKUPS {
-        let candidate = backup_path(path, n);
+        let candidate = backup_path(path, kind, n);
         match std::fs::read(&candidate) {
             Ok(kept) if kept == contents.as_bytes() => return Ok(candidate),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -457,7 +474,7 @@ mod tests {
         std::fs::write(&path, b"this is not json").unwrap();
         // Directories where the backups should go leave no place for one.
         for n in 1..=MAX_BACKUPS {
-            std::fs::create_dir(backup_path(&path, n)).unwrap();
+            std::fs::create_dir(backup_path(&path, CORRUPT, n)).unwrap();
         }
 
         let result: Loaded<Dummy> = load_json(&path);

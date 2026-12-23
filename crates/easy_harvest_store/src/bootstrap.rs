@@ -8,11 +8,16 @@ use super::io::LoadProblem;
 pub const FOLDER_NAME: &str = "EasyHarvest";
 
 /// The OneDrive folder of the company; `None` when nobody is logged in there with a work account,
-/// and on every system but Windows.
+/// when the folder is gone, and on every system but Windows.
 #[must_use]
 pub fn company_folder() -> Option<PathBuf> {
     // Set by the OneDrive program itself.
-    std::env::var_os("OneDriveCommercial").map(PathBuf::from)
+    existing_folder(std::env::var_os("OneDriveCommercial").map(PathBuf::from))
+}
+
+/// The variable stays when somebody has removed OneDrive or its folder.
+fn existing_folder(company: Option<PathBuf>) -> Option<PathBuf> {
+    company.filter(|company| company.is_dir())
 }
 
 /// The data folder to suggest to somebody who has not chosen one: in the OneDrive of the company,
@@ -27,7 +32,7 @@ pub fn suggested_data_dir() -> PathBuf {
 
 fn suggestion(company: Option<&Path>, default: PathBuf, default_holds_data: bool) -> PathBuf {
     match company {
-        Some(company) if !default_holds_data && company.is_dir() => company.join(FOLDER_NAME),
+        Some(company) if !default_holds_data => company.join(FOLDER_NAME),
         _ => default,
     }
 }
@@ -106,6 +111,17 @@ impl BootstrapConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The variable stays when OneDrive or its folder is removed.
+    #[test]
+    fn a_onedrive_that_is_gone_is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let company = root.path().join("OneDrive - Aperture Science");
+        assert_eq!(existing_folder(Some(company.clone())), None);
+        std::fs::create_dir(&company).unwrap();
+        assert_eq!(existing_folder(Some(company.clone())), Some(company));
+        assert_eq!(existing_folder(None), None);
+    }
 
     #[test]
     fn the_onedrive_of_the_company_is_suggested_unless_there_is_data_already() {

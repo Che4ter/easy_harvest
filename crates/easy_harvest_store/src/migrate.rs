@@ -244,6 +244,19 @@ mod tests {
         std::fs::write(path, text).unwrap();
     }
 
+    /// Also a folder where only the copy of a history is left.
+    #[test]
+    fn a_copy_of_the_history_is_a_file_of_the_app() {
+        let tmp = tempfile::tempdir().unwrap();
+        let history = tmp.path().join("pensum_history.json");
+        write(&history, "{}");
+        let copy = crate::pensum_history::back_up(tmp.path()).unwrap();
+        assert!(copy.is_some());
+        std::fs::remove_file(history).unwrap();
+        assert!(was_used(tmp.path()).unwrap());
+        assert!(!is_used_otherwise(tmp.path()));
+    }
+
     #[test]
     fn copies_every_store_and_month() {
         let tmp = tempfile::tempdir().unwrap();
