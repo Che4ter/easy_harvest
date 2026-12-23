@@ -288,9 +288,9 @@ async fn cancel_is_where_the_button_of_a_booking_on_the_day_page_was() {
     }
 }
 
-/// It removes more than any other "\u{d7}", so the question says what.
+/// It removes more than any other "\u{d7}", so the question says so.
 #[tokio::test]
-async fn removing_a_member_asks_and_names_what_goes() {
+async fn removing_a_member_asks_first() {
     for name in ["Wheatley", LONG] {
         for width in [480.0, 520.0] {
             let dir = old_folder();
@@ -300,7 +300,7 @@ async fn removing_a_member_asks_and_names_what_goes() {
             let ask = Message::Pensum(PensumMsg::DeleteAsk(SAM, ListEntry::Member));
             let button = ("\u{d7}", [2.0, 7.0]);
             let [_, after] = assert_cancel_is_under_the_pointer(&mut app, width, button, ask).await;
-            let question = format!("Remove {name} with pensum, carryovers and extra days?");
+            let question = format!("Remove {name} and everything entered for them?");
             let (_, question) = after.iter().find(|(text, _)| *text == question).unwrap();
             assert!(question.x + question.width <= width - 20.0, "{question:?}");
         }

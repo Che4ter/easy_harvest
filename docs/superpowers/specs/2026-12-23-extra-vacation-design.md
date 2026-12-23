@@ -67,7 +67,7 @@ Not part of it: editing an entry (delete and add, as with overtime adjustments),
   deleted. "Cancel" stands where the button was, so a double click deletes nothing; the question lies over the end of the row, so no
   text moves. It closes no open form. When the pensum change that is being edited is deleted, its form closes. When the entry is
   gone or its day has come, the question closes. Until Harvest has answered, a booking cannot be deleted a second time.
-- **"×" beside the name of a member** asks too and says what goes: "Remove Wheatley with pensum, carryovers and extra days?"
+- **"×" beside the name of a member** asks too: "Remove Wheatley and everything entered for them?"
 - **"Cancel"** of an open form is beside the button that saves, not in the place of the button that opens the form.
 - **Member card in the settings**, below the overtime adjustments: the list with **all years**, the newest first, and a form with a
   field "Year", preset to this year. The adjustments there know only this year; for a gift in 2027 or a late entry that is too little.

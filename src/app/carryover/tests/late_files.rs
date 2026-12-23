@@ -171,6 +171,17 @@ async fn figures_of_v1_13_0_stay_in_whatever_order_its_files_arrive() {
     in_every_order(folder, &[SETTINGS, TEAM, ADJUSTMENTS], 3, &url).await;
 }
 
+/// The vacation tasks that count for Sam come with another file than Sam.
+#[tokio::test]
+async fn figures_of_v1_13_0_stay_for_a_member_without_own_tasks() {
+    let url = harvest();
+    let folder = async || {
+        let kept = [2200, 2300, 2400, 2500].map(|hours| (300, hours));
+        (old_folder_without_tasks_of_sam(&url), [kept; 2])
+    };
+    in_every_order(folder, &[SETTINGS, TEAM, ADJUSTMENTS], 3, &url).await;
+}
+
 /// Everything in `dir` calculated by this version.
 async fn calculated(dir: tempfile::TempDir, url: &str) -> (tempfile::TempDir, Figures) {
     let mut app = started(dir.path(), url, d(2025, 1, 14)).await;
@@ -187,6 +198,14 @@ async fn calculated(dir: tempfile::TempDir, url: &str) -> (tempfile::TempDir, Fi
 async fn figures_of_this_version_stay_in_whatever_order_its_files_arrive() {
     let url = harvest();
     let folder = async || calculated(old_folder(&url), &url).await;
+    let files = [SETTINGS, TEAM, ADJUSTMENTS, HISTORY];
+    Box::pin(in_every_order(folder, &files, 1, &url)).await;
+}
+
+#[tokio::test]
+async fn figures_of_this_version_stay_for_a_member_without_own_tasks() {
+    let url = harvest();
+    let folder = async || calculated(old_folder_without_tasks_of_sam(&url), &url).await;
     let files = [SETTINGS, TEAM, ADJUSTMENTS, HISTORY];
     Box::pin(in_every_order(folder, &files, 1, &url)).await;
 }

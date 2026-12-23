@@ -84,7 +84,7 @@ fn member_header<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Element<'a,
     .align_y(Alignment::Center);
     let question = state
         .is_asking_to_delete(who, ListEntry::Member)
-        .then(|| format!("Remove {name} with pensum, carryovers and extra days?"));
+        .then(|| format!("Remove {name} and everything entered for them?"));
     column![
         deletion.over(row, SURFACE),
         question.map(|question| caption(question).color(DANGER)),
