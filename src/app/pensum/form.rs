@@ -101,6 +101,8 @@ pub enum ListEntry {
     Booking(i64),
     /// The team member with everything that is stored of them.
     Member,
+    /// The user's pensum history that is missing: a new one takes its place.
+    MissingHistory,
 }
 
 /// The form that is open on a list of one person; one at a time.
@@ -447,6 +449,7 @@ impl EasyHarvest {
                 date.is_some_and(|date| date > self.now.date())
             }
             ListEntry::Member => member.is_some(),
+            ListEntry::MissingHistory => self.asks_before_new_history(),
         }
     }
 

@@ -3,7 +3,7 @@
 
 use super::super::startup::{append_banner_once, remove_banner_lines};
 use super::super::{Message, Task};
-use super::marks::{JustRead, add_missing_notes, mark_from, mark_other_input};
+use super::marks::{JustRead, add_missing_notes, mark_from, mark_other_input, mark_outdated};
 use super::{EasyHarvest, Person, entry, entry_mut, everyone};
 use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_core::time::Date;
@@ -48,7 +48,7 @@ impl EasyHarvest {
     /// Takes over the history file and the files its results are calculated from, and lets
     /// everything follow that is kept in memory; `shown_on` is the day the figures on screen are
     /// from. A history file that is missing or cannot be used is told once and changes nothing: it
-    /// may be on its way.
+    /// may be on its way. One that could not be used so far is used from now on when it is there.
     ///
     /// Synchronous in `update`: named exception to RSUI-08, as every load of a changed store.
     pub(in crate::app) fn follow_other_computers(&mut self, shown_on: Date) -> Arrived {
@@ -65,9 +65,13 @@ impl EasyHarvest {
             team: self.take_over_team(),
             adjustments: self.take_over_own_adjustments(),
         };
-        if !self.take_over_history_or_tell() {
+        let missed = (!self.has_usable_history()).then(|| self.unsaved_profile());
+        if missed.is_some() {
+            self.read_history_again();
+        } else if !self.take_over_history_or_tell() {
             return Arrived::default();
         }
+        let late = missed.filter(|_| self.has_usable_history());
         just_read.settings = self.take_over_settings();
         // The history arrived before the file with its copy.
         for (who, share) in copies {
@@ -82,6 +86,10 @@ impl EasyHarvest {
                 mark_from(own, own_mark);
             }
             for who in everyone(history).into_iter().filter(|_| is_known) {
+                // As at a start with this history.
+                if late.is_some() && just_read.settings && just_read.has_typed_of(who) {
+                    mark_outdated(history, who, &files.settings, &files.team);
+                }
                 add_missing_notes(history, who, &files, just_read);
                 mark_other_input(history, who, &files, just_read, year);
             }
@@ -96,6 +104,10 @@ impl EasyHarvest {
         // The wizard shows the hours of the pensum that was in force before.
         if self.wizard_step == 2 && self.pensum_today(Person::Own) != shown {
             self.fill_profile_form();
+        }
+        if let Some(typed) = late {
+            self.remove_entries_of([]);
+            self.keep_unsaved_profile(typed);
         }
         arrived
     }
@@ -116,8 +128,25 @@ impl EasyHarvest {
             .map_or_default(|history| (**history).clone())
     }
 
-    /// Everyone whose old field nobody else changed, with its value.
+    /// Reads a history that could not be used so far, and changes the banner when that changed.
+    fn read_history_again(&mut self) {
+        let before = self.pensum.banner();
+        self.pensum.read_again(&self.settings.data_dir);
+        let now = self.pensum.banner();
+        if now != before {
+            self.clear_history_banner();
+            if let Some(notice) = now {
+                append_banner_once(&mut self.error_banner, notice);
+            }
+        }
+    }
+
+    /// Everyone whose old field nobody else changed, with its value; nobody while the history
+    /// cannot be used, because then that is not known.
     fn old_fields_with_our_pensum(&self) -> Vec<(Person, f64)> {
+        if !self.has_usable_history() {
+            return Vec::new();
+        }
         let members = self.team_settings.members.iter();
         members
             .map(|member| Person::Member(member.harvest_user_id))

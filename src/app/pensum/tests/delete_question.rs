@@ -192,7 +192,7 @@ fn buttons(texts: &[(String, Rectangle)], wanted: &str, padding: [f32; 2]) -> Ve
 
 /// Asks with `ask` and checks where the answers are. `button` is what was pressed, with its
 /// padding. Returns the texts before and after.
-async fn assert_cancel_is_under_the_pointer(
+pub(super) async fn assert_cancel_is_under_the_pointer(
     app: &mut EasyHarvest,
     width: f32,
     (button, padding): (&str, [f32; 2]),

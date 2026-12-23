@@ -35,8 +35,10 @@ changes (`app::work_day_save`), the read and save of a changed store
    work day or the full-time week, the carryovers are marked to be calculated
    again and are not copied over its values. When the history is damaged, cannot be
    read or is missing although `pensum_history_since` is set, no balance and no
-   vacation is calculated and nothing writes its file until the user chooses
-   "Try again" or "Start a new history" in the settings or the wizard.
+   vacation is calculated and nothing writes its file until it can be read, which each look at
+   the folder tries again, or the user chooses "Start a new history" in the settings or the
+   wizard. For a missing file the banner says that the folder is probably still syncing, and
+   "Start a new history" asks first.
 3. With a token and an account id it builds a `HarvestClient` and opens the day
    page; otherwise it opens settings. It opens the window and starts the
    background tasks (fetching the user, entries, project assignments and the
@@ -120,8 +122,13 @@ and the settings:
    that comes into force today.
 
 A file that is missing, damaged or half synced changes nothing in memory and is not written. The
-banner says so once, and the next of these moments tries again. A history that could not be used at
-start waits for the user as before.
+banner says so once, and the next of these moments tries again.
+
+A history that could not be used at the start is read again at each of these moments too
+(`PensumState::read_again`). Once it is there, the app goes on as after a start with it: it
+compares the results with the settings and the team, removes who was removed meanwhile, starts the
+calculations that waited and closes the banner. What is typed in the profile form stays. Only hours
+typed in the wizard for another pensum are replaced, and the form says so.
 
 ## A member removed on another computer
 
