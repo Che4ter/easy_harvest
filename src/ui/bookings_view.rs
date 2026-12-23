@@ -155,11 +155,7 @@ fn filters(page: &BookingsPageState) -> Element<'_, Message> {
     let field = search_field("Search notes and tasks…", &page.search, |text| {
         message(BookingsMsg::SearchChanged(text))
     });
-    let mut filters = column![field].spacing(8);
-    if page.is_person_choice_shown() {
-        filters = filters.push(person_choice(page));
-    }
-    filters.into()
+    column![field, person_choice(page)].spacing(8).into()
 }
 
 fn person_choice(page: &BookingsPageState) -> Element<'_, Message> {

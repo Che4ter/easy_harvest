@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::CurrentUserInfo;
+use crate::app::drawn::Picture;
 
 /// [`connected_page`] with the choice of a new start.
 fn new_page(dir: &std::path::Path) -> EasyHarvest {
@@ -33,6 +34,16 @@ async fn said(app: &EasyHarvest) -> String {
     };
     let said: Vec<_> = texts.iter().filter(is_said).cloned().collect();
     said.join(" | ")
+}
+
+/// The smallest window down to `text`, which stands below the field of the person.
+async fn above(app: &EasyHarvest, text: &str) -> Picture {
+    let size = Size::new(480.0, 720.0);
+    let (texts, picture) = drawn_on(app.view(window::Id::unique()), size).await;
+    let end = bounds(&texts, text)[0].y;
+    let rows = picture.into_iter().zip(0_u16..);
+    let rows = rows.take_while(|(_, y)| f32::from(*y) < end);
+    rows.map(|(row, _)| row).collect()
 }
 
 #[tokio::test]
@@ -150,34 +161,27 @@ async fn a_chosen_person_stays_without_a_booking() {
     assert_eq!(listed(&app), [2]);
 }
 
+/// Also while the bookings are on their way and with only own ones: the page says whose they are and
+/// does not jump.
 #[tokio::test]
-async fn the_choice_is_shown_when_it_hides_something_or_could() {
-    let others = Whose::Other(CHELL.0);
-    for (project, whose, is_shown) in [
-        (CAKE, Whose::You, false),
-        (CAKE, Whose::Everyone, false),
-        (CAKE, others, true),
-        (CENTER, Whose::You, true),
-        (CENTER, Whose::Everyone, true),
-        (CHAMBER, Whose::You, true),
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = new_page(dir.path());
-        app.bookings.whose = whose;
-        act(&mut app, BookingsMsg::ProjectChosen(project)).await;
-        let is_right = app.bookings.is_person_choice_shown() == is_shown;
-        assert!(is_right, "{project} {whose:?}");
-    }
-    // Nobody has anything: choosing somebody must not take the field away.
+async fn the_choice_is_shown_as_soon_as_a_project_is_chosen() {
     let dir = tempfile::tempdir().unwrap();
-    let (url, _) = stub(|_, _| entry_list(&[]));
-    let mut app = on_page(dir.path(), &url);
-    act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
-    for whose in [Whose::You, Whose::Everyone] {
-        act(&mut app, BookingsMsg::PersonChosen(whose)).await;
-        assert!(app.bookings.is_person_choice_shown(), "{whose:?}");
-        assert_eq!(said(&app).await, "No bookings in this period.");
+    let mut app = new_page(dir.path());
+    let mut load = start(&mut app, BookingsMsg::ProjectChosen(CAKE));
+    let mut height = 0;
+    for next in ["Loading…", "Only without a note"] {
+        app.bookings.whose = Whose::You;
+        let you = above(&app, next).await;
+        app.bookings.whose = Whose::Everyone;
+        assert!(you != above(&app, next).await, "it is not there: {next}");
+        height = you.len();
+        finish(&mut app, std::mem::replace(&mut load, Task::none())).await;
     }
+    assert_eq!(labels(&app), ["Everyone", "You"]);
+    act(&mut app, BookingsMsg::ProjectRemoved(CAKE)).await;
+    act(&mut app, BookingsMsg::ProjectChosen(CENTER)).await;
+    let with_others = above(&app, "Only without a note").await;
+    assert_eq!(with_others.len(), height, "the page jumps");
 }
 
 /// Own bookings are complete.
@@ -203,13 +207,7 @@ async fn long_names_are_told_apart() {
         app.harvest_user_id = None;
         drop(app.update(profile(ME.0, &name)));
         act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
-        let size = Size::new(480.0, 720.0);
-        let (texts, picture) = drawn_on(app.view(window::Id::unique()), size).await;
-        // The field is above it.
-        let end = bounds(&texts, "Only without a note")[0].y;
-        let rows = picture.into_iter().zip(0_u16..);
-        let above: Vec<_> = rows.take_while(|(_, y)| f32::from(*y) < end).collect();
-        pictures.push(above);
+        pictures.push(above(&app, "Only without a note").await);
     }
     assert!(pictures[0] != pictures[1], "the names look the same");
 }

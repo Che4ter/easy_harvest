@@ -59,13 +59,6 @@ impl BookingsPageState {
         known.map_or(UNNAMED, |choice| &choice.label)
     }
 
-    /// Whether the choice of a person hides something or could: not while all that came is the
-    /// user's own. Without any booking it stays, so that it does not go away under the pointer.
-    pub fn is_person_choice_shown(&self) -> bool {
-        let is_only_own = !self.bookings.is_empty() && self.people.len() == 2;
-        !is_only_own
-    }
-
     /// What to say when nothing is listed because of the chosen person; `None` when the others
     /// have nothing either.
     pub fn hidden_text(&self) -> Option<String> {
