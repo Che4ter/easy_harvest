@@ -41,7 +41,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::migrate::{copy_data_files, holds_data};
+    use crate::migrate::{create_writable, holds_data};
     use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
     use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
     use easy_harvest_core::state::pensum_history::{ComputedCarryover, ComputedFor, PersonPensum};
@@ -624,7 +624,10 @@ mod tests {
         let dir = folder();
         assert!(holds_data(dir.path()).unwrap());
         let target = tempfile::tempdir().unwrap();
-        let _copied = copy_data_files(dir.path(), target.path()).unwrap();
+        let _copied = create_writable(target.path())
+            .unwrap()
+            .add_data_files(dir.path(), target.path())
+            .unwrap();
         assert_eq!(json_in(target.path()), json_in(dir.path()));
     }
 }

@@ -9,7 +9,7 @@ use easy_harvest_core::secret::ApiToken;
 
 const SERVICE: &str = "easy_harvest";
 const USER: &str = "harvest_api_token";
-const LEGACY_FILE: &str = "harvest_token";
+pub(crate) const LEGACY_FILE: &str = "harvest_token";
 
 /// The single credential entry holding the Harvest API token.
 pub trait CredentialStore {

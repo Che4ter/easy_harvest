@@ -9,7 +9,6 @@ use super::settings_save::SettingsWrites;
 use super::{EasyHarvest, HarvestClient, Message, SettingsMsg, Task};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::bootstrap::{BootstrapConfig, default_data_dir};
-use easy_harvest_store::io::{check_writable, create_dir};
 use easy_harvest_store::settings::SettingsFile;
 use easy_harvest_store::{StoreError, migrate, settings as settings_file, token};
 
@@ -46,7 +45,7 @@ enum FolderError {
     )]
     Damaged(PathBuf),
     #[error("You may not write to this folder. Choose another one.")]
-    NotWritable,
+    NotWritable(StoreError),
     #[error("Your data could not be copied, so the data folder was not changed \u{2014} {0}")]
     NotCopied(String),
     #[error("The choice could not be saved, so the data folder was not changed: {0}")]
@@ -70,12 +69,17 @@ fn change_folder(text: &str, current: &Settings, pointer: &Path) -> Result<Chang
         };
         bootstrap.save(pointer).map_err(FolderError::NotSaved)
     };
+    let has_data = migrate::holds_data(&new).map_err(FolderError::Unchecked)?;
     if migrate::is_same_folder(&new, &current.data_dir) {
-        create_dir(&new).map_err(FolderError::NotSaved)?;
+        // Data there is only read here, so nobody has to be allowed to write to it.
+        if !has_data {
+            // The folder in use stays, also when the pointer cannot be saved.
+            let _kept = prepare(&new, FolderError::NotSaved)?;
+        }
         save_pointer()?;
         return Ok(Change::Same);
     }
-    if migrate::holds_data(&new).map_err(FolderError::Unchecked)? {
+    if has_data {
         let (settings, file) = settings_file::load_checked(&new);
         let settings = match file {
             SettingsFile::Found => Some(Box::new(settings)),
@@ -86,28 +90,35 @@ fn change_folder(text: &str, current: &Settings, pointer: &Path) -> Result<Chang
         save_pointer()?;
         return Ok(Change::Adopted(settings));
     }
-    let copied = migrate::copy_data_files(&current.data_dir, &new)
-        .map_err(|errors| copy_problem(&new, &errors))?;
-    // At the first start there is nothing to copy, so no copy fails.
-    let writable = check_writable(&new).map_err(|e| copy_problem(&new, &[e]));
-    if let Err(e) = writable.and_then(|()| save_pointer()) {
+    let not_created = |e| FolderError::NotCopied(copy_error_text(&new, &e));
+    let copied = prepare(&new, not_created)?
+        .add_data_files(&current.data_dir, &new)
+        .map_err(|errors| {
+            let lines: Vec<_> = errors.iter().map(|e| copy_error_text(&new, e)).collect();
+            FolderError::NotCopied(lines.join("; "))
+        })?;
+    if let Err(e) = save_pointer() {
         copied.undo();
         return Err(e);
     }
     Ok(Change::Copied)
 }
 
-/// Why nothing was copied into `new_dir`.
-fn copy_problem(new_dir: &Path, errors: &[StoreError]) -> FolderError {
-    let is_denied = |e: &StoreError| {
-        matches!(e, StoreError::Write { path, source }
-            if path.starts_with(new_dir) && source.kind() == ErrorKind::PermissionDenied)
-    };
-    if errors.iter().any(is_denied) {
-        return FolderError::NotWritable;
-    }
-    let lines: Vec<String> = errors.iter().map(|e| copy_error_text(new_dir, e)).collect();
-    FolderError::NotCopied(lines.join("; "))
+/// Creates the folder `new` and checks that it takes files. A folder that refuses them is told as
+/// that, anything else by `other`.
+fn prepare(
+    new: &Path,
+    other: impl FnOnce(StoreError) -> FolderError,
+) -> Result<migrate::Copied, FolderError> {
+    use ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+    migrate::create_writable(new).map_err(|e| match &e {
+        StoreError::Write { source, .. }
+            if matches!(source.kind(), PermissionDenied | ReadOnlyFilesystem) =>
+        {
+            FolderError::NotWritable(e)
+        }
+        _ => other(e),
+    })
 }
 
 /// One copy error as banner text: the cause's text after the name of the file (its path below
@@ -136,18 +147,17 @@ fn copy_error_text(new_dir: &Path, e: &StoreError) -> String {
     }
 }
 
-/// The folder of the data inside one that holds other files.
+/// The folder of the data inside one that is used otherwise.
 const FOLDER_NAME: &str = "EasyHarvest";
 
 /// The folder to use when the user chose `picked` in the dialog: a folder of its own inside one
-/// that holds other files.
+/// that is used otherwise.
 fn picked_folder(picked: &Path) -> PathBuf {
-    let has_files = std::fs::read_dir(picked).is_ok_and(|mut files| files.next().is_some());
-    // A folder that cannot be read stays: using it says why.
-    if has_files && matches!(migrate::holds_data(picked), Ok(false)) {
-        picked.join(FOLDER_NAME)
-    } else {
+    let is_named = |name: &std::ffi::OsStr| name.eq_ignore_ascii_case(FOLDER_NAME);
+    if picked.file_name().is_some_and(is_named) || !migrate::is_used_otherwise(picked) {
         picked.to_path_buf()
+    } else {
+        picked.join(FOLDER_NAME)
     }
 }
 
@@ -223,6 +233,9 @@ impl EasyHarvest {
             Ok(change) => change,
             Err(e) => {
                 tracing::warn!(error = %e, "the data folder was not changed");
+                if let FolderError::NotWritable(cause) = &e {
+                    super::report(cause);
+                }
                 self.error_banner = Some(e.to_string());
                 return None;
             }

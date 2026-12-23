@@ -3,8 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use super::StoreError;
 use super::io;
+use super::leftovers::is_temp_name;
+use super::{StoreError, token};
 
 /// The data files besides the months in `work_days/`.
 const FILES: [&str; 8] = [
@@ -19,6 +20,33 @@ const FILES: [&str; 8] = [
 ];
 
 const WORK_DAYS: &str = "work_days";
+
+/// What else the app makes in its folder, beside backups and temporary files.
+const OTHERS: [&str; 3] = [WORK_DAYS, "cache", token::LEGACY_FILE];
+
+/// What the system puts into a folder by itself.
+const OF_THE_SYSTEM: [&str; 3] = ["desktop.ini", "Thumbs.db", ".DS_Store"];
+
+/// Whether the app makes files of this `name`: a store, its backup (`settings.json.corrupt-2`), a
+/// temporary file, or one of [`OTHERS`].
+fn is_own_name(name: &str) -> bool {
+    OTHERS.contains(&name) || FILES.iter().any(|file| name.starts_with(file)) || is_temp_name(name)
+}
+
+/// Whether `dir` is in use for something else: it holds files, and none of this app. A folder that
+/// a sync program is still filling can hold no data yet, but already an empty `work_days/`.
+#[must_use]
+pub fn is_used_otherwise(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let names: Vec<String> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| !OF_THE_SYSTEM.iter().any(|s| s.eq_ignore_ascii_case(name)))
+        .collect();
+    !names.is_empty() && !names.iter().any(|name| is_own_name(name))
+}
 
 /// Whether `a` and `b` are the same folder, also through a link or in another spelling.
 #[must_use]
@@ -72,7 +100,7 @@ fn month_files(dir: &Path) -> Result<Vec<PathBuf>, StoreError> {
     Ok(files)
 }
 
-/// What [`copy_data_files`] created, so that a move that fails later can take it back.
+/// What [`create_writable`] and the copies after it created, so that a move that fails later can take it back.
 #[derive(Debug, Default)]
 #[must_use = "a move that fails later has to call `undo`"]
 pub struct Copied {
@@ -111,46 +139,64 @@ impl Copied {
     }
 }
 
-/// Copy the data files from `old_dir` to `new_dir`, creating it, and read
-/// each copy back. Files that do not exist in the old location are skipped, and so is `cache/`,
-/// which is downloaded again.
+/// Creates `dir` with its parents, if it does not exist, and checks that files can be created in
+/// it. What it returns takes the copies then.
 ///
 /// # Errors
 ///
-/// - Returns every [`StoreError`] when a file could not be read or copied; what was copied is removed again then. A file that exists in `new_dir` is such an error, it is never overwritten.
-pub fn copy_data_files(old_dir: &Path, new_dir: &Path) -> Result<Copied, Vec<StoreError>> {
-    let mut copied = Copied::default();
-    let mut errors = Vec::new();
-    if let Err(e) = copied.create_dir(new_dir) {
-        copied.undo();
-        return Err(vec![e]);
-    }
-    for name in FILES {
-        copied.copy(&old_dir.join(name), &new_dir.join(name), &mut errors);
-    }
-    let new_months = new_dir.join(WORK_DAYS);
-    match month_files(&old_dir.join(WORK_DAYS)) {
-        Ok(files) if files.is_empty() => {}
-        Ok(files) => match copied.create_dir(&new_months) {
-            Ok(()) => {
-                for file in &files {
-                    let name = file.file_name().unwrap_or_default();
-                    copied.copy(file, &new_months.join(name), &mut errors);
-                }
-            }
-            Err(e) => errors.push(e),
-        },
-        Err(e) => errors.push(e),
-    }
-    if errors.is_empty() {
-        Ok(copied)
-    } else {
-        copied.undo();
-        Err(errors)
+/// - Returns [`StoreError::Write`] when one of the two fails; new folders are removed again then.
+pub fn create_writable(dir: &Path) -> Result<Copied, StoreError> {
+    let mut created = Copied::default();
+    let result = created
+        .create_dir(dir)
+        .and_then(|()| io::check_writable(dir));
+    match result {
+        Ok(()) => Ok(created),
+        Err(e) => {
+            created.undo();
+            Err(e)
+        }
     }
 }
 
 impl Copied {
+    /// Copies the data files from `old_dir` to `new_dir` and reads each copy back. Files that do
+    /// not exist in the old location are skipped, and so is `cache/`, which is downloaded again.
+    ///
+    /// # Errors
+    ///
+    /// - Returns every [`StoreError`] when a file could not be read or copied; what was copied is removed again then. A file that exists in `new_dir` is such an error, it is never overwritten.
+    pub fn add_data_files(
+        mut self,
+        old_dir: &Path,
+        new_dir: &Path,
+    ) -> Result<Self, Vec<StoreError>> {
+        let mut errors = Vec::new();
+        for name in FILES {
+            self.copy(&old_dir.join(name), &new_dir.join(name), &mut errors);
+        }
+        let new_months = new_dir.join(WORK_DAYS);
+        match month_files(&old_dir.join(WORK_DAYS)) {
+            Ok(files) if files.is_empty() => {}
+            Ok(files) => match self.create_dir(&new_months) {
+                Ok(()) => {
+                    for file in &files {
+                        let name = file.file_name().unwrap_or_default();
+                        self.copy(file, &new_months.join(name), &mut errors);
+                    }
+                }
+                Err(e) => errors.push(e),
+            },
+            Err(e) => errors.push(e),
+        }
+        if errors.is_empty() {
+            Ok(self)
+        } else {
+            self.undo();
+            Err(errors)
+        }
+    }
+
     /// Copies one file if it exists; a failure is added to `errors`.
     fn copy(&mut self, from: &Path, to: &Path, errors: &mut Vec<StoreError>) {
         let failed = |source| StoreError::Copy {
@@ -181,6 +227,11 @@ impl Copied {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn copy_data_files(old_dir: &Path, new_dir: &Path) -> Result<Copied, Vec<StoreError>> {
+        let created = create_writable(new_dir).map_err(|e| vec![e])?;
+        created.add_data_files(old_dir, new_dir)
+    }
 
     fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

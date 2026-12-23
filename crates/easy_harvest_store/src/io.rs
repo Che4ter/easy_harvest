@@ -179,12 +179,19 @@ fn remove_leftover(path: &Path) {
 /// - Returns [`StoreError::Write`] naming `dir` when they cannot.
 pub fn check_writable(dir: &Path) -> Result<(), StoreError> {
     let probe = dir.join(format!("write-test.{}.tmp", std::process::id()));
-    write_new(&probe, &[]).map_err(|source| StoreError::Write {
+    let checked = match write_new(&probe, &[]) {
+        Ok(()) => {
+            remove_leftover(&probe);
+            Ok(())
+        }
+        // Left by a crash of a process with the same number. Removing it shows the same.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => std::fs::remove_file(&probe),
+        Err(e) => Err(e),
+    };
+    checked.map_err(|source| StoreError::Write {
         path: dir.to_path_buf(),
         source,
-    })?;
-    remove_leftover(&probe);
-    Ok(())
+    })
 }
 
 /// Runs `op` until it succeeds, at most `attempts` times, with [`RENAME_PAUSE`] in between, as
@@ -375,6 +382,16 @@ mod tests {
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
     struct Dummy {
         value: i32,
+    }
+
+    /// A crash can leave the test file, and a later process can get the same number.
+    #[test]
+    fn a_left_test_file_is_in_nobodys_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let left = format!("write-test.{}.tmp", std::process::id());
+        std::fs::write(dir.path().join(left), "").unwrap();
+        check_writable(dir.path()).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]

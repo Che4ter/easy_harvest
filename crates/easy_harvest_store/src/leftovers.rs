@@ -63,8 +63,8 @@ pub fn remove_company_users(data_dir: &Path) {
     }
 }
 
-/// Whether `name` is one the atomic write makes: `<store>.<numbers>.tmp`.
-fn is_temp_name(name: &str) -> bool {
+/// Whether `name` is one the atomic write or the check of a folder makes: `<store>.<numbers>.tmp`.
+pub(crate) fn is_temp_name(name: &str) -> bool {
     let numbers = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'-');
     let known = |s: &str| {
         numbers(s)
@@ -80,6 +80,7 @@ fn is_temp_name(name: &str) -> bool {
                     | "pensum_history"
                     | "project_assignments"
                     | "company_users"
+                    | "write-test"
             )
     };
     name.strip_suffix(".tmp")
@@ -100,6 +101,7 @@ mod tests {
             dir.path().join("settings.0.tmp"),
             dir.path().join("pensum_history.0.tmp"),
             months.join("2025-01.4711-3.tmp"),
+            dir.path().join("write-test.4711.tmp"),
         ];
         let kept = [
             dir.path().join("settings.json"),

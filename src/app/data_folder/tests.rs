@@ -204,90 +204,162 @@ fn copy_errors_name_the_file_or_the_folder_step() {
     );
 }
 
+#[cfg(unix)]
 const NOT_WRITABLE: &str = "You may not write to this folder. Choose another one.";
 
-/// The kinds of the errors, not real folders: root in a container may write everywhere.
-#[test]
-fn a_new_folder_without_permission_is_named_in_plain_words() {
-    let new = Path::new("new");
-    let write = |path: PathBuf, kind: std::io::ErrorKind| StoreError::Write {
-        path,
-        source: kind.into(),
-    };
-    let denied = std::io::ErrorKind::PermissionDenied;
-    let text = |e: StoreError| copy_problem(new, &[e]).to_string();
-    for path in [new.to_path_buf(), new.join("settings.json")] {
-        assert_eq!(text(write(path, denied)), NOT_WRITABLE);
-    }
-    let full = text(write(new.into(), std::io::ErrorKind::StorageFull));
-    assert_eq!(
-        full,
-        "Your data could not be copied, so the data folder was not changed \u{2014} create destination directory: no storage space"
-    );
-    // The old folder is the one that cannot be read.
-    let unread = text(StoreError::Copy {
-        from: "old/settings.json".into(),
-        to: new.join("settings.json"),
-        source: denied.into(),
-    });
-    assert!(
-        unread.contains("settings.json: permission denied"),
-        "{unread}"
-    );
+/// Sets the rights of `path`; a folder with 0o555 takes no new files.
+#[cfg(unix)]
+fn allow(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
-/// Nothing is copied at the very first start, so no copy fails.
+/// A virus scanner or a sync program can hold one file for a moment: another folder is no help
+/// then, and trying again is.
 #[cfg(unix)]
 #[test]
-fn an_existing_folder_without_permission_is_refused_at_the_first_start_too() {
-    use std::os::unix::fs::PermissionsExt as _;
+fn a_refused_file_does_not_send_the_user_to_another_folder() {
     let folders = folders();
-    let old = folders.old.with_file_name("nothing yet");
-    std::fs::create_dir(&folders.new).unwrap();
-    let allow = |mode| {
-        let mode = std::fs::Permissions::from_mode(mode);
-        std::fs::set_permissions(&folders.new, mode).unwrap();
-    };
-    let start = || {
-        let text = folders.new.display().to_string();
-        change_folder(&text, &settings(&old, "", 41.0), &folders.pointer)
-    };
-    allow(0o555);
-    let refused = start().err().map(|e| e.to_string());
-    assert_eq!(refused.as_deref(), Some(NOT_WRITABLE));
-    assert_eq!(pointer(&folders), None);
+    let month = Path::new("work_days").join("2026-01.json");
+    std::fs::create_dir(folders.old.join("work_days")).unwrap();
+    std::fs::write(folders.old.join(&month), "{}").unwrap();
+    allow(&folders.old.join("settings.json"), 0o000);
+    let months = folders.new.join("work_days");
+    std::fs::create_dir_all(&months).unwrap();
+    allow(&months, 0o555);
 
-    allow(0o755);
-    assert!(matches!(start().unwrap(), Change::Copied));
-    assert_eq!(files(&folders.new), Vec::new());
+    let error = change(&folders, &folders.new.display().to_string()).err();
+
+    let error = error.unwrap();
+    for part in [
+        "Your data could not be copied",
+        "settings.json: Permission denied",
+        "work_days/2026-01.json: Permission denied",
+    ] {
+        assert!(error.contains(part), "{part}: {error}");
+    }
+    assert_eq!(pointer(&folders), None);
+}
+
+/// The text names no cause, so the log does.
+#[cfg(unix)]
+#[test]
+fn the_cause_of_a_refused_folder_is_logged() {
+    let folders = folders();
+    std::fs::create_dir(&folders.new).unwrap();
+    allow(&folders.new, 0o555);
+    let mut app = EasyHarvest::test_instance(&folders.old);
+    app.settings_form.data_dir_input = folders.new.display().to_string();
+    let log = crate::logging::capture::capture_log(|| {
+        assert!(app.change_data_folder(&folders.pointer).is_none());
+    });
+    assert_eq!(app.error_banner.as_deref(), Some(NOT_WRITABLE));
+    assert!(log.contains("Permission denied"), "{log}");
+    assert!(log.contains(&app.settings_form.data_dir_input), "{log}");
+}
+
+/// Nothing is copied at the very first start, so no copy fails. The folder in the field is the one
+/// in use then.
+#[cfg(unix)]
+#[test]
+fn a_folder_without_permission_is_refused_at_the_first_start_too() {
+    let folders = folders();
+    let nothing_yet = folders.old.with_file_name("nothing yet");
+    let locked = folders.old.with_file_name("locked");
+    for dir in [&folders.new, &nothing_yet, &locked] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    let below = locked.join("EasyHarvest");
+    let start = |in_use: &Path, chosen: &Path| {
+        let text = chosen.display().to_string();
+        change_folder(&text, &settings(in_use, "", 41.0), &folders.pointer)
+            .map_err(|e| e.to_string())
+    };
+    for dir in [&folders.new, &nothing_yet, &locked] {
+        allow(dir, 0o555);
+    }
+    for (in_use, chosen) in [
+        (&nothing_yet, &folders.new),
+        (&nothing_yet, &nothing_yet),
+        (&below, &below),
+        (&nothing_yet, &below),
+    ] {
+        let refused = start(in_use, chosen).err();
+        assert_eq!(refused.as_deref(), Some(NOT_WRITABLE), "{chosen:?}");
+        assert_eq!(pointer(&folders), None);
+    }
+
+    for dir in [&folders.new, &nothing_yet] {
+        allow(dir, 0o755);
+        start(&nothing_yet, dir).unwrap();
+        assert_eq!(files(dir), Vec::new());
+    }
+    // A folder in use with data is only read.
+    allow(&folders.old, 0o555);
+    assert!(matches!(
+        start(&folders.old, &folders.old).unwrap(),
+        Change::Same
+    ));
+}
+
+/// A folder below `root` with `files`; a name with a slash at its end is a folder.
+fn folder(root: &Path, name: &str, files: &[&str]) -> PathBuf {
+    let dir = root.join(name);
+    std::fs::create_dir(&dir).unwrap();
+    for file in files {
+        match file.strip_suffix('/') {
+            Some(folder) => std::fs::create_dir(dir.join(folder)).unwrap(),
+            None => std::fs::write(dir.join(file), "{}").unwrap(),
+        }
+    }
+    dir
 }
 
 #[tokio::test]
 async fn a_chosen_folder_with_other_files_gets_a_folder_for_the_data() {
     let root = tempfile::tempdir().unwrap();
-    let folder = |name: &str, file: Option<&str>| {
-        let dir = root.path().join(name);
-        std::fs::create_dir(&dir).unwrap();
-        if let Some(file) = file {
-            std::fs::write(dir.join(file), "{}").unwrap();
-        }
-        dir
-    };
-    let empty = folder("empty", None);
-    let ours = folder("ours", Some("settings.json"));
-    let one_drive = folder("OneDrive - Aperture Science", Some("cake.docx"));
-    let missing = root.path().join("missing");
-    for stays in [&empty, &ours, &missing] {
-        assert_eq!(picked_folder(stays), *stays);
+    for (name, files) in [
+        ("OneDrive - Aperture Science", &["cake.docx"][..]),
+        ("With a picture folder", &["Pictures/", "desktop.ini"]),
+        ("Not ours", &["report.corrupt", "report.1.tmp"]),
+    ] {
+        let chosen = folder(root.path(), name, files);
+        assert_eq!(picked_folder(&chosen), chosen.join("EasyHarvest"));
     }
-    assert_eq!(picked_folder(&one_drive), one_drive.join("EasyHarvest"));
 
-    // Before the first save the folder in use holds only the log.
-    let in_use = folder("in use", Some("easy_harvest.log"));
+    // The folder in use stays, whatever else is in it.
+    let in_use = folder(root.path(), "in use", &["cake.docx"]);
     let suggested = suggested_folder(in_use.clone(), in_use.clone()).await;
     assert_eq!(suggested, in_use);
-    let suggested = suggested_folder(one_drive.clone(), in_use).await;
-    assert_eq!(suggested, one_drive.join("EasyHarvest"));
+    let other = folder(root.path(), "other", &["cake.docx"]);
+    let suggested = suggested_folder(other.clone(), in_use).await;
+    assert_eq!(suggested, other.join("EasyHarvest"));
+}
+
+/// On a second computer the sync program makes the folders first and the files later: a folder
+/// below the right one would stay empty for good.
+#[test]
+fn a_folder_of_the_app_is_chosen_as_it_is() {
+    let root = tempfile::tempdir().unwrap();
+    for (name, files) in [
+        ("empty", &[][..]),
+        ("ours", &["settings.json"]),
+        ("months to come", &["work_days/"]),
+        ("a list to come", &["cache/", "cake.docx"]),
+        ("a damaged file", &["settings.json.corrupt"]),
+        ("a second damaged file", &["team_settings.json.corrupt-2"]),
+        ("a save", &["settings.4711-3.tmp"]),
+        ("a test of the folder", &["write-test.4711.tmp"]),
+        ("the token of an old version", &["harvest_token"]),
+        ("EasyHarvest", &["cake.docx"]),
+        ("Windows", &["Desktop.ini", "Thumbs.db"]),
+        ("macOS", &[".DS_Store"]),
+    ] {
+        let chosen = folder(root.path(), name, files);
+        assert_eq!(picked_folder(&chosen), chosen, "{name}");
+    }
+    let missing = root.path().join("missing");
+    assert_eq!(picked_folder(&missing), missing);
 }
 
 /// The child half of [`the_app_goes_on_with_the_new_folder`]: the pointer goes
