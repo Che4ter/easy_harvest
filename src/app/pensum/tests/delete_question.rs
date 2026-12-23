@@ -4,6 +4,7 @@
 use super::form::{act, fill};
 use super::*;
 use crate::app::NavMsg;
+use crate::app::drawn::texts_in;
 
 /// A list with two entries, 0 and 1, on the page where they are shown.
 struct List {
@@ -177,6 +178,25 @@ async fn clicking_on_removes_one_entry_and_asks_for_the_next() {
         send(&mut app, (list.delete)(0));
         assert_eq!(texts(&shown(&app).await, "Delete?"), 0, "{}", list.name);
     }
+}
+
+/// In the smallest window too the rows below stay where they are.
+#[tokio::test]
+async fn it_moves_nothing_below_a_carryover() {
+    let [_, _, _, own, ..] = lists();
+    let dir = old_folder();
+    let mut app = opened(dir.path(), &own);
+    let mut below = Vec::new();
+    for is_asked in [false, true] {
+        if is_asked {
+            ask(&mut app, &own, 0);
+        }
+        let texts = texts_in(app.view(iced::window::Id::unique()), 480.0).await;
+        assert_eq!(texts.iter().any(|(text, _)| text == "Delete?"), is_asked);
+        let heading = texts.iter().find(|(text, _)| text == "Public Holidays");
+        below.push(heading.unwrap().1.y);
+    }
+    assert_eq!(below[0], below[1]);
 }
 
 #[test]
