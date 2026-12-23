@@ -1,6 +1,7 @@
 //! Since when to count, the balance before anything is saved, and the end of the setup.
 
 use super::people::{assert_figures, on_the_pages};
+use super::second_computer::{arrive, first_computer};
 use super::*;
 use crate::app::harvest_stub::messages;
 use crate::app::pensum::tests::{json, state_of};
@@ -376,28 +377,78 @@ async fn nothing_is_written_before_the_last_button_and_then_everything() {
     assert_eq!(carried, typed);
 }
 
-/// The file with the settings cannot be written after the history was.
+/// The file with the settings cannot be written after the history was: the folder is as before, and
+/// one press saves everything as soon as it can be written.
 #[tokio::test]
-async fn a_save_that_fails_halfway_leaves_the_page_as_it_was() {
-    let (_computer, dir, mut app) = start_page().await;
+async fn a_save_that_fails_halfway_leaves_nothing_behind() {
+    let (computer, dir, mut app) = start_page().await;
     say_before(&mut app, "12.5", "3").await;
     std::fs::create_dir(dir.join("settings.json")).unwrap();
     drop(app.save_setup());
     assert_eq!(app.setup.step, Some(SetupStep::Check));
     let error = app.setup.error.clone().unwrap_or_default();
     assert!(error.starts_with("Save failed: "), "{error}");
-    assert_shown(&app, &error).await;
+    assert!(files(&dir).is_empty(), "{:?}", files(&dir));
     // Another answer is not mixed with the one that was not saved.
     assert!(app.settings.carryover.is_empty());
     assert_eq!(app.settings.first_work_day, None);
     assert!(app.has_no_own_pensum(), "the pensum can still be corrected");
+    // The reason stays, also after a look into the folder.
+    run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    assert_shown(&app, &error).await;
     std::fs::remove_dir(dir.join("settings.json")).unwrap();
-    // The history in the folder is from here, so nobody has to wait for more.
+    run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    assert_shown(&app, &error).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+
+    // Whoever starts the app again does not wait for files that do not come.
+    let again = computer.start(&dir, true).await;
+    assert_eq!(again.setup.folder, Some(FolderState::Empty));
+
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
+    assert_eq!(json(&dir, HISTORY)["own"]["initial"], 1.0);
+    assert_eq!(json(&dir, "settings.json")["account_id"], "10254");
+}
+
+/// A history that comes from another computer in the same moment is never removed.
+#[tokio::test]
+async fn a_history_that_arrives_during_a_failed_save_stays() {
+    let (_computer, dir, mut app) = start_page().await;
+    say_before(&mut app, "12.5", "3").await;
+    let first = first_computer().await;
+    arrive(&first, &dir, &[HISTORY]);
+    std::fs::create_dir(dir.join("settings.json")).unwrap();
+    drop(app.save_setup());
+    let years = &json(&dir, HISTORY)["own"]["carryover"];
+    assert!(years.get("2026").is_some(), "{years:?}");
+    std::fs::remove_dir(dir.join("settings.json")).unwrap();
+    run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Folder), "more may come");
+}
+
+/// The same with a history the user knows of: it is as before, and one press saves.
+#[tokio::test]
+async fn a_save_that_fails_halfway_leaves_a_known_history_as_it_was() {
+    let first = first_computer().await;
+    let computer = Computer::new();
+    let dir = computer.root.path().join("Portal");
+    arrive(&first, &dir, &[HISTORY]);
+    let default = computer.root.path().join("default");
+    let mut app = computer.start(&default, false).await;
+    choose_anew(&mut app, &dir).await;
+    connect(&mut app).await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    say_before(&mut app, "12.5", "3").await;
+    let before = json(&dir, HISTORY);
+    std::fs::create_dir(dir.join("settings.json")).unwrap();
+    drop(app.save_setup());
+    assert_eq!(json(&dir, HISTORY), before);
+    std::fs::remove_dir(dir.join("settings.json")).unwrap();
     run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
     assert_eq!(app.setup.step, Some(SetupStep::Check));
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
-    assert_eq!(json(&dir, HISTORY)["own"]["initial"], 1.0);
 }
 
 #[tokio::test]

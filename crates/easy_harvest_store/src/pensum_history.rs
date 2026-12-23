@@ -50,6 +50,37 @@ pub fn back_up(data_dir: &Path) -> Result<Option<PathBuf>, StoreError> {
         .transpose()
 }
 
+/// Remove `pensum_history.json` from `data_dir` again, after a save of `history` where no file was.
+/// A file with anything else is from another computer and stays. Returns whether `history` is gone.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Serialize`] when `history` cannot be turned into JSON.
+/// - Returns [`StoreError::Read`] when the file cannot be read.
+/// - Returns [`StoreError::Write`] when it cannot be moved or removed.
+pub fn take_back(data_dir: &Path, history: &PensumHistory) -> Result<bool, StoreError> {
+    let path = data_dir.join(PensumHistory::FILE_NAME);
+    let ours = io::to_json(&path, history)?;
+    match io::read(&path)? {
+        None => return Ok(true),
+        Some(found) if found != ours => return Ok(false),
+        Some(_) => {}
+    }
+    let write_err = |source| StoreError::Write {
+        path: path.clone(),
+        source,
+    };
+    // A sync program can replace the file at any moment. What was moved aside is known for sure.
+    let aside = path.with_extension("json.taken-back");
+    std::fs::rename(&path, &aside).map_err(write_err)?;
+    if io::read(&aside)?.as_ref() == Some(&ours) {
+        std::fs::remove_file(&aside).map_err(write_err)?;
+        return Ok(true);
+    }
+    std::fs::rename(&aside, &path).map_err(write_err)?;
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -120,6 +151,29 @@ mod tests {
         }
         let first = dir.path().join("pensum_history.json.before-setup");
         assert_eq!(std::fs::read_to_string(first).unwrap(), "Wheatley");
+    }
+
+    #[test]
+    fn only_what_was_saved_here_is_taken_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = Tracked::<PensumHistory>::default();
+        history.own = Some(full_time());
+        assert!(take_back(dir.path(), &history).unwrap(), "nothing is there");
+        history.save(dir.path()).unwrap();
+        assert!(take_back(dir.path(), &history).unwrap());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        // Another computer had more, or its file is not whole yet.
+        let mut other = history.clone();
+        other.members.insert(7, full_time());
+        other.save(dir.path()).unwrap();
+        let file = dir.path().join("pensum_history.json");
+        for contents in [std::fs::read_to_string(&file).unwrap(), "{".into()] {
+            std::fs::write(&file, &contents).unwrap();
+            assert!(!take_back(dir.path(), &history).unwrap());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), contents);
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
     }
 
     fn change(person: &mut PersonPensum, month: u32, share: f64) {

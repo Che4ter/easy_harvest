@@ -3,7 +3,7 @@
 use super::look::Anew;
 use super::{Preview, SetupReason, SetupStep};
 use crate::app::profile::ProfileSaveError;
-use crate::app::{EasyHarvest, Message, Person, Task, report};
+use crate::app::{EasyHarvest, Message, PensumState, Person, Task, ValidatedProfile, report};
 
 impl EasyHarvest {
     /// Looks into the data folder just before a button goes on or saves, so that nothing comes
@@ -53,9 +53,11 @@ impl EasyHarvest {
                 // The page goes on asking for what is not saved. Half of it stays nowhere.
                 self.settings = before;
                 if matches!(e, ProfileSaveError::Settings(_)) {
-                    self.change_history_or_warn(|history| history.own = own_before);
-                    // The history in the folder is from here, no sign that more is on its way.
-                    self.setup.anew = Some(Anew::with_history(self.settings.data_dir.clone()));
+                    if is_setup && !self.setup.knows_history() {
+                        self.take_back_history(&profile);
+                    } else {
+                        self.change_history_or_warn(|history| history.own = own_before);
+                    }
                 }
                 self.pensum.set_settings_known(!is_setup);
                 self.setup.step = step;
@@ -77,6 +79,25 @@ impl EasyHarvest {
             Task::batch([jobs, self.start_jobs_with_own_tasks()])
         };
         Task::batch([self.open_day_page(), jobs])
+    }
+
+    /// After a save of `profile` into a folder without a history, which wrote the history but not
+    /// the settings: removes the file again. The next look, or the one after a restart, would take
+    /// it for the first file of another computer.
+    fn take_back_history(&mut self, profile: &ValidatedProfile) {
+        self.pensum = PensumState::before_setup();
+        let ours = self.try_out(|app| {
+            let change = app.enter_profile(profile);
+            app.change_history_in_memory(|history| change.apply(history));
+            Some(app.history_now())
+        });
+        let dir = &self.settings.data_dir;
+        let is_gone = ours.map(|ours| easy_harvest_store::pensum_history::take_back(dir, &ours));
+        if let Some(Err(e)) = is_gone {
+            tracing::warn!(error = %e, "the pensum history was not removed again");
+            // At least this run knows that nothing more is on its way.
+            self.setup.anew = Some(Anew::with_history(dir.clone()));
+        }
     }
 
     /// The last button.

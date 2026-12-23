@@ -133,7 +133,7 @@ impl EasyHarvest {
     }
 
     /// The history in memory, empty while it cannot be used.
-    fn history_now(&self) -> PensumHistory {
+    pub(in crate::app) fn history_now(&self) -> PensumHistory {
         self.pensum
             .history
             .as_ref()

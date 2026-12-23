@@ -156,6 +156,11 @@ impl Anew {
         }
     }
 
+    /// Whether the folder had a pensum history the user knew of.
+    pub(super) const fn has_history(&self) -> bool {
+        self.has_history
+    }
+
     /// Whether `look` found the same folder, and no history the user did not know of.
     pub(super) fn covers(&self, look: &Look) -> bool {
         self.dir == look.dir && (self.has_history || !look.history.is_there())

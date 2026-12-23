@@ -77,6 +77,11 @@ impl SetupState {
         self.folder == Some(FolderState::WithoutSettings)
     }
 
+    /// Whether the user sets up a folder anew that has a pensum history.
+    pub(super) fn knows_history(&self) -> bool {
+        self.anew.as_ref().is_some_and(Anew::has_history)
+    }
+
     /// What is wrong with the folder `dir`, for the later pages: the settings cannot be written
     /// there, or those of the other computer are gone.
     pub(super) fn folder_problem(&self, dir: &Path) -> Option<String> {
