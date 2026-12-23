@@ -6,6 +6,7 @@ use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::{Clock, Page, SettingsMsg};
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::time::{Date, Time, Zone};
+use iced::Rectangle;
 use std::path::Path;
 
 /// Wheatley in his settings on 23 December 2026. He works 41 hours a week since 2024.
@@ -90,16 +91,19 @@ fn a_wrong_field_is_named_and_nothing_is_saved() {
     let before = app.settings.carryover.clone();
     let year = "Enter a year from 2000 to 2027.";
     let (days, hours) = ("Enter the days, or 0.", "Enter the hours, or 0.");
+    let (days_range, hours_range) = ("Enter 0 to 100 days.", "Enter -1000 to 1000 hours.");
     for (typed, text) in [
         (["1999", "0", "0"], year),
         (["2028", "0", "0"], year),
         (["", "0", "0"], year),
         (["cake", "", ""], year),
         (["2024", "", "0"], days),
-        (["2024", "101", "0"], days),
-        (["2024", "-1", "0"], days),
+        (["2024", "cake", "0"], days),
+        (["2024", "101", "0"], days_range),
+        (["2024", "-1", "0"], days_range),
         (["2024", "0", ""], hours),
-        (["2024", "0", "1001"], hours),
+        (["2024", "0", "1001"], hours_range),
+        (["2024", "0", "-1000,5"], hours_range),
     ] {
         assert_eq!(save(&mut app, typed).as_deref(), Some(text), "{typed:?}");
         assert_eq!(fields(&app), typed, "to correct it");
@@ -190,39 +194,77 @@ async fn the_card_marks_typed_rows_and_only_they_have_an_edit_button() {
     }
 }
 
-/// Long figures in the narrowest window, beside "Edit" and "×".
-#[tokio::test]
-async fn no_text_of_a_typed_row_covers_another_one() {
+/// The texts of the card at `width`, with years that are typed, large and calculated.
+async fn card_at(width: f32) -> (EasyHarvest, tempfile::TempDir, Vec<(String, Rectangle)>) {
     let dir = tempfile::tempdir().unwrap();
     let mut app = wheatley(dir.path());
-    let brought = BroughtAlong {
-        year: 2026,
-        vacation_days: 12.5,
-        overtime_hours: -104.5,
-    };
-    drop(app.save_typed_carryover(&brought).unwrap());
-    let texts = texts_in(app.view(iced::window::Id::unique()), 480.0).await;
-    let row = texts
-        .iter()
-        .find(|(text, _)| text == "2025 → 2026")
-        .unwrap();
-    let in_row: Vec<_> = texts
-        .iter()
-        .filter(|(_, at)| (at.center_y() - row.1.center_y()).abs() < 20.0)
-        .collect();
-    let named = |wanted: &str| in_row.iter().any(|(text, _)| text == wanted);
-    for wanted in [
-        "12.50d (102.5h)",
-        "-104.5h",
-        "entered by you",
-        "Edit",
-        "\u{d7}",
-    ] {
-        assert!(named(wanted), "{wanted}: {in_row:?}");
+    for (year, vacation_days, overtime_hours) in [(2026, 12.5, -104.5), (2025, 100.0, -1000.0)] {
+        let brought = BroughtAlong {
+            year,
+            vacation_days,
+            overtime_hours,
+        };
+        drop(app.save_typed_carryover(&brought).unwrap());
     }
-    for (n, (text, at)) in in_row.iter().enumerate() {
-        for (other, there) in &in_row[n + 1..] {
-            assert!(!at.intersects(there), "{text} and {other}");
+    let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
+    (app, dir, texts)
+}
+
+/// What stands beside the year of a row, which is `year` with the one before it.
+fn row_of(texts: &[(String, Rectangle)], year: i32) -> Vec<(String, Rectangle)> {
+    let chip = format!("{} → {year}", year - 1);
+    let middle = texts.iter().find(|(text, _)| *text == chip).unwrap().1;
+    let near = |at: &Rectangle| (at.center_y() - middle.center_y()).abs() < 28.0;
+    texts.iter().filter(|(_, at)| near(at)).cloned().collect()
+}
+
+fn place(row: &[(String, Rectangle)], wanted: &str) -> Rectangle {
+    let found = row.iter().find(|(text, _)| text == wanted);
+    found.unwrap_or_else(|| panic!("{wanted}: {row:?}")).1
+}
+
+#[tokio::test]
+async fn the_rows_of_the_card_have_the_same_columns() {
+    for width in [520.0, 480.0] {
+        let (_, _dir, texts) = card_at(width).await;
+        let rows = [2026, 2025, 2024].map(|year| row_of(&texts, year));
+        let chips = ["2025 → 2026", "2024 → 2025", "2023 → 2024"];
+        let same = |a: f32, b: f32| (a - b).abs() < 0.5;
+        let (first_edit, first_delete) = (place(&rows[0], "Edit"), place(&rows[0], "\u{d7}"));
+        for ((row, chip), is_typed) in rows.iter().zip(chips).zip([true, true, false]) {
+            let (chip, delete) = (place(row, chip), place(row, "\u{d7}"));
+            assert!(same(delete.x, first_delete.x), "{width}: {row:?}");
+            assert!(same(delete.center_y(), chip.center_y()), "{width}: {row:?}");
+            let has_edit = row.iter().any(|(text, _)| text == "Edit");
+            assert_eq!(has_edit, is_typed, "{width}: {row:?}");
+            if is_typed {
+                let edit = place(row, "Edit");
+                assert!(same(edit.x, first_edit.x), "{width}: {row:?}");
+                assert!(same(edit.center_y(), delete.center_y()), "{width}");
+                assert!(same(edit.height, delete.height), "the same size of text");
+                let note = place(row, "entered by you");
+                assert!(same(note.x, place(row, "Vacation").x), "{width}: {row:?}");
+            }
+            let (vacation, overtime) = (place(row, "Vacation"), place(row, "Overtime"));
+            let is_beside = same(vacation.y, overtime.y);
+            let has_large_figures = row.iter().any(|(text, _)| text == "-1000.0h");
+            let has_room = width > 500.0 && !has_large_figures;
+            assert_eq!(is_beside, has_room, "{width}: {row:?}");
+            assert!(is_beside || same(vacation.x, overtime.x), "{row:?}");
+            if has_large_figures {
+                let [days, hours] = ["100.00d (820.0h)", "-1000.0h"].map(|text| place(row, text));
+                assert!(same(days.x, hours.x), "{width}: {row:?}");
+            }
+            for (n, (text, at)) in row.iter().enumerate() {
+                for (other, there) in &row[n + 1..] {
+                    assert!(!at.intersects(there), "{width}: {text} and {other}");
+                }
+                let is_value = at.x > chip.x + chip.width && text != "Edit" && text != "\u{d7}";
+                assert!(
+                    !is_value || at.x + at.width <= first_edit.x - 7.0,
+                    "{width}: {text} reaches the button"
+                );
+            }
         }
     }
 }

@@ -40,11 +40,18 @@ enum CarryoverFormError {
     Vacation,
     #[error("Enter the hours, or 0.")]
     Overtime,
+    #[error("Enter {} to {} days.", ALLOWED_VACATION.start(), ALLOWED_VACATION.end())]
+    VacationRange,
+    #[error("Enter {} to {} hours.", ALLOWED_OVERTIME.start(), ALLOWED_OVERTIME.end())]
+    OvertimeRange,
+}
+
+fn number(text: &str) -> Option<f64> {
+    text.trim().replace(',', ".").parse().ok()
 }
 
 fn parse_number(text: &str, allowed: &RangeInclusive<f64>) -> Option<f64> {
-    let number: f64 = text.trim().replace(',', ".").parse().ok()?;
-    allowed.contains(&number).then_some(number)
+    number(text).filter(|number| allowed.contains(number))
 }
 
 /// Overtime in hours, with a point or a comma; `None` for an empty text and beyond 1000 hours.
@@ -90,8 +97,14 @@ impl EasyHarvest {
         );
         let typed = BroughtAlong {
             year,
-            vacation_days: parse_vacation_days(vacation).ok_or(CarryoverFormError::Vacation)?,
-            overtime_hours: parse_overtime(overtime).ok_or(CarryoverFormError::Overtime)?,
+            vacation_days: parse_vacation_days(vacation).ok_or(match number(vacation) {
+                Some(_) => CarryoverFormError::VacationRange,
+                None => CarryoverFormError::Vacation,
+            })?,
+            overtime_hours: parse_overtime(overtime).ok_or(match number(overtime) {
+                Some(_) => CarryoverFormError::OvertimeRange,
+                None => CarryoverFormError::Overtime,
+            })?,
         };
         Ok(self
             .typed_before(year)
