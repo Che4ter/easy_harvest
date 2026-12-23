@@ -7,7 +7,7 @@ use crate::app::profile::field_text;
 
 const NOTHING_LEFT: &str =
     "Nothing left: enter 0. Not known yet: enter 0 and correct it later in Settings → Carryover.";
-const FIRST_OF_JANUARY: &str = "1 January keeps what is carried into that year.";
+const FIRST_OF_JANUARY: &str = "1 January keeps what is carried into that year. You can change or delete it under Carryover below.";
 
 fn carried_nothing(year: i32) -> String {
     format!("Until now the app carried nothing into {year}. Enter what you had left, or 0.")

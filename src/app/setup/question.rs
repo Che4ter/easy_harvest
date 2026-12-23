@@ -102,7 +102,7 @@ impl EasyHarvest {
         if self.settings.first_work_day.is_some() {
             "The day you started, or 1 January of the year from which the app shall count."
         } else {
-            "The day you started, or 1 January of the year from which the app shall count. 1 January keeps what is carried into that year."
+            "The day you started, or 1 January of the year from which the app shall count. 1 January keeps what is carried into that year. You can change or delete it under Carryover below."
         }
     }
 

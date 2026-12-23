@@ -152,7 +152,7 @@ A year in which nothing is expected, as after a first work day on its last weeke
 The date found from the first booking stays. No form for what they bring along; an adjustment and extra vacation days do it.
 
 **Settings.** "First work day" is now `Counts from`, here and on the member's card, `The day you started, or 1 January of the year from which the app shall count.` It cannot be emptied again.
-While no day is stored: `1 January keeps what is carried into that year.` It is saved as in the bar and stands in Settings → Carryover. Any other day, and a day that replaces another one, bring nothing along.
+While no day is stored: `1 January keeps what is carried into that year. You can change or delete it under Carryover below.` It is saved as in the bar and stands in Settings → Carryover. Any other day, and a day that replaces another one, bring nothing along.
 A new token needs no account ID; the known account is kept if the token has it. "Connection" has `Use another account`, which asks again; it is hidden when the token is known to have only one account.
 Another account or another person starts without the data of the one before: what log out clears of the account is cleared here too. What the user entered stays. The profile page is left out only when the same person connects again.
 The settings are common to all computers with the same data folder, the token is not. When another computer changes the account, this one goes on with its own, and a banner says `The Harvest account was changed on another computer. Connect here too.` with `Open settings`. "Connection" is at the top then and shows the account in use. After a log out on another computer this one goes on until it is closed; at its next start it asks for the token.
