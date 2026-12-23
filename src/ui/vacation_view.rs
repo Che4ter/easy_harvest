@@ -48,7 +48,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
     let today = state.now.date();
     let hours = state.work_hours(state.shown_person());
-    // The totals have no date of their own: their hours are those of today.
+    // Days that are not booked have no date: their hours are those of today.
     let daily_hours = hours.daily_hours(today);
 
     // Filter and sort vacation entries for this year
@@ -60,7 +60,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .collect();
     vac_entries.sort_by(|a, b| a.spent_date.cmp(&b.spent_date));
 
-    // Read from cached summary (fall back to zeros if not yet computed)
+    // Zeros while it is not computed.
     let summary = state.vacation.summary.clone().unwrap_or_default();
 
     // Add form
@@ -72,12 +72,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     scrollable(
         column![
             year_row,
-            summary_row(
-                summary.used_days,
-                summary.booked_days,
-                summary.days_remaining,
-                daily_hours
-            ),
+            summary_row(&summary, daily_hours),
             caption(entitlement_text(year, &summary, daily_hours)),
             form_el,
             entries_list(&vac_entries, &hours, today, impersonating),
@@ -93,7 +88,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 fn year_nav_row(state: &EasyHarvest, impersonating: bool) -> Row<'_, Message> {
     let year = state.vacation.year;
     let add_label = if state.vacation.form.is_some() {
-        "✕ Cancel"
+        "× Cancel"
     } else {
         "+ Add"
     };
@@ -143,13 +138,10 @@ fn year_row_notice<'a>(year_row: Row<'a, Message>, notice: &'a str) -> Element<'
     .into()
 }
 
-/// Used / planned / remaining stat chips, in days with the equivalent hours.
-fn summary_row(
-    used_days: f64,
-    booked_days: f64,
-    days_remaining: f64,
-    daily_hours: f64,
-) -> Row<'static, Message> {
+/// Used / planned / remaining stat chips in days: the first two with the hours of their entries,
+/// what remains with `daily_hours` per day.
+fn summary_row(summary: &VacationSummary, daily_hours: f64) -> Row<'static, Message> {
+    let days_remaining = summary.days_remaining;
     let rem_color = if days_remaining <= 5.0 {
         DANGER
     } else {
@@ -159,15 +151,15 @@ fn summary_row(
     row![
         stat_chip(
             "Used",
-            format!("{used_days:.2}"),
-            format!("({:.2}h)", used_days * daily_hours),
+            format!("{:.2}", summary.used_days),
+            format!("({:.2}h)", summary.used_hours),
             ACCENT
         ),
         Space::new().width(8).height(8),
         stat_chip(
             "Planned",
-            format!("{booked_days:.2}"),
-            format!("({:.2}h)", booked_days * daily_hours),
+            format!("{:.2}", summary.booked_days),
+            format!("({:.2}h)", summary.booked_hours),
             PLANNED_COLOR
         ),
         Space::new().width(8).height(8),
@@ -451,7 +443,10 @@ fn vacation_row(
     } else {
         Space::new().into()
     };
-    let delete_slot = container(delete_btn).width(32).align_x(Horizontal::Right);
+    let delete_slot = container(delete_btn)
+        .width(32)
+        .height(super::DELETE_CHIP_HEIGHT)
+        .align_x(Horizontal::Right);
 
     container(
         row![

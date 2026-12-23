@@ -1,10 +1,10 @@
 use iced::widget::{Space, column, container, row, scrollable, text};
-use iced::{Alignment, Element, Length};
+use iced::{Alignment, Color, Element, Length};
 
 use super::{
     DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_PRIMARY,
-    WARNING, balance_color, caption, card_style, outline_btn_sm, section_heading, signed,
-    stat_chip, unsigned,
+    WARNING, balance_color, caption, card_btn_sm, card_style, outline_btn_sm, section_heading,
+    signed, unsigned,
 };
 use crate::app::{EasyHarvest, Message, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
@@ -65,15 +65,26 @@ fn member_card<'a>(
         Space::new().into()
     };
 
+    let name = text(member.display_name.clone())
+        .font(FONT_SEMIBOLD)
+        .size(15)
+        .color(TEXT_PRIMARY)
+        .wrapping(text::Wrapping::WordOrGlyph);
+    let impersonate = card_btn_sm("Impersonate").on_press(Message::Team(
+        TeamMsg::ImpersonationStart(member.harvest_user_id),
+    ));
+    // The name takes the width that is left and wraps, so a long one never pushes the button out.
     let name_row = row![
-        text(member.display_name.clone())
-            .font(FONT_SEMIBOLD)
-            .size(15)
-            .color(TEXT_PRIMARY),
-        warn,
-        Space::new().width(Length::Fill),
+        container(
+            row![name, warn]
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .wrap()
+        )
+        .width(Length::Fill),
+        impersonate,
     ]
-    .spacing(6)
+    .spacing(12)
     .align_y(Alignment::Center);
 
     let body: Element<Message> = match member_stats {
@@ -92,22 +103,19 @@ fn member_card<'a>(
                 let total_balance = balance.map_or(0.0, |b| b.total_balance);
                 let days_remaining = holidays.map_or(0.0, |h| h.days_remaining);
                 row![
-                    stat_chip(
+                    figure(
                         "Overtime",
                         format!("{}h", signed(total_balance, Decimals::One)),
-                        String::new(),
                         balance_color(total_balance, Decimals::One),
                     ),
-                    stat_chip(
+                    figure(
                         "Vacation taken",
                         format!("{:.1}d", holidays.map_or(0.0, |h| h.days_taken)),
-                        String::new(),
                         TEXT_PRIMARY,
                     ),
-                    stat_chip(
+                    figure(
                         "Vacation remaining",
                         format!("{}d", unsigned(days_remaining, Decimals::One)),
-                        String::new(),
                         TEXT_PRIMARY,
                     ),
                 ]
@@ -117,22 +125,26 @@ fn member_card<'a>(
         }
     };
 
-    let impersonate_btn = outline_btn_sm("Impersonate").on_press(Message::Team(
-        TeamMsg::ImpersonationStart(member.harvest_user_id),
-    ));
-
-    let actions_row =
-        row![Space::new().width(Length::Fill), impersonate_btn].align_y(Alignment::Center);
-
-    let mut card = column![name_row, body].spacing(10);
+    let mut card = column![name_row, body].spacing(8);
     let who = Person::Member(member.harvest_user_id);
     if let Some(note) = super::pensum_view::carryover_note(state, who) {
         card = card.push(note);
     }
 
-    container(card.push(actions_row))
+    container(card)
         .style(card_style)
         .padding(12)
         .width(Length::Fill)
         .into()
+}
+
+/// One of the three equally wide columns of a card, a number above its label.
+fn figure(label: &str, value: String, color: Color) -> Element<'_, Message> {
+    column![
+        text(value).font(FONT_SEMIBOLD).size(20).color(color),
+        caption(label),
+    ]
+    .spacing(2)
+    .width(Length::Fill)
+    .into()
 }

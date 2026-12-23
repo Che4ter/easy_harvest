@@ -589,7 +589,7 @@ fn settings_load_invalid_hours_preserves_account_id() {
 // its settings, dispatch a message, and assert on the resulting state.  The
 // Harvest client is None so any background tasks short-circuit to Task::none().
 
-fn zero_balance() -> YearBalance {
+pub(super) fn zero_balance() -> YearBalance {
     YearBalance {
         period: PeriodStats {
             total_hours: 0.0,
@@ -604,7 +604,7 @@ fn zero_balance() -> YearBalance {
     }
 }
 
-fn zero_holiday_stats() -> HolidayStats {
+pub(super) fn zero_holiday_stats() -> HolidayStats {
     HolidayStats {
         days_taken: 0.0,
         days_remaining: 5.0,
@@ -1653,8 +1653,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
         booked_days: 1.0,
         days_remaining: 24.0,
         total_days: 25.0,
-        carryover_days: 0.0,
-        extra_days: 0.0,
+        ..Default::default()
     });
     app.year_balance = Some(zero_balance());
     app.holiday_stats = Some(zero_holiday_stats());

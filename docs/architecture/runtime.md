@@ -230,7 +230,8 @@ Editing an entry takes the same path through `update_time_entry` and
 entry's timer may have moved on; it always holds the note, so an emptied note is cleared.
 
 A running entry counts with its hours at the last answer plus the time since (`live_hours` in
-`src/app/booked_hours.rs`): in the day's sum, in "to book" and in Fill.
+`src/app/booked_hours.rs`): in the day's sum, in "to book" and in Fill. The last two compare the
+bookings with the recorded work time and leave out vacation; the bar and its target count it.
 
 After a booking the Vacation, Billable and Projects pages are marked stale and load again when
 opened.

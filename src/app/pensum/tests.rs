@@ -1,3 +1,4 @@
+use super::super::drawn::shown;
 use super::super::harvest_stub::{
     NOBODY, carryover_answer, client, entry, finish, no_entries, stub,
 };
@@ -825,6 +826,46 @@ fn vacation_on_both_sides_of_a_pensum_change_counts_whole_days() {
             assert!((shown - days).abs() < 1e-9, "{viewed:?}: {summary:?}");
         }
     }
+}
+
+/// The entries as they are booked; what is left, in the hours of a day off taken now. The card in
+/// the settings says the same of the carried days.
+#[tokio::test]
+async fn the_vacation_page_and_the_settings_show_the_same_hours() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
+    app.vacation.year = 2025;
+    app.vacation.entries = vec![
+        entry(1, "2025-01-02", 6.56, 99, false),
+        entry(2, "2025-01-03", 6.56, 99, false),
+        entry(3, "2025-01-13", 4.92, 99, false),
+        entry(4, "2025-01-20", 6.56, 99, false),
+    ];
+    app.recompute_vacation_summary();
+
+    app.page = Page::Vacation;
+    let page = shown(&app).await;
+    let rows: Vec<&str> = page
+        .iter()
+        .filter_map(|text| text.strip_prefix("1 day  "))
+        .collect();
+    assert_eq!(rows, ["(6.56h)", "(6.56h)", "(4.92h)"]);
+    for (label, hours) in [
+        ("Used", "(18.04h)"),
+        ("Planned", "(6.56h)"),
+        // 30 days less 3 and 1.33, of 4.92 h.
+        ("Remaining", "(126.28h)"),
+    ] {
+        let at = page.iter().position(|text| text == label).unwrap();
+        assert_eq!(page[at - 1], hours, "{label}: {page:?}");
+    }
+    let carried = "25.00d base + 5.00d (24.60h) carried over from 2024 = 30.00 days  (147.60h)";
+    assert!(page.iter().any(|text| text == carried), "{page:?}");
+
+    app.page = Page::Settings;
+    let card = shown(&app).await;
+    assert!(card.iter().any(|text| text == "5.00d (24.6h)"), "{card:?}");
 }
 
 mod computed_for;

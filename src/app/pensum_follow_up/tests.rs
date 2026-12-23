@@ -470,7 +470,7 @@ async fn what_was_entered_by_hand_in_the_affected_years_is_named_with_year_and_v
     let expected = ListedFollowUp {
         by_hand: vec![
             "Adjustment of 31.12.2024: -12.50h (Pensum)".into(),
-            "Carryover 2023 \u{2192} 2024: 2.00d (16.4h) vacation, +5.5h overtime".into(),
+            "Carryover 2023 \u{2192} 2024: 2.00d (13.1h) vacation, +5.5h overtime".into(),
             "Carryover 2024 \u{2192} 2025: 2.50d (16.4h) vacation, -3.0h overtime".into(),
         ],
         ..ListedFollowUp::default()

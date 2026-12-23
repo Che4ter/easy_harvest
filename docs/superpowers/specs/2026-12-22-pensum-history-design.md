@@ -101,6 +101,7 @@ Two functions replace the single `expected_hours_per_day`, and are not mixed:
 | Vacation entitlement | a number of days; days not taken stay days when the pensum changes (owner decision 1). `first_work_day` prorates as today |
 | Carryover into year N | vacation days and overtime hours at the end of N-1 |
 | Hours shown next to a choice, profile summary, holiday list | `daily_hours` of the date shown, or of today |
+| Hours behind the vacation days (vacation page, Carryover card, member card, list after a change) | used and planned: the entries as booked; remaining and carried: the days × `daily_hours` of today |
 
 **Recalculation.** Adding, editing or deleting a change sets `recalculate_from` to the year of the earliest affected date. The app loads each year
 from there to last year, starting with that year's existing carryover (no first work day needed), and replaces all years together at the end.

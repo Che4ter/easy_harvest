@@ -461,6 +461,9 @@ pub fn progress_bar_with_marker(
     stack![base, overlay].width(Length::Fill).into()
 }
 
+/// The height a row keeps free for [`delete_chip_btn`], also when it has none.
+pub const DELETE_CHIP_HEIGHT: f32 = 21.0;
+
 /// Small "×" delete button with DANGER hover.
 pub fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
     button(text("×").font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
@@ -644,6 +647,15 @@ pub fn outline_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<
         .padding([8, 12])
 }
 
+/// [`outline_btn_sm`] with a border that is visible on a card.
+pub fn card_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
+    outline_btn_sm(label).style(|theme, status| {
+        let style = outline_btn_style(theme, status);
+        let border = style.border.color(with_alpha(TEXT_MUTED, 0.5));
+        button::Style { border, ..style }
+    })
+}
+
 /// Section heading — `FONT_SEMIBOLD` 14, `TEXT_PRIMARY`.
 pub fn section_heading(title: &str) -> Element<'_, Message> {
     text(title)
@@ -671,23 +683,16 @@ pub fn dropdown_container_style(_: &iced::Theme) -> container::Style {
     }
 }
 
-/// Card container style — `SURFACE_RAISED` bg, rounded, with subtle shadow.
+/// Card container style — `SURFACE_RAISED` bg, rounded.
+///
+/// Nothing has a shadow: without a graphics card it is drawn wrongly
+/// (`tests/software_renderer.rs`).
 pub fn card_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
         border: Border {
             radius: 10.0.into(),
             ..Default::default()
-        },
-        shadow: iced::Shadow {
-            color: Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.20,
-            },
-            offset: iced::Vector::new(0.0, 2.0),
-            blur_radius: 8.0,
         },
         ..Default::default()
     }
@@ -701,16 +706,6 @@ pub fn card_style_bordered(border_color: Color) -> container::Style {
             color: border_color,
             width: 1.0,
             radius: 10.0.into(),
-        },
-        shadow: iced::Shadow {
-            color: Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.20,
-            },
-            offset: iced::Vector::new(0.0, 2.0),
-            blur_radius: 8.0,
         },
         ..Default::default()
     }
@@ -743,23 +738,13 @@ pub fn strip_style(_: &iced::Theme) -> container::Style {
     }
 }
 
-/// List row container style — `SURFACE_RAISED` bg, 8px radius, subtle shadow.
+/// List row container style — `SURFACE_RAISED` bg, 8px radius.
 pub fn list_row_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
         border: Border {
             radius: 8.0.into(),
             ..Default::default()
-        },
-        shadow: iced::Shadow {
-            color: Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.18,
-            },
-            offset: iced::Vector::new(0.0, 1.0),
-            blur_radius: 4.0,
         },
         ..Default::default()
     }
@@ -774,18 +759,18 @@ pub fn stat_chip(
     subtitle: String,
     color: Color,
 ) -> Element<'_, Message> {
-    let mut chip = column![text(value).font(FONT_SEMIBOLD).size(20).color(color)];
-    if !subtitle.is_empty() {
-        chip = chip.push(text(subtitle).font(FONT_REGULAR).size(12).color(color));
-    }
     container(
-        chip.push(caption(label))
-            .spacing(2)
-            .align_x(Alignment::Center),
+        column![
+            text(value).font(FONT_SEMIBOLD).size(20).color(color),
+            text(subtitle).font(FONT_REGULAR).size(12).color(color),
+            caption(label),
+        ]
+        .spacing(2)
+        .align_x(Alignment::Center),
     )
     .style(|_| raised_container_style(8.0))
     .padding([10, 16])
-    .width(Length::Fill)
+    .center_x(Length::Fill)
     .into()
 }
 

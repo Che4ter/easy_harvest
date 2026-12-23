@@ -72,12 +72,11 @@ pub(super) fn hours_at(weekly: f64, percentage: Percentage) -> WorkHours {
     }
 }
 
-/// `days` of vacation carried into `year`, also in the hours of its 1 January.
-pub(super) fn vacation_text(days: f64, year: i32, hours: &WorkHours) -> String {
-    let daily = Date::new(year, 1, 1).map_or(0.0, |start| hours.daily_hours(start));
+/// `days` of vacation, also in hours with the `daily_hours` of today, as on the vacation page.
+pub(super) fn vacation_text(days: f64, daily_hours: f64) -> String {
     let (days, hours) = (
         unsigned(days, Decimals::Two),
-        unsigned(days * daily, Decimals::One),
+        unsigned(days * daily_hours, Decimals::One),
     );
     format!("{days}d ({hours}h)")
 }
@@ -163,7 +162,7 @@ impl EasyHarvest {
         let computed = old_carryover(who, &self.settings, &self.team_settings)
             .and_then(|(_, old)| self.computed_into(who, year, old));
         let days = computed.map_or_else(|| entry.vacation_days(year, &hours), |c| c.vacation_days);
-        vacation_text(days, year, &hours)
+        vacation_text(days, hours.daily_hours(self.now.date()))
     }
 
     /// `None` when the member does not exist and while the pensum history cannot be used: then

@@ -45,15 +45,27 @@ impl EasyHarvest {
         self.entries.iter().map(|e| self.live_hours(e)).sum()
     }
 
-    /// The recorded work time of the shown day that no entry covers yet, leaving out the entry
-    /// being edited. It follows the work-day timer, not the expected daily hours: bookings
+    /// The booked hours that are compared with the recorded work time: all but vacation, in which
+    /// nobody works.
+    pub(crate) fn booked_work_hours(&self) -> f64 {
+        let work = self.entries.iter().filter(|e| !self.is_vacation(e));
+        work.map(|e| self.live_hours(e)).sum()
+    }
+
+    /// Whether `entry` is on one of the user's own vacation tasks.
+    fn is_vacation(&self, entry: &TimeEntry) -> bool {
+        self.settings.holiday_task_ids.contains(&entry.task.id)
+    }
+
+    /// The recorded work time of the shown day that no entry covers yet, leaving out vacation and
+    /// the entry being edited. It follows the work-day timer, not the expected daily hours: bookings
     /// should match what was worked.
     pub(crate) fn hours_to_fill(&self) -> f64 {
         let editing = self.entry_form.as_ref().and_then(|f| f.editing_id);
         let booked = self
             .entries
             .iter()
-            .filter(|e| Some(e.id) != editing)
+            .filter(|e| Some(e.id) != editing && !self.is_vacation(e))
             .map(|e| self.live_hours(e))
             .sum();
         self.work_day_store

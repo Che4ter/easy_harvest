@@ -8,10 +8,10 @@ use iced::{Alignment, Color, Element, Length};
 use super::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
-    badge, caption, card_style, delete_chip_btn, dropdown_container_style, field_label,
-    format_hhmm, input_style, nav_arrow_btn, outline_btn_sm, primary_btn, progress_bar,
-    refresh_btn, section_heading, stacked_progress_bar, suggestion_btn_style, toggle_active_style,
-    toggle_inactive_style,
+    badge, caption, card_btn_sm, card_style, delete_chip_btn, dropdown_container_style,
+    field_label, format_hhmm, input_style, nav_arrow_btn, outline_btn_sm, primary_btn,
+    progress_bar, refresh_btn, section_heading, stacked_progress_bar, suggestion_btn_style,
+    toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{
     BudgetForm, BudgetSummary, DragState, EasyHarvest, Message, ProjectTrackingMsg, SplitState,
@@ -82,7 +82,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         content = content.push(
             outline_btn_sm_owned(format!(
                 "{} Hidden ({})",
-                if pt.show_hidden { "▾" } else { "▸" },
+                if pt.show_hidden { "▼" } else { "▶" },
                 hidden.len()
             ))
             .on_press(Message::ProjectTracking(
@@ -234,7 +234,13 @@ fn card_shell(
     let content: Element<Message> = if hidden {
         body.width(Length::Fill).into()
     } else {
-        let handle = mouse_area(container(text("⠿").size(16).color(TEXT_MUTED)).padding([2, 2]))
+        // Three rows of two dots.
+        let dots = text("••\n••\n••")
+            .font(FONT_REGULAR)
+            .size(9)
+            .line_height(0.6)
+            .color(TEXT_MUTED);
+        let handle = mouse_area(container(dots).padding(4))
             .on_press(Message::ProjectTracking(ProjectTrackingMsg::DragStart(key)))
             .interaction(iced::mouse::Interaction::Grab);
         row![handle, body.width(Length::Fill)]
@@ -277,11 +283,11 @@ fn remaining_label(remaining_hours: f64) -> Element<'static, Message> {
 /// "Hide" on visible cards, "Unhide" on cards in the hidden list.
 fn visibility_btn<'a>(key: CardKey, hidden: bool) -> button::Button<'a, Message> {
     if hidden {
-        outline_btn_sm("Unhide").on_press(Message::ProjectTracking(ProjectTrackingMsg::UnhideCard(
+        card_btn_sm("Unhide").on_press(Message::ProjectTracking(ProjectTrackingMsg::UnhideCard(
             key,
         )))
     } else {
-        outline_btn_sm("Hide").on_press(Message::ProjectTracking(ProjectTrackingMsg::HideCard(key)))
+        card_btn_sm("Hide").on_press(Message::ProjectTracking(ProjectTrackingMsg::HideCard(key)))
     }
 }
 
@@ -451,12 +457,11 @@ fn manual_header(id: u64, name: &str, hidden: bool) -> iced::widget::Row<'_, Mes
             .wrap(),
         )
         .width(Length::Fill),
-        outline_btn_sm("Edit")
-            .on_press(Message::ProjectTracking(ProjectTrackingMsg::EditBudget(id))),
+        card_btn_sm("Edit").on_press(Message::ProjectTracking(ProjectTrackingMsg::EditBudget(id))),
         visibility_btn(CardKey::Manual(id), hidden),
-        outline_btn_sm("Delete").on_press(Message::ProjectTracking(
-            ProjectTrackingMsg::DeleteBudget(id)
-        )),
+        card_btn_sm("Delete").on_press(Message::ProjectTracking(ProjectTrackingMsg::DeleteBudget(
+            id
+        ))),
     ]
     .spacing(6)
     .align_y(Alignment::Center)

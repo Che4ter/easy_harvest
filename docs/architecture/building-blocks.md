@@ -142,6 +142,7 @@ Each is an absence rule with its check.
 | No persisted-format change | `crates/easy_harvest_store/tests/persisted_format.rs` |
 | No API token in `Debug` or `Display` output | `secret` unit tests |
 | No non-test file over 800 lines beyond its budget | `tests/file_size.rs` |
+| No shadow in the user interface: without a graphics card iced draws it again over the whole card with every partial redraw, so cards turn black | `tests/software_renderer.rs` |
 | No dependency from a library crate to the root package; core and http depend on no internal crate; none between harvest, store, platform and update | cargo: a crate names only the crates its `Cargo.toml` lists, and no cycle; core's list by `scripts/check-core-deps.sh`; a new edge in another member's `Cargo.toml` by review (RSDESIGN-02). Inside the root package `app` and `ui` may name each other |
 | No runtime, I/O, GUI or OS crate in core's dependencies; no tempfile in its dev-dependencies | `scripts/check-core-deps.sh` (`cargo tree -p easy_harvest_core`, host and Windows target; gate and CI) |
 | No file, network, process, environment, thread or clock call in core, except the system time-zone lookup in `Timestamp::to_local` and `Zone::system`, which read `TZ` and the zone database through jiff; core tests call neither (they use `to_local_at_offset`, `Zone::named` and `Zone::utc`) | `clippy::disallowed_methods` with `crates/easy_harvest_core/clippy.toml`, which `scripts/check-disallowed.sh` checks (it repeats the root file; every path resolves); the jiff exception by review |
@@ -169,6 +170,6 @@ is their local stand-in for Harvest, which records the requests a handler sends.
 `tests/prune_prereleases.rs` and `tests/apply_release_version.rs` run `scripts/prune-prereleases.sh` (which betas a stable release deletes) and `scripts/apply-release-version.sh` (the release tag becomes the built version);
 `tests/harvest_api.rs` runs against the live API (ignored by default);
 `tests/harvest_user_agent.rs` checks that the Harvest client sends the app version;
-`tests/workflows.rs`, `tests/expect_budget.rs` and
-`tests/file_size.rs` check the source tree, the workflows and the budgets;
+`tests/workflows.rs`, `tests/expect_budget.rs`, `tests/file_size.rs` and
+`tests/software_renderer.rs` check the source tree, the workflows and the budgets;
 `tests/rule_paths.rs` checks that the rules on errors and security load for every crate with I/O.

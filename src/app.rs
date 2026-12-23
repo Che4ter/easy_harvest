@@ -332,7 +332,7 @@ pub struct EasyHarvest {
     pub unsubmitted_weeks: Vec<easy_harvest_core::unsubmitted::UnsubmittedWeek>,
     /// When the last check was started — throttles window-reopen checks.
     pub unsubmitted_checked_at: Option<std::time::Instant>,
-    /// ✕ pressed this session; deliberately not persisted.
+    /// × pressed this session; deliberately not persisted.
     pub unsubmitted_dismissed: bool,
 
     /// 0 = data-folder step, 1 = credentials step (first-run wizard only).
@@ -428,6 +428,7 @@ pub fn run() -> iced::Result {
         .theme(window_theme)
         .font(regular)
         .font(medium)
+        .default_font(crate::ui::FONT_REGULAR)
         .subscription(EasyHarvest::subscription)
         .run()
 }

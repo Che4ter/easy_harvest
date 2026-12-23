@@ -2,7 +2,13 @@ use iced::Rectangle;
 
 use super::*;
 use crate::app::drawn::{shown, texts_in};
+use crate::app::harvest_stub::entry;
 use easy_harvest_harvest::client::HarvestClient;
+
+mod buttons;
+mod day;
+mod symbols;
+mod team;
 
 #[test]
 fn an_update_this_copy_cannot_install_is_told_without_a_button() {
@@ -56,11 +62,11 @@ async fn every_notice_is_drawn_and_one_that_can_be_closed_has_its_button() {
             "{notice}: {texts:?}"
         );
     }
-    assert!(!texts.iter().any(|text| text == "✕"), "{texts:?}");
+    assert!(!texts.iter().any(|text| text == "×"), "{texts:?}");
 
     app.old_token_notice = Some("create a new token".into());
     let texts = shown(&app).await;
-    for part in ["create a new token", "✕"] {
+    for part in ["create a new token", "×"] {
         assert!(texts.iter().any(|text| text == part), "{part}: {texts:?}");
     }
 }
@@ -117,4 +123,67 @@ async fn all_navigation_buttons_are_fully_visible() {
             }
         }
     }
+}
+
+/// An app that shows `entries` as those of the day and as the vacation of the year.
+fn with_entries(dir: &std::path::Path, days: &[&str]) -> EasyHarvest {
+    let mut app = EasyHarvest::test_instance(dir);
+    app.settings.holiday_task_ids = vec![99];
+    app.vacation.year = app.now.date().year();
+    let entries = (1..)
+        .zip(days)
+        .map(|(id, day)| entry(id, day, 8.2, 99, false));
+    app.vacation.entries = entries.collect();
+    app.entries = app.vacation.entries.clone();
+    app.recompute_vacation_summary();
+    app
+}
+
+/// The bounds of each `wanted` text of the page.
+async fn bounds_of(app: &EasyHarvest, wanted: impl Fn(&str) -> bool) -> Vec<Rectangle> {
+    let texts = texts_in(app.view(window::Id::unique()), 520.0).await;
+    let wanted = texts.into_iter().filter(|(text, _)| wanted(text));
+    wanted.map(|(_, bounds)| bounds).collect()
+}
+
+#[tokio::test]
+async fn the_lines_of_an_entry_start_below_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = with_entries(dir.path(), &["2025-01-15"]);
+    let name = format!(
+        "{} › {}",
+        app.entries[0].client.name, app.entries[0].project.name
+    );
+    let title = bounds_of(&app, |text| text == name).await;
+    let task = bounds_of(&app, |text| text == app.entries[0].task.name).await;
+    assert_eq!((title.len(), task.len()), (1, 1));
+    assert_eq!(title[0].x, task[0].x);
+}
+
+#[tokio::test]
+async fn a_vacation_row_with_the_delete_cross_is_as_high_as_one_without() {
+    let dir = tempfile::tempdir().unwrap();
+    let days = ["2025-01-02", "2025-01-03", "2025-06-02", "2025-06-03"];
+    let mut app = with_entries(dir.path(), &days);
+    for entry in &mut app.vacation.entries {
+        entry.notes = None;
+    }
+    app.page = Page::Vacation;
+    assert_eq!(bounds_of(&app, |text| text == "×").await.len(), 2);
+    let rows = bounds_of(&app, |text| text.starts_with("1 day")).await;
+    let steps: Vec<f32> = rows.windows(2).map(|two| two[1].y - two[0].y).collect();
+    assert_eq!(steps.len(), 3);
+    let even = steps.iter().all(|step| (step - steps[0]).abs() < 0.01);
+    assert!(even, "{steps:?}");
+}
+
+#[tokio::test]
+async fn the_numbers_are_in_the_middle_of_their_boxes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_entries(dir.path(), &["2025-01-02"]);
+    app.page = Page::Vacation;
+    // The second of three equal boxes is in the middle of the window.
+    let planned = bounds_of(&app, |text| text == "Planned").await;
+    let middle = planned[0].x + planned[0].width / 2.0;
+    assert!((middle - 260.0).abs() <= 1.0, "{planned:?}");
 }
