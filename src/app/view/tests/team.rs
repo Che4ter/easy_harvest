@@ -96,3 +96,14 @@ async fn a_long_name_wraps_beside_the_button() {
         assert!(is_beside, "{name:?} {button:?}");
     }
 }
+
+/// The sum of no booking is -0.
+#[tokio::test]
+async fn no_vacation_has_no_sign() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = team_page(dir.path(), &[("GLaDOS", 0.0)]);
+    let stats = app.team.stats.get_mut(&11).unwrap();
+    stats.holiday_stats.as_mut().unwrap().days_taken = -0.0;
+    let texts = texts(&app, 520.0).await;
+    assert_eq!(all(&texts, "0.0d").len(), 1, "{texts:?}");
+}
