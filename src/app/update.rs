@@ -1,12 +1,8 @@
 use super::account::AccountRequest;
-use super::startup::remove_banner_lines;
 use super::{
     AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, ManagedLoad,
     Message, Page, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
 };
-
-/// How the banner about a user who could not be loaded begins.
-const NO_PROFILE: &str = "Could not load user profile: ";
 
 // ── Date picker state ───────────────────────────────────────────────────────
 
@@ -241,10 +237,9 @@ impl EasyHarvest {
 
     /// Stores the user and starts the page load plus the background carryover jobs, unsubmitted check, company and budget loads.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
+        self.note_outcome("Could not load user profile", &result);
         match result {
             Ok(info) => {
-                // A second try has worked.
-                remove_banner_lines(&mut self.error_banner, |line| line.starts_with(NO_PROFILE));
                 let known = self.harvest_user_id == Some(info.id);
                 self.harvest_user_id = Some(info.id);
                 self.harvest_user_is_admin = info.is_admin;
@@ -268,7 +263,6 @@ impl EasyHarvest {
                     self.assignments_load = AssignmentsLoad::Failed(e.clone());
                 }
                 self.budgets_without_user(&e);
-                self.error_banner = Some(format!("{NO_PROFILE}{e}"));
                 Task::none()
             }
         }

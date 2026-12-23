@@ -212,15 +212,13 @@ impl EasyHarvest {
             return Task::none();
         }
         self.loading = false;
+        self.note_outcome("Could not load the vacation", &result);
         match result {
             Ok(entries) => {
                 self.vacation.entries = entries;
                 self.recompute_vacation_summary();
             }
-            Err(e) => {
-                self.vacation.stale = true;
-                self.error_banner = Some(e);
-            }
+            Err(_) => self.vacation.stale = true,
         }
         Task::none()
     }
@@ -434,7 +432,8 @@ impl EasyHarvest {
     /// Removes the entry and recomputes the vacation summary.
     fn on_vacation_entry_deleted(&mut self, id: i64, result: Result<(), String>) -> Task<Message> {
         let date = self.booking.end_deletion(id);
-        if self.take_own_answer(result).is_some() {
+        let what = "A booking was not deleted";
+        if self.take_own_answer(what, result).is_some() {
             self.close_delete_question(Person::Own, ListEntry::Booking(id));
             self.vacation.entries.retain(|e| e.id != id);
             self.recompute_vacation_summary();

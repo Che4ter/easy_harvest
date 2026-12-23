@@ -200,12 +200,10 @@ impl EasyHarvest {
     /// failed save the edit stays open.
     fn on_edit_save(&mut self) -> Task<Message> {
         let shown = self.work_day_store.get_or_default(self.current_date);
-        let edited = match apply_edit(&self.work_day_edit, &shown, &self.zone) {
-            Ok(day) => day,
-            Err(e) => {
-                self.error_banner = Some(e.to_string());
-                return Task::none();
-            }
+        let edited = apply_edit(&self.work_day_edit, &shown, &self.zone);
+        self.note_outcome("The work day was not saved", &edited);
+        let Ok(edited) = edited else {
+            return Task::none();
         };
         let Some(mut month) = self.open_work_month(self.current_date) else {
             return Task::none();

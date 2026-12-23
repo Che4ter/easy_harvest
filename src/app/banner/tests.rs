@@ -1,0 +1,252 @@
+use crate::app::harvest_stub::{
+    NO_ANSWER, NOBODY, connected, entry, entry_json, entry_list, entry_msg, no_entries, run, stub,
+};
+use crate::app::{
+    BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, ProjectTrackingMsg,
+    StatsMsg, VacationMsg, WorkDayMsg,
+};
+use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const NOTICE: &str = "Something else to know.";
+
+/// Something that can fail, how its line begins, and its answer.
+type Cause = (
+    &'static str,
+    fn(&EasyHarvest, Result<(), String>) -> Message,
+);
+
+const CAUSES: [Cause; 11] = [
+    ("Could not load user profile: ", |_, r| {
+        Message::CurrentUserLoaded(r.map(|()| CurrentUserInfo {
+            id: 1,
+            is_admin: false,
+            name: "Chell".into(),
+        }))
+    }),
+    ("Could not load the day: ", |app, r| {
+        entry_msg(EntryMsg::Loaded(app.entries_gen, r.map(|()| Vec::new())))
+    }),
+    ("Could not load your projects and tasks: ", |app, r| {
+        let answer = r.map(|()| Vec::new());
+        entry_msg(EntryMsg::AssignmentsLoaded(app.assignments_gen, answer))
+    }),
+    ("Could not load the vacation: ", |app, r| {
+        let answer = r.map(|()| Vec::new());
+        Message::Vacation(VacationMsg::EntriesLoaded(app.vacation_gen, answer))
+    }),
+    ("Could not load the billable hours: ", |app, r| {
+        let answer = r.map(|()| Vec::new());
+        Message::Billable(BillableMsg::EntriesLoaded(app.billable_gen, answer))
+    }),
+    ("Could not load the overtime: ", |app, r| {
+        let inputs = app.year_inputs(crate::app::Person::Own, 2025).unwrap();
+        let (balance, holidays) =
+            crate::app::tasks::year_balance_and_holidays(&[], 2025, app.now.date(), &inputs);
+        let answer = r.map(|()| (balance, holidays, Vec::new()));
+        Message::Stats(StatsMsg::Loaded(app.stats_gen, answer))
+    }),
+    (
+        "Could not load the hours of your manual budgets: ",
+        |app, r| {
+            let answer = r.map(|()| Vec::new());
+            let r#gen = app.project_tracking_gen;
+            Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(r#gen, answer))
+        },
+    ),
+    ("Could not load the budgets of your projects: ", |app, r| {
+        let answer = r.map(|()| None);
+        let r#gen = app.managed_budgets_gen;
+        Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(r#gen, answer))
+    }),
+    ("A booking was not deleted: ", |_, r| {
+        entry_msg(EntryMsg::Deleted(5, r))
+    }),
+    ("The timer was not started: ", |_, r| {
+        let answer = r.map(|()| entry(5, "2025-01-15", 0.0, 1, true));
+        entry_msg(EntryMsg::TimerStarted(answer))
+    }),
+    ("The timer was not stopped: ", |_, r| {
+        let answer = r.map(|()| entry(5, "2025-01-15", 0.0, 1, false));
+        entry_msg(EntryMsg::TimerStopped(answer))
+    }),
+];
+
+fn answer(app: &mut EasyHarvest, cause: &Cause, result: Result<(), &str>) {
+    let message = cause.1(app, result.map_err(str::to_owned));
+    drop(app.update(message));
+}
+
+fn lines(app: &EasyHarvest) -> Vec<&str> {
+    app.error_banner
+        .iter()
+        .flat_map(|banner| banner.lines())
+        .collect()
+}
+
+#[test]
+fn each_failure_has_its_own_line_until_the_same_thing_works() {
+    let dir = tempfile::tempdir().unwrap();
+    for (nr, cause) in CAUSES.iter().enumerate() {
+        let mut app = connected(dir.path(), NOBODY);
+        app.error_banner = Some(NOTICE.into());
+        let other = &CAUSES[(nr + 1) % CAUSES.len()];
+        answer(&mut app, cause, Err("The lift is stuck."));
+        answer(&mut app, other, Err("The lift is stuck."));
+        let line = |cause: &Cause, text: &str| format!("{}{text}", cause.0);
+        let of_other = line(other, "The lift is stuck.");
+        let first = [NOTICE, &line(cause, "The lift is stuck."), &of_other];
+        assert_eq!(lines(&app), first);
+        answer(&mut app, cause, Err("The cake\nis a lie."));
+        let second = [NOTICE, &line(cause, "The cake is a lie."), &of_other];
+        assert_eq!(lines(&app), second, "its newer text");
+        answer(&mut app, cause, Ok(()));
+        assert_eq!(lines(&app), [NOTICE, &of_other]);
+        answer(&mut app, other, Ok(()));
+        assert_eq!(lines(&app), [NOTICE]);
+    }
+}
+
+/// A Harvest with one booking on every day, out of reach while the switch is off.
+fn harvest() -> (String, Arc<AtomicBool>) {
+    let is_online = Arc::new(AtomicBool::new(false));
+    let switch = Arc::clone(&is_online);
+    let (url, _) = stub(move |request, _| {
+        if !switch.load(Ordering::SeqCst) {
+            NO_ANSWER
+        } else if let Some((_, day)) = request.path.split_once("from=") {
+            let day = day.split('&').next().unwrap();
+            entry_list(&[entry_json(5, day, 2.0, 1, false)])
+        } else if request.path.starts_with("/users/me/project_assignments") {
+            (200, r#"{"project_assignments":[],"total_pages":1}"#.into())
+        } else if request.path.starts_with("/users/me") {
+            let user =
+                r#"{"id":1,"first_name":"Chell","last_name":"","email":"c@aperture.example"}"#;
+            (200, user.into())
+        } else if request.path.starts_with("/reports") {
+            (403, "{}".into())
+        } else {
+            no_entries()
+        }
+    });
+    (url, is_online)
+}
+
+const NOON: i64 = 1_736_942_400;
+
+fn at(seconds: i64) -> Clock {
+    Clock::Fixed(Timestamp::from_unix_seconds(seconds).unwrap())
+}
+
+/// On Monday the start ends the work day of Friday at midnight. Only the banner says so.
+#[tokio::test]
+async fn a_start_without_a_network_still_tells_about_the_open_work_day() {
+    use easy_harvest_core::state::settings::Settings;
+    use easy_harvest_core::state::work_day::WorkDay;
+    use easy_harvest_store::persistence::WorkDayStore;
+    let dir = tempfile::tempdir().unwrap();
+    let mut friday = WorkDay::new(Date::new(2025, 1, 10).unwrap());
+    let utc = UtcOffset::from_seconds(0).unwrap();
+    friday.start(Time::new(8, 0, 0).unwrap(), utc);
+    let mut store = WorkDayStore::load(dir.path(), 2025, 1).0;
+    store.set(friday);
+    store.save(dir.path()).unwrap();
+    let settings = Settings {
+        data_dir: dir.path().to_path_buf(),
+        midnight_split_since: Date::new(2025, 1, 1),
+        ..Default::default()
+    };
+    easy_harvest_store::settings::save(&settings).unwrap();
+    let bootstrap = crate::app::BootstrapConfig {
+        data_dir: dir.path().to_path_buf(),
+    };
+    let monday = Timestamp::from_unix_seconds(NOON - 2 * 86_400).unwrap();
+    let at = (monday, &Zone::utc());
+    let stores = crate::app::load_startup_stores(&bootstrap, None, at, false);
+
+    let (url, _) = harvest();
+    let mut app = connected(dir.path(), &url);
+    app.clock = Clock::Fixed(monday);
+    app.now = Zone::utc().local(monday);
+    app.current_date = app.now.date();
+    app.midnight = crate::app::MidnightState::after_startup(app.current_date, stores.split_days);
+    app.error_banner = stores.banner;
+    app.harvest_user_id = None;
+    run(&mut app, Message::LoadProfile).await;
+    let shown = lines(&app);
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[0].starts_with("The work day of 10.01.2025 was still open"));
+    assert!(shown[1].starts_with("Could not load user profile: "));
+}
+
+/// The laptop wakes up without a network; when the window is opened, it is there.
+#[tokio::test]
+async fn a_day_that_loads_takes_the_error_of_the_night_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, is_online) = harvest();
+    let mut app = connected(dir.path(), &url);
+    app.window.tray_available = true;
+    app.clock = at(NOON + 19 * 3600);
+    run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    assert!(lines(&app)[0].starts_with("Could not load the day: "));
+    is_online.store(true, Ordering::SeqCst);
+    run(&mut app, Message::TrayToggle).await;
+    assert_eq!(app.entries.len(), 1);
+    assert_eq!(app.error_banner, None);
+}
+
+/// The history says itself what is wrong with it, once.
+#[test]
+fn the_overtime_page_does_not_repeat_the_notice_about_the_history() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("pensum_history.json"), "{").unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let notice = app.history_notice().unwrap();
+    for _ in 0..2 {
+        let answer = StatsMsg::Loaded(app.stats_gen, Err(notice.to_owned()));
+        drop(app.update(Message::Stats(answer)));
+        assert_eq!(app.error_banner.as_deref(), Some(notice));
+    }
+}
+
+/// What was typed wrong and what was not saved leave the other lines alone too.
+#[test]
+fn a_change_that_is_refused_keeps_the_other_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.error_banner = Some(NOTICE.into());
+    drop(app.update(Message::WorkDay(WorkDayMsg::EditStart)));
+    drop(app.update(Message::WorkDay(WorkDayMsg::StartInputChanged("x".into()))));
+    drop(app.update(Message::WorkDay(WorkDayMsg::EditSave)));
+    let shown = lines(&app);
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(
+        shown[1].starts_with("The work day was not saved: "),
+        "{shown:?}"
+    );
+    drop(app.update(Message::WorkDay(WorkDayMsg::StartInputChanged(
+        "08:00".into(),
+    ))));
+    drop(app.update(Message::WorkDay(WorkDayMsg::EditSave)));
+    assert_eq!(lines(&app), [NOTICE]);
+
+    // A folder in the place of the file cannot be written.
+    let file = dir.path().join("templates.json");
+    std::fs::create_dir(&file).unwrap();
+    let template = easy_harvest_core::state::templates::EntryTemplate {
+        label: "Test Chamber 17".into(),
+        project_id: 10,
+        task_id: 1,
+        hours: String::new(),
+        notes: String::new(),
+    };
+    app.templates.entries.push(template);
+    app.save_templates_or_warn();
+    let shown = lines(&app);
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[1].starts_with("Failed to save templates: "));
+    std::fs::remove_dir(&file).unwrap();
+    app.save_templates_or_warn();
+    assert_eq!(lines(&app), [NOTICE]);
+}

@@ -123,17 +123,16 @@ impl EasyHarvest {
     }
 
     /// What Harvest answered to a change of an own booking, for the page to take over. A failure
-    /// is told in the banner; Harvest can have made the change all the same, so the other pages
+    /// is told in the banner, as `what`; Harvest can have made the change all the same, so the other pages
     /// load again. `None` also while a member of the team is shown: the lists hold their bookings.
-    pub(super) fn take_own_answer<T>(&mut self, result: Result<T, String>) -> Option<T> {
+    pub(super) fn take_own_answer<T>(
+        &mut self,
+        what: &str,
+        result: Result<T, String>,
+    ) -> Option<T> {
         self.mark_booked_pages_stale();
-        match result {
-            Ok(answer) => self.impersonating.is_none().then_some(answer),
-            Err(e) => {
-                self.error_banner = Some(e);
-                None
-            }
-        }
+        self.note_outcome(what, &result);
+        result.ok().filter(|_| self.impersonating.is_none())
     }
 
     /// Reloads the open page if it is one of those and stale.

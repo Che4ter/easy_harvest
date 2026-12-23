@@ -22,10 +22,17 @@ fn open(page: Page) -> Message {
 
 #[test]
 fn a_banner_without_a_connection_names_no_address_and_the_log_no_user() {
-    for page in [Page::Day, Page::Stats, Page::Vacation, Page::Billable] {
+    for (page, what) in [
+        (Page::Day, "the day"),
+        (Page::Stats, "the overtime"),
+        (Page::Vacation, "the vacation"),
+        (Page::Billable, "the billable hours"),
+    ] {
         let dir = tempfile::tempdir().unwrap();
-        let (app, log) = after(dir.path(), NOBODY, Page::Settings, open(page.clone()));
-        assert_eq!(app.error_banner.as_deref(), Some(NOT_REACHED), "{page:?}");
+        let (app, log) = after(dir.path(), NOBODY, Page::Settings, open(page));
+        let told = format!("Could not load {what}: {NOT_REACHED}");
+        let banner = app.error_banner.unwrap();
+        assert!(banner.lines().any(|line| line == told), "{banner}");
         assert!(log.contains("http://127.0.0.1:9/time_entries"), "{log}");
         assert!(log.contains("onnection refused"), "the cause: {log}");
         assert!(!log.contains("471147114711"), "{log}");
@@ -65,7 +72,8 @@ fn an_error_of_harvest_is_told_by_its_status() {
         let dir = tempfile::tempdir().unwrap();
         let (url, _) = stub(move |_, _| (status, "{}".into()));
         let (app, log) = after(dir.path(), &url, Page::Settings, open(Page::Billable));
-        assert_eq!(app.error_banner.as_deref(), Some(text));
+        let told = format!("Could not load the billable hours: {text}");
+        assert_eq!(app.error_banner, Some(told));
         assert!(log.contains(text), "{log}");
     }
 }

@@ -28,6 +28,7 @@ use easy_harvest_update::release::Channel;
 
 mod account;
 mod assignments;
+mod banner;
 mod billable;
 mod booked_hours;
 mod bookings;

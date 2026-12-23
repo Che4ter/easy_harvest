@@ -200,6 +200,11 @@ async fn a_job_that_failed_on_a_new_day_gets_a_second_try_a_little_later() {
         tick(&mut app, d(2026, 1, day), minute).await;
         let count = years_asked(&log, before).len();
         assert_eq!(count, tries, "{day} January 12:{minute:02}");
+        let is_told = app
+            .error_banner
+            .as_deref()
+            .is_some_and(|b| b.lines().any(is_own_failure));
+        assert_eq!(is_told, !is_back, "{day} January 12:{minute:02}");
     }
 }
 

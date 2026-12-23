@@ -29,13 +29,12 @@ impl EasyHarvest {
     /// Saves the templates and rebuilds their overflow list, also after a failure; the banner
     /// says why nothing was saved.
     pub(super) fn save_templates_or_warn(&mut self) {
-        if let Err(e) = save_store(
+        let saved = save_store(
             &mut self.templates,
             &self.settings.data_dir,
             &mut self.error_banner,
-        ) {
-            self.error_banner = Some(format!("Failed to save templates: {e}"));
-        }
+        );
+        self.note_outcome("Failed to save templates", &saved);
         self.refresh_template_overflow();
     }
 

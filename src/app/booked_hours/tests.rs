@@ -185,14 +185,22 @@ fn a_budget_keeps_projects_without_an_assignment() {
 #[test]
 fn an_answer_that_comes_while_a_member_is_shown_counts_too() {
     type Answer = fn(Result<TimeEntry, String>) -> Message;
-    let answers: [Answer; 4] = [
-        |r| entry_msg(EntryMsg::Deleted(5, r.map(drop))),
-        |r| entry_msg(EntryMsg::TimerStarted(r)),
-        |r| entry_msg(EntryMsg::TimerStopped(r)),
-        |r| Message::Vacation(VacationMsg::EntryDeleted(5, r.map(drop))),
+    let answers: [(&str, Answer); 4] = [
+        ("A booking was not deleted", |r| {
+            entry_msg(EntryMsg::Deleted(5, r.map(drop)))
+        }),
+        ("The timer was not started", |r| {
+            entry_msg(EntryMsg::TimerStarted(r))
+        }),
+        ("The timer was not stopped", |r| {
+            entry_msg(EntryMsg::TimerStopped(r))
+        }),
+        ("A booking was not deleted", |r| {
+            Message::Vacation(VacationMsg::EntryDeleted(5, r.map(drop)))
+        }),
     ];
     let dir = tempfile::tempdir().unwrap();
-    for (nr, answer) in answers.into_iter().enumerate() {
+    for (what, answer) in answers {
         for failure in [None, Some("The server did not answer in time.")] {
             let mut app = with_loaded_pages(dir.path());
             app.team_settings.members = vec![team_member(9, "Wheatley")];
@@ -207,10 +215,11 @@ fn an_answer_that_comes_while_a_member_is_shown_counts_too() {
                 app.project_tracking.stale,
                 app.bookings.stale,
             ];
-            assert_eq!(stale, [true; 4], "{nr} {failure:?}");
-            assert_eq!(app.error_banner.as_deref(), failure, "{nr}");
+            assert_eq!(stale, [true; 4], "{what} {failure:?}");
+            let told = failure.map(|failure| format!("{what}: {failure}"));
+            assert_eq!(app.error_banner, told);
             let ids: Vec<_> = app.entries.iter().map(|e| (e.id, e.is_running)).collect();
-            assert_eq!(ids, [(7, true)], "{nr}: the entries of the member");
+            assert_eq!(ids, [(7, true)], "{what}: the entries of the member");
         }
     }
 }

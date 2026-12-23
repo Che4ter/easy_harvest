@@ -5,6 +5,7 @@
 use super::listed::{Group, open_bookings};
 use super::{BTreeMap, NOT_CONNECTED, State};
 use crate::app::pensum::{entry_mut, mark_from};
+use crate::app::startup::append_banner_once;
 use crate::app::{
     EasyHarvest, HarvestClient, Message, PensumMsg, Person, Task, TimeEntry, UpdateTimeEntry,
 };
@@ -136,7 +137,7 @@ impl EasyHarvest {
             return Task::none();
         };
         if self.is_installing() {
-            self.error_banner = Some(crate::app::leaving::UPDATE_RUNS.to_owned());
+            append_banner_once(&mut self.error_banner, crate::app::leaving::UPDATE_RUNS);
             return Task::none();
         }
         let (client, user_id) = match self.own_requests(self.harvest_user_id) {

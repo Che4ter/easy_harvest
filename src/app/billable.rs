@@ -97,15 +97,13 @@ impl EasyHarvest {
                     return Task::none();
                 }
                 self.loading = false;
+                self.note_outcome("Could not load the billable hours", &result);
                 match result {
                     Ok(entries) => {
                         self.billable.entries = entries;
                         self.recompute_billable_summary();
                     }
-                    Err(e) => {
-                        self.billable.stale = true;
-                        self.error_banner = Some(e);
-                    }
+                    Err(_) => self.billable.stale = true,
                 }
                 Task::none()
             }

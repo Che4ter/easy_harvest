@@ -2671,7 +2671,8 @@ fn managed_loaded_error_sets_banner() {
     drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Err("boom".into()))));
 
     assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
-    assert_eq!(app.error_banner.as_deref(), Some("boom"));
+    let told = "Could not load the budgets of your projects: boom";
+    assert_eq!(app.error_banner.as_deref(), Some(told));
 }
 
 #[test]
@@ -5088,7 +5089,8 @@ fn a_two_digit_year_is_refused_everywhere() {
         .first_work_day_inputs
         .insert(9, "1.5.25".to_owned());
     drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(9))));
-    assert_eq!(app.error_banner.as_deref(), Some(text));
+    let told = format!("The day was not saved: {text}");
+    assert_eq!(app.error_banner, Some(told));
 }
 
 #[test]

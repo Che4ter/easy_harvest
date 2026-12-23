@@ -341,13 +341,12 @@ impl EasyHarvest {
 
         // Record usage in favorites
         self.favorites.record_use(opt.project_id, opt.task_id);
-        if let Err(e) = super::stores::save_store(
+        let saved = super::stores::save_store(
             &mut self.favorites,
             &self.settings.data_dir,
             &mut self.error_banner,
-        ) {
-            self.error_banner = Some(format!("Failed to save favorites: {e}"));
-        }
+        );
+        self.note_outcome("Failed to save favorites", &saved);
         self.recompute_project_options();
 
         let answer = if let Some(edit_id) = editing_id {

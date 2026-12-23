@@ -500,14 +500,10 @@ impl EasyHarvest {
         } else {
             easy_harvest_platform::autostart::disable()
         };
-        match result {
-            Ok(()) => {
-                self.settings.autostart = enabled;
-                self.save_settings_or_warn();
-            }
-            Err(e) => {
-                self.error_banner = Some(format!("Autostart: {e}"));
-            }
+        self.note_outcome("Autostart", &result);
+        if result.is_ok() {
+            self.settings.autostart = enabled;
+            self.save_settings_or_warn();
         }
         Task::none()
     }
