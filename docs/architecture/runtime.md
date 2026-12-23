@@ -81,8 +81,9 @@ Saving or deleting a change in the pensum list also starts a search for what no 
 (`start_follow_up` in `src/app/pensum_follow_up.rs`). It reads the entries from the first changed
 day, not before the first work day, to the end of next year, one year after the other.
 `stale_bookings` in core finds the vacation that has a full or half day of the old hours and says
-what it should have (`CorrectHours`). The list of the person names it by run of days, together with the manual adjustments and the typed carryovers
-from the first changed year on. It is kept in memory only.
+what it should have (`CorrectHours`). The list of the person names it by run of days, together with
+the manual adjustments and the typed carryovers from the first changed year on. It is kept in
+memory only.
 
 A booking is compared with the hours before every change since the last list that was finished
 (nothing left in it) or closed, and the search begins at the earliest day on which one of them
@@ -97,24 +98,34 @@ Bookings are corrected by group (`Group` in `src/app/pensum_follow_up/listed.rs`
 | `MaybeRight` | as long as the other part of a day now: 4.1 h from 100 to 50 % | one per group, "Correct to 2.0 h"; the reason says when to press it |
 | `FullOrHalf` | a full day of one earlier pensum, half a day of another | none, the user corrects them in Harvest |
 
-A correction goes this way, whichever button started it:
+A correction goes this way, whichever button started it
+(`src/app/pensum_follow_up/correction.rs`):
 
 1. The buttons exist for the user's own bookings, not while a member is viewed. The message names
    the group and no person, so nothing can be sent for a member.
 2. Before the first request the earliest past year is marked with `recalculate_from` and a running
    carryover job is stopped. Until the correction ends no job runs for the user. So the carryover
    follows also when the correction or the app ends early.
-3. `correct` reads the bookings again and sends those of the group that are still as listed and
-   not locked, one
-   after the other, only with their hours. It stops at the first error, reads once more and shows
-   what is left with the reason.
-4. A booking that was sent and has its new hours is no longer compared with the hours before that
-   correction (`Corrected`): at half or twice the pensum it would be a half or a full day of them.
+3. One booking after the other is read again and then gets its new hours, only the hours. It is
+   left alone when its hours, task, date, lock or timer are no longer as listed, or when it is
+   gone. Each request is a step of its own in `update` (`CorrectionStep`). The correction stops at
+   the first error, and nothing more is sent after a change of another computer. In the end the
+   list is read once more and shows what is left, with the reason.
+4. The app remembers which part of a day each of these bookings is (`BookedPart`), with the hours it
+   was listed with and those it gets. While the booking has one of them it is only compared as that
+   part and never asked for: at half or twice the pensum it would be half or twice the part. For
+   `Sure` this starts when the button is pressed. For `MaybeRight` it starts right before the
+   change is sent and ends when Harvest refused it, so that the user can still decide otherwise.
 
-What was found belongs to the hours it was read for. A later save, other weekly hours, a change of
-another computer, log out, another data folder and removing the member drop it and stop its
-requests. The earlier hours of an unfinished list stay after the first three, for the search after
-the next save. After an error while reading, the list shows the reason with "Try again".
+What is kept, all in memory, and what ends it:
+
+| Kept | Ends with |
+|---|---|
+| the list and its requests | a later save, other weekly hours, a change of another computer (nothing is sent from then on), closing it, log out, another data folder, removing the member, reading the history file anew |
+| the hours before each change | the same, but they stay after a later save and a change of another computer while the list is unfinished |
+| the known parts of the user's bookings | log out, another data folder, reading the history file anew |
+
+After an error while reading, the list shows the reason with "Try again".
 
 ## The first message after midnight
 

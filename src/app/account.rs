@@ -87,6 +87,7 @@ impl EasyHarvest {
         self.pending_delete = None;
         self.pensum.edit = None;
         self.pensum.follow_ups.clear();
+        self.pensum.booked_parts.clear();
         self.cached_project_options = Vec::new();
         // A failed removal stays in the token notice; the banner keeps a save error.
         append_problem_banner(&mut self.error_banner, problems);

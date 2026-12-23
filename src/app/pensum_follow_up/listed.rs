@@ -63,7 +63,7 @@ struct Run {
 /// The hours a button gives `booking`; `None` when only the user knows them.
 fn new_hours(booking: &StaleBooking) -> Option<f64> {
     match booking.correct {
-        CorrectHours::Sure(hours) | CorrectHours::MaybeRight { hours, .. } => Some(hours),
+        CorrectHours::Sure { hours, .. } | CorrectHours::MaybeRight { hours, .. } => Some(hours),
         CorrectHours::FullOrHalf { .. } => None,
     }
 }
@@ -90,7 +90,7 @@ impl Group {
     pub(super) fn of(booking: &StaleBooking) -> Self {
         let booked = booking.booked;
         match booking.correct {
-            CorrectHours::Sure(_) => Self::Sure,
+            CorrectHours::Sure { .. } => Self::Sure,
             CorrectHours::MaybeRight {
                 was_full_day,
                 hours,
@@ -168,7 +168,7 @@ impl Group {
 impl Run {
     fn of(booking: &StaleBooking) -> Self {
         let hours = match booking.correct {
-            CorrectHours::Sure(correct) => Some(hours_texts(booking.booked, correct)),
+            CorrectHours::Sure { hours, .. } => Some(hours_texts(booking.booked, hours)),
             _ => None,
         };
         Self {

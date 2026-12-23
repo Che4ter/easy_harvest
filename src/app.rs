@@ -89,7 +89,7 @@ pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
 pub use midnight::MidnightState;
 pub(crate) use pensum::{HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, PensumForm};
 pub use pensum::{PensumFormError, PensumMsg, PensumState, Row as PensumRow};
-pub use pensum_follow_up::{Correction, Group};
+pub use pensum_follow_up::{CorrectionStep, Group};
 pub use person::Person;
 pub(crate) use profile::percentage_text;
 pub use project_tracking::{

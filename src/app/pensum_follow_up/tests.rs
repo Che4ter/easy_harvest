@@ -12,6 +12,9 @@ use easy_harvest_core::time::{Time, Zone};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+mod interrupted;
+mod random;
+
 const OWN: Person = Person::Own;
 const SAM: Person = Person::Member(9);
 const VACATION: i64 = 99;
@@ -44,6 +47,15 @@ fn held(id: i64, date: &'static str, hours: f64) -> Held {
     }
 }
 
+fn held_json(entry: &Held) -> String {
+    let Held { id, hours, .. } = *entry;
+    let json = entry_json(id, entry.date, hours, entry.task, entry.running);
+    json.replace(
+        r#""is_locked":false"#,
+        &format!(r#""is_locked":{}"#, entry.locked),
+    )
+}
+
 type Entries = Arc<Mutex<Vec<Held>>>;
 
 /// What the stand-in answers to a change of an entry.
@@ -65,17 +77,10 @@ fn harvest(entries: &[Held], faulty: Option<(i64, Fault)>) -> (String, Log, Entr
     let store = Arc::clone(&entries);
     let (url, log) = stub(move |request, _| {
         let mut entries = store.lock().unwrap();
-        let json = |e: &Held| {
-            let json = entry_json(e.id, e.date, e.hours, e.task, e.running);
-            json.replace(
-                r#""is_locked":false"#,
-                &format!(r#""is_locked":{}"#, e.locked),
-            )
-        };
         if request.method == "GET" {
             let range = between(request, "from=")..=between(request, "to=");
             let found = entries.iter().filter(|e| range.contains(&e.date));
-            return entry_list(&found.map(json).collect::<Vec<_>>());
+            return entry_list(&found.map(held_json).collect::<Vec<_>>());
         }
         let id: i64 = request
             .path
@@ -93,7 +98,7 @@ fn harvest(entries: &[Held], faulty: Option<(i64, Fault)>) -> (String, Log, Entr
         if fault == Some(Fault::Unanswered) {
             return NO_ANSWER;
         }
-        (200, json(entry))
+        (200, held_json(entry))
     });
     (url, log, entries)
 }
@@ -172,6 +177,12 @@ async fn edited(app: &mut EasyHarvest, who: Person, day: Date, percent: &str) {
         run(app, Message::Pensum(msg)).await;
     }
     assert!(app.pensum_form(who).is_none(), "saved");
+}
+
+async fn weekly_hours(app: &mut EasyHarvest, hours: &str) {
+    app.fill_profile_form();
+    app.settings_form.weekly_hours_input = hours.into();
+    run(app, Message::Settings(SettingsMsg::SaveProfile)).await;
 }
 
 fn lines(app: &EasyHarvest, who: Person) -> Vec<String> {
@@ -265,9 +276,13 @@ async fn vacation_with_the_old_hours_is_listed_by_run_of_days() {
 fn stale(id: i64, date: Date, booked: f64, correct: f64) -> StaleBooking {
     StaleBooking {
         entry_id: id,
+        task_id: VACATION,
         date,
         booked,
-        correct: CorrectHours::Sure(correct),
+        correct: CorrectHours::Sure {
+            was_full_day: true,
+            hours: correct,
+        },
         is_locked: false,
     }
 }
@@ -649,12 +664,8 @@ async fn nothing_is_ever_sent_for_a_member() {
     assert_eq!(app.pensum_follow_up(SAM), Some(expected));
     assert!(ranges(&log, 9).contains(&("2024-07-01".into(), "2024-12-31".into())));
     press(&mut app).await;
-    let correction = Correction {
-        sent: Vec::new(),
-        stopped: None,
-        left: Ok(Vec::new()),
-    };
-    let answer = PensumMsg::BookingsCorrected(app.follow_up_gen, correction);
+    let step = CorrectionStep::Read(Ok(true));
+    let answer = PensumMsg::CorrectionStep(app.follow_up_gen, step);
     run(&mut app, Message::Pensum(answer)).await;
     assert_eq!(sent(&log), []);
     assert_eq!(lines(&app, SAM).len(), 1);
@@ -1053,58 +1064,45 @@ async fn a_corrected_booking_has_nothing_to_do_with_any_earlier_hours() {
     assert_eq!(app.pensum_follow_up(OWN), None);
 }
 
-/// A list that is not finished comes back with the next change, whatever took it away. The
-/// second day was booked with the hours that were changed elsewhere.
+/// The second day was booked with the hours the other computer changed.
 #[tokio::test]
-async fn an_unfinished_list_survives_what_only_hides_it() {
-    for (name, _, end) in ENDS
-        .into_iter()
-        .filter(|(name, ..)| ["other weekly hours", "a change of another computer"].contains(name))
-    {
-        let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let bookings = [held(1, "2025-03-03", 8.2), held(2, "2025-06-10", 6.56)];
-        let (url, _, _) = harvest(&bookings, None);
-        let mut app = app(dir.path(), &url);
-        drop(change(&mut app, OWN, "01.02.2025", "80"));
-        let number = app.follow_up_gen;
-        end(&mut app, other.path());
-        // An answer that was on its way must not finish the list.
-        let answer = PensumMsg::BookingsRead(OWN, number, Ok(vec![]));
-        run(&mut app, Message::Pensum(answer)).await;
-        assert_eq!(app.pensum_follow_up(OWN), None, "{name}");
-        edited(&mut app, OWN, d(2025, 2, 1), "60").await;
-        let june = if name == "other weekly hours" {
-            "10.06.2025: 6.6 h, now 4.8 h"
-        } else {
-            "10.06.2025: 6.6 h, now 4.1 h"
-        };
-        let day = 0.6 * app.settings.total_weekly_hours / 5.0;
-        let march = format!("03.03.2025: 8.2 h, now {day:.1} h");
-        assert_eq!(lines(&app, OWN), [march.as_str(), june], "{name}");
-    }
+async fn an_unfinished_list_comes_back_after_a_change_of_another_computer() {
+    let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let bookings = [held(1, "2025-03-03", 8.2), held(2, "2025-06-10", 6.56)];
+    let (url, _, _) = harvest(&bookings, None);
+    let mut app = app(dir.path(), &url);
+    drop(change(&mut app, OWN, "01.02.2025", "80"));
+    let number = app.follow_up_gen;
+    end_named("a change of another computer")(&mut app, other.path());
+    // An answer that was on its way must not finish the list.
+    let answer = PensumMsg::BookingsRead(OWN, number, Ok(vec![]));
+    run(&mut app, Message::Pensum(answer)).await;
+    assert_eq!(app.pensum_follow_up(OWN), None);
+    edited(&mut app, OWN, d(2025, 2, 1), "60").await;
+    let expected = [
+        "03.03.2025: 8.2 h, now 4.9 h",
+        "10.06.2025: 6.6 h, now 4.1 h",
+    ];
+    assert_eq!(lines(&app, OWN), expected);
 }
 
-/// The list was read for the hours before the other change, so it finishes nothing.
+/// The hours to send are wrong then.
 #[tokio::test]
-async fn a_correction_that_ends_after_another_change_keeps_the_earlier_hours() {
+async fn a_correction_stops_at_a_change_of_another_computer_and_keeps_the_earlier_hours() {
     let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let bookings = [held(1, "2025-03-03", 8.2), held(2, "2025-06-10", 6.56)];
     let (url, log, _) = harvest(&bookings, None);
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.02.2025", "80").await;
     let correction = app.update(Message::Pensum(CORRECT));
-    let (_, _, end) = ENDS
-        .into_iter()
-        .find(|(name, ..)| *name == "a change of another computer")
-        .unwrap();
-    end(&mut app, other.path());
+    end_named("a change of another computer")(&mut app, other.path());
     finish(&mut app, correction).await;
-    assert_eq!(sent(&log), [patch(1, 6.56)]);
+    assert_eq!(sent(&log), []);
     assert!(!app.is_correcting_bookings());
     assert_eq!(app.pensum_follow_up(OWN), None);
     edited(&mut app, OWN, d(2025, 2, 1), "60").await;
     let expected = [
-        "03.03.2025: 6.6 h, now 4.9 h",
+        "03.03.2025: 8.2 h, now 4.9 h",
         "10.06.2025: 6.6 h, now 4.1 h",
     ];
     assert_eq!(lines(&app, OWN), expected);
@@ -1394,6 +1392,11 @@ const ENDS: [End; 7] = [
         drop(app.update(Message::Team(TeamMsg::RemoveMember(9))));
     }),
 ];
+
+fn end_named(name: &str) -> fn(&mut EasyHarvest, &Path) {
+    let (_, _, end) = ENDS.into_iter().find(|(end, ..)| *end == name).unwrap();
+    end
+}
 
 #[tokio::test]
 async fn an_answer_counts_only_for_the_person_and_the_change_it_was_read_for() {

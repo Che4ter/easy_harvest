@@ -1,0 +1,244 @@
+//! Corrections that something ends early, and entries that change while one runs.
+
+use super::*;
+
+/// Runs `task` and what follows from it until Harvest got `count` changes. The answer to the last
+/// one is still on its way and gets lost.
+async fn until_sent(app: &mut EasyHarvest, task: Task<Message>, log: &Log, count: usize) {
+    let mut waiting = messages(task).await;
+    while log.count("PATCH") < count {
+        let message = waiting.pop().expect("the correction goes on");
+        waiting.extend(messages(app.update(message)).await);
+    }
+}
+
+fn full_days() -> [Held; 2] {
+    [held(1, "2025-03-03", 8.2), held(2, "2025-03-10", 8.2)]
+}
+
+#[tokio::test]
+async fn a_save_during_a_correction_does_not_offer_the_corrected_booking_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, _) = harvest(&full_days(), None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    let correction = app.update(Message::Pensum(CORRECT));
+    until_sent(&mut app, correction, &log, 1).await;
+    changed(&mut app, OWN, "01.09.2025", "80").await;
+    assert_eq!(sent(&log), [patch(1, 4.1)]);
+    assert_eq!(lines(&app, OWN), ["10.03.2025: 8.2 h, now 4.1 h"]);
+    assert_eq!(unsure(&app, OWN), []);
+    press(&mut app).await;
+    assert_eq!(sent(&log)[1..], [patch(2, 4.1)]);
+    assert_eq!(app.pensum_follow_up(OWN), None);
+}
+
+#[tokio::test]
+async fn other_weekly_hours_during_a_correction_end_the_list_but_not_what_was_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, _) = harvest(&full_days(), None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    let correction = app.update(Message::Pensum(CORRECT));
+    until_sent(&mut app, correction, &log, 1).await;
+    weekly_hours(&mut app, "40").await;
+    changed(&mut app, OWN, "01.09.2025", "80").await;
+    assert_eq!(
+        app.pensum_follow_up(OWN),
+        None,
+        "nothing is left of the list"
+    );
+    weekly_hours(&mut app, "41").await;
+    // 4.1 h is half a day again, but the app made it out of a full one.
+    edited(&mut app, OWN, d(2025, 2, 1), "100").await;
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.1 h, now 8.2 h"]);
+    assert_eq!(unsure(&app, OWN), []);
+    assert_eq!(sent(&log), [patch(1, 4.1)]);
+}
+
+#[tokio::test]
+async fn a_corrected_full_day_stays_one_when_the_pensum_goes_back_and_forth() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, _) = harvest(&full_days(), Some((2, Fault::Refused)));
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    press(&mut app).await;
+    assert_eq!(lines(&app, OWN), ["10.03.2025: 8.2 h, now 4.1 h"]);
+    edited(&mut app, OWN, d(2025, 2, 1), "100").await;
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.1 h, now 8.2 h"]);
+    assert_eq!(unsure(&app, OWN), []);
+    edited(&mut app, OWN, d(2025, 2, 1), "50").await;
+    assert_eq!(lines(&app, OWN), ["10.03.2025: 8.2 h, now 4.1 h"]);
+    assert_eq!(unsure(&app, OWN), []);
+    assert_eq!(sent(&log), [patch(1, 4.1), patch(2, 4.1)]);
+}
+
+/// Of two half days the first was sent when the save came: only that one is decided.
+#[tokio::test]
+async fn a_booking_of_an_unsure_group_is_decided_once_it_was_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let two = [held(1, "2025-03-03", 4.1), held(2, "2025-03-10", 4.1)];
+    let (url, log, _) = harvest(&two, None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    let listed = app.pensum_follow_up(OWN).unwrap();
+    let (_, group) = listed.unsure[0].correct.clone().unwrap();
+    let correction = app.update(Message::Pensum(PensumMsg::CorrectBookings(group)));
+    until_sent(&mut app, correction, &log, 1).await;
+    changed(&mut app, OWN, "01.09.2025", "80").await;
+    assert_eq!(sent(&log), [patch(1, 2.05)]);
+    assert_eq!(lines(&app, OWN), Vec::<String>::new());
+    let left = unsure(&app, OWN);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].1, ["10.03.2025"]);
+    // 2.05 h is a full day at 25 %, and was half a day.
+    edited(&mut app, OWN, d(2025, 2, 1), "25").await;
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.0 h, now 1.0 h"]);
+}
+
+/// 4.1 h is a full day at 50 % and half a day at 100 %. The correction never came to the second.
+#[tokio::test]
+async fn every_pressed_booking_is_known_also_those_not_reached() {
+    let dir = tempfile::tempdir().unwrap();
+    let two = [held(1, "2025-03-03", 4.1), held(2, "2025-03-10", 4.1)];
+    let (url, log, _) = harvest(&two, Some((1, Fault::Refused)));
+    let mut app = app(dir.path(), &url);
+    app.settings.work_percentage = 0.5;
+    changed(&mut app, OWN, "01.02.2025", "80").await;
+    press(&mut app).await;
+    assert_eq!(sent(&log), [patch(1, 6.56)]);
+    edited(&mut app, OWN, d(2025, 2, 1), "100").await;
+    let full_days = [
+        "03.03.2025: 4.1 h, now 8.2 h",
+        "10.03.2025: 4.1 h, now 8.2 h",
+    ];
+    assert_eq!(lines(&app, OWN), full_days);
+    assert_eq!(unsure(&app, OWN), []);
+}
+
+/// Harvest may have changed it, and here it did.
+#[tokio::test]
+async fn a_change_without_an_answer_decides_a_booking_of_an_unsure_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let one = [held(1, "2025-03-03", 4.1)];
+    let (url, _, _) = harvest(&one, Some((1, Fault::Unanswered)));
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    press_group(&mut app, 0).await;
+    assert_eq!(app.pensum_follow_up(OWN), None);
+    // Half a day at 50 % is as long as a full one at 25 %.
+    edited(&mut app, OWN, d(2025, 2, 1), "25").await;
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.0 h, now 1.0 h"]);
+    assert_eq!(unsure(&app, OWN), []);
+}
+
+/// The reviewer's sequence: a full day booked at half the pensum while a locked one keeps the
+/// list open, then other weekly hours.
+#[tokio::test]
+async fn full_days_are_not_halved_after_other_weekly_hours() {
+    let dir = tempfile::tempdir().unwrap();
+    let locked = Held {
+        locked: true,
+        ..held(1, "2025-03-03", 8.2)
+    };
+    let (url, log, entries) = harvest(&[locked], None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    entries.lock().unwrap().push(held(2, "2025-03-10", 4.1));
+    weekly_hours(&mut app, "40").await;
+    assert_eq!(app.pensum_follow_up(OWN), None);
+    changed(&mut app, OWN, "01.09.2025", "80").await;
+    assert_eq!(app.pensum_follow_up(OWN), None);
+    press(&mut app).await;
+    assert_eq!(sent(&log), []);
+}
+
+/// What someone does to the second entry in Harvest while the first is corrected.
+type Edit = (&'static str, fn(&mut Vec<Held>));
+
+#[tokio::test]
+async fn an_entry_changed_during_the_correction_is_left_alone() {
+    let edits: [Edit; 6] = [
+        ("hours", |entries| entries[1].hours = 3.0),
+        ("task", |entries| entries[1].task = 98),
+        ("date", |entries| entries[1].date = "2025-03-11"),
+        ("lock", |entries| entries[1].locked = true),
+        ("timer", |entries| entries[1].running = true),
+        ("deleted", |entries| entries.retain(|e| e.id != 2)),
+    ];
+    for (name, edit) in edits {
+        let dir = tempfile::tempdir().unwrap();
+        let [first, second] = full_days();
+        let bookings = [first, second, held(3, "2025-03-17", 8.2)];
+        let (url, log, entries) = harvest(&bookings, None);
+        let mut app = app(dir.path(), &url);
+        app.settings.holiday_task_ids = vec![VACATION, 98];
+        changed(&mut app, OWN, "01.02.2025", "80").await;
+        let correction = app.update(Message::Pensum(CORRECT));
+        let mut waiting = messages(correction).await;
+        let mut is_edited = false;
+        while let Some(message) = waiting.pop() {
+            waiting.extend(messages(app.update(message)).await);
+            if log.count("PATCH") == 1 && !is_edited {
+                is_edited = true;
+                edit(&mut entries.lock().unwrap());
+            }
+        }
+        assert_eq!(sent(&log), [patch(1, 6.56), patch(3, 6.56)], "{name}");
+        assert!(!app.is_correcting_bookings(), "{name}");
+    }
+}
+
+/// Something ends the correction while a change is on its way: nothing more is sent or shown.
+#[tokio::test]
+async fn what_ends_a_running_correction_ends_its_requests() {
+    for (name, _, end) in ENDS.into_iter().filter(|(_, who, _)| *who == OWN) {
+        let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (url, log, _) = harvest(&full_days(), None);
+        let mut app = app(dir.path(), &url);
+        changed(&mut app, OWN, "01.07.2024", "80").await;
+        let correction = app.update(Message::Pensum(CORRECT));
+        let mut waiting = messages(correction).await;
+        while log.count("PATCH") < 1 {
+            let message = waiting.pop().expect("the correction goes on");
+            waiting.extend(messages(app.update(message)).await);
+        }
+        end(&mut app, other.path());
+        for message in waiting {
+            run(&mut app, message).await;
+        }
+        assert_eq!(sent(&log), [patch(1, 6.56)], "{name}");
+        assert!(!app.is_correcting_bookings(), "{name}");
+        assert!(lines(&app, OWN).is_empty(), "{name}");
+        let forgets = ["log out", "another folder", "an unusable history"].contains(&name);
+        assert_eq!(app.pensum.booked_parts.is_empty(), forgets, "{name}");
+    }
+}
+
+/// The first booking cannot be read right before its change.
+#[tokio::test]
+async fn an_error_before_the_first_change_stops_with_nothing_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log) = stub(move |request, _| {
+        if between(request, "from=") == between(request, "to=") {
+            return (503, String::new());
+        }
+        let is_year = between(request, "from=") == "2025-02-01";
+        let bookings = full_days().map(|entry| held_json(&entry)).to_vec();
+        entry_list(&if is_year { bookings } else { vec![] })
+    });
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "80").await;
+    let listed = lines(&app, OWN);
+    press(&mut app).await;
+    assert_eq!(sent(&log), []);
+    let left = app.pensum_follow_up(OWN).unwrap();
+    let stopped = "The correction stopped at 03.03.2025: API error (503)";
+    assert_eq!(left.problems, [stopped]);
+    assert_eq!(left.bookings, listed);
+    let reads = log.all();
+    let days = reads
+        .iter()
+        .filter(|r| between(r, "from=") == between(r, "to="));
+    assert_eq!(days.count(), 1, "the second is not tried");
+}

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::super::pensum_follow_up::FollowUp;
+use super::super::pensum_follow_up::{BookedParts, FollowUp};
 use super::super::person::Person;
 use super::HISTORY_UNUSABLE;
 use super::form::PensumEdit;
@@ -51,6 +51,8 @@ pub struct PensumState {
     pub(in crate::app) edit: Option<PensumEdit>,
     /// What was found after the last change of each person. Goes with the history that changed.
     pub(in crate::app) follow_ups: HashMap<Person, FollowUp>,
+    /// Which part of a day the bookings are that the user had corrected. Not stored.
+    pub(in crate::app) booked_parts: BookedParts,
 }
 
 impl PensumState {
@@ -78,6 +80,7 @@ impl PensumState {
             own_before: None,
             edit: None,
             follow_ups: HashMap::new(),
+            booked_parts: BookedParts::new(),
         }
     }
 

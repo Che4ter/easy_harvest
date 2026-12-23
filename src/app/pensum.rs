@@ -18,7 +18,7 @@ pub(super) use marks::{
 use super::profile::percentage_text;
 use super::startup::append_banner_once;
 use super::stores::save_store;
-use super::{Correction, EasyHarvest, Group, Message, Page, Person, Task, append_banner};
+use super::{CorrectionStep, EasyHarvest, Group, Message, Page, Person, Task, append_banner};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Percentage, StaleBooking, WorkHours};
 use easy_harvest_core::state::pensum_history::{ComputedCarryover, PensumHistory, PersonPensum};
@@ -86,7 +86,8 @@ pub enum PensumMsg {
     ReadBookingsAgain(Person),
     /// Give the bookings of a group in the list of the signed-in user their new hours in Harvest.
     CorrectBookings(Group),
-    BookingsCorrected(u64, Correction),
+    /// The answer to one step of that correction, with the number of the request.
+    CorrectionStep(u64, CorrectionStep),
     CloseFollowUp(Person),
 }
 
@@ -537,12 +538,12 @@ impl EasyHarvest {
             }
             PensumMsg::IgnoreOutside(who) => self.ignore_outside(who),
             PensumMsg::BookingsRead(who, number, found) => {
-                self.on_bookings_read(who, number, found);
+                return self.on_bookings_read(who, number, found);
             }
             PensumMsg::ReadBookingsAgain(who) => return self.read_bookings_again(who),
             PensumMsg::CorrectBookings(group) => return self.correct_bookings(&group),
-            PensumMsg::BookingsCorrected(number, correction) => {
-                return self.on_bookings_corrected(number, correction);
+            PensumMsg::CorrectionStep(number, step) => {
+                return self.on_correction_step(number, step);
             }
             PensumMsg::CloseFollowUp(who) => self.close_follow_up(who),
         }
