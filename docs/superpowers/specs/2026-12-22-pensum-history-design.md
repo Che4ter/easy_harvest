@@ -121,13 +121,15 @@ Settings → Profile. The label is "Pensum" everywhere (today also "Work percent
       [ + Pensum change ]
 
     Valid from  [ 01.07.2026 ]    New pensum  [ 80 ] %
-    From 1 July 2026 you work 6.6 h per day. Earlier days stay at 100 %.
+    From 1 July 2026 you work 6.6 h per day instead of 8.2 h. All other days stay as they are.
                                                        [ Cancel ]  [ Save ]
 
 - Proposed date: the first of next month. A date needs four year digits, must be after the first work day if one is set, and can exist once.
 - The row in force today is marked; a future one says "planned".
-- Changes before the first work day stay in the list, marked inactive, when that date moves later.
-- Editing "since start" warns: "This changes all days before 01.07.2026."
+- Changes before the first work day stay in the list when that date moves later. The last one before it is in force from the first work day
+  on; only one that is followed by another on or before that day is marked inactive.
+- The text under the form compares the pensum before and after the save, day by day from the first work day on, and names every period that
+  changes with its old and new hours. It is a warning when past days change, and says so when no work day changes.
 - The setup wizard keeps its one field; it sets `initial` only when no history exists. After reconnecting it shows the pensum read-only.
 - The profile form no longer writes the pensum; the list does. The team member card gets the same list.
 
