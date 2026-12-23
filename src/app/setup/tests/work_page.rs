@@ -331,6 +331,13 @@ async fn a_search_shows_the_tasks_that_match_and_forgets_no_answer() {
     }
     send(&mut app, search("")).await;
     assert_eq!(listed(&app).await.len(), 6);
+
+    // The page begins anew after the one with the folder.
+    for msg in [search("cube"), SetupMsg::Back, SetupMsg::Next] {
+        send(&mut app, msg).await;
+    }
+    assert_eq!(app.setup.step, Some(SetupStep::Work));
+    assert_eq!(listed(&app).await.len(), 6);
 }
 
 /// The shape of a real company, with invented names: one internal project with a task per kind of
@@ -358,6 +365,19 @@ async fn the_only_vacation_task_of_a_company_is_chosen_without_a_question() {
     assert!(fields(&app).await.is_empty(), "no search either");
     finish_from(&mut app, "01.01.2026").await;
     assert_eq!(saved(&computer).holiday_task_ids, [101]);
+}
+
+/// The page is in the middle of the window, so a list that shrinks would move the field away from
+/// whoever types in it.
+#[tokio::test]
+async fn nothing_moves_while_somebody_searches() {
+    let (_computer, mut app) = work_page(vec![chores(6)]).await;
+    let labels = [QUESTION, "My task is not in the list", "Back"];
+    let before = button_places(&app, 520.0, &labels).await;
+    for typed in ["cafe", "companion cube"] {
+        send(&mut app, SetupMsg::TaskSearched(typed.into())).await;
+        assert_eq!(button_places(&app, 520.0, &labels).await, before, "{typed}");
+    }
 }
 
 // ── The buttons ──────────────────────────────────────────────────────────────

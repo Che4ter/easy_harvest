@@ -92,6 +92,7 @@ async fn a_folder_that_is_set_up_asks_nothing() {
     ] {
         assert_shown(&app, text).await;
     }
+    assert!(app.can_change_carryover(), "these are real settings");
     assert_eq!(files(first.path()), before);
     send(&mut app, SetupMsg::Next).await;
     assert_eq!((step(&app).0, &app.page), (None, &Page::Day));

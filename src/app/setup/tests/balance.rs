@@ -517,6 +517,8 @@ async fn a_save_that_fails_halfway_leaves_a_known_history_as_it_was() {
     std::fs::create_dir(dir.join("settings.json")).unwrap();
     drop(app.save_setup());
     assert_eq!(json(&dir, HISTORY), before);
+    // The usual values in memory are again nobody's settings.
+    assert!(!app.can_change_carryover());
     std::fs::remove_dir(dir.join("settings.json")).unwrap();
     run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
     assert_eq!(app.setup.step, Some(SetupStep::Check));

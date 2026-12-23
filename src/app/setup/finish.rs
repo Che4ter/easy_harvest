@@ -109,9 +109,9 @@ impl EasyHarvest {
             }
         };
         if is_setup {
-            // The start below begins them again, with everything that is in the folder.
+            // The start begins them again, with everything that is in the folder: each new job takes
+            // the place of the one before.
             drop(jobs);
-            self.carryover_jobs.stop_all();
             return self.start_with_folder();
         }
         self.setup.is_changing = false;

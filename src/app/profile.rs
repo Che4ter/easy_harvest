@@ -515,4 +515,28 @@ mod tests {
             assert_eq!(shown, (refused.clone(), start), "{text:?}");
         }
     }
+
+    /// Results of later years were calculated with what was there before.
+    #[test]
+    fn other_typed_days_let_the_years_after_them_be_calculated_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        app.fill_profile_form();
+        for (days, mark) in [(3.0, Some(2025)), (3.0, None), (4.0, Some(2025))] {
+            let mut profile = app.settings_form.validate_profile().unwrap();
+            profile.brought_along = Some(crate::app::carryover_form::BroughtAlong {
+                year: 2025,
+                overtime_hours: 12.5,
+                vacation_days: days,
+            });
+            let change = app.enter_profile(&profile);
+            app.change_history(|history| {
+                change.apply(history);
+                let own = entry_mut(history, Person::Own).unwrap();
+                assert_eq!(own.recalculate_from, mark, "{days}");
+                own.recalculate_from = None;
+            })
+            .unwrap();
+        }
+    }
 }
