@@ -1158,16 +1158,6 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
                 radius: 0.0.into(),
                 ..Default::default()
             },
-            shadow: iced::Shadow {
-                color: Color {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
-                    a: 0.25,
-                },
-                offset: iced::Vector::new(0.0, 4.0),
-                blur_radius: 10.0,
-            },
             ..Default::default()
         })
         .padding([10, 16])

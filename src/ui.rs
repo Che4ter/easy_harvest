@@ -671,23 +671,16 @@ pub fn dropdown_container_style(_: &iced::Theme) -> container::Style {
     }
 }
 
-/// Card container style — `SURFACE_RAISED` bg, rounded, with subtle shadow.
+/// Card container style — `SURFACE_RAISED` bg, rounded.
+///
+/// Nothing has a shadow: without a graphics card it is drawn wrongly
+/// (`tests/software_renderer.rs`).
 pub fn card_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
         border: Border {
             radius: 10.0.into(),
             ..Default::default()
-        },
-        shadow: iced::Shadow {
-            color: Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.20,
-            },
-            offset: iced::Vector::new(0.0, 2.0),
-            blur_radius: 8.0,
         },
         ..Default::default()
     }
@@ -701,16 +694,6 @@ pub fn card_style_bordered(border_color: Color) -> container::Style {
             color: border_color,
             width: 1.0,
             radius: 10.0.into(),
-        },
-        shadow: iced::Shadow {
-            color: Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.20,
-            },
-            offset: iced::Vector::new(0.0, 2.0),
-            blur_radius: 8.0,
         },
         ..Default::default()
     }
@@ -743,23 +726,13 @@ pub fn strip_style(_: &iced::Theme) -> container::Style {
     }
 }
 
-/// List row container style — `SURFACE_RAISED` bg, 8px radius, subtle shadow.
+/// List row container style — `SURFACE_RAISED` bg, 8px radius.
 pub fn list_row_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
         border: Border {
             radius: 8.0.into(),
             ..Default::default()
-        },
-        shadow: iced::Shadow {
-            color: Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.18,
-            },
-            offset: iced::Vector::new(0.0, 1.0),
-            blur_radius: 4.0,
         },
         ..Default::default()
     }
