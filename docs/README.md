@@ -3,13 +3,17 @@
 # Documentation
 
 Every current document is listed here with its Diátaxis type
-(https://diataxis.fr/). Read the current ones; history is for archaeology. For users and IT departments:
-[README](../README.md) and [SECURITY.md](../SECURITY.md) in the repository root.
+(https://diataxis.fr/). Read the current ones; history is for archaeology. The
+[README](../README.md) and [SECURITY.md](../SECURITY.md) are in the repository root.
 
 ## Current
 
 | Document | Type | Audience | Covers |
 |---|---|---|---|
+| [usage.md](usage.md) | how-to | users | updates, data folder, pensum, vacation days, carryover, bookings, team lead mode |
+| [it.md](it.md) | reference | IT departments | rollout, updates off, addresses, proxy, certificates, release files, paths |
+| [uninstall.md](uninstall.md) | how-to | users, IT departments | removing the app, with or without the records |
+| [development.md](development.md) | how-to | developers | building, cross-compiling, releasing |
 | [roadmap.md](roadmap.md) | record | everyone | what is done, what waits for a release, what is planned |
 | [decisions/README.md](decisions/README.md) | record | everyone, reviewers first | decision log (MADR) |
 | [architecture/README.md](architecture/README.md) | explanation | developers, agents | lean arc42 map |

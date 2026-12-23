@@ -10,7 +10,7 @@ A fix is published as a new release. Older versions are not changed.
 
 ## What the app keeps, and where
 
-The paths per system are in the [README](README.md#where-things-are).
+The paths per system are in [docs/it.md](docs/it.md#where-things-are).
 
 | What | Where | Notes |
 |---|---|---|
@@ -24,7 +24,7 @@ The paths per system are in the [README](README.md#where-things-are).
 | Log: errors and warnings with file paths and the addresses of failed requests, without the user and the dates asked for; no token and no answers from Harvest, except the name of a product the app does not know | log folder, 14 daily files | |
 
 - The files are **not encrypted**. On Linux and macOS the app creates its data files and folders for the user alone (0600 and 0700), and at the start it takes the rights of other users from those an older version made. A data folder that also holds other things keeps its rights; the app's files in it do not. On Windows the rights of the folder apply.
-- If the data folder is synced (OneDrive, Dropbox), all of it except the token goes to that service. On Windows the suggested folder lies in OneDrive if there is a folder named exactly `OneDrive`. The folder of a company account has another name and is not suggested.
+- If the data folder is synced (OneDrive, Dropbox), all of it except the token goes to that service. On Windows the app suggests a folder in the company's OneDrive, or in one named exactly `OneDrive`, if there is one.
 - Harvest time entries are held in memory only.
 - In team lead mode a Harvest administrator can pick members from the list of the company's Harvest users. The app loads it once the settings are open and holds it in memory only. An older version kept it with names and e-mail addresses in `cache/company_users.json`; the app deletes this file at the start. Copies may remain in the history of a synced folder.
 - A file that cannot be read is kept beside the new one as `*.json.corrupt`.
@@ -40,7 +40,7 @@ There is no telemetry and no server of this project. The app itself talks to thr
 | Harvest, `id.getharvest.com` | the token; the answer holds your name, e-mail address and accounts, and only the account ID is kept | when you connect or choose another account |
 | GitHub, `api.github.com`, `github.com` and its download server | the version of the app, and like every request the IP address. Nothing from Harvest and no name | the update check at the start and once a day, or an hour later if it failed; and the download you start |
 
-The file `updates-off` beside the program stops all requests to GitHub ([README](README.md#for-it-departments)).
+The file `updates-off` beside the program stops all requests to GitHub ([docs/it.md](docs/it.md#switching-updates-off)).
 
 ## Updates, and what is missing
 

@@ -1,4 +1,4 @@
-<!-- hand-written · loads always · how to cut a release; detail in README.md "Releasing" and docs/architecture/runtime.md (Self-update) -->
+<!-- hand-written · loads always · how to cut a release; detail in docs/development.md "Releasing" and docs/architecture/runtime.md (Self-update) -->
 # Releasing
 
 - A release is a pushed tag and nothing else: `vX.Y.Z` (stable) or `vX.Y.Z-beta.N` (test version, N ≥ 1, no leading zeros). Never bump the version in `Cargo.toml` by hand and never commit a version bump for a release; the release workflow writes the tag's version into its own checkout (`scripts/apply-release-version.sh`).
