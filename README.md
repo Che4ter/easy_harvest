@@ -85,7 +85,7 @@ A check that fails shows no message; the reason is in the [log](#where-things-ar
 
 ## For IT departments
 
-**Switching updates off.** Put a file named `updates-off` (no extension, any content) into the folder of the program file. The app then makes no request to GitHub, offers no version, and its settings say "Updates are managed by your IT." This is for Windows and Linux. On macOS do not put the file into `Easy Harvest.app`: it would break the signature of the app. The app for macOS installs no update by itself in any case; it only shows a link.
+**Switching updates off.** Put a file named `updates-off` (no extension, any content) into the folder of the program file. The app then makes no request to GitHub, offers no version, and its settings say "Updates are managed by your IT." On macOS put the file beside `Easy Harvest.app`, for example into `/Applications`, not into the app: that would break its signature.
 
 **Addresses.** All requests use HTTPS on port 443:
 

@@ -3,8 +3,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// A file of this name beside the program file switches updates off, whatever it holds. It is for
-/// an IT department that installs the app and its new versions itself.
+/// A file of this name beside the program file, or beside the macOS bundle, switches updates off,
+/// whatever it holds. It is for an IT department that installs the app and its new versions itself.
 pub const UPDATES_OFF: &str = "updates-off";
 
 /// The program file of an installed app.
@@ -34,17 +34,20 @@ impl Installation {
         &self.program
     }
 
-    /// Whether [`UPDATES_OFF`] lies beside the program file.
+    /// Whether [`UPDATES_OFF`] lies in the folder of the app.
     ///
     /// A file that cannot be looked at counts as there: only a missing one leaves updates on.
     pub fn updates_are_off(&self) -> bool {
-        let found = self.program.with_file_name(UPDATES_OFF).symlink_metadata();
+        let Some(folder) = self.folder() else {
+            return false;
+        };
+        let found = folder.join(UPDATES_OFF).symlink_metadata();
         !matches!(found, Err(e) if e.kind() == io::ErrorKind::NotFound)
     }
 
-    /// The folder an update has to write to: the program's, or the one around its macOS bundle
-    /// (`Name.app/Contents/MacOS/program`).
-    fn replaced_in(&self) -> Option<&Path> {
+    /// The folder the app lies in, which an update has to write to: the program's, or the one
+    /// around its macOS bundle (`Name.app/Contents/MacOS/program`).
+    fn folder(&self) -> Option<&Path> {
         let folder = self.program.parent()?;
         let bundle = folder
             .ends_with("Contents/MacOS")
@@ -60,7 +63,7 @@ impl Installation {
 
     /// Whether an update could be put in place, tried with a file that is removed again.
     pub fn can_replace_itself(&self) -> bool {
-        let Some(folder) = self.replaced_in() else {
+        let Some(folder) = self.folder() else {
             return false;
         };
         let tried = create_and_remove(&folder.join(test_file_name()));
@@ -111,6 +114,16 @@ mod tests {
         }
         std::fs::remove_file(&marker).unwrap();
         assert!(!app.updates_are_off());
+    }
+
+    /// A file inside the bundle would break its signature, and a new version would remove it.
+    #[test]
+    fn beside_an_app_bundle_the_file_counts_and_inside_it_does_not() {
+        let (dir, app) = installed("Easy Harvest.app/Contents/MacOS/easy_harvest");
+        std::fs::write(app.program.with_file_name(UPDATES_OFF), "").unwrap();
+        assert!(!app.updates_are_off());
+        std::fs::write(dir.path().join(UPDATES_OFF), "").unwrap();
+        assert!(app.updates_are_off());
     }
 
     /// What it points to may be out of reach for the user.
@@ -185,7 +198,7 @@ mod tests {
             ("tools/Contents/MacOS/easy_harvest", "tools/Contents/MacOS"),
         ] {
             let app = Installation::at(program.into());
-            assert_eq!(app.replaced_in(), Some(Path::new(folder)), "{program}");
+            assert_eq!(app.folder(), Some(Path::new(folder)), "{program}");
         }
     }
 }
