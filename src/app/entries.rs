@@ -380,17 +380,10 @@ impl EasyHarvest {
     /// Removes the entry from the list and its hours from the budget bookings.
     fn on_deleted(&mut self, id: i64, result: Result<(), String>) -> Task<Message> {
         self.booking.end_deletion(id);
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
-        match result {
-            Ok(()) => {
-                self.mark_booked_pages_stale();
-                let old = self.entries.iter().find(|e| e.id == id).cloned();
-                self.apply_booking_to_budgets(old.as_ref(), None);
-                self.entries.retain(|e| e.id != id);
-            }
-            Err(e) => self.error_banner = Some(e),
+        if self.take_own_answer(result).is_some() {
+            let old = self.entries.iter().find(|e| e.id == id).cloned();
+            self.apply_booking_to_budgets(old.as_ref(), None);
+            self.entries.retain(|e| e.id != id);
         }
         Task::none()
     }
@@ -430,54 +423,40 @@ impl EasyHarvest {
 
     /// Stores the started entry as the only running one; ignores responses for another date.
     fn on_timer_started(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
-        if self.impersonating.is_some() {
+        let Some(updated) = self.take_own_answer(result) else {
+            return Task::none();
+        };
+        // discard responses for entries that belong to a
+        // different date — the user navigated away while the request
+        // was in flight, so these entries are no longer displayed.
+        if updated.spent_date != self.current_date.iso() {
             return Task::none();
         }
-        match result {
-            Ok(updated) => {
-                self.mark_booked_pages_stale();
-                // discard responses for entries that belong to a
-                // different date — the user navigated away while the request
-                // was in flight, so these entries are no longer displayed.
-                let current = self.current_date.iso();
-                if updated.spent_date != current {
-                    return Task::none();
-                }
-                self.booking.hours_read_at = self.now_stamp;
-                // Harvest allows only one running timer at a time;
-                // clear is_running on all other entries so the UI stays
-                // consistent with the server state.
-                for e in &mut self.entries {
-                    if e.id == updated.id {
-                        *e = updated.clone();
-                    } else {
-                        e.is_running = false;
-                    }
-                }
+        self.booking.hours_read_at = self.now_stamp;
+        // Harvest allows only one running timer at a time;
+        // clear is_running on all other entries so the UI stays
+        // consistent with the server state.
+        for e in &mut self.entries {
+            if e.id == updated.id {
+                *e = updated.clone();
+            } else {
+                e.is_running = false;
             }
-            Err(e) => self.error_banner = Some(e),
         }
         Task::none()
     }
 
     /// Stores the stopped entry; ignores responses for another date.
     fn on_timer_stopped(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
-        if self.impersonating.is_some() {
+        let Some(updated) = self.take_own_answer(result) else {
+            return Task::none();
+        };
+        // discard stale responses for a different date.
+        if updated.spent_date != self.current_date.iso() {
             return Task::none();
         }
-        match result {
-            Ok(updated) => {
-                self.mark_booked_pages_stale();
-                // discard stale responses for a different date.
-                let current = self.current_date.iso();
-                if updated.spent_date != current {
-                    return Task::none();
-                }
-                if let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id) {
-                    *e = updated;
-                }
-            }
-            Err(e) => self.error_banner = Some(e),
+        if let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id) {
+            *e = updated;
         }
         Task::none()
     }

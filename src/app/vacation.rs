@@ -426,17 +426,10 @@ impl EasyHarvest {
     /// Removes the entry and recomputes the vacation summary.
     fn on_vacation_entry_deleted(&mut self, id: i64, result: Result<(), String>) -> Task<Message> {
         self.booking.end_deletion(id);
-        self.mark_booked_pages_stale();
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
-        match result {
-            Ok(()) => {
-                self.close_delete_question(Person::Own, ListEntry::Booking(id));
-                self.vacation.entries.retain(|e| e.id != id);
-                self.recompute_vacation_summary();
-            }
-            Err(e) => self.error_banner = Some(e),
+        if self.take_own_answer(result).is_some() {
+            self.close_delete_question(Person::Own, ListEntry::Booking(id));
+            self.vacation.entries.retain(|e| e.id != id);
+            self.recompute_vacation_summary();
         }
         Task::none()
     }
