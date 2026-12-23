@@ -1,8 +1,8 @@
 # Pensum history and half vacation days: design
 
 **Date:** 2026-12-22
-**Status:** reviewed and approved by the owner (2026-12-22); amended the same day while planning (changes as a map, adopted carryover, way out of
-an unusable file)
+**Status:** built (2026-12-23), not released. Approved by the owner (2026-12-22) and amended while planning and building; the text says what is built.
+Decision record: [ADR-0007](../../decisions/0007-pensum-history.md)
 **Size:** project
 
 ## Why
@@ -107,8 +107,8 @@ changed anything. Such a value is replaced only by a recalculation the user star
 
 **What the user is told after saving a change**, because the app cannot know which is right:
 
-- vacation already booked on or after the date with the old hours ("3 to 7 August: 8.2 h per day, now 6.6 h"), with "Correct these bookings";
-  locked entries are only listed;
+- vacation already booked on or after the date with the old hours ("03.08.2026 to 07.08.2026: 8.20 h per day, now 6.56 h"), with "Correct 5 bookings in Harvest";
+  a booking that may be right already has its own button; locked entries are only listed;
 - manual overtime adjustments and typed carryovers in the affected years, which may have been workarounds for the missing history.
 
 ## Screen
@@ -143,7 +143,11 @@ Settings → Profile. The label is "Pensum" everywhere (today also "Work percent
 
 ## Known limits (release notes)
 
-Someone who goes back to v1.13.0 keeps the file, but sees the old, wrong balance there.
+- Someone who goes back to v1.13.0 keeps the file, but sees the old, wrong balance there.
+- The list of bookings to correct is not kept over a restart. After a restart a half day left open at a change from 100 to 50 % counts as a
+  full day.
+- A full day booked by hand on a half holiday, such as 8.2 h on 24 December, is not listed.
+- A carryover typed in v1.13.0 while this version is closed reaches the years after it only with "Recalculate All".
 
 ## Decisions of the owner
 

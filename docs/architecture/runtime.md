@@ -1,4 +1,4 @@
-> **Status (2026-12-17):** current — runtime view of startup, booking time and self-update in easy_harvest 1.12.0 (arc42 chapter 6).
+> **Status (2026-12-23):** current — runtime view of startup, booking time and self-update in easy_harvest 1.12.0 (arc42 chapter 6).
 
 # Runtime view
 
@@ -50,10 +50,11 @@ not known, a page load asks for it first, and its arrival loads the open page.
 `start_carryover_job` (`src/app/carryover.rs`) is the one way a carryover is calculated: at
 start, when the year changes while the app runs, after a change of the data folder, after a change
 of the pensum, the first work day or the full-time week, after a carryover was typed or deleted,
-after vacation bookings were corrected, and for "Recalculate All". One job per person reads all years it needs in one task, in order, each
-continuing from the one before; `years_to_compute` says which. Members are calculated only in team
-lead mode and one after the other, so the 100 requests Harvest allows in 15 seconds last; a 429 is
-waited for by the client.
+after vacation bookings were corrected, and for "Recalculate All". One job per person reads all
+years it needs in one task, in order, each continuing from the one before; `years_to_compute` says
+which. Members are calculated only in team lead mode, and all of them when it is switched on. They
+are calculated one after the other, so the 100 requests Harvest allows in 15 seconds last; a 429
+is waited for by the client.
 
 1. What changes a past year first sets the mark `recalculate_from` in the pensum history. For the
    pensum `change_history` does that itself.
@@ -62,8 +63,10 @@ waited for by the client.
 3. The answer replaces all its years together with `computed_for` and removes the mark. An answer
    counts only for the job that runs now: a newer job, log out, another data folder and removing
    the member stop the requests and drop the answer. After an error nothing is stored, the mark
-   stays and the banner says so. The next start tries again, and while the app runs each new day
-   does so once for the persons whose last job failed.
+   stays and the banner says so. An answer that cannot be saved counts as an error too. The next
+   start tries again, and while the app runs each new day does so once for the persons whose last
+   job failed. The banner has one line for the user and one for the whole team. A new cause
+   replaces the user's line, and a success removes only these lines.
 4. The save also reads what another computer wrote meanwhile: the history, the settings and the
    team. When the pensum, the first work day, the full-time week or a typed carryover is not what
    the job used, the years are marked and the job runs once more, not a third time.
@@ -74,6 +77,15 @@ the settings thus counts from the current year on; only "Recalculate All" and de
 use it for past years.
 
 Until the answer arrives the old values are shown with "Carryover is being updated".
+
+## A member removed on another computer
+
+In the merge of the team file a change made here wins over a removal made there, so any save for
+a member who is gone would bring them back. Whoever changes something for a member therefore asks
+`is_still_in_team` first (`src/app/team/removed.rs`), which takes over the team file. When the
+member is gone, their form closes, their requests stop and the banner says that nothing was changed
+for them. The answer of a carryover job is dropped without a message. Viewing a member who is gone
+ends.
 
 ## After a pensum change
 
@@ -108,9 +120,10 @@ A correction goes this way, whichever button started it
    follows also when the correction or the app ends early.
 3. One booking after the other is read again and then gets its new hours, only the hours. It is
    left alone when its hours, task, date, lock or timer are no longer as listed, when it is gone,
-   or when it is no vacation by the settings of that moment. Each request is a step of its own in `update` (`CorrectionStep`). The correction stops at
-   the first error, and nothing more is sent after a change of another computer. In the end the
-   list is read once more and shows what is left, with the reason.
+   or when it is no vacation by the settings of that moment. Each request is a step of its own in
+   `update` (`CorrectionStep`). The correction stops at the first error, and nothing more is sent
+   after a change of another computer. In the end the list is read once more and shows what is
+   left, with the reason.
 4. The app remembers which part of a day each of these bookings is (`BookedPart`), with the hours it
    has: those it was listed with, and those it got once Harvest confirmed the change. Both count
    only while the outcome of a change is unknown. While the booking has these hours it is only
@@ -139,10 +152,10 @@ After an error while reading, the list shows the reason with "Try again".
 
 ## The first message after midnight
 
-`update` reads the clock before each message. When the date moved forward it copies the pensum
-now in force into the fields older versions read (`follow_pensum_since`), runs the midnight
-split, then the message, and only then moves an idle day view to the new day, so a click acts on
-the day the user saw. The view stays when a form, an edit or a delete question is open or the
+`update` reads the clock before each message. When the date moved forward it takes over the team
+file, copies the pensum now in force into the fields older versions read (`follow_pensum_since`),
+runs the midnight split, then the message, and only then moves an idle day view to the new day, so
+a click acts on the day the user saw. The view stays when a form, an edit or a delete question is open or the
 message chose a date itself. When the year changed, the carryover jobs start last; on any other
 new day only the failed ones do. The clock tick also runs while only the tray icon is shown (once a
 minute), so the tray menu follows the new day.
@@ -181,8 +194,8 @@ opened.
 `days_to_book` (`src/app/vacation_booking.rs`) lists the days of the range with their hours: those
 from the first work day on that expect work, so a half holiday is booked with half a day. The form
 announces this list and the booking sends it. `book_all_or_undo` reads the range first. Days that
-would hold more vacation than their target are named, and nothing is booked until the user presses
-"Book anyway".
+would hold more vacation than their target, which the list holds too, are named, and nothing is
+booked until the user presses "Book anyway".
 Then it creates one entry per day. When one fails it deletes the created ones, reads the range again
 and names the days that are left. One booking runs at a time, whatever form is open.
 

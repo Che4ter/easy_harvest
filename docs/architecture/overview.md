@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — introduction, constraints and context of easy_harvest 1.12.0 (arc42 chapters 1 to 3).
+> **Status (2026-12-23):** current — introduction, constraints and context of easy_harvest 1.12.0 (arc42 chapters 1 to 3).
 
 # Overview
 
@@ -7,7 +7,9 @@
 easy_harvest is a desktop app for time tracking against the Harvest service
 (https://www.getharvest.com). It shows the day's time entries, runs a
 work-day timer (start, break, end), books time to projects and tasks, and
-computes overtime, holiday and project-budget statistics. A team-lead view
+computes overtime, holiday and project-budget statistics. Overtime and vacation use the pensum of
+each day: a pensum change has a date, and the changes form a history
+([ADR-0007](../decisions/0007-pensum-history.md)). A team-lead view
 lists team members and can show a member's entries (impersonation).
 
 It is one Cargo package with a library (`easy_harvest`) and a binary of the
@@ -31,6 +33,6 @@ same name. The binary only starts the app; everything else lives in the library.
 | Harvest API (`api.harvestapp.com/v2`) | out | time entries, timers, projects, budgets, users, company |
 | GitHub releases API and release assets | out | update check, download of the new binary and its SHA-256 digest |
 | OS keyring | in/out | the Harvest API token |
-| Data directory (JSON files) | in/out | settings, work days, favorites, templates, caches (see [building-blocks.md](building-blocks.md)) |
+| Data directory (JSON files) | in/out | settings, pensum history, work days, favorites, templates, caches (see [building-blocks.md](building-blocks.md)) |
 | OS autostart and desktop integration | out | autostart entry, freedesktop icon |
 | Default browser | out | opens the releases page and Harvest links |

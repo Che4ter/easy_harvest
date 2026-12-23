@@ -11,7 +11,7 @@ A desktop app for quickly booking and reviewing time entries in [Harvest](https:
 - **Billable overview** — per-project billable breakdown for the year, filterable by month
 - **Project budgets** — define hour budgets across one or more projects and track usage with a live progress bar
 - **Entry templates** — save project+task+notes combinations for entries you book often (e.g. "Travel Luzern-Olten")
-- **Settings** — work profile (weekly hours, percentage, vacation days), carryover values, Swiss public holidays, data folder, and launch-at-startup
+- **Settings** — work profile (weekly hours, vacation days), the pensum with its changes by date, carryover values, Swiss public holidays, data folder, and launch-at-startup
 
 The API token is stored in the system keyring (GNOME Keyring, KWallet, Windows Credential Manager, macOS Keychain). It is never written to disk in plain text: if the keyring is unavailable, the token is kept only until the app is closed.
 
@@ -111,7 +111,7 @@ The app offers a beta only to users who turned on **Settings → Receive test ve
 
 ## Data
 
-All state (settings, favorites, work day records, templates, overtime adjustments, project budgets) is stored as JSON in the data folder you choose during setup. Pointing this at a OneDrive or Dropbox folder syncs everything across devices. A change is applied to what the file holds at that moment, so the changes of two computers both stay.
+All state (settings, pensum history, favorites, work day records, templates, overtime adjustments, project budgets) is stored as JSON in the data folder you choose during setup. Pointing this at a OneDrive or Dropbox folder syncs everything across devices. A change is applied to what the file holds at that moment, so the changes of two computers both stay.
 
 Changing the data folder in Settings copies all existing files to the new location. If that folder already holds Easy Harvest data, that data is used instead and nothing is overwritten. The files in the previous folder stay where they are.
 
@@ -122,5 +122,7 @@ Only one copy of the app runs per user on a computer.
 - Swiss public holidays (central cantons) are used for working day calculations and vacation entry creation.
 - Expected hours per day are the full-time weekly hours × the pensum of that day, divided by 5.
 - **Settings → Pensum** lists the pensum since the start and every change with its date. A change can be entered ahead; earlier days keep their pensum, and the carryover of past years is calculated again when a change affects them. A team lead keeps the same list for each member; it does not change the member's own app.
+- Vacation days that were not taken stay days when the pensum changes. Another number of vacation days per year counts from the current year on; **Recalculate All** applies it to past years too.
+- A balance of half a hundredth of an hour or less is shown as 0.00, because Harvest keeps two decimals.
 - After a pensum change the app lists vacation that is still booked with the old hours. "Correct … bookings in Harvest" gives your own bookings the new hours. A booking that may be right already, for example 4.1 h after a change from 100 to 50 %, is left out and has its own button. Locked ones and those of team members are only listed. Manual adjustments and typed carryovers in the affected years are named too, because they may no longer be right.
 - Harvest API entries that are locked or billed cannot be edited from the app.

@@ -1,4 +1,4 @@
-> **Status (2026-12-17):** current — the docs index, docs format 1. Playbook: [agent-buenzli](https://github.com/Che4ter/agent-buenzli) docs format 1 (release 0.5.0).
+> **Status (2026-12-23):** current — the docs index, docs format 1. Playbook: [agent-buenzli](https://github.com/Che4ter/agent-buenzli) docs format 1 (release 0.5.0).
 
 # Documentation
 
@@ -20,6 +20,7 @@ Every current document is listed here with its Diátaxis type
 | [decisions/0004-error-handling.md](decisions/0004-error-handling.md) | record | everyone, reviewers first | ADR-0004: error types per layer, reporting, logging |
 | [decisions/0005-time-handling.md](decisions/0005-time-handling.md) | record | everyone, reviewers first | ADR-0005: jiff behind a time facade, injected clock |
 | [decisions/0006-crate-structure.md](decisions/0006-crate-structure.md) | record | everyone, reviewers first | ADR-0006: crate structure (accepted) |
+| [decisions/0007-pensum-history.md](decisions/0007-pensum-history.md) | record | everyone, reviewers first | ADR-0007: the pensum history and its file |
 | [quality/baseline-2026-12-16.md](quality/baseline-2026-12-16.md) | record | developers | quality baseline before the rebuild |
 | [quality/checkpoint-1.md](quality/checkpoint-1.md) | record | developers, owner | plan 1 checkpoint: numbers against the baseline, decisions, open questions |
 | [quality/checkpoint-1-measurements.md](quality/checkpoint-1-measurements.md) | record | developers | generated measurements for checkpoint 1 |
@@ -27,6 +28,7 @@ Every current document is listed here with its Diátaxis type
 | [quality/checkpoint-2-measurements.md](quality/checkpoint-2-measurements.md) | record | developers | generated measurements for checkpoint 2 |
 | [superpowers/specs/2026-12-16-rust-quality-design.md](superpowers/specs/2026-12-16-rust-quality-design.md) | record | developers | design of the Rust quality rebuild |
 | [superpowers/specs/2026-12-17-crate-split-design.md](superpowers/specs/2026-12-17-crate-split-design.md) | record | developers | design of the crate split (ADR-0006) |
+| [superpowers/specs/2026-12-22-pensum-history-design.md](superpowers/specs/2026-12-22-pensum-history-design.md) | record | developers | design of the pensum history and of half vacation days (ADR-0007) |
 | [superpowers/plans/2026-12-16-rust-quality-foundation.md](superpowers/plans/2026-12-16-rust-quality-foundation.md) | record | developers | plan 1 of the rebuild: foundation |
 | [superpowers/plans/2026-12-16-rust-quality-plan-2-rebuild.md](superpowers/plans/2026-12-16-rust-quality-plan-2-rebuild.md) | record | developers | plan 2 of the rebuild: rebuild themes |
 | [superpowers/specs/2026-08-18-team-lead-view-design.md](superpowers/specs/2026-08-18-team-lead-view-design.md) | record | developers | team lead view |
