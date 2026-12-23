@@ -3264,8 +3264,9 @@ fn booking_moves_managed_totals() {
 
 mod token_storage {
     use super::*;
+    use crate::app::startup::load_token;
     use easy_harvest_store::token::fake::MemoryStore;
-    use easy_harvest_store::token::legacy_file_path;
+    use easy_harvest_store::token::{CredentialStore, legacy_file_path};
 
     fn connect(app: &mut EasyHarvest) {
         app.settings_form.token_input = ApiToken::new("secret-token");
@@ -3394,6 +3395,49 @@ mod token_storage {
         assert!(notice.contains("store locked"), "notice: {notice:?}");
         assert!(app.client.is_none());
         assert_eq!(app.page, Page::Settings);
+    }
+
+    /// The credential store of a Linux without a keyring.
+    #[derive(Debug)]
+    struct NoKeyring;
+
+    impl CredentialStore for NoKeyring {
+        fn get(&self) -> keyring::Result<ApiToken> {
+            Err(keyring::Error::NoDefaultStore)
+        }
+
+        fn set(&self, _: &ApiToken) -> keyring::Result<()> {
+            Err(keyring::Error::NoDefaultStore)
+        }
+
+        fn delete(&self) -> keyring::Result<()> {
+            Err(keyring::Error::NoDefaultStore)
+        }
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_read_is_no_problem_before_the_first_settings() {
+        let locked = MemoryStore::broken();
+        for store in [&locked as &dyn CredentialStore, &NoKeyring] {
+            for (settings_exist, is_told) in [(false, false), (true, true)] {
+                let dir = tempfile::tempdir().unwrap();
+                if settings_exist {
+                    let settings = Settings::new(dir.path().to_path_buf());
+                    easy_harvest_store::settings::save(&settings).unwrap();
+                }
+                let stores = startup(dir.path());
+                let mut app = EasyHarvest::test_instance(dir.path());
+                app.apply_token_load(load_token(store, dir.path(), stores.is_first_start));
+                assert_eq!(
+                    app.token_notice.is_some(),
+                    is_told,
+                    "{:?}",
+                    app.token_notice
+                );
+                assert!(app.client.is_none());
+                assert_eq!(app.page, Page::Settings);
+            }
+        }
     }
 
     /// The old file is gone after it was read, so this is the only time the user is told.
@@ -3950,7 +3994,7 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
 // ── validation error texts (ADR-0004: Display equals the old string) ───────
 
 #[test]
-fn profile_error_texts_are_unchanged() {
+fn profile_error_texts() {
     let text = |w: &str, h: &str, f: &str| {
         profile_form(w, h, f)
             .validate_profile()
@@ -3962,10 +4006,7 @@ fn profile_error_texts_are_unchanged() {
         "Invalid weekly hours (must be 1\u{2013}168)"
     );
     assert_eq!(text("41", "400", ""), "Invalid holiday days");
-    assert_eq!(
-        text("41", "25", "nope"),
-        "Invalid first work day \u{2014} use DD.MM.YYYY"
-    );
+    assert_eq!(text("41", "25", "nope"), "Enter the day like 01.07.2026.");
 }
 
 #[test]
@@ -5042,22 +5083,21 @@ fn saving_the_profile_unchanged_keeps_the_exact_values() {
 
 #[test]
 fn a_two_digit_year_is_refused_everywhere() {
-    let text = "Write the year of the first work day with four digits, for example 01.05.2025";
+    let text = "Write the year with four digits, for example 01.05.2025.";
     let dir = tempfile::tempdir().unwrap();
     let mut app = on_the_profile_step(dir.path());
     app.settings_form.first_work_day_input = "1.5.25".into();
     for msg in [SettingsMsg::WizardProfileContinue, SettingsMsg::SaveProfile] {
         app.settings_form.profile_error = None;
         drop(app.update(Message::Settings(msg)));
-        let error = app.settings_form.profile_error.clone().unwrap();
-        assert!(error.starts_with(text), "{error}");
+        assert_eq!(app.settings_form.profile_error.as_deref(), Some(text));
         assert_eq!(app.settings.first_work_day, None);
     }
     app.team
         .first_work_day_inputs
         .insert(9, "1.5.25".to_owned());
     drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(9))));
-    assert!(app.error_banner.unwrap().starts_with(text));
+    assert_eq!(app.error_banner.as_deref(), Some(text));
 }
 
 #[test]

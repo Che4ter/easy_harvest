@@ -1,7 +1,7 @@
 use super::account::AccountRequest;
 use super::{
-    CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page, Task, TeamMsg, UnsubmittedMsg,
-    UpdateState, WorkDayEditState, window, window_settings,
+    AssignmentsLoad, CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page, Task,
+    TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
 };
 
 // ── Date picker state ───────────────────────────────────────────────────────
@@ -235,6 +235,10 @@ impl EasyHarvest {
             }
             Err(e) => {
                 self.loading = false;
+                // The assignments are asked for only once the user is known.
+                if self.assignments_load == AssignmentsLoad::Waiting {
+                    self.assignments_load = AssignmentsLoad::Failed(e.clone());
+                }
                 self.error_banner = Some(format!("Could not load user profile: {e}"));
                 Task::none()
             }
@@ -380,7 +384,7 @@ impl EasyHarvest {
                     self.vacation_gen += 1;
                     self.load_vacation_task()
                 } else {
-                    // The holiday tasks or the pensum may have changed.
+                    // The vacation tasks or the pensum may have changed.
                     if self.vacation.summary.is_some() {
                         self.recompute_vacation_summary();
                     }

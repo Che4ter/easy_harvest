@@ -12,6 +12,7 @@ pub mod stats_view;
 pub mod team_view;
 mod theme;
 pub mod update_channel_view;
+mod vacation_tasks_view;
 pub mod vacation_view;
 
 pub use theme::{

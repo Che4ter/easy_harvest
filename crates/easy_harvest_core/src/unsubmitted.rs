@@ -146,6 +146,25 @@ pub fn normalize_web_address(input: &str) -> Option<String> {
     }
 }
 
+/// The site a person means who types `text`: the whole address, one with a path, or only the
+/// company's name before `.harvestapp.com`. `None` when it is no Harvest site.
+pub fn harvest_address(text: &str) -> Option<String> {
+    let text = text.trim().to_ascii_lowercase();
+    let address = text
+        .strip_prefix("https://")
+        .or_else(|| text.strip_prefix("http://"))
+        .unwrap_or(&text);
+    let host = address.split(['/', '?', '#']).next()?;
+    if host.split('.').any(str::is_empty) {
+        return None;
+    }
+    if host.contains('.') {
+        harvest_site(host)
+    } else {
+        harvest_site(&format!("{host}.harvestapp.com"))
+    }
+}
+
 /// The address if it is a Harvest site, `None` otherwise.
 ///
 /// A site is `https` with the host `harvestapp.com` or a name below it, and nothing else. The
@@ -369,6 +388,36 @@ mod tests {
             "file:///etc/passwd",
         ] {
             assert_eq!(harvest_site(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_typed_address_is_completed_to_a_harvest_site() {
+        for text in [
+            "acme",
+            "acme.harvestapp.com",
+            " https://acme.harvestapp.com/time ",
+            "HTTP://Acme.harvestapp.com/time/week?from=1#top",
+        ] {
+            let site = harvest_address(text);
+            assert_eq!(
+                site.as_deref(),
+                Some("https://acme.harvestapp.com"),
+                "{text}"
+            );
+        }
+        for text in [
+            "",
+            "acme corp",
+            "http://",
+            "https:///time",
+            ".harvestapp.com",
+            "acme..harvestapp.com",
+            "acme.example",
+            "ftp://acme",
+            "https://acme@evil.example",
+        ] {
+            assert_eq!(harvest_address(text), None, "{text}");
         }
     }
 

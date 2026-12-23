@@ -7,14 +7,15 @@ use iced::{Alignment, Element, Length};
 use super::{
     ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, balance_color,
-    caption, card_style, card_style_bordered, delete_chip_btn, dropdown_container_style,
-    field_label, input_style, month_abbr, nav_arrow_btn, outline_btn, outline_btn_sm,
-    outline_btn_style, primary_btn, section_heading, signed, suggestion_btn_style,
-    toggle_active_style, toggle_inactive_style,
+    caption, card_btn_sm, card_style, card_style_bordered, delete_chip_btn,
+    dropdown_container_style, field_label, input_style, month_abbr, nav_arrow_btn, outline_btn,
+    outline_btn_sm, outline_btn_style, primary_btn, section_heading, signed, suggestion_btn_style,
+    toggle_active_style, toggle_inactive_style, with_alpha,
 };
-use super::{data_folder_view, pensum_view, update_channel_view};
+use super::{data_folder_view, pensum_view, update_channel_view, vacation_tasks_view};
 use crate::app::{
-    EasyHarvest, EntryMsg, Message, OvertimeAdjustmentForm, Person, SettingsMsg, TeamMsg,
+    AssignmentsLoad, EasyHarvest, EntryMsg, Message, OvertimeAdjustmentForm, Person,
+    SETTINGS_PAGE_ID, SettingsMsg, TeamMsg,
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -27,6 +28,12 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     }
 
     let mut sections = column![].spacing(SECTION_GAP);
+
+    // The vacation page sends people here for it.
+    let task_missing = state.settings.holiday_task_ids.is_empty();
+    if task_missing {
+        sections = sections.push(vacation_tasks_view::section(state));
+    }
 
     // The banner's "Open in Harvest" button sends people here when no address
     // is saved; keep the field in view instead of buried below the fold.
@@ -42,11 +49,13 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             card(pensum_view::pensum_section(state, Person::Own)),
             carryover_section(state),
             holidays_section(state),
-            holiday_tasks_section(state),
-            templates_section(state),
         ]
         .spacing(SECTION_GAP),
     );
+    if !task_missing {
+        sections = sections.push(vacation_tasks_view::section(state));
+    }
+    sections = sections.push(templates_section(state));
 
     if state.harvest_user_is_admin
         && !state.settings.team_lead_mode
@@ -82,6 +91,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     sections = sections.extend([update_channel_view::section(state), version_footer]);
 
     scrollable(sections.padding(PAGE_PADDING_END))
+        .id(iced::widget::Id::new(SETTINGS_PAGE_ID))
         .height(Length::Fill)
         .into()
 }
@@ -117,7 +127,7 @@ fn wizard_data_folder(state: &EasyHarvest) -> Element<'_, Message> {
                     .padding([8, 10])
                     .style(input_style),
                 Space::new().width(8).height(8),
-                outline_btn_sm("Browse…").on_press(Message::Settings(SettingsMsg::PickDataDir)),
+                card_btn_sm("Browse…").on_press(Message::Settings(SettingsMsg::PickDataDir)),
             ]
             .align_y(Alignment::Center),
             row![
@@ -375,7 +385,7 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
         column![
             section_heading("Work Profile"),
             numeric_row(
-                "Full-time weekly hours",
+                "Full-time hours a week",
                 &state.settings_form.weekly_hours_input,
                 "41",
                 |v| Message::Settings(SettingsMsg::WeeklyHoursChanged(v)),
@@ -488,7 +498,7 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
             list,
             row![
                 Space::new().width(Length::Fill),
-                outline_btn_sm("↺ Recalculate All")
+                card_btn_sm("↺ Recalculate All")
                     .on_press(Message::Settings(SettingsMsg::CarryoverReset)),
             ],
         ]
@@ -565,22 +575,16 @@ fn holidays_section(state: &EasyHarvest) -> Element<'_, Message> {
     .into()
 }
 
-// ── Holiday Tasks section ─────────────────────────────────────────────────────
-
 // ── Sync assignments ──────────────────────────────────────────────────────────
 
 fn sync_section(state: &EasyHarvest) -> Element<'_, Message> {
-    let count_label = if state.assignments.is_empty() {
-        text("Not loaded yet.")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-    } else {
+    let is_known =
+        state.assignments_load == AssignmentsLoad::Loaded || !state.assignments.is_empty();
+    let count = if is_known {
         let active = state.assignments.iter().filter(|a| a.is_active).count();
-        text(format!("{active} active projects loaded."))
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
+        Some(caption(format!("{active} active projects loaded.")).into())
+    } else {
+        vacation_tasks_view::missing_tasks(state)
     };
 
     let sync_btn = primary_btn("↻  Sync Assignments")
@@ -588,7 +592,7 @@ fn sync_section(state: &EasyHarvest) -> Element<'_, Message> {
 
     container(
         row![
-            column![section_heading("Project Assignments"), count_label,]
+            column![section_heading("Project Assignments"), count]
                 .spacing(4)
                 .width(Length::Fill),
             sync_btn,
@@ -599,141 +603,6 @@ fn sync_section(state: &EasyHarvest) -> Element<'_, Message> {
     .padding(12)
     .width(Length::Fill)
     .into()
-}
-
-fn holiday_tasks_section(state: &EasyHarvest) -> Element<'_, Message> {
-    if state.assignments.is_empty() {
-        return container(
-            column![
-                section_heading("Holiday Tasks"),
-                text("No assignments loaded — use Sync Assignments above, or open the Day view first.")
-                    .font(FONT_REGULAR)
-                    .size(12)
-                    .color(TEXT_MUTED),
-            ]
-            .spacing(SECTION_GAP),
-        )
-        .style(card_style)
-        .padding(12)
-        .width(Length::Fill)
-        .into();
-    }
-
-    let search_input = text_input(
-        "Search tasks to add…",
-        &state.settings_form.holiday_task_query,
-    )
-    .on_input(|v| Message::Settings(SettingsMsg::HolidayTaskQueryChanged(v)))
-    .size(13)
-    .padding([8, 10])
-    .style(input_style);
-
-    container(
-        column![
-            section_heading("Holiday Tasks"),
-            caption("Tasks that count as vacation time in the Vacation tab and overtime balance."),
-            holiday_task_chips(state),
-            search_input,
-            holiday_task_suggestions(state),
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
-    .into()
-}
-
-/// Holiday Tasks card: the selected tasks as removable chips, or a hint when none are selected.
-fn holiday_task_chips(state: &EasyHarvest) -> Element<'_, Message> {
-    // Use cached deduped task list
-    let tasks = &state.settings_form.cached_task_list;
-
-    let chips: Vec<Element<Message>> = state
-        .settings
-        .holiday_task_ids
-        .iter()
-        .map(|&id| {
-            let name = tasks
-                .iter()
-                .find(|(tid, ..)| *tid == id)
-                .map_or_else(|| format!("#{id}"), |(_, n, _)| n.clone());
-            container(
-                row![
-                    text(name)
-                        .font(FONT_MEDIUM)
-                        .size(12)
-                        .color(TEXT_PRIMARY)
-                        .width(Length::Fill),
-                    delete_chip_btn(Message::Settings(SettingsMsg::HolidayTaskToggle(id))),
-                ]
-                .align_y(Alignment::Center),
-            )
-            .style(|_| super::accent_chip_style(0.10, 0.40))
-            .padding([5, 8])
-            .width(Length::Fill)
-            .into()
-        })
-        .collect();
-
-    if chips.is_empty() {
-        text("No tasks selected — search below to add one.")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .into()
-    } else {
-        column(chips).spacing(3).into()
-    }
-}
-
-/// Holiday Tasks card: the dropdown of tasks matching the search query, empty while the query is.
-fn holiday_task_suggestions(state: &EasyHarvest) -> Element<'_, Message> {
-    let tasks = &state.settings_form.cached_task_list;
-    let query = state.settings_form.holiday_task_query.to_lowercase();
-    if query.is_empty() {
-        Space::new().into()
-    } else {
-        let items: Vec<Element<Message>> = tasks
-            .iter()
-            .filter(|(id, name, _)| {
-                !state.settings.holiday_task_ids.contains(id)
-                    && name.to_lowercase().contains(&query)
-            })
-            .map(|(id, name, ctx)| {
-                let task_id = *id;
-                button(
-                    column![
-                        text(name.clone())
-                            .font(FONT_MEDIUM)
-                            .size(13)
-                            .color(TEXT_PRIMARY),
-                        caption(ctx.clone()),
-                    ]
-                    .spacing(1),
-                )
-                .style(suggestion_btn_style)
-                .padding([8, 12])
-                .width(Length::Fill)
-                .on_press(Message::Settings(SettingsMsg::HolidayTaskToggle(task_id)))
-                .into()
-            })
-            .collect();
-
-        if items.is_empty() {
-            text("No matching tasks.")
-                .font(FONT_REGULAR)
-                .size(12)
-                .color(TEXT_MUTED)
-                .into()
-        } else {
-            container(column(items).spacing(1))
-                .style(dropdown_container_style)
-                .padding(4)
-                .width(Length::Fill)
-                .into()
-        }
-    }
 }
 
 // ── Team Lead Mode toggle ──────────────────────────────────────────────────
@@ -747,7 +616,7 @@ fn admin_hint_section() -> Element<'static, Message> {
     let enable_btn = primary_btn("Enable Team Lead Mode")
         .on_press(Message::Settings(SettingsMsg::TeamLeadModeToggle));
     let dismiss_btn =
-        outline_btn_sm("Dismiss").on_press(Message::Settings(SettingsMsg::DismissAdminHint));
+        card_btn_sm("Dismiss").on_press(Message::Settings(SettingsMsg::DismissAdminHint));
 
     container(
         column![
@@ -786,16 +655,11 @@ fn team_lead_mode_section(state: &EasyHarvest) -> Element<'_, Message> {
         .color(status_color);
 
     let btn_label = if enabled { "Turn off" } else { "Turn on" };
-    let toggle = button(text(btn_label).font(FONT_MEDIUM).size(12))
-        .style(move |_, _: button::Status| {
-            if enabled {
-                toggle_active_style(6.0)
-            } else {
-                toggle_inactive_style(6.0)
-            }
-        })
-        .padding([5, 14])
-        .on_press(Message::Settings(SettingsMsg::TeamLeadModeToggle));
+    let toggle = card_switch(
+        btn_label,
+        enabled,
+        Message::Settings(SettingsMsg::TeamLeadModeToggle),
+    );
 
     container(
         row![
@@ -864,7 +728,7 @@ fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
                 .width(72),
             caption("%"),
             Space::new().width(Length::Fill),
-            outline_btn_sm("+ Add").on_press(Message::Team(TeamMsg::AddMember)),
+            card_btn_sm("+ Add").on_press(Message::Team(TeamMsg::AddMember)),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
@@ -919,7 +783,7 @@ fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
 /// without looking up a numeric Harvest user ID by hand. Admin-only —
 /// callers must gate rendering on `state.harvest_user_is_admin`.
 fn roster_picker_el(state: &EasyHarvest) -> Element<'_, Message> {
-    let refresh_btn = outline_btn_sm(if state.team.directory_loading {
+    let refresh_btn = card_btn_sm(if state.team.directory_loading {
         "Loading…"
     } else {
         "↺ Refresh directory"
@@ -1238,6 +1102,7 @@ fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_,
 // ── Autostart section ─────────────────────────────────────────────────────────
 
 fn unsubmitted_section(state: &EasyHarvest) -> Element<'_, Message> {
+    let error = state.settings_form.web_address_error.as_ref();
     container(
         column![
             section_heading("Harvest Web Address"),
@@ -1256,6 +1121,7 @@ fn unsubmitted_section(state: &EasyHarvest) -> Element<'_, Message> {
                 primary_btn("Save").on_press(Message::Settings(SettingsMsg::SaveWebAddress)),
             ]
             .align_y(Alignment::Center),
+            error.map(|e| caption(e).color(DANGER)),
             caption(
                 "Used by the unsubmitted-weeks banner\u{2019}s \u{201c}Open in Harvest\u{201d} \
                  button. Filled in automatically for Harvest administrators.",
@@ -1277,16 +1143,11 @@ fn startup_section(state: &EasyHarvest) -> Element<'_, Message> {
     let enabled = state.settings.autostart;
     let btn_label = if enabled { "Enabled" } else { "Disabled" };
 
-    let toggle = button(text(btn_label).font(FONT_MEDIUM).size(12))
-        .style(move |_, _: button::Status| {
-            if enabled {
-                toggle_active_style(6.0)
-            } else {
-                toggle_inactive_style(6.0)
-            }
-        })
-        .padding([5, 14])
-        .on_press(Message::Settings(SettingsMsg::AutostartToggle));
+    let toggle = card_switch(
+        btn_label,
+        enabled,
+        Message::Settings(SettingsMsg::AutostartToggle),
+    );
 
     let row_content = row![
         column![
@@ -1335,7 +1196,11 @@ fn connection_section(state: &EasyHarvest) -> Element<'_, Message> {
             text(status_text).font(FONT_REGULAR).size(12).color(SUCCESS),
             Space::new().width(Length::Fill),
             button(text("Log out").font(FONT_MEDIUM).size(12).color(DANGER),)
-                .style(outline_btn_style)
+                .style(|theme, status| {
+                    let style = outline_btn_style(theme, status);
+                    let border = style.border.color(with_alpha(DANGER, 0.5));
+                    button::Style { border, ..style }
+                })
                 .padding([5, 12])
                 .on_press(Message::Settings(SettingsMsg::Disconnect)),
         ]
@@ -1422,6 +1287,22 @@ fn card(content: Element<'_, Message>) -> Element<'_, Message> {
         .into()
 }
 
+/// A button on a card that shows whether something is on.
+pub(super) fn card_switch(label: &str, is_on: bool, press: Message) -> Element<'_, Message> {
+    button(text(label).font(FONT_MEDIUM).size(12))
+        .style(move |_, _| {
+            if is_on {
+                return toggle_active_style(6.0);
+            }
+            let style = toggle_inactive_style(6.0);
+            let border = style.border.color(with_alpha(TEXT_MUTED, 0.5)).width(1.0);
+            button::Style { border, ..style }
+        })
+        .padding([5, 14])
+        .on_press(press)
+        .into()
+}
+
 /// A label-fill | input(width=72) | unit row with consistent alignment.
 fn numeric_row<'a>(
     label: &'a str,
@@ -1457,11 +1338,11 @@ fn numeric_row<'a>(
 fn first_work_day_row(state: &EasyHarvest) -> Element<'_, Message> {
     row![
         column![
-            text("First work day")
+            text("Counts from")
                 .font(FONT_REGULAR)
                 .size(13)
                 .color(TEXT_MUTED),
-            text("Optional — adjusts your vacation days for your first year if you did not start on January 1st.")
+            text("The day you started, or 1 January of the year from which the app shall count.")
                 .font(FONT_REGULAR)
                 .size(11)
                 .color(TEXT_MUTED),
@@ -1599,7 +1480,7 @@ fn template_move_btn(label: &str, msg: Option<SettingsMsg>) -> Element<'_, Messa
 
 fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
     let header_btn: Element<Message> = if state.template_form.open {
-        outline_btn_sm("Cancel")
+        card_btn_sm("Cancel")
             .on_press(Message::Settings(SettingsMsg::TemplateAddCancel))
             .into()
     } else {

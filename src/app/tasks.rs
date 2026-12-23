@@ -368,24 +368,6 @@ impl EasyHarvest {
             .target(date, &swiss_public_holidays(date.year()));
     }
 
-    pub(super) fn recompute_task_list(&mut self) {
-        let mut tasks: Vec<(i64, String, String)> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for pa in self.assignments.iter().filter(|p| p.is_active) {
-            for ta in pa.task_assignments.iter().filter(|t| t.is_active) {
-                if seen.insert(ta.task.id) {
-                    tasks.push((
-                        ta.task.id,
-                        ta.task.name.clone(),
-                        format!("{} — {}", pa.client.name, pa.project.name),
-                    ));
-                }
-            }
-        }
-        tasks.sort_by(|a, b| a.1.cmp(&b.1));
-        self.settings_form.cached_task_list = tasks;
-    }
-
     pub(super) fn load_project_tracking_task(&self) -> Task<Message> {
         use super::project_tracking::ProjectTrackingMsg;
         let (client, user_id) = match self.own_requests(self.harvest_user_id) {

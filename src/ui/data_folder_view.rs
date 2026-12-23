@@ -4,8 +4,8 @@ use iced::widget::{Space, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use super::{
-    FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_style, input_style, outline_btn_sm,
-    primary_btn, section_heading,
+    FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style, input_style, primary_btn,
+    section_heading,
 };
 use crate::app::{EasyHarvest, Message, SettingsMsg};
 
@@ -18,8 +18,7 @@ pub(super) fn note(state: &EasyHarvest) -> Element<'_, Message> {
 }
 
 pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
-    let browse_btn =
-        outline_btn_sm("Browse…").on_press(Message::Settings(SettingsMsg::PickDataDir));
+    let browse_btn = card_btn_sm("Browse…").on_press(Message::Settings(SettingsMsg::PickDataDir));
 
     let save_row: Element<Message> = {
         let btn = primary_btn("Apply").on_press(Message::Settings(SettingsMsg::SaveDataDir));

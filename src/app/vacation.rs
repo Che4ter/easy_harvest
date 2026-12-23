@@ -1,5 +1,8 @@
 use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
-use super::{EasyHarvest, HISTORY_UNUSABLE, Message, Person, Task, TimeEntry};
+use super::{
+    EasyHarvest, HISTORY_UNUSABLE, Message, NavMsg, Page, Person, SETTINGS_PAGE_ID, Task,
+    TimeEntry, VACATION_TASK_SEARCH_ID,
+};
 use easy_harvest_core::time::Date;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
@@ -10,7 +13,7 @@ pub struct VacationForm {
     pub to_input: String,
     /// true = full day, false = half day
     pub full_day: bool,
-    /// Which holiday task to book against (relevant when multiple are configured).
+    /// Which vacation task to book against (relevant when multiple are configured).
     pub selected_task_id: Option<i64>,
     pub error: Option<String>,
     pub submitting: bool,
@@ -112,6 +115,8 @@ pub enum VacationMsg {
     YearPrev,
     YearNext,
     EntriesLoaded(u64, Result<Vec<TimeEntry>, String>),
+    /// Go to the settings, where the vacation task is chosen.
+    ChooseTask,
     ShowForm,
     HideForm,
     FromChanged(String),
@@ -137,6 +142,8 @@ impl EasyHarvest {
             VacationMsg::EntriesLoaded(r#gen, result) => {
                 self.on_vacation_entries_loaded(r#gen, result)
             }
+
+            VacationMsg::ChooseTask => choose_task(),
 
             VacationMsg::ShowForm => self.on_vacation_show_form(),
 
@@ -220,7 +227,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Opens the form with the first holiday task preselected.
+    /// Opens the form with the first vacation task preselected.
     fn on_vacation_show_form(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -301,7 +308,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Validates the dates and holiday task, then creates the vacation entries in Harvest.
+    /// Validates the dates and vacation task, then creates the vacation entries in Harvest.
     fn on_vacation_form_submit(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -322,16 +329,16 @@ impl EasyHarvest {
             let rule = DayRule::new(&self.settings, &work_hours, form.full_day);
             // find project_id + task_id from assignments
             let Some(task_id) = form.selected_task_id else {
-                form.error = Some("Please select a holiday task.".into());
+                form.error = Some("Please select a vacation task.".into());
                 return Task::none();
             };
-            // when a holiday task is assigned to more than one
+            // when a vacation task is assigned to more than one
             // project, prefer the non-billable one via the extracted
             // helper so the selection logic is unit-testable.
             let project_id = select_holiday_project_id(&self.assignments, task_id);
             let Some(project_id) = project_id else {
                 form.error = Some(
-                    "Could not find project for holiday task. Try syncing assignments.".into(),
+                    "Could not find project for vacation task. Try syncing assignments.".into(),
                 );
                 return Task::none();
             };
@@ -473,6 +480,17 @@ impl EasyHarvest {
 }
 
 // ── Pure helpers (extracted for unit-testability) ────────────────────────────
+
+/// Opens the settings at the top, where the vacation task is while none is chosen.
+fn choose_task() -> Task<Message> {
+    use iced::widget::operation::{AbsoluteOffset, focus, scroll_to};
+    Task::done(Message::Nav(NavMsg::PageChanged(Page::Settings)))
+        .chain(scroll_to(
+            SETTINGS_PAGE_ID,
+            AbsoluteOffset { x: 0.0, y: 0.0 },
+        ))
+        .chain(focus(VACATION_TASK_SEARCH_ID))
+}
 
 /// Given `assignments`, return the project id for `task_id` that
 /// prefers a non-billable task assignment.  Falls back to the first matching

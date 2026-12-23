@@ -5,7 +5,7 @@ use iced::{Alignment, Color, Element, Length};
 use super::{
     DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_MUTED,
     TEXT_PRIMARY, balance_color, card_style, field_label, input_style, nav_arrow_btn,
-    outline_btn_sm, primary_btn, refresh_btn, section_heading, signed,
+    outline_btn_sm, primary_btn, refresh_btn, section_heading, signed, unsigned,
 };
 use crate::app::{EasyHarvest, Message, OvertimeAdjustmentForm, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -82,12 +82,12 @@ fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
         let mut rows = vec![
             stat_row_owned(
                 "Hours booked",
-                format!("{:.2}h", bal.period.total_hours),
+                plain_hours(bal.period.total_hours),
                 TEXT_PRIMARY,
             ),
             stat_row_owned(
                 "Expected",
-                format!("{:.2}h", bal.period.expected_hours),
+                plain_hours(bal.period.expected_hours),
                 TEXT_MUTED,
             ),
             balance_row("Period balance", bal.period.balance_hours),
@@ -211,13 +211,13 @@ fn breakdown_row<'a>(m: &MonthSummary, running: f64) -> Element<'a, Message> {
             .size(13)
             .color(TEXT_PRIMARY)
             .width(48),
-        text(format!("{:.2}h", m.total_hours))
+        text(plain_hours(m.total_hours))
             .font(FONT_REGULAR)
             .size(13)
             .color(TEXT_PRIMARY)
             .width(Length::Fill)
             .align_x(Horizontal::Right),
-        text(format!("{:.2}h", m.expected_hours))
+        text(plain_hours(m.expected_hours))
             .font(FONT_REGULAR)
             .size(13)
             .color(TEXT_MUTED)
@@ -404,6 +404,11 @@ fn empty_card<'a>(title: &'a str, hint: &'a str) -> Element<'a, Message> {
 /// Hours that count for or against the user, as this page shows them.
 fn hours_text(hours: f64) -> String {
     format!("{}h", signed(hours, Decimals::Two))
+}
+
+/// Hours without a sign; the sum of no entries is -0.0.
+fn plain_hours(hours: f64) -> String {
+    format!("{}h", unsigned(hours, Decimals::Two))
 }
 
 fn balance_row(label: &'static str, hours: f64) -> Element<'static, Message> {

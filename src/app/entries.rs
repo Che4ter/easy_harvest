@@ -1,5 +1,7 @@
 use super::entry_save::{CreatedEntry, SaveError, SaveRequest};
-use super::{EasyHarvest, Message, ProjectAssignment, RunningSince, Task, TimeEntry};
+use super::{
+    AssignmentsLoad, EasyHarvest, Message, ProjectAssignment, RunningSince, Task, TimeEntry,
+};
 
 // ── Entry form ──────────────────────────────────────────────────────────────
 
@@ -318,10 +320,14 @@ impl EasyHarvest {
         match result {
             Ok(assignments) => {
                 self.assignments = assignments;
+                self.assignments_load = AssignmentsLoad::Loaded;
                 self.recompute_project_options();
                 self.recompute_task_list();
             }
-            Err(e) => self.error_banner = Some(e),
+            Err(e) => {
+                self.assignments_load = AssignmentsLoad::Failed(e.clone());
+                self.error_banner = Some(e);
+            }
         }
         Task::none()
     }

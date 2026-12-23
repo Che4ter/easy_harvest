@@ -2,13 +2,14 @@
 //! holds data is taken over as it is; an empty one gets a copy. Nothing is overwritten in either,
 //! the old folder keeps its files, and the pointer in `bootstrap.json` is written last.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::settings_save::SettingsWrites;
-use super::{EasyHarvest, HarvestClient, Message, Task};
+use super::{EasyHarvest, HarvestClient, Message, SettingsMsg, Task};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::bootstrap::{BootstrapConfig, default_data_dir};
-use easy_harvest_store::io::create_dir;
+use easy_harvest_store::io::{check_writable, create_dir};
 use easy_harvest_store::settings::SettingsFile;
 use easy_harvest_store::{StoreError, migrate, settings as settings_file, token};
 
@@ -44,6 +45,8 @@ enum FolderError {
         "The folder already holds Easy Harvest data, but its settings file is damaged. Repair or remove {} and try again. The data folder was not changed.", .0.display()
     )]
     Damaged(PathBuf),
+    #[error("You may not write to this folder. Choose another one.")]
+    NotWritable,
     #[error("Your data could not be copied, so the data folder was not changed \u{2014} {0}")]
     NotCopied(String),
     #[error("The choice could not be saved, so the data folder was not changed: {0}")]
@@ -83,15 +86,28 @@ fn change_folder(text: &str, current: &Settings, pointer: &Path) -> Result<Chang
         save_pointer()?;
         return Ok(Change::Adopted(settings));
     }
-    let copied = migrate::copy_data_files(&current.data_dir, &new).map_err(|errors| {
-        let lines: Vec<String> = errors.iter().map(|e| copy_error_text(&new, e)).collect();
-        FolderError::NotCopied(lines.join("; "))
-    })?;
-    if let Err(e) = save_pointer() {
+    let copied = migrate::copy_data_files(&current.data_dir, &new)
+        .map_err(|errors| copy_problem(&new, &errors))?;
+    // At the first start there is nothing to copy, so no copy fails.
+    let writable = check_writable(&new).map_err(|e| copy_problem(&new, &[e]));
+    if let Err(e) = writable.and_then(|()| save_pointer()) {
         copied.undo();
         return Err(e);
     }
     Ok(Change::Copied)
+}
+
+/// Why nothing was copied into `new_dir`.
+fn copy_problem(new_dir: &Path, errors: &[StoreError]) -> FolderError {
+    let is_denied = |e: &StoreError| {
+        matches!(e, StoreError::Write { path, source }
+            if path.starts_with(new_dir) && source.kind() == ErrorKind::PermissionDenied)
+    };
+    if errors.iter().any(is_denied) {
+        return FolderError::NotWritable;
+    }
+    let lines: Vec<String> = errors.iter().map(|e| copy_error_text(new_dir, e)).collect();
+    FolderError::NotCopied(lines.join("; "))
 }
 
 /// One copy error as banner text: the cause's text after the name of the file (its path below
@@ -120,7 +136,60 @@ fn copy_error_text(new_dir: &Path, e: &StoreError) -> String {
     }
 }
 
+/// The folder of the data inside one that holds other files.
+const FOLDER_NAME: &str = "EasyHarvest";
+
+/// The folder to use when the user chose `picked` in the dialog: a folder of its own inside one
+/// that holds other files.
+fn picked_folder(picked: &Path) -> PathBuf {
+    let has_files = std::fs::read_dir(picked).is_ok_and(|mut files| files.next().is_some());
+    // A folder that cannot be read stays: using it says why.
+    if has_files && matches!(migrate::holds_data(picked), Ok(false)) {
+        picked.join(FOLDER_NAME)
+    } else {
+        picked.to_path_buf()
+    }
+}
+
+/// [`picked_folder`], but the folder in use stays as it is.
+async fn suggested_folder(picked: PathBuf, current: PathBuf) -> PathBuf {
+    let chosen = picked.clone();
+    let suggested = tokio::task::spawn_blocking(move || {
+        if migrate::is_same_folder(&chosen, &current) {
+            chosen
+        } else {
+            picked_folder(&chosen)
+        }
+    });
+    suggested.await.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "the chosen folder was not looked at");
+        picked
+    })
+}
+
 impl EasyHarvest {
+    /// Lets the user choose a folder; the answer goes into the field.
+    pub(super) fn pick_data_folder(&self) -> Task<Message> {
+        let current = self.settings.data_dir.clone();
+        let picked = async move {
+            let dialog = rfd::AsyncFileDialog::new().set_title("Choose data folder");
+            let picked = dialog.pick_folder().await?.path().to_path_buf();
+            Some(suggested_folder(picked, current).await)
+        };
+        Task::perform(picked, |folder| {
+            Message::Settings(SettingsMsg::DataDirPicked(folder))
+        })
+    }
+
+    pub(super) fn on_settings_data_dir_picked(&mut self, picked: Option<PathBuf>) -> Task<Message> {
+        if let Some(path) = picked {
+            self.settings_form.data_dir_input = path.display().to_string();
+            self.settings_form.saved.data_dir = false;
+            self.settings_form.data_dir_note = None;
+        }
+        Task::none()
+    }
+
     /// Uses the typed data folder and advances to the credentials step; on a failure the
     /// wizard stays on this step and the banner says why.
     pub(super) fn on_settings_wizard_next(&mut self) -> Task<Message> {
@@ -216,6 +285,7 @@ impl EasyHarvest {
             .harvest_web_address
             .clone()
             .unwrap_or_default();
+        self.settings_form.web_address_error = None;
         self.settings_form
             .account_input
             .clone_from(&self.settings.account_id);

@@ -807,7 +807,8 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
         }
     };
 
-    let suggestion_list = project_suggestions(state, form);
+    let suggestion_list = super::vacation_tasks_view::missing_tasks(state)
+        .unwrap_or_else(|| project_suggestions(state, form));
 
     let hours = hours_label(state);
     let hours_input = text_input("e.g. 2:30", &form.hours_input)
@@ -828,16 +829,7 @@ fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
         .padding([10, 12])
         .style(super::input_style);
 
-    // Error
-    let error: Element<Message> = if let Some(err) = &form.error {
-        text(err.as_str())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(DANGER)
-            .into()
-    } else {
-        Space::new().into()
-    };
+    let error = form.error.as_ref().map(|e| caption(e).color(DANGER));
 
     // Buttons
     let submit_label = if form.editing_id.is_some() {
@@ -1332,6 +1324,9 @@ mod tests {
             let shown = booked_label(WorkPhase::Working, worked, booked, booked);
             assert_eq!(shown, (text.to_owned(), color), "{worked} {booked}");
         }
+        // The first entry of somebody who does not record the work time.
+        let first = booked_label(WorkPhase::NotStarted, 0.0, 2.5, 2.5);
+        assert_eq!(first, ("2:30 booked".to_owned(), SUCCESS));
         // A free day without anything: a full green bar without a text.
         let free = booked_label(WorkPhase::NotStarted, 0.0, 0.0, 0.0);
         assert_eq!(free, (String::new(), SUCCESS));

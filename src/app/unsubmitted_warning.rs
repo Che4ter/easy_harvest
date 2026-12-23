@@ -38,6 +38,7 @@ impl EasyHarvest {
         self.unsubmitted_dismissed = false;
         self.settings.harvest_web_address = None;
         self.settings_form.web_address_input.clear();
+        self.settings_form.web_address_error = None;
     }
 
     pub fn show_unsubmitted_banner(&self) -> bool {

@@ -71,6 +71,30 @@ pub(super) fn parse_first_work_day(text: &str) -> Result<Option<Date>, ProfileEr
     Ok(Some(date))
 }
 
+/// `date`, unless it is more than a year away: nobody enters a start day that early.
+///
+/// # Errors
+///
+/// - [`ProfileError::TooFarAhead`] when it is more than a year after `today`.
+pub(super) fn check_start_day(date: Date, today: Date) -> Result<Date, ProfileError> {
+    let year_later = (today.year() + 1, today.month(), today.day());
+    if (date.year(), date.month(), date.day()) > year_later {
+        return Err(ProfileError::TooFarAhead);
+    }
+    Ok(date)
+}
+
+/// [`parse_first_work_day`] and [`check_start_day`] in one, for a form that shows one error.
+///
+/// # Errors
+///
+/// - Those of the two.
+pub(super) fn parse_start_day(text: &str, today: Date) -> Result<Option<Date>, ProfileError> {
+    parse_first_work_day(text)?
+        .map(|date| check_start_day(date, today))
+        .transpose()
+}
+
 /// Why a profile was not saved. `Display` is the text the form shows.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum ProfileSaveError {
@@ -81,6 +105,28 @@ pub(super) enum ProfileSaveError {
 }
 
 impl EasyHarvest {
+    /// The profile typed in the settings.
+    ///
+    /// # Errors
+    ///
+    /// - A [`ProfileError`] when a field is wrong, or when the start day is empty although one is
+    ///   stored: without it nothing is carried into a new year.
+    pub(super) fn typed_profile(&self) -> Result<ValidatedProfile, ProfileError> {
+        let form = &self.settings_form;
+        let mut profile = form.validate_profile()?;
+        if let Some(start) = profile.first_work_day {
+            check_start_day(start, self.now.date())?;
+        } else if self.settings.first_work_day.is_some() {
+            return Err(ProfileError::FirstWorkDay);
+        }
+        profile.weekly_hours = field_value(
+            &form.weekly_hours_input,
+            profile.weekly_hours,
+            self.settings.total_weekly_hours,
+        );
+        Ok(profile)
+    }
+
     /// Saves the profile, the pensum history first, and calculates the carryovers again that
     /// another first work day or full-time week makes wrong.
     ///
@@ -178,6 +224,9 @@ impl EasyHarvest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::tests::team_member;
+    use crate::app::{Clock, SettingsMsg, TeamMsg};
+    use easy_harvest_core::time::Timestamp;
 
     #[test]
     fn a_first_work_day_needs_a_year_with_four_digits() {
@@ -185,7 +234,7 @@ mod tests {
             let err = parse_first_work_day(text).unwrap_err();
             assert_eq!(
                 err.to_string(),
-                "Write the year of the first work day with four digits, for example 01.05.2025"
+                "Write the year with four digits, for example 01.05.2025."
             );
         }
         assert_eq!(
@@ -207,5 +256,95 @@ mod tests {
         assert_eq!(field_text(stored), "13.6667");
         assert_eq!(field_value("13.6667", 13.6667, stored), stored);
         assert_eq!(field_value("14", 14.0, stored), 14.0);
+    }
+
+    const TOO_FAR: &str = "This day is more than a year away. Check the year.";
+
+    /// The app on 23.12.2026, with Chell in the team.
+    fn app(dir: &std::path::Path) -> EasyHarvest {
+        let mut app = EasyHarvest::test_instance(dir);
+        app.clock = Clock::Fixed(Timestamp::from_unix_seconds(1_798_027_200).unwrap());
+        app.refresh_now();
+        assert_eq!(app.now.date(), Date::new(2026, 12, 23).unwrap());
+        app.team_settings.members = vec![team_member(17, "Chell")];
+        app.fill_profile_form();
+        app
+    }
+
+    /// Saves `day` for `who`; what the page says about it and the day in use afterwards.
+    fn save_start(app: &mut EasyHarvest, who: Person, day: &str) -> (Option<String>, Option<Date>) {
+        match who {
+            Person::Own => {
+                app.settings_form.first_work_day_input = day.into();
+                app.settings_form.profile_error = None;
+                drop(app.update(Message::Settings(SettingsMsg::SaveProfile)));
+                let error = app.settings_form.profile_error.clone();
+                (error, app.settings.first_work_day)
+            }
+            Person::Member(id) => {
+                app.team.first_work_day_inputs.insert(id, day.into());
+                app.error_banner = None;
+                drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(id))));
+                let start = app.team_settings.members[0].first_work_day;
+                (app.error_banner.clone(), start)
+            }
+        }
+    }
+
+    #[test]
+    fn a_start_day_can_be_a_year_ahead_and_no_more() {
+        let day = |y, m, d| Date::new(y, m, d).unwrap();
+        for (today, last) in [
+            (day(2026, 12, 23), day(2027, 12, 23)),
+            // The next year has no 29 February.
+            (day(2028, 2, 29), day(2029, 2, 28)),
+        ] {
+            assert_eq!(check_start_day(last, today).unwrap(), last);
+            let next = last.add_days(1).unwrap();
+            let error = check_start_day(next, today).unwrap_err();
+            assert_eq!(error.to_string(), TOO_FAR);
+        }
+    }
+
+    #[test]
+    fn a_start_day_too_far_ahead_is_not_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        for who in [Person::Own, Person::Member(17)] {
+            let last = Date::new(2027, 12, 23);
+            assert_eq!(save_start(&mut app, who, "23.12.2027"), (None, last));
+            for day in ["24.12.2027", "01.07.2062"] {
+                let shown = save_start(&mut app, who, day);
+                assert_eq!(shown, (Some(TOO_FAR.into()), last), "{who:?} {day}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_wizard_refuses_a_start_day_too_far_ahead() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        app.wizard_step = 2;
+        app.settings_form.first_work_day_input = "01.07.2062".into();
+        drop(app.update(Message::Settings(SettingsMsg::WizardProfileContinue)));
+        assert_eq!(app.settings_form.profile_error.as_deref(), Some(TOO_FAR));
+        assert_eq!(app.settings.first_work_day, None);
+    }
+
+    #[test]
+    fn a_known_start_day_cannot_be_emptied() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        assert_eq!(save_start(&mut app, Person::Own, ""), (None, None));
+        let start = Date::new(2026, 7, 1);
+        assert_eq!(
+            save_start(&mut app, Person::Own, "01.07.2026"),
+            (None, start)
+        );
+        let refused = Some("Enter the day like 01.07.2026.".to_owned());
+        for text in ["", "  ", "soon"] {
+            let shown = save_start(&mut app, Person::Own, text);
+            assert_eq!(shown, (refused.clone(), start), "{text:?}");
+        }
     }
 }

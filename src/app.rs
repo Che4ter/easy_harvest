@@ -63,11 +63,14 @@ mod update;
 mod update_check;
 mod vacation;
 mod vacation_booking;
+mod vacation_task;
 mod view;
+mod web_address;
 mod work_day;
 mod work_day_edit;
 mod work_day_save;
 
+pub use assignments::AssignmentsLoad;
 pub use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub use booked_hours::BookingState;
 pub(crate) use entries::template_choice_message;
@@ -103,6 +106,7 @@ pub use update::{DatePickerState, NavMsg};
 pub use update_check::{UpdateCheck, UpdateSchedule, UpdateState};
 pub use vacation::{VacationForm, VacationMsg, VacationPageState, VacationSummary};
 pub use vacation_booking::VacationBookingError;
+pub(crate) use vacation_task::{SETTINGS_PAGE_ID, VACATION_TASK_SEARCH_ID};
 pub use work_day::WorkDayMsg;
 pub use work_day_edit::WorkDayEditState;
 
@@ -237,6 +241,16 @@ pub struct WindowState {
     pub visible: bool,
 }
 
+impl WindowState {
+    /// Assumes that the tray works on Linux and Windows, until its subscription says otherwise.
+    fn at_start() -> Self {
+        Self {
+            tray_available: cfg!(not(target_os = "macos")),
+            visible: true,
+        }
+    }
+}
+
 pub struct EasyHarvest {
     pub page: Page,
     /// Source of the current time; `now` and `now_stamp` are refreshed from it
@@ -267,6 +281,8 @@ pub struct EasyHarvest {
     /// depends on the live token rather than a saved preference.
     pub harvest_user_is_admin: bool,
     pub assignments: Vec<ProjectAssignment>,
+    /// Whether `assignments` is what Harvest answered.
+    pub assignments_load: AssignmentsLoad,
     pub favorites: Tracked<Favorites>,
     pub current_date: Date,
     pub entries: Vec<TimeEntry>,
@@ -484,7 +500,8 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
-        let (credentials, loaded_token) = load_credentials(&settings.data_dir);
+        let (credentials, loaded_token) =
+            load_credentials(&settings.data_dir, stores.is_first_start);
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
 
@@ -511,6 +528,7 @@ impl EasyHarvest {
             account_requests: std::collections::HashMap::new(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
+            assignments_load: AssignmentsLoad::Waiting,
             favorites: stores.favorites,
             current_date: today,
             entries: Vec::new(),
@@ -551,12 +569,7 @@ impl EasyHarvest {
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
-            // Optimistically assume the tray works on Linux/Windows; set to false
-            // only if the tray subscription reports a spawn failure.
-            window: WindowState {
-                tray_available: cfg!(not(target_os = "macos")),
-                visible: true,
-            },
+            window: WindowState::at_start(),
             // Skip the data-folder step if the user has already configured it.
             wizard_step: startup::first_wizard_step(),
             overtime_year: today.year(),
@@ -704,6 +717,7 @@ impl EasyHarvest {
             account_requests: std::collections::HashMap::new(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
+            assignments_load: AssignmentsLoad::Waiting,
             favorites: Tracked::default(),
             current_date: today,
             entries: Vec::new(),

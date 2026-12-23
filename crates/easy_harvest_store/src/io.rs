@@ -172,6 +172,21 @@ fn remove_leftover(path: &Path) {
     }
 }
 
+/// Checks that files can be created in the folder `dir`, with an empty one that is removed again.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Write`] naming `dir` when they cannot.
+pub fn check_writable(dir: &Path) -> Result<(), StoreError> {
+    let probe = dir.join(format!("write-test.{}.tmp", std::process::id()));
+    write_new(&probe, &[]).map_err(|source| StoreError::Write {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    remove_leftover(&probe);
+    Ok(())
+}
+
 /// Runs `op` until it succeeds, at most `attempts` times, with [`RENAME_PAUSE`] in between, as
 /// long as it fails because access is denied.
 fn retry_denied(attempts: u32, mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {

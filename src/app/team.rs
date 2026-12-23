@@ -1,5 +1,5 @@
 use super::pensum::PensumFormError;
-use super::profile::{parse_first_work_day, parse_percentage, percentage_text};
+use super::profile::{parse_percentage, parse_start_day, percentage_text};
 use super::{
     EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
     Person, Task, YearBalance,
@@ -427,10 +427,10 @@ impl EasyHarvest {
                     .and_then(|m| m.first_work_day)
                     .map_or_default(Date::swiss)
             });
-        let parsed = match parse_first_work_day(&raw) {
+        let parsed = match parse_start_day(&raw, self.now.date()) {
             Ok(date) => date,
             Err(e) => {
-                self.error_banner = Some(format!("{e}."));
+                self.error_banner = Some(e.to_string());
                 return Task::none();
             }
         };

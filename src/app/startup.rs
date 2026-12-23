@@ -15,6 +15,7 @@ use easy_harvest_core::state::work_day::WorkDay;
 use easy_harvest_core::time::{Date, Timestamp, Zone};
 use easy_harvest_store::io::{LoadProblem, problem_banner};
 use easy_harvest_store::settings::SettingsFile;
+use easy_harvest_store::token::{self, CredentialStore, TokenLoad, TokenStoreError};
 use easy_harvest_store::{Seen, Tracked};
 
 /// The stores read from the data directory at start-up, with one banner
@@ -33,6 +34,8 @@ pub(super) struct StartupStores {
     /// The days the midnight split wrote.
     pub(super) split_days: Vec<WorkDay>,
     pub(super) banner: Option<String>,
+    /// The data folder has no `settings.json` yet.
+    pub(super) is_first_start: bool,
 }
 
 /// Add `banner` to the error banner on a new line, keeping what is there.
@@ -108,6 +111,7 @@ pub(super) fn load_startup_stores(
     let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
     let found = matches!(file, SettingsFile::Found);
+    let is_first_start = matches!(file, SettingsFile::Missing);
     let settings_writes = SettingsWrites::after(&file);
     let mut settings_seen = easy_harvest_store::settings::seen(&settings);
     match file {
@@ -171,6 +175,7 @@ pub(super) fn load_startup_stores(
         pensum,
         split_days,
         banner,
+        is_first_start,
     }
 }
 
@@ -205,14 +210,26 @@ pub(super) fn first_wizard_step() -> u8 {
 /// token the Settings page opens).
 pub(super) fn load_credentials(
     data_dir: &Path,
-) -> (
-    Box<dyn easy_harvest_store::token::CredentialStore>,
-    easy_harvest_store::token::TokenLoad,
-) {
-    let credentials: Box<dyn easy_harvest_store::token::CredentialStore> =
-        Box::new(easy_harvest_store::token::OsKeyring);
-    let loaded = easy_harvest_store::token::load(&*credentials, data_dir);
+    is_first_start: bool,
+) -> (Box<dyn CredentialStore>, TokenLoad) {
+    let credentials: Box<dyn CredentialStore> = Box::new(token::OsKeyring);
+    let loaded = load_token(&*credentials, data_dir, is_first_start);
     (credentials, loaded)
+}
+
+/// The token of `store`. Before the first settings were saved nobody has connected yet, so a store
+/// that cannot be read (Linux without a keyring) is no problem to report; connecting reports it.
+pub(super) fn load_token(
+    store: &dyn CredentialStore,
+    data_dir: &Path,
+    is_first_start: bool,
+) -> TokenLoad {
+    let mut loaded = token::load(store, data_dir);
+    if is_first_start {
+        let problems = &mut loaded.problems;
+        problems.retain(|problem| !matches!(problem, TokenStoreError::NotLoaded(_)));
+    }
+    loaded
 }
 
 /// The start-up banner: the corrupt-file report and the logging notice, if any.

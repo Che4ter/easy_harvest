@@ -54,9 +54,8 @@ impl EasyHarvest {
         let (templates, problem) = store::templates::load(dir);
         self.set_templates(templates);
         problems.extend(problem);
-        self.recompute_project_options();
         // Clear stale API-fetched data
-        self.assignments.clear();
+        self.forget_assignments();
         self.entries.clear();
         self.vacation = VacationPageState::new(self.current_date.year());
         self.billable = BillablePageState::new(self.current_date.year());

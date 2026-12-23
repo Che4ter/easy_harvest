@@ -1,14 +1,13 @@
 use super::pensum::PensumFormError;
 use super::person::hours_at;
 use super::profile::{
-    field_text, field_value, parse_first_work_day, parse_percentage, percentage_text, rounded,
+    field_text, parse_first_work_day, parse_percentage, parse_start_day, percentage_text, rounded,
 };
 use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
 use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, swiss_public_holidays};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::time::Date;
-use easy_harvest_core::unsubmitted::normalize_web_address;
 use easy_harvest_store::{self as store, token};
 
 /// Which way `SettingsMsg::TemplateMoveUp` / `TemplateMoveDown` shifts a template.
@@ -57,6 +56,7 @@ pub struct SettingsFormState {
     pub data_dir_note: Option<String>,
     /// Text field for `Settings::harvest_web_address`.
     pub web_address_input: String,
+    pub web_address_error: Option<String>,
     /// Cached deduped task list for `holiday_tasks_section`: (`task_id`, `task_name`, context).
     pub cached_task_list: Vec<(i64, String, String)>,
     /// True once the user has manually edited the weekly hours field in the wizard,
@@ -74,10 +74,12 @@ pub enum ProfileError {
     WeeklyHours,
     #[error("Invalid holiday days")]
     Holidays,
-    #[error("Invalid first work day \u{2014} use DD.MM.YYYY")]
+    #[error("Enter the day like 01.07.2026.")]
     FirstWorkDay,
-    #[error("Write the year of the first work day with four digits, for example 01.05.2025")]
+    #[error("Write the year with four digits, for example 01.05.2025.")]
     FirstWorkDayYear,
+    #[error("This day is more than a year away. Check the year.")]
+    TooFarAhead,
 }
 
 /// Why the carryover inputs were rejected. `Display` is the text the form shows.
@@ -372,16 +374,7 @@ impl EasyHarvest {
 
             SettingsMsg::DataDirChanged(v) => self.on_settings_data_dir_changed(v),
 
-            SettingsMsg::PickDataDir => Task::perform(
-                async {
-                    rfd::AsyncFileDialog::new()
-                        .set_title("Choose data folder")
-                        .pick_folder()
-                        .await
-                        .map(|h| h.path().to_path_buf())
-                },
-                |result| Message::Settings(SettingsMsg::DataDirPicked(result)),
-            ),
+            SettingsMsg::PickDataDir => self.pick_data_folder(),
 
             SettingsMsg::DataDirPicked(maybe_path) => self.on_settings_data_dir_picked(maybe_path),
 
@@ -419,11 +412,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn on_settings_holiday_task_query_changed(&mut self, v: String) -> Task<Message> {
-        self.settings_form.holiday_task_query = v;
-        Task::none()
-    }
-
     fn on_settings_template_add_cancel(&mut self) -> Task<Message> {
         self.template_form.open = false;
         Task::none()
@@ -441,11 +429,6 @@ impl EasyHarvest {
 
     fn on_settings_template_add_notes_changed(&mut self, v: String) -> Task<Message> {
         self.template_form.notes = v;
-        Task::none()
-    }
-
-    fn on_settings_web_address_changed(&mut self, v: String) -> Task<Message> {
-        self.settings_form.web_address_input = v;
         Task::none()
     }
 
@@ -656,10 +639,11 @@ impl EasyHarvest {
                 Some("Weekly hours must be a positive number.".into());
             return Task::none();
         };
-        let first_work_day = match parse_first_work_day(&self.settings_form.first_work_day_input) {
+        let start = &self.settings_form.first_work_day_input;
+        let first_work_day = match parse_start_day(start, self.now.date()) {
             Ok(date) => date,
             Err(e) => {
-                self.settings_form.profile_error = Some(format!("{e}."));
+                self.settings_form.profile_error = Some(e.to_string());
                 return Task::none();
             }
         };
@@ -683,9 +667,10 @@ impl EasyHarvest {
                 Some("Vacation days must be a whole number (0–365).".into());
             return Task::none();
         };
-        let web_address = normalize_web_address(&self.settings_form.web_address_input);
-        self.settings_form.web_address_input = web_address.clone().unwrap_or_default();
-        self.settings.harvest_web_address = web_address;
+        if let Err(e) = self.use_typed_web_address() {
+            self.settings_form.profile_error = Some(e.to_string());
+            return Task::none();
+        }
         let saved = self.store_profile(&ValidatedProfile {
             weekly_hours: full_time,
             first_pensum: Some(pensum),
@@ -759,18 +744,13 @@ impl EasyHarvest {
 
     /// Validates and saves the profile.
     fn on_settings_save_profile(&mut self) -> Task<Message> {
-        let mut profile = match self.settings_form.validate_profile() {
+        let profile = match self.typed_profile() {
             Ok(p) => p,
             Err(e) => {
                 self.settings_form.profile_error = Some(e.to_string());
                 return Task::none();
             }
         };
-        profile.weekly_hours = field_value(
-            &self.settings_form.weekly_hours_input,
-            profile.weekly_hours,
-            self.settings.total_weekly_hours,
-        );
         match self.store_profile(&profile) {
             Ok(task) => {
                 self.settings_form.saved.profile = true;
@@ -782,18 +762,6 @@ impl EasyHarvest {
                 Task::none()
             }
         }
-    }
-
-    /// Adds or removes the holiday task, saves the settings and calculates the past years again.
-    fn on_settings_holiday_task_toggle(&mut self, task_id: i64) -> Task<Message> {
-        if self.settings.holiday_task_ids.contains(&task_id) {
-            self.settings.holiday_task_ids.retain(|&id| id != task_id);
-        } else {
-            self.settings.holiday_task_ids.push(task_id);
-            self.settings_form.holiday_task_query.clear();
-        }
-        let is_saved = self.save_settings_or_warn();
-        Task::batch(is_saved.then(|| self.start_carryover_job(Person::Own)))
     }
 
     fn on_settings_holiday_view_year_prev(&mut self) -> Task<Message> {
@@ -881,18 +849,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn on_settings_data_dir_picked(
-        &mut self,
-        maybe_path: Option<std::path::PathBuf>,
-    ) -> Task<Message> {
-        if let Some(path) = maybe_path {
-            self.settings_form.data_dir_input = path.display().to_string();
-            self.settings_form.saved.data_dir = false;
-            self.settings_form.data_dir_note = None;
-        }
-        Task::none()
-    }
-
     /// Enables or disables autostart in the OS and saves the setting on success.
     fn on_settings_autostart_toggle(&mut self) -> Task<Message> {
         let enabled = !self.settings.autostart;
@@ -919,14 +875,5 @@ impl EasyHarvest {
         self.save_settings_or_warn();
         self.invalidate_project_tracking_entries();
         self.follow_team_lead_mode()
-    }
-
-    /// Normalises the Harvest web address and saves the settings.
-    fn on_settings_save_web_address(&mut self) -> Task<Message> {
-        let addr = normalize_web_address(&self.settings_form.web_address_input);
-        self.settings_form.web_address_input = addr.clone().unwrap_or_default();
-        self.settings.harvest_web_address = addr;
-        self.save_settings_or_warn();
-        Task::none()
     }
 }

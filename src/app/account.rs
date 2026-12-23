@@ -70,7 +70,7 @@ impl EasyHarvest {
         self.impersonating = None;
         self.recompute_expected_hours();
         self.running_since = None;
-        self.assignments = Vec::new();
+        self.forget_assignments();
         self.entries = Vec::new();
         let cur_today = self.now.date();
         let cur_year = cur_today.year();
@@ -89,7 +89,6 @@ impl EasyHarvest {
         self.pensum.edit = None;
         self.pensum.follow_ups.clear();
         self.pensum.booked_parts.clear();
-        self.cached_project_options = Vec::new();
         // A failed removal stays in the token notice; the banner keeps a save error.
         append_problem_banner(&mut self.error_banner, problems);
         self.token_notice = clear_result.err().map(|e| super::report(&e));

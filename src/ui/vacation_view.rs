@@ -24,26 +24,28 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.vacation.year;
 
     let impersonating = state.impersonating.is_some();
-    let year_row = year_nav_row(state, impersonating);
-
     let task_ids = state
         .impersonated_member()
         .map_or(&state.settings.holiday_task_ids, |m| &m.holiday_task_ids);
+    let year_row = year_nav_row(state, !impersonating && !task_ids.is_empty());
 
-    // Guard: no holiday tasks configured
     if task_ids.is_empty() {
-        return year_row_notice(
-            year_row,
-            "Configure holiday tasks in Settings → Holiday Tasks to track vacation.",
-        );
+        let notice = if impersonating {
+            "No vacation task is known for this person."
+        } else {
+            "The app does not know yet on which task you book vacation in Harvest."
+        };
+        let choose = primary_btn("Choose the vacation task")
+            .on_press(Message::Vacation(VacationMsg::ChooseTask));
+        return year_row_notice(year_row, notice, (!impersonating).then_some(choose));
     }
 
     if !state.has_usable_history() {
-        return year_row_notice(year_row, crate::app::HISTORY_UNUSABLE);
+        return year_row_notice(year_row, crate::app::HISTORY_UNUSABLE, None);
     }
 
     if state.loading {
-        return year_row_notice(year_row, "Loading…");
+        return year_row_notice(year_row, "Loading…", None);
     }
 
     let today = state.now.date();
@@ -86,8 +88,8 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     .into()
 }
 
-/// Year navigation row: previous/next year, refresh, and the add button (hidden while impersonating).
-fn year_nav_row(state: &EasyHarvest, impersonating: bool) -> Row<'_, Message> {
+/// Year navigation row: previous/next year, refresh, and the add button if vacation can be booked.
+fn year_nav_row(state: &EasyHarvest, can_book: bool) -> Row<'_, Message> {
     let year = state.vacation.year;
     let add_label = if state.vacation.form.is_some() {
         "× Cancel"
@@ -118,7 +120,7 @@ fn year_nav_row(state: &EasyHarvest, impersonating: bool) -> Row<'_, Message> {
         }),
     ]
     .align_y(Alignment::Center);
-    if !impersonating {
+    if can_book {
         year_row = year_row
             .push(Space::new().width(8).height(8))
             .push(primary_btn(add_label).on_press_maybe(add_msg));
@@ -126,12 +128,17 @@ fn year_nav_row(state: &EasyHarvest, impersonating: bool) -> Row<'_, Message> {
     year_row
 }
 
-/// Page showing only the year row and one muted line of text.
-fn year_row_notice<'a>(year_row: Row<'a, Message>, notice: &'a str) -> Element<'a, Message> {
+/// Page showing only the year row, one muted line of text and the button that helps.
+fn year_row_notice<'a>(
+    year_row: Row<'a, Message>,
+    notice: &'a str,
+    help: Option<button::Button<'a, Message>>,
+) -> Element<'a, Message> {
     scrollable(
         column![
             year_row,
             text(notice).font(FONT_REGULAR).size(13).color(TEXT_MUTED),
+            help,
         ]
         .spacing(SECTION_GAP)
         .padding(PAGE_PADDING_END),
@@ -326,7 +333,7 @@ fn day_type_row(
     row![full_btn, Space::new().width(8).height(8), half_btn].align_y(Alignment::Center)
 }
 
-/// Vacation form: one toggle per holiday task, shown only when several are configured.
+/// Vacation form: one toggle per vacation task, shown only when several are configured.
 fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Element<'a, Message> {
     if state.settings.holiday_task_ids.len() > 1 {
         let task_buttons: Vec<Element<Message>> = state
@@ -359,7 +366,7 @@ fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Element<'a, M
             Space::new().into()
         } else {
             column![
-                text("Holiday task")
+                text("Vacation task")
                     .font(FONT_MEDIUM)
                     .size(12)
                     .color(TEXT_MUTED),

@@ -4,8 +4,7 @@ use easy_harvest_store::Tracked;
 // Only the tests in a child process need them.
 #[cfg(target_os = "linux")]
 use {
-    super::super::settings_save::SETTINGS_UNREADABLE,
-    crate::app::{Person, SettingsMsg},
+    super::super::settings_save::SETTINGS_UNREADABLE, crate::app::Person,
     easy_harvest_core::secret::ApiToken,
 };
 
@@ -203,6 +202,92 @@ fn copy_errors_name_the_file_or_the_folder_step() {
         }),
         "work_days/ (mkdir): why"
     );
+}
+
+const NOT_WRITABLE: &str = "You may not write to this folder. Choose another one.";
+
+/// The kinds of the errors, not real folders: root in a container may write everywhere.
+#[test]
+fn a_new_folder_without_permission_is_named_in_plain_words() {
+    let new = Path::new("new");
+    let write = |path: PathBuf, kind: std::io::ErrorKind| StoreError::Write {
+        path,
+        source: kind.into(),
+    };
+    let denied = std::io::ErrorKind::PermissionDenied;
+    let text = |e: StoreError| copy_problem(new, &[e]).to_string();
+    for path in [new.to_path_buf(), new.join("settings.json")] {
+        assert_eq!(text(write(path, denied)), NOT_WRITABLE);
+    }
+    let full = text(write(new.into(), std::io::ErrorKind::StorageFull));
+    assert_eq!(
+        full,
+        "Your data could not be copied, so the data folder was not changed \u{2014} create destination directory: no storage space"
+    );
+    // The old folder is the one that cannot be read.
+    let unread = text(StoreError::Copy {
+        from: "old/settings.json".into(),
+        to: new.join("settings.json"),
+        source: denied.into(),
+    });
+    assert!(
+        unread.contains("settings.json: permission denied"),
+        "{unread}"
+    );
+}
+
+/// Nothing is copied at the very first start, so no copy fails.
+#[cfg(unix)]
+#[test]
+fn an_existing_folder_without_permission_is_refused_at_the_first_start_too() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let folders = folders();
+    let old = folders.old.with_file_name("nothing yet");
+    std::fs::create_dir(&folders.new).unwrap();
+    let allow = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&folders.new, mode).unwrap();
+    };
+    let start = || {
+        let text = folders.new.display().to_string();
+        change_folder(&text, &settings(&old, "", 41.0), &folders.pointer)
+    };
+    allow(0o555);
+    let refused = start().err().map(|e| e.to_string());
+    assert_eq!(refused.as_deref(), Some(NOT_WRITABLE));
+    assert_eq!(pointer(&folders), None);
+
+    allow(0o755);
+    assert!(matches!(start().unwrap(), Change::Copied));
+    assert_eq!(files(&folders.new), Vec::new());
+}
+
+#[tokio::test]
+async fn a_chosen_folder_with_other_files_gets_a_folder_for_the_data() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = |name: &str, file: Option<&str>| {
+        let dir = root.path().join(name);
+        std::fs::create_dir(&dir).unwrap();
+        if let Some(file) = file {
+            std::fs::write(dir.join(file), "{}").unwrap();
+        }
+        dir
+    };
+    let empty = folder("empty", None);
+    let ours = folder("ours", Some("settings.json"));
+    let one_drive = folder("OneDrive - Aperture Science", Some("cake.docx"));
+    let missing = root.path().join("missing");
+    for stays in [&empty, &ours, &missing] {
+        assert_eq!(picked_folder(stays), *stays);
+    }
+    assert_eq!(picked_folder(&one_drive), one_drive.join("EasyHarvest"));
+
+    // Before the first save the folder in use holds only the log.
+    let in_use = folder("in use", Some("easy_harvest.log"));
+    let suggested = suggested_folder(in_use.clone(), in_use.clone()).await;
+    assert_eq!(suggested, in_use);
+    let suggested = suggested_folder(one_drive.clone(), in_use).await;
+    assert_eq!(suggested, one_drive.join("EasyHarvest"));
 }
 
 /// The child half of [`the_app_goes_on_with_the_new_folder`]: the pointer goes

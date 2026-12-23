@@ -69,7 +69,7 @@ chmod +x ~/.local/bin/easy_harvest
 A wizard asks for:
 
 1. the data folder (see [Data](#data)),
-2. a Harvest Personal Access Token and the Account ID, both from harvestapp.com → Settings → Developers,
+2. a Harvest Personal Access Token and the Account ID, both from <https://id.getharvest.com/developers> (the ID under Harvest, not Forecast),
 3. your work profile.
 
 ## Updates
