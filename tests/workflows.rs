@@ -620,6 +620,46 @@ fn the_release_publishes_exactly_what_its_jobs_made() -> io::Result<()> {
     Ok(())
 }
 
+/// Whether the macOS bundle is signed and checked before it is packed, and the packed one checked.
+fn bundle_is_signed(release: &str) -> bool {
+    let commands: Vec<String> = commands_in_order(release)
+        .into_iter()
+        .skip_while(|cmd| !cmd.starts_with("cargo bundle"))
+        .collect();
+    let mut rest = commands.iter();
+    [
+        "codesign --force --deep --sign - ",
+        "codesign --verify --deep --strict ",
+        "zip -r ",
+        "unzip -q ",
+        "codesign --verify --deep --strict ",
+    ]
+    .iter()
+    .all(|start| rest.any(|cmd| cmd.starts_with(start)))
+}
+
+#[test]
+fn the_macos_bundle_is_signed_before_it_is_packed() -> io::Result<()> {
+    let release = workflow("release.yml")?;
+    assert!(bundle_is_signed(&release));
+    let sign = "          codesign --force --deep --sign - \"Easy Harvest.app\"\n";
+    let verify = "          codesign --verify --deep --strict --verbose=2 \"Easy Harvest.app\"\n";
+    let zip = "          zip -r \"$GITHUB_WORKSPACE/$ASSET\" \"Easy Harvest.app\"\n";
+    for (from, to) in [
+        (sign.to_owned(), String::new()),
+        (verify.to_owned(), String::new()),
+        (
+            format!("{sign}{verify}{zip}"),
+            format!("{zip}{sign}{verify}"),
+        ),
+    ] {
+        let faulty = release.replacen(&from, &to, 1);
+        assert_ne!(faulty, release, "{from:?} was not found");
+        assert!(!bundle_is_signed(&faulty), "not noticed: {from:?}");
+    }
+    Ok(())
+}
+
 /// The version of each tool a workflow installs with `cargo install`.
 fn installed_tools(src: &str) -> std::collections::BTreeMap<String, String> {
     commands_in_order(src)

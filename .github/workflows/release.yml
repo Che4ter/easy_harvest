@@ -174,11 +174,20 @@ jobs:
         shell: pwsh
         run: Copy-Item target\release\easy_harvest.exe ${{ matrix.asset }}
 
-      - name: Package (macOS)
+      # An ad-hoc signature (`-`): no certificate, nobody's name. It only seals the bundle. Without
+      # it macOS can call a downloaded app "damaged" instead of offering "Open Anyway". The unpacked
+      # copy is checked, because that is what a user gets.
+      - name: Sign ad hoc and package (macOS)
         if: runner.os == 'macOS'
+        env:
+          ASSET: ${{ matrix.asset }}
         run: |
           cd "target/release/bundle/osx"
-          zip -r "${{ github.workspace }}/${{ matrix.asset }}" "Easy Harvest.app"
+          codesign --force --deep --sign - "Easy Harvest.app"
+          codesign --verify --deep --strict --verbose=2 "Easy Harvest.app"
+          zip -r "$GITHUB_WORKSPACE/$ASSET" "Easy Harvest.app"
+          unzip -q "$GITHUB_WORKSPACE/$ASSET" -d "$RUNNER_TEMP/unpacked"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/unpacked/Easy Harvest.app"
 
       # The static C runtime (.cargo/config.toml): a fresh Windows does not ship VCRUNTIME140.dll.
       - name: Check that the binary needs no Visual C++ runtime (Windows)
