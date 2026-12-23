@@ -208,12 +208,13 @@ pub(super) async fn finish(app: &mut EasyHarvest, task: Task<Message>) {
     }
 }
 
-/// The answer of the job of `who` that was started last.
+/// The answer of the job of `who` that was started last, noted as a real one.
 pub(super) fn carryover_answer(
     app: &EasyHarvest,
     who: Person,
-    years: BTreeMap<i32, ComputedCarryover>,
+    mut years: BTreeMap<i32, ComputedCarryover>,
 ) -> Message {
+    super::carryover::tests::note(app, who, &mut years);
     Message::CarryoverComputed(who, app.carryover_jobs.last_number, Ok(years))
 }
 

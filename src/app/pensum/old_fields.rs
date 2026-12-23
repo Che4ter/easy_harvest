@@ -80,7 +80,7 @@ fn copy_carryover(
             overtime_hours: 0.0,
             adopted: false,
             vacation_days_per_year: None,
-            extra_days: None,
+            calculated_with: None,
         });
     }
     let before = old.len();
@@ -93,7 +93,7 @@ fn copy_carryover(
                     && is_same(entry.overtime_hours, computed.overtime_hours))
         });
         if !is_kept {
-            old.insert(year, YearCarryover::of_computed(year, computed, &hours));
+            old.insert(year, YearCarryover::of_computed(year, &computed, &hours));
             changed = true;
         }
     }

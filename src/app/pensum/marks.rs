@@ -8,7 +8,9 @@ use super::{Person, entry_mut, is_same};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Difference, Pensum};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
-use easy_harvest_core::state::pensum_history::{ComputedFor, PensumHistory, PersonPensum};
+use easy_harvest_core::state::pensum_history::{
+    CalculatedWith, ComputedFor, PensumHistory, PersonPensum,
+};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::time::Date;
@@ -73,6 +75,15 @@ impl Basis {
                 .map(|(&year, entry)| (year, entry.clone()))
                 .collect(),
             extra_vacation: person.extra_vacation.clone(),
+        }
+    }
+
+    /// What `year` is calculated with.
+    pub(in crate::app) fn of_year(&self, year: i32) -> CalculatedWith {
+        CalculatedWith {
+            pensum: self.pensum.of_year(year),
+            // The sum of nothing is -0.
+            extra_days: self.extra_vacation.total(year) + 0.0,
         }
     }
 
@@ -149,33 +160,67 @@ pub(super) fn mark_changed_pensum(
     }
 }
 
-/// Marks the first past year whose result was calculated with other extra vacation days than the
-/// ones in the list now, or that has days and no result yet. Compared with the result and not
-/// with the list of before, so that days another computer entered are found however they came in.
-///
-/// Only a year a job replaces is marked, so a mark never comes back after its job.
-pub(super) fn mark_other_extra_days(
-    person: &mut PersonPensum,
-    first_work_day: Option<Date>,
-    old: &OldCarryover,
+/// Whether a year gives the same result with both. A sum depends on the order of its parts.
+fn is_same_input(a: &CalculatedWith, b: &CalculatedWith) -> bool {
+    a.pensum == b.pensum && is_same(a.extra_days, b.extra_days)
+}
+
+/// The past years whose result a job replaces when they are marked. A mark for any other year
+/// would come back after each job.
+fn replaced_years(
+    person: &PersonPensum,
+    now: &Basis,
     current_year: i32,
-) {
-    let (typed, list) = (typed_years(old), &person.extra_vacation);
-    let is_replaced = |&year: &i32| {
-        year < current_year
-            && first_work_day.is_none_or(|first| first.year() <= year)
-            && !typed.contains(&(year + 1))
-    };
-    let is_other = |&year: &i32| {
-        let result = person.carryover.get(&(year + 1));
-        let used = result.and_then(|result| result.extra_days).unwrap_or(0.0);
+) -> impl Iterator<Item = i32> {
+    let first = now.computed_for.first_work_day.map(Date::year);
+    let first_known = person.carryover.keys().next().map(|into| into - 1);
+    let start = first.or(first_known).unwrap_or(current_year);
+    (start..current_year).filter(move |year| {
+        let into = year + 1;
         // Without a first work day a missing result is never calculated.
-        (result.is_some() || first_work_day.is_some()) && !is_same(used, list.total(year))
-    };
-    let known = person.carryover.keys().map(|into| into - 1);
-    let years = known.chain(list.years.keys().copied());
-    let first = years.filter(is_replaced).filter(is_other).min();
+        !now.typed.contains_key(&into) && (first.is_some() || person.carryover.contains_key(&into))
+    })
+}
+
+/// What a result without a note counts as calculated with, when `now` applies to its year: only
+/// the extra days are known to be missing, because they are always noted.
+fn without_note(now: CalculatedWith) -> CalculatedWith {
+    CalculatedWith {
+        extra_days: 0.0,
+        ..now
+    }
+}
+
+/// Marks the first past year whose result was calculated with something else than `now`, or that
+/// has extra days and no result yet. Compared with the note in the result and not with the history
+/// of before, so that a change by another computer is found however it came in.
+pub(super) fn mark_other_input(person: &mut PersonPensum, now: &Basis, current_year: i32) {
+    let first = replaced_years(person, now, current_year).find(|year| {
+        let result = person.carryover.get(&(year + 1));
+        let used = result.and_then(|result| result.calculated_with.clone());
+        let now = now.of_year(*year);
+        !is_same_input(&used.unwrap_or_else(|| without_note(now.clone())), &now)
+    });
     mark_from(person, first);
+}
+
+/// Adds the note to each result without one, so that a later change is found. Only for a history
+/// that was just read: a result another computer replaced meanwhile would be written back.
+pub(super) fn add_missing_notes(
+    history: &mut PensumHistory,
+    who: Person,
+    settings: &Settings,
+    team: &TeamSettings,
+) {
+    if let (Some(person), Some((current, old))) =
+        (entry_mut(history, who), old_carryover(who, settings, team))
+    {
+        let now = Basis::new(person, current, old);
+        for (into, result) in &mut person.carryover {
+            let note = || without_note(now.of_year(into - 1));
+            result.calculated_with.get_or_insert_with(note);
+        }
+    }
 }
 
 /// Marks the computed carryovers of `who` when they belong to another first work day or full-time
@@ -209,10 +254,11 @@ pub(in crate::app) fn mark_superseded(
     if let (Some(person), Some((current, old))) =
         (entry_mut(history, who), old_carryover(who, settings, team))
     {
-        mark_changed_pensum(person, &used.pensum, current.first_work_day, old);
+        let now = Basis::new(person, current, old);
+        let first = replaced_years(person, &now, current_year)
+            .find(|&year| !is_same_input(&used.of_year(year), &now.of_year(year)));
+        mark_from(person, first);
         mark_from(person, used.first_other_typed(old));
-        let other_days = person.extra_vacation.first_difference(&used.extra_vacation);
-        mark_from(person, other_days.filter(|&year| year < current_year));
         mark_other_settings(person, used.computed_for, current, old);
     }
     // The other computer may also have left its note here.

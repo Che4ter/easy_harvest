@@ -188,7 +188,7 @@ const COMPUTED: ComputedCarryover = ComputedCarryover {
     overtime_hours: 10.0,
     adopted: false,
     vacation_days_per_year: None,
-    extra_days: None,
+    calculated_with: None,
 };
 
 /// The job of `who` starts, and its answer has the carryover `COMPUTED` into each of `years`.
@@ -711,7 +711,8 @@ fn a_computed_carryover_is_kept_in_days_and_copied_in_hours() {
         calculate(&mut app, who, &[2026]);
     }
     for (who, hours) in [(Person::Own, 4.0 * 6.56), (SAM, 4.0 * 4.1)] {
-        assert_eq!(app.person_pensum(who).unwrap().carryover[&2026], COMPUTED);
+        let result = &app.person_pensum(who).unwrap().carryover[&2026];
+        assert_eq!((result.vacation_days, result.overtime_hours), (4.0, 10.0));
         let old = match who {
             Person::Own => json(dir.path(), "settings.json")["carryover"].clone(),
             Person::Member(_) => {

@@ -72,7 +72,7 @@ mod tests {
             overtime_hours,
             adopted: false,
             vacation_days_per_year: None,
-            extra_days: None,
+            calculated_with: None,
         }
     }
 

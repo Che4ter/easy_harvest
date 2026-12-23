@@ -146,6 +146,68 @@ async fn late_days_that_came_in_through_a_save_are_carried_over_too() {
     assert_carried_into_all(&here, Person::Own, expected);
 }
 
+/// The same for a pensum. The figures here agree with a calculation from scratch.
+async fn late_pensum(who: Person, bring_in: impl AsyncFn(&mut EasyHarvest)) {
+    let dir = tempfile::tempdir().unwrap();
+    let [mut here, _] = two_computers(dir.path(), &harvest()).await;
+    let mut there = easy_harvest_store::pensum_history::load(dir.path()).0;
+    reduce(entry_mut(&mut there, who).unwrap(), 2024);
+    there.save(dir.path()).unwrap();
+    bring_in(&mut here).await;
+    let look = here.follow_other_computers_on_page();
+    finish(&mut here, look).await;
+    let found = carried(&here, who);
+    let reset = here.on_carryover_reset(who);
+    finish(&mut here, reset).await;
+    let right = carried(&here, who);
+    assert!(!is_same(right[3].1, 4.0), "{who:?}: {right:?}");
+    assert_eq!(found, right, "{who:?}");
+}
+
+#[tokio::test]
+async fn a_pensum_of_last_year_that_arrives_late_is_calculated_at_the_next_look() {
+    for who in BOTH {
+        late_pensum(who, async |_| {}).await;
+    }
+}
+
+#[tokio::test]
+async fn a_late_pensum_that_came_in_through_a_save_is_calculated_too() {
+    for (who, other) in [(Person::Own, SAM), (SAM, Person::Own)] {
+        late_pensum(who, async |here| give(here, other, 2025, 1.0)).await;
+    }
+}
+
+/// Neither a build before the note nor v1.13.0 leaves one.
+#[tokio::test]
+async fn results_without_a_note_stay_and_get_one_at_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let [mut here, _] = two_computers(dir.path(), &harvest()).await;
+    let mut there = easy_harvest_store::pensum_history::load(dir.path()).0;
+    for who in BOTH {
+        for result in entry_mut(&mut there, who).unwrap().carryover.values_mut() {
+            assert!(result.calculated_with.take().is_some());
+            // Not what a calculation gives, so that one is noticed.
+            result.vacation_days = 7.0;
+        }
+    }
+    there.save(dir.path()).unwrap();
+    here.reload_history();
+    let in_file = || std::fs::read(dir.path().join("pensum_history.json")).unwrap();
+    let noted = in_file();
+    for who in BOTH {
+        let person = stored(&here, who);
+        assert_eq!(person.recalculate_from, None, "{who:?}");
+        assert!(carried(&here, who).iter().all(|days| is_same(days.0, 7.0)));
+        let mut results = person.carryover.values();
+        assert!(results.all(|result| result.calculated_with.is_some()));
+    }
+    here.reload_history();
+    assert_eq!(in_file(), noted, "written once");
+    change(&mut here, SAM, |sam| reduce(sam, 2023));
+    assert_eq!(stored(&here, SAM).recalculate_from, Some(2023));
+}
+
 /// Days of this year change no result, so nothing is out of date.
 #[tokio::test]
 async fn days_of_this_year_that_arrive_during_a_job_start_no_other_one() {

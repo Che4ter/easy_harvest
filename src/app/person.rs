@@ -55,8 +55,8 @@ pub(super) struct Carried {
     pub(super) overtime_hours: f64,
 }
 
-impl From<ComputedCarryover> for Carried {
-    fn from(computed: ComputedCarryover) -> Self {
+impl From<&ComputedCarryover> for Carried {
+    fn from(computed: &ComputedCarryover) -> Self {
         Self {
             vacation_days: computed.vacation_days,
             overtime_hours: computed.overtime_hours,
@@ -115,10 +115,10 @@ impl EasyHarvest {
         who: Person,
         year: i32,
         old: &BTreeMap<i32, YearCarryover>,
-    ) -> Option<ComputedCarryover> {
+    ) -> Option<&ComputedCarryover> {
         let is_typed = old.get(&year).is_some_and(|entry| entry.is_user_defined);
         let computed = self.person_pensum(who)?.carryover.get(&year);
-        computed.filter(|_| !is_typed).copied()
+        computed.filter(|_| !is_typed)
     }
 
     /// What `who` carries into `year`: the typed entry, else the computed one, else nothing.

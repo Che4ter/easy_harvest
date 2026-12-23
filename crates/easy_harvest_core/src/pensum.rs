@@ -90,6 +90,21 @@ impl Pensum {
             .map_or(self.initial, |(_, change)| change.percentage)
     }
 
+    /// Only what is in force in `year`: the percentage of 1 January and the days with another one.
+    #[must_use]
+    pub fn of_year(&self, year: i32) -> Self {
+        let Some(start) = Date::new(year, 1, 1) else {
+            return self.clone();
+        };
+        let mut of_year = Self::constant(self.at(start));
+        for (&date, &change) in self.changes.range(start..) {
+            if date.year() == year && change.percentage != of_year.at(date) {
+                of_year.changes.insert(date, change);
+            }
+        }
+        of_year
+    }
+
     /// `from` to `to` cut at each change between them: one range per change, in order.
     ///
     /// Without a change inside, also for a reversed range, this is the range itself.
@@ -487,6 +502,23 @@ mod tests {
             r#"{"initial":1.0,"changes":{"2026-07-01":{"percentage":0}}}"#,
         )
         .unwrap_err();
+    }
+
+    #[test]
+    fn a_year_holds_only_the_changes_that_count_in_it() {
+        let year = |year, month| Date::new(year, month, 1).unwrap();
+        let changes = [
+            (year(2025, 7), 0.8),
+            (year(2026, 1), 0.6),
+            (year(2026, 3), 0.6),
+            (year(2026, 5), 0.8),
+            (year(2027, 2), 1.0),
+        ];
+        let all = pensum(1.0, &changes);
+        assert_eq!(all.of_year(2024), Pensum::constant(pct(1.0)));
+        assert_eq!(all.of_year(2025), pensum(1.0, &changes[..1]));
+        assert_eq!(all.of_year(2026), pensum(0.6, &changes[3..4]));
+        assert_eq!(all.of_year(2028), Pensum::constant(pct(1.0)));
     }
 
     #[test]

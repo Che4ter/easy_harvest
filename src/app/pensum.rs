@@ -11,7 +11,7 @@ pub(super) use marks::{
     Basis, is_outdated, mark_everything, mark_from, mark_outdated, mark_superseded, old_carryover,
     typed_years,
 };
-use marks::{mark_changed_pensum, mark_other_extra_days};
+use marks::{add_missing_notes, mark_changed_pensum, mark_other_input};
 use old_fields::{changed_outside, old_share};
 pub(super) use other_computers::Arrived;
 
@@ -156,7 +156,7 @@ impl EasyHarvest {
     }
 
     /// The one way the history changes: adds who is missing, applies `change` and saves. A changed
-    /// pensum and results calculated with other extra vacation days mark the years they affect;
+    /// pensum and results that were calculated with something else mark the years they affect;
     /// the caller starts the calculation. The old percentages follow at once in memory, except
     /// where something else changed them; the caller goes on with [`Self::update_old_fields`]. The
     /// entry of somebody who is not in the team stays as it is: the team file with them may still
@@ -193,7 +193,8 @@ impl EasyHarvest {
             ) {
                 mark_changed_pensum(person, &before.pensum, current.first_work_day, old);
                 if is_known {
-                    mark_other_extra_days(person, current.first_work_day, old, today.year());
+                    let now = Basis::new(person, current, old);
+                    mark_other_input(person, &now, today.year());
                 }
             }
             let share = old_share(who, &mut self.settings, &mut self.team_settings);
@@ -312,6 +313,7 @@ impl EasyHarvest {
         self.use_loaded_history(|history| {
             for who in everyone(history).into_iter().filter(|_| is_known) {
                 mark_outdated(history, who, &settings, &team);
+                add_missing_notes(history, who, &settings, &team);
             }
         });
     }

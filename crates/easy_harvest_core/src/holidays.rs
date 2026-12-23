@@ -34,7 +34,7 @@ pub struct YearCarryover {
 impl YearCarryover {
     /// The entry that carries what was `computed` into `year`, its vacation in the hours of
     /// 1 January: the opposite of [`YearCarryover::vacation_days`].
-    pub fn of_computed(year: i32, computed: ComputedCarryover, hours: &WorkHours) -> Self {
+    pub fn of_computed(year: i32, computed: &ComputedCarryover, hours: &WorkHours) -> Self {
         let daily = Date::new(year, 1, 1).map_or(0.0, |start| hours.daily_hours(start));
         Self {
             overtime_hours: computed.overtime_hours,
@@ -217,7 +217,7 @@ mod tests {
             overtime_hours: 12.0,
             adopted: false,
             vacation_days_per_year: None,
-            extra_days: None,
+            calculated_with: None,
         };
         // In the year before, on the day the days are carried over, and after it.
         for (change, stored) in [
@@ -226,7 +226,7 @@ mod tests {
             (Date::new(2027, 1, 2), 82.0),
         ] {
             let hours = reduced_from(change.unwrap());
-            let entry = YearCarryover::of_computed(2027, computed, &hours);
+            let entry = YearCarryover::of_computed(2027, &computed, &hours);
             assert_eq!(entry.overtime_hours, 12.0);
             assert!((entry.holiday_hours - stored).abs() < 1e-9, "{entry:?}");
             let days = entry.vacation_days(2027, &hours);

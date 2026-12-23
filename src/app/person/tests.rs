@@ -160,12 +160,12 @@ fn only_a_past_year_keeps_the_vacation_days_it_was_calculated_with() {
         overtime_hours: 0.0,
         adopted: false,
         vacation_days_per_year: Some(25),
-        extra_days: None,
+        calculated_with: None,
     };
     app.change_history(|history| {
         let own = history.own.as_mut().unwrap();
         for person in [own, history.members.get_mut(&9).unwrap()] {
-            person.carryover = [2025, 2026, 2027].map(|year| (year, result)).into();
+            person.carryover = [2025, 2026, 2027].map(|year| (year, result.clone())).into();
         }
     })
     .unwrap();

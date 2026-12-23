@@ -33,7 +33,20 @@ fn result(vacation_days: f64, overtime_hours: f64) -> ComputedCarryover {
         overtime_hours,
         adopted: false,
         vacation_days_per_year: None,
-        extra_days: None,
+        calculated_with: None,
+    }
+}
+
+/// Notes in `years` what the running job of `who` calculates with.
+pub(in crate::app) fn note(
+    app: &EasyHarvest,
+    who: Person,
+    years: &mut BTreeMap<i32, ComputedCarryover>,
+) {
+    if let Some(job) = app.carryover_jobs.running.get(&who) {
+        for (into, result) in years {
+            result.calculated_with = Some(job.basis.of_year(into - 1));
+        }
     }
 }
 
@@ -50,7 +63,7 @@ fn person(carryover: &[(i32, ComputedCarryover)], mark: Option<i32>) -> PersonPe
     PersonPensum {
         pensum: Pensum::constant(Percentage::FULL),
         mirrored: Percentage::FULL,
-        carryover: carryover.iter().copied().collect(),
+        carryover: carryover.iter().cloned().collect(),
         recalculate_from: mark,
         computed_for: None,
         extra_vacation: ExtraVacationDays::default(),
@@ -189,7 +202,7 @@ fn change(app: &mut EasyHarvest, who: Person, edit: impl FnOnce(&mut PersonPensu
 fn know(app: &mut EasyHarvest, who: Person, years: &[(i32, ComputedCarryover)]) {
     let (current, _) = old_carryover(who, &app.settings, &app.team_settings).unwrap();
     change(app, who, |person| {
-        person.carryover = years.iter().copied().collect();
+        person.carryover = years.iter().cloned().collect();
         person.computed_for = Some(current);
     });
 }

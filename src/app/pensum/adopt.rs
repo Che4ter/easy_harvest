@@ -148,7 +148,7 @@ fn adopted(
                 overtime_hours: entry.overtime_hours,
                 adopted: true,
                 vacation_days_per_year: Some(days_per_year),
-                extra_days: None,
+                calculated_with: None,
             };
             (year, computed)
         })

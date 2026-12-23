@@ -91,8 +91,7 @@ fn moving_a_change_removes_the_old_date_and_adds_the_new_one() {
     let dir = old_folder();
     let mut app = started(dir.path());
     plan(&mut app, Person::Own, d(2024, 7, 1), 60.0);
-    app.change_history(|h| h.own.as_mut().unwrap().recalculate_from = None)
-        .unwrap();
+    calculate(&mut app, Person::Own, &[2025]);
     act(
         &mut app,
         PensumMsg::EditOpen(Person::Own, Row::From(d(2024, 7, 1))),
@@ -160,8 +159,7 @@ fn nothing_changed_closes_the_form_without_a_write_a_mark_or_a_job() {
     })
     .unwrap();
     plan(&mut app, Person::Own, d(2024, 7, 1), 60.0);
-    app.change_history(|h| h.own.as_mut().unwrap().recalculate_from = None)
-        .unwrap();
+    calculate(&mut app, Person::Own, &[2025]);
     let before = state_of(dir.path());
     let number = app.carryover_jobs.last_number;
     for row in [Row::Start, Row::From(d(2024, 7, 1))] {

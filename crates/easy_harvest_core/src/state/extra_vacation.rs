@@ -2,9 +2,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Smaller differences come from adding up; days are entered with two decimals.
-const TOLERANCE: f64 = 1e-9;
-
 /// Vacation days given once, or taken away when negative.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExtraVacation {
@@ -56,14 +53,6 @@ impl ExtraVacationDays {
         }
         false
     }
-
-    /// The first year with another total than in `other`.
-    pub fn first_difference(&self, other: &Self) -> Option<i32> {
-        let years = self.years.keys().chain(other.years.keys()).copied();
-        years
-            .filter(|&year| (self.total(year) - other.total(year)).abs() > TOLERANCE)
-            .min()
-    }
 }
 
 #[cfg(test)]
@@ -107,24 +96,5 @@ mod tests {
         assert!(!list.is_unused());
         assert!(list.remove(0));
         assert!(!list.is_unused());
-    }
-
-    #[test]
-    fn the_first_year_with_other_days_is_found() {
-        let both = [(2026, 5.0), (2027, 5.0)];
-        assert_eq!(list(&both).first_difference(&list(&both)), None);
-
-        let mut renamed = list(&[(2025, 1.0), (2026, 5.0), (2027, 5.0)]);
-        assert!(renamed.remove(0));
-        for entry in renamed.years.values_mut().flatten() {
-            entry.note = "other".into();
-        }
-        assert_eq!(renamed.first_difference(&list(&both)), None, "same days");
-
-        let less = list(&[(2026, 4.0), (2027, 4.0)]);
-        assert_eq!(list(&both).first_difference(&less), Some(2026));
-        let earlier = list(&[(2026, 5.0), (2027, 5.0), (2024, 1.0)]);
-        assert_eq!(list(&both).first_difference(&earlier), Some(2024));
-        assert_eq!(earlier.first_difference(&list(&both)), Some(2024));
     }
 }

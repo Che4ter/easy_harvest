@@ -49,7 +49,7 @@ pub struct ComputedFor {
 }
 
 /// What a year starts with, calculated from the year before it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ComputedCarryover {
     pub vacation_days: f64,
     pub overtime_hours: f64,
@@ -62,8 +62,17 @@ pub struct ComputedCarryover {
     /// it was not noted: then the number in the settings counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vacation_days_per_year: Option<u32>,
-    /// The extra vacation days the year before was calculated with, `None` without any. Another
-    /// total in the list means that the result is not right any more.
+    /// `None` when it was not noted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub extra_days: Option<f64>,
+    pub calculated_with: Option<CalculatedWith>,
+}
+
+/// What the year before was calculated with. When something else applies to that year now, the
+/// result is not right any more, however the change came in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CalculatedWith {
+    /// As [`Pensum::of_year`] gives it.
+    pub pensum: Pensum,
+    /// The extra vacation days.
+    pub extra_days: f64,
 }

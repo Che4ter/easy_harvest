@@ -17,11 +17,11 @@ use super::startup::{append_banner_once, remove_banner_lines, replace_banner_lin
 use super::tasks::load_year;
 use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
 use easy_harvest_core::holidays::YearCarryover;
-use easy_harvest_core::state::pensum_history::{ComputedCarryover, PersonPensum};
+use easy_harvest_core::state::pensum_history::{CalculatedWith, ComputedCarryover, PersonPensum};
 use easy_harvest_core::time::Date;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// How the banner for the user ends, after the cause.
 const OWN_CARRYOVER_FAILED: &str =
@@ -142,12 +142,12 @@ fn is_same_carryover(
 async fn compute_years(
     client: &HarvestClient,
     user_id: i64,
-    years: Vec<YearInputs>,
+    years: Vec<(YearInputs, CalculatedWith)>,
     today: Date,
 ) -> Result<BTreeMap<i32, ComputedCarryover>, String> {
     let mut computed = BTreeMap::<i32, ComputedCarryover>::new();
-    for mut inputs in years {
-        if let Some(&before) = computed.get(&inputs.year) {
+    for (mut inputs, calculated_with) in years {
+        if let Some(before) = computed.get(&inputs.year) {
             inputs.carried = before.into();
         }
         let next = inputs.year + 1;
@@ -164,7 +164,7 @@ async fn compute_years(
             overtime_hours: balance.total_balance,
             adopted: false,
             vacation_days_per_year: Some(inputs.holiday_days_per_year),
-            extra_days: (inputs.extra_days != 0.0).then_some(inputs.extra_days),
+            calculated_with: Some(calculated_with),
         };
         computed.insert(next, result);
     }
@@ -518,9 +518,9 @@ impl EasyHarvest {
         let basis = Basis::new(person, computed_for, old);
         let inputs: Vec<_> = years
             .into_iter()
-            .filter_map(|year| self.year_inputs(who, year))
+            .filter_map(|year| Some((self.year_inputs(who, year)?, basis.of_year(year))))
             .collect();
-        let Some(user_id) = inputs.first().map(|first| first.user_id) else {
+        let Some(user_id) = inputs.first().map(|(first, _)| first.user_id) else {
             // A mark without a year to calculate is settled at once.
             return if is_correction {
                 self.store_carryovers(who, BTreeMap::new(), &basis, repeat)
