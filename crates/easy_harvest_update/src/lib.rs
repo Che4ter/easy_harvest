@@ -23,7 +23,8 @@ fn user_agent(app_version: &str) -> String {
 
 /// The builder of the HTTP client for a request to `url`, limited to `timeout`.
 fn client_builder(timeout: std::time::Duration, url: &str) -> reqwest::ClientBuilder {
-    let builder = easy_harvest_http::client_builder(timeout);
+    // GitHub redirects a download to another host, which need not know where it comes from.
+    let builder = easy_harvest_http::client_builder(timeout).referer(false);
     if is_stub(url) {
         // The proxy of the computer that runs the tests does not count.
         builder.no_proxy().https_only(!url.starts_with("http://"))
