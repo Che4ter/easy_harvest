@@ -68,7 +68,7 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
         .into()
 }
 
-/// Says that years without bookings count as not worked.
+/// Says that hours are missing in years without bookings.
 pub(super) fn empty_years_note(
     state: &EasyHarvest,
     who: Person,

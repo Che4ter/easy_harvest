@@ -2,7 +2,7 @@
 
 use super::*;
 
-const TEXT: &str = "Almost nothing is booked in Harvest in 2021 to 2022, but the app counts these years as not worked.";
+const TEXT: &str = "Almost nothing is booked in Harvest in 2021 to 2022, so the app counts missing hours for these years.";
 
 /// Everyone since 2021 who books from 2023 on.
 fn booked_since_2023() -> (String, Log) {

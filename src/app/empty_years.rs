@@ -107,7 +107,7 @@ impl EasyHarvest {
             (format!("{first} to {last}"), "these years")
         };
         Some(format!(
-            "Almost nothing is booked in Harvest in {years}, but the app counts {these} as not worked."
+            "Almost nothing is booked in Harvest in {years}, so the app counts missing hours for {these}."
         ))
     }
 }

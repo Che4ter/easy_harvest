@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 const WHEATLEY: Person = Person::Member(9);
-const TEXT: &str = "Almost nothing is booked in Harvest in 2022 to 2023, but the app counts these years as not worked.";
+const TEXT: &str = "Almost nothing is booked in Harvest in 2022 to 2023, so the app counts missing hours for these years.";
 
 fn d(year: i32, month: u32, day: u32) -> Date {
     Date::new(year, month, day).unwrap()
@@ -249,7 +249,7 @@ fn the_text_names_the_years() {
             who,
             [(-2058.2, 0.0), (-2058.2, 0.0), (-2058.2, 0.0)],
         );
-        let one = "Almost nothing is booked in Harvest in 2022, but the app counts this year as not worked.";
+        let one = "Almost nothing is booked in Harvest in 2022, so the app counts missing hours for this year.";
         assert_eq!(app.empty_years_text(who).as_deref(), Some(one));
     }
     assert_eq!(app.empty_years_text(Person::Member(4)), None);
