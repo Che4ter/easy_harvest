@@ -475,6 +475,7 @@ impl EasyHarvest {
     fn on_settings_template_delete(&mut self, idx: usize) -> Task<Message> {
         if idx < self.templates.entries.len() {
             self.templates.entries.remove(idx);
+            self.close_template_question();
             self.save_templates_or_warn();
         }
         Task::none()
@@ -487,6 +488,7 @@ impl EasyHarvest {
             TemplateMove::Down => self.templates.move_down(idx),
         };
         if moved {
+            self.close_template_question();
             self.save_templates_or_warn();
         }
         Task::none()

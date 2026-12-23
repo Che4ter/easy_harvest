@@ -3,10 +3,12 @@
 
 use super::form::{act, fill};
 use super::*;
-use crate::app::drawn::texts_in;
+use crate::app::drawn::{double_click, texts_in};
 use crate::app::harvest_stub::{Request, run};
-use crate::app::{EntryMsg, NavMsg};
+use crate::app::{EntryMsg, NavMsg, ProjectTrackingMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
+use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
+use easy_harvest_core::state::templates::EntryTemplate;
 use iced::{Padding, Rectangle};
 
 /// A note that needs more lines beside a question than without one.
@@ -24,7 +26,7 @@ struct List {
     left: fn(&EasyHarvest) -> usize,
 }
 
-fn lists() -> [List; 6] {
+fn lists() -> [List; 8] {
     [
         List {
             name: "extra vacation days",
@@ -84,6 +86,24 @@ fn lists() -> [List; 6] {
             delete: |id| Message::Vacation(VacationMsg::EntryDeleted(booked(id), Ok(()))),
             left: |app| app.vacation.entries.len(),
         },
+        List {
+            name: "manual budgets",
+            page: Page::ProjectTracking,
+            who: Person::Own,
+            button: "Delete",
+            entry: ListEntry::Budget,
+            delete: |id| Message::ProjectTracking(ProjectTrackingMsg::DeleteBudget(id)),
+            left: |app| app.project_tracking.budgets.budgets_for(2025).len(),
+        },
+        List {
+            name: "templates",
+            page: Page::Settings,
+            who: Person::Own,
+            button: "\u{d7}",
+            entry: |id| ListEntry::Template(place_of(id)),
+            delete: |id| Message::Settings(SettingsMsg::TemplateDelete(place_of(id))),
+            left: |app| app.templates.entries.len(),
+        },
     ]
 }
 
@@ -94,6 +114,10 @@ fn carried_into(id: u64) -> i32 {
 
 fn booked(id: u64) -> i64 {
     if id == 0 { 1 } else { 2 }
+}
+
+fn place_of(id: u64) -> usize {
+    usize::try_from(id).unwrap()
 }
 
 /// The page of `list` in a folder where every list has two entries in 2025.
@@ -130,8 +154,26 @@ fn opened(dir: &Path, list: &List) -> EasyHarvest {
         extra.add(2025, 1.0, "cake".into());
     })
     .unwrap();
+    let budgets = [0, 1].map(|id| ProjectBudget {
+        id,
+        name: LONG.into(),
+        budget_hours: 50.0,
+        project_ids: vec![10],
+        task_ids: Vec::new(),
+        scope: BudgetScope::Me,
+    });
+    let own = app.project_tracking.budgets.budgets_for_mut(2025);
+    own.extend(budgets);
+    app.templates.entries.extend([0, 1].map(|_| EntryTemplate {
+        label: LONG.into(),
+        project_id: 10,
+        task_id: 1,
+        hours: "1:30".into(),
+        notes: LONG.into(),
+    }));
     app.page = list.page.clone();
     (app.vacation.year, app.overtime_year) = (2025, 2025);
+    app.project_tracking.year = 2025;
     app
 }
 
@@ -413,7 +455,8 @@ async fn a_booking_is_deleted_once_until_harvest_answers() {
 /// Another computer deleted the entry, or it is not among the loaded ones any more.
 #[test]
 fn it_closes_when_its_entry_is_gone() {
-    for list in lists() {
+    // The templates are read once, so none goes away by itself.
+    for list in lists().into_iter().filter(|list| list.name != "templates") {
         let dir = old_folder();
         let mut app = opened(dir.path(), &list);
         for id in [1, 0] {
@@ -472,6 +515,10 @@ fn delete_elsewhere(app: &mut EasyHarvest, list: &List, id: u64) {
         ListEntry::Carryover(year) => {
             app.settings.carryover.remove(&year);
         }
+        ListEntry::Budget(id) => {
+            let own = app.project_tracking.budgets.budgets_for_mut(2025);
+            own.retain(|budget| budget.id != id);
+        }
         other => panic!("{other:?} is in no list"),
     }
 }
@@ -482,6 +529,7 @@ fn it_closes_when_the_year_or_the_page_is_left() {
         let leave = match list.page {
             Page::Vacation => Message::Vacation(VacationMsg::YearNext),
             Page::Stats => Message::Stats(StatsMsg::YearNext),
+            Page::ProjectTracking => Message::ProjectTracking(ProjectTrackingMsg::YearNext),
             _ => Message::Nav(NavMsg::PageChanged(Page::Day)),
         };
         for leave in [leave, Message::Nav(NavMsg::PageChanged(Page::Team))] {
@@ -492,6 +540,30 @@ fn it_closes_when_the_year_or_the_page_is_left() {
             assert!(app.pensum.question.is_none(), "{}", list.name);
         }
     }
+}
+
+/// Two clicks on the same point, at the speed of a double click.
+#[tokio::test]
+async fn a_double_click_deletes_nothing() {
+    for list in lists() {
+        let dir = old_folder();
+        let mut app = opened(dir.path(), &list);
+        let before = (list.left)(&app);
+        double_click(&mut app, list.button).await;
+        assert_eq!((list.left)(&app), before, "{}", list.name);
+        assert!(app.pensum.question.is_none(), "{}", list.name);
+    }
+}
+
+/// The question is about a place, and now another template stands there.
+#[test]
+fn it_closes_when_the_templates_change_places() {
+    let [.., templates] = lists();
+    let dir = old_folder();
+    let mut app = opened(dir.path(), &templates);
+    ask(&mut app, &templates, 0);
+    send(&mut app, Message::Settings(SettingsMsg::TemplateMoveUp(1)));
+    assert!(app.pensum.question.is_none());
 }
 
 /// The user's entry 0 and the member's entry 0 are different rows.

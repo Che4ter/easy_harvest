@@ -1,6 +1,6 @@
 use super::budget_form::BudgetForm;
 use super::stores::save_store;
-use super::{EasyHarvest, Message, ProjectAssignment, Task, TimeEntry};
+use super::{EasyHarvest, ListEntry, Message, Person, ProjectAssignment, Task, TimeEntry};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -442,6 +442,7 @@ impl EasyHarvest {
             .retain(|b| b.id != id);
         let saved = self.save_budgets();
         self.note_outcome("Failed to save budgets", &saved);
+        self.close_delete_question(Person::Own, ListEntry::Budget(id));
         if saved.is_err() {
             // Roll back so displayed data matches disk.
             self.project_tracking.budgets = previous;

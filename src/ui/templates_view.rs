@@ -3,12 +3,13 @@
 use iced::widget::{Space, button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
+use super::delete_question::{DeleteButton, Deletion};
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, SECTION_GAP, TEXT_MUTED,
-    TEXT_PRIMARY, caption, card_btn_sm, card_style, delete_chip_btn, dropdown_container_style,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, SECTION_GAP, SURFACE_RAISED,
+    TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm, card_style, dropdown_container_style,
     field_label, input_style, primary_btn, section_heading, suggestion_btn_style, with_alpha,
 };
-use crate::app::{EasyHarvest, Message, SettingsMsg};
+use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
 use easy_harvest_core::state::favorites::ProjectOption;
 
 fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
@@ -173,7 +174,13 @@ pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
                 Space::new().into()
             };
 
-            let del_btn = delete_chip_btn(Message::Settings(SettingsMsg::TemplateDelete(idx)));
+            let deletion = Deletion::new(
+                state,
+                Person::Own,
+                ListEntry::Template(idx),
+                DeleteButton::Chip,
+                Message::Settings(SettingsMsg::TemplateDelete(idx)),
+            );
             let last = state.templates.entries.len() - 1;
             let up_btn = template_move_btn(
                 "\u{2191}",
@@ -184,7 +191,7 @@ pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
                 (idx < last).then_some(SettingsMsg::TemplateMoveDown(idx)),
             );
 
-            row![
+            let row = row![
                 column![
                     text(&tpl.label)
                         .font(FONT_MEDIUM)
@@ -197,11 +204,11 @@ pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
                 .width(Length::Fill),
                 up_btn,
                 down_btn,
-                del_btn,
+                deletion.button(),
             ]
             .spacing(2)
-            .align_y(Alignment::Center)
-            .into()
+            .align_y(Alignment::Center);
+            deletion.over(row, SURFACE_RAISED)
         })
         .collect();
 

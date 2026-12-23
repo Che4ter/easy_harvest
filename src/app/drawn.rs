@@ -156,3 +156,34 @@ pub(super) async fn shown(app: &EasyHarvest) -> Vec<String> {
     let texts = texts_in(app.view(window::Id::unique()), 520.0).await;
     texts.into_iter().map(|(text, _)| text).collect()
 }
+
+/// Clicks twice on the same point, that of the first button `label`, and sends what each click says.
+pub(super) async fn double_click(app: &mut EasyHarvest, label: &str) {
+    let mut renderer = new_renderer().await;
+    let mut point = None;
+    for _ in 0..2 {
+        let mut messages = Vec::new();
+        {
+            let view = app.view(window::Id::unique());
+            let size = Size::new(520.0, 4000.0);
+            let mut window = UserInterface::build(view, size, Cache::new(), &mut renderer);
+            let mut texts = Texts(Vec::new());
+            window.operate(&renderer, &mut texts);
+            let point = *point.get_or_insert_with(|| {
+                let found = texts.0.iter().find(|(text, _)| text == label);
+                let (_, bounds) = found.unwrap_or_else(|| panic!("no {label}: {:?}", texts.0));
+                bounds.center()
+            });
+            let events = [
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ];
+            let cursor = mouse::Cursor::Available(point);
+            let clipboard = &mut clipboard::Null;
+            let _ = window.update(&events, cursor, &mut renderer, clipboard, &mut messages);
+        }
+        for message in messages {
+            drop(app.update(message));
+        }
+    }
+}

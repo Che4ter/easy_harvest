@@ -99,6 +99,10 @@ pub enum ListEntry {
     Carryover(i32),
     /// A planned vacation; it is deleted in Harvest.
     Booking(i64),
+    /// A manual budget on the Projects page.
+    Budget(u64),
+    /// The entry template at this place of the list.
+    Template(usize),
     /// The team member with everything that is stored of them.
     Member,
     /// The user's pensum history that is missing: a new one takes its place.
@@ -400,6 +404,13 @@ impl EasyHarvest {
         self.pensum.question.take_if(|open| *open == (who, entry));
     }
 
+    /// Closes the question about any template: it names a place in the list, and another one can
+    /// stand there now.
+    pub(in crate::app) fn close_template_question(&mut self) {
+        let question = &mut self.pensum.question;
+        question.take_if(|(_, entry)| matches!(entry, ListEntry::Template(_)));
+    }
+
     /// Closes the question when its entry is not in the list any more: another computer deleted
     /// it, or the day of a planned vacation has come.
     pub(in crate::app) fn close_question_without_entry(&mut self) {
@@ -448,6 +459,12 @@ impl EasyHarvest {
                 let date = entry.and_then(|entry| Date::parse_iso(&entry.spent_date));
                 date.is_some_and(|date| date > self.now.date())
             }
+            ListEntry::Budget(id) => {
+                let projects = &self.project_tracking;
+                let list = projects.budgets.budgets_for(projects.year);
+                list.iter().any(|budget| budget.id == id)
+            }
+            ListEntry::Template(place) => place < self.templates.entries.len(),
             ListEntry::Member => member.is_some(),
             ListEntry::MissingHistory => self.asks_before_new_history(),
         }

@@ -1,6 +1,7 @@
 //! The pages of a year when the year turns while the app runs.
 
 use super::*;
+use crate::app::ListEntry;
 use crate::app::harvest_stub::{NOBODY, client, entry, entry_list, finish, stub};
 use crate::app::{
     BillableMsg, ExtraVacationMsg, PensumMsg, Person, ProjectTrackingMsg, StatsMsg, VacationMsg,
@@ -176,6 +177,30 @@ fn an_open_form_keeps_its_page_on_the_year() {
             assert_eq!(years(&app), want, "{case}");
         }
     }
+}
+
+/// The question stays in the row it is about.
+#[test]
+fn the_question_about_a_budget_keeps_its_page_on_the_year() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_dec31(dir.path(), Page::ProjectTracking);
+    app.project_tracking.year = 2025;
+    let budgets = app.project_tracking.budgets.budgets_for_mut(2025);
+    budgets.push(ProjectBudget {
+        id: 1,
+        name: "Test Chamber 17".into(),
+        budget_hours: 50.0,
+        project_ids: vec![10],
+        task_ids: Vec::new(),
+        scope: BudgetScope::Me,
+    });
+    let question = ListEntry::Budget(1);
+    let ask = PensumMsg::DeleteAsk(Person::Own, question);
+    act(&mut app, Message::Pensum(ask));
+    app.clock = at_utc(d(2026, 1, 1), 8, 0);
+    tick(&mut app);
+    assert_eq!(app.project_tracking.year, 2025);
+    assert!(app.is_asking_to_delete(Person::Own, question));
 }
 
 /// The page stays where the days went, so the user sees them.
