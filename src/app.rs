@@ -84,7 +84,9 @@ mod work_day_save;
 pub use assignments::AssignmentsLoad;
 pub use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub use booked_hours::BookingState;
-pub use bookings::{BookingsMsg, BookingsPageState, Load, Period, PersonChoice, Whose};
+pub use bookings::{
+    BookingsMsg, BookingsPageState, Load, Period, PeriodError, PersonChoice, Whose,
+};
 pub use budget_form::BudgetForm;
 use connect::Hosts;
 pub(crate) use connect::{ConnectForm, TOKEN_INPUT_ID};
