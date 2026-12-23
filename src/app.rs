@@ -24,24 +24,6 @@ use easy_harvest_store::{Seen, Tracked};
 use easy_harvest_update::installer::{InstallError, UpdateAssets};
 use easy_harvest_update::release::Channel;
 
-/// Log an error and return the text to show the user.
-///
-/// Logs with `%e` only: `Display` already holds the cause, so the source chain
-/// would write it twice. A `StoreError` adds the file it was working on as the
-/// `path` field, which `Display` leaves out. Never pass a value that holds a
-/// secret or a response body.
-pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
-    let path = e
-        .downcast_ref::<easy_harvest_store::StoreError>()
-        .and_then(easy_harvest_store::StoreError::path);
-    if let Some(path) = path {
-        tracing::error!(error = %e, path = %path.display(), "operation failed");
-    } else {
-        tracing::error!(error = %e, "operation failed");
-    }
-    e.to_string()
-}
-
 mod account;
 mod assignments;
 mod billable;
@@ -60,6 +42,7 @@ mod pensum_follow_up;
 mod person;
 mod profile;
 mod project_tracking;
+mod report;
 mod running_timer;
 mod settings;
 mod settings_save;
@@ -96,6 +79,7 @@ pub use project_tracking::{
     BudgetForm, BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };
 pub(crate) use project_tracking::{budget_preview, managed_card_title, visible_and_hidden_cards};
+pub(crate) use report::{full_text, report, without_full_stop};
 pub use running_timer::RunningSince;
 pub use settings::SettingsMsg;
 pub use settings::{

@@ -30,7 +30,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `main.rs` | claims to be the only running copy, installs the icon, calls `app::run()` | `main` |
 | `lib.rs` | declares `app`, `instance`, `logging` and `ui` | |
 | `instance` | one running copy per user and computer: an operating-system lock on `instance.lock` beside the log folder, released with the process; a start waits 8 s for it, longer than an update watches the new version | `claim`, `Instance` |
-| `app` | the iced application; `app.rs` holds the state, `run()` (`iced::daemon`) and `report`, the files below it are in the next table | `EasyHarvest`, `Message`, `Page`, `UpdateState`, `run` |
+| `app` | the iced application; `app.rs` holds the state, `run()` (`iced::daemon`), the files below it are in the next table | `EasyHarvest`, `Message`, `Page`, `UpdateState`, `run` |
 | `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `team_view`, `update_channel_view`: the settings section for the update channel, `data_folder_view`: the one for the data folder, `pensum_view`: the pensum list with its form in the settings and on the member card, the wizard's pensum row, the notices about the pensum history, what to look at after a change, and the note about a carryover that is not up to date, `running_notice`: the notice for a Harvest timer running since an earlier day, `day_check`: the entries of the day below a form whose request was not confirmed), shared helpers in `ui.rs`, `amount`: the one place that says how a balance is shown (sign, colour, half a unit of the last decimal as 0), fonts and palette in `theme` (re-exported from `ui`) | `format_hhmm`, `parse_hours`, `month_abbr` |
 | `logging` | log folder, file subscriber, the switch that turns logging off | `log_dir`, `Switchable`, `Gated` |
 
@@ -39,6 +39,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | Module | Role | Key types and functions |
 |---|---|---|
 | `clock.rs` | the clock: system, fixed, or fixed in a zone | `Clock`, `system_now` (the one clock read) |
+| `report.rs` | turns an error into the text for the user and the line for the log. The text of a failed request names no address and no user; the log also gets the causes, and the address without its query | `report`, `full_text` |
 | `startup.rs` | reads every store before the first frame and collects the banner of their problems | |
 | `stores.rs` | the save of a store from a page and the reload of all stores | `save_store` |
 | `settings_save.rs` | the one settings save; it writes nothing for the session when `settings.json` could not be read at startup. Also takes over what another computer wrote there, without a write | `save_settings`, `take_over_settings`, `SettingsWrites` |

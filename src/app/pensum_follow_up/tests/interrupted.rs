@@ -233,7 +233,8 @@ async fn an_error_before_the_first_change_stops_with_nothing_sent() {
     press(&mut app).await;
     assert_eq!(sent(&log), []);
     let left = app.pensum_follow_up(OWN).unwrap();
-    let stopped = "The correction stopped at 03.03.2025: API error (503)";
+    let stopped =
+        "The correction stopped at 03.03.2025: Harvest reports a problem on its side: error 503.";
     assert_eq!(left.problems, [stopped]);
     assert_eq!(left.bookings, listed);
     let reads = log.all();

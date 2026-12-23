@@ -1358,7 +1358,7 @@ async fn an_error_while_reading_is_shown_at_the_list_and_can_be_tried_again() {
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.07.2024", "80").await;
     let failed = ListedFollowUp {
-        problems: vec!["The booked vacation could not be read: API error (503)".into()],
+        problems: vec!["The booked vacation could not be read: Harvest reports a problem on its side: error 503.".into()],
         can_try_again: true,
         ..ListedFollowUp::default()
     };

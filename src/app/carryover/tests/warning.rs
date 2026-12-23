@@ -39,7 +39,7 @@ async fn another_cause_replaces_the_line_and_a_success_removes_only_it() {
     app.error_banner = Some(OTHER.into());
     calculate(&mut app, Person::Own).await;
     assert!(
-        lines(&app)[1].contains("API error (500)"),
+        lines(&app)[1].contains("(Harvest reports a problem on its side: error 500), so"),
         "{:?}",
         lines(&app)
     );

@@ -101,7 +101,10 @@ async fn a_day_that_cannot_be_undone_is_named() {
 #[tokio::test]
 async fn a_day_whose_answer_was_lost_is_named_only_if_it_is_there() {
     let (url, _) = harvest(NO_ANSWER, true, 200);
-    let VacationBookingError::Leftovers { days, .. } = failure(&url).await else {
+    let err = failure(&url).await;
+    let text = err.to_string();
+    assert!(text.contains("broke off. Still booked: "), "{text}");
+    let VacationBookingError::Leftovers { days, .. } = err else {
         panic!("the stored day is not named");
     };
     assert_eq!(days, vec![d(DAYS[1])]);

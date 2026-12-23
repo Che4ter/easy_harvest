@@ -382,3 +382,17 @@ different logging stack.
 Sources: `thiserror` 2 documentation; `tracing-subscriber` and
 `tracing-appender` documentation; the rust stack research for agent-buenzli
 (2026-12-16). Related: [ADR-0002](0002-lint-profile.md), theme `errors`.
+
+## Amendment 1 (2026-12-23): texts of failed requests
+
+A banner showed the whole address of a failed request, with the user id and the dates in its
+query, and so did the log. Changed, for `HarvestError` and `UpdateError` only:
+
+* `Display` is a plain text without address and cause: no connection, no answer in time, a
+  connection that broke off, no permission (403), a failure of the server (5xx). The other texts
+  stay, and so does every other error type.
+* The query is removed from the address when the `reqwest::Error` is taken over, so neither
+  `Display`, `Debug` nor `source()` holds it.
+* The cause is reached through `source()`. `report` writes the chain to the log for these two
+  types; for all others `Display` still holds the cause and is logged alone.
+* `UpdateError` has one variant for a request without a whole answer (`Http`) instead of three.

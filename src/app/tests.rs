@@ -4436,7 +4436,7 @@ fn localhost_stub(body: &'static str) -> String {
 async fn update_download_rejects_plain_http() {
     let url = localhost_stub("bytes");
     match super::tasks::download_update(&url, None).await {
-        Err(easy_harvest_update::installer::UpdateError::Request(e)) => {
+        Err(easy_harvest_update::installer::UpdateError::Http(e)) => {
             assert!(e.is_builder(), "{e:?}");
         }
         other => panic!("expected the scheme to be refused, got {other:?}"),

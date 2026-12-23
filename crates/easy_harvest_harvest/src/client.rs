@@ -9,20 +9,25 @@ use easy_harvest_core::models::{
 };
 use easy_harvest_core::secret::ApiToken;
 
+/// Why a call failed.
+///
+/// `Display` is what the user is shown, so it names no address and no user. A cause is
+/// left out of it too: the log gets it through `source()`.
 #[derive(Debug, thiserror::Error)]
 pub enum HarvestError {
-    #[error("HTTP error: {0}")]
-    Http(#[from] reqwest::Error),
+    /// The request got no whole answer. The address in the error has no query.
+    #[error("{}", no_answer_text(.0))]
+    Http(#[source] reqwest::Error),
     #[error("Authentication failed. Please check your API token and Account ID.")]
     Unauthorized,
     /// The response body is not kept: it could carry user data and must never
     /// reach a banner, a `Debug` print or the log.
-    #[error("API error ({status})")]
+    #[error("{}", status_text(*.status))]
     Api { status: u16 },
     #[error("Rate limited — retry after {retry_after_secs}s")]
     RateLimited { retry_after_secs: u64 },
     /// The token or account ID holds a character a header value cannot carry.
-    #[error("Invalid header value (non-ASCII character in token or account ID): {0}")]
+    #[error("Invalid header value (non-ASCII character in token or account ID)")]
     InvalidHeader(#[from] reqwest::header::InvalidHeaderValue),
     /// The answer is not the expected JSON. Only the position is kept: the parser's text can
     /// quote values from the body.
@@ -30,6 +35,37 @@ pub enum HarvestError {
     Unreadable { line: usize, column: usize },
     #[error("Harvest sent more data than the app accepts")]
     TooLarge,
+}
+
+impl From<reqwest::Error> for HarvestError {
+    /// Removes the query of the address: it names the user and the dates asked for.
+    fn from(mut e: reqwest::Error) -> Self {
+        if let Some(url) = e.url_mut() {
+            url.set_query(None);
+        }
+        Self::Http(e)
+    }
+}
+
+fn no_answer_text(e: &reqwest::Error) -> &'static str {
+    // A connection that is not opened in time is both.
+    if e.is_connect() {
+        "Harvest cannot be reached. Check your internet connection."
+    } else if e.is_timeout() {
+        "Harvest did not answer in time."
+    } else if e.is_builder() {
+        "The request to Harvest could not be prepared."
+    } else {
+        "The connection to Harvest broke off."
+    }
+}
+
+fn status_text(status: u16) -> String {
+    match status {
+        403 => "Your Harvest account has no permission for this.".to_owned(),
+        500..=599 => format!("Harvest reports a problem on its side: error {status}."),
+        _ => format!("API error ({status})"),
+    }
 }
 
 impl HarvestError {
@@ -716,6 +752,67 @@ mod tests {
             HarvestError::Api { status: 422 }.to_string(),
             "API error (422)"
         );
+    }
+
+    /// The error of a request for the entries of user 4711 to `url`.
+    async fn failed_request(url: &str, timeout: Duration) -> HarvestError {
+        let builder = client_builder().https_only(false).timeout(timeout);
+        HarvestClient::with_builder(&ApiToken::new("tok"), "1", builder)
+            .unwrap()
+            .with_base_url(url)
+            .list_all_time_entries(4711, "2025-01-01", "2025-12-31")
+            .await
+            .unwrap_err()
+    }
+
+    /// The user is told what happened; the address stays for the log, without the user in it.
+    #[tokio::test]
+    async fn a_request_without_an_answer_is_told_in_plain_words() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let closing = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let [silent_url, closing_url] =
+            [&silent, &closing].map(|l| format!("http://{}", l.local_addr().unwrap()));
+        std::thread::spawn(move || {
+            use std::io::Read;
+            for mut stream in closing.incoming().flatten() {
+                drop(stream.read(&mut [0_u8; 1024]));
+            }
+        });
+        let long = Duration::from_secs(20);
+        let short = Duration::from_millis(50);
+        for (url, timeout, text) in [
+            (
+                "http://127.0.0.1:9",
+                long,
+                "Harvest cannot be reached. Check your internet connection.",
+            ),
+            (&silent_url, short, "Harvest did not answer in time."),
+            (&closing_url, long, "The connection to Harvest broke off."),
+        ] {
+            let e = failed_request(url, timeout).await;
+            assert_eq!(e.to_string(), text);
+            let cause = std::error::Error::source(&e).unwrap().to_string();
+            assert!(cause.contains("/time_entries"), "{cause}");
+            for known in [cause, format!("{e:?}")] {
+                assert!(!known.contains("4711"), "{known}");
+                assert!(!known.contains("2025-01-01"), "{known}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_refusal_and_a_failure_of_harvest_have_their_own_texts() {
+        let text = |status| HarvestError::Api { status }.to_string();
+        assert_eq!(
+            text(403),
+            "Your Harvest account has no permission for this."
+        );
+        for status in [500, 503, 599] {
+            assert_eq!(
+                text(status),
+                format!("Harvest reports a problem on its side: error {status}.")
+            );
+        }
     }
 
     #[tokio::test]

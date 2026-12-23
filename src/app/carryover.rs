@@ -155,7 +155,8 @@ async fn compute_years(
             load_year(client, user_id, &inputs, today)
                 .await
                 .map_err(|e| {
-                    let cause = super::report(&e);
+                    let text = super::report(&e);
+                    let cause = super::without_full_stop(&text);
                     format!("The carryover into {next} could not be calculated ({cause})")
                 })?;
         let result = ComputedCarryover {

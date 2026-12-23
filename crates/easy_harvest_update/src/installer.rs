@@ -77,30 +77,44 @@ pub fn verify_checksum(bytes: &[u8], expected_hex: &str) -> bool {
 
 // ── Download ──────────────────────────────────────────────────────────────────
 
-/// Why a download failed.
+/// Why a request to GitHub failed.
 ///
-/// Each variant's text is what the user is shown: the cause text, or for a
-/// non-success status the URL and status.
+/// `Display` is what the user is shown, so it names no address. The cause is left out of it too:
+/// the log gets it through `source()`.
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateError {
-    /// The HTTP client cannot be built.
-    #[error("{0}")]
-    Client(#[source] reqwest::Error),
-    /// The request fails or times out.
-    #[error("{0}")]
-    Request(#[source] reqwest::Error),
+    /// The request got no whole answer. The address in the error has no query.
+    #[error("{}", no_answer_text(.0))]
+    Http(#[source] reqwest::Error),
     /// The server answers with a non-success status.
-    #[error("request to {url} failed: HTTP {status}")]
-    Status {
-        url: String,
-        status: reqwest::StatusCode,
-    },
-    /// The response body cannot be read.
-    #[error("{0}")]
-    Body(#[source] reqwest::Error),
+    #[error("GitHub answered with an error ({}).", .status.as_u16())]
+    Status { status: reqwest::StatusCode },
     /// The body grows past `limit` bytes, the expected size; the download stops there.
     #[error("the download is larger than the expected {limit} bytes")]
     TooLarge { limit: u64 },
+}
+
+impl From<reqwest::Error> for UpdateError {
+    /// Removes the query of the address: GitHub signs the one a download is redirected to.
+    fn from(mut e: reqwest::Error) -> Self {
+        if let Some(url) = e.url_mut() {
+            url.set_query(None);
+        }
+        Self::Http(e)
+    }
+}
+
+fn no_answer_text(e: &reqwest::Error) -> &'static str {
+    // A connection that is not opened in time is both.
+    if e.is_connect() {
+        "GitHub cannot be reached. Check your internet connection."
+    } else if e.is_timeout() {
+        "GitHub did not answer in time."
+    } else if e.is_builder() {
+        "The request to GitHub could not be prepared."
+    } else {
+        "The connection to GitHub broke off."
+    }
 }
 
 /// The most bytes a download may have when the release lists no size, and the most it may
@@ -118,17 +132,14 @@ async fn http_get(
     timeout_secs: u64,
     app_version: &str,
 ) -> Result<reqwest::Response, UpdateError> {
-    let client = crate::http_client(std::time::Duration::from_secs(timeout_secs), url)
-        .map_err(UpdateError::Client)?;
+    let client = crate::http_client(std::time::Duration::from_secs(timeout_secs), url)?;
     let resp = client
         .get(url)
         .header("User-Agent", crate::user_agent(app_version))
         .send()
-        .await
-        .map_err(UpdateError::Request)?;
+        .await?;
     if !resp.status().is_success() {
         return Err(UpdateError::Status {
-            url: url.to_owned(),
             status: resp.status(),
         });
     }
@@ -144,10 +155,8 @@ async fn http_get(
 ///
 /// # Errors
 ///
-/// - [`UpdateError::Client`] if the HTTP client cannot be built.
-/// - [`UpdateError::Request`] if the request fails or times out (300 seconds).
-/// - [`UpdateError::Status`] if the status is not a success (names the URL and status).
-/// - [`UpdateError::Body`] if the body cannot be read.
+/// - [`UpdateError::Http`] if the request fails, times out (300 seconds) or its body cannot be read.
+/// - [`UpdateError::Status`] if the status is not a success.
 /// - [`UpdateError::TooLarge`] if the body is longer than the limit.
 pub async fn download_bytes(
     url: &str,
@@ -161,7 +170,7 @@ pub async fn download_bytes(
         return Err(UpdateError::TooLarge { limit });
     }
     let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(UpdateError::Body)? {
+    while let Some(chunk) = resp.chunk().await? {
         let length = u64::try_from(body.len() + chunk.len()).unwrap_or(u64::MAX);
         if length > limit {
             return Err(UpdateError::TooLarge { limit });
@@ -288,17 +297,6 @@ mod tests {
         ]
     }
 
-    /// A real `reqwest::Error`, produced without any network access.
-    fn reqwest_error() -> reqwest::Error {
-        reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(1))
-            .build()
-            .expect("client builds")
-            .get("https://")
-            .build()
-            .expect_err("an empty host is not a valid URL")
-    }
-
     /// Another name than the release's would end the updates of that platform without a word.
     #[test]
     fn asset_names_are_those_the_release_workflow_uploads() {
@@ -312,23 +310,11 @@ mod tests {
     }
 
     #[test]
-    fn update_error_display_is_the_cause_text() {
-        let text = reqwest_error().to_string();
-        assert_eq!(UpdateError::Client(reqwest_error()).to_string(), text);
-        assert_eq!(UpdateError::Request(reqwest_error()).to_string(), text);
-        assert_eq!(UpdateError::Body(reqwest_error()).to_string(), text);
-    }
-
-    #[test]
-    fn update_error_status_names_url_and_status() {
+    fn update_error_status_names_the_status() {
         let err = UpdateError::Status {
-            url: "https://example.com/bin".into(),
             status: reqwest::StatusCode::NOT_FOUND,
         };
-        assert_eq!(
-            err.to_string(),
-            "request to https://example.com/bin failed: HTTP 404 Not Found"
-        );
+        assert_eq!(err.to_string(), "GitHub answered with an error (404).");
     }
 
     #[test]

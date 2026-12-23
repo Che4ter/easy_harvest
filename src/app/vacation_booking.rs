@@ -166,12 +166,14 @@ pub enum VacationBookingError {
     #[error("The vacation was not booked: {0}")]
     NotBooked(String),
     #[error(
-        "The vacation was not booked completely: {reason}. Still booked: {}. Delete these days here or in Harvest, then try again.",
+        "The vacation was not booked completely: {}. Still booked: {}. Delete these days here or in Harvest, then try again.",
+        super::without_full_stop(.reason),
         swiss_list(.days)
     )]
     Leftovers { reason: String, days: Vec<Date> },
     #[error(
-        "The vacation was not booked completely: {reason}. These days may still be booked: {}. Check them in Harvest before you try again.",
+        "The vacation was not booked completely: {}. These days may still be booked: {}. Check them in Harvest before you try again.",
+        super::without_full_stop(.reason),
         swiss_list(.days)
     )]
     Unchecked { reason: String, days: Vec<Date> },
@@ -259,7 +261,7 @@ pub(super) async fn book_all_or_undo(
         let mut maybe_left = Vec::new();
         for done in &created {
             if let Err(e) = client.delete_time_entry(done.id).await {
-                tracing::warn!(error = %e, "could not undo a vacation day");
+                tracing::warn!(error = %super::full_text(&e), "could not undo a vacation day");
                 maybe_left.extend(Date::parse_iso(&done.spent_date));
             }
         }
@@ -285,7 +287,7 @@ pub(super) async fn book_all_or_undo(
                     }
                 }
                 Err(e) => {
-                    tracing::warn!(error = %e, "could not read the vacation range again");
+                    tracing::warn!(error = %super::full_text(&e), "could not read the vacation range again");
                     VacationBookingError::Unchecked {
                         reason,
                         days: maybe_left,
