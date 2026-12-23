@@ -8,7 +8,7 @@ use super::{
     PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, balance_color,
     caption, card_btn_sm, card_style, card_style_bordered, delete_chip_btn,
     dropdown_container_style, field_label, input_style, month_abbr, nav_arrow_btn, outline_btn,
-    outline_btn_sm, outline_btn_style, primary_btn, section_heading, signed, suggestion_btn_style,
+    outline_btn_sm, primary_btn, section_heading, signed, suggestion_btn_style,
     toggle_active_style, toggle_inactive_style, with_alpha,
 };
 use super::{
@@ -81,7 +81,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     if !address_missing {
         sections = sections.push(unsubmitted_section(state));
     }
-    sections = sections.extend([startup_section(state), connection_section(state)]);
+    sections = sections.extend([startup_section(state), connect_view::section(state)]);
     let version_footer: Element<'_, Message> = container(caption(concat!(
         "Easy Harvest v",
         env!("CARGO_PKG_VERSION")
@@ -173,7 +173,9 @@ fn wizard_credentials(state: &EasyHarvest) -> Element<'_, Message> {
     .padding(18)
     .max_width(420);
 
-    container(card).center(Length::Fill).into()
+    // Many accounts are higher than a small window.
+    let centered = container(card).center_x(Length::Fill);
+    container(scrollable(centered)).center(Length::Fill).into()
 }
 
 // ── Wizard: step 2 — work profile ────────────────────────────────────────────
@@ -1166,51 +1168,6 @@ fn startup_section(state: &EasyHarvest) -> Element<'_, Message> {
         .padding(12)
         .width(Length::Fill)
         .into()
-}
-
-// ── Connection section ────────────────────────────────────────────────────────
-
-fn connection_section(state: &EasyHarvest) -> Element<'_, Message> {
-    let connected = !state.settings.account_id.is_empty();
-
-    let status_row: Element<Message> = if connected {
-        let account = &state.settings.account_id;
-        let status = match &state.connect.connected_as {
-            Some(names) => format!("Connected as {names} · Account {account}"),
-            None => format!("Connected · Account {account}"),
-        };
-
-        row![
-            caption(status).color(SUCCESS).width(Length::Fill),
-            button(text("Log out").font(FONT_MEDIUM).size(12).color(DANGER),)
-                .style(|theme, status| {
-                    let style = outline_btn_style(theme, status);
-                    let border = style.border.color(with_alpha(DANGER, 0.5));
-                    button::Style { border, ..style }
-                })
-                .padding([5, 12])
-                .on_press(Message::Settings(SettingsMsg::Disconnect)),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .into()
-    } else {
-        Space::new().into()
-    };
-
-    container(
-        column![
-            section_heading("Connection"),
-            status_row,
-            connect_view::form(state),
-            connect_view::connect_button(state),
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
-    .into()
 }
 
 // ── Layout helpers ────────────────────────────────────────────────────────────

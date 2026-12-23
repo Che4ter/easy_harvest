@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::drawn::shown;
+use crate::app::drawn::{drawn_on, shown};
 use crate::app::harvest_stub::{Log, NO_ANSWER, Request, messages, run, stub};
 use crate::app::{NavMsg, Page, SettingsMsg};
 use easy_harvest_store::token::fake::MemoryStore;
@@ -68,9 +68,19 @@ struct Case {
 
 impl Case {
     fn new(accounts: Reply, user: Reply) -> Self {
+        Self::with_lookups(vec![accounts], user)
+    }
+
+    /// Harvest answers one question for the accounts after the other, and all later ones like the
+    /// last.
+    fn with_lookups(lookups: Vec<Reply>, user: Reply) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        let asked = std::sync::atomic::AtomicUsize::new(0);
         let (url, log) = stub(move |request: &Request, _| match request.path.as_str() {
-            "/accounts" => accounts.clone(),
+            "/accounts" => {
+                let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                lookups[n.min(lookups.len() - 1)].clone()
+            }
             "/users/me" => user.clone(),
             _ => nothing(),
         });
@@ -203,8 +213,7 @@ async fn accounts_of_the_same_name_show_their_number() {
 /// stuck when they are others.
 #[tokio::test]
 async fn without_a_harvest_account_the_account_id_is_typed() {
-    let ask =
-        "No Harvest account was found for this token. Do you know your account ID? Enter it here.";
+    let ask = "No Harvest account was found for this token. Do you know your account ID? Enter it here. It is on the same page as the token, under Harvest, not Forecast.";
     let forecast = "This token belongs to an account without Harvest, for example Forecast only. Log in to Harvest with your work address and create the token there.";
     let both = format!("{forecast} {ask}");
     let only_forecast = (88888, "Aperture Science", "forecast");
@@ -243,6 +252,46 @@ async fn another_token_is_looked_up_after_one_without_harvest() {
     assert!(!has(&shown(&case.app).await, "Account ID"));
     case.submit().await;
     assert_eq!(case.asked(0), ["/accounts", "/accounts"]);
+}
+
+/// The VPN was not up yet. The ID in the field is the one in use, not one the user typed.
+#[tokio::test]
+async fn another_token_is_looked_up_after_a_failed_lookup() {
+    let lookups = vec![NO_ANSWER, accounts(&[SCIENCE])];
+    let mut case = Case::with_lookups(lookups, chell());
+    case.app.settings.account_id = "10255".into();
+    case.app.connect = ConnectForm::new("10255");
+    case.type_token("GLaDOS-2");
+    case.submit().await;
+    case.type_token(TOKEN);
+    case.submit().await;
+    assert_eq!(case.asked(0), ["/accounts", "/accounts", "/users/me"]);
+    case.assert_connected("10254", "Chell Johnson, Aperture Science");
+}
+
+/// Only Harvest or a proxy that opens TLS could send this; the window stays usable.
+#[tokio::test]
+async fn every_button_of_the_wizard_can_be_reached_with_many_accounts() {
+    let names: Vec<String> = (1..=12).map(|n| format!("Test chamber {n}")).collect();
+    let many = (1..)
+        .zip(&names)
+        .map(|(id, name)| (id, name.as_str(), "harvest"));
+    let many: Vec<_> = many.collect();
+    let mut case = Case::new(accounts(&many), chell());
+    case.submit().await;
+    let window = iced::Size::new(480.0, 480.0);
+    let view = case.app.view(iced::window::Id::unique());
+    let texts = drawn_on(view, window).await.0;
+    let last = texts.iter().find(|(text, _)| text == "Test chamber 12");
+    let back = texts.iter().find(|(text, _)| text.contains("Back"));
+    let (last, back) = (last.unwrap().1, back.unwrap().1);
+    assert!(
+        last.height > 10.0 && back.height > 10.0,
+        "{last:?} {back:?}"
+    );
+    assert!(back.y > last.y + last.height, "{last:?} {back:?}");
+    // The card of 420 is in the middle, and the text 34 from its edge.
+    assert_eq!(back.x, 64.0);
 }
 
 /// Without this line nobody would know why the account is not found.
@@ -305,13 +354,18 @@ async fn without_the_lookup_the_account_id_is_typed() {
             "{texts:?}"
         );
 
+        // Without an ID there is only the lookup to try again.
+        case.submit().await;
+        assert_eq!(case.error(), error);
+        assert_eq!(case.asked(0), ["/accounts", "/accounts"]);
+
+        case.type_account("Aperture");
         case.submit().await;
         assert!(case.error().starts_with("Enter the account ID."));
-        assert_eq!(case.asked(0), ["/accounts"], "there is no ID to try");
 
         case.type_account(" 10254 ");
         case.submit().await;
-        assert_eq!(case.asked(1), ["/users/me"]);
+        assert_eq!(case.asked(2), ["/users/me"]);
         case.assert_connected("10254", "Chell Johnson");
     }
 }
@@ -529,6 +583,78 @@ async fn the_field_for_the_id_holds_the_one_in_use() {
     case.submit().await;
     assert_eq!(case.asked(0), ["/accounts", "/users/me"]);
     case.assert_connected("10255", "Chell Johnson");
+}
+
+const OTHER: &str = "Use another account";
+
+/// Somebody who has chosen the wrong one could only log out, and that deletes the token.
+#[tokio::test]
+async fn a_wrong_choice_of_the_account_can_be_corrected() {
+    let mut case = in_the_settings(accounts(&[SCIENCE, MESA]));
+    case.submit().await;
+    case.assert_connected("10255", "Chell Johnson, Black Mesa");
+    let texts = shown(&case.app).await;
+    assert!(has(&texts, OTHER) && !has(&texts, QUESTION), "{texts:?}");
+
+    case.send(ConnectMsg::OtherAccount).await;
+    let texts = shown(&case.app).await;
+    for text in [QUESTION, "Aperture Science", "Black Mesa"] {
+        assert!(has(&texts, text), "{text}: {texts:?}");
+    }
+    assert!(!has(&texts, OTHER), "{texts:?}");
+    case.assert_connected("10255", "Chell Johnson, Black Mesa");
+
+    case.send(ConnectMsg::Choose(10254)).await;
+    case.assert_connected("10254", "Chell Johnson, Aperture Science");
+    assert_eq!(case.app.wizard_step, 2);
+}
+
+/// After a start the app does not know how many accounts the token has, and the field is empty.
+#[tokio::test]
+async fn another_account_is_asked_for_with_the_stored_token() {
+    let stored = |lookup: Reply| {
+        let mut case = in_the_settings(lookup);
+        case.type_token("");
+        case.store = MemoryStore::with_token(TOKEN);
+        case.app.credentials = Box::new(case.store.clone());
+        case
+    };
+    let mut case = stored(accounts(&[SCIENCE, MESA]));
+    assert!(has(&shown(&case.app).await, OTHER));
+    case.send(ConnectMsg::OtherAccount).await;
+    case.send(ConnectMsg::Choose(10255)).await;
+    case.assert_connected("10255", "Chell Johnson, Black Mesa");
+    assert_eq!(case.app.wizard_step, 1, "nothing has changed");
+
+    let mut case = stored(accounts(&[MESA]));
+    case.send(ConnectMsg::OtherAccount).await;
+    assert_eq!(case.error(), "This token has no other account.");
+    assert_eq!(case.asked(0), ["/accounts"]);
+    assert!(!has(&shown(&case.app).await, OTHER));
+
+    // An account that was typed in need not be among those of the lookup.
+    let mut case = stored(accounts(&[SCIENCE]));
+    case.send(ConnectMsg::OtherAccount).await;
+    assert!(has(&shown(&case.app).await, "Aperture Science"));
+
+    let mut case = stored(NO_ANSWER);
+    case.send(ConnectMsg::OtherAccount).await;
+    assert!(has(&shown(&case.app).await, "Account ID"));
+
+    let mut case = in_the_settings(accounts(&[MESA]));
+    case.type_token("");
+    case.send(ConnectMsg::OtherAccount).await;
+    assert_eq!(case.error(), "Paste the token.");
+}
+
+/// The next new token keeps the account again.
+#[tokio::test]
+async fn a_new_token_after_the_question_is_not_a_question() {
+    let mut case = in_the_settings(accounts(&[SCIENCE, MESA]));
+    case.send(ConnectMsg::OtherAccount).await;
+    case.type_token(TOKEN);
+    case.submit().await;
+    case.assert_connected("10255", "Chell Johnson, Black Mesa");
 }
 
 /// After a start the name comes with the user; the name of the company is not stored.

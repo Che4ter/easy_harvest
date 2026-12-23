@@ -21,9 +21,9 @@ const NO_TOKEN: &str = "Paste the token.";
 const ID_AS_TOKEN: &str = "This looks like the account ID. Paste the token.";
 const NO_ID: &str =
     "Enter the account ID. It is on the same page as the token, under Harvest, not Forecast.";
-const NO_HARVEST: &str =
-    "No Harvest account was found for this token. Do you know your account ID? Enter it here.";
+const NO_HARVEST: &str = "No Harvest account was found for this token. Do you know your account ID? Enter it here. It is on the same page as the token, under Harvest, not Forecast.";
 const FORECAST: &str = "This token belongs to an account without Harvest, for example Forecast only. Log in to Harvest with your work address and create the token there.";
+const NO_OTHER: &str = "This token has no other account.";
 const REFUSED: &str = "Harvest does not accept this. Copy the token again, or create a new one.";
 
 /// How much of the names of unknown products goes to the log.
@@ -42,8 +42,10 @@ pub(crate) struct ConnectForm {
     pub error: Option<String>,
     /// The user and the account, as far as their names are known.
     pub connected_as: Option<String>,
-    /// Harvest named the accounts of the last token, so those of another one are worth asking for.
-    is_lookup_usable: bool,
+    /// The user wants to choose, so the account in use is no answer.
+    asks_which: bool,
+    /// How many Harvest accounts the token has; `None` as long as nobody asked.
+    account_count: Option<usize>,
     /// The number of the last request; the answer of an earlier one is not used.
     request: u64,
 }
@@ -77,8 +79,27 @@ impl ConnectForm {
     pub(super) fn start_over(&mut self) {
         self.request += 1;
         self.connecting = false;
+        self.asks_which = false;
         self.choices.clear();
         self.error = None;
+    }
+
+    /// The token of the field, or why it can be none.
+    fn typed_token(&self) -> Result<ApiToken, &'static str> {
+        let token = self.token_input.trimmed();
+        if token.is_empty() {
+            return Err(NO_TOKEN);
+        }
+        if token.expose().bytes().all(|b| b.is_ascii_digit()) {
+            return Err(ID_AS_TOKEN);
+        }
+        Ok(token)
+    }
+
+    /// Whether to offer another account. The app asks for the accounts only when it connects, so
+    /// after a start it does not know whether there is one.
+    pub(crate) fn may_have_other_accounts(&self) -> bool {
+        self.account_count != Some(1) && self.choices.is_empty()
     }
 
     /// The name of one of the choices, with its number when the name alone does not tell it.
@@ -143,6 +164,8 @@ pub enum ConnectMsg {
     AccountsLoaded(u64, Result<TokenAccounts, String>),
     /// One of several accounts, by its ID.
     Choose(i64),
+    /// Asks which account to use, also when one is in use.
+    OtherAccount,
     /// Whether Harvest accepts the token with the account, with the number of the request.
     Checked(u64, Result<Connected, String>),
     /// Open the page with the tokens in the browser.
@@ -243,9 +266,8 @@ impl EasyHarvest {
             ConnectMsg::TokenChanged(token) => {
                 self.connect.start_over();
                 self.connect.token_input = token;
-                if self.connect.is_lookup_usable {
-                    self.connect.needs_account_id = false;
-                }
+                // Its account may be found, even if the one before had none or the VPN was off.
+                self.connect.needs_account_id = false;
                 Task::none()
             }
             ConnectMsg::AccountChanged(id) => {
@@ -264,6 +286,7 @@ impl EasyHarvest {
                     _ => Task::none(),
                 }
             }
+            ConnectMsg::OtherAccount => self.ask_for_account(),
             ConnectMsg::Checked(request, result) => self.on_connect_checked(request, result),
             ConnectMsg::OpenHarvest => {
                 if let Err(e) = open::that_detached(TOKEN_PAGE) {
@@ -280,20 +303,43 @@ impl EasyHarvest {
             return Task::none();
         }
         self.connect.start_over();
-        let token = self.connect.token_input.trimmed();
-        if token.is_empty() {
-            return self.connect_error(NO_TOKEN);
+        if let Err(text) = self.connect.typed_token() {
+            return self.connect_error(text);
         }
-        if token.expose().bytes().all(|b| b.is_ascii_digit()) {
-            return self.connect_error(ID_AS_TOKEN);
+        let typed = self.connect.account_input.trim();
+        if !self.connect.needs_account_id || typed.is_empty() {
+            return self.look_up_accounts();
         }
-        if self.connect.needs_account_id {
-            let Ok(id) = self.connect.account_input.trim().parse() else {
-                return self.connect_error(NO_ID);
-            };
-            let name = String::new();
-            return self.check_account(HarvestAccount { id, name });
+        let Ok(id) = typed.parse() else {
+            return self.connect_error(NO_ID);
+        };
+        let name = String::new();
+        self.check_account(HarvestAccount { id, name })
+    }
+
+    /// Lets the user choose among the accounts of the token, also when one is in use. The field is
+    /// empty after a start, so the stored token goes there.
+    pub(super) fn ask_for_account(&mut self) -> Task<Message> {
+        if self.connect.connecting {
+            return Task::none();
         }
+        self.connect.start_over();
+        self.connect.needs_account_id = false;
+        if self.connect.token_input.is_empty() {
+            let loaded = token::load(&*self.credentials, &self.settings.data_dir);
+            self.keep_token_notices(&loaded);
+            self.connect.token_input = loaded.token.unwrap_or_default();
+        }
+        self.connect.asks_which = true;
+        self.look_up_accounts()
+    }
+
+    /// Asks for the accounts of the token in the field.
+    fn look_up_accounts(&mut self) -> Task<Message> {
+        let token = match self.connect.typed_token() {
+            Ok(token) => token,
+            Err(text) => return self.connect_error(text),
+        };
         self.connect.connecting = true;
         let request = self.connect.request;
         let hosts = self.hosts.clone();
@@ -323,7 +369,7 @@ impl EasyHarvest {
             return Task::none();
         }
         self.connect.connecting = false;
-        self.connect.is_lookup_usable = result.is_ok();
+        self.connect.account_count = result.as_ref().ok().map(|found| found.harvest.len());
         let found = match result {
             Ok(found) => found,
             Err(text) => {
@@ -332,11 +378,10 @@ impl EasyHarvest {
             }
         };
         let in_use = |a: &&HarvestAccount| a.id.to_string() == self.settings.account_id;
-        if let Some(account) = found.harvest.iter().find(in_use) {
-            return self.check_account(account.clone());
-        }
-        match found.harvest.as_slice() {
-            [] => {
+        let known = found.harvest.iter().find(in_use);
+        let asks = self.connect.asks_which;
+        match (found.harvest.as_slice(), known) {
+            ([], _) => {
                 self.connect.needs_account_id = true;
                 self.connect_error(if found.has_forecast {
                     format!("{FORECAST} {NO_HARVEST}")
@@ -344,7 +389,9 @@ impl EasyHarvest {
                     NO_HARVEST.to_owned()
                 })
             }
-            [only] => self.check_account(only.clone()),
+            ([_], Some(_)) if asks => self.connect_error(NO_OTHER),
+            ([only], None) if !asks => self.check_account(only.clone()),
+            (_, Some(known)) if !asks => self.check_account(known.clone()),
             _ => {
                 self.connect.choices = found.harvest;
                 Task::none()
@@ -377,7 +424,11 @@ impl EasyHarvest {
         self.connect.connecting = false;
         let connected = match result {
             Ok(connected) => connected,
-            Err(text) => return self.connect_error(text),
+            Err(text) => {
+                // The number was that of the refused token.
+                self.connect.account_count = None;
+                return self.connect_error(text);
+            }
         };
         let is_same_person = self.is_same_person(&connected);
         let task = self.finish_connect(connected);

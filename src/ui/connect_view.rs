@@ -1,11 +1,14 @@
 //! Connecting to Harvest: the way to the token and its field, for the wizard and the settings.
 
 use easy_harvest_core::secret::ApiToken;
-use iced::widget::{column, row, text_input};
+use iced::widget::{Space, button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
-use super::{DANGER, SECTION_GAP, caption, card_btn_sm, field_label, input_style, primary_btn};
-use crate::app::{ConnectMsg, EasyHarvest, Message};
+use super::{
+    DANGER, FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style, field_label,
+    input_style, outline_btn_style, primary_btn, section_heading, with_alpha,
+};
+use crate::app::{ConnectMsg, EasyHarvest, Message, SettingsMsg};
 
 /// The steps to the token and its field, and below it what is asked or wrong. The button that
 /// connects is [`connect_button`]: the wizard has another one beside it.
@@ -85,4 +88,60 @@ pub(super) fn connect_button(state: &EasyHarvest) -> Option<Element<'_, Message>
     let submit = Message::Connect(ConnectMsg::Submit);
     let button = primary_btn(label).on_press_maybe((!form.connecting).then_some(submit));
     form.choices.is_empty().then(|| button.into())
+}
+
+/// Asks which account to use, for somebody who has chosen the wrong one.
+fn other_account_button(state: &EasyHarvest) -> Option<Element<'_, Message>> {
+    let form = &state.connect;
+    let ask = Message::Connect(ConnectMsg::OtherAccount);
+    let is_offered = state.client.is_some() && form.may_have_other_accounts();
+    let button =
+        card_btn_sm("Use another account").on_press_maybe((!form.connecting).then_some(ask));
+    is_offered.then(|| button.into())
+}
+
+/// The section of the settings: who is connected, the log out, and the way to another token or
+/// account.
+pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
+    let connected = !state.settings.account_id.is_empty();
+
+    let status_row: Element<Message> = if connected {
+        let account = &state.settings.account_id;
+        let status = match &state.connect.connected_as {
+            Some(names) => format!("Connected as {names} · Account {account}"),
+            None => format!("Connected · Account {account}"),
+        };
+
+        row![
+            caption(status).color(SUCCESS).width(Length::Fill),
+            button(text("Log out").font(FONT_MEDIUM).size(12).color(DANGER),)
+                .style(|theme, status| {
+                    let style = outline_btn_style(theme, status);
+                    let border = style.border.color(with_alpha(DANGER, 0.5));
+                    button::Style { border, ..style }
+                })
+                .padding([5, 12])
+                .on_press(Message::Settings(SettingsMsg::Disconnect)),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        Space::new().into()
+    };
+
+    container(
+        column![
+            section_heading("Connection"),
+            status_row,
+            other_account_button(state),
+            form(state),
+            connect_button(state),
+        ]
+        .spacing(SECTION_GAP),
+    )
+    .style(card_style)
+    .padding(12)
+    .width(Length::Fill)
+    .into()
 }
