@@ -193,6 +193,17 @@ impl EasyHarvest {
             .is_some_and(|job| job.is_correction)
     }
 
+    /// Says that the carryover of `who` is known to be wrong; the figures shown are the old ones
+    /// until a job has replaced them.
+    pub(crate) fn carryover_note(&self, who: Person) -> Option<&'static str> {
+        if self.is_carryover_updating(who) {
+            return Some("Carryover is being updated");
+        }
+        let is_marked = self.person_pensum(who)?.recalculate_from.is_some();
+        (is_marked && !self.carryover_jobs.running.contains_key(&who))
+            .then_some("Carryover is not up to date")
+    }
+
     /// Notes and says that the years of `who` could not be calculated or saved; nothing was stored,
     /// so the next day and the next start try again.
     fn carryover_failed(&mut self, who: Person, cause: &str) {

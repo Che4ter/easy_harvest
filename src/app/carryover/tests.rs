@@ -656,6 +656,39 @@ fn a_note_is_shown_only_while_wrong_years_are_replaced() {
     }
 }
 
+/// The banner says why, and is gone with the next page.
+#[test]
+fn after_a_failed_job_a_note_stays_as_long_as_the_mark() {
+    const OLD: Option<&str> = Some("Carryover is not up to date");
+    const RUNS: Option<&str> = Some("Carryover is being updated");
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), NOBODY, 2024);
+    for who in BOTH {
+        know(&mut app, who, &[(2025, result(1.0, 1.0))]);
+    }
+    for who in BOTH {
+        assert_eq!(app.carryover_note(who), None);
+        change(&mut app, who, |person| person.recalculate_from = Some(2024));
+        assert_eq!(app.carryover_note(who), OLD);
+        drop(app.start_carryover_job(who));
+        assert_eq!(app.carryover_note(who), RUNS);
+        let number = app.carryover_jobs.last_number;
+        drop(app.update(Message::CarryoverComputed(
+            who,
+            number,
+            Err("offline".into()),
+        )));
+        drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
+        assert_eq!(app.error_banner, None);
+        assert_eq!(app.carryover_note(who), OLD);
+        drop(app.start_carryover_job(who));
+        let years = BTreeMap::from([(2025, result(1.0, 1.0))]);
+        let answer = carryover_answer(&app, who, years);
+        drop(app.update(answer));
+        assert_eq!(app.carryover_note(who), None);
+    }
+}
+
 #[tokio::test]
 async fn new_values_reload_the_balance_on_screen_and_the_same_ones_nothing() {
     let dir = tempfile::tempdir().unwrap();

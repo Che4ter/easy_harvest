@@ -279,12 +279,8 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
     Some(notice.into())
 }
 
-/// Says that wrong carryovers of `who` are being calculated again; the figures shown are the old
-/// ones until then.
 pub(super) fn carryover_note(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
-    state
-        .is_carryover_updating(who)
-        .then(|| caption("Carryover is being updated").into())
+    state.carryover_note(who).map(|note| caption(note).into())
 }
 
 /// Wizard step 2: the pensum, as an input only for someone who has no history yet.
