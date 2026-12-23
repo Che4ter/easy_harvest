@@ -115,13 +115,17 @@ impl EasyHarvest {
         self.for_account(AccountRequest::User, task)
     }
 
-    /// Clears the token and all per-account state, then returns to the setup wizard.
+    /// Clears the token and all per-account state, then returns to the setup wizard. The account in
+    /// the common settings stays when it is one that only another computer uses.
     pub(super) fn on_settings_disconnect(&mut self) -> Task<Message> {
         // Clear token from the credential store and any legacy file.
         let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
-        self.settings.account_id = String::new();
+        self.take_over_settings();
+        if !self.is_account_changed_elsewhere() {
+            self.settings.account_id = String::new();
+            self.forget_web_address();
+        }
         self.connect = self.connect.after_logout();
-        self.forget_web_address();
         self.error_banner = None;
         self.save_settings_or_warn();
         self.client = None;

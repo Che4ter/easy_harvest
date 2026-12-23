@@ -104,3 +104,52 @@ async fn after_a_log_out_elsewhere_the_connection_is_still_shown() {
     let texts = shown(&case.app).await;
     assert!(has(&texts, STATUS) && has(&texts, "Log out"), "{texts:?}");
 }
+
+/// Somebody who uses the account 10255 here and has not looked at the settings since another
+/// computer has written the account 10254 there.
+fn before_the_change_is_noticed(lookup: Reply) -> Case {
+    let mut case = in_the_settings(lookup);
+    let app = &mut case.app;
+    app.client = app.hosts.harvest(&ApiToken::new("old"), "10255").ok();
+    app.settings.harvest_web_address = Some("blackmesa.harvestapp.com".into());
+    app.save_settings().unwrap();
+    let mut there = case.saved();
+    there.account_id = "10254".into();
+    there.harvest_web_address = Some("aperture.harvestapp.com".into());
+    easy_harvest_store::settings::save(&there).unwrap();
+    assert_eq!(case.app.settings.account_id, "10255");
+    case
+}
+
+#[tokio::test]
+async fn right_after_a_connect_nobody_is_asked_to_connect() {
+    for (lookup, account) in [
+        (accounts(&[SCIENCE, MESA]), "10254"),
+        (accounts(&[MESA]), "10255"),
+    ] {
+        let mut case = before_the_change_is_noticed(lookup);
+        case.submit().await;
+        assert_eq!(case.app.account_id_in_use(), account);
+        assert_eq!(case.saved().account_id, account);
+        let texts = shown(&case.app).await;
+        assert!(!has(&texts, BANNER), "{account}: {texts:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_log_out_leaves_the_account_of_another_computer() {
+    for is_noticed in [true, false] {
+        let mut case = before_the_change_is_noticed(nothing());
+        if is_noticed {
+            case.open(Page::Day).await;
+            assert_eq!(case.app.settings.account_id, "10254");
+        }
+        drop(case.app.update(Message::Settings(SettingsMsg::Disconnect)));
+        let saved = case.saved();
+        assert_eq!(saved.account_id, "10254", "noticed: {is_noticed}");
+        let address = saved.harvest_web_address.as_deref();
+        assert_eq!(address, Some("aperture.harvestapp.com"));
+        assert!(case.app.client.is_none());
+        assert!(!has(&shown(&case.app).await, BANNER));
+    }
+}

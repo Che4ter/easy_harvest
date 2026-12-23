@@ -341,8 +341,10 @@ impl EasyHarvest {
         self.look_up_accounts()
     }
 
-    /// Asks for the accounts of the token in the field.
+    /// Asks for the accounts of the token in the field. The settings are read first: another computer
+    /// may have changed the account, which the answer is compared with.
     fn look_up_accounts(&mut self) -> Task<Message> {
+        self.take_over_settings();
         let token = match self.connect.typed_token() {
             Ok(token) => token,
             Err(text) => return self.connect_error(text),

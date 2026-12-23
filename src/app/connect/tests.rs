@@ -2,6 +2,7 @@ use super::*;
 use crate::app::drawn::{drawn_on, shown};
 use crate::app::harvest_stub::{Log, NO_ANSWER, Request, messages, run, stub};
 use crate::app::{NavMsg, Page, SettingsMsg};
+use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::token::fake::MemoryStore;
 
 mod change;
@@ -123,6 +124,11 @@ impl Case {
         assert!(!self.app.connect.connecting && !self.app.loading);
     }
 
+    /// The settings in their file.
+    fn saved(&self) -> Settings {
+        easy_harvest_store::settings::load(&self.app.settings.data_dir).0
+    }
+
     async fn open(&mut self, page: Page) {
         run(&mut self.app, Message::Nav(NavMsg::PageChanged(page))).await;
     }
@@ -155,8 +161,7 @@ impl Case {
     fn assert_connected(&self, account: &str, names: &str) {
         assert_eq!(self.error(), "");
         assert_eq!(self.store.stored().as_deref(), Some(TOKEN));
-        let saved = easy_harvest_store::settings::load(&self.app.settings.data_dir).0;
-        assert_eq!(saved.account_id, account);
+        assert_eq!(self.saved().account_id, account);
         assert_eq!(self.app.connect.connected_as.as_deref(), Some(names));
         assert!(self.app.client.is_some());
     }
@@ -312,6 +317,8 @@ fn accounts_of_an_unknown_product_are_counted_in_the_log() {
         ]),
         chell(),
     );
+    // A settings file that is missing would be another line.
+    case.app.save_settings().unwrap();
     let log = crate::logging::capture::capture_log(|| runtime.block_on(case.submit()));
     assert!(log.contains("accounts=3"), "{log}");
     assert!(
@@ -326,6 +333,7 @@ fn accounts_of_an_unknown_product_are_counted_in_the_log() {
     case.assert_connected("10254", "Chell Johnson, Aperture Science");
 
     let mut case = Case::new(accounts(&[SCIENCE, (3, "Black Mesa", "forecast")]), chell());
+    case.app.save_settings().unwrap();
     let log = crate::logging::capture::capture_log(|| runtime.block_on(case.submit()));
     assert_eq!(log, "", "both products are known");
 }
