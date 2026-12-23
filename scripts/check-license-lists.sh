@@ -37,7 +37,8 @@ same() {
 if grep -nE '^[[:space:]]*(exceptions[[:space:]]*=|\[\[licenses\.(exceptions|clarify)\]\])' deny.toml; then
     fail "deny.toml has a rule for a single crate; allow its license for all, in about.toml too"
 fi
-if [[ $(grep -cE '^[[:space:]]*accepted[[:space:]]*=' about.toml) != 1 ]]; then
+# Anywhere in a line: a crate can have its own list as `crate = { accepted = [...] }`.
+if [[ $(grep -vE '^[[:space:]]*#' about.toml | grep -cE 'accepted[[:space:]]*=') != 1 ]]; then
     fail "about.toml has more than one 'accepted' list, or none"
 fi
 
