@@ -192,11 +192,48 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # What is built in and under which licenses. No build here, so one runner does all platforms.
+  documents:
+    name: Licenses
+    needs: test
+    runs-on: ubuntu-latest
+    # Read-only, like `build`: the code of the tool and its dependencies runs in this job.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          # Pinned; bump deliberately with rust-version in Cargo.toml.
+          toolchain: 1.100.1
+
+      # The text names the version; the jobs above check that it is the tag.
+      - name: Set the version from the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/apply-release-version.sh "$TAG"
+
+      # The same version as in ci.yml. cargo-about 0.9.3 was published to crates.io on 2026-10-26.
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+
+      - name: License texts
+        run: bash scripts/third-party-licenses.sh documents
+
+      - name: Hand the files to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: documents
+          path: documents
+          if-no-files-found: error
+          retention-days: 7
+
   # One job for all platforms: a release is public only once every file is there, and no code
   # of a dependency runs with the write token.
   publish:
     name: Publish
-    needs: build
+    needs: [build, documents]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -241,11 +278,13 @@ jobs:
       - name: Publish the release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6 # zizmor: ignore[superfluous-actions]
         with:
-          # Named one by one, so that a missing platform fails the job.
+          # Named one by one, so that a missing platform or document fails the job.
           files: |
             dist/easy_harvest-linux-x86_64
             dist/easy_harvest-windows-x86_64.exe
             dist/easy_harvest-macos-aarch64.zip
+            dist/THIRD-PARTY-LICENSES.txt
+            dist/RUST-LIBRARY-LICENSES.html
           fail_on_unmatched_files: true
           # Tag suffix is the single source of truth: a tag containing '-'
           # (e.g. v1.6.0-beta.1) is published as a prerelease. The app offers

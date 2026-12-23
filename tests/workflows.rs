@@ -468,3 +468,33 @@ fn the_publish_job_names_every_built_file() -> io::Result<()> {
     }
     Ok(())
 }
+
+/// The files the script of the job `documents` writes are named in the publish step too.
+#[test]
+fn the_publish_job_names_every_document() -> io::Result<()> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let licenses = fs::read_to_string(root.join("scripts/third-party-licenses.sh"))?;
+    let written: Vec<String> = licenses
+        .lines()
+        .filter_map(|line| line.split_once("\"$out/")?.1.strip_suffix('"'))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(written.len(), 2, "{written:?}");
+    let (_, release) = workflows()?
+        .into_iter()
+        .find(|(name, _)| name == "release.yml")
+        .expect("release.yml exists");
+    let (_, publish) = jobs(&release)
+        .into_iter()
+        .find(|(name, _)| name == "publish")
+        .expect("publish job exists");
+    for file in written {
+        assert!(
+            publish
+                .lines()
+                .any(|line| line.trim() == format!("dist/{file}")),
+            "{file} is not published"
+        );
+    }
+    Ok(())
+}

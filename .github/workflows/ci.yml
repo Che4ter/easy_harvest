@@ -42,7 +42,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libdbus-1-dev
 
       # Same steps as scripts/quality-gate.sh, minus the Windows clippy line (the
-      # `windows` job lints that target natively), minus cargo-deny (job `deny`) and minus zizmor (job `zizmor`).
+      # `windows` job lints that target natively), minus cargo-deny (job `deny`),
+      # minus the license texts (job `documents`) and minus zizmor (job `zizmor`).
       - name: cargo fmt --check
         run: cargo fmt --check
 
@@ -66,6 +67,9 @@ jobs:
 
       - name: Core dependency boundary (host and Windows target)
         run: scripts/check-core-deps.sh
+
+      - name: deny.toml and about.toml name the same licenses
+        run: scripts/check-license-lists.sh
 
       - name: cargo test
         run: cargo test --workspace --locked --no-fail-fast
@@ -142,6 +146,29 @@ jobs:
           manifest-path: scripts/clippy-probe/Cargo.toml
           arguments: --config deny.toml
           command: check
+
+  # The release makes the same files. Here a crate without a license text shows with the change
+  # that adds it, not after a tag was pushed.
+  documents:
+    name: License texts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          # Pinned; bump deliberately with rust-version in Cargo.toml.
+          toolchain: 1.100.1
+
+      # The same version as in release.yml. cargo-about 0.9.3 was published to crates.io on 2026-10-26.
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+
+      - name: License texts
+        run: scripts/third-party-licenses.sh "$RUNNER_TEMP/documents"
 
   docs:
     name: Docs check (buenzli)
