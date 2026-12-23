@@ -210,8 +210,9 @@ async fn one_step(
     format!("{at} {who:?} {step} {year}")
 }
 
-/// Seeds that each end wrong without one of the checks in `pensum/marks.rs`.
-const CHAMBERS: [u64; 6] = [6, 79, 501, 624, 1601, 1868];
+/// Seeds that each end wrong, or never settle, without one of the checks in `pensum/marks.rs` or
+/// the look at the folder before a typed carryover is saved.
+const CHAMBERS: [u64; 6] = [54, 120, 432, 742, 1310, 1456];
 
 /// Whatever the order, both computers end with what a calculation from scratch gives. The numbers
 /// of the test chambers are the seeds.

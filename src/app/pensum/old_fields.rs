@@ -179,15 +179,13 @@ impl EasyHarvest {
         }
     }
 
-    /// [`Self::update_old_fields`], and saves the files that changed.
-    pub(in crate::app) fn copy_pensum_to_old_fields(&mut self) {
+    /// [`Self::update_old_fields`], and saves the files that changed. Returns whether all of them
+    /// were saved.
+    pub(in crate::app) fn copy_pensum_to_old_fields(&mut self) -> bool {
         let changed = self.update_old_fields();
-        if changed.settings {
-            self.save_settings_or_warn();
-        }
-        if changed.team {
-            self.save_team_or_warn();
-        }
+        let is_settings_saved = !changed.settings || self.save_settings_or_warn();
+        let is_team_saved = !changed.team || self.save_team_or_warn();
+        is_settings_saved && is_team_saved
     }
 
     /// The history stays right, so the old field gets its pensum back.

@@ -20,8 +20,8 @@ const FIRST_YEAR: i32 = 2000;
 /// Overtime in hours; more is a typing error.
 const ALLOWED_OVERTIME: RangeInclusive<f64> = -1000.0..=1000.0;
 
-/// Vacation in days; more is a typing error.
-const ALLOWED_VACATION: RangeInclusive<f64> = 0.0..=100.0;
+/// Vacation in days, less than 0 for somebody who took too many; more is a typing error.
+const ALLOWED_VACATION: RangeInclusive<f64> = -100.0..=100.0;
 
 /// What `year` starts with, as somebody typed it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,11 +40,18 @@ enum CarryoverFormError {
     Vacation,
     #[error("Enter the hours, or 0.")]
     Overtime,
+    #[error("Enter {} to {} days.", ALLOWED_VACATION.start(), ALLOWED_VACATION.end())]
+    VacationRange,
+    #[error("Enter {} to {} hours.", ALLOWED_OVERTIME.start(), ALLOWED_OVERTIME.end())]
+    OvertimeRange,
+}
+
+fn number(text: &str) -> Option<f64> {
+    text.trim().replace(',', ".").parse().ok()
 }
 
 fn parse_number(text: &str, allowed: &RangeInclusive<f64>) -> Option<f64> {
-    let number: f64 = text.trim().replace(',', ".").parse().ok()?;
-    allowed.contains(&number).then_some(number)
+    number(text).filter(|number| allowed.contains(number))
 }
 
 /// Overtime in hours, with a point or a comma; `None` for an empty text and beyond 1000 hours.
@@ -52,7 +59,7 @@ pub(super) fn parse_overtime(text: &str) -> Option<f64> {
     parse_number(text, &ALLOWED_OVERTIME)
 }
 
-/// Vacation in days, with a point or a comma; `None` for an empty text and unless it is 0 to 100.
+/// Vacation in days, with a point or a comma; `None` for an empty text and beyond 100 days.
 pub(super) fn parse_vacation_days(text: &str) -> Option<f64> {
     parse_number(text, &ALLOWED_VACATION)
 }
@@ -90,8 +97,14 @@ impl EasyHarvest {
         );
         let typed = BroughtAlong {
             year,
-            vacation_days: parse_vacation_days(vacation).ok_or(CarryoverFormError::Vacation)?,
-            overtime_hours: parse_overtime(overtime).ok_or(CarryoverFormError::Overtime)?,
+            vacation_days: parse_vacation_days(vacation).ok_or(match number(vacation) {
+                Some(_) => CarryoverFormError::VacationRange,
+                None => CarryoverFormError::Vacation,
+            })?,
+            overtime_hours: parse_overtime(overtime).ok_or(match number(overtime) {
+                Some(_) => CarryoverFormError::OvertimeRange,
+                None => CarryoverFormError::Overtime,
+            })?,
         };
         Ok(self
             .typed_before(year)
@@ -129,6 +142,16 @@ impl EasyHarvest {
     /// What other computers wrote is read first: against an older state the same figure typed
     /// again would count as no change, and theirs would stay.
     pub(super) fn on_carryover_save(&mut self) -> Task<Message> {
+        let form = &self.settings_form;
+        let fields = [
+            &form.carryover_year_input,
+            &form.carryover_holiday_input,
+            &form.carryover_overtime_input,
+        ];
+        // Enter pressed twice: the first one saved and emptied the form.
+        if fields.iter().all(|field| field.is_empty()) {
+            return Task::none();
+        }
         let arrived = self.follow_other_computers_on_page();
         let saved = self.save_carryover_form();
         Task::batch([arrived, saved])
@@ -173,8 +196,9 @@ impl EasyHarvest {
         }
     }
 
-    /// Saves what the user typed for themselves and calculates the years after it again. The days
-    /// are saved in the history, before the entry in the settings: alone they count nowhere.
+    /// Saves what the user typed for themselves and calculates the years after it again, unless it
+    /// is what they typed before: then no figure taken over from an older version is replaced. The
+    /// days are saved in the history, before the entry in the settings: alone they count nowhere.
     ///
     /// # Errors
     ///
@@ -197,11 +221,12 @@ impl EasyHarvest {
             vacation_days: typed.vacation_days,
             holiday_hours: entry.holiday_hours,
         };
+        let is_change = self.typed_before(year) != Some(carried);
         let mut days_before = None;
         self.change_history(|history| {
             if let Some(own) = entry_mut(history, Person::Own) {
                 days_before = own.typed_vacation.insert(year, vacation);
-                mark_from(own, Some(year));
+                mark_from(own, is_change.then_some(year));
             }
         })?;
         let entry_before = self.settings.carryover.insert(year, entry);

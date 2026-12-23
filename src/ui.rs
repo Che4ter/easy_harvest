@@ -26,7 +26,7 @@ pub use theme::{
 };
 
 pub(crate) use amount::{Decimals, signed, unsigned};
-use amount::{balance_color, is_nothing};
+use amount::{balance_color, is_negative, is_nothing};
 use iced::widget::{Space, button, column, container, row, stack, text, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 
