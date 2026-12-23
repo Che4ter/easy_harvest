@@ -46,15 +46,23 @@ pub(super) type Picture = Vec<Vec<[u8; 3]>>;
 
 /// The texts of `element` in a window of `width` and what it looks like without a graphics card.
 pub(super) async fn drawn_in(
-    mut element: Element<'_, Message>,
+    element: Element<'_, Message>,
     width: f32,
+) -> (Vec<(String, Rectangle)>, Picture) {
+    drawn_at(element, Size::new(width, 720.0)).await
+}
+
+/// [`drawn_in`] in a window of `size`; a high one shows a whole page.
+pub(super) async fn drawn_at(
+    mut element: Element<'_, Message>,
+    size: Size,
 ) -> (Vec<(String, Rectangle)>, Picture) {
     drop(fonts());
     let mut renderer = iced::Renderer::new(FONT_REGULAR, Pixels(16.0), Some("tiny-skia"))
         .await
         .unwrap();
     let mut tree = Tree::new(&element);
-    let limits = layout::Limits::new(Size::ZERO, Size::new(width, 720.0));
+    let limits = layout::Limits::new(Size::ZERO, size);
     let node = element
         .as_widget_mut()
         .layout(&mut tree, &renderer, &limits);
@@ -63,7 +71,7 @@ pub(super) async fn drawn_in(
         .as_widget_mut()
         .operate(&mut tree, Layout::new(&node), &renderer, &mut texts);
 
-    let window = Rectangle::with_size(Size::new(width, 720.0));
+    let window = Rectangle::with_size(size);
     element.as_widget().draw(
         &tree,
         &mut renderer,
@@ -75,7 +83,7 @@ pub(super) async fn drawn_in(
     );
     let Rectangle { width, height, .. } = window.snap().unwrap();
     let pixels = renderer.screenshot(Size::new(width, height), 1.0, Color::BLACK);
-    let rows = pixels.chunks(pixels.len() / 720);
+    let rows = pixels.chunks(pixels.len() / usize::try_from(height).unwrap());
     let picture = rows.map(|row| row.chunks(4).map(|p| [p[0], p[1], p[2]]).collect());
     (texts.0, picture.collect())
 }

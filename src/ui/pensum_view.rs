@@ -7,8 +7,8 @@ use iced::{Alignment, Element, Length};
 
 use super::{
     DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, TEXT_MUTED, TEXT_PRIMARY, WARNING, badge,
-    caption, compact_ghost_btn, delete_question::delete_question, field_label, input_style,
-    outline_btn_sm, primary_btn, section_heading,
+    caption, card_btn_sm, compact_ghost_btn, delete_question::delete_question, field_label,
+    input_style, primary_btn, section_heading,
 };
 use crate::app::{
     EasyHarvest, Group, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListEntry, ListedPensum, Message,
@@ -46,7 +46,7 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
     section = match state.pensum_form(who) {
         Some(form) => section.push(form_view(state, form)),
         None => section.push(
-            outline_btn_sm("+ Pensum change").on_press(Message::Pensum(PensumMsg::AddOpen(who))),
+            card_btn_sm("+ Pensum change").on_press(Message::Pensum(PensumMsg::AddOpen(who))),
         ),
     };
     section = section.push(follow_up(state, who));
@@ -150,7 +150,7 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
         form.error.clone().map(|e| note(e, DANGER)),
         row![
             Space::new().width(Length::Fill),
-            outline_btn_sm("Cancel").on_press(Message::Pensum(PensumMsg::Cancel)),
+            card_btn_sm("Cancel").on_press(Message::Pensum(PensumMsg::Cancel)),
             primary_btn("Save").on_press(Message::Pensum(PensumMsg::Save)),
         ]
         .spacing(8)
@@ -192,8 +192,8 @@ pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>
             "A new history starts with the current pensum for all days. Changes and extra vacation days entered before are lost."
         ),
         row![
-            outline_btn_sm("Try again").on_press(Message::Pensum(PensumMsg::TryAgain)),
-            outline_btn_sm("Start a new history").on_press(Message::Pensum(PensumMsg::StartNew)),
+            card_btn_sm("Try again").on_press(Message::Pensum(PensumMsg::TryAgain)),
+            card_btn_sm("Start a new history").on_press(Message::Pensum(PensumMsg::StartNew)),
         ]
         .spacing(8),
     ]
@@ -218,7 +218,7 @@ fn outside_notice(state: &EasyHarvest, who: Person) -> Option<Element<'_, Messag
             .size(12)
             .color(WARNING)
             .width(Length::Fill),
-        outline_btn_sm("Ignore").on_press(Message::Pensum(PensumMsg::IgnoreOutside(who))),
+        card_btn_sm("Ignore").on_press(Message::Pensum(PensumMsg::IgnoreOutside(who))),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
@@ -247,7 +247,7 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
     let unsure = found.unsure.into_iter().map(|group| {
         let button = group.correct.map(|(label, group)| {
             let correct = Message::Pensum(PensumMsg::CorrectBookings(group));
-            let button = outline_btn_sm(label).on_press(correct);
+            let button = card_btn_sm(label).on_press(correct);
             row![Space::new().width(Length::Fill), button]
         });
         let bookings = list(&group.reason, group.bookings);
@@ -266,10 +266,10 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
         let again = Message::Pensum(PensumMsg::ReadBookingsAgain(who));
         row![
             Space::new().width(Length::Fill),
-            outline_btn_sm("Close").on_press(Message::Pensum(PensumMsg::CloseFollowUp(who))),
+            card_btn_sm("Close").on_press(Message::Pensum(PensumMsg::CloseFollowUp(who))),
             found
                 .can_try_again
-                .then(|| outline_btn_sm("Try again").on_press(again)),
+                .then(|| card_btn_sm("Try again").on_press(again)),
             found.correct.map(|label| {
                 primary_btn(label)
                     .on_press(Message::Pensum(PensumMsg::CorrectBookings(Group::Sure)))

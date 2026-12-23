@@ -153,8 +153,7 @@ pub(super) fn member_section(state: &EasyHarvest, id: i64) -> Option<Element<'_,
     let new_entry = match state.extra_vacation_form(who) {
         Some(form) => member_form(form),
         None => at_the_end(
-            outline_btn_sm("+ Add days")
-                .on_press(Message::ExtraVacation(ExtraVacationMsg::Open(who))),
+            card_btn_sm("+ Add days").on_press(Message::ExtraVacation(ExtraVacationMsg::Open(who))),
         ),
     };
     let section = column![caption("Extra vacation days"), list, new_entry].spacing(8);
@@ -216,8 +215,8 @@ fn member_form(form: &ExtraVacationForm) -> Element<'_, Message> {
         error,
         at_the_end(
             row![
-                outline_btn_sm("Cancel").on_press(Message::ExtraVacation(ExtraVacationMsg::Cancel)),
-                outline_btn_sm("Save").on_press(Message::ExtraVacation(ExtraVacationMsg::Save)),
+                card_btn_sm("Cancel").on_press(Message::ExtraVacation(ExtraVacationMsg::Cancel)),
+                card_btn_sm("Save").on_press(Message::ExtraVacation(ExtraVacationMsg::Save)),
             ]
             .spacing(8)
         ),

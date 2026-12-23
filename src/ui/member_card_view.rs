@@ -8,7 +8,7 @@ use super::delete_question::delete_button;
 use super::settings_view::surface_style;
 use super::{
     DANGER, Decimals, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, TEXT_PRIMARY, balance_color,
-    caption, delete_chip_btn, field_label, input_style, outline_btn_sm, signed,
+    caption, card_btn_sm, delete_chip_btn, field_label, input_style, signed,
 };
 use super::{extra_vacation_view, pensum_view};
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, TeamMsg};
@@ -24,12 +24,12 @@ pub(super) fn member_card<'a>(
     let year = state.now.date().year();
 
     let recalc_btn =
-        outline_btn_sm("↺ Recalculate All").on_press(Message::Team(TeamMsg::CarryoverReset(id)));
+        card_btn_sm("↺ Recalculate All").on_press(Message::Team(TeamMsg::CarryoverReset(id)));
 
     let new_adjustment = match state.team.adjustment_forms.get(&id) {
         Some(form) => member_adjustment_form(form, id),
         None => at_the_end(
-            outline_btn_sm("+ Add Adjustment").on_press(Message::Team(TeamMsg::AdjShowForm(id))),
+            card_btn_sm("+ Add Adjustment").on_press(Message::Team(TeamMsg::AdjShowForm(id))),
         ),
     };
 
@@ -95,7 +95,7 @@ fn member_first_work_day_row<'a>(
             .style(input_style)
             .width(Length::Fixed(120.0)),
         Space::new().width(Length::Fill),
-        outline_btn_sm("Save").on_press(Message::Team(TeamMsg::FirstWorkDaySave(id))),
+        card_btn_sm("Save").on_press(Message::Team(TeamMsg::FirstWorkDaySave(id))),
     ]
     .spacing(8)
     .align_y(Alignment::Center)
@@ -215,8 +215,8 @@ fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_,
         err,
         at_the_end(
             row![
-                outline_btn_sm("Cancel").on_press(Message::Team(TeamMsg::AdjHideForm(id))),
-                outline_btn_sm("Save").on_press(Message::Team(TeamMsg::AdjSubmit(id))),
+                card_btn_sm("Cancel").on_press(Message::Team(TeamMsg::AdjHideForm(id))),
+                card_btn_sm("Save").on_press(Message::Team(TeamMsg::AdjSubmit(id))),
             ]
             .spacing(8)
         ),

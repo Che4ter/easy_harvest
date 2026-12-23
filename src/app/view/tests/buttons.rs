@@ -1,13 +1,34 @@
 //! The buttons on a card are recognisable as buttons.
 
-use iced::{Rectangle, window};
+use iced::{Rectangle, Size, window};
 
-use crate::app::drawn::drawn_in;
+use crate::app::drawn::{Picture, drawn_at, drawn_in};
+use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::tests::team_member;
-use crate::app::{EasyHarvest, ExtraVacationMsg, Message, Page, Person, StatsMsg};
+use crate::app::{
+    EasyHarvest, ExtraVacationMsg, Message, Page, PensumMsg, Person, StatsMsg, TeamMsg,
+};
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
-/// The border has another colour than the card around it.
+/// How far a border is from the colour of the card, of 255.
+const VISIBLE: u32 = 40;
+
+/// Whether the left edge of the button with this `text` stands out from the card around it.
+fn has_border(picture: &Picture, text: Rectangle) -> bool {
+    // The padding of the button is 12 px, its border lies inside.
+    let button = Rectangle::new(text.position(), text.size()).expand([0.0, 12.0]);
+    let Rectangle { x, y, .. } = button.snap().unwrap();
+    let [x, y] = [x, y + 8].map(|pixel| usize::try_from(pixel).unwrap());
+    let row = &picture[y];
+    let card = row[x - 4];
+    // Between two pixels the border is half in each.
+    let edge = row[x - 1..=x + 1].iter().map(|pixel| {
+        let channels = pixel.iter().zip(card);
+        channels.map(|(a, b)| u32::from(a.abs_diff(b))).max()
+    });
+    edge.flatten().sum::<u32>() >= VISIBLE
+}
+
 #[tokio::test]
 async fn a_button_on_a_card_has_a_visible_border() {
     let dir = tempfile::tempdir().unwrap();
@@ -58,16 +79,59 @@ async fn a_button_on_a_card_has_a_visible_border() {
         let (texts, picture) = drawn_in(app.view(window::Id::unique()), 520.0).await;
         for label in labels {
             let (_, text) = texts.iter().find(|(text, _)| text == label).unwrap();
-            // The padding of the button is 12 px, its border lies inside.
-            let button = Rectangle::new(text.position(), text.size()).expand([0.0, 12.0]);
-            let Rectangle { x, y, .. } = button.snap().unwrap();
-            let [x, y] = [x, y + 8].map(|pixel| usize::try_from(pixel).unwrap());
-            let row = &picture[y];
-            let card = row[x - 4];
-            if row[x - 1..=x + 1].iter().all(|pixel| *pixel == card) {
+            if !has_border(&picture, *text) {
                 without.push(label);
             }
         }
     }
     assert!(without.is_empty(), "{without:?}");
+}
+
+/// The card of a member in the settings, first with its forms closed.
+#[tokio::test]
+async fn the_buttons_of_a_members_card_have_a_visible_border() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.settings.team_lead_mode = true;
+    app.team_settings.members = vec![team_member(11, "Chell")];
+    app.reload_history();
+    app.page = Page::Settings;
+    let chell = Person::Member(11);
+    let closed = [
+        "+ Pensum change",
+        "Save",
+        "\u{21ba} Recalculate All",
+        "+ Add Adjustment",
+        "+ Add days",
+    ];
+    let mut faint = Vec::new();
+    for (open, labels) in [
+        (None, &closed[..]),
+        (
+            Some(Message::Team(TeamMsg::AdjShowForm(11))),
+            &["Cancel", "Save"],
+        ),
+        (
+            Some(Message::ExtraVacation(ExtraVacationMsg::Open(chell))),
+            &["Cancel", "Save"],
+        ),
+        (
+            Some(Message::Pensum(PensumMsg::AddOpen(chell))),
+            &["Cancel"],
+        ),
+    ] {
+        drop(open.map(|open| app.update(open)));
+        let view = app.view(window::Id::unique());
+        let (texts, picture) = drawn_at(view, Size::new(520.0, 6000.0)).await;
+        let card = texts.iter().position(|(text, _)| text.starts_with("Chell"));
+        let card = &texts[card.unwrap()..];
+        for label in labels {
+            let buttons: Vec<_> = card.iter().filter(|(text, _)| text == label).collect();
+            assert!(!buttons.is_empty(), "{label}: {card:?}");
+            if buttons.iter().any(|(_, text)| !has_border(&picture, *text)) {
+                faint.push(*label);
+            }
+        }
+    }
+    assert!(faint.is_empty(), "{faint:?}");
 }
