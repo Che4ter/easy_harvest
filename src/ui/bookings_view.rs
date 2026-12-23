@@ -235,7 +235,7 @@ fn found<'a>(
     if !page.listing.days.is_empty() {
         content = content.push(days(state));
     } else if load == Load::Loaded && page.has_any_loaded() {
-        content = content.push(nothing_listed(page));
+        content = content.push(nothing_listed(state));
     }
     if page.listing.bookings > page.shown {
         let more = card_btn_sm("Show more").on_press(message(BookingsMsg::ShowMore));
@@ -245,12 +245,12 @@ fn found<'a>(
 }
 
 /// Why the list is empty.
-fn nothing_listed(page: &BookingsPageState) -> Element<'_, Message> {
-    if let Some(hidden) = page.hidden_text() {
+fn nothing_listed(state: &EasyHarvest) -> Element<'_, Message> {
+    if let Some(hidden) = state.hidden_text() {
         let everyone = message(BookingsMsg::PersonChosen(Whose::Everyone));
         with_button([caption(hidden).into()], "Show everyone", everyone)
-    } else if page.bookings.is_empty() {
-        caption("No bookings in this period.").into()
+    } else if state.bookings.bookings.is_empty() {
+        caption(state.bookings.nothing_text()).into()
     } else {
         caption("No booking matches the filters.").into()
     }

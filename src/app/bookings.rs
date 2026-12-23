@@ -225,7 +225,12 @@ impl BookingsPageState {
             search: Search::new(&self.search),
             only_without_note: self.only_without_note,
         };
-        self.listing = bookings::list(&self.bookings, &filter);
+        self.listing = if self.whose == Whose::You && own.is_none() {
+            // Without a user the filter would leave everybody's.
+            Listing::default()
+        } else {
+            bookings::list(&self.bookings, &filter)
+        };
         self.shown = SHOWN_AT_ONCE;
     }
 

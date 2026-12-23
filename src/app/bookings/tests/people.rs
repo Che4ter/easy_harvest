@@ -131,6 +131,65 @@ async fn the_page_says_what_others_have() {
     }
 }
 
+/// Of a project that is not managed Harvest may keep some, so the number is only the least.
+#[tokio::test]
+async fn the_number_of_others_is_the_least_when_some_may_be_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = new_page(dir.path());
+    app.assignments
+        .push(assignment(CENTER, "Enrichment Center", 5));
+    app.project_tracking.managed.clear();
+    act(&mut app, BookingsMsg::ProjectChosen(CENTER)).await;
+    let here = "You have no bookings here, others have at least 2. | Show everyone";
+    assert_eq!(said(&app).await, here);
+    act(&mut app, BookingsMsg::OnlyWithoutNote(true)).await;
+    let filtered =
+        "You have no bookings that match the filters, others have at least 1. | Show everyone";
+    assert_eq!(said(&app).await, filtered);
+    app.harvest_user_is_admin = true;
+    let all = filtered.replace("at least ", "");
+    assert_eq!(said(&app).await, all);
+}
+
+/// Nothing came of a project that is not managed: the page knows that only of the user.
+#[tokio::test]
+async fn nothing_is_said_of_whom_was_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _) = stub(|request, _| {
+        if request.path.contains("project_id=40&") {
+            entry_list(&[])
+        } else {
+            june(request)
+        }
+    });
+    let mut app = on_page(dir.path(), &url);
+    act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
+    act(&mut app, BookingsMsg::PersonChosen(Whose::Other(CHELL.0))).await;
+    act(&mut app, BookingsMsg::ProjectRemoved(CHAMBER)).await;
+    act(&mut app, BookingsMsg::ProjectChosen(CAKE)).await;
+    let note = "You see only your own bookings of this project. | ";
+    let chell = format!("{note}Chell has no bookings in this period.");
+    assert_eq!(said(&app).await, chell);
+    act(&mut app, BookingsMsg::PersonChosen(Whose::Everyone)).await;
+    let everyone = format!("{note}No bookings in this period.");
+    assert_eq!(said(&app).await, everyone);
+    act(&mut app, BookingsMsg::PersonChosen(Whose::You)).await;
+    let you = "You have no bookings in this period.";
+    assert_eq!(said(&app).await, you);
+}
+
+/// Rather nothing than the bookings of everybody.
+#[tokio::test]
+async fn an_unknown_user_has_no_bookings() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = new_page(dir.path());
+    act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
+    app.harvest_user_id = None;
+    act(&mut app, BookingsMsg::PersonChosen(Whose::You)).await;
+    assert_eq!(listed(&app), [0_i64; 0]);
+    assert_eq!(app.bookings.listing.bookings, 0);
+}
+
 /// While something is on its way nothing is said about what is not there.
 #[tokio::test]
 async fn nothing_is_said_about_others_before_all_have_answered() {
@@ -155,7 +214,7 @@ async fn a_chosen_person_stays_without_a_booking() {
     assert_eq!(app.bookings.whose, Whose::Other(CHELL.0));
     assert_eq!(labels(&app), ["Everyone", "You", "Chell"]);
     let said = said(&app).await;
-    let wanted = "Chell has no bookings here, others have 1. | Show everyone";
+    let wanted = "Chell has no bookings here, others have at least 1. | Show everyone";
     assert!(said.ends_with(wanted), "{said}");
     act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
     assert_eq!(listed(&app), [2]);

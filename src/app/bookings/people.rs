@@ -18,7 +18,7 @@ pub enum Whose {
 }
 
 impl Whose {
-    /// The user to filter by; `own` is the user of the app.
+    /// The user to filter by, `None` for no filter; `own` is the user of the app.
     pub(super) fn user_id(self, own: Option<i64>) -> Option<i64> {
         match self {
             Self::Everyone => None,
@@ -59,26 +59,46 @@ impl BookingsPageState {
         known.map_or(UNNAMED, |choice| &choice.label)
     }
 
-    /// What to say when nothing is listed because of the chosen person; `None` when the others
-    /// have nothing either.
-    pub fn hidden_text(&self) -> Option<String> {
-        let others = self.listing.of_others;
-        let who = match self.whose {
-            Whose::Everyone => return None,
-            Whose::You => "You have",
-            Whose::Other(id) => &format!("{} has", self.name_of(id)),
-        };
-        let nothing = if self.only_without_note || !self.search.trim().is_empty() {
-            "no bookings that match the filters"
-        } else {
-            "no bookings here"
-        };
-        (self.listing.days.is_empty() && others > 0)
-            .then(|| format!("{who} {nothing}, others have {others}."))
+    /// The beginning of a sentence about the chosen person; `None` for everyone.
+    fn who_has(&self) -> Option<String> {
+        match self.whose {
+            Whose::Everyone => None,
+            Whose::You => Some("You have".to_owned()),
+            Whose::Other(id) => Some(format!("{} has", self.name_of(id))),
+        }
+    }
+
+    /// What to say when no booking came at all.
+    pub fn nothing_text(&self) -> String {
+        let none = "bookings in this period.";
+        let who = self.who_has();
+        who.map_or_else(|| format!("No {none}"), |who| format!("{who} no {none}"))
     }
 }
 
 impl EasyHarvest {
+    /// What to say when nothing is listed because of the chosen person; `None` when the others
+    /// have nothing either.
+    pub(crate) fn hidden_text(&self) -> Option<String> {
+        let page = &self.bookings;
+        let others = page.listing.of_others;
+        if others == 0 || !page.listing.days.is_empty() {
+            return None;
+        }
+        let who = page.who_has()?;
+        let nothing = if page.only_without_note || !page.search.trim().is_empty() {
+            "no bookings that match the filters"
+        } else {
+            "no bookings here"
+        };
+        let least = if self.incomplete_projects().next().is_some() {
+            "at least "
+        } else {
+            ""
+        };
+        Some(format!("{who} {nothing}, others have {least}{others}."))
+    }
+
     /// Everyone, the user, and the others by name. People with the same name get a number. The
     /// chosen person is kept without a booking: they may have one in another period.
     pub(super) fn people_in(&self, found: &[Booking]) -> Vec<PersonChoice> {

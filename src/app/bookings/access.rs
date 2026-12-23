@@ -17,6 +17,13 @@ impl EasyHarvest {
             && assignment.is_some_and(|a| !a.is_project_manager)
     }
 
+    /// The chosen projects that have answered and of which bookings may be missing.
+    pub(super) fn incomplete_projects(&self) -> impl Iterator<Item = &(i64, String, String)> {
+        let page = &self.bookings;
+        let projects = page.projects.iter();
+        projects.filter(|(id, ..)| page.has_loaded(*id) && self.may_miss_bookings(*id))
+    }
+
     /// Says of which chosen projects the user sees only their own bookings, and of which perhaps
     /// not all. Nothing about a project that has not answered, and nothing while the user is
     /// chosen: their own bookings are complete.
@@ -29,10 +36,9 @@ impl EasyHarvest {
             let mut bookings = page.bookings.iter();
             bookings.any(|b| b.project_id == id && Some(b.user_id) != self.harvest_user_id)
         };
-        let missing = page.projects.iter();
-        let missing =
-            missing.filter(|(id, ..)| page.has_loaded(*id) && self.may_miss_bookings(*id));
-        let (some, own): (Vec<_>, Vec<_>) = missing.partition(|(id, ..)| has_others(*id));
+        let (some, own): (Vec<_>, Vec<_>) = self
+            .incomplete_projects()
+            .partition(|(id, ..)| has_others(*id));
         [
             ("You see only your own bookings of", own),
             ("You may not see all bookings of", some),
