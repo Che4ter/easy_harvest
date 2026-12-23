@@ -82,7 +82,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         content = content.push(
             outline_btn_sm_owned(format!(
                 "{} Hidden ({})",
-                if pt.show_hidden { "▾" } else { "▸" },
+                if pt.show_hidden { "▼" } else { "▶" },
                 hidden.len()
             ))
             .on_press(Message::ProjectTracking(
@@ -234,7 +234,13 @@ fn card_shell(
     let content: Element<Message> = if hidden {
         body.width(Length::Fill).into()
     } else {
-        let handle = mouse_area(container(text("⠿").size(16).color(TEXT_MUTED)).padding([2, 2]))
+        // Three rows of two dots.
+        let dots = text("••\n••\n••")
+            .font(FONT_REGULAR)
+            .size(9)
+            .line_height(0.6)
+            .color(TEXT_MUTED);
+        let handle = mouse_area(container(dots).padding(4))
             .on_press(Message::ProjectTracking(ProjectTrackingMsg::DragStart(key)))
             .interaction(iced::mouse::Interaction::Grab);
         row![handle, body.width(Length::Fill)]

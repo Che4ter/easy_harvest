@@ -461,6 +461,9 @@ pub fn progress_bar_with_marker(
     stack![base, overlay].width(Length::Fill).into()
 }
 
+/// The height a row keeps free for [`delete_chip_btn`], also when it has none.
+pub const DELETE_CHIP_HEIGHT: f32 = 21.0;
+
 /// Small "×" delete button with DANGER hover.
 pub fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
     button(text("×").font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
@@ -758,7 +761,7 @@ pub fn stat_chip(
     )
     .style(|_| raised_container_style(8.0))
     .padding([10, 16])
-    .width(Length::Fill)
+    .center_x(Length::Fill)
     .into()
 }
 

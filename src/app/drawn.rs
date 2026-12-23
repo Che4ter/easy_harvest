@@ -1,5 +1,8 @@
 //! The texts of a view as it is laid out in a window, for the tests: what the user can read.
 
+use std::sync::RwLockWriteGuard;
+
+use iced::advanced::graphics::text::{FontSystem, font_system};
 use iced::advanced::renderer::Headless as _;
 use iced::advanced::widget::{Id, Operation, Tree};
 use iced::advanced::{Layout, layout};
@@ -7,6 +10,15 @@ use iced::{Element, Pixels, Rectangle, Size, window};
 
 use super::{EasyHarvest, Message};
 use crate::ui::FONT_REGULAR;
+
+/// The fonts text is drawn with, those of the app among them.
+pub(super) fn fonts() -> RwLockWriteGuard<'static, FontSystem> {
+    let mut fonts = font_system().write().unwrap();
+    for font in crate::app::FONTS {
+        fonts.load_font(font.into());
+    }
+    fonts
+}
 
 /// Collects every text of a view and where it is.
 struct Texts(Vec<(String, Rectangle)>);
@@ -26,14 +38,7 @@ pub(super) async fn texts_in(
     mut element: Element<'_, Message>,
     width: f32,
 ) -> Vec<(String, Rectangle)> {
-    {
-        let mut fonts = iced::advanced::graphics::text::font_system()
-            .write()
-            .unwrap();
-        for font in crate::app::FONTS {
-            fonts.load_font(font.into());
-        }
-    }
+    drop(fonts());
     let renderer = iced::Renderer::new(FONT_REGULAR, Pixels(16.0), Some("tiny-skia"))
         .await
         .unwrap();

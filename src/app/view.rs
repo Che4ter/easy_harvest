@@ -52,7 +52,7 @@ impl EasyHarvest {
             col = col.push(action_banner(
                 notice.clone(),
                 WARNING,
-                vec![banner_btn("✕", Message::OldTokenNoticeClosed)],
+                vec![banner_btn("×", Message::OldTokenNoticeClosed)],
             ));
         }
 
@@ -258,7 +258,7 @@ fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
         Message::Unsubmitted(UnsubmittedMsg::OpenInHarvest),
     ));
     actions.push(banner_btn(
-        "✕",
+        "×",
         Message::Unsubmitted(UnsubmittedMsg::Dismiss),
     ));
     action_banner(

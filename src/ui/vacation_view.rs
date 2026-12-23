@@ -93,7 +93,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 fn year_nav_row(state: &EasyHarvest, impersonating: bool) -> Row<'_, Message> {
     let year = state.vacation.year;
     let add_label = if state.vacation.form.is_some() {
-        "✕ Cancel"
+        "× Cancel"
     } else {
         "+ Add"
     };
@@ -443,7 +443,10 @@ fn vacation_row(
     } else {
         Space::new().into()
     };
-    let delete_slot = container(delete_btn).width(32).align_x(Horizontal::Right);
+    let delete_slot = container(delete_btn)
+        .width(32)
+        .height(super::DELETE_CHIP_HEIGHT)
+        .align_x(Horizontal::Right);
 
     container(
         row![

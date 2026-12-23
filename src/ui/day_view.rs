@@ -168,34 +168,14 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     let worked_h = work_day.worked_hours(state.now_stamp, &state.zone);
     let phase = work_day.phase();
 
-    // How many worked hours have not yet been entered in Harvest.
-    let unbooked_worked = (worked_h - booked).max(0.0);
-    // How much is booked beyond what was actually worked locally.
-    let overtime = (booked - worked_h).max(0.0);
     // Bar target: you need to book at least `expected`, or all worked time if longer.
     let target = worked_h.max(expected);
-
-    let pct = if target > 0.0 {
-        (booked / target).min(1.0)
-    } else {
-        1.0
-    };
-
-    // Red → amber → green as booking progresses.
-    let bar_color = if pct >= 1.0 {
-        SUCCESS
-    } else if pct >= 0.9 {
-        WARNING
-    } else {
-        DANGER
-    };
-
-    // Tick on the bar at the expected-hours threshold so the user can see
-    // where their daily target sits relative to total worked time.
-    let marker_pct = if target > 0.0 {
-        (expected / target).min(1.0)
-    } else {
-        1.0
+    let share_of_target = |hours: f64| {
+        if target > 0.0 {
+            (hours / target).min(1.0)
+        } else {
+            1.0
+        }
     };
 
     // Left label: how long you've actually been working.
@@ -211,29 +191,8 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
             .color(TEXT_PRIMARY)
     };
 
-    // Right label: purely compares booked against worked time.
-    //  · booked < worked  → red   "X:XX to book"      (under-booked)
-    //  · booked ≈ worked  → green "All hours booked"   (exact match)
-    //  · booked > worked  → amber "X:XX overbooked"    (over-booked)
-    // When the day hasn't started yet and nothing is booked, stay silent.
-    let right_label = if phase == WorkPhase::NotStarted && booked < 0.01 {
-        text(String::new()).size(12)
-    } else if unbooked_worked > 0.01 {
-        text(format!("{} to book", super::fmt_hm(unbooked_worked)))
-            .font(FONT_MEDIUM)
-            .size(12)
-            .color(DANGER)
-    } else if overtime > 0.01 {
-        text(format!("{} overbooked", super::fmt_hm(overtime)))
-            .font(FONT_MEDIUM)
-            .size(12)
-            .color(WARNING)
-    } else {
-        text("All hours booked".to_string())
-            .font(FONT_MEDIUM)
-            .size(12)
-            .color(SUCCESS)
-    };
+    let (booked_text, color) = booked_label(phase, worked_h, booked);
+    let right_label = text(booked_text).font(FONT_MEDIUM).size(12).color(color);
 
     let labels = row![worked_label, Space::new().width(Length::Fill), right_label,]
         .align_y(Alignment::Center);
@@ -241,7 +200,8 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     container(
         column![
             labels,
-            progress_bar_with_marker(pct, bar_color, marker_pct, 6)
+            // The tick is the daily target, where more than that is worked.
+            progress_bar_with_marker(share_of_target(booked), color, share_of_target(expected), 6)
         ]
         .spacing(6),
     )
@@ -249,6 +209,23 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     .padding([8, 12])
     .width(Length::Fill)
     .into()
+}
+
+/// What the booked hours are against the worked ones, and the colour of the text and the bar.
+///
+/// The bar is as long as the booked share of the day; that a day is not over is no warning.
+/// Nothing is said of a day without any hours.
+fn booked_label(phase: WorkPhase, worked: f64, booked: f64) -> (String, Color) {
+    let to_book = worked - booked;
+    if phase == WorkPhase::NotStarted && booked < 0.01 {
+        (String::new(), SUCCESS)
+    } else if to_book > 0.01 {
+        (format!("{} to book", super::fmt_hm(to_book)), DANGER)
+    } else if to_book < -0.01 {
+        (format!("{} overbooked", super::fmt_hm(-to_book)), WARNING)
+    } else {
+        ("All hours booked".to_owned(), SUCCESS)
+    }
 }
 
 // ── Work-day strip ────────────────────────────────────────────────────────────
@@ -670,8 +647,6 @@ fn entry_row(
 ) -> Element<'_, Message> {
     let locked_indicator = entry_status_badge(entry);
 
-    let dot = running_dot(entry.is_running);
-
     let client_project = text(format!("{} › {}", entry.client.name, entry.project.name))
         .font(FONT_MEDIUM)
         .size(13)
@@ -694,13 +669,16 @@ fn entry_row(
 
     let actions = entry_actions(entry, pending_delete, impersonating);
 
-    let left_col = column![
-        row![dot, Space::new().width(4).height(4), client_project].align_y(Alignment::Center),
-        task,
-        notes,
-    ]
-    .spacing(2)
-    .width(Length::Fill);
+    let title: Element<Message> = if entry.is_running {
+        row![running_dot(), client_project]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+    } else {
+        client_project.into()
+    };
+
+    let left_col = column![title, task, notes,].spacing(2).width(Length::Fill);
 
     let right_col = column![locked_indicator, hours, actions,]
         .spacing(4)
@@ -729,23 +707,19 @@ fn entry_status_badge(entry: &TimeEntry) -> Element<'_, Message> {
 }
 
 /// Builds the green dot shown in front of a running entry.
-fn running_dot<'a>(is_running: bool) -> Element<'a, Message> {
-    if is_running {
-        container(Space::new().width(8).height(8))
-            .style(|_| container::Style {
-                background: Some(iced::Background::Color(SUCCESS)),
-                border: iced::Border {
-                    radius: 4.0.into(),
-                    ..Default::default()
-                },
+fn running_dot<'a>() -> Element<'a, Message> {
+    container(Space::new().width(8).height(8))
+        .style(|_| container::Style {
+            background: Some(iced::Background::Color(SUCCESS)),
+            border: iced::Border {
+                radius: 4.0.into(),
                 ..Default::default()
-            })
-            .width(8)
-            .height(8)
-            .into()
-    } else {
-        Space::new().into()
-    }
+            },
+            ..Default::default()
+        })
+        .width(8)
+        .height(8)
+        .into()
 }
 
 /// Builds the start / stop timer button of an entry row.
@@ -944,7 +918,7 @@ fn template_chips<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, M
             .collect();
 
         if !overflow.is_empty() {
-            let placeholder = format!("More ({}) \u{25be}", overflow.len());
+            let placeholder = format!("More ({}) \u{25bc}", overflow.len());
             chips.push(
                 combo_box(
                     &state.template_overflow,
@@ -1342,4 +1316,26 @@ fn budget_preview_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Eleme
         );
     }
     container(col).padding([4, 2]).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_and_its_text_have_one_colour_for_what_is_booked() {
+        for (worked, booked, text, color) in [
+            // A day that is not over: less than expected, but all of it booked.
+            (6.25, 6.25, "All hours booked", SUCCESS),
+            (6.25, 6.0, "0:15 to book", DANGER),
+            (6.25, 6.5, "0:15 overbooked", WARNING),
+            (9.0, 8.5, "0:30 to book", DANGER),
+        ] {
+            let shown = booked_label(WorkPhase::Working, worked, booked);
+            assert_eq!(shown, (text.to_owned(), color), "{worked} {booked}");
+        }
+        // A free day without anything: a full green bar without a text.
+        let free = booked_label(WorkPhase::NotStarted, 0.0, 0.0);
+        assert_eq!(free, (String::new(), SUCCESS));
+    }
 }
