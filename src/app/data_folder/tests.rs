@@ -527,6 +527,51 @@ async fn a_booking_that_fails_after_the_change_of_the_folder_is_told_as_such() {
     }
 }
 
+/// The account stays the same: its booking goes on, and a second one has to wait for it.
+#[tokio::test]
+async fn a_booking_on_its_way_is_still_known_after_the_change_of_the_folder() {
+    use crate::app::harvest_stub::{NOBODY, connected, messages};
+    let Folders {
+        _root,
+        old,
+        new,
+        pointer,
+    } = folders();
+    let mut app = connected(&old, NOBODY);
+    app.settings.account_id = "1".into();
+    let assignments = app.assignments.clone();
+    let book = |app: &mut EasyHarvest| {
+        app.assignments.clone_from(&assignments);
+        app.settings.holiday_task_ids = vec![1];
+        let day = VacationMsg::FromChanged("16.01.2025".into());
+        for msg in [VacationMsg::ShowForm, day] {
+            drop(app.update(Message::Vacation(msg)));
+        }
+        let task = app.update(Message::Vacation(VacationMsg::FormSubmit));
+        let error = app.vacation.form.as_ref().and_then(|f| f.error.clone());
+        (task, error)
+    };
+    let (_first, error) = book(&mut app);
+    assert_eq!(error, None);
+    let answer = Message::Vacation(VacationMsg::EntriesCreated(Ok(Vec::new())));
+    let answer = messages(app.answer_for_account(Task::done(answer))).await;
+
+    std::fs::create_dir_all(&new).unwrap();
+    settings_file::save(&settings(&new, "1", 40.0)).unwrap();
+    app.settings_form.data_dir_input = new.display().to_string();
+    drop(app.change_data_folder(&pointer).unwrap());
+    let wait = "Another vacation booking is still running. Please wait.";
+    assert_eq!(book(&mut app).1.as_deref(), Some(wait));
+    drop(app.update(Message::QuitApp));
+    let notice = "Booking your vacation. The app closes when it is done.";
+    assert_eq!(app.leaving_notice().as_deref(), Some(notice));
+
+    for message in answer {
+        drop(app.update(message));
+    }
+    assert_eq!(book(&mut app).1, None, "the first one is through");
+}
+
 /// The answer belongs to the folder in which the user pressed "Connect".
 #[test]
 fn a_connection_on_its_way_ends_with_the_change_of_the_folder() {

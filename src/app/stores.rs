@@ -57,7 +57,11 @@ impl EasyHarvest {
         // Clear stale API-fetched data
         self.forget_assignments();
         self.entries.clear();
-        self.vacation = VacationPageState::new(self.current_date.year());
+        self.vacation = VacationPageState {
+            // It goes on; a change of the account has already cleared it.
+            booking: self.vacation.booking,
+            ..VacationPageState::new(self.current_date.year())
+        };
         self.billable = BillablePageState::new(self.current_date.year());
         let (project_tracking, found) =
             ProjectTrackingPageState::new(dir, self.current_date.year(), self.now.date());
