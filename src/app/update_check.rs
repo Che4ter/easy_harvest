@@ -106,10 +106,16 @@ pub struct UpdateSchedule {
 }
 
 impl UpdateSchedule {
-    pub(super) fn new(
+    /// For the running copy of the app.
+    pub(super) fn new(settings: &Settings, now: Timestamp) -> Self {
+        Self::of(this_installation(), settings, now)
+    }
+
+    /// For the copy that is `installation`.
+    pub(super) fn of(
+        installation: Option<Installation>,
         settings: &Settings,
         now: Timestamp,
-        installation: Option<Installation>,
     ) -> Self {
         Self {
             installation,
@@ -138,7 +144,7 @@ fn random_spread() -> i64 {
 }
 
 /// The running app's program file.
-pub(super) fn this_installation() -> Option<Installation> {
+fn this_installation() -> Option<Installation> {
     Installation::current()
         .inspect_err(|e| tracing::warn!(error = %e, "the program file could not be found, so nothing looks for updates"))
         .ok()

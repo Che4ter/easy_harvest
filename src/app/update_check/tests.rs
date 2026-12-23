@@ -1,8 +1,8 @@
 use super::*;
 use crate::app::Clock;
-use crate::app::InstallError;
 use crate::app::WorkDayMsg;
 use crate::app::harvest_stub::{Log, NOBODY, run, stub};
+use crate::app::{InstallError, Page};
 use crate::logging::capture::capture_log;
 
 const HOUR: i64 = 60 * 60;
@@ -163,7 +163,7 @@ fn the_spread_is_at_most_an_hour_and_differs() {
     let settings = Settings::default();
     let now = Timestamp::from_unix_seconds(0).unwrap();
     let spreads: std::collections::BTreeSet<i64> = (0..50)
-        .map(|_| UpdateSchedule::new(&settings, now, None).spread_secs)
+        .map(|_| UpdateSchedule::of(None, &settings, now).spread_secs)
         .collect();
     assert!(spreads.len() > 10, "{spreads:?}");
     let within = |s: &i64| (0..=3600).contains(s);
@@ -314,6 +314,28 @@ async fn updates_switched_off_ask_nobody() {
     let result = check(&program, Ok(url), Channel::Stable).await;
     assert_eq!(result, UpdateCheck::SwitchedOff);
     assert_eq!(log.all().len(), 0, "GitHub was asked");
+}
+
+/// Without it `updates-off` would do nothing in the real app.
+#[test]
+fn the_app_starts_with_its_own_program_file() {
+    let now = Timestamp::from_unix_seconds(0).unwrap();
+    let schedule = UpdateSchedule::new(&Settings::default(), now);
+    let program = std::env::current_exe().unwrap().canonicalize().unwrap();
+    let found = format!("{:?}", schedule.installation);
+    let expected = format!("{:?}", Some(Installation::at(program)));
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn the_first_check_runs_at_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    app.page = Page::Settings;
+    let with_check = app.open_window_and_start_load().units();
+    app.update_schedule.installation = None;
+    let without = app.open_window_and_start_load().units();
+    assert_eq!(with_check, without + 1);
 }
 
 /// Neither `updates-off` nor the folder can be looked at then.

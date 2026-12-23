@@ -34,6 +34,8 @@ mod budget_form;
 mod carryover;
 mod clock;
 mod data_folder;
+#[cfg(test)]
+mod drawn;
 mod entries;
 mod entry_save;
 #[cfg(test)]
@@ -485,8 +487,7 @@ impl EasyHarvest {
         #[cfg(not(target_os = "macos"))]
         let initial_tray_phase = stores.work_day_store.get_or_default(today).phase();
 
-        let update_schedule =
-            UpdateSchedule::new(&settings, now_stamp, update_check::this_installation());
+        let update_schedule = UpdateSchedule::new(&settings, now_stamp);
 
         let mut state = Self {
             page: Page::Settings,
@@ -681,13 +682,8 @@ impl EasyHarvest {
         let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
         let clock = Clock::Fixed(now_stamp);
         let zone = clock.zone();
-        let update_schedule = UpdateSchedule::new(
-            &settings,
-            now_stamp,
-            Some(Installation::at(
-                data_dir.join("program").join("easy_harvest"),
-            )),
-        );
+        let program = Installation::at(data_dir.join("program").join("easy_harvest"));
+        let update_schedule = UpdateSchedule::of(Some(program), &settings, now_stamp);
         let mut state = Self {
             page: Page::Day,
             now: zone.local(now_stamp),

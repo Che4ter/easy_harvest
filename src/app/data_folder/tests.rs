@@ -277,6 +277,40 @@ fn the_app_goes_on_with_the_new_folder() {
     run_child("app::data_folder::tests::the_app_goes_on_with_the_new_folder_child");
 }
 
+/// The new folder is of an old version and has a plaintext token; the next one has none.
+#[test]
+fn an_old_token_file_in_the_new_folder_is_announced_until_the_notice_is_closed() {
+    let Folders {
+        _root,
+        old,
+        new,
+        pointer,
+    } = folders();
+    let mut app = EasyHarvest::test_instance(&old);
+    let store = token::fake::MemoryStore::with_token("t");
+    app.credentials = Box::new(store);
+    app.client = HarvestClient::for_stub(
+        &easy_harvest_core::secret::ApiToken::new("t"),
+        "1",
+        "http://127.0.0.1:9",
+    )
+    .ok();
+    let third = new.with_file_name("third");
+    for (dir, account) in [(&new, "2"), (&third, "3")] {
+        std::fs::create_dir_all(dir).unwrap();
+        settings_file::save(&settings(dir, account, 40.0)).unwrap();
+    }
+    std::fs::write(token::legacy_file_path(&new), "old-secret").unwrap();
+
+    for dir in [&new, &third] {
+        app.settings_form.data_dir_input = dir.display().to_string();
+        drop(app.change_data_folder(&pointer).unwrap());
+        assert_eq!(app.settings.data_dir, *dir);
+        let notice = app.old_token_notice.as_deref().unwrap_or_default();
+        assert!(notice.contains("The file has been deleted."), "{notice:?}");
+    }
+}
+
 /// The app after its `settings.json` could not be read at startup.
 #[cfg(target_os = "linux")]
 fn blocked(dir: &Path) -> EasyHarvest {
