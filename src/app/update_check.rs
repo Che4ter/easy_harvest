@@ -6,7 +6,9 @@ use easy_harvest_core::state::settings::{Settings, UpdateChannel};
 use easy_harvest_core::time::Timestamp;
 use easy_harvest_update::installation::Installation;
 use easy_harvest_update::installer::{UpdateError, remove_replaced_version};
-use easy_harvest_update::release::{Channel, is_stable_version, newer_release, release_page, release_url};
+use easy_harvest_update::release::{
+    Channel, is_stable_version, newer_release, release_page, release_url,
+};
 
 #[cfg(test)]
 mod tests;
@@ -237,7 +239,11 @@ impl EasyHarvest {
     /// The window is there, so this version works: the one it replaced is not needed any more.
     pub(super) fn on_window_drawn(&mut self) -> Task<Message> {
         let is_first = std::mem::take(&mut self.update_schedule.is_window_awaited);
-        let Some(installation) = self.update_schedule.installation.clone().filter(|_| is_first)
+        let Some(installation) = self
+            .update_schedule
+            .installation
+            .clone()
+            .filter(|_| is_first)
         else {
             return Task::none();
         };

@@ -180,11 +180,7 @@ fn the_spread_is_at_most_an_hour_and_differs() {
 #[test]
 fn no_check_runs_while_an_update_is_under_way() {
     let dir = tempfile::tempdir().unwrap();
-    for state in [
-        downloading(),
-        installing(),
-        needs_restart(),
-    ] {
+    for state in [downloading(), installing(), needs_restart()] {
         let mut app = app(dir.path());
         let before = format!("{state:?}");
         app.update_state = state;
@@ -442,10 +438,7 @@ async fn update_now_downloads_nothing_once_updates_are_switched_off() {
 fn switched_off_does_not_hide_a_running_install() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
-    for state in [
-        installing(),
-        needs_restart(),
-    ] {
+    for state in [installing(), needs_restart()] {
         let before = format!("{state:?}");
         app.update_state = state;
         apply(&mut app, UpdateCheck::SwitchedOff);

@@ -64,7 +64,12 @@ impl Repository {
     fn git(&self, args: &[&str]) {
         let status = Command::new("git")
             .current_dir(self.path())
-            .args(["-c", "user.name=Chell", "-c", "user.email=chell@example.com"])
+            .args([
+                "-c",
+                "user.name=Chell",
+                "-c",
+                "user.email=chell@example.com",
+            ])
             .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
             .args(args)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -153,10 +158,7 @@ fn notes_are_the_commits_since_the_version_before() {
 fn notes_written_by_hand_stay_and_those_of_a_beta_lead_to_the_normal_version() {
     for state in ["draft", "public"] {
         let body = r"## New\r\n\r\nCake.";
-        let repository = releases(&[
-            ("v1.14.0-beta.2", state, body),
-            ("v1.14.0", state, body),
-        ]);
+        let repository = releases(&[("v1.14.0-beta.2", state, body), ("v1.14.0", state, body)]);
         let (_, _, notes) = repository.prepare("v1.14.0", "");
         assert_eq!(notes, "## New\n\nCake.\n", "{state}");
         let (_, _, notes) = repository.prepare("v1.14.0-beta.2", "");

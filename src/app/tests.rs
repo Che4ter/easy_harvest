@@ -3439,6 +3439,20 @@ mod token_storage {
     #[test]
     fn the_log_starts_before_anything_is_noted_in_it() {
         let dir = tempfile::tempdir().unwrap();
+        // Of an earlier version.
+        let mode = |path: &std::path::Path| {
+            std::os::unix::fs::PermissionsExt::mode(&path.metadata().unwrap().permissions()) & 0o777
+        };
+        let old = dir
+            .path()
+            .join("easy_harvest/logs/easy_harvest.2025-01-01.log");
+        let pointer = dir.path().join("easy_harvest/bootstrap.json");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        for file in [&old, &pointer] {
+            std::fs::write(file, "").unwrap();
+            let everybody = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+            std::fs::set_permissions(file, everybody).unwrap();
+        }
         let mut child = std::process::Command::new(std::env::current_exe().unwrap());
         for folder in [
             "HOME",
@@ -3459,6 +3473,12 @@ mod token_storage {
             .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
             .collect();
         assert!(log.contains("Permission denied"), "{log}");
+        for file in std::fs::read_dir(old.parent().unwrap()).unwrap() {
+            assert_eq!(mode(&file.unwrap().path()), 0o600);
+        }
+        assert_eq!(mode(&pointer), 0o600);
+        assert_eq!(mode(old.parent().unwrap()), 0o700);
+        assert_eq!(mode(pointer.parent().unwrap()), 0o700);
     }
 
     #[test]
@@ -3912,6 +3932,23 @@ fn startup(dir: &std::path::Path) -> StartupStores {
     };
     let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
     load_startup_stores(&bootstrap, None, (now, &Zone::utc()), false)
+}
+
+/// A version before 1.14 made it with the rights the system gives by default.
+#[cfg(unix)]
+#[test]
+fn a_start_takes_the_rights_of_other_users_from_the_data() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    easy_harvest_store::settings::save(&Settings::new(dir.path().to_path_buf())).unwrap();
+    let team = dir.path().join("team_settings.json");
+    std::fs::write(&team, "{}").unwrap();
+    for (path, mode) in [(team.as_path(), 0o644), (dir.path(), 0o755)] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    drop(startup(dir.path()));
+    let mode = |path: &std::path::Path| path.metadata().unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode(&team), mode(dir.path())), (0o600, 0o700));
 }
 
 #[test]

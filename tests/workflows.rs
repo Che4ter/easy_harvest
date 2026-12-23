@@ -610,7 +610,10 @@ fn the_release_publishes_exactly_what_its_jobs_made() -> io::Result<()> {
     let documents = documents()?;
     assert_eq!(publish_faults(&release, &documents), Vec::<String>::new());
     for (from, to) in [
-        ("needs: [build, documents, deny]", "needs: [build, documents]"),
+        (
+            "needs: [build, documents, deny]",
+            "needs: [build, documents]",
+        ),
         ("needs: [build, documents, deny]", "needs: [build, deny]"),
         ("uses: $/.github/workflows/deny.yml", "runs-on: x"),
         ("          draft: true\n", ""),
