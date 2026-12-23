@@ -214,3 +214,111 @@ fn an_answer_that_comes_while_a_member_is_shown_counts_too() {
         }
     }
 }
+
+/// The answer of Harvest that starts a timer: on another entry of the day, and on a new one.
+fn other_timer(app: &EasyHarvest, is_new: bool) -> EntryMsg {
+    let running = |id| entry(id, TODAY, 0.0, 1, true);
+    if is_new {
+        let request = SaveRequest {
+            number: app.booking.last_request,
+            date: app.current_date,
+        };
+        let created = CreatedEntry {
+            entry: running(7),
+            timer_error: None,
+        };
+        EntryMsg::Created(request, Ok(created))
+    } else {
+        EntryMsg::TimerStarted(Ok(running(6)))
+    }
+}
+
+/// Harvest stops the first timer: its three hours stay booked, and "Fill" offers what is open.
+#[test]
+fn another_timer_leaves_the_hours_of_the_first_one() {
+    for is_new in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+        let entries = vec![
+            entry(5, TODAY, 0.0, 1, true),
+            entry(6, TODAY, 0.0, 1, false),
+        ];
+        loaded(&mut app, entries);
+        app.clock = at(NOON + 3 * 3600);
+        tick(&mut app);
+        assert_eq!((app.booked_hours(), app.hours_to_fill()), (3.0, 0.0));
+
+        let answer = other_timer(&app, is_new);
+        drop(app.update(entry_msg(answer)));
+        assert_eq!(app.booked_hours(), 3.0, "new entry: {is_new}");
+        app.clock = at(NOON + 4 * 3600);
+        tick(&mut app);
+        assert_eq!(app.booked_hours(), 4.0, "new entry: {is_new}");
+
+        // The second timer is stopped, and half an hour later the rest is filled in.
+        let stopped = if is_new { 7 } else { 6 };
+        let stopped = EntryMsg::TimerStopped(Ok(entry(stopped, TODAY, 1.0, 1, false)));
+        drop(app.update(entry_msg(stopped)));
+        app.clock = at(NOON + 4 * 3600 + 1800);
+        drop(app.update(entry_msg(EntryMsg::ShowForm)));
+        drop(app.update(entry_msg(EntryMsg::FillRemaining)));
+        let form = app.entry_form.as_ref().unwrap();
+        assert_eq!(form.hours_input, "0:30", "new entry: {is_new}");
+    }
+}
+
+/// What "Fill" and "Save" send to Harvest after a second timer was started.
+#[tokio::test]
+async fn fill_after_another_timer_books_nothing_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log) = crate::app::harvest_stub::stub(|request, _| {
+        let hours = request.json()["hours"].as_f64().unwrap();
+        let json = crate::app::harvest_stub::entry_json(8, TODAY, hours, 1, false);
+        (201, json)
+    });
+    let mut app = connected(dir.path(), &url);
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    let entries = vec![
+        entry(5, TODAY, 0.0, 1, true),
+        entry(6, TODAY, 0.0, 1, false),
+    ];
+    loaded(&mut app, entries);
+    app.clock = at(NOON + 3 * 3600);
+    let answer = other_timer(&app, false);
+    drop(app.update(entry_msg(answer)));
+    let stopped = EntryMsg::TimerStopped(Ok(entry(6, TODAY, 0.0, 1, false)));
+    drop(app.update(entry_msg(stopped)));
+    app.clock = at(NOON + 3 * 3600 + 1800);
+    for message in [
+        EntryMsg::ShowForm,
+        EntryMsg::ProjectSelected(0),
+        EntryMsg::FillRemaining,
+        EntryMsg::Submit,
+    ] {
+        crate::app::harvest_stub::run(&mut app, entry_msg(message)).await;
+    }
+    let sent = log.all();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].json()["hours"], 0.5);
+    assert_eq!(app.booked_hours(), 3.5);
+    assert_eq!(app.hours_to_fill(), 0.0);
+}
+
+/// Harvest stopped the one of yesterday too.
+#[test]
+fn another_timer_ends_the_notice_about_the_one_of_an_earlier_day() {
+    for is_new in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        loaded(&mut app, vec![entry(6, TODAY, 0.0, 1, false)]);
+        app.running_since = Some(crate::app::RunningSince {
+            date: app.current_date.add_days(-1).unwrap(),
+            project: "Test Chamber 17".into(),
+            task: "Testing".into(),
+        });
+        let answer = other_timer(&app, is_new);
+        drop(app.update(entry_msg(answer)));
+        assert_eq!(app.running_since, None, "new entry: {is_new}");
+    }
+}

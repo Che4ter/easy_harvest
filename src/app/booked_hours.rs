@@ -97,13 +97,16 @@ impl EasyHarvest {
             .unbooked_hours(booked, self.now_stamp, &self.zone)
     }
 
-    /// Another timer was started, so Harvest has stopped every other one, also one of an earlier day.
+    /// Another timer was started, so Harvest has stopped every other one: the entries keep the hours
+    /// they have now, and one of an earlier day has ended too.
     pub(super) fn stop_other_timers(&mut self) -> Task<Message> {
-        let mut stopped = self.running_since.as_ref().map(|timer| timer.date);
-        for entry in &mut self.entries {
+        let mut stopped = self.running_since.take().map(|timer| timer.date);
+        let hours: Vec<_> = self.entries.iter().map(|e| self.live_hours(e)).collect();
+        for (entry, hours) in self.entries.iter_mut().zip(hours) {
             if entry.is_running {
                 stopped = stopped.or(Date::parse_iso(&entry.spent_date));
             }
+            entry.hours = hours;
             entry.is_running = false;
         }
         self.booking.hours_read_at = self.now_stamp;
