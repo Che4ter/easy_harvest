@@ -64,6 +64,9 @@ fn a_task_is_found_by_its_name_its_project_and_its_customer() {
         ("chamber", &["Testing"]),
         ("aperture", both),
         ("vac", &[]),
+        // As the search on the Projects page: several words in any order, without accents.
+        ("science férien", &["Ferien"]),
+        ("ferien testing", &[]),
     ] {
         let found = app.vacation_task_matches(query);
         let names: Vec<&str> = found.iter().map(|(_, name, _)| name.as_str()).collect();

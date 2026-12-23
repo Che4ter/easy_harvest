@@ -131,6 +131,7 @@ impl EasyHarvest {
     pub(super) fn fill_work(&mut self) {
         self.setup.is_changing = false;
         self.setup.task = TaskChoice::Open;
+        self.setup.task_search.clear();
         self.setup.start = StartForm::default();
         self.setup.error = None;
     }
@@ -299,9 +300,9 @@ impl EasyHarvest {
         self.setup.step == Some(SetupStep::Work)
     }
 
-    /// The tasks to choose from, those that fit by name first.
+    /// The tasks to choose from that match the search, those that fit by name first.
     pub(crate) fn vacation_task_choices(&self) -> Vec<&(i64, String, String)> {
-        let mut tasks = self.vacation_task_matches("");
+        let mut tasks = self.vacation_task_matches(&self.setup.task_search);
         tasks.sort_by_key(|(_, name, _)| !is_vacation(name));
         tasks
     }

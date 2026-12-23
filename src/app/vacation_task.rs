@@ -1,6 +1,7 @@
 //! The tasks that count as vacation: the list to choose from, the search in it and the choice.
 
 use super::{EasyHarvest, Message, NavMsg, Page, Task};
+use easy_harvest_core::search::{Search, SearchText};
 
 #[cfg(test)]
 mod tests;
@@ -36,15 +37,17 @@ impl EasyHarvest {
         Task::batch([scroll_to(SETTINGS_PAGE_ID, top).chain(focus(field)), opened])
     }
 
-    /// The tasks whose name, project or customer holds `query`; all when it is empty. Each task
-    /// comes once, with the first of its projects that fits.
+    /// The tasks that match the search `query` with their name, project and customer; all when it is
+    /// empty. Each task comes once, with the first of its projects that fits.
     pub(crate) fn vacation_task_matches(&self, query: &str) -> Vec<&(i64, String, String)> {
-        let query = query.trim().to_lowercase();
-        let tasks = self.settings_form.cached_task_list.iter();
-        let holds = |text: &str| text.to_lowercase().contains(&query);
+        let search = Search::new(query);
+        let is_wanted = |name: &str, project: &str| {
+            search.is_empty() || search.matches(&SearchText::new([name, project]))
+        };
         let mut seen = std::collections::HashSet::new();
+        let tasks = self.settings_form.cached_task_list.iter();
         tasks
-            .filter(|(id, name, project)| (holds(name) || holds(project)) && seen.insert(*id))
+            .filter(|(id, name, project)| is_wanted(name, project) && seen.insert(*id))
             .collect()
     }
 

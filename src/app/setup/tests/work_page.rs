@@ -269,6 +269,97 @@ async fn a_folder_that_is_gone_at_the_last_button_leaves_the_page_open() {
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
 }
 
+// ── The search above the tasks ──────────────────────────────────────────────
+
+/// `count` tasks for chores, none of them for vacation.
+fn chores(count: i64) -> Reply {
+    let names = ["Cake", "Testing", "Cleaning", "Café", "Portals", "Turrets"];
+    let ids = 1..=count;
+    tasks(&ids.zip(names).collect::<Vec<_>>())
+}
+
+/// The names of the tasks in the list on the page.
+async fn listed(app: &EasyHarvest) -> Vec<String> {
+    let project = "Aperture Science — Absences";
+    let texts = page(app).await;
+    let rows = texts.windows(2).filter(|pair| pair[1] == project);
+    rows.map(|pair| pair[0].clone()).collect()
+}
+
+/// Three tasks fit into the list, the fourth one needs scrolling.
+#[tokio::test]
+async fn the_tasks_can_be_searched_once_the_list_scrolls() {
+    const HIGHEST: f32 = 170.0;
+    for (count, scrolls) in [(3, false), (4, true)] {
+        let (_computer, app) = work_page(vec![chores(count)]).await;
+        let names: Vec<_> = app.vacation_task_choices();
+        let names: Vec<_> = names.iter().map(|(_, name, _)| name.as_str()).collect();
+        let rows = button_places(&app, 520.0, &names).await;
+        let height = (rows[1].y - rows[0].y) * f32::from(i16::try_from(rows.len()).unwrap());
+        // With the space around the rows.
+        assert_eq!(height + 8.0 > HIGHEST, scrolls, "{height}");
+        // The search is the only field of this page.
+        assert_eq!(fields(&app).await.len(), usize::from(scrolls), "{count}");
+    }
+}
+
+#[tokio::test]
+async fn a_search_shows_the_tasks_that_match_and_forgets_no_answer() {
+    let (_computer, mut app) = work_page(vec![chores(6)]).await;
+    let search = |text: &str| SetupMsg::TaskSearched(text.into());
+    send(&mut app, SetupMsg::Change).await;
+    send(&mut app, SetupMsg::TaskPicked(TaskChoice::Task(2))).await;
+    for (typed, found) in [
+        ("cafe", vec!["Café"]),
+        ("SCIENCE  turr", vec!["Turrets"]),
+        ("absences ca", vec!["Café", "Cake"]),
+    ] {
+        send(&mut app, search(typed)).await;
+        assert_eq!(listed(&app).await, found, "{typed}");
+        assert_eq!(app.setup.task, TaskChoice::Task(2));
+        assert!(app.can_confirm_work());
+    }
+    // Enter belongs to nothing here.
+    assert!(enter_in(&app, "absences ca").await.is_empty());
+    assert!(!app.is_next_on_enter());
+
+    send(&mut app, search(" companion cube ")).await;
+    assert_shown(&app, "No task matches \"companion cube\".").await;
+    assert!(listed(&app).await.is_empty());
+    for text in ["My task is not in the list", "Your pensum"] {
+        assert_shown(&app, text).await;
+    }
+    send(&mut app, search("")).await;
+    assert_eq!(listed(&app).await.len(), 6);
+}
+
+/// The shape of a real company, with invented names: one internal project with a task per kind of
+/// absence, beside the projects of the customers.
+#[tokio::test]
+async fn the_only_vacation_task_of_a_company_is_chosen_without_a_question() {
+    let internal: &[(i64, &str)] = &[
+        (101, "Vacation"),
+        (102, "Sick leave"),
+        (103, "Military service"),
+        (104, "Public holiday"),
+        (105, "Meeting"),
+    ];
+    let names: Vec<_> = (1..=20).map(|n| format!("Test chamber {n}")).collect();
+    let work: &[(i64, &str)] = &[(1, "Testing"), (2, "Cake baking"), (3, "Travel")];
+    let customers = names.iter().map(|name| (name.as_str(), work));
+    let all: Vec<_> = customers.chain([("Internal", internal)]).collect();
+    let (computer, mut app) = work_page(vec![projects(&all)]).await;
+    assert_eq!(app.setup.task, TaskChoice::Task(101));
+    let text = "You book vacation in Harvest on \"Vacation\" (Aperture Science, Internal).";
+    assert_shown(&app, text).await;
+    for text in [QUESTION, "Sick leave"] {
+        assert_not_shown(&app, text).await;
+    }
+    assert!(fields(&app).await.is_empty(), "no search either");
+    finish_from(&mut app, "01.01.2026").await;
+    assert_eq!(saved(&computer).holiday_task_ids, [101]);
+}
+
 // ── The buttons ──────────────────────────────────────────────────────────────
 
 fn is_confirmed(messages: &[Message]) -> bool {

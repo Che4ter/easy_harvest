@@ -95,6 +95,7 @@ pub(crate) struct SetupState {
     pub pensum_input: String,
     pub days_input: String,
     pub task: TaskChoice,
+    pub task_search: String,
     pub start: StartForm,
     pub preview: Preview,
     /// What will count as left from before the start day: typed on page 4, or earlier in the
@@ -167,6 +168,8 @@ pub enum SetupMsg {
     PensumChanged(String),
     DaysChanged(String),
     TaskPicked(TaskChoice),
+    /// The search above the list of the tasks.
+    TaskSearched(String),
     LoadTasks,
     Since(Since),
     OvertimeChanged(String),
@@ -312,6 +315,7 @@ impl EasyHarvest {
             SetupMsg::PensumChanged(v) => self.type_work(|setup| setup.pensum_input = v),
             SetupMsg::DaysChanged(v) => self.type_work(|setup| setup.days_input = v),
             SetupMsg::TaskPicked(task) => self.type_work(|setup| setup.task = task),
+            SetupMsg::TaskSearched(text) => self.setup.task_search = text,
             SetupMsg::LoadTasks => return self.load_tasks_again(),
             SetupMsg::Since(since) => self.type_start(|start| start.since = since),
             SetupMsg::OvertimeChanged(v) => self.type_start(|start| start.overtime_input = v),

@@ -3,6 +3,7 @@
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
+use super::search_field::search_field;
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, SECTION_GAP, TEXT_PRIMARY, WARNING,
     accent_btn_style, accent_chip_style, caption, card_btn_sm, card_style,
@@ -20,6 +21,9 @@ const CARD_WIDTH: f32 = 460.0;
 
 /// The list of the tasks scrolls from here on.
 const LIST_HEIGHT: f32 = 170.0;
+
+/// So many tasks fit into [`LIST_HEIGHT`]; with more there is a search above the list.
+const TASKS_THAT_FIT: usize = 3;
 
 /// The width of a field for a number.
 pub(super) const NUMBER_WIDTH: f32 = 72.0;
@@ -315,36 +319,20 @@ fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
             .into()
         }
         VacationTask::Asked => {
-            let tasks = state.vacation_task_choices().into_iter();
-            let rows = tasks.map(|(id, name, project)| {
-                let name = text(name).font(FONT_MEDIUM).size(13).color(TEXT_PRIMARY);
-                let pick = SetupMsg::TaskPicked(TaskChoice::Task(*id));
-                let is_chosen = state.setup.task == TaskChoice::Task(*id);
-                let choice = button(column![name, caption(project)].spacing(1))
-                    .style(suggestion_btn_style)
-                    .padding([6, 10])
-                    .width(Length::Fill)
-                    .on_press(Message::Setup(pick));
-                let row = container(choice).width(Length::Fill);
-                if is_chosen {
-                    row.style(|_| accent_chip_style(0.10, 0.40)).into()
-                } else {
-                    row.into()
-                }
+            let search = &state.setup.task_search;
+            let has_more = state.vacation_task_matches("").len() > TASKS_THAT_FIT;
+            let field = has_more.then(|| {
+                search_field("Search task, project or client…", search, |text| {
+                    Message::Setup(SetupMsg::TaskSearched(text))
+                })
             });
-            let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
-            let list = scrollable(column(rows).spacing(1).padding(4))
-                .direction(scrollable::Direction::Vertical(bar));
-            let list = container(list)
-                .style(dropdown_container_style)
-                .max_height(LIST_HEIGHT)
-                .width(Length::Fill);
             let without = state.without_task_note();
             let other = SetupMsg::TaskPicked(TaskChoice::NotInTheList);
             let other = card_btn_sm("My task is not in the list").on_press(Message::Setup(other));
             column![
                 field_label("On which task do you book vacation?"),
-                list,
+                field,
+                task_list(state),
                 if without.is_some() {
                     chosen(other)
                 } else {
@@ -356,6 +344,39 @@ fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
             .into()
         }
     }
+}
+
+/// The tasks that match the search, or that there are none.
+fn task_list(state: &EasyHarvest) -> Element<'_, Message> {
+    let tasks = state.vacation_task_choices();
+    if tasks.is_empty() {
+        let search = state.setup.task_search.trim();
+        return caption(format!("No task matches \"{search}\".")).into();
+    }
+    let rows = tasks.into_iter().map(|(id, name, project)| {
+        let name = text(name).font(FONT_MEDIUM).size(13).color(TEXT_PRIMARY);
+        let pick = SetupMsg::TaskPicked(TaskChoice::Task(*id));
+        let is_chosen = state.setup.task == TaskChoice::Task(*id);
+        let choice = button(column![name, caption(project)].spacing(1))
+            .style(suggestion_btn_style)
+            .padding([6, 10])
+            .width(Length::Fill)
+            .on_press(Message::Setup(pick));
+        let row = container(choice).width(Length::Fill);
+        if is_chosen {
+            row.style(|_| accent_chip_style(0.10, 0.40)).into()
+        } else {
+            row.into()
+        }
+    });
+    let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
+    let list = scrollable(column(rows).spacing(1).padding(4))
+        .direction(scrollable::Direction::Vertical(bar));
+    container(list)
+        .style(dropdown_container_style)
+        .max_height(LIST_HEIGHT)
+        .width(Length::Fill)
+        .into()
 }
 
 /// The folder of another computer: what it says, with nothing to enter.
