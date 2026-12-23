@@ -123,11 +123,12 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
         };
 
         row![
-            Space::new().width(Length::Fill),
+            container(feedback)
+                .width(Length::Fill)
+                .align_x(Alignment::End),
             btn,
-            Space::new().width(10).height(10),
-            feedback
         ]
+        .spacing(10)
         .align_y(Alignment::Center)
         .into()
     };

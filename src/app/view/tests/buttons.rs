@@ -177,3 +177,33 @@ async fn the_buttons_of_a_members_card_have_a_visible_border() {
     }
     assert!(faint.is_empty(), "{faint:?}");
 }
+
+/// Also with something beside it: a long error keeps to the left of the button.
+#[tokio::test]
+async fn every_save_button_of_the_settings_ends_at_the_edge_of_its_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = super::settings_page(dir.path());
+    app.settings.account_id = "1".into();
+    let long = "This day is more than a year away. Check the year. ".repeat(3);
+    for (is_saved, error) in [(false, None), (true, None), (false, Some(long.trim()))] {
+        app.settings_form.saved.profile = is_saved;
+        app.settings_form.profile_error = error.map(ToOwned::to_owned);
+        for width in [480.0, 520.0] {
+            let page = Size::new(width, 3000.0);
+            let texts = drawn_on(app.view(window::Id::unique()), page).await.0;
+            let buttons = texts.iter().filter(|(text, _)| text == "Save");
+            let buttons: Vec<_> = buttons.map(|(_, at)| *at).collect();
+            assert!(buttons.len() >= 2, "{texts:?}");
+            let ends = buttons.iter().map(|at| at.x + at.width);
+            let ends: Vec<_> = ends.collect();
+            assert!(ends.iter().all(|end| *end == ends[0]), "{width}: {ends:?}");
+            let beside = texts
+                .iter()
+                .find(|(text, _)| text == "Saved!" || Some(text.as_str()) == error);
+            assert_eq!(beside.is_some(), is_saved || error.is_some());
+            if let Some((text, at)) = beside {
+                assert!(at.x + at.width < buttons[0].x - 18.0, "{text}: {at:?}");
+            }
+        }
+    }
+}
