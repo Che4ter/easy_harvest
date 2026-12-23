@@ -6,9 +6,8 @@ use std::path::Path;
 use super::pensum::old_percentage;
 use super::profile::{field_text, percentage_text};
 use super::{
-    BootstrapConfig, Favorites, Message, OvertimeAdjustmentStore, PensumState,
-    ProjectTrackingPageState, SettingsFormState, SettingsWrites, Task, Templates, WorkDayStore,
-    midnight,
+    BootstrapConfig, Favorites, OvertimeAdjustmentStore, PensumState, ProjectTrackingPageState,
+    SettingsFormState, SettingsWrites, Templates, WorkDayStore, midnight,
 };
 use crate::logging::Logging;
 use easy_harvest_core::state::settings::Settings;
@@ -260,24 +259,6 @@ pub(super) fn start_log(data_dir: &Path, no_guard: Option<&str>, zone: &Zone) ->
     refresh_desktop_entries();
     easy_harvest_update::installer::remove_replaced_version();
     logging
-}
-
-/// Shows the window each time somebody starts the app a second time.
-#[cfg(target_os = "linux")]
-pub(super) fn second_starts() -> Task<Message> {
-    match crate::instance::second_starts() {
-        Ok(starts) => Task::run(starts, |()| Message::TrayToggle),
-        Err(e) => {
-            tracing::warn!(error = %e, "a second start cannot show the window");
-            Task::none()
-        }
-    }
-}
-
-/// Elsewhere the tray icon does not go away while the window is hidden.
-#[cfg(not(target_os = "linux"))]
-pub(super) fn second_starts() -> Task<Message> {
-    Task::none()
 }
 
 /// Notes in the log what is not as it should be since before the log started.

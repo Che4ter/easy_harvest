@@ -6,9 +6,7 @@ fn main() -> iced::Result {
     let guard = match instance::claim() {
         instance::Instance::Only(guard) => guard,
         instance::Instance::Second => {
-            if !instance::show_running_copy() {
-                instance::show_already_running();
-            }
+            instance::show_already_running();
             return Ok(());
         }
     };
