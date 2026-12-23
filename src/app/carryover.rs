@@ -398,9 +398,9 @@ impl EasyHarvest {
         self.start_carryover_jobs_of(|_| true)
     }
 
-    /// After the date moved forward from `previous`: a new year makes the last one a past year
-    /// for everyone, and on any other day the failed jobs are tried again, with those that are due
-    /// after what `arrived`.
+    /// After the date moved forward from `previous`: starts the jobs of everyone when the last year
+    /// became a past one or a late history `arrived`. On any other day those that failed are tried
+    /// again, with those that are due after what `arrived`.
     pub(super) fn follow_day_with_carryover_jobs(
         &mut self,
         previous: Date,
@@ -409,7 +409,7 @@ impl EasyHarvest {
         if self.harvest_user_id.is_none() {
             return Task::none();
         }
-        if self.now.date().year() > previous.year() {
+        if self.now.date().year() > previous.year() || arrived.is_first_history {
             return self.start_carryover_jobs();
         }
         let mut wanted = self.carryover_jobs.failed.clone();
@@ -417,23 +417,30 @@ impl EasyHarvest {
         self.start_carryover_jobs_of(|who| wanted.contains(who))
     }
 
-    /// Starts the jobs that are due after what `arrived`.
+    /// Starts the jobs that are due after what `arrived`; after a late history those of a start.
     pub(super) fn start_due_carryover_jobs(&mut self, arrived: &Arrived) -> Task<Message> {
         if self.harvest_user_id.is_none() {
             return Task::none();
+        }
+        if arrived.is_first_history {
+            return self.start_carryover_jobs();
         }
         let due = self.due_carryover_jobs(arrived);
         self.start_carryover_jobs_of(|who| due.contains(who))
     }
 
     /// Those who have a mark or miss a year, unless their job runs already or the last one failed
-    /// today; after a mark that `arrived` in any case.
+    /// today; after a mark or a member that `arrived` in any case.
     fn due_carryover_jobs(&self, arrived: &Arrived) -> Vec<Person> {
         let members = self.team_settings.members.iter();
         members
             .map(|member| Person::Member(member.harvest_user_id))
             .chain([Person::Own])
-            .filter(|who| arrived.marked.contains(who) || self.is_carryover_job_due(*who))
+            .filter(|who| {
+                arrived.marked.contains(who)
+                    || arrived.joined.contains(who)
+                    || self.is_carryover_job_due(*who)
+            })
             .collect()
     }
 
@@ -659,7 +666,8 @@ impl EasyHarvest {
                 .is_some_and(|person| person.recalculate_from.is_some())
     }
 
-    /// [`Self::reload_shown_balance`] of everyone for whom other figures `arrived`.
+    /// [`Self::reload_shown_balance`] of everyone for whom other figures `arrived`, and of who
+    /// joined the team.
     pub(super) fn reload_changed_balances(&mut self, arrived: &Arrived) -> Task<Message> {
         if self.harvest_user_id.is_none() {
             return Task::none();
@@ -667,6 +675,8 @@ impl EasyHarvest {
         // Someone who is not in the team has no card.
         let is_known = |who| old_carryover(who, &self.settings, &self.team_settings).is_some();
         let mut people = arrived.changed.clone();
+        let joined = arrived.joined.iter();
+        people.extend(joined.filter(|who| !arrived.changed.contains(who)));
         people.retain(|&who| is_known(who));
         let loads = people.into_iter().map(|who| self.reload_shown_balance(who));
         Task::batch(loads.collect::<Vec<_>>())

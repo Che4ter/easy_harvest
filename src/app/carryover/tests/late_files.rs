@@ -238,3 +238,67 @@ async fn an_adjustment_is_found_after_a_week_without_its_file() {
         assert_eq!(hours != 2300, is_calculated, "{day} January: {hours}");
     }
 }
+
+/// What makes the app look at the folder.
+fn looks() -> [(&'static str, Message); 3] {
+    [
+        ("page", Message::Nav(NavMsg::PageChanged(Page::Settings))),
+        ("tray", Message::TrayToggle),
+        ("new day", Message::WorkDay(WorkDayMsg::Tick)),
+    ]
+}
+
+/// A booking of last year grew from 5 to 15 hours after the other computer had calculated.
+#[tokio::test]
+async fn a_late_history_calculates_last_year_again_as_a_start_does() {
+    for (name, message) in looks() {
+        let is_changed = Arc::new(AtomicBool::new(false));
+        let changed = Arc::clone(&is_changed);
+        let (url, _) = stub(move |request, _| {
+            // A new day also asks for its entries and the weeks that are not submitted.
+            if !request.path.contains("from=202") || request.path.contains("from=2025") {
+                return entry_list(&[]);
+            }
+            let hours = if changed.load(Ordering::SeqCst) {
+                15.0
+            } else {
+                5.0
+            };
+            let day = format!("{}-06-04", asked(request).1);
+            entry_list(&[entry_json(1, &day, hours, 1, false)])
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let mut other = app(dir.path(), &url, 2023);
+        for who in BOTH {
+            calculate(&mut other, who).await;
+        }
+        assert!(other.save_team_or_warn());
+        other.settings.pensum_history_since = Some(d(2025, 1, 1));
+        other.settings.zero_carryovers_checked = None;
+        other.save_settings().unwrap();
+        let carried =
+            |app: &EasyHarvest| BOTH.map(|who| app.year_inputs(who, 2025).unwrap().carried);
+        let before = carried(&other);
+
+        let history = std::fs::read(dir.path().join(HISTORY)).unwrap();
+        std::fs::remove_file(dir.path().join(HISTORY)).unwrap();
+        is_changed.store(true, Ordering::SeqCst);
+        let mut late = started(dir.path(), &url, d(2025, 1, 15)).await;
+        assert!(!late.has_usable_history(), "{name}");
+        std::fs::write(dir.path().join(HISTORY), &history).unwrap();
+        if name == "new day" {
+            let (noon, zone) = (Time::new(12, 0, 0).unwrap(), Zone::utc());
+            late.clock = Clock::Fixed(zone.instant(d(2025, 1, 16), noon, None).unwrap());
+        }
+        run(&mut late, message).await;
+        for (now, before) in carried(&late).iter().zip(&before) {
+            let more = now.overtime_hours - before.overtime_hours;
+            assert!((more - 10.0).abs() < 1e-6, "{name}: {more}");
+        }
+        assert!(late.settings.zero_carryovers_checked.is_some(), "{name}");
+
+        std::fs::write(dir.path().join(HISTORY), history).unwrap();
+        let start = started(dir.path(), &url, d(2025, 1, 15)).await;
+        assert_eq!(carried(&late), carried(&start), "{name}");
+    }
+}

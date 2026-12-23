@@ -536,6 +536,7 @@ impl EasyHarvest {
                 return Task::none();
             }
         };
+        self.settings_form.profile_error = None;
         self.wizard_step = 1; // clear wizard flag (client is set, so step 1 never shows)
         // The Settings page shows the values as they are saved.
         self.fill_profile_form();

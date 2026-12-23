@@ -201,6 +201,13 @@ fn hours_typed_for_another_pensum_are_replaced_with_a_word() {
             form.profile_error.as_deref(),
             Some("Your pensum is 60%, not 80%. Check the weekly hours: 32 was replaced by 24.6.")
         );
+        // It does not stay beside the full-time week in the settings.
+        send(
+            &mut app,
+            Message::Settings(SettingsMsg::WizardProfileContinue),
+        );
+        assert_eq!(app.wizard_step, 1);
+        assert_eq!(app.settings_form.profile_error, None);
     }
 }
 
@@ -326,4 +333,35 @@ async fn a_new_history_in_place_of_a_damaged_one_asks_nothing() {
         let texts = shown(&app).await;
         assert!(texts.iter().any(|text| text == "Start a new history"));
     }
+}
+
+/// More of the file arrives, and it is still not whole.
+#[test]
+fn a_file_that_grows_leaves_one_backup() {
+    let (dir, history, mut app) = started_too_early("half");
+    for part in [history.len() * 2 / 3, history.len() - 3] {
+        std::fs::write(dir.path().join(HISTORY), &history[..part]).unwrap();
+        send(&mut app, Message::TrayToggle);
+        assert!(!app.has_usable_history(), "{part} bytes");
+    }
+    let files = std::fs::read_dir(dir.path()).unwrap();
+    let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
+    let backups: Vec<_> = names.filter(|name| name.contains("corrupt")).collect();
+    assert_eq!(backups.len(), 1, "{backups:?}");
+}
+
+/// The team page is open in the tray, and the team file is the last to arrive.
+#[test]
+fn a_member_who_arrives_after_the_history_gets_a_card() {
+    let dir = old_folder();
+    drop(started(dir.path()));
+    let team = read(dir.path(), "team_settings.json");
+    std::fs::remove_file(dir.path().join("team_settings.json")).unwrap();
+    let mut app = started(dir.path());
+    app.page = Page::Team;
+    send(&mut app, Message::TrayToggle);
+    assert!(app.team.stats.is_empty());
+    std::fs::write(dir.path().join("team_settings.json"), team).unwrap();
+    send(&mut app, Message::TrayToggle);
+    assert!(app.team.stats[&9].loading);
 }

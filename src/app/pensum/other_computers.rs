@@ -1,6 +1,8 @@
 //! What other computers wrote into the history file, taken over while the app runs: on each new
 //! day, when a page is opened and when the window is shown from the tray.
 
+use std::collections::BTreeSet;
+
 use super::super::startup::{append_banner_once, remove_banner_lines};
 use super::super::{Message, Task};
 use super::marks::{JustRead, add_missing_notes, mark_from, mark_other_input, mark_outdated};
@@ -19,6 +21,10 @@ pub(in crate::app) struct Arrived {
     pub(in crate::app) changed: Vec<Person>,
     /// Whose years have another mark.
     pub(in crate::app) marked: Vec<Person>,
+    /// Who is in the team file now and was not before.
+    pub(in crate::app) joined: Vec<Person>,
+    /// The history could not be used before: what a start does with it is still to be done.
+    pub(in crate::app) is_first_history: bool,
 }
 
 impl Arrived {
@@ -60,6 +66,7 @@ impl EasyHarvest {
             let mark = own.recalculate_from;
             mark.filter(|_| self.is_correcting_bookings())
         });
+        let known: BTreeSet<_> = self.member_ids().collect();
         let mut just_read = JustRead {
             settings: false,
             team: self.take_over_team(),
@@ -87,14 +94,19 @@ impl EasyHarvest {
             }
             for who in everyone(history).into_iter().filter(|_| is_known) {
                 // As at a start with this history.
-                if late.is_some() && just_read.settings && just_read.has_typed_of(who) {
+                if late.is_some() && just_read.settings {
                     mark_outdated(history, who, &files.settings, &files.team);
                 }
                 add_missing_notes(history, who, &files, just_read);
                 mark_other_input(history, who, &files, just_read, year);
             }
         });
-        let arrived = Arrived::between(&before, &self.history_now());
+        let joined = self.member_ids().filter(|id| !known.contains(id));
+        let arrived = Arrived {
+            joined: joined.map(Person::Member).collect(),
+            is_first_history: late.is_some(),
+            ..Arrived::between(&before, &self.history_now())
+        };
         // Also without a change found here: a save may have read it before.
         self.recompute_expected_hours();
         self.recompute_vacation_summary();
@@ -118,6 +130,11 @@ impl EasyHarvest {
         let arrived = self.follow_other_computers(self.now.date());
         let jobs = self.start_due_carryover_jobs(&arrived);
         Task::batch([jobs, self.reload_changed_balances(&arrived)])
+    }
+
+    fn member_ids(&self) -> impl Iterator<Item = i64> {
+        let members = self.team_settings.members.iter();
+        members.map(|member| member.harvest_user_id)
     }
 
     /// The history in memory, empty while it cannot be used.

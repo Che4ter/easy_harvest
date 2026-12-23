@@ -132,8 +132,8 @@ banner says so once, and the next of these moments tries again.
 
 A history that could not be used at the start is read again at each of these moments too
 (`PensumState::read_again`). Once it is there, the app goes on as after a start with it: it
-compares the results with the settings and the team, removes who was removed meanwhile, starts the
-calculations that waited and closes the banner. What is typed in the profile form stays. Only hours
+compares the results with the settings and the team, removes who was removed meanwhile, starts all
+carryover jobs, last year included, and closes the banner. What is typed in the profile form stays. Only hours
 typed in the wizard for another pensum are replaced, and the form says so.
 
 ## A member removed on another computer
