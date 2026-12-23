@@ -2,6 +2,7 @@
 
 use super::form::{act, add, error, fill};
 use super::*;
+use crate::app::drawn::texts_in;
 
 fn rows(app: &EasyHarvest, who: Person) -> Vec<String> {
     let rows = app.pensum_rows(who).into_iter();
@@ -27,6 +28,45 @@ fn effect_of(app: &mut EasyHarvest, row: Row, date: &str, percent: &str) -> Stri
 }
 
 // ── The list ─────────────────────────────────────────────────────────────────
+
+/// The columns line up in every window: beside "planned" is less room than beside "now".
+#[tokio::test]
+async fn the_rows_of_a_list_line_up() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    app.page = Page::Settings;
+    let smallest = crate::app::window_settings().min_size.unwrap().width;
+    // The pensum before, now and planned; with the longest texts a list can have.
+    let lists = [
+        (Person::Own, ["80 %", "66.67 %", "62.5 %"]),
+        (SAM, ["50 %", "33.33 %", "87.5 %"]),
+    ];
+    for (who, [_, now, planned]) in lists {
+        add(&mut app, who, "06.01.2025", now.trim_end_matches(" %"));
+        add(&mut app, who, "28.08.2028", planned.trim_end_matches(" %"));
+    }
+    for width in [smallest, 520.0] {
+        let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
+        for (who, percentages) in &lists {
+            let listed: Vec<_> = app.pensum_rows(*who).into_iter().collect();
+            assert_eq!(listed.len(), 3);
+            let column = |parts: Vec<&str>| {
+                let places = parts.iter().map(|part| {
+                    let found = texts.iter().find(|(text, _)| text == part);
+                    found.unwrap_or_else(|| panic!("{part} is not shown")).1
+                });
+                let places: Vec<_> = places.collect();
+                let first = places[0];
+                for place in &places {
+                    assert_eq!(place.x, first.x, "{who:?} at {width}: {parts:?} {places:?}");
+                    assert_eq!(place.height, first.height, "{parts:?} is on two lines");
+                }
+            };
+            column(percentages.to_vec());
+            column(listed.iter().map(|row| row.hours.as_str()).collect());
+        }
+    }
+}
 
 #[test]
 fn the_list_marks_the_row_in_force_and_the_planned_ones() {

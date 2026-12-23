@@ -15,11 +15,13 @@ use crate::app::{
     PensumMsg, PensumRow, Person, SettingsMsg, percentage_text,
 };
 
-// Fixed widths, so the columns line up whatever buttons a row has.
-const VALUE_WIDTH: f32 = 72.0;
+// Fixed widths, so the columns line up whatever buttons a row has. Together with a date and the
+// mark "planned" they fit into the member card of the smallest window.
+const PERCENTAGE_WIDTH: f32 = 52.0;
+const HOURS_WIDTH: f32 = 64.0;
 const EDIT_WIDTH: f32 = 42.0;
 const DELETE_WIDTH: f32 = 56.0;
-const ROW_GAP: f32 = 8.0;
+const ROW_GAP: f32 = 6.0;
 
 /// The pensum of `who`: the list with its form, or why it cannot be shown.
 pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Message> {
@@ -57,18 +59,18 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
 
 fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element<'_, Message> {
     let mark = listed.mark.map(|mark| badge(mark.to_string()));
-    let value = |content: String| {
+    let value = |content: String, width: f32| {
         text(content)
             .font(FONT_MEDIUM)
             .size(12)
             .color(TEXT_PRIMARY)
             .align_x(Alignment::End)
-            .width(VALUE_WIDTH)
+            .width(width)
     };
     let edit = compact_ghost_btn("Edit", TEXT_MUTED)
         .width(EDIT_WIDTH)
         .on_press(Message::Pensum(PensumMsg::EditOpen(who, listed.row)));
-    let hours_and_edit = row![value(listed.hours), edit]
+    let hours_and_edit = row![value(listed.hours, HOURS_WIDTH), edit]
         .spacing(ROW_GAP)
         .align_y(Alignment::Center);
     let is_deleting = state.is_deleting_pensum(who, listed.row);
@@ -90,8 +92,8 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
         caption(listed.row),
         mark,
         Space::new().width(Length::Fill),
-        value(listed.percentage),
-        container(buttons).width(VALUE_WIDTH + EDIT_WIDTH + DELETE_WIDTH + 2.0 * ROW_GAP),
+        value(listed.percentage, PERCENTAGE_WIDTH),
+        container(buttons).width(HOURS_WIDTH + EDIT_WIDTH + DELETE_WIDTH + 2.0 * ROW_GAP),
     ]
     .spacing(ROW_GAP)
     .align_y(Alignment::Center);
