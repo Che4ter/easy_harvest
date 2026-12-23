@@ -1,8 +1,10 @@
 //! The client of the Harvest account in use, and leaving that account, by a log out or for another one, so that nothing of it reaches the next one.
 
+use super::entry_save::failed_save;
 use super::{
     BillablePageState, EasyHarvest, Message, Page, ProjectTrackingPageState, Task, TeamPageState,
-    TemplateFormState, VacationPageState, append_banner, append_problem_banner, startup,
+    TemplateFormState, VacationMsg, VacationPageState, append_banner, append_problem_banner,
+    startup,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_harvest::client::HarvestClient;
@@ -90,6 +92,27 @@ impl EasyHarvest {
     pub(super) fn answer_for_account(&self, task: Task<Message>) -> Task<Message> {
         let account = self.account_requests.account;
         task.map(move |answer| Message::OfAccount(account, Box::new(answer)))
+    }
+
+    /// Takes an answer for an account that is no longer in use. A change that failed there is told
+    /// all the same, because it can have left something in Harvest; the rest is of no interest.
+    pub(super) fn on_answer_of_left_account(&mut self, answer: &Message) {
+        let failure = match answer {
+            Message::Vacation(VacationMsg::EntriesCreated(Err(e))) => Some(e.banner_text()),
+            Message::Entry(answer) => failed_save(answer),
+            _ => None,
+        };
+        let Some(failure) = failure else {
+            return;
+        };
+        tracing::warn!(error = %failure, "a change for an account that was left has failed");
+        let text = if self.client.is_some() {
+            format!("This is about the account you used before. {failure}")
+        } else {
+            failure
+        };
+        append_banner(&mut self.error_banner, text.clone());
+        self.leaving.note_failure(text);
     }
 
     /// Whether `account` is the number of the account in use.

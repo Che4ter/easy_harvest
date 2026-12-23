@@ -1,8 +1,8 @@
 use super::super::harvest_stub::{
-    NOBODY, connected, entry, entry_json, entry_msg, messages, no_entries, stub,
+    NOBODY, client, connected, entry, entry_json, entry_msg, messages, no_entries, stub,
 };
 use super::super::{
-    CreatedEntry, EntryMsg, SaveError, SaveRequest, VacationBookingError, VacationMsg,
+    CreatedEntry, EntryMsg, NavMsg, Page, SaveError, SaveRequest, VacationBookingError, VacationMsg,
 };
 use super::*;
 use crate::app::drawn::shown;
@@ -10,6 +10,7 @@ use crate::logging::capture::capture_log;
 use easy_harvest_update::installer::UpdateAssets;
 use iced::futures::{FutureExt, StreamExt};
 use iced_runtime::Action;
+use iced_runtime::window::Action as Window;
 
 const NOTICE: &str = "Booking your vacation. The app closes when it is done.";
 const SAVING: &str = "Saving your entry. The app closes when it is done.";
@@ -25,6 +26,21 @@ fn exits(task: Task<Message>) -> bool {
         }
     }
     false
+}
+
+/// What `task` does at once to bring a window to the front.
+fn window_actions(task: Task<Message>) -> Vec<String> {
+    let mut done = Vec::new();
+    if let Some(mut actions) = iced_runtime::task::into_stream(task) {
+        while let Some(Some(action)) = actions.next().now_or_never() {
+            match action {
+                Action::Window(Window::Minimize(id, false)) => done.push(format!("shown {id:?}")),
+                Action::Window(Window::GainFocus(id)) => done.push(format!("in front {id:?}")),
+                _ => {}
+            }
+        }
+    }
+    done
 }
 
 /// The vacation form filled in for 16 January, and the press on "Book".
@@ -123,6 +139,128 @@ async fn a_failed_booking_keeps_the_window_open_with_its_error() {
     assert!(exits(app.update(Message::QuitApp)), "a second press");
 }
 
+fn leftovers() -> VacationBookingError {
+    VacationBookingError::Leftovers {
+        reason: "Harvest did not answer.".into(),
+        days: vec![easy_harvest_core::time::Date::new(2025, 1, 16).unwrap()],
+    }
+}
+
+/// The form with the error can be on a page that is not open.
+#[tokio::test]
+async fn a_wish_given_up_says_why_on_every_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _booking) = booking(dir.path(), NOBODY);
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Day))));
+    drop(app.update(Message::QuitApp));
+    drop(app.update(booked(Err(leftovers()))));
+    let banner = app.error_banner.clone().unwrap();
+    assert!(banner.contains("Still booked: 16.01.2025"), "{banner}");
+    assert!(shown(&app).await.contains(&banner));
+
+    // Without a wish to quit the form alone says it.
+    let (mut app, _booking) = booking(dir.path(), NOBODY);
+    drop(app.update(booked(Err(leftovers()))));
+    assert_eq!(app.error_banner, None);
+}
+
+/// The answer `msg` for the account of `app` as it is now.
+async fn of_account(app: &EasyHarvest, msg: Message) -> Message {
+    let answer = app.answer_for_account(Task::done(msg));
+    messages(answer).await.remove(0)
+}
+
+#[tokio::test]
+async fn a_failed_booking_of_an_account_that_was_left_is_told_all_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    for next_account in [false, true] {
+        let (mut app, _booking) = booking(dir.path(), NOBODY);
+        let answer = of_account(&app, booked(Err(leftovers()))).await;
+        drop(app.update(Message::QuitApp));
+        drop(app.on_settings_disconnect());
+        if next_account {
+            app.client = Some(client(NOBODY));
+        }
+        let log = capture_log(|| assert!(!exits(app.update(answer))));
+        assert!(log.contains("16.01.2025"), "{log}");
+        assert!(!exits(app.update(finished(Change::Vacation))));
+        let banner = app.error_banner.clone().unwrap();
+        assert!(banner.contains("Still booked: 16.01.2025"), "{banner}");
+        let says_which = banner.starts_with("This is about the account you used before.");
+        assert_eq!(says_which, next_account, "{banner}");
+        assert!(shown(&app).await.contains(&banner));
+    }
+}
+
+#[tokio::test]
+async fn a_failed_entry_of_an_account_that_was_left_is_told_all_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    let refused = || SaveError::Refused("The project is archived.".into());
+    let no_timer = CreatedEntry {
+        entry: entry(5, "2025-01-15", 1.0, 1, false),
+        timer_error: Some(refused()),
+    };
+    let cases = [
+        (
+            EntryMsg::Created(request(), Err(refused())),
+            "of 15.01.2025",
+        ),
+        (
+            EntryMsg::Updated(request(), Err(refused())),
+            "of 15.01.2025",
+        ),
+        (EntryMsg::Created(request(), Ok(no_timer)), "timer"),
+    ];
+    for (answer, part) in cases {
+        let mut app = connected(dir.path(), NOBODY);
+        let _saving = save(&mut app);
+        let answer = of_account(&app, entry_msg(answer)).await;
+        drop(app.update(Message::QuitApp));
+        drop(app.on_settings_disconnect());
+        drop(app.update(answer));
+        assert!(!exits(app.update(finished(Change::Entry))));
+        let banner = app.error_banner.clone().unwrap();
+        assert!(
+            banner.contains(part) && banner.contains("archived"),
+            "{banner}"
+        );
+        assert!(
+            app.entries.is_empty(),
+            "nothing of it is shown to the next user"
+        );
+    }
+}
+
+/// An answer that is fine, or that only fills a list, is of no interest any more.
+#[tokio::test]
+async fn other_answers_of_an_account_that_was_left_are_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let failed = Message::Vacation(VacationMsg::EntriesLoaded(0, Err("no answer".into())));
+    for answer in [booked(Ok(())), failed] {
+        let (mut app, _booking) = booking(dir.path(), NOBODY);
+        let answer = of_account(&app, answer).await;
+        drop(app.on_settings_disconnect());
+        drop(app.update(answer));
+        assert_eq!(app.error_banner, None);
+        assert!(app.vacation.entries.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn quitting_from_the_tray_brings_an_open_window_to_the_front() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _booking) = booking(dir.path(), NOBODY);
+    app.window.tray_available = true;
+    let open = app.window_id.unwrap();
+    for message in [Message::QuitApp, Message::TrayToggle] {
+        let done = window_actions(app.update(message));
+        assert_eq!(
+            done,
+            [format!("shown {open:?}"), format!("in front {open:?}")]
+        );
+    }
+}
+
 #[tokio::test]
 async fn quitting_from_the_tray_opens_the_window_to_say_why_it_waits() {
     let dir = tempfile::tempdir().unwrap();
@@ -145,6 +283,68 @@ async fn a_dead_network_does_not_keep_the_app_open() {
     assert!(!exits(app.update(too_long(0))), "of a wish given up");
     let log = capture_log(|| assert!(exits(app.update(too_long(1)))));
     assert!(log.contains("may be there in part"), "{log}");
+}
+
+/// The wish to quit during a booking, once its time is over.
+async fn waited(app: &mut EasyHarvest, limits: Limits) -> Vec<Message> {
+    app.leaving.limits = limits;
+    let wish = app.update(Message::QuitApp);
+    let all = tokio::time::timeout(SECOND * 30, messages(wish));
+    all.await.expect("the wait has an end")
+}
+
+const SECOND: Duration = Duration::from_secs(1);
+const SHORT: Duration = Duration::from_millis(300);
+
+#[tokio::test]
+async fn the_wait_ends_by_itself_without_a_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _booking) = booking(dir.path(), NOBODY);
+    let limits = Limits {
+        without_step: SHORT,
+        in_all: SECOND * 3600,
+    };
+    let mut over = waited(&mut app, limits).await;
+    assert!(exits(app.update(over.remove(0))));
+}
+
+#[tokio::test]
+async fn every_step_gives_the_change_more_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _booking) = booking(dir.path(), NOBODY);
+    let steps = app.leaving.steps.clone();
+    let booking = tokio::spawn(async move {
+        for _ in 0..25 {
+            tokio::time::sleep(SECOND / 10).await;
+            steps.step();
+        }
+    });
+    // Far more than the pause between two steps, for a computer that is busy with other tests.
+    let limits = Limits {
+        without_step: SECOND * 2,
+        in_all: SECOND * 3600,
+    };
+    assert_eq!(waited(&mut app, limits).await.len(), 1);
+    assert!(booking.is_finished(), "cut off while it went on");
+}
+
+#[tokio::test]
+async fn steps_do_not_keep_the_app_open_for_ever() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _booking) = booking(dir.path(), NOBODY);
+    let steps = app.leaving.steps.clone();
+    let booking = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(SHORT / 10).await;
+            steps.step();
+        }
+    });
+    let limits = Limits {
+        without_step: SECOND * 3600,
+        in_all: SHORT,
+    };
+    assert_eq!(waited(&mut app, limits).await.len(), 1);
+    booking.abort();
 }
 
 #[tokio::test]
@@ -185,6 +385,25 @@ async fn quitting_waits_for_an_entry_and_its_timer() {
         drop(app.update(entry_msg(answer)));
         let ends = exits(app.update(finished(Change::Entry)));
         assert_eq!(ends, failure.is_none(), "{failure:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_entry_that_is_refused_keeps_the_app_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = || SaveError::Refused("The project is archived.".into());
+    for answer in [
+        EntryMsg::Created(request(), Err(error())),
+        EntryMsg::Updated(request(), Err(error())),
+    ] {
+        let mut app = connected(dir.path(), NOBODY);
+        let _saving = save(&mut app);
+        drop(app.update(Message::QuitApp));
+        drop(app.update(entry_msg(answer)));
+        assert!(!exits(app.update(finished(Change::Entry))));
+        let told = "The entry of 15.01.2025 was not saved: The project is archived.";
+        assert_eq!(app.error_banner.as_deref(), Some(told));
+        assert!(app.entry_form.as_ref().unwrap().error.is_some());
     }
 }
 

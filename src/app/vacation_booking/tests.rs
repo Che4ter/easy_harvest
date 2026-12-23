@@ -70,9 +70,21 @@ fn refused() -> (u16, String) {
 }
 
 async fn failure(url: &str) -> VacationBookingError {
-    book_all_or_undo(&client(url), &two_days())
+    book_all_or_undo(&client(url), &two_days(), &Steps::default())
         .await
         .unwrap_err()
+}
+
+/// Quitting waits longer after each of them.
+#[tokio::test]
+async fn every_day_booked_or_undone_is_a_step() {
+    let booked = (201, entry_json(42, DAYS[1], 8.0, 1, false));
+    for (second, delete, expected) in [(booked, 200, 2), (refused(), 200, 2), (refused(), 403, 1)] {
+        let (url, _) = harvest(second, true, delete);
+        let steps = Steps::default();
+        drop(book_all_or_undo(&client(&url), &two_days(), &steps).await);
+        assert_eq!(steps.count(), expected);
+    }
 }
 
 #[tokio::test]

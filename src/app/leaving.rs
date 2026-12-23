@@ -1,15 +1,60 @@
 //! Quitting while a change of several requests is under way in Harvest: the app stays until the
 //! answer is there, so that no vacation is booked in part without anybody being told.
 
-use super::{EasyHarvest, Message, Task, UpdateState, window, window_settings};
+use super::{EasyHarvest, Message, Task, UpdateState, startup, window, window_settings};
 use std::time::Duration;
+use tokio::sync::watch;
 
 #[cfg(test)]
 mod tests;
 
-/// How long quitting waits. A request ends after 30 seconds without an answer, and the first
-/// requests that take a booking back fit into the rest; a dead network must not keep the app open.
-const LONGEST_WAIT: Duration = Duration::from_secs(60);
+/// How long quitting waits; a dead network must not keep the app open.
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    /// Without a step. A request ends after 30 seconds without an answer, so this is one that
+    /// fails and the one after it.
+    without_step: Duration,
+    /// In all, however the change goes on.
+    in_all: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            without_step: Duration::from_secs(60),
+            in_all: Duration::from_secs(5 * 60),
+        }
+    }
+}
+
+impl Limits {
+    /// Ends when a wish to quit has waited long enough for the change that takes `steps`.
+    async fn wait(self, mut steps: watch::Receiver<u64>) {
+        let without_step = async {
+            while let Ok(Ok(())) = tokio::time::timeout(self.without_step, steps.changed()).await {}
+        };
+        tokio::select! {
+            () = without_step => {}
+            () = tokio::time::sleep(self.in_all) => {}
+        }
+    }
+}
+
+/// Counts what a change of several requests has done: each day booked or taken back, each answer
+/// to a correction. Quitting waits longer after each.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Steps(watch::Sender<u64>);
+
+impl Steps {
+    pub(super) fn step(&self) {
+        self.0.send_modify(|count| *count = count.wrapping_add(1));
+    }
+
+    #[cfg(test)]
+    pub(super) fn count(&self) -> u64 {
+        *self.0.borrow()
+    }
+}
 
 /// What a form says while the new version is put in place; the app restarts right after.
 pub(super) const UPDATE_RUNS: &str =
@@ -44,14 +89,17 @@ pub(super) struct Leaving {
     last_wish: u64,
     /// A downloaded version that is installed afterwards.
     update: Option<Vec<u8>>,
-    /// A change has failed since the last message, and a page says so.
-    has_failed: bool,
+    /// What to tell about a change that has failed since the last message.
+    failure: Option<String>,
+    pub(super) steps: Steps,
+    limits: Limits,
 }
 
 impl Leaving {
-    /// A change has failed: the user has to see it, so the app stays open.
-    pub(super) fn note_failure(&mut self) {
-        self.has_failed = true;
+    /// A change has failed: the user has to see it, so the app stays open. The banner says `text`
+    /// then, because the page that shows the error may not be the open one.
+    pub(super) fn note_failure(&mut self, text: String) {
+        self.failure = Some(text);
     }
 
     /// Keeps a downloaded version until the changes are through.
@@ -70,7 +118,7 @@ impl EasyHarvest {
     /// The change that is under way, if there is one.
     pub(super) fn change_under_way(&self) -> Option<Change> {
         let first = self.leaving.running.first().copied();
-        first.or_else(|| self.is_correcting().then_some(Change::Correction))
+        first.or_else(|| self.is_correcting_bookings().then_some(Change::Correction))
     }
 
     /// Whether the new version is being put in place: the app is about to end, so nothing may
@@ -79,21 +127,22 @@ impl EasyHarvest {
         matches!(self.update_state, UpdateState::Installing { .. })
     }
 
-    /// Ends the app, now or after the change under way. The window opens to say so.
+    /// Ends the app, now or after the change under way. The window comes to the front to say so.
     pub(super) fn quit(&mut self) -> Task<Message> {
         if self.change_under_way().is_none() {
             return iced::exit();
         }
         if self.leaving.wish.is_some() {
-            return self.open_window_if_closed();
+            return self.show_window();
         }
         self.leaving.last_wish += 1;
         let number = self.leaving.last_wish;
         self.leaving.wish = Some(number);
-        let limit = Task::perform(tokio::time::sleep(LONGEST_WAIT), move |()| {
+        let steps = self.leaving.steps.0.subscribe();
+        let limit = Task::perform(self.leaving.limits.wait(steps), move |()| {
             Message::Leaving(LeavingMsg::TookTooLong(number))
         });
-        Task::batch([self.open_window_if_closed(), limit])
+        Task::batch([self.show_window(), limit])
     }
 
     pub(super) fn update_leaving(&mut self, msg: LeavingMsg) -> Task<Message> {
@@ -119,8 +168,8 @@ impl EasyHarvest {
     /// After every message: quits or installs what was waiting for a change that is through now. A
     /// change that failed ends the waiting, because its error would close with the window.
     pub(super) fn leave_when_done(&mut self) -> Task<Message> {
-        if std::mem::take(&mut self.leaving.has_failed) {
-            return self.stay_open();
+        if let Some(failure) = self.leaving.failure.take() {
+            return self.stay_open(&failure);
         }
         if self.change_under_way().is_some() {
             return Task::none();
@@ -134,8 +183,9 @@ impl EasyHarvest {
         }
     }
 
-    /// Gives up quitting and installing; the update is offered again.
-    fn stay_open(&mut self) -> Task<Message> {
+    /// Gives up quitting and installing; the update is offered again. Who wanted to quit is told
+    /// the `failure`.
+    fn stay_open(&mut self, failure: &str) -> Task<Message> {
         if self.leaving.update.take().is_some()
             && let UpdateState::Downloading { tag, assets } = &self.update_state
         {
@@ -145,7 +195,8 @@ impl EasyHarvest {
             };
         }
         if self.leaving.wish.take().is_some() {
-            self.open_window_if_closed()
+            startup::append_banner_once(&mut self.error_banner, failure);
+            self.show_window()
         } else {
             Task::none()
         }
@@ -166,6 +217,14 @@ impl EasyHarvest {
             return None;
         };
         Some(format!("{change} {then}"))
+    }
+
+    /// Brings the window to the front, also when it is minimised, or opens it.
+    pub(super) fn show_window(&mut self) -> Task<Message> {
+        match self.window_id {
+            Some(id) => Task::batch([window::minimize(id, false), window::gain_focus(id)]),
+            None => self.open_window_if_closed(),
+        }
     }
 
     /// Opens the window if only the tray icon is left.

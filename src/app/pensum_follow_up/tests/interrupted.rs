@@ -406,6 +406,34 @@ async fn quitting_waits_for_the_last_booking_of_a_correction() {
         }
         assert_eq!(sent(&log), [patch(1, 4.1), patch(2, 4.1)]);
         assert_eq!(has_ended, fault.is_none(), "an error stays on the screen");
+        assert_eq!(
+            app.leaving.steps.count(),
+            4,
+            "each booking read and changed"
+        );
         assert_eq!(app.leaving_notice(), None);
+        let stopped = "The correction stopped at 10.03.2025: ";
+        let is_told = |banner: String| banner.contains(stopped);
+        assert_eq!(app.error_banner.is_some_and(is_told), fault.is_some());
     }
+}
+
+#[tokio::test]
+async fn no_correction_starts_while_an_update_is_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, _) = harvest(&full_days(), None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    app.update_state = crate::app::UpdateState::Installing {
+        tag: "v1.13.0".into(),
+        assets: easy_harvest_update::installer::UpdateAssets {
+            binary_url: String::new(),
+            size: None,
+            expected_sha256: String::new(),
+        },
+    };
+    press(&mut app).await;
+    assert_eq!(sent(&log), []);
+    let told = Some(crate::app::leaving::UPDATE_RUNS);
+    assert_eq!(app.error_banner.as_deref(), told);
 }

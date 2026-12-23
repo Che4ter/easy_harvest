@@ -204,12 +204,6 @@ impl EasyHarvest {
         }
     }
 
-    /// Whether a correction runs. It is no single task: each of its answers asks for the next one.
-    pub(in crate::app) fn is_correcting(&self) -> bool {
-        let own = self.pensum.follow_ups.get(&Person::Own);
-        own.is_some_and(|follow_up| matches!(follow_up.state, State::Correcting(_)))
-    }
-
     fn correction(&mut self) -> Option<&mut Correction> {
         match &mut self.pensum.follow_ups.get_mut(&Person::Own)?.state {
             State::Correcting(correction) => Some(correction),
@@ -246,6 +240,7 @@ impl EasyHarvest {
         if !self.is_awaited(Person::Own, number) {
             return Task::none();
         }
+        self.leaving.steps.step();
         // Another computer may have changed the hours: then these are the wrong ones to send.
         let is_current = self.follow_up(Person::Own).is_some();
         let scope = self.vacation_scope(Person::Own);
@@ -301,13 +296,14 @@ impl EasyHarvest {
 
     /// Leaves the bookings from `booking` on alone and says why.
     fn stop_correction(&mut self, booking: &StaleBooking, cause: &str) {
-        self.leaving.note_failure();
         if let Some(correction) = self.correction() {
             correction.done = correction.pressed.len();
         }
+        let date = booking.date.swiss();
+        let text = format!("The correction stopped at {date}: {cause}");
         if let Some(follow_up) = self.pensum.follow_ups.get_mut(&Person::Own) {
-            let date = booking.date.swiss();
-            follow_up.stopped = Some(format!("The correction stopped at {date}: {cause}"));
+            follow_up.stopped = Some(text.clone());
         }
+        self.leaving.note_failure(text);
     }
 }

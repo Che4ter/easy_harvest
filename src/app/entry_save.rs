@@ -80,6 +80,29 @@ fn banner_text(date: Date, error: &SaveError) -> String {
     }
 }
 
+/// The banner text for a timer that did not start.
+fn timer_text(error: &SaveError) -> String {
+    match error {
+        SaveError::Refused(text) => {
+            format!("The entry was saved, but its timer did not start: {text}")
+        }
+        SaveError::Unconfirmed(text) => {
+            format!("The entry was saved, but its timer may not be running. ({text})")
+        }
+    }
+}
+
+/// What went wrong by the answer to a save; `None` for an answer without an error.
+pub(super) fn failed_save(answer: &EntryMsg) -> Option<String> {
+    match answer {
+        EntryMsg::Created(request, Err(e)) | EntryMsg::Updated(request, Err(e)) => {
+            Some(banner_text(request.date, e))
+        }
+        EntryMsg::Created(_, Ok(created)) => created.timer_error.as_ref().map(timer_text),
+        _ => None,
+    }
+}
+
 async fn create_entry(
     client: HarvestClient,
     create: CreateTimeEntry,
@@ -142,27 +165,16 @@ impl EasyHarvest {
             }
         }
         let own_form = self.close_form_of(request);
-        if timer_error.is_some() {
-            self.leaving.note_failure();
-        }
-        match timer_error {
-            None => Task::none(),
-            Some(SaveError::Refused(text)) => {
-                self.show_banner(format!(
-                    "The entry was saved, but its timer did not start: {text}"
-                ));
-                Task::none()
-            }
-            Some(SaveError::Unconfirmed(text)) => {
-                self.show_banner(format!(
-                    "The entry was saved, but its timer may not be running. ({text})"
-                ));
-                if own_form {
-                    self.reload_day()
-                } else {
-                    Task::none()
-                }
-            }
+        let Some(error) = timer_error else {
+            return Task::none();
+        };
+        let text = timer_text(&error);
+        self.show_banner(text.clone());
+        self.leaving.note_failure(text);
+        if own_form && matches!(error, SaveError::Unconfirmed(_)) {
+            self.reload_day()
+        } else {
+            Task::none()
         }
     }
 
@@ -200,7 +212,7 @@ impl EasyHarvest {
         request: SaveRequest,
         error: &SaveError,
     ) -> Task<Message> {
-        self.leaving.note_failure();
+        self.leaving.note_failure(banner_text(request.date, error));
         let unconfirmed = matches!(error, SaveError::Unconfirmed(_));
         if unconfirmed {
             self.mark_booked_pages_stale();

@@ -155,8 +155,12 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            // The answer is for an account that is no longer in use.
-            Message::TrayMenuRefreshed | Message::OfAccount(..) => Task::none(),
+            Message::OfAccount(_, answer) => {
+                self.on_answer_of_left_account(&answer);
+                Task::none()
+            }
+
+            Message::TrayMenuRefreshed => Task::none(),
 
             Message::TrayUnavailable => self.on_tray_unavailable(),
 
@@ -293,12 +297,11 @@ impl EasyHarvest {
     /// computers may have been used while it was away.
     fn on_tray_toggle(&mut self) -> Task<Message> {
         let followed = self.follow_other_computers_on_page();
-        let shown = if let Some(id) = self.window_id {
-            // Window exists — bring it to front.
-            window::gain_focus(id)
+        let was_open = self.window_id.is_some();
+        let window = self.show_window();
+        let shown = if was_open {
+            window
         } else {
-            // Window was closed — reopen it.
-            let opened = self.open_window_if_closed();
             // A timer may have been started or stopped elsewhere meanwhile.
             let day = if self.page == Page::Day && self.harvest_user_id.is_some() {
                 self.reload_day()
@@ -306,7 +309,7 @@ impl EasyHarvest {
                 Task::none()
             };
             Task::batch([
-                opened,
+                window,
                 self.update_unsubmitted(UnsubmittedMsg::Check { force: false }),
                 day,
             ])
