@@ -209,6 +209,24 @@ impl EasyHarvest {
         &mut self,
         change: impl FnOnce(&mut PensumHistory),
     ) -> Result<(), HistorySaveError> {
+        let (mut next, followers) = self.changed_history(change)?;
+        let history = self.pensum.history.as_ref();
+        if history.is_ok_and(|history| *next != **history) {
+            save_store(&mut next, &self.settings.data_dir, &mut self.error_banner)?;
+            self.pensum.history = Ok(next);
+            self.pensum.in_file = true;
+        }
+        for who in followers {
+            self.copy_percentage(who);
+        }
+        Ok(())
+    }
+
+    /// The history as [`Self::change_history`] saves it, and whose old percentage follows it.
+    fn changed_history(
+        &mut self,
+        change: impl FnOnce(&mut PensumHistory),
+    ) -> Result<(Tracked<PensumHistory>, Vec<Person>), HistorySaveError> {
         let history = match &self.pensum.history {
             Ok(history) => history,
             Err(problem) => return Err(HistorySaveError::Unusable(problem.notice())),
@@ -247,15 +265,28 @@ impl EasyHarvest {
                 followers.push(who);
             }
         }
-        if *next != **history {
-            save_store(&mut next, &self.settings.data_dir, &mut self.error_banner)?;
+        Ok((next, followers))
+    }
+
+    /// Calls `read` on the app as it would be with other settings and another history, and puts
+    /// both back; `None` while the history cannot be used. `read` changes them only in memory, the
+    /// history with [`Self::change_history_in_memory`].
+    pub(super) fn try_out<T>(&mut self, read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        let history = self.pensum.history.as_ref().ok()?.clone();
+        let settings = self.settings.clone();
+        let was_known = self.pensum.set_settings_known(true);
+        let result = read(self);
+        self.pensum.set_settings_known(was_known);
+        self.settings = settings;
+        self.pensum.history = Ok(history);
+        result
+    }
+
+    /// [`Self::change_history`] without a save, for [`Self::try_out`].
+    pub(super) fn change_history_in_memory(&mut self, change: impl FnOnce(&mut PensumHistory)) {
+        if let Ok((next, _)) = self.changed_history(change) {
             self.pensum.history = Ok(next);
-            self.pensum.in_file = true;
         }
-        for who in followers {
-            self.copy_percentage(who);
-        }
-        Ok(())
     }
 
     /// [`Self::change_history`]; an error is added to the error banner. Returns whether the

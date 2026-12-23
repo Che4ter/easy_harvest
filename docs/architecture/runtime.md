@@ -150,10 +150,19 @@ and the credential store are written, so the setup goes on after a restart.
   gets no backup.
 - A `settings.json` that has arrived wins over everything typed: "This folder is set up already."
   Half a file, or data without settings, is told in place of a save.
-- The last button saves, then reads the whole folder as a start does (`start_with_folder`).
+- The last page shows the balance up to yesterday before anything is saved. `preview_inputs` puts
+  what was typed into the settings and the history in memory, marks and picks the years as a
+  carryover job does, and puts everything back (`EasyHarvest::try_out`). The bookings go through
+  `compute_years` and `load_year`, the functions behind the jobs and the pages. It is asked for
+  again when what it is calculated from changes, and an answer for older values is not used.
+  Without an answer from Harvest the setup can be finished all the same.
+- "Start" looks into the folder once more, saves the history and then the settings, and reads the
+  whole folder as a start does (`start_with_folder`). When a save fails, the page stays with what
+  was typed.
 
 Whoever has settings never sees the setup. After a log out they connect on the same page, with the
-tabs, and confirm the values only when it is another account or person.
+tabs, and confirm the values only when it is another account or person. The day the app counts from
+stays then; without one the last two pages of the setup ask for it.
 
 ## A member removed on another computer
 

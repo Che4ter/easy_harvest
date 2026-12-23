@@ -1,0 +1,127 @@
+//! The end of the setup: a last look into the data folder, and the first write into it.
+
+use super::{FolderState, Preview, SetupReason, SetupStep};
+use crate::app::profile::ProfileSaveError;
+use crate::app::{EasyHarvest, Message, Person, Task};
+
+impl EasyHarvest {
+    /// Looks into the data folder before a button goes on or saves. The second value is false when
+    /// the page has changed or has something to say first.
+    pub(super) fn look_before_going_on(&mut self) -> (Task<Message>, bool) {
+        if !self.is_setup_open() {
+            return (Task::none(), true);
+        }
+        let step = self.setup.step;
+        let read = self.setup.folder.clone();
+        let look = self.look_into_folder();
+        let dir = self.settings.data_dir.clone();
+        let is_read = read == Some(FolderState::WithoutSettings) && read == self.setup.folder;
+        if self.setup.error.is_none() && !is_read {
+            self.setup.error = self.setup.folder_problem(&dir);
+        }
+        let goes_on = self.setup.step == step
+            && self.setup.reason == SetupReason::First
+            && self.setup.error.is_none()
+            && self.can_confirm_work();
+        (look, goes_on)
+    }
+
+    /// Saves everything that was confirmed and opens the day page. After an error the page stays,
+    /// with what was there before.
+    pub(super) fn save_setup(&mut self) -> Task<Message> {
+        let profile = match self.confirmed_profile() {
+            Ok(profile) => profile,
+            Err(text) => {
+                self.setup.error = Some(text);
+                return Task::none();
+            }
+        };
+        let is_setup = self.is_setup_open();
+        let before = self.settings.clone();
+        let own_before = self.person_pensum(Person::Own).cloned();
+        // From here on the folder is written.
+        let step = self.setup.step.take();
+        let jobs = match self.store_profile(&profile) {
+            Ok(jobs) => jobs,
+            Err(e) => {
+                // The page goes on asking for what is not saved. Half of it stays nowhere.
+                self.settings = before;
+                if matches!(e, ProfileSaveError::Settings(_)) {
+                    self.change_history_or_warn(|history| history.own = own_before);
+                }
+                self.pensum.set_settings_known(!is_setup);
+                self.setup.step = step;
+                self.setup.error = Some(format!("Save failed: {e}"));
+                return Task::none();
+            }
+        };
+        if is_setup {
+            // The start below begins them again, with everything that is in the folder.
+            drop(jobs);
+            self.carryover_jobs.stop_all();
+            return self.start_with_folder();
+        }
+        self.setup.is_changing = false;
+        self.fill_profile_form();
+        let jobs = if self.settings.holiday_task_ids == before.holiday_task_ids {
+            jobs
+        } else {
+            Task::batch([jobs, self.start_jobs_with_own_tasks()])
+        };
+        Task::batch([self.open_day_page(), jobs])
+    }
+
+    /// The last button.
+    pub(super) fn finish(&mut self) -> Task<Message> {
+        if self.setup.reason == SetupReason::SecondComputer {
+            return self.finish_on_second_computer();
+        }
+        if self.setup.step != Some(SetupStep::Check) || !self.can_finish() {
+            return Task::none();
+        }
+        self.setup.error = None;
+        let arrived = if self.is_setup_open() {
+            let (look, goes_on) = self.look_before_going_on();
+            if !goes_on {
+                return look;
+            }
+            look
+        } else {
+            self.follow_other_computers_on_page()
+        };
+        // Files that have arrived can change the balance: then it is shown before it counts.
+        if let Some(preview) = self.follow_preview() {
+            return Task::batch([arrived, preview]);
+        }
+        Task::batch([arrived, self.save_setup()])
+    }
+
+    /// Whether the last page has everything, also the balance or why there is none.
+    pub(crate) fn can_finish(&self) -> bool {
+        self.can_confirm_work() && self.setup.preview != Preview::Loading
+    }
+
+    /// Whether Enter is the orange button. The page before says which values its button confirms, so
+    /// it has to be read and pressed.
+    pub(in crate::app) fn is_next_on_enter(&self) -> bool {
+        matches!(self.setup.step, Some(SetupStep::Start | SetupStep::Check))
+    }
+
+    /// Whether another computer has set up the folder.
+    pub(crate) fn is_second_computer(&self) -> bool {
+        self.setup.reason == SetupReason::SecondComputer
+    }
+
+    /// One page back, with everything that was typed; from the settings of another computer to the
+    /// choice of the folder.
+    pub(super) fn go_back(&mut self) {
+        let step = match self.setup.step {
+            Some(SetupStep::Start) => SetupStep::Work,
+            Some(SetupStep::Check) if !self.is_second_computer() => SetupStep::Start,
+            _ => return self.back_to_folder(),
+        };
+        self.setup.step = Some(step);
+        self.setup.error = None;
+        self.setup.start.error = None;
+    }
+}

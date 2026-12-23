@@ -8,7 +8,7 @@ use super::{
     WARNING, accent_chip_style, caption, card_btn_sm, card_style, dropdown_container_style,
     field_label, input_style, on_card, outline_btn, primary_btn, suggestion_btn_style,
 };
-use super::{connect_view, data_folder_view, pensum_view};
+use super::{connect_view, data_folder_view, pensum_view, start_view};
 use crate::app::{
     EasyHarvest, FolderState, Message, SettingsMsg, SetupMsg, SetupStep, TaskChoice, VacationTask,
     Work,
@@ -20,10 +20,7 @@ const CARD_WIDTH: f32 = 420.0;
 const LIST_HEIGHT: f32 = 170.0;
 
 /// The width of a field for a number.
-const NUMBER_WIDTH: f32 = 72.0;
-
-/// The width of the field for a day.
-const DAY_WIDTH: f32 = 110.0;
+pub(super) const NUMBER_WIDTH: f32 = 72.0;
 
 /// How many pages the setup has.
 const PAGES: usize = 5;
@@ -33,6 +30,7 @@ const fn number(step: SetupStep) -> usize {
         SetupStep::Folder => 1,
         SetupStep::Connect => 2,
         SetupStep::Work => 3,
+        SetupStep::Start => 4,
         SetupStep::Check => PAGES,
     }
 }
@@ -42,7 +40,14 @@ pub(super) fn view(state: &EasyHarvest, step: SetupStep) -> Element<'_, Message>
         SetupStep::Folder => ("Where shall your data be stored?", folder(state)),
         SetupStep::Connect => ("Connect to Harvest", connect(state)),
         SetupStep::Work => ("Is this right for you?", work(state)),
-        SetupStep::Check => ("This folder is set up already.", check(state)),
+        SetupStep::Start => (
+            "When did you start at this company?",
+            start_view::start(state),
+        ),
+        SetupStep::Check if state.is_second_computer() => {
+            ("This folder is set up already.", check(state))
+        }
+        SetupStep::Check => ("Is this right?", start_view::check(state)),
     };
     let place = state
         .is_setup_open()
@@ -57,18 +62,18 @@ pub(super) fn view(state: &EasyHarvest, step: SetupStep) -> Element<'_, Message>
     container(scrollable(centered)).center(Length::Fill).into()
 }
 
-fn sentence<'a>(content: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+pub(super) fn sentence<'a>(content: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     let line = text(content).font(FONT_REGULAR).size(14);
     line.color(TEXT_PRIMARY).into()
 }
 
-fn error(state: &EasyHarvest) -> Option<Element<'_, Message>> {
+pub(super) fn error(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let error = state.setup.error.as_ref()?;
     Some(caption(error).color(DANGER).into())
 }
 
 /// The buttons at the bottom of a page, one at each side.
-fn buttons<'a>(
+pub(super) fn buttons<'a>(
     left: Option<Element<'a, Message>>,
     right: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
@@ -77,7 +82,7 @@ fn buttons<'a>(
         .into()
 }
 
-fn back() -> Element<'static, Message> {
+pub(super) fn back() -> Element<'static, Message> {
     let back = on_card(outline_btn("Back")).on_press(Message::Setup(SetupMsg::Back));
     back.into()
 }
@@ -120,7 +125,7 @@ fn connect(state: &EasyHarvest) -> Element<'_, Message> {
 }
 
 /// Who is connected, and the way back for somebody else.
-fn connected_as(state: &EasyHarvest) -> Element<'_, Message> {
+pub(super) fn connected_as(state: &EasyHarvest) -> Element<'_, Message> {
     if state.client.is_none() {
         return caption("Connecting to Harvest…").into();
     }
@@ -165,7 +170,7 @@ fn work(state: &EasyHarvest) -> Element<'_, Message> {
         caption(
             "If your pensum changed this year, today's counts here. Add the change later in Settings → Pensum."
         ),
-        counts_from(state),
+        state.known_start().map(sentence),
         error(state),
         answers.wrap(),
     ]
@@ -241,29 +246,6 @@ fn fields(state: &EasyHarvest) -> Element<'_, Message> {
     .into()
 }
 
-fn counts_from(state: &EasyHarvest) -> Element<'_, Message> {
-    // The sentences are confirmed only with the button, which names the values.
-    let is_changing = state.setup.is_changing;
-    let on_enter = is_changing.then_some(Message::Setup(SetupMsg::FitsMe));
-    let input = text_input("DD.MM.YYYY", &state.settings_form.first_work_day_input)
-        .on_input(|v| Message::Settings(SettingsMsg::FirstWorkDayChanged(v)))
-        .on_submit_maybe(on_enter)
-        .size(13)
-        .padding([7, 8])
-        .style(input_style)
-        .width(DAY_WIDTH);
-    let hint = "The day you started, or 1 January of the year from which the app shall count.";
-    row![
-        column![sentence("Counts from"), caption(hint)]
-            .spacing(2)
-            .width(Length::Fill),
-        input,
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
-    .into()
-}
-
 /// The task for vacation: a sentence, the question with the list, or why there is no list.
 fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
     match state.vacation_task() {
@@ -325,8 +307,6 @@ fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
 /// The folder of another computer: what it says, with nothing to enter.
 fn check(state: &EasyHarvest) -> Element<'_, Message> {
     let sentences = state.work().into_iter().flat_map(|work| work.sentences());
-    let start = state.settings.first_work_day;
-    let start = start.map(|day| sentence(format!("The app counts from {}.", day.swiss())));
     let is_ready = state.client.is_some() && state.setup.folder == Some(FolderState::SetUp);
     let problem = state.setup_folder_problem();
     let next = Message::Setup(SetupMsg::Next);
@@ -337,7 +317,8 @@ fn check(state: &EasyHarvest) -> Element<'_, Message> {
             .history_notice_here()
             .map(|notice| caption(notice).color(WARNING)),
         column(sentences.map(sentence)).spacing(8),
-        start,
+        state.known_start().map(sentence),
+        start_view::balance(state),
         caption("You can change this in the settings."),
         error(state),
         buttons(

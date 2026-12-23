@@ -5,8 +5,7 @@ use super::*;
 /// The page of somebody new to whom Harvest gives these answers for the tasks.
 async fn work_page(answers: Vec<Reply>) -> (Computer, EasyHarvest) {
     let computer = Computer::with(vec![accounts(&[SCIENCE])], answers);
-    let mut app = computer.at_work(&computer.root.path().join("Portal")).await;
-    count_from(&mut app, "01.01.2026").await;
+    let app = computer.at_work(&computer.root.path().join("Portal")).await;
     (computer, app)
 }
 
@@ -32,14 +31,18 @@ async fn the_usual_values_are_sentences_and_the_button_names_them() {
         "If your pensum changed this year, today's counts here. Add the change later in Settings → Pensum.",
         "Yes, 100 % and 41 h a week",
         "No, change",
-        "Counts from",
     ] {
         assert_shown(&app, text).await;
     }
-    for text in [QUESTION, "Full-time hours a week", "Your pensum"] {
+    for text in [
+        QUESTION,
+        "Full-time hours a week",
+        "Your pensum",
+        "Counts from",
+    ] {
         assert_not_shown(&app, text).await;
     }
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2026").await;
     let saved = saved(&computer);
     assert_eq!(
         (saved.total_weekly_hours, saved.work_percentage),
@@ -64,7 +67,7 @@ async fn the_task_is_a_question_when_its_name_does_not_tell_it() {
         let id = app.vacation_task_choices()[0].0;
         send(&mut app, SetupMsg::TaskPicked(TaskChoice::Task(id))).await;
         assert_not_shown(&app, QUESTION).await;
-        send(&mut app, SetupMsg::FitsMe).await;
+        finish_from(&mut app, "01.01.2026").await;
         assert_eq!(app.page, Page::Day);
         assert_eq!(app.settings.holiday_task_ids, [id]);
     }
@@ -94,7 +97,7 @@ async fn somebody_without_their_task_in_the_list_goes_on() {
     assert_shown(&app, QUESTION).await;
     assert!(!app.can_confirm_work());
     send(&mut app, SetupMsg::TaskPicked(TaskChoice::NotInTheList)).await;
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2026").await;
     assert_eq!(app.page, Page::Day);
     assert!(saved(&computer).holiday_task_ids.is_empty());
 }
@@ -115,7 +118,7 @@ async fn other_values_are_typed_and_the_button_follows() {
     send(&mut app, SetupMsg::PensumChanged("60".into())).await;
     assert_shown(&app, "You work 25.2 h a week: 60 % of 42 h.").await;
     assert_shown(&app, "Yes, 60 % and 25.2 h a week").await;
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2026").await;
     let saved = saved(&computer);
     assert_eq!(
         (saved.total_weekly_hours, saved.work_percentage),
@@ -151,20 +154,7 @@ async fn a_value_that_cannot_be_right_is_refused() {
         send(&mut app, right).await;
         assert_eq!(app.setup.error, None);
     }
-    for (day, text) in [
-        ("", "Enter the day like 01.07.2026."),
-        ("soon", "Enter the day like 01.07.2026."),
-        (
-            "01.07.2062",
-            "This day is more than a year away. Check the year.",
-        ),
-    ] {
-        count_from(&mut app, day).await;
-        send(&mut app, SetupMsg::FitsMe).await;
-        assert_eq!(app.setup.error.as_deref(), Some(text));
-    }
-    count_from(&mut app, "01.01.2026").await;
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2026").await;
     assert_eq!(app.page, Page::Day);
     assert_eq!(saved(&computer).total_weekly_hours, 41.0);
     assert!((app.pensum_today(Person::Own).share() - 0.333).abs() < 1e-9);
@@ -223,8 +213,7 @@ async fn somebody_else_goes_back_to_the_accounts() {
     run(&mut app, pick(10255)).await;
     assert_eq!(app.setup.step, Some(SetupStep::Work));
     assert_shown(&app, "Connected as Chell Johnson, Black Mesa.").await;
-    count_from(&mut app, "01.01.2026").await;
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2026").await;
     assert_eq!(saved(&computer).account_id, "10255");
 }
 
@@ -266,12 +255,13 @@ async fn a_save_that_fails_leaves_the_page_open() {
     let (computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
     let dir = computer.root.path().join("Portal");
     std::fs::remove_dir(&dir).unwrap();
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2026").await;
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
     let error = app.setup.error.clone().unwrap_or_default();
     assert!(error.starts_with("Save failed: "), "{error}");
     assert!(app.is_setup_open());
     assert_tabs(&app, false).await;
     std::fs::create_dir(&dir).unwrap();
-    send(&mut app, SetupMsg::FitsMe).await;
+    send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
 }

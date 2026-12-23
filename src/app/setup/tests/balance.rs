@@ -1,0 +1,457 @@
+//! Since when to count, the balance before anything is saved, and the end of the setup.
+
+use super::*;
+use crate::app::harvest_stub::messages;
+use crate::app::pensum::tests::{json, state_of};
+use easy_harvest_core::state::pensum_history::Carried;
+
+const LOADING: &str = "Loading your bookings from Harvest…";
+const UNUSUAL: &str = "That is unusual. Check the start day, the hours and the pensum.";
+const HISTORY: &str = "pensum_history.json";
+
+/// Somebody new on page 4, on 23.12.2026.
+async fn start_page() -> (Computer, std::path::PathBuf, EasyHarvest) {
+    let computer = Computer::new();
+    let dir = computer.root.path().join("Portal");
+    let mut app = computer.at_work(&dir).await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Start), "{:?}", app.setup);
+    (computer, dir, app)
+}
+
+/// Chell at 41 h and 100 %, booked exactly from `start` to yesterday.
+fn exactly_from(start: Date) -> Vec<(Date, String)> {
+    booked(&hours(41.0, 100.0), start, d(2026, 12, 22), 0)
+}
+
+fn overtime(app: &EasyHarvest) -> f64 {
+    match &app.setup.preview {
+        Preview::Known(balance) => balance.overtime,
+        other => panic!("no balance: {other:?}"),
+    }
+}
+
+// ── Page 4 ───────────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn the_page_asks_when_somebody_started_and_then_for_what_is_needed() {
+    let (_computer, dir, mut app) = start_page().await;
+    for text in [
+        "Step 4 of 5",
+        "When did you start at this company?",
+        "Before 2026",
+        "In 2026 or later",
+    ] {
+        assert_shown(&app, text).await;
+    }
+    // Without an answer the button does nothing.
+    send(&mut app, SetupMsg::Next).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Start));
+    assert_not_shown(&app, "Your first work day").await;
+    assert_not_shown(&app, "Overtime").await;
+
+    send(&mut app, SetupMsg::Since(Since::Before)).await;
+    for text in [
+        "The app counts from 1 January 2026. What did you have left on 31 December 2025?",
+        "Overtime",
+        "hours",
+        "Missing hours with a minus, for example -4.5",
+        "Vacation",
+        "days",
+        "Nothing left: enter 0. Not known yet: enter 0 and correct it later in Settings → Carryover.",
+    ] {
+        assert_shown(&app, text).await;
+    }
+    send(&mut app, SetupMsg::Next).await;
+    assert_shown(&app, "Enter the hours, or 0.").await;
+    send(&mut app, SetupMsg::OvertimeChanged("12,5".into())).await;
+    assert_not_shown(&app, "Enter the hours, or 0.").await;
+    send(&mut app, SetupMsg::Next).await;
+    assert_shown(&app, "Enter the days, or 0.").await;
+    assert_eq!(app.setup.step, Some(SetupStep::Start));
+
+    // The error was about the other answer.
+    send(&mut app, SetupMsg::Since(Since::ThisYear)).await;
+    assert_not_shown(&app, "Enter the days, or 0.").await;
+    assert_not_shown(&app, "Overtime").await;
+    assert_shown(&app, "Your first work day").await;
+    assert_shown(&app, "Overtime and vacation count from this day.").await;
+    send(&mut app, SetupMsg::StartDayChanged("31.12.2025".into())).await;
+    send(&mut app, SetupMsg::Next).await;
+    let text = "That is before 2026. Go back and choose \"Before 2026\".";
+    assert_shown(&app, text).await;
+    assert!(files(&dir).is_empty(), "{:?}", files(&dir));
+}
+
+/// "Back" goes one page back and forgets nothing.
+#[tokio::test]
+async fn back_leads_through_the_pages_with_everything_typed() {
+    let (_computer, _dir, mut app) = start_page().await;
+    send(&mut app, SetupMsg::Back).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Work));
+    for msg in [
+        SetupMsg::Change,
+        SetupMsg::PensumChanged("60".into()),
+        SetupMsg::FitsMe,
+    ] {
+        send(&mut app, msg).await;
+    }
+    say_before(&mut app, "12.5", "3").await;
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    send(&mut app, SetupMsg::Back).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Start));
+    assert_eq!(app.setup.start.overtime_input, "12.5");
+    send(&mut app, SetupMsg::Back).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Work));
+    assert_shown(&app, "Yes, 60 % and 24.6 h a week").await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    assert_eq!(app.setup.start.vacation_input, "3");
+    send(&mut app, SetupMsg::Next).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+}
+
+/// The year is that of the opening: what was left at the end of 2025 is not from 2026.
+#[tokio::test]
+async fn midnight_does_not_change_the_year_of_the_page() {
+    let (computer, dir, mut app) = start_page().await;
+    let next = d(2027, 1, 1);
+    app.clock = Clock::Fixed(next.at_noon());
+    run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    assert_eq!(app.now.date(), next);
+    assert_shown(&app, "Before 2026").await;
+    computer.book(booked(
+        &hours(41.0, 100.0),
+        d(2026, 1, 1),
+        d(2026, 12, 31),
+        5,
+    ));
+    say_before(&mut app, "12.5", "3").await;
+    // The year that has ended is in it: 12.5 h, and 25 + 3 - 5 of its days beside the new 25.
+    assert_shown(
+        &app,
+        "By yesterday that gives +12.5 h overtime. 0 vacation days are booked this year, 48 are left.",
+    )
+    .await;
+    assert_eq!(computer.years_asked(), [2026, 2027]);
+    send(&mut app, SetupMsg::Finish).await;
+    let saved = settings_file::read(&dir).unwrap();
+    assert_eq!(saved.first_work_day, Some(d(2026, 1, 1)));
+    assert!(saved.carryover[&2026].is_user_defined);
+
+    // Whoever comes to the page again in the new year is asked for the new one.
+    let (_computer, _dir, mut app) = start_page().await;
+    send(&mut app, SetupMsg::Since(Since::Before)).await;
+    send(&mut app, SetupMsg::Back).await;
+    app.clock = Clock::Fixed(next.at_noon());
+    send(&mut app, SetupMsg::FitsMe).await;
+    assert_eq!(app.setup.start.since, Since::Open);
+    assert_shown(&app, "Before 2027").await;
+}
+
+// ── The balance ──────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn everything_is_said_again_with_the_balance() {
+    let (computer, _dir, mut app) = start_page().await;
+    computer.book(booked(
+        &hours(41.0, 100.0),
+        d(2026, 1, 1),
+        d(2026, 12, 22),
+        10,
+    ));
+    say_before(&mut app, "12,5", "3").await;
+    for text in [
+        "Step 5 of 5",
+        "Is this right?",
+        "You work 41 h a week: 100 % of 41 h.",
+        "You have 25 vacation days a year. You book them on \"Vacation\".",
+        "The app counts from 1 January 2026, with 12.5 h overtime and 3 vacation days from before.",
+        "By yesterday that gives +12.5 h overtime. 10 vacation days are booked this year, 18 are left.",
+        "Start",
+        "Back",
+    ] {
+        assert_shown(&app, text).await;
+    }
+    assert_not_shown(&app, UNUSUAL).await;
+}
+
+/// Today is not booked yet, so it does not count.
+#[tokio::test]
+async fn a_year_booked_exactly_until_yesterday_gives_nothing() {
+    let (computer, _dir, mut app) = start_page().await;
+    computer.book(exactly_from(d(2026, 1, 1)));
+    say_before(&mut app, "0", "0").await;
+    assert!(overtime(&app).abs() < 1e-6, "{}", overtime(&app));
+    let texts = page(&app).await;
+    let told = texts.iter().find(|text| text.starts_with("By yesterday"));
+    assert!(
+        told.unwrap()
+            .starts_with("By yesterday that gives 0.0 h overtime. 0 vacation days are booked"),
+        "{texts:?}"
+    );
+    assert_not_shown(&app, UNUSUAL).await;
+}
+
+/// Hired on 1 July, but "Before 2026" was chosen: half a year is missing.
+#[tokio::test]
+async fn a_wrong_start_day_shows_in_the_balance() {
+    let (computer, _dir, mut app) = start_page().await;
+    computer.book(exactly_from(d(2026, 7, 1)));
+    say_before(&mut app, "0", "0").await;
+    assert!((overtime(&app) + 1004.5).abs() < 1e-6, "{}", overtime(&app));
+    assert_shown(&app, UNUSUAL).await;
+    assert!(app.can_finish(), "it is a warning");
+
+    send(&mut app, SetupMsg::Back).await;
+    for msg in [
+        SetupMsg::Since(Since::ThisYear),
+        SetupMsg::StartDayChanged("01.07.2026".into()),
+        SetupMsg::Next,
+    ] {
+        send(&mut app, msg).await;
+    }
+    assert!(overtime(&app).abs() < 1e-6, "{}", overtime(&app));
+    assert_not_shown(&app, UNUSUAL).await;
+    assert_shown(&app, "The app counts from 1 July 2026.").await;
+}
+
+#[tokio::test]
+async fn many_hours_that_were_brought_along_are_not_unusual() {
+    let (computer, _dir, mut app) = start_page().await;
+    computer.book(exactly_from(d(2026, 1, 1)));
+    say_before(&mut app, "150", "0").await;
+    assert!((overtime(&app) - 150.0).abs() < 1e-6, "{}", overtime(&app));
+    assert_not_shown(&app, UNUSUAL).await;
+}
+
+#[test]
+fn more_than_100_hours_away_or_less_than_no_days_is_unusual() {
+    let balance = |overtime, days_left| Balance {
+        overtime,
+        booked_days: 1.0,
+        days_left,
+    };
+    for (overtime, days_left, brought, is_unusual) in [
+        (100.0, 0.0, 0.0, false),
+        (100.1, 0.0, 0.0, true),
+        (-100.1, 5.0, 0.0, true),
+        (250.0, 5.0, 150.0, false),
+        (0.0, 5.0, 150.0, true),
+        (0.0, -0.5, 0.0, true),
+        // Rounding of the calculation.
+        (0.0, -1e-12, 0.0, false),
+    ] {
+        let found = balance(overtime, days_left).is_unusual(brought);
+        assert_eq!(found, is_unusual, "{overtime} {days_left} {brought}");
+    }
+    let one = balance(-4.25, 1.0).sentence();
+    let text =
+        "By yesterday that gives -4.25 h overtime. 1 vacation day is booked this year, 1 is left.";
+    assert_eq!(one, text);
+}
+
+/// A balance of values that have changed since is never shown.
+#[tokio::test]
+async fn a_late_answer_changes_nothing() {
+    let (computer, _dir, mut app) = start_page().await;
+    computer.book(exactly_from(d(2026, 1, 1)));
+    for msg in [
+        SetupMsg::Since(Since::Before),
+        SetupMsg::OvertimeChanged("12.5".into()),
+        SetupMsg::VacationChanged("3".into()),
+    ] {
+        send(&mut app, msg).await;
+    }
+    let first = app.update(Message::Setup(SetupMsg::Next));
+    assert_shown(&app, LOADING).await;
+    assert!(!app.can_finish());
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+
+    // It can be left while Harvest does not answer.
+    let late = |number| {
+        SetupMsg::Previewed(
+            number,
+            Ok(Balance {
+                overtime: 99.0,
+                booked_days: 0.0,
+                days_left: 0.0,
+            }),
+        )
+    };
+    let old = app.setup.preview_gen;
+    send(&mut app, SetupMsg::Back).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Start));
+    send(&mut app, late(old)).await;
+    assert_eq!(app.setup.preview, Preview::Loading);
+
+    send(&mut app, SetupMsg::OvertimeChanged("20".into())).await;
+    let second = app.update(Message::Setup(SetupMsg::Next));
+    send(&mut app, late(old)).await;
+    assert_eq!(app.setup.preview, Preview::Loading);
+    for message in messages(first).await {
+        run(&mut app, message).await;
+    }
+    assert_eq!(app.setup.preview, Preview::Loading);
+    finish(&mut app, second).await;
+    assert!((overtime(&app) - 20.0).abs() < 1e-6, "{}", overtime(&app));
+    assert!(app.can_finish());
+}
+
+#[tokio::test]
+async fn without_harvest_the_setup_can_be_finished_all_the_same() {
+    let (computer, dir, mut app) = start_page().await;
+    *computer.bookings.lock().unwrap() = Err(503);
+    say_before(&mut app, "12.5", "3").await;
+    let text = "The balance cannot be calculated now: Harvest reports a problem on its side: error 503. You can start anyway.";
+    assert_shown(&app, text).await;
+    assert_eq!(app.error_banner, None, "said once");
+
+    computer.book(exactly_from(d(2026, 1, 1)));
+    send(&mut app, SetupMsg::TryPreview).await;
+    assert_not_shown(&app, text).await;
+    assert!((overtime(&app) - 12.5).abs() < 1e-6);
+
+    *computer.bookings.lock().unwrap() = Err(503);
+    send(&mut app, SetupMsg::Back).await;
+    send(&mut app, SetupMsg::Next).await;
+    assert_shown(&app, text).await;
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
+    assert_eq!(
+        settings_file::read(&dir).unwrap().first_work_day,
+        Some(d(2026, 1, 1))
+    );
+}
+
+/// The user has not been loaded when the page opens, or that failed.
+#[tokio::test]
+async fn the_balance_does_not_wait_for_the_name_of_the_user() {
+    let (computer, _dir, mut app) = start_page().await;
+    computer.book(exactly_from(d(2026, 1, 1)));
+    app.harvest_user_id = None;
+    say_before(&mut app, "1", "0").await;
+    assert!((overtime(&app) - 1.0).abs() < 1e-6);
+}
+
+// ── The end ──────────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn nothing_is_written_before_the_last_button_and_then_everything() {
+    let (computer, dir, mut app) = start_page().await;
+    computer.book(exactly_from(d(2026, 1, 1)));
+    let before = state_of(&dir);
+    say_before(&mut app, "12.5", "3").await;
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    assert_eq!(state_of(&dir), before);
+    // What the balance was calculated from stays on its page.
+    assert_eq!(app.settings.first_work_day, None);
+    assert!(app.settings.carryover.is_empty());
+    assert!(app.person_pensum(Person::Own).is_none());
+
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!((app.setup.error.clone(), step(&app).0), (None, None));
+    assert_eq!((&app.page, app.current_date), (&Page::Day, d(2026, 12, 23)));
+    let saved = settings_file::read(&dir).unwrap();
+    assert_eq!(saved.first_work_day, Some(d(2026, 1, 1)));
+    assert_eq!(saved.holiday_task_ids, [VACATION]);
+    let entry = &saved.carryover[&2026];
+    assert!(entry.is_user_defined);
+    assert_eq!(entry.overtime_hours, 12.5);
+    assert!((entry.holiday_hours - 24.6).abs() < 1e-9, "{entry:?}");
+    let own = &json(&dir, HISTORY)["own"];
+    assert_eq!(own["initial"], 1.0);
+    assert_eq!(own["typed_vacation"]["2026"]["vacation_days"], 3.0);
+    let carried = app.year_inputs(Person::Own, 2026).unwrap().carried;
+    let typed = Carried {
+        vacation_days: 3.0,
+        overtime_hours: 12.5,
+    };
+    assert_eq!(carried, typed);
+}
+
+/// The file with the settings cannot be written after the history was.
+#[tokio::test]
+async fn a_save_that_fails_halfway_leaves_the_page_as_it_was() {
+    let (_computer, dir, mut app) = start_page().await;
+    say_before(&mut app, "12.5", "3").await;
+    std::fs::create_dir(dir.join("settings.json")).unwrap();
+    drop(app.save_setup());
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    let error = app.setup.error.clone().unwrap_or_default();
+    assert!(error.starts_with("Save failed: "), "{error}");
+    assert_shown(&app, &error).await;
+    // Another answer is not mixed with the one that was not saved.
+    assert!(app.settings.carryover.is_empty());
+    assert_eq!(app.settings.first_work_day, None);
+    assert!(app.has_no_own_pensum(), "the pensum can still be corrected");
+    std::fs::remove_dir(dir.join("settings.json")).unwrap();
+    for _ in 0..2 {
+        send(&mut app, SetupMsg::Finish).await;
+    }
+    assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
+    assert_eq!(json(&dir, HISTORY)["own"]["initial"], 1.0);
+}
+
+#[tokio::test]
+async fn the_icon_is_explained_only_when_closing_hides_the_window() {
+    let text = "Closing the window does not end Easy Harvest. Its icon stays beside the clock, perhaps behind the small arrow.";
+    let (_computer, _dir, mut app) = start_page().await;
+    say_before(&mut app, "0", "0").await;
+    app.window.tray_available = false;
+    assert_not_shown(&app, text).await;
+    app.window.tray_available = true;
+    assert_shown(&app, text).await;
+}
+
+// ── People who use the app already ───────────────────────────────────────────
+
+/// Somebody else logs in where a start day is known: it stays, and the page says so.
+#[tokio::test]
+async fn a_known_start_day_is_not_asked_for_after_a_log_in() {
+    let folder = crate::app::pensum::tests::old_folder();
+    let computer = Computer::new();
+    let mut app = computer.start(folder.path(), true).await;
+    connect(&mut app).await;
+    assert_eq!(step(&app), (Some(SetupStep::Work), SetupReason::Login));
+    assert_shown(&app, "The app counts from 1 March 2023.").await;
+    let before = app.settings.carryover.clone();
+    app.setup.task = TaskChoice::NotInTheList;
+    drop(app.update(Message::Setup(SetupMsg::FitsMe)));
+    assert_eq!((step(&app).0, &app.page), (None, &Page::Day));
+    assert_eq!(app.settings.first_work_day, Some(d(2023, 3, 1)));
+    assert_eq!(app.settings.carryover, before);
+}
+
+/// Without one the two pages follow, beside the tabs.
+#[tokio::test]
+async fn a_missing_start_day_is_asked_for_after_a_log_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut settings = Settings::new(folder.path().to_path_buf());
+    settings.account_id = "999".into();
+    settings.total_weekly_hours = 42.0;
+    settings_file::save(&settings).unwrap();
+    let computer = Computer::new();
+    let mut app = computer.start(folder.path(), true).await;
+    connect(&mut app).await;
+    assert_eq!(step(&app), (Some(SetupStep::Work), SetupReason::Login));
+    send(&mut app, SetupMsg::FitsMe).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Start));
+    assert_tabs(&app, true).await;
+    computer.book(booked(
+        &hours(42.0, 100.0),
+        d(2026, 1, 1),
+        d(2026, 12, 22),
+        0,
+    ));
+    let before = files(folder.path());
+    say_before(&mut app, "12.5", "3").await;
+    assert!((overtime(&app) - 12.5).abs() < 1e-6, "{}", overtime(&app));
+    assert_eq!(files(folder.path()), before);
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!((step(&app).0, &app.page), (None, &Page::Day));
+    let saved = settings_file::read(folder.path()).unwrap();
+    assert_eq!(saved.first_work_day, Some(d(2026, 1, 1)));
+    assert_eq!(saved.carryover[&2026].overtime_hours, 12.5);
+}

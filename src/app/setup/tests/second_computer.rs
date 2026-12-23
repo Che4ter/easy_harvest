@@ -57,7 +57,6 @@ fn assert_first_computer(app: &EasyHarvest) {
 
 /// Types other values than those of the first computer.
 async fn type_values(app: &mut EasyHarvest) {
-    count_from(app, "01.01.2026").await;
     for msg in [
         SetupMsg::Change,
         SetupMsg::WeekChanged("40".into()),
@@ -89,7 +88,7 @@ async fn a_folder_that_is_set_up_asks_nothing() {
         "You work 42 hours in a full-time week.",
         "Your pensum is 60 %, so you work 25.2 hours a week.",
         "You have 27 vacation days a year.",
-        "The app counts from 01.07.2020.",
+        "The app counts from 1 July 2020.",
     ] {
         assert_shown(&app, text).await;
     }
@@ -181,6 +180,88 @@ async fn files_that_arrive_while_the_app_is_closed_are_a_folder_that_is_set_up()
     assert_eq!((step(&app).0, &app.page), (None, &Page::Day));
     assert_first_computer(&app);
     assert_eq!(files(&dir), files(first.path()));
+}
+
+/// The later pages take them over as page 3 does, and also at the very last moment.
+#[tokio::test]
+async fn files_that_arrive_on_the_last_two_pages_win_too() {
+    let looks: [(SetupStep, Look); 4] = [
+        (SetupStep::Start, || Message::WorkDay(WorkDayMsg::Tick)),
+        (SetupStep::Start, || Message::TrayToggle),
+        (SetupStep::Check, || Message::WorkDay(WorkDayMsg::Tick)),
+        (SetupStep::Check, || Message::Setup(SetupMsg::Finish)),
+    ];
+    for (at, look) in looks {
+        let first = first_computer().await;
+        let computer = Computer::new();
+        let dir = computer.root.path().join("Portal");
+        let mut app = computer.at_work(&dir).await;
+        type_values(&mut app).await;
+        send(&mut app, SetupMsg::FitsMe).await;
+        if at == SetupStep::Check {
+            say_before(&mut app, "12.5", "3").await;
+        }
+        assert_eq!(app.setup.step, Some(at));
+        arrive(&first, &dir, &[]);
+        run(&mut app, look()).await;
+        assert_eq!(
+            step(&app),
+            (Some(SetupStep::Check), SetupReason::SecondComputer),
+            "{at:?}"
+        );
+        assert_shown(&app, texts::SET_UP).await;
+        assert_shown(&app, "The app counts from 1 July 2020.").await;
+        assert_eq!(files(&dir), files(first.path()), "{at:?}");
+        send(&mut app, SetupMsg::Finish).await;
+        assert_eq!((step(&app).0, &app.page), (None, &Page::Day), "{at:?}");
+        assert_first_computer(&app);
+        assert_eq!(files(&dir), files(first.path()), "{at:?}");
+    }
+}
+
+/// Half a file at the last moment: nothing is saved, and what it is stays until it is whole.
+#[tokio::test]
+async fn half_settings_stop_the_very_last_button_too() {
+    let first = first_computer().await;
+    let computer = Computer::new();
+    let dir = computer.root.path().join("Portal");
+    let mut app = computer.at_work(&dir).await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    say_before(&mut app, "12.5", "3").await;
+    arrive(&first, &dir, &[SETTINGS]);
+    let whole = cut(&dir.join(SETTINGS));
+    let before = files(&dir);
+    for _ in 0..2 {
+        send(&mut app, SetupMsg::Finish).await;
+        assert_eq!(step(&app), (Some(SetupStep::Check), SetupReason::First));
+        let shown = page(&app).await;
+        let told = shown.iter().filter(|text| *text == texts::HALF).count();
+        assert_eq!(told, 1, "{shown:?}");
+        assert_eq!(files(&dir), before);
+    }
+    std::fs::write(dir.join(SETTINGS), &whole).unwrap();
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!(app.setup.reason, SetupReason::SecondComputer);
+    assert_eq!(files(&dir)[SETTINGS], whole);
+}
+
+/// The history alone arrives on the last page: its pensum is said, and nothing is saved over it.
+#[tokio::test]
+async fn a_history_that_arrives_on_the_last_page_is_told_before_anything_is_saved() {
+    let first = first_computer().await;
+    let computer = Computer::new();
+    let dir = computer.root.path().join("Portal");
+    let mut app = computer.at_work(&dir).await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    say_before(&mut app, "12.5", "3").await;
+    arrive(&first, &dir, &[HISTORY]);
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!(step(&app), (Some(SetupStep::Check), SetupReason::First));
+    let text = "Your pensum is 60 %, not 100 %. Check the hours a week.";
+    assert_shown(&app, text).await;
+    assert_shown(&app, "You work 24.6 h a week: 60 % of 41 h.").await;
+    assert_eq!(files(&dir)[HISTORY], files(first.path())[HISTORY]);
+    assert!(!files(&dir).contains_key(SETTINGS));
 }
 
 // ── Half a settings.json ─────────────────────────────────────────────────────
@@ -334,7 +415,6 @@ async fn a_damaged_history_has_its_two_ways_out_on_the_page() {
         choose(&mut app, &dir).await;
         send(&mut app, SetupMsg::Next).await;
         connect(&mut app).await;
-        count_from(&mut app, "01.01.2026").await;
         assert_shown(&app, "Start a new history").await;
         send(&mut app, SetupMsg::FitsMe).await;
         assert_eq!(app.setup.step, Some(SetupStep::Work));
@@ -349,9 +429,7 @@ async fn a_damaged_history_has_its_two_ways_out_on_the_page() {
         }
         assert_not_shown(&app, "Start a new history").await;
         assert!(files(&dir).len() == 1, "nothing is written yet");
-        send(&mut app, SetupMsg::FitsMe).await;
-        // Said once: the pensum is another one now.
-        send(&mut app, SetupMsg::FitsMe).await;
+        finish_from(&mut app, "01.01.2026").await;
         assert_eq!(
             (app.setup.error.clone(), &app.page),
             (None, &Page::Day),
@@ -373,7 +451,7 @@ async fn files_that_arrive_after_the_end_win() {
         let dir = computer.root.path().join("Portal");
         let mut app = computer.at_work(&dir).await;
         type_values(&mut app).await;
-        send(&mut app, SetupMsg::FitsMe).await;
+        finish_from(&mut app, "01.01.2026").await;
         assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
         assert_eq!(app.settings.first_work_day, Some(d(2026, 1, 1)));
         let look = |app: &mut EasyHarvest| {

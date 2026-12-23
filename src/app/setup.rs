@@ -1,4 +1,4 @@
-//! The setup: the pages from the data folder to the usual working hours. Whoever has settings sees
+//! The setup: the pages from the data folder to the first balance. Whoever has settings sees
 //! at most the ones after a log out.
 //!
 //! The data folder may be that of another computer whose files are still on their way. So nothing
@@ -17,11 +17,20 @@ use super::{
     AssignmentsLoad, BootstrapConfig, EasyHarvest, EntryMsg, Message, MidnightState, Page,
     PensumMsg, SettingsMsg, Task, UnsubmittedMsg, WorkDayMsg, append_banner, load_startup_stores,
 };
+use preview::PreviewInputs;
+
 pub(crate) use folder::FolderState;
 pub(super) use folder::unfinished;
+pub use preview::Balance;
+pub(crate) use preview::Preview;
+pub use start::Since;
+pub(crate) use start::StartForm;
 pub(crate) use work::{VacationTask, Work};
 
+mod finish;
 mod folder;
+mod preview;
+mod start;
 #[cfg(test)]
 pub(super) mod tests;
 mod work;
@@ -35,8 +44,17 @@ pub(crate) enum SetupStep {
     Connect,
     /// The usual working hours.
     Work,
-    /// What was found in a folder that is set up already.
+    /// Since when to count, and what was left before that.
+    Start,
+    /// All of it with the balance, or what was found in a folder that is set up already.
     Check,
+}
+
+impl SetupStep {
+    /// Whether the page needs a connection.
+    const fn is_after_connection(self) -> bool {
+        matches!(self, Self::Work | Self::Start | Self::Check)
+    }
 }
 
 /// Why the setup is shown.
@@ -72,6 +90,13 @@ pub(crate) struct SetupState {
     pub pensum_input: String,
     pub days_input: String,
     pub task: TaskChoice,
+    pub start: StartForm,
+    pub preview: Preview,
+    /// The number of the last request for the balance; the answer of an earlier one is not used.
+    preview_gen: u64,
+    /// What that request is for; `None` when there is none.
+    previewed: Option<PreviewInputs>,
+    preview_requests: Option<iced::task::Handle>,
     pub error: Option<String>,
     /// What was found in the folder, as far as anybody has looked.
     pub folder: Option<FolderState>,
@@ -125,6 +150,16 @@ pub enum SetupMsg {
     DaysChanged(String),
     TaskPicked(TaskChoice),
     LoadTasks,
+    Since(Since),
+    OvertimeChanged(String),
+    VacationChanged(String),
+    StartDayChanged(String),
+    /// The balance, with the number of the request.
+    Previewed(u64, Result<Balance, String>),
+    /// Ask for the bookings again.
+    TryPreview,
+    /// The last button.
+    Finish,
     /// Somebody else is connected.
     NotMe,
 }
@@ -149,7 +184,6 @@ fn is_for_setup(message: &Message) -> bool {
             SettingsMsg::DataDirChanged(_)
                 | SettingsMsg::PickDataDir
                 | SettingsMsg::DataDirPicked(_)
-                | SettingsMsg::FirstWorkDayChanged(_)
         ),
         Message::Pensum(msg) => matches!(msg, PensumMsg::TryAgain | PensumMsg::StartNew),
         Message::Unsubmitted(msg) => matches!(msg, UnsubmittedMsg::CompanyLoaded(_)),
@@ -244,10 +278,11 @@ impl EasyHarvest {
         match msg {
             SetupMsg::Next => match self.setup_step() {
                 Some(SetupStep::Folder) => return self.leave_folder_page(),
-                Some(SetupStep::Check) => return self.finish_on_second_computer(),
+                Some(SetupStep::Start) => self.leave_start_page(),
+                Some(SetupStep::Check) => return self.finish(),
                 Some(SetupStep::Connect | SetupStep::Work) | None => {}
             },
-            SetupMsg::Back => self.back_to_folder(),
+            SetupMsg::Back => self.go_back(),
             SetupMsg::FitsMe => return self.on_fits_me(),
             SetupMsg::Change => self.open_work_fields(),
             SetupMsg::WeekChanged(v) => self.type_work(|setup| setup.week_input = v),
@@ -255,6 +290,13 @@ impl EasyHarvest {
             SetupMsg::DaysChanged(v) => self.type_work(|setup| setup.days_input = v),
             SetupMsg::TaskPicked(task) => self.type_work(|setup| setup.task = task),
             SetupMsg::LoadTasks => return self.load_tasks_again(),
+            SetupMsg::Since(since) => self.type_start(|start| start.since = since),
+            SetupMsg::OvertimeChanged(v) => self.type_start(|start| start.overtime_input = v),
+            SetupMsg::VacationChanged(v) => self.type_start(|start| start.vacation_input = v),
+            SetupMsg::StartDayChanged(v) => self.type_start(|start| start.day_input = v),
+            SetupMsg::Previewed(number, result) => self.on_previewed(number, result),
+            SetupMsg::TryPreview => self.forget_preview(),
+            SetupMsg::Finish => return self.finish(),
             SetupMsg::NotMe => {
                 self.setup.step = Some(SetupStep::Connect);
                 self.setup.error = None;
@@ -282,23 +324,22 @@ impl EasyHarvest {
     /// ended when the window was closed.
     pub(super) fn resume_setup(&mut self) -> Task<Message> {
         let look = self.look_into_folder();
-        let is_waiting = matches!(
-            self.setup.step,
-            Some(SetupStep::Work | SetupStep::Check) if self.client.is_none()
-        );
-        if is_waiting && !self.connect.connecting {
+        let is_later = self.setup.step.is_some_and(SetupStep::is_after_connection);
+        if is_later && self.client.is_none() && !self.connect.connecting {
             return Task::batch([look, self.connect_with_stored_token()]);
         }
         look
     }
 
-    /// After each message that can end a connection or bring the tasks.
-    pub(super) fn follow_setup(&mut self) {
-        let is_later = matches!(self.setup.step, Some(SetupStep::Work | SetupStep::Check));
+    /// After each message: it can end a connection, bring the tasks or change what the balance is
+    /// calculated from.
+    pub(super) fn follow_setup(&mut self) -> Task<Message> {
+        let is_later = self.setup.step.is_some_and(SetupStep::is_after_connection);
         if is_later && self.client.is_none() && !self.connect.connecting && self.window.visible {
             self.setup.step = Some(SetupStep::Connect);
         }
         self.preselect_task();
+        self.follow_preview().unwrap_or_else(Task::none)
     }
 
     /// Goes to the page after the connection. Whoever `is_same_person` or `is_usual_account` has

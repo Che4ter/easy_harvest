@@ -1,0 +1,264 @@
+//! The page that asks since when the app shall count, and what was left before that.
+
+use super::SetupStep;
+use crate::app::EasyHarvest;
+use crate::app::carryover_form::{
+    BroughtAlong, CarryoverFormError, typed_overtime, typed_vacation_days,
+};
+use crate::app::profile::{check_start_day, field_text, parse_first_work_day};
+use crate::app::settings::ProfileError;
+use crate::ui::month_name;
+use easy_harvest_core::state::pensum_history::Carried;
+use easy_harvest_core::time::Date;
+
+/// When somebody started at the company.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Since {
+    /// Not answered yet.
+    #[default]
+    Open,
+    /// Before the year of the page.
+    Before,
+    /// In that year or later.
+    ThisYear,
+}
+
+/// The answers of the page.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct StartForm {
+    /// The year in which the page was opened. It stays when midnight passes.
+    pub year: i32,
+    pub since: Since,
+    pub overtime_input: String,
+    pub vacation_input: String,
+    pub day_input: String,
+    pub error: Option<String>,
+}
+
+/// Why the answers were refused. `Display` is the text the page shows.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum StartError {
+    #[error("Choose when you started.")]
+    Unanswered,
+    #[error(transparent)]
+    Left(#[from] CarryoverFormError),
+    #[error(transparent)]
+    Day(#[from] ProfileError),
+    #[error("That is before {0}. Go back and choose \"Before {0}\".")]
+    Before(i32),
+}
+
+impl StartForm {
+    /// The day the app counts from, and what was left before it.
+    ///
+    /// # Errors
+    ///
+    /// - [`StartError::Unanswered`] before one of the two answers is chosen.
+    /// - [`StartError::Left`] for a figure that is missing or out of range.
+    /// - [`StartError::Day`] for a day that is missing, no date or too far ahead, and
+    ///   [`StartError::Before`] for one that belongs to the other answer.
+    pub(super) fn validate(&self, today: Date) -> Result<(Date, Option<BroughtAlong>), StartError> {
+        match self.since {
+            Since::Open => Err(StartError::Unanswered),
+            Since::Before => {
+                let left = BroughtAlong {
+                    year: self.year,
+                    overtime_hours: typed_overtime(&self.overtime_input)?,
+                    vacation_days: typed_vacation_days(&self.vacation_input)?,
+                };
+                let first = Date::new(self.year, 1, 1).ok_or(ProfileError::FirstWorkDay)?;
+                Ok((first, Some(left)))
+            }
+            Since::ThisYear => {
+                let day = parse_first_work_day(&self.day_input)?;
+                let day = day.ok_or(ProfileError::FirstWorkDay)?;
+                if day.year() < self.year {
+                    return Err(StartError::Before(self.year));
+                }
+                Ok((check_start_day(day, today)?, None))
+            }
+        }
+    }
+}
+
+/// `1 January 2026`.
+fn long_date(day: Date) -> String {
+    format!("{} {} {}", day.day(), month_name(day.month()), day.year())
+}
+
+/// `1 vacation day`, `2.5 vacation days`.
+pub(super) fn vacation_days_text(days: f64) -> String {
+    let number = short(days);
+    let unit = if number == "1" { "day" } else { "days" };
+    format!("{number} vacation {unit}")
+}
+
+/// At most two decimals, without trailing zeros.
+pub(super) fn short(value: f64) -> String {
+    field_text((value * 100.0).round() / 100.0 + 0.0)
+}
+
+fn start_sentence(first: Date, brought_along: Option<Carried>) -> String {
+    let first = long_date(first);
+    match brought_along {
+        None => format!("The app counts from {first}."),
+        Some(left) => format!(
+            "The app counts from {first}, with {} h overtime and {} from before.",
+            short(left.overtime_hours),
+            vacation_days_text(left.vacation_days)
+        ),
+    }
+}
+
+impl EasyHarvest {
+    /// Opens the page. What was typed there stays, unless it was for another year.
+    pub(super) fn open_start_page(&mut self) {
+        let year = self.now.date().year();
+        if self.setup.start.year != year {
+            self.setup.start = StartForm {
+                year,
+                ..StartForm::default()
+            };
+        }
+        self.setup.step = Some(SetupStep::Start);
+    }
+
+    /// Goes to the last page when the answers are right.
+    pub(super) fn leave_start_page(&mut self) {
+        match self.setup.start.validate(self.now.date()) {
+            Ok(_) => self.setup.step = Some(SetupStep::Check),
+            // The button waits for an answer.
+            Err(StartError::Unanswered) => {}
+            Err(e) => self.setup.start.error = Some(e.to_string()),
+        }
+    }
+
+    pub(super) fn type_start(&mut self, change: impl FnOnce(&mut StartForm)) {
+        change(&mut self.setup.start);
+        self.setup.start.error = None;
+        self.setup.error = None;
+    }
+
+    /// Since when the app counts by the settings; `None` while they do not say it.
+    pub(crate) fn known_start(&self) -> Option<String> {
+        let first = self.settings.first_work_day?;
+        Some(start_sentence(first, self.typed_before(first.year())))
+    }
+
+    /// Everything that was typed, for the last page.
+    pub(crate) fn check_sentences(&self) -> Vec<String> {
+        let (Ok(work), Ok(profile)) = (self.work(), self.confirmed_profile()) else {
+            return Vec::new();
+        };
+        let left = profile.brought_along.map(|left| left.carried());
+        let start = profile.first_work_day;
+        let days = format!("You have {} a year.", vacation_days_text(work.days.into()));
+        let mut sentences = vec![work.line(), format!("{days} {}", self.booked_on())];
+        sentences.extend(start.map(|first| start_sentence(first, left)));
+        sentences
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::pensum::tests::d;
+
+    fn form(since: Since, change: impl FnOnce(&mut StartForm)) -> StartForm {
+        let mut form = StartForm {
+            year: 2026,
+            since,
+            ..StartForm::default()
+        };
+        change(&mut form);
+        form
+    }
+
+    fn left(overtime: &str, vacation: &str) -> StartForm {
+        form(Since::Before, |form| {
+            form.overtime_input = overtime.into();
+            form.vacation_input = vacation.into();
+        })
+    }
+
+    fn day(day: &str) -> StartForm {
+        form(Since::ThisYear, |form| form.day_input = day.into())
+    }
+
+    fn refused(form: &StartForm) -> String {
+        form.validate(d(2026, 12, 23)).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn who_started_before_this_year_counts_from_january_with_what_was_left() {
+        for (overtime, vacation, hours, days) in [
+            ("12,5", "3", 12.5, 3.0),
+            ("0", "0", 0.0, 0.0),
+            (" -4.5 ", "-2", -4.5, -2.0),
+            ("1000", "100", 1000.0, 100.0),
+        ] {
+            let brought = BroughtAlong {
+                year: 2026,
+                vacation_days: days,
+                overtime_hours: hours,
+            };
+            let found = left(overtime, vacation).validate(d(2026, 12, 23)).unwrap();
+            assert_eq!(
+                found,
+                (d(2026, 1, 1), Some(brought)),
+                "{overtime} {vacation}"
+            );
+        }
+        // Midnight has passed since the page was opened.
+        let found = left("1", "1").validate(d(2027, 1, 1)).unwrap();
+        assert_eq!(found.0, d(2026, 1, 1));
+        assert_eq!(found.1.unwrap().year, 2026);
+    }
+
+    #[test]
+    fn what_was_left_is_needed_and_has_limits() {
+        for (overtime, vacation, text) in [
+            ("", "", "Enter the hours, or 0."),
+            ("x", "3", "Enter the hours, or 0."),
+            ("12.5", " ", "Enter the days, or 0."),
+            ("1001", "3", "Enter -1000 to 1000 hours."),
+            ("0", "-101", "Enter -100 to 100 days."),
+        ] {
+            assert_eq!(refused(&left(overtime, vacation)), text);
+        }
+    }
+
+    #[test]
+    fn who_started_this_year_or_later_counts_from_the_first_day() {
+        for (typed, start) in [
+            ("01.07.2026", d(2026, 7, 1)),
+            ("01.01.2026", d(2026, 1, 1)),
+            (" 23.12.2027 ", d(2027, 12, 23)),
+        ] {
+            let found = day(typed).validate(d(2026, 12, 23)).unwrap();
+            assert_eq!(found, (start, None), "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_first_day_that_cannot_be_right_is_refused() {
+        for (typed, text) in [
+            ("", "Enter the day like 01.07.2026."),
+            ("soon", "Enter the day like 01.07.2026."),
+            (
+                "1.7.26",
+                "Write the year with four digits, for example 01.05.2025.",
+            ),
+            (
+                "31.12.2025",
+                "That is before 2026. Go back and choose \"Before 2026\".",
+            ),
+            (
+                "24.12.2027",
+                "This day is more than a year away. Check the year.",
+            ),
+        ] {
+            assert_eq!(refused(&day(typed)), text, "{typed}");
+        }
+    }
+}

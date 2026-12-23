@@ -9,6 +9,7 @@ use super::profile::{ProfileSaveError, field_text, field_value};
 use super::settings_save::{SettingsSaveError, SettingsWrites};
 use super::{EasyHarvest, Message, Person, Task};
 use easy_harvest_core::holidays::YearCarryover;
+use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::state::pensum_history::{Carried, TypedVacation};
 
 #[cfg(test)]
@@ -25,15 +26,34 @@ const ALLOWED_VACATION: RangeInclusive<f64> = -100.0..=100.0;
 
 /// What `year` starts with, as somebody typed it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct BroughtAlong {
-    pub(super) year: i32,
-    pub(super) vacation_days: f64,
-    pub(super) overtime_hours: f64,
+pub(crate) struct BroughtAlong {
+    pub(crate) year: i32,
+    pub(crate) vacation_days: f64,
+    pub(crate) overtime_hours: f64,
+}
+
+impl BroughtAlong {
+    pub(super) fn carried(&self) -> Carried {
+        Carried {
+            vacation_days: self.vacation_days,
+            overtime_hours: self.overtime_hours,
+        }
+    }
+
+    /// The entry for the settings, and its days for the history. `hours` are those of the person.
+    pub(super) fn entries(&self, hours: &WorkHours) -> (YearCarryover, TypedVacation) {
+        let entry = YearCarryover::typed(self.year, self.carried(), hours);
+        let vacation = TypedVacation {
+            vacation_days: self.vacation_days,
+            holiday_hours: entry.holiday_hours,
+        };
+        (entry, vacation)
+    }
 }
 
 /// Why a typed carryover was refused. `Display` is the text the form shows.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-enum CarryoverFormError {
+pub(super) enum CarryoverFormError {
     #[error("Enter a year from {FIRST_YEAR} to {last}.")]
     Year { last: i32 },
     #[error("Enter the days, or 0.")]
@@ -62,6 +82,32 @@ pub(super) fn parse_overtime(text: &str) -> Option<f64> {
 /// Vacation in days, with a point or a comma; `None` for an empty text and beyond 100 days.
 pub(super) fn parse_vacation_days(text: &str) -> Option<f64> {
     parse_number(text, &ALLOWED_VACATION)
+}
+
+/// [`parse_overtime`] for a field.
+///
+/// # Errors
+///
+/// - [`CarryoverFormError::Overtime`] when it is no number, [`CarryoverFormError::OvertimeRange`]
+///   beyond 1000 hours.
+pub(super) fn typed_overtime(text: &str) -> Result<f64, CarryoverFormError> {
+    parse_overtime(text).ok_or(match number(text) {
+        Some(_) => CarryoverFormError::OvertimeRange,
+        None => CarryoverFormError::Overtime,
+    })
+}
+
+/// [`parse_vacation_days`] for a field.
+///
+/// # Errors
+///
+/// - [`CarryoverFormError::Vacation`] when it is no number, [`CarryoverFormError::VacationRange`]
+///   beyond 100 days.
+pub(super) fn typed_vacation_days(text: &str) -> Result<f64, CarryoverFormError> {
+    parse_vacation_days(text).ok_or(match number(text) {
+        Some(_) => CarryoverFormError::VacationRange,
+        None => CarryoverFormError::Vacation,
+    })
 }
 
 /// Gives `year` the value it had before.
@@ -97,14 +143,8 @@ impl EasyHarvest {
         );
         let typed = BroughtAlong {
             year,
-            vacation_days: parse_vacation_days(vacation).ok_or(match number(vacation) {
-                Some(_) => CarryoverFormError::VacationRange,
-                None => CarryoverFormError::Vacation,
-            })?,
-            overtime_hours: parse_overtime(overtime).ok_or(match number(overtime) {
-                Some(_) => CarryoverFormError::OvertimeRange,
-                None => CarryoverFormError::Overtime,
-            })?,
+            vacation_days: typed_vacation_days(vacation)?,
+            overtime_hours: typed_overtime(overtime)?,
         };
         Ok(self
             .typed_before(year)
@@ -116,7 +156,7 @@ impl EasyHarvest {
     }
 
     /// What the user typed for `year` earlier.
-    fn typed_before(&self, year: i32) -> Option<Carried> {
+    pub(super) fn typed_before(&self, year: i32) -> Option<Carried> {
         let entry = self.settings.carryover.get(&year)?;
         let inputs = self.year_inputs(Person::Own, year);
         inputs
@@ -208,20 +248,12 @@ impl EasyHarvest {
         typed: &BroughtAlong,
     ) -> Result<Task<Message>, ProfileSaveError> {
         let year = typed.year;
-        let carried = Carried {
-            vacation_days: typed.vacation_days,
-            overtime_hours: typed.overtime_hours,
-        };
         if self.settings_writes == SettingsWrites::Blocked {
             self.warn_settings_blocked();
             return Err(SettingsSaveError::Blocked.into());
         }
-        let entry = YearCarryover::typed(year, carried, &self.work_hours(Person::Own));
-        let vacation = TypedVacation {
-            vacation_days: typed.vacation_days,
-            holiday_hours: entry.holiday_hours,
-        };
-        let is_change = self.typed_before(year) != Some(carried);
+        let (entry, vacation) = typed.entries(&self.work_hours(Person::Own));
+        let is_change = self.typed_before(year) != Some(typed.carried());
         let mut days_before = None;
         self.change_history(|history| {
             if let Some(own) = entry_mut(history, Person::Own) {

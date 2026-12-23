@@ -4960,10 +4960,8 @@ fn saving_the_profile_unchanged_keeps_the_exact_values() {
 fn a_two_digit_year_is_refused_everywhere() {
     let text = "Write the year with four digits, for example 01.05.2025.";
     let dir = tempfile::tempdir().unwrap();
-    let mut app = after_a_log_in(dir.path());
-    app.settings_form.first_work_day_input = "1.5.25".into();
-    drop(app.update(Message::Setup(SetupMsg::FitsMe)));
-    assert_eq!(app.setup.error.as_deref(), Some(text));
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.total_weekly_hours = 41.0;
     app.fill_profile_form();
     app.settings_form.first_work_day_input = "1.5.25".into();
     drop(app.update(Message::Settings(SettingsMsg::SaveProfile)));

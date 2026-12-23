@@ -1,20 +1,27 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use super::folder::texts;
 use super::*;
 use crate::app::connect::Hosts;
 use crate::app::connect::tests::{MESA, SCIENCE, TOKEN, accounts, chell, has, nothing};
 use crate::app::drawn::drawn_on;
-use crate::app::harvest_stub::{Log, NO_ANSWER, client, finish, run, stub};
+use crate::app::harvest_stub::{
+    self, Log, NO_ANSWER, client, entry_json, entry_list, finish, run, stub,
+};
 use crate::app::pensum::tests::{d, old_folder};
 use crate::app::startup::load_token;
 use crate::app::{Clock, ConnectMsg, HarvestClient, NavMsg, Person, TeamMsg, load_start};
+use easy_harvest_core::holidays::swiss_public_holidays;
+use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::{Date, Time, Timestamp, Zone};
 use easy_harvest_store::settings as settings_file;
 use easy_harvest_store::token::fake::MemoryStore;
 
+mod balance;
+mod people;
 mod second_computer;
 mod work_page;
 
@@ -26,9 +33,8 @@ pub(in crate::app) fn open_work(app: &mut EasyHarvest) {
     }
     app.page = Page::Settings;
     app.open_work_page();
-    if app.settings_form.first_work_day_input.is_empty() {
-        app.settings_form.first_work_day_input = "01.01.2025".into();
-    }
+    // Who has none is asked for it on the page after this one.
+    app.settings.first_work_day.get_or_insert(d(2025, 1, 1));
     app.setup.task = TaskChoice::NotInTheList;
 }
 
@@ -64,6 +70,35 @@ fn projects(projects: &[(&str, &[(i64, &str)])]) -> Reply {
     (200, answer.to_string())
 }
 
+/// What Chell has booked, by day; or the status Harvest answers with.
+type Bookings = Arc<Mutex<Result<Vec<(Date, String)>, u16>>>;
+
+const VACATION: i64 = 7;
+
+/// `percent` of `weekly` hours.
+fn hours(weekly: f64, percent: f64) -> WorkHours {
+    WorkHours {
+        weekly,
+        pensum: Pensum::constant(Percentage::new(percent / 100.0).unwrap()),
+    }
+}
+
+/// Exactly the hours expected of somebody with `hours` from `start` to `end`. The first `days_off`
+/// whole days are vacation.
+fn booked(hours: &WorkHours, start: Date, end: Date, days_off: usize) -> Vec<(Date, String)> {
+    let mut left = days_off;
+    let days = std::iter::successors(Some(start), |day| day.add_days(1));
+    let days = days.take_while(|day| *day <= end);
+    days.filter_map(|day| {
+        let target = hours.target(day, &swiss_public_holidays(day.year()));
+        let is_whole = target > 0.0 && (target - hours.daily_hours(day)).abs() < 1e-9;
+        let task = if is_whole && left > 0 { VACATION } else { 1 };
+        left -= usize::from(task == VACATION);
+        (target > 0.0).then(|| (day, entry_json(1, &day.iso(), target, task, false)))
+    })
+    .collect()
+}
+
 /// A computer of Chell with its own pointer file and credential store.
 struct Computer {
     root: tempfile::TempDir,
@@ -71,6 +106,7 @@ struct Computer {
     url: String,
     log: Log,
     day: Date,
+    bookings: Bookings,
 }
 
 impl Computer {
@@ -91,7 +127,23 @@ impl Computer {
             asked[which] += 1;
             answers[n.min(answers.len() - 1)].clone()
         };
+        let bookings = Bookings::new(Mutex::new(Ok(Vec::new())));
+        let known = Arc::clone(&bookings);
         let (url, log) = stub(move |request, _| match request.path.as_str() {
+            // The running timer and the days without a submission are asked for without a start.
+            path if path.starts_with("/time_entries") && !path.contains("from=") => nothing(),
+            path if path.starts_with("/time_entries") => match &*known.lock().unwrap() {
+                Ok(entries) => {
+                    let day_of = |name: &str| {
+                        let mut parts = path.split(['?', '&']);
+                        Date::parse_iso(parts.find_map(|part| part.strip_prefix(name)).unwrap())
+                    };
+                    let (from, to) = (day_of("from=").unwrap(), day_of("to=").unwrap());
+                    let entries = entries.iter().filter(|(day, _)| (from..=to).contains(day));
+                    entry_list(&entries.map(|(_, entry)| entry.clone()).collect::<Vec<_>>())
+                }
+                Err(status) => (*status, String::new()),
+            },
             "/accounts" => next(0, &lookups),
             "/users/me" => chell(),
             path if path.starts_with("/users/me/project_assignments") => next(1, &tasks),
@@ -103,7 +155,23 @@ impl Computer {
             url,
             log,
             day: d(2026, 12, 23),
+            bookings,
         }
+    }
+
+    fn book(&self, entries: Vec<(Date, String)>) {
+        *self.bookings.lock().unwrap() = Ok(entries);
+    }
+
+    /// The years whose bookings were asked for.
+    fn years_asked(&self) -> Vec<i32> {
+        let requests = self.log.all().into_iter();
+        let entries = requests.filter(|request| {
+            request.path.starts_with("/time_entries") && request.path.contains("from=")
+        });
+        entries
+            .map(|request| harvest_stub::asked(&request).1)
+            .collect()
     }
 
     fn connected(self) -> Self {
@@ -129,6 +197,8 @@ impl Computer {
         app.clock = Clock::Fixed(at);
         app.now_stamp = at;
         app.now = zone.local(at);
+        // The instance above is of another day.
+        (app.overtime_year, app.vacation.year) = (self.day.year(), self.day.year());
         app.use_stores(stores);
         app.connect = crate::app::ConnectForm::new(&app.settings.account_id);
         app.credentials = Box::new(self.store.clone());
@@ -193,9 +263,29 @@ async fn connect_with(app: &mut EasyHarvest) {
     }
 }
 
-async fn count_from(app: &mut EasyHarvest, day: &str) {
-    let typed = SettingsMsg::FirstWorkDayChanged(day.into());
-    run(app, Message::Settings(typed)).await;
+/// Somebody who started before the year of the page, with these figures left.
+async fn say_before(app: &mut EasyHarvest, overtime: &str, vacation: &str) {
+    for msg in [
+        SetupMsg::Since(Since::Before),
+        SetupMsg::OvertimeChanged(overtime.into()),
+        SetupMsg::VacationChanged(vacation.into()),
+        SetupMsg::Next,
+    ] {
+        send(app, msg).await;
+    }
+}
+
+/// Confirms the values, counts from `day` with nothing brought along, and ends the setup.
+async fn finish_from(app: &mut EasyHarvest, day: &str) {
+    for msg in [
+        SetupMsg::FitsMe,
+        SetupMsg::Since(Since::ThisYear),
+        SetupMsg::StartDayChanged(day.into()),
+        SetupMsg::Next,
+        SetupMsg::Finish,
+    ] {
+        send(app, msg).await;
+    }
 }
 
 /// The texts of the whole page.
@@ -276,14 +366,10 @@ async fn a_new_person_ends_on_the_day_page_and_is_not_asked_again() {
     );
     // Nothing for the pages that are not there yet.
     assert!(asked.len() <= 4, "{asked:?}");
-    count_from(&mut app, "01.07.2026").await;
-    for msg in [
-        SetupMsg::Change,
-        SetupMsg::PensumChanged("80".into()),
-        SetupMsg::FitsMe,
-    ] {
+    for msg in [SetupMsg::Change, SetupMsg::PensumChanged("80".into())] {
         send(&mut app, msg).await;
     }
+    finish_from(&mut app, "01.07.2026").await;
     assert_eq!((app.setup.error.clone(), app.setup.step), (None, None));
     assert_eq!(
         (app.page.clone(), app.error_banner.clone()),
@@ -364,8 +450,7 @@ async fn nothing_is_written_into_the_folder_before_the_end() {
     assert!(files(&dir).is_empty(), "midnight: {:?}", files(&dir));
 
     assert_eq!(app.setup.step, Some(SetupStep::Work));
-    count_from(&mut app, "01.07.2026").await;
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2027").await;
     assert_eq!(
         (app.setup.error.clone(), app.page.clone()),
         (None, Page::Day)
@@ -525,8 +610,7 @@ async fn work_days_without_settings_are_told_once_and_stay() {
     send(&mut app, SetupMsg::Next).await;
     connect(&mut app).await;
     assert_eq!(files(&dir), before);
-    count_from(&mut app, "01.01.2026").await;
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2026").await;
     assert_eq!(
         (app.setup.error.clone(), app.page.clone()),
         (None, Page::Day)
@@ -574,8 +658,7 @@ async fn an_old_token_file_stays_until_the_end() {
     send(&mut app, SetupMsg::Next).await;
     connect(&mut app).await;
     assert!(file.exists());
-    count_from(&mut app, "01.01.2026").await;
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2026").await;
     assert_eq!(app.page, Page::Day);
     assert!(!file.exists() && app.old_token_notice.is_some());
     assert_eq!(computer.store.stored().as_deref(), Some(TOKEN));
@@ -612,7 +695,6 @@ async fn the_tray_offers_no_work_day_during_the_setup() {
     let mut app = computer.at_work(&computer.root.path().join("Portal")).await;
     app.sync_tray_phase();
     assert_eq!(*app.tray_phase.lock().unwrap(), None);
-    count_from(&mut app, "01.07.2026").await;
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.07.2026").await;
     assert_eq!(*app.tray_phase.lock().unwrap(), Some(WorkPhase::NotStarted));
 }
