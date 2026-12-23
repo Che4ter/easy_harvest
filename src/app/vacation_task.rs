@@ -14,29 +14,28 @@ pub(crate) const VACATION_TASK_SEARCH_ID: &str = "vacation_task_search";
 impl EasyHarvest {
     pub(super) fn recompute_task_list(&mut self) {
         let mut tasks: Vec<(i64, String, String)> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
         for pa in self.assignments.iter().filter(|p| p.is_active) {
             for ta in pa.task_assignments.iter().filter(|t| t.is_active) {
-                if seen.insert(ta.task.id) {
-                    tasks.push((
-                        ta.task.id,
-                        ta.task.name.clone(),
-                        format!("{} — {}", pa.client.name, pa.project.name),
-                    ));
-                }
+                tasks.push((
+                    ta.task.id,
+                    ta.task.name.clone(),
+                    format!("{} — {}", pa.client.name, pa.project.name),
+                ));
             }
         }
         tasks.sort_by(|a, b| a.1.cmp(&b.1));
         self.settings_form.cached_task_list = tasks;
     }
 
-    /// The tasks whose name, project or customer holds `query`; all when it is empty.
+    /// The tasks whose name, project or customer holds `query`; all when it is empty. Each task
+    /// comes once, with the first of its projects that fits.
     pub(crate) fn vacation_task_matches(&self, query: &str) -> Vec<&(i64, String, String)> {
         let query = query.trim().to_lowercase();
         let tasks = self.settings_form.cached_task_list.iter();
         let holds = |text: &str| text.to_lowercase().contains(&query);
+        let mut seen = std::collections::HashSet::new();
         tasks
-            .filter(|(_, name, project)| holds(name) || holds(project))
+            .filter(|(id, name, project)| (holds(name) || holds(project)) && seen.insert(*id))
             .collect()
     }
 

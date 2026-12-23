@@ -71,6 +71,36 @@ fn a_task_is_found_by_its_name_its_project_and_its_customer() {
     }
 }
 
+/// People search for the project they know, so the list then shows that one.
+#[test]
+fn a_task_of_several_projects_is_found_by_each_of_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = waiting(dir.path(), Page::Settings);
+    let tasks = vec![
+        assignment(10, "Test Chamber 17", 101, "Testing"),
+        assignment(11, "Old Aperture", 101, "Testing"),
+        assignment(31, "Absences", 900, "Ferien"),
+    ];
+    answer(&mut app, Ok(tasks));
+    let testing = |project| (101, "Testing", project);
+    let first = testing("Aperture Science — Test Chamber 17");
+    let ferien = (900, "Ferien", "Aperture Science — Absences");
+    for (query, expected) in [
+        ("old", vec![testing("Aperture Science — Old Aperture")]),
+        ("chamber", vec![first]),
+        // Each task once, with its first project.
+        ("testing", vec![first]),
+        ("", vec![ferien, first]),
+    ] {
+        let found = app.vacation_task_matches(query);
+        let found: Vec<_> = found
+            .iter()
+            .map(|(id, name, project)| (*id, name.as_str(), project.as_str()))
+            .collect();
+        assert_eq!(found, expected, "{query:?}");
+    }
+}
+
 /// Nobody has to guess what the task is called.
 #[tokio::test]
 async fn the_settings_list_the_tasks_until_one_is_chosen() {

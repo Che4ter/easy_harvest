@@ -57,7 +57,7 @@ pub struct SettingsFormState {
     /// Text field for `Settings::harvest_web_address`.
     pub web_address_input: String,
     pub web_address_error: Option<String>,
-    /// Cached deduped task list for `holiday_tasks_section`: (`task_id`, `task_name`, context).
+    /// Every task once per project it is used in: ID, name, customer with project.
     pub cached_task_list: Vec<(i64, String, String)>,
     /// True once the user has manually edited the weekly hours field in the wizard,
     /// preventing pensum changes from overwriting it.
