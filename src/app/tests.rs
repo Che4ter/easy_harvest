@@ -3441,6 +3441,26 @@ mod token_storage {
         assert_eq!(app.old_token_notice, None);
     }
 
+    /// The settings file can be edited by hand, and the token can come from an older version.
+    #[test]
+    fn a_stored_connection_that_cannot_be_set_up_is_told_without_the_token() {
+        let dir = tempfile::tempdir().unwrap();
+        for (token, account) in [("cake-is-a-lie\n", "1234567"), ("cake-is-a-lie", "12\n34")] {
+            let mut app = EasyHarvest::test_instance(dir.path());
+            app.settings.account_id = account.into();
+            let store = MemoryStore::with_token(token);
+            app.apply_token_load(easy_harvest_store::token::load(&store, dir.path()));
+            assert!(app.client.is_none());
+            assert_eq!(app.page, Page::Settings);
+            let notice = app.token_notice.unwrap();
+            assert!(
+                notice.starts_with("The connection to Harvest could not be set up: "),
+                "{notice}"
+            );
+            assert!(!notice.contains("cake"), "{notice}");
+        }
+    }
+
     #[test]
     fn apply_token_load_with_token_builds_client_and_opens_day() {
         let dir = tempfile::tempdir().unwrap();

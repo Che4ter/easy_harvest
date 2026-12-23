@@ -661,22 +661,11 @@ impl EasyHarvest {
         self.impersonating.or(self.harvest_user_id)
     }
 
-    /// The storage problems of `loaded` replace the earlier ones; the advice about an old
-    /// plaintext token stays until it is closed.
-    fn keep_token_notices(&mut self, loaded: &easy_harvest_store::token::TokenLoad) {
-        self.token_notice = loaded.notice();
-        if let Some(notice) = loaded.old_file_notice() {
-            self.old_token_notice = Some(notice);
-        }
-    }
-
     /// Apply the token loaded at startup: build the client, pick the first
     /// page and keep any storage problem as the token notice.
     fn apply_token_load(&mut self, loaded: easy_harvest_store::token::TokenLoad) {
         self.keep_token_notices(&loaded);
-        self.client = loaded
-            .token
-            .and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());
+        self.set_up_client(loaded.token);
         self.page = if self.client.is_some() && !self.settings.account_id.is_empty() {
             Page::Day
         } else {

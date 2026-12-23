@@ -1,9 +1,11 @@
-//! Leaving one Harvest account, by a log out or for another one, so that nothing of it reaches the next one.
+//! The client of the Harvest account in use, and leaving that account, by a log out or for another one, so that nothing of it reaches the next one.
 
 use super::{
     BillablePageState, EasyHarvest, Message, Page, ProjectTrackingPageState, Task, TeamPageState,
-    TemplateFormState, VacationPageState, append_problem_banner, startup,
+    TemplateFormState, VacationPageState, append_banner, append_problem_banner, startup,
 };
+use easy_harvest_core::secret::ApiToken;
+use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{cache, token};
 use iced::task::Handle;
@@ -36,6 +38,32 @@ pub(super) enum AccountRequest {
 }
 
 impl EasyHarvest {
+    /// The storage problems of `loaded` replace the earlier ones; the advice about an old
+    /// plaintext token stays until it is closed.
+    pub(super) fn keep_token_notices(&mut self, loaded: &token::TokenLoad) {
+        self.token_notice = loaded.notice();
+        if let Some(notice) = loaded.old_file_notice() {
+            self.old_token_notice = Some(notice);
+        }
+    }
+
+    /// Builds the client for the account of the settings with the stored token, if there is one.
+    /// The notice says why it cannot be done; it never holds the token.
+    pub(super) fn set_up_client(&mut self, token: Option<ApiToken>) {
+        let client = token.map(|token| HarvestClient::new(&token, &self.settings.account_id));
+        self.client = client.and_then(|client| {
+            client
+                .map_err(|e| {
+                    let reason = super::report(&e);
+                    append_banner(
+                        &mut self.token_notice,
+                        format!("The connection to Harvest could not be set up: {reason}"),
+                    );
+                })
+                .ok()
+        });
+    }
+
     /// `task`, stopped when the user logs out or changes the account: its answer would be taken for the next account's.
     /// It replaces an earlier request of its kind.
     pub(super) fn for_account(

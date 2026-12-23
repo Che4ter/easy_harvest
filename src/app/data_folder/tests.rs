@@ -5,7 +5,7 @@ use easy_harvest_store::Tracked;
 #[cfg(target_os = "linux")]
 use {
     super::super::settings_save::SETTINGS_UNREADABLE, crate::app::Person,
-    easy_harvest_core::secret::ApiToken,
+    easy_harvest_core::secret::ApiToken, easy_harvest_harvest::client::HarvestClient,
 };
 
 #[cfg(target_os = "linux")]
@@ -609,4 +609,21 @@ fn data_folder_change_writes_nothing() {
 #[test]
 fn wizard_data_folder_step_writes_nothing() {
     run_child("app::data_folder::tests::wizard_data_folder_step_writes_nothing_child");
+}
+
+/// The settings of the new folder can hold an account ID that no request can carry.
+#[test]
+fn a_connection_the_new_folder_cannot_set_up_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.credentials = Box::new(token::fake::MemoryStore::with_token("cake-is-a-lie"));
+    app.settings.account_id = "12\n34".into();
+    app.reconnect();
+    assert!(app.client.is_none());
+    let notice = app.token_notice.unwrap();
+    assert!(
+        notice.starts_with("The connection to Harvest could not be set up: "),
+        "{notice}"
+    );
+    assert!(!notice.contains("cake"), "{notice}");
 }

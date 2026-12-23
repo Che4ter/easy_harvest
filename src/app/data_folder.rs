@@ -6,7 +6,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::settings_save::SettingsWrites;
-use super::{EasyHarvest, HarvestClient, Message, SettingsMsg, Task};
+use super::{EasyHarvest, Message, SettingsMsg, Task};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::bootstrap::{BootstrapConfig, default_data_dir};
 use easy_harvest_store::settings::SettingsFile;
@@ -320,9 +320,7 @@ impl EasyHarvest {
         // Every store of the new folder is read after this, with its problems.
         self.forget_loaded();
         self.connect.connected_as = None;
-        self.client = loaded
-            .token
-            .and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());
+        self.set_up_client(loaded.token);
     }
 
     /// Discards the answers still on their way, loads the entries again and calculates the
