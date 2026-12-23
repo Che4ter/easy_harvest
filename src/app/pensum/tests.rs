@@ -129,6 +129,11 @@ fn state_of(dir: &Path) -> Vec<(std::path::PathBuf, std::time::SystemTime, Vec<u
     files
 }
 
+/// What is there of a file that is still being synced.
+fn half_of(text: &str) -> &str {
+    text.split_at(text.len() / 2).0
+}
+
 /// What v1.14 leaves out or an older version changes in a JSON file of the folder.
 fn edit(dir: &Path, name: &str, change: impl FnOnce(&mut serde_json::Value)) {
     let mut value = json(dir, name);
@@ -571,6 +576,8 @@ fn a_midnight_without_a_change_writes_no_file() {
     let dir = old_folder();
     let mut app = started(dir.path());
     plan(&mut app, Person::Own, d(2025, 6, 1), 50.0);
+    // No past year has its mark, so that is settled at once.
+    drop(app.start_carryover_job(Person::Own));
     let before = state_of(dir.path());
     for day in 16..=20 {
         read_clock_on(&mut app, d(2025, 1, day));
@@ -635,7 +642,9 @@ async fn a_new_year_starts_no_job_without_an_account_or_a_usable_history() {
 fn a_midnight_within_the_year_starts_no_job() {
     let dir = old_folder();
     let mut app = started_on(dir.path(), d(2026, 1, 15));
-    calculate(&mut app, Person::Own, &[2026]);
+    for who in [Person::Own, SAM] {
+        calculate(&mut app, who, &[2026]);
+    }
     let number = app.carryover_jobs.last_number;
     read_clock_on(&mut app, d(2026, 1, 16));
     assert_eq!(app.carryover_jobs.last_number, number);
@@ -821,5 +830,6 @@ mod folder;
 mod form;
 mod form_text;
 mod members;
+mod other_computer;
 mod removed;
 mod unusable;

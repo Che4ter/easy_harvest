@@ -102,13 +102,20 @@ fn copy_carryover(
 impl EasyHarvest {
     /// The pensum an older version wrote into the old field, until the user has dealt with it.
     pub(crate) fn pensum_changed_outside(&self, who: Person) -> Option<Percentage> {
-        let person = self.person_pensum(who)?;
-        let share = match who {
-            Person::Own if self.pensum.settings_known => self.settings.work_percentage,
-            Person::Own => return None,
-            Person::Member(id) => self.team_settings.member(id)?.work_percentage,
-        };
-        changed_outside(person, share, self.now.date())
+        changed_outside(
+            self.person_pensum(who)?,
+            self.old_field(who)?,
+            self.now.date(),
+        )
+    }
+
+    /// The old percentage field of `who`; `None` while it is not known.
+    pub(super) fn old_field(&self, who: Person) -> Option<f64> {
+        match who {
+            Person::Own if self.pensum.settings_known => Some(self.settings.work_percentage),
+            Person::Own => None,
+            Person::Member(id) => Some(self.team_settings.member(id)?.work_percentage),
+        }
     }
 
     /// Makes the old percentage field hold today's pensum, in memory.

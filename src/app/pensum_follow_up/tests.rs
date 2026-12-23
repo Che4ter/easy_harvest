@@ -1390,17 +1390,24 @@ const ENDS: [End; 7] = [
         drop(app.update(Message::Settings(SettingsMsg::SaveProfile)));
     }),
     ("a change of another computer", OWN, |app, _| {
-        let file = app.settings.data_dir.join("pensum_history.json");
-        let text = std::fs::read_to_string(&file).unwrap();
-        let mut history: serde_json::Value = serde_json::from_str(&text).unwrap();
-        history["own"]["changes"]["2025-06-01"] = serde_json::json!({ "percentage": 0.5 });
-        std::fs::write(file, history.to_string()).unwrap();
-        app.reread_history().unwrap();
+        change_on_another_computer(app, |own| {
+            own["changes"]["2025-06-01"] = serde_json::json!({ "percentage": 0.5 });
+        });
+        app.follow_other_computers(app.now.date());
     }),
     ("removing the member", SAM, |app, _| {
         drop(app.update(Message::Team(TeamMsg::RemoveMember(9))));
     }),
 ];
+
+/// What another computer writes into the history file for the user.
+fn change_on_another_computer(app: &EasyHarvest, change: impl FnOnce(&mut serde_json::Value)) {
+    let file = app.settings.data_dir.join("pensum_history.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut history: serde_json::Value = serde_json::from_str(&text).unwrap();
+    change(&mut history["own"]);
+    std::fs::write(file, history.to_string()).unwrap();
+}
 
 fn end_named(name: &str) -> fn(&mut EasyHarvest, &Path) {
     let (_, _, end) = ENDS.into_iter().find(|(end, ..)| *end == name).unwrap();

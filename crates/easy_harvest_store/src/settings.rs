@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::StoreError;
 use super::io::{CorruptFile, LoadProblem, Loaded};
-use super::tracked::{Seen, write_changes};
+use super::tracked::{NotTakenOver, Seen, read_changes, write_changes};
 use easy_harvest_core::state::settings::Settings;
 
 fn settings_path(data_dir: &Path) -> PathBuf {
@@ -79,12 +79,31 @@ pub fn save_changes(
     seen: &mut Seen,
 ) -> Result<Option<CorruptFile>, StoreError> {
     let path = settings_path(&settings.data_dir);
-    let (mut saved, corrupt) = write_changes::<Settings>(&path, seen, settings, |_| None)?;
-    saved.data_dir = std::mem::take(&mut settings.data_dir);
-    saved.autostart = settings.autostart;
-    *settings = saved.normalized();
+    let (saved, corrupt) = write_changes::<Settings>(&path, seen, settings, |_| None)?;
+    follow_file(settings, saved);
     *seen = Seen::of(settings);
     Ok(corrupt)
+}
+
+/// Take over what another session wrote into `settings.json`, without writing it. Changes since
+/// `seen` stay.
+///
+/// # Errors
+///
+/// As [`super::Tracked::take_over`]; both values stay then.
+pub fn take_over(settings: &mut Settings, seen: &mut Seen) -> Result<(), NotTakenOver> {
+    let path = settings_path(&settings.data_dir);
+    let (merged, theirs) = read_changes::<Settings>(&path, seen, settings)?;
+    follow_file(settings, merged);
+    *seen = theirs;
+    Ok(())
+}
+
+/// Replaces `settings` by `merged`, but for what belongs to this computer.
+fn follow_file(settings: &mut Settings, mut merged: Settings) {
+    merged.data_dir = std::mem::take(&mut settings.data_dir);
+    merged.autostart = settings.autostart;
+    *settings = merged.normalized();
 }
 
 /// Write all of the settings to `settings.json` in their data folder, creating the folder: for

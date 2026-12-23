@@ -8,7 +8,7 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use super::pensum::{
-    Basis, HistorySaveError, entry_mut, is_outdated, is_same, mark_everything, mark_from,
+    Arrived, Basis, HistorySaveError, entry_mut, is_outdated, is_same, mark_everything, mark_from,
     mark_outdated, mark_superseded, old_carryover, typed_years,
 };
 use super::person::YearInputs;
@@ -341,9 +341,8 @@ impl EasyHarvest {
         if let (Some(person), Some((current, _))) = (self.person_pensum(who), current)
             && is_outdated(person, current)
         {
-            // Without a change of our own a save only takes over what the file holds.
-            self.save_settings_or_warn();
-            self.save_team_or_warn();
+            self.take_over_settings();
+            self.take_over_team();
         }
     }
 
@@ -355,16 +354,61 @@ impl EasyHarvest {
     }
 
     /// After the date moved forward from `previous`: a new year makes the last one a past year
-    /// for everyone, and on any other day the failed jobs are tried again.
-    pub(super) fn follow_day_with_carryover_jobs(&mut self, previous: Date) -> Task<Message> {
+    /// for everyone, and on any other day the failed jobs are tried again, with those that are due
+    /// after what `arrived`.
+    pub(super) fn follow_day_with_carryover_jobs(
+        &mut self,
+        previous: Date,
+        arrived: &Arrived,
+    ) -> Task<Message> {
         if self.harvest_user_id.is_none() {
             return Task::none();
         }
         if self.now.date().year() > previous.year() {
             return self.start_carryover_jobs();
         }
-        let failed = self.carryover_jobs.failed.clone();
-        self.start_carryover_jobs_of(|who| failed.contains(who))
+        let mut wanted = self.carryover_jobs.failed.clone();
+        wanted.extend(self.due_carryover_jobs(arrived));
+        self.start_carryover_jobs_of(|who| wanted.contains(who))
+    }
+
+    /// Starts the jobs that are due after what `arrived`.
+    pub(super) fn start_due_carryover_jobs(&mut self, arrived: &Arrived) -> Task<Message> {
+        if self.harvest_user_id.is_none() {
+            return Task::none();
+        }
+        let due = self.due_carryover_jobs(arrived);
+        self.start_carryover_jobs_of(|who| due.contains(who))
+    }
+
+    /// Those who have a mark or miss a year, unless their job runs already or the last one failed
+    /// today; after a mark that `arrived` in any case.
+    fn due_carryover_jobs(&self, arrived: &Arrived) -> Vec<Person> {
+        let members = self.team_settings.members.iter();
+        members
+            .map(|member| Person::Member(member.harvest_user_id))
+            .chain([Person::Own])
+            .filter(|who| arrived.marked.contains(who) || self.is_carryover_job_due(*who))
+            .collect()
+    }
+
+    fn is_carryover_job_due(&self, who: Person) -> bool {
+        let jobs = &self.carryover_jobs;
+        if jobs.running.contains_key(&who) || jobs.failed.contains(&who) {
+            return false;
+        }
+        let (Some(person), Some((current, old))) = (
+            self.person_pensum(who),
+            old_carryover(who, &self.settings, &self.team_settings),
+        ) else {
+            return false;
+        };
+        let start = current.first_work_day;
+        let years = years_to_compute(person, &typed_years(old), start, self.now.date().year());
+        person.recalculate_from.is_some()
+            || years
+                .iter()
+                .any(|year| !person.carryover.contains_key(&(year + 1)))
     }
 
     /// Starts the jobs of the members after team lead mode was switched on: while it is off, nothing
@@ -548,6 +592,19 @@ impl EasyHarvest {
             && self
                 .person_pensum(who)
                 .is_some_and(|person| person.recalculate_from.is_some())
+    }
+
+    /// [`Self::reload_shown_balance`] of everyone for whom other figures `arrived`.
+    pub(super) fn reload_changed_balances(&mut self, arrived: &Arrived) -> Task<Message> {
+        if self.harvest_user_id.is_none() {
+            return Task::none();
+        }
+        // Someone who is not in the team has no card.
+        let is_known = |who| old_carryover(who, &self.settings, &self.team_settings).is_some();
+        let mut people = arrived.changed.clone();
+        people.retain(|&who| is_known(who));
+        let loads = people.into_iter().map(|who| self.reload_shown_balance(who));
+        Task::batch(loads.collect::<Vec<_>>())
     }
 
     /// Loads the balance of `who` again where it is on screen; the other pages load when they are

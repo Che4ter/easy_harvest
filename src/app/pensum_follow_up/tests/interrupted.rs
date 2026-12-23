@@ -301,3 +301,47 @@ async fn a_booking_edited_by_hand_is_known_again_from_the_next_press_on() {
     ];
     assert_eq!(lines(&app, OWN), listed);
 }
+
+fn past_days() -> [Held; 3] {
+    [
+        held(1, "2024-08-05", 8.2),
+        held(2, "2024-08-06", 8.2),
+        held(3, "2024-08-07", 8.2),
+    ]
+}
+
+/// The other computer calculated with the bookings as they were half way, and removed the mark.
+#[tokio::test]
+async fn a_correction_keeps_its_mark_when_another_computer_removed_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, _) = harvest(&past_days(), None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.07.2024", "80").await;
+    let correction = app.update(Message::Pensum(CORRECT));
+    assert_eq!(mark(&app), Some(2024));
+    until_sent(&mut app, correction, &log, 1).await;
+    change_on_another_computer(&app, |own| {
+        own.as_object_mut().unwrap().remove("recalculate_from");
+    });
+    drop(app.update(Message::TrayToggle));
+    assert_eq!(mark(&app), Some(2024));
+    assert!(app.is_correcting_bookings(), "it goes on");
+}
+
+/// Another computer changed the pensum: the correction ends, and what it changed so far counts.
+#[tokio::test]
+async fn a_change_of_another_computer_ends_the_correction_and_starts_the_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, _) = harvest(&past_days(), None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.07.2024", "80").await;
+    let correction = app.update(Message::Pensum(CORRECT));
+    until_sent(&mut app, correction, &log, 1).await;
+    change_on_another_computer(&app, |own| {
+        own["changes"]["2025-06-01"] = serde_json::json!({ "percentage": 0.5 });
+    });
+    drop(app.update(Message::TrayToggle));
+    assert!(!app.is_correcting_bookings());
+    assert_eq!(mark(&app), Some(2024));
+    assert!(app.is_carryover_updating(OWN));
+}

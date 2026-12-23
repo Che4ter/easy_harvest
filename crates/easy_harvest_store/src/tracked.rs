@@ -120,23 +120,16 @@ impl<T: Stored> Tracked<T> {
     }
 
     /// Take over what other sessions wrote into the store's file in `data_dir`, without writing
-    /// it. Changes of this session that are not saved yet stay. A file that is missing or cannot
-    /// be used changes nothing: the next save reports it.
-    pub fn take_over(&mut self, data_dir: &Path) {
-        let Ok(Some(text)) = io::read(&data_dir.join(T::FILE_NAME)) else {
-            return;
-        };
-        let (Ok(raw), Ok(theirs), Ok(mine)) = (
-            serde_json::from_str::<Value>(&text),
-            serde_json::from_str::<T>(&text),
-            serde_json::to_value(&self.value),
-        ) else {
-            return;
-        };
-        if let Ok(value) = serde_json::from_value(merge(&self.seen.0, &mine, raw)) {
-            self.value = value;
-            self.seen = Seen::of(&theirs);
-        }
+    /// it. Changes of this session that are not saved yet stay.
+    ///
+    /// # Errors
+    ///
+    /// - Returns [`NotTakenOver`] when the file is missing or cannot be used; the store stays as
+    ///   it is and no backup is made.
+    pub fn take_over(&mut self, data_dir: &Path) -> Result<(), NotTakenOver> {
+        let path = data_dir.join(T::FILE_NAME);
+        (self.value, self.seen) = read_changes(&path, &self.seen, &self.value)?;
+        Ok(())
     }
 
     /// Save this session's changes to the store's file in `data_dir`. Afterwards the store also
@@ -159,6 +152,35 @@ impl<T: Stored> Tracked<T> {
         self.value = value;
         Ok(corrupt)
     }
+}
+
+/// Why nothing was taken over from a file. It may be on its way from another computer.
+#[derive(Debug, thiserror::Error)]
+pub enum NotTakenOver {
+    /// There is no file.
+    #[error("the file is missing")]
+    Missing,
+    /// The file exists but cannot be read.
+    #[error(transparent)]
+    Unreadable(#[from] StoreError),
+    /// The file does not hold the store. The cause can quote the file, so the text leaves it out.
+    #[error("the file is damaged")]
+    Damaged(#[from] serde_json::Error),
+}
+
+/// Reads the file at `path` and applies the changes from `seen` to `mine` to it, without writing
+/// it. Returns the result and what the file holds.
+pub(crate) fn read_changes<T: Serialize + DeserializeOwned>(
+    path: &Path,
+    seen: &Seen,
+    mine: &T,
+) -> Result<(T, Seen), NotTakenOver> {
+    let text = io::read(path)?.ok_or(NotTakenOver::Missing)?;
+    let raw = serde_json::from_str::<Value>(&text)?;
+    let theirs = Seen::of(&serde_json::from_str::<T>(&text)?);
+    let mine = serde_json::to_value(mine)?;
+    let value = serde_json::from_value(merge(&seen.0, &mine, raw))?;
+    Ok((value, theirs))
 }
 
 /// A store's file as read just now.
@@ -283,25 +305,32 @@ mod tests {
         let (mut a, mut b) = (load(dir.path()), load(dir.path()));
         add(&mut a, "a");
         a.save(dir.path()).unwrap();
-        b.take_over(dir.path());
+        b.take_over(dir.path()).unwrap();
         assert_eq!(reasons(&b), [(0, "a")]);
 
         add(&mut b, "b");
         a.adjustments_for_mut(2025).clear();
         a.save(dir.path()).unwrap();
         let written = std::fs::read(&path).unwrap();
-        b.take_over(dir.path());
+        b.take_over(dir.path()).unwrap();
         assert_eq!(reasons(&b), [(1, "b")]);
         assert_eq!(std::fs::read(&path).unwrap(), written);
         b.save(dir.path()).unwrap();
         assert_eq!(reasons(&load(dir.path())), [(1, "b")]);
 
-        for unusable in [Some("damaged"), None] {
+        // The last bytes are no text, like a file that is locked or not downloaded yet.
+        for unusable in [Some(&b"{\"next_id\": 7, \"ye"[..]), Some(&[0xff]), None] {
             match unusable {
-                Some(text) => std::fs::write(&path, text).unwrap(),
+                Some(bytes) => std::fs::write(&path, bytes).unwrap(),
                 None => std::fs::remove_file(&path).unwrap(),
             }
-            b.take_over(dir.path());
+            let problem = b.take_over(dir.path()).unwrap_err();
+            let is_expected = match unusable {
+                Some([0xff]) => matches!(problem, NotTakenOver::Unreadable(_)),
+                Some(_) => matches!(problem, NotTakenOver::Damaged(_)),
+                None => matches!(problem, NotTakenOver::Missing),
+            };
+            assert!(is_expected, "{problem:?}");
             assert_eq!(reasons(&b), [(1, "b")], "{unusable:?}");
         }
         let files = std::fs::read_dir(dir.path()).unwrap().count();

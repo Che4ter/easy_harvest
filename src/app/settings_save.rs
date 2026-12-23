@@ -48,7 +48,9 @@ pub(super) enum SettingsSaveError {
 }
 
 /// The values the profile form shows and the balances are computed from.
-fn profile_of(settings: &Settings) -> (u64, u64, u32, Option<Date>) {
+type Profile = (u64, u64, u32, Option<Date>);
+
+fn profile_of(settings: &Settings) -> Profile {
     (
         settings.total_weekly_hours.to_bits(),
         settings.work_percentage.to_bits(),
@@ -73,13 +75,32 @@ impl EasyHarvest {
         )?;
         append_problem_banner(&mut self.error_banner, corrupt.map(LoadProblem::Corrupt));
         self.reread_history_if_changed_outside();
-        // Another computer changed the profile meanwhile: show and use its values.
-        if profile_of(&self.settings) != profile {
+        self.follow_other_profile(profile);
+        Ok(())
+    }
+
+    /// Takes over what other computers wrote into `settings.json`, without writing it. A file that
+    /// is missing or cannot be used changes nothing: the next save reports it.
+    pub(super) fn take_over_settings(&mut self) {
+        if self.settings_writes == SettingsWrites::Blocked {
+            return;
+        }
+        let profile = profile_of(&self.settings);
+        let read =
+            easy_harvest_store::settings::take_over(&mut self.settings, &mut self.settings_seen);
+        if let Err(e) = read {
+            tracing::warn!(error = %e, "could not read the settings again");
+        }
+        self.follow_other_profile(profile);
+    }
+
+    /// Shows and uses the profile in the settings when another computer changed it from `before`.
+    fn follow_other_profile(&mut self, before: Profile) {
+        if profile_of(&self.settings) != before {
             self.fill_profile_form();
             self.recompute_expected_hours();
             self.recompute_vacation_summary();
         }
-        Ok(())
     }
 
     /// Add [`SETTINGS_UNREADABLE`] to the error banner unless it shows already.

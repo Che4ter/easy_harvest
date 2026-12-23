@@ -87,11 +87,12 @@ async fn the_line_of_the_team_stays_until_no_member_is_left_with_a_failure() {
 /// Harvest answered, but the file cannot be written on that day.
 #[tokio::test]
 async fn an_answer_that_was_not_saved_is_asked_for_again_the_next_day() {
-    for (who, id) in [(Person::Own, 1), (SAM, 9)] {
+    for (who, id, other) in [(Person::Own, 1, SAM), (SAM, 9, Person::Own)] {
         let dir = tempfile::tempdir().unwrap();
         let (url, log) = stub(|_, _| entry_list(&[]));
         let mut app = app(dir.path(), &url, 2024);
         know(&mut app, who, &[]);
+        know(&mut app, other, &[(2025, result(0.0, 0.0))]);
         let task = app.start_carryover_job(who);
         let file = dir.path().join("pensum_history.json");
         let history = std::fs::read(&file).unwrap();

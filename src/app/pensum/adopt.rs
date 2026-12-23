@@ -40,6 +40,8 @@ pub struct PensumState {
     pub(super) history: Result<Tracked<PensumHistory>, HistoryProblem>,
     /// The history was found in its file or written to it.
     pub(super) in_file: bool,
+    /// The banner said that the file is missing or cannot be used now, and it still is so.
+    pub(super) is_loss_told: bool,
     /// The settings were read from a file or entered by the user. Defaults in place of a file
     /// that is missing or unusable say nothing about anybody and are never taken over.
     pub(super) settings_known: bool,
@@ -76,6 +78,7 @@ impl PensumState {
         Self {
             history: problem.map_or(Ok(history), Err),
             in_file,
+            is_loss_told: false,
             settings_known,
             unsaved: OldFieldsChanged::default(),
             own_before: None,
@@ -83,6 +86,12 @@ impl PensumState {
             follow_ups: HashMap::new(),
             booked_parts: BookedParts::new(),
         }
+    }
+
+    /// Has the next look at a history file that cannot be used told again: the banner is about to
+    /// be cleared.
+    pub(in crate::app) fn tell_loss_again(&mut self) {
+        self.is_loss_told = false;
     }
 
     /// Says whether the settings are real; returns what was known before.

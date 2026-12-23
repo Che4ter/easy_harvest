@@ -49,6 +49,11 @@ impl EasyHarvest {
         let Some(previous) = self.refresh_now() else {
             return self.handle(message);
         };
+        // A planned pensum may be in force now, and other computers were used meanwhile.
+        let arrived = self.follow_other_computers(previous);
+        if matches!(message, Message::Nav(NavMsg::PageChanged(_))) {
+            self.pensum.tell_loss_again();
+        }
         // Planned vacation turns into used vacation, and so on.
         self.mark_booked_pages_stale();
         let may_follow = self.shows_idle_day(previous) && !chooses_date(&message);
@@ -58,8 +63,9 @@ impl EasyHarvest {
         } else {
             Task::none()
         };
-        let jobs = self.follow_day_with_carryover_jobs(previous);
-        Task::batch([task, follow, self.reload_stale_page(), jobs])
+        let jobs = self.follow_day_with_carryover_jobs(previous, &arrived);
+        let balances = self.reload_changed_balances(&arrived);
+        Task::batch([task, follow, self.reload_stale_page(), jobs, balances])
     }
 
     fn handle(&mut self, message: Message) -> Task<Message> {
@@ -258,9 +264,11 @@ impl EasyHarvest {
         }
     }
 
-    /// Focuses the window, or reopens it with an unsubmitted check when it was closed.
+    /// Focuses the window, or reopens it with an unsubmitted check when it was closed. Other
+    /// computers may have been used while it was away.
     fn on_tray_toggle(&mut self) -> Task<Message> {
-        if let Some(id) = self.window_id {
+        let followed = self.follow_other_computers_on_page();
+        let shown = if let Some(id) = self.window_id {
             // Window exists — bring it to front.
             window::gain_focus(id)
         } else {
@@ -279,7 +287,8 @@ impl EasyHarvest {
                 self.update_unsubmitted(UnsubmittedMsg::Check { force: false }),
                 day,
             ])
-        }
+        };
+        Task::batch([followed, shown])
     }
 
     /// Starts downloading the update binary.
@@ -442,6 +451,8 @@ impl EasyHarvest {
         self.pensum.edit = None;
         self.error_banner = None;
         self.project_tracking.drag = None;
+        let arrived = self.follow_other_computers(self.now.date());
+        let jobs = self.start_due_carryover_jobs(&arrived);
         let task = if page == Page::Settings {
             // Refresh profile inputs from current settings
             self.fill_profile_form();
@@ -464,7 +475,7 @@ impl EasyHarvest {
             self.dispatch_page_load(&page)
         };
         self.page = page;
-        task
+        Task::batch([task, jobs])
     }
 
     pub(super) fn update_navigation(&mut self, msg: NavMsg) -> Task<Message> {

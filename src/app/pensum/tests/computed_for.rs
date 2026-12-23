@@ -227,36 +227,38 @@ fn adding_a_member_with_old_settings_marks_nobody() {
 }
 
 /// The other computer calculates the same values again, so this app has no reason to save, and
-/// with that to read, its settings.
+/// with that to read, its settings. Midnight and a job compare, so they read them first.
 #[test]
 fn midnight_after_a_member_was_saved_with_old_settings_marks_nobody() {
-    let dir = old_folder();
-    let [mut here, mut there] = two_computers(dir.path(), d(2025, 1, 15));
-    let years = here.person_pensum(Person::Own).unwrap().carryover.clone();
-    correct_first_work_day(&mut there);
-    there
-        .change_history(|history| {
-            let own = history.own.as_mut().unwrap();
-            own.carryover = years;
-            own.recalculate_from = None;
-            own.computed_for = Some(ComputedFor {
-                first_work_day: Some(d(2024, 6, 1)),
-                weekly_hours: 41.0,
-            });
-        })
-        .unwrap();
-    there.copy_pensum_to_old_fields();
-    let calculated = json(dir.path(), HISTORY)["own"].clone();
+    let midnight: fn(&mut EasyHarvest) = |app| read_clock_on(app, d(2025, 1, 16));
+    let job: fn(&mut EasyHarvest) = |app| {
+        assert_eq!(app.start_carryover_job(Person::Own).units(), 0);
+    };
+    for compare in [midnight, job] {
+        let dir = old_folder();
+        let [mut here, mut there] = two_computers(dir.path(), d(2025, 1, 15));
+        let years = here.person_pensum(Person::Own).unwrap().carryover.clone();
+        correct_first_work_day(&mut there);
+        there
+            .change_history(|history| {
+                let own = history.own.as_mut().unwrap();
+                own.carryover = years;
+                own.recalculate_from = None;
+                own.computed_for = Some(ComputedFor {
+                    first_work_day: Some(d(2024, 6, 1)),
+                    weekly_hours: 41.0,
+                });
+            })
+            .unwrap();
+        there.copy_pensum_to_old_fields();
+        let calculated = json(dir.path(), HISTORY)["own"].clone();
 
-    drop(set_in_force(&mut here, SAM, "70"));
-    read_clock_on(&mut here, d(2025, 1, 16));
-    assert_eq!(here.settings.first_work_day, Some(d(2023, 3, 1)));
-    assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
-
-    // A job compares, so it reads the settings first.
-    assert_eq!(here.start_carryover_job(Person::Own).units(), 0);
-    assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
-    assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
+        drop(set_in_force(&mut here, SAM, "70"));
+        assert_eq!(here.settings.first_work_day, Some(d(2023, 3, 1)));
+        compare(&mut here);
+        assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
+        assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
+    }
 }
 
 #[test]

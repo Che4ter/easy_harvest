@@ -13,6 +13,7 @@ pub(super) use marks::{
     typed_years,
 };
 use old_fields::{changed_outside, old_share};
+pub(super) use other_computers::Arrived;
 
 use super::profile::percentage_text;
 use super::startup::{append_banner_once, remove_banner_lines};
@@ -29,6 +30,7 @@ mod adopt;
 mod form;
 mod marks;
 mod old_fields;
+mod other_computers;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -317,46 +319,6 @@ impl EasyHarvest {
         self.fill_profile_form();
     }
 
-    /// After the date moved forward from `previous`: a planned change may be in force now.
-    pub(super) fn follow_pensum_since(&mut self, previous: Date) {
-        let before = self.work_hours(Person::Own).pensum.at(previous);
-        self.take_over_team();
-        self.bring_pensum_up_to_date(|_| {});
-        // The wizard shows the hours of the pensum that was in force before.
-        if self.wizard_step == 2 && self.pensum_today(Person::Own) != before {
-            self.fill_profile_form();
-        }
-    }
-
-    /// After a save that also read what others wrote: an old field changed by nobody here may
-    /// come from this version on another computer, which wrote the history first.
-    pub(super) fn reread_history_if_changed_outside(&mut self) {
-        let members = self.team_settings.members.iter();
-        let mut people = members
-            .map(|m| Person::Member(m.harvest_user_id))
-            .chain([Person::Own]);
-        if !people.any(|who| self.pensum_changed_outside(who).is_some()) {
-            return;
-        }
-        if let Err(e) = self.reread_history() {
-            tracing::warn!(error = %e, "could not read the pensum history again");
-        }
-    }
-
-    /// Takes over what other computers wrote into the history file.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::change_history`].
-    pub(super) fn reread_history(&mut self) -> Result<(), HistorySaveError> {
-        let Ok(history) = &mut self.pensum.history else {
-            return Err(HistorySaveError::Unusable);
-        };
-        // Without a change of our own the save only takes over what the file holds.
-        save_store(history, &self.settings.data_dir, &mut self.error_banner)?;
-        Ok(())
-    }
-
     pub(super) fn update_pensum(&mut self, msg: PensumMsg) -> Task<Message> {
         match msg {
             PensumMsg::AddOpen(who) => self.open_new_pensum(who),
@@ -449,12 +411,14 @@ impl EasyHarvest {
     /// Starts the history of a member who is about to be added, also when an earlier one with
     /// this id exists. Returns `false` when that could not be saved.
     pub(super) fn add_member_pensum(&mut self, id: i64, start: Percentage) -> bool {
-        // Another computer may have written an entry back: only a known one is replaced.
-        let read = self.reread_history();
-        self.warn_history_not_saved(read)
-            && self.change_history_or_warn(|history| {
-                history.members.insert(id, constant(start));
-            })
+        // Another computer may have written an entry back: only a known one is replaced. A file
+        // that cannot be used is a matter of the save.
+        if let Err(e) = self.take_over_history() {
+            tracing::warn!(error = %e, "could not read the pensum history again");
+        }
+        self.change_history_or_warn(|history| {
+            history.members.insert(id, constant(start));
+        })
     }
 
     /// Removes the history of a member who is not in the team file any more. An entry left in a

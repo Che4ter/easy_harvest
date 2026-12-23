@@ -25,4 +25,4 @@ pub mod token;
 pub mod tracked;
 
 pub use error::StoreError;
-pub use tracked::{Seen, Tracked};
+pub use tracked::{NotTakenOver, Seen, Tracked};

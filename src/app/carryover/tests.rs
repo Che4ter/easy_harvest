@@ -469,9 +469,12 @@ async fn log_out_forgets_a_failed_job() {
     assert_eq!(years_asked(&log, 0), [(1, 2023)]);
     let client = app.client.clone();
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    // Someone is signed in again and has all years; their own start does what is needed.
+    let years = [2024, 2025].map(|year| (year, result(0.0, 0.0)));
+    know(&mut app, Person::Own, &years);
+    know(&mut app, SAM, &years);
     let before = log.all().len();
     read_clock(&mut app, 16).await;
-    // Someone is signed in again; their own start does what is needed.
     app.client = client;
     app.harvest_user_id = Some(1);
     read_clock(&mut app, 17).await;
