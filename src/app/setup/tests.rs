@@ -22,6 +22,7 @@ use easy_harvest_store::token::fake::MemoryStore;
 
 mod balance;
 mod change_links;
+mod figures;
 mod folder_page;
 mod last_page;
 mod other_account;

@@ -40,7 +40,7 @@ fn previewed(app: &EasyHarvest) -> Balance {
 
 /// Presses "Start" and compares the pages with page 5: today is booked exactly, so it changes
 /// nothing. Returns what they show.
-async fn start_and_compare(app: &mut EasyHarvest) -> (f64, f64) {
+pub(super) async fn start_and_compare(app: &mut EasyHarvest) -> (f64, f64) {
     let said = previewed(app);
     send(app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), step(app).0), (None, None));
@@ -68,7 +68,7 @@ async fn again_on(computer: &mut Computer, dir: &Path, day: (i32, u32, u32)) -> 
 }
 
 /// What Chell enters on pages 1 and 2.
-async fn new_person(computer: &Computer) -> (std::path::PathBuf, EasyHarvest) {
+pub(super) async fn new_person(computer: &Computer) -> (std::path::PathBuf, EasyHarvest) {
     let dir = computer.root.path().join("Portal");
     let app = computer.at_work(&dir).await;
     (dir, app)

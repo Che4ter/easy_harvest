@@ -5,14 +5,14 @@ use super::second_computer::{HISTORY, SETTINGS, arrive, first_computer};
 use super::*;
 
 const ADJUSTMENTS: &str = "overtime_adjustments.json";
-const UNUSUAL: &str = "That is unusual. Check the start day, the hours and the pensum.";
+pub(super) const UNUSUAL: &str = "That is unusual. Check the start day, the hours and the pensum.";
 
 fn tick() -> Message {
     Message::WorkDay(WorkDayMsg::Tick)
 }
 
 /// `hours` of overtime are paid out in cake on 1 October 2026.
-fn write_adjustment(dir: &Path, hours: f64) {
+pub(super) fn write_adjustment(dir: &Path, hours: f64) {
     let text = format!(
         r#"{{"next_id":1,"years":{{"2026":[{{"id":0,"date":"2026-10-01","hours":{hours:?},"reason":"Paid in cake"}}]}}}}"#
     );
@@ -182,4 +182,37 @@ async fn start_does_not_wait_forever_for_the_balance() {
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
     let saved = settings_file::read(&dir).unwrap();
     assert_eq!(saved.carryover[&2026].overtime_hours, 12.5);
+}
+
+/// Enter is the orange button, but nobody confirms values on page 3 without reading them.
+#[tokio::test]
+async fn enter_is_the_main_button_from_page_4_on() {
+    let computer = Computer::new();
+    let mut app = computer.at_work(&computer.root.path().join("Portal")).await;
+    let at = |app: &EasyHarvest| (app.setup.step, app.is_next_on_enter());
+    assert_eq!(at(&app), (Some(SetupStep::Work), false));
+    send(&mut app, SetupMsg::FitsMe).await;
+    assert_eq!(at(&app), (Some(SetupStep::Start), true));
+    for msg in [
+        SetupMsg::Since(Since::Before),
+        SetupMsg::OvertimeChanged("12.5".into()),
+        SetupMsg::VacationChanged("3".into()),
+    ] {
+        send(&mut app, msg).await;
+    }
+    let is_next = |messages: &[Message]| matches!(messages, [Message::Setup(SetupMsg::Next)]);
+    for field in ["12.5", "3"] {
+        let messages = enter_in(&app, field).await;
+        assert!(is_next(&messages), "{field}: {messages:?}");
+    }
+    send(&mut app, SetupMsg::Since(Since::ThisYear)).await;
+    send(&mut app, SetupMsg::StartDayChanged("01.07.2026".into())).await;
+    let messages = enter_in(&app, "01.07.2026").await;
+    assert!(is_next(&messages), "{messages:?}");
+
+    send(&mut app, SetupMsg::Next).await;
+    assert_eq!(at(&app), (Some(SetupStep::Check), true));
+    send(&mut app, SetupMsg::Next).await;
+    assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
+    assert_eq!(at(&app), (None, false));
 }
