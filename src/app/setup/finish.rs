@@ -72,8 +72,8 @@ impl EasyHarvest {
     pub(super) fn save_setup(&mut self) -> Task<Message> {
         let profile = match self.confirmed_profile() {
             Ok(profile) => profile,
-            Err(text) => {
-                self.setup.error = Some(text);
+            Err(e) => {
+                self.setup.error = Some(e.to_string());
                 return Task::none();
             }
         };

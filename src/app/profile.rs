@@ -69,22 +69,38 @@ pub(super) fn is_plausible_year(date: Date) -> bool {
     PLAUSIBLE_YEARS.contains(&date.year())
 }
 
-/// The first work day typed as `DD.MM.YYYY`, `None` for an empty field.
+/// The first year with four digits.
+const FOUR_DIGITS: i32 = 1000;
+
+/// A day typed as `DD.MM.YYYY`, `None` for an empty field.
 ///
 /// # Errors
 ///
 /// - [`ProfileError::FirstWorkDay`] when it is no such date.
-/// - [`ProfileError::FirstWorkDayYear`] when its year is not plausible.
-pub(super) fn parse_first_work_day(text: &str) -> Result<Option<Date>, ProfileError> {
+/// - [`ProfileError::FirstWorkDayYear`] when its year has less than four digits.
+pub(super) fn parse_day(text: &str) -> Result<Option<Date>, ProfileError> {
     let text = text.trim();
     if text.is_empty() {
         return Ok(None);
     }
     let date = Date::parse_swiss(text).ok_or(ProfileError::FirstWorkDay)?;
-    if !is_plausible_year(date) {
+    if date.year() < FOUR_DIGITS {
         return Err(ProfileError::FirstWorkDayYear);
     }
     Ok(Some(date))
+}
+
+/// [`parse_day`] for a first work day.
+///
+/// # Errors
+///
+/// - Those of [`parse_day`], and [`ProfileError::FirstWorkDayRange`] when its year is not plausible.
+pub(super) fn parse_first_work_day(text: &str) -> Result<Option<Date>, ProfileError> {
+    let date = parse_day(text)?;
+    if date.is_some_and(|date| !is_plausible_year(date)) {
+        return Err(ProfileError::FirstWorkDayRange);
+    }
+    Ok(date)
 }
 
 /// `date`, unless it is more than a year away: nobody enters a start day that early.
@@ -364,12 +380,16 @@ mod tests {
 
     #[test]
     fn a_first_work_day_needs_a_year_with_four_digits() {
-        for text in ["1.5.25", "01.05.0025", "01.05.2101"] {
+        for text in ["1.5.25", "01.05.0025"] {
             let err = parse_first_work_day(text).unwrap_err();
             assert_eq!(
                 err.to_string(),
                 "Write the year with four digits, for example 01.05.2025."
             );
+        }
+        for text in ["01.07.1900", "01.05.2101"] {
+            let err = parse_first_work_day(text).unwrap_err();
+            assert_eq!(err.to_string(), "Enter a year from 1950 to 2100.");
         }
         assert_eq!(
             parse_first_work_day(" 1.5.2025 ").unwrap(),

@@ -1,6 +1,7 @@
 //! The page with the usual working hours: sentences to confirm, and the fields for whoever they do
 //! not fit.
 
+use super::start::StartError;
 use super::{SetupReason, SetupStep, StartForm, TaskChoice};
 use crate::app::profile::{field_text, field_value, parse_percentage, typed_number};
 use crate::app::{EasyHarvest, Message, Person, Task, ValidatedProfile, percentage_text};
@@ -12,9 +13,6 @@ const MOST_HOURS: f64 = 60.0;
 /// The most vacation days a year.
 const MOST_DAYS: u32 = 60;
 
-const WRONG_WEEK: &str = "Enter the hours of a full-time week, for example 41 (at most 60).";
-const WRONG_PENSUM: &str = "Enter your pensum from 1 to 100.";
-const WRONG_DAYS: &str = "Enter whole days from 0 to 60.";
 const TASK_LATER: &str = "Choose your vacation task later in Settings \u{2192} Vacation task.";
 
 const TASK_STAYS: &str = "Your vacation task stays as it is.";
@@ -45,6 +43,26 @@ fn preselected_task(tasks: &[(i64, String, String)]) -> Option<i64> {
 /// Hours for reading, with at most two decimals.
 fn hours_text(hours: f64) -> String {
     field_text((hours * 100.0).round() / 100.0)
+}
+
+/// What is wrong with a field. `Display` is the text the page shows.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum WorkError {
+    #[error("Enter the hours of a full-time week, for example 41 (at most {MOST_HOURS}).")]
+    Week,
+    #[error("Enter your pensum from 1 to 100.")]
+    Pensum,
+    #[error("Enter whole days from 0 to {MOST_DAYS}.")]
+    Days,
+}
+
+/// Why the values cannot be saved. `Display` is the text the page shows.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum ConfirmError {
+    #[error(transparent)]
+    Work(#[from] WorkError),
+    #[error(transparent)]
+    Start(#[from] StartError),
 }
 
 /// The values the page asks about.
@@ -150,7 +168,7 @@ impl EasyHarvest {
     }
 
     /// The values to confirm, or what is wrong with a field.
-    pub(crate) fn work(&self) -> Result<Work, &'static str> {
+    pub(crate) fn work(&self) -> Result<Work, WorkError> {
         let saved = self.saved_work();
         if !self.setup.is_changing {
             return Ok(saved);
@@ -158,9 +176,9 @@ impl EasyHarvest {
         let setup = &self.setup;
         let week = typed_number(&setup.week_input)
             .filter(|week| *week >= 1.0 && *week <= MOST_HOURS)
-            .ok_or(WRONG_WEEK)?;
+            .ok_or(WorkError::Week)?;
         let pensum = if self.asks_for_pensum() {
-            parse_percentage(&setup.pensum_input).ok_or(WRONG_PENSUM)?
+            parse_percentage(&setup.pensum_input).ok_or(WorkError::Pensum)?
         } else {
             saved.pensum
         };
@@ -168,7 +186,9 @@ impl EasyHarvest {
         Ok(Work {
             week: field_value(&setup.week_input, week, saved.week),
             pensum,
-            days: days.filter(|days| *days <= MOST_DAYS).ok_or(WRONG_DAYS)?,
+            days: days
+                .filter(|days| *days <= MOST_DAYS)
+                .ok_or(WorkError::Days)?,
         })
     }
 
@@ -292,15 +312,15 @@ impl EasyHarvest {
     }
 
     /// The values as they are saved.
-    pub(super) fn confirmed_profile(&self) -> Result<ValidatedProfile, String> {
-        let work = self.work().map_err(str::to_owned)?;
+    ///
+    /// # Errors
+    ///
+    /// - A [`ConfirmError`] when a field is wrong or an answer is missing.
+    pub(super) fn confirmed_profile(&self) -> Result<ValidatedProfile, ConfirmError> {
+        let work = self.work()?;
         let (start, brought_along) = match self.settings.first_work_day {
             Some(start) => (start, None),
-            None => self
-                .setup
-                .start
-                .validate(self.now.date())
-                .map_err(|e| e.to_string())?,
+            None => self.setup.start.validate(self.now.date())?,
         };
         let task = match self.setup.task {
             _ if self.has_vacation_task() => None,
@@ -329,8 +349,8 @@ impl EasyHarvest {
         if !goes_on {
             return look;
         }
-        if let Err(text) = self.work() {
-            self.setup.error = Some(text.to_owned());
+        if let Err(e) = self.work() {
+            self.setup.error = Some(e.to_string());
             return look;
         }
         if self.settings.first_work_day.is_none() {

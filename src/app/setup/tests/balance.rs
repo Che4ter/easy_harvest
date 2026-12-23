@@ -80,9 +80,79 @@ async fn the_page_asks_when_somebody_started_and_then_for_what_is_needed() {
     assert_shown(&app, "Overtime and vacation count from this day.").await;
     send(&mut app, SetupMsg::StartDayChanged("31.12.2025".into())).await;
     send(&mut app, SetupMsg::Next).await;
-    let text = "That is before 2026. Go back and choose \"Before 2026\".";
+    let text = "That is before 2026. Choose \"Before 2026\" above.";
     assert_shown(&app, text).await;
     assert!(files(&dir).is_empty(), "{:?}", files(&dir));
+}
+
+/// The rows of pixels the texts and the red border take on the page: first and last.
+async fn rows(app: &EasyHarvest, texts: [&str; 2]) -> [(usize, usize); 3] {
+    let view = app.view(iced::window::Id::unique());
+    let (found, picture) = drawn_on(view, iced::Size::new(520.0, 1000.0)).await;
+    let [label, sentence] = texts.map(|text| {
+        let place = found.iter().find(|(shown, _)| shown == text);
+        let place = place.unwrap_or_else(|| panic!("{text}: {found:?}")).1;
+        let place = place.snap().unwrap();
+        let row = |y: u32| usize::try_from(y).unwrap();
+        (row(place.y), row(place.y + place.height))
+    });
+    let red = crate::ui::DANGER.into_rgba8();
+    // A border is a long line, a letter is not.
+    let is_border = |row: &Vec<[u8; 3]>| row.iter().filter(|dot| **dot == red[..3]).count() > 40;
+    let mut borders = (0..picture.len()).filter(|y| is_border(&picture[*y]));
+    let first = borders.next().unwrap_or_else(|| panic!("no red border"));
+    [label, sentence, (first, borders.next_back().unwrap())]
+}
+
+/// Both fields want a number, so the page shows which one is meant.
+#[tokio::test]
+async fn what_is_wrong_is_said_below_its_field() {
+    let (_computer, _dir, mut app) = start_page().await;
+    let hours = |v: &str| SetupMsg::OvertimeChanged(v.into());
+    let days = |v: &str| SetupMsg::VacationChanged(v.into());
+    let since = SetupMsg::Since;
+    for (typed, sentence, below) in [
+        (
+            vec![since(Since::Before)],
+            "Enter the hours, or 0.",
+            "Overtime",
+        ),
+        (
+            vec![hours("5000"), days("3")],
+            "Enter -1000 to 1000 hours.",
+            "Overtime",
+        ),
+        (
+            vec![hours("12.5"), days("")],
+            "Enter the days, or 0.",
+            "Vacation",
+        ),
+        (vec![days("101")], "Enter -100 to 100 days.", "Vacation"),
+        (
+            vec![
+                since(Since::ThisYear),
+                SetupMsg::StartDayChanged("soon".into()),
+            ],
+            "Enter the day like 01.07.2026.",
+            "Your first work day",
+        ),
+    ] {
+        for msg in typed {
+            send(&mut app, msg).await;
+        }
+        send(&mut app, SetupMsg::Next).await;
+        let [label, sentence, border] = rows(&app, [below, sentence]).await;
+        assert!(
+            border.0 < label.0 && label.1 < border.1,
+            "{below}: {border:?}"
+        );
+        assert!(border.1 - border.0 < 40, "one field: {border:?}");
+        let gap = sentence.0.checked_sub(border.1);
+        assert!(
+            gap.is_some_and(|gap| gap < 10),
+            "{below}: {border:?} {sentence:?}"
+        );
+    }
 }
 
 /// "Back" goes one page back and forgets nothing.

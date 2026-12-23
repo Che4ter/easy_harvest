@@ -5,7 +5,7 @@ use crate::app::EasyHarvest;
 use crate::app::carryover_form::{
     BroughtAlong, CarryoverFormError, typed_overtime, typed_vacation_days,
 };
-use crate::app::profile::{check_start_day, field_text, parse_first_work_day};
+use crate::app::profile::{check_start_day, field_text, parse_day};
 use crate::app::settings::ProfileError;
 use crate::ui::month_name;
 use easy_harvest_core::state::pensum_history::Carried;
@@ -23,6 +23,14 @@ pub enum Since {
     ThisYear,
 }
 
+/// A field of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StartField {
+    Overtime,
+    Vacation,
+    Day,
+}
+
 /// The answers of the page.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct StartForm {
@@ -32,7 +40,8 @@ pub(crate) struct StartForm {
     pub overtime_input: String,
     pub vacation_input: String,
     pub day_input: String,
-    pub error: Option<String>,
+    /// The field that is wrong, and what the page says below it.
+    pub error: Option<(StartField, String)>,
 }
 
 /// Why the answers were refused. `Display` is the text the page shows.
@@ -44,11 +53,30 @@ pub(crate) enum StartError {
     Left(#[from] CarryoverFormError),
     #[error(transparent)]
     Day(#[from] ProfileError),
-    #[error("That is before {0}. Go back and choose \"Before {0}\".")]
+    #[error("That is before {0}. Choose \"Before {0}\" above.")]
     Before(i32),
 }
 
+impl StartError {
+    /// The field it is about; `None` while there are no fields yet.
+    const fn field(&self) -> Option<StartField> {
+        use CarryoverFormError::{Overtime, OvertimeRange, Vacation, VacationRange, Year};
+        match self {
+            Self::Unanswered | Self::Left(Year { .. }) => None,
+            Self::Left(Overtime | OvertimeRange) => Some(StartField::Overtime),
+            Self::Left(Vacation | VacationRange) => Some(StartField::Vacation),
+            Self::Day(_) | Self::Before(_) => Some(StartField::Day),
+        }
+    }
+}
+
 impl StartForm {
+    /// What is wrong with `field`.
+    pub(crate) fn error_at(&self, field: StartField) -> Option<&str> {
+        let (_, text) = self.error.as_ref().filter(|(at, _)| *at == field)?;
+        Some(text)
+    }
+
     /// The day the app counts from, and what was left before it.
     ///
     /// # Errors
@@ -70,7 +98,7 @@ impl StartForm {
                 Ok((first, Some(left)))
             }
             Since::ThisYear => {
-                let day = parse_first_work_day(&self.day_input)?;
+                let day = parse_day(&self.day_input)?;
                 let day = day.ok_or(ProfileError::FirstWorkDay)?;
                 if day.year() < self.year {
                     return Err(StartError::Before(self.year));
@@ -127,9 +155,10 @@ impl EasyHarvest {
     pub(super) fn leave_start_page(&mut self) {
         match self.setup.start.validate(self.now.date()) {
             Ok(_) => self.setup.step = Some(SetupStep::Check),
-            // The button waits for an answer.
-            Err(StartError::Unanswered) => {}
-            Err(e) => self.setup.start.error = Some(e.to_string()),
+            Err(e) => {
+                let field = e.field();
+                self.setup.start.error = field.map(|field| (field, e.to_string()));
+            }
         }
     }
 
@@ -252,7 +281,16 @@ mod tests {
             ),
             (
                 "31.12.2025",
-                "That is before 2026. Go back and choose \"Before 2026\".",
+                "That is before 2026. Choose \"Before 2026\" above.",
+            ),
+            // Four digits, so nothing is wrong with how it is written.
+            (
+                "01.07.1900",
+                "That is before 2026. Choose \"Before 2026\" above.",
+            ),
+            (
+                "01.07.2101",
+                "This day is more than a year away. Check the year.",
             ),
             (
                 "24.12.2027",

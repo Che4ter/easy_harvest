@@ -8,7 +8,7 @@ use super::{
     ACCENT, DANGER, FONT_MEDIUM, SECTION_GAP, TEXT_PRIMARY, WARNING, caption, card_btn_sm,
     input_style, on_card, with_alpha,
 };
-use crate::app::{EasyHarvest, Message, Preview, SetupMsg, Since};
+use crate::app::{EasyHarvest, Message, Preview, SetupMsg, Since, StartField};
 
 /// The width of the field for a day.
 const DAY_WIDTH: f32 = 110.0;
@@ -31,11 +31,9 @@ pub(super) fn start(state: &EasyHarvest) -> Element<'_, Message> {
         Since::Before => Some(left(state)),
         Since::ThisYear => Some(first_day(state)),
     };
-    let refused = form.error.as_ref();
     column![
         answers.spacing(12),
         fields,
-        refused.map(|text| caption(text).color(DANGER)),
         error(state),
         buttons(Some(back()), Some(go_on.into())),
     ]
@@ -65,57 +63,66 @@ fn answer(label: String, since: Since, chosen: Since) -> Element<'static, Messag
         .into()
 }
 
-fn input<'a>(
-    placeholder: &str,
-    typed: &str,
-    on_input: impl Fn(String) -> SetupMsg + 'a,
-) -> text_input::TextInput<'a, Message> {
-    text_input(placeholder, typed)
+/// The field `at` with its label on the left, and what is wrong with it below.
+fn field<'a>(
+    state: &'a EasyHarvest,
+    at: StartField,
+    label: &'a str,
+    unit: Option<&'a str>,
+) -> Element<'a, Message> {
+    let form = &state.setup.start;
+    let wrong = form.error_at(at);
+    let is_wrong = wrong.is_some();
+    let (typed, on_input): (_, fn(String) -> SetupMsg) = match at {
+        StartField::Overtime => (&form.overtime_input, SetupMsg::OvertimeChanged),
+        StartField::Vacation => (&form.vacation_input, SetupMsg::VacationChanged),
+        StartField::Day => (&form.day_input, SetupMsg::StartDayChanged),
+    };
+    let (placeholder, width, side) = match at {
+        StartField::Overtime | StartField::Vacation => ("", NUMBER_WIDTH, Alignment::End),
+        StartField::Day => ("DD.MM.YYYY", DAY_WIDTH, Alignment::Start),
+    };
+    let input = text_input(placeholder, typed)
         .on_input(move |v| Message::Setup(on_input(v)))
         .on_submit(Message::Setup(SetupMsg::Next))
         .size(13)
         .padding([7, 8])
-        .style(input_style)
-}
-
-/// A label with its field on the right.
-fn field<'a>(
-    label: &'a str,
-    field: impl Into<Element<'a, Message>>,
-    unit: Option<&'a str>,
-) -> Element<'a, Message> {
+        .width(width)
+        .align_x(side)
+        .style(move |theme, status| {
+            let style = input_style(theme, status);
+            if is_wrong {
+                text_input::Style {
+                    border: style.border.color(DANGER),
+                    ..style
+                }
+            } else {
+                style
+            }
+        });
     let unit = unit.map(|unit| container(caption(unit)).width(UNIT_WIDTH));
-    row![
-        container(sentence(label)).width(Length::Fill),
-        field.into(),
-        unit
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
-    .into()
+    let label = container(sentence(label)).width(Length::Fill);
+    let line = row![label, input, unit].spacing(8);
+    let wrong = wrong.map(|text| caption(text).color(DANGER));
+    column![line.align_y(Alignment::Center), wrong]
+        .spacing(4)
+        .into()
 }
 
 /// What was left at the end of the year before.
 fn left(state: &EasyHarvest) -> Element<'_, Message> {
-    let form = &state.setup.start;
-    let number = |typed, on_input: fn(String) -> SetupMsg| {
-        let input = input("", typed, on_input);
-        input.width(NUMBER_WIDTH).align_x(Alignment::End)
-    };
-    let overtime = number(&form.overtime_input, SetupMsg::OvertimeChanged);
-    let vacation = number(&form.vacation_input, SetupMsg::VacationChanged);
+    let year = state.setup.start.year;
     column![
         sentence(format!(
-            "The app counts from 1 January {}. What did you have left on 31 December {}?",
-            form.year,
-            form.year - 1
+            "The app counts from 1 January {year}. What did you have left on 31 December {}?",
+            year - 1
         )),
         column![
-            field("Overtime", overtime, Some("hours")),
+            field(state, StartField::Overtime, "Overtime", Some("hours")),
             caption("Missing hours with a minus, for example -4.5"),
         ]
         .spacing(4),
-        field("Vacation", vacation, Some("days")),
+        field(state, StartField::Vacation, "Vacation", Some("days")),
         caption(
             "Nothing left: enter 0. Not known yet: enter 0 and correct it later in Settings → Carryover."
         ),
@@ -125,10 +132,8 @@ fn left(state: &EasyHarvest) -> Element<'_, Message> {
 }
 
 fn first_day(state: &EasyHarvest) -> Element<'_, Message> {
-    let typed = &state.setup.start.day_input;
-    let day = input("DD.MM.YYYY", typed, SetupMsg::StartDayChanged).width(DAY_WIDTH);
     column![
-        field("Your first work day", day, None),
+        field(state, StartField::Day, "Your first work day", None),
         caption("Overtime and vacation count from this day."),
     ]
     .spacing(8)

@@ -1,5 +1,5 @@
 use super::carryover_form::BroughtAlong;
-use super::profile::parse_first_work_day;
+use super::profile::{PLAUSIBLE_YEARS, parse_first_work_day};
 use super::{EasyHarvest, Message, Page, Person, Task};
 use easy_harvest_core::holidays::{PublicHoliday, swiss_public_holidays};
 use easy_harvest_core::pensum::Percentage;
@@ -65,6 +65,8 @@ pub enum ProfileError {
     FirstWorkDay,
     #[error("Write the year with four digits, for example 01.05.2025.")]
     FirstWorkDayYear,
+    #[error("Enter a year from {} to {}.", PLAUSIBLE_YEARS.start(), PLAUSIBLE_YEARS.end())]
+    FirstWorkDayRange,
     #[error("This day is more than a year away. Check the year.")]
     TooFarAhead,
 }

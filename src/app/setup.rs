@@ -26,7 +26,7 @@ pub(super) use look::unfinished;
 pub use preview::Balance;
 pub(crate) use preview::Preview;
 pub use start::Since;
-pub(crate) use start::StartForm;
+pub(crate) use start::{StartField, StartForm};
 pub(crate) use work::{VacationTask, Work};
 
 mod finish;
