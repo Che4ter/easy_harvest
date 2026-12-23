@@ -34,17 +34,22 @@ pub(super) fn member_card<'a>(
         ),
     };
 
-    let no_start = state.misses_start(id);
+    // Neither text while a figure of this year is carried without a start day: 1 January would
+    // remove it.
+    let about_start = if state.misses_start(id) {
+        Some(caption("No start day: nothing is carried over for this person. Enter the day they started, or 1 January of this year.").color(WARNING))
+    } else {
+        member.first_work_day.map(|_| {
+            caption(
+                "The day they started, or 1 January of the year from which the app shall count.",
+            )
+        })
+    };
     let body = column![
         member_header(state, member),
         pensum_view::pensum_section(state, Person::Member(id)),
         member_first_work_day_row(state, member, id),
-        if no_start {
-            caption("No start day: nothing is carried over for this person. Enter the day they started, or 1 January of this year.")
-                .color(WARNING)
-        } else {
-            caption("The day they started, or 1 January of the year from which the app shall count.")
-        },
+        about_start,
         caption("Carryover"),
         pensum_view::carryover_note(state, Person::Member(id)),
         empty_years_note(state, Person::Member(id)),

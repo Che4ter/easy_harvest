@@ -62,7 +62,8 @@ async fn the_start_day_has_the_same_name_as_in_the_settings() {
     assert_eq!(count(&texts, "First work day"), 0);
 }
 
-/// A figure into this year counts for them, and a start day on 1 January would remove it.
+/// A figure into this year counts for them, and a start day on 1 January would remove it: then the
+/// card does not ask for one.
 #[tokio::test]
 async fn the_text_is_only_there_while_nothing_is_carried_into_this_year() {
     let dir = tempfile::tempdir().unwrap();
@@ -83,6 +84,7 @@ async fn the_text_is_only_there_while_nothing_is_carried_into_this_year() {
         .unwrap();
         let texts = shown(&app).await;
         assert_eq!(count(&texts, NO_START), times, "{into}: {days}");
+        assert_eq!(count(&texts, THEIR_DAY), 0, "{into}: {days}");
     }
 }
 
