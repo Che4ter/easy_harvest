@@ -68,10 +68,10 @@ async fn after_a_new_token_every_page_loads_to_the_end() {
 #[tokio::test]
 async fn the_profile_is_asked_unless_the_same_person_connects_again() {
     for (known, new, step) in [
-        (Some(7), 7, 1),
-        (Some(7), 8, 2),
+        (Some(7), 7, None),
+        (Some(7), 8, WORK),
         // Nobody knows who used the app: an expired token, or no network since the start.
-        (None, 7, 2),
+        (None, 7, WORK),
     ] {
         let mut case = renewed_by(new);
         case.app.harvest_user_id = known;
@@ -79,8 +79,8 @@ async fn the_profile_is_asked_unless_the_same_person_connects_again() {
         case.app.entries = vec![entry(1, "2025-01-15", 8.0, 1, false)];
         case.submit().await;
         case.assert_connected("10255", "Chell Johnson, Black Mesa");
-        assert_eq!(case.app.wizard_step, step, "{known:?} {new}");
-        assert_eq!(case.app.entries.is_empty(), step == 2, "{known:?} {new}");
+        assert_eq!(case.app.setup.step, step, "{known:?} {new}");
+        assert_eq!(case.app.entries.is_empty(), step == WORK, "{known:?} {new}");
         assert_eq!(case.app.harvest_user_id, Some(new));
         // It is still the same company.
         let address = case.app.settings.harvest_web_address.as_deref();
@@ -133,7 +133,7 @@ async fn vacation_with_the_old_hours_stays_listed_when_the_last_user_connects_ag
 
         case.submit().await;
         case.assert_connected("10255", "Chell Johnson, Black Mesa");
-        assert_eq!(case.app.wizard_step, 2, "{what}");
+        assert_eq!(case.app.setup.step, WORK, "{what}");
         let is_listed = case.app.pensum_follow_up(Person::Own).is_some();
         assert_eq!(is_listed, stays, "{what}");
         if !stays {

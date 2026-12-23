@@ -1,10 +1,11 @@
 use super::*;
 use easy_harvest_core::state::templates::{EntryTemplate, Templates};
-use easy_harvest_store::Tracked;
+use easy_harvest_store::{Tracked, token};
 // Only the tests in a child process need them.
 #[cfg(target_os = "linux")]
 use {
-    super::super::settings_save::SETTINGS_UNREADABLE, crate::app::Person,
+    super::super::settings_save::SETTINGS_UNREADABLE,
+    crate::app::{Person, SetupMsg, SetupStep},
     easy_harvest_core::secret::ApiToken,
 };
 
@@ -384,12 +385,13 @@ fn the_app_goes_on_with_the_new_folder_child() {
     let mut app = EasyHarvest::test_instance(&old);
     app.settings = settings_file::load(&old).0;
     app.settings_seen = settings_file::seen(&app.settings);
+    app.setup.pointer = BootstrapConfig::config_path();
     let go = |app: &mut EasyHarvest, dir: &Path, msg| {
         send(app, SettingsMsg::DataDirChanged(dir.display().to_string()));
-        send(app, msg);
+        drop(app.update(msg));
     };
 
-    go(&mut app, &copy, SettingsMsg::SaveDataDir);
+    go(&mut app, &copy, Message::Settings(SettingsMsg::SaveDataDir));
     assert_eq!(app.error_banner, None);
     assert!(app.settings_form.saved.data_dir);
     assert_eq!(app.settings_form.data_dir_note, None);
@@ -397,14 +399,14 @@ fn the_app_goes_on_with_the_new_folder_child() {
     assert_eq!(app.templates.entries[0].label, "old");
     assert_eq!(BootstrapConfig::load().0.data_dir, copy);
 
-    // The wizard takes over the data of another computer.
+    // Going back after a log out takes over the data of another computer.
     app.credentials = Box::new(token::fake::MemoryStore::with_token("t"));
     app.client = HarvestClient::for_stub(&ApiToken::new("t"), "1", "http://127.0.0.1:9").ok();
     app.harvest_user_id = Some(1);
-    app.wizard_step = 0;
+    app.setup.step = Some(SetupStep::Folder);
     let before = files(&theirs);
-    go(&mut app, &theirs, SettingsMsg::WizardNext);
-    assert_eq!(app.wizard_step, 1);
+    go(&mut app, &theirs, Message::Setup(SetupMsg::Next));
+    assert_eq!(app.setup.step, Some(SetupStep::Work));
     assert_eq!(files(&theirs), before);
     assert_eq!(app.settings.account_id, "2");
     assert_eq!(app.settings.total_weekly_hours, 20.0);
@@ -415,7 +417,6 @@ fn the_app_goes_on_with_the_new_folder_child() {
         app.work_hours(Person::Own).weekly_hours(app.now.date()),
         12.0
     );
-    assert_eq!(app.settings_form.percentage_input, "60");
     // The user of the other account is asked for again.
     assert_eq!(app.harvest_user_id, None);
     assert!(app.settings_form.data_dir_note.is_some());
@@ -549,29 +550,29 @@ fn data_folder_change_writes_nothing_child() {
     assert!(!root.join("config").join("easy_harvest").exists());
 }
 
-/// The child half of [`wizard_data_folder_step_writes_nothing`], isolated
+/// The child half of [`the_folder_page_writes_nothing_while_the_settings_are_blocked`], isolated
 /// like [`data_folder_change_writes_nothing_child`].
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "child process of wizard_data_folder_step_writes_nothing"]
-fn wizard_data_folder_step_writes_nothing_child() {
+#[ignore = "child process of the_folder_page_writes_nothing_while_the_settings_are_blocked"]
+fn the_folder_page_writes_nothing_while_the_settings_are_blocked_child() {
     let Some(root) = std::env::var_os(CHILD_DIR).map(std::path::PathBuf::from) else {
         return;
     };
     let (old, new) = (root.join("old"), root.join("new"));
     std::fs::create_dir_all(old.join("settings.json")).unwrap();
     let mut app = blocked(&old);
-    app.wizard_step = 0;
+    app.setup.step = Some(SetupStep::Folder);
     send(
         &mut app,
         SettingsMsg::DataDirChanged(new.display().to_string()),
     );
-    send(&mut app, SettingsMsg::WizardNext);
+    drop(app.update(Message::Setup(SetupMsg::Next)));
 
     assert!(!new.exists());
     assert!(old.join("settings.json").is_dir());
     assert_eq!(app.settings.data_dir, old);
-    assert_eq!(app.wizard_step, 0);
+    assert_eq!(app.setup.step, Some(SetupStep::Folder));
     assert_eq!(app.error_banner.as_deref(), Some(SETTINGS_UNREADABLE));
     assert!(!root.join("config").join("easy_harvest").exists());
 }
@@ -607,6 +608,8 @@ fn data_folder_change_writes_nothing() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn wizard_data_folder_step_writes_nothing() {
-    run_child("app::data_folder::tests::wizard_data_folder_step_writes_nothing_child");
+fn the_folder_page_writes_nothing_while_the_settings_are_blocked() {
+    run_child(
+        "app::data_folder::tests::the_folder_page_writes_nothing_while_the_settings_are_blocked_child",
+    );
 }

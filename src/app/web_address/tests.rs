@@ -43,14 +43,3 @@ async fn an_address_that_is_no_harvest_site_is_refused_and_the_stored_one_stays(
     save(&mut app, " ");
     assert_eq!(app.settings.harvest_web_address, None);
 }
-
-#[test]
-fn the_wizard_refuses_it_too() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = settings_page(dir.path());
-    app.fill_profile_form();
-    app.settings_form.web_address_input = "acme corp".into();
-    drop(app.update(Message::Settings(SettingsMsg::WizardProfileContinue)));
-    assert_eq!(app.settings_form.profile_error.as_deref(), Some(REFUSED));
-    assert_eq!(app.settings.harvest_web_address.as_deref(), Some(STORED));
-}

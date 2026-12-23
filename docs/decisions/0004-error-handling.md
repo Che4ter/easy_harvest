@@ -206,8 +206,8 @@ Rules:
 * When `settings.json` could not be read at startup (`SettingsFile::Unreadable`),
   the app runs on defaults and never writes the file that session: every
   settings save, which goes through `EasyHarvest::save_settings`, and every
-  data-folder change (in Settings or the setup wizard's first step, which then
-  stays on that step) writes nothing and appends, once, `Settings file could
+  data-folder change (in Settings or on the setup's first page after a log
+  out, which then stays open) writes nothing and appends, once, `Settings file could
   not be read: changes are not saved. Restart the app once the file is
   available.` to `error_banner`.
 * When a vacation booking fails part-way, the bookings already created are

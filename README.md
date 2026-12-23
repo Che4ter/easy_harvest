@@ -66,11 +66,13 @@ chmod +x ~/.local/bin/easy_harvest
 
 ### First start
 
-A wizard asks for:
+The setup asks for:
 
-1. the data folder (see [Data](#data)),
+1. the data folder (see [Data](#data)); it suggests the OneDrive of your company,
 2. a Harvest Personal Access Token from <https://id.getharvest.com/developers>; the app finds your account with it,
-3. your work profile.
+3. whether the usual values fit you: 41 hours a week, 100 %, 25 vacation days, and the task you book vacation on.
+
+Nothing is written into the data folder before the last page. On a second computer choose the same folder once OneDrive has loaded it: the app then asks only for the token.
 
 ## Updates
 

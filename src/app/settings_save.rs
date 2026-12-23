@@ -62,11 +62,15 @@ fn profile_of(settings: &Settings) -> Profile {
 impl EasyHarvest {
     /// Save the settings to `settings.json`, unless the file could not be
     /// read at startup: then nothing is written and [`SETTINGS_UNREADABLE`]
-    /// is added to the error banner (once).
+    /// is added to the error banner (once). Before the setup is finished nothing is written either.
     pub(super) fn save_settings(&mut self) -> Result<(), SettingsSaveError> {
         if self.settings_writes == SettingsWrites::Blocked {
             self.warn_settings_blocked();
             return Err(SettingsSaveError::Blocked);
+        }
+        if self.is_setup_open() {
+            // Kept in memory: the last button of the setup saves it.
+            return Ok(());
         }
         let profile = profile_of(&self.settings);
         let corrupt = easy_harvest_store::settings::save_changes(
@@ -83,7 +87,8 @@ impl EasyHarvest {
     /// is missing or cannot be used changes nothing: the next save reports it. Returns whether it
     /// could be read.
     pub(super) fn take_over_settings(&mut self) -> bool {
-        if self.settings_writes == SettingsWrites::Blocked {
+        // The setup looks into the folder itself, and arrived settings end it another way.
+        if self.settings_writes == SettingsWrites::Blocked || self.is_setup_open() {
             return false;
         }
         let profile = profile_of(&self.settings);

@@ -982,65 +982,6 @@ fn page_changed_clears_work_day_edit() {
     );
 }
 
-// ── WizardProfileContinue must reject holidays > 365 ───────────────────
-
-#[test]
-fn wizard_profile_continue_rejects_holidays_above_365() {
-    use crate::app::settings::SettingsMsg;
-    use tempfile::TempDir;
-    let tmp = TempDir::new().unwrap();
-    let mut app = EasyHarvest::test_instance(tmp.path());
-
-    // Set up a valid profile in the form except for holidays
-    app.settings_form.weekly_hours_input = "40".into();
-    app.settings_form.percentage_input = "100".into();
-    app.settings_form.first_work_day_input = "01.01.2020".into();
-    app.settings_form.holidays_input = "366".into(); // one above maximum
-
-    drop(app.update_settings(SettingsMsg::WizardProfileContinue));
-
-    assert!(
-        app.settings_form.profile_error.is_some(),
-        "expected profile_error to be set for holidays > 365"
-    );
-    assert_ne!(
-        app.settings.total_holiday_days_per_year, 366,
-        "settings must not have been updated with the invalid value"
-    );
-}
-
-// ── WizardBack from step 2 navigates forward into the app ──────────────
-
-/// Regression test: dispatching `WizardBack` while `wizard_step == 2` must
-/// navigate to `Page::Day` (skip forward), not back to the credentials screen.
-/// The bug was that `WizardBack` decremented `wizard_step` without setting page.
-#[test]
-fn wizard_back_from_step2_navigates_to_day() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let mut app = EasyHarvest::test_instance(tmp.path());
-
-    // Simulate the state after successful credential entry: client is set and
-    // the wizard has advanced to step 2 (profile configuration).
-    // test_instance sets client = None; stub it so the wizard_step == 2 path
-    // matches real conditions (client present, profile step open).
-    app.wizard_step = 2;
-    app.page = Page::Settings;
-
-    drop(app.update_settings(SettingsMsg::WizardBack));
-
-    // Skip must navigate into the app, not back to credentials.
-    assert_eq!(
-        app.page,
-        Page::Day,
-        "WizardBack from step 2 must set page = Day (skip forward into app)"
-    );
-    // wizard_step must be != 2 so the profile wizard is no longer rendered.
-    assert_ne!(
-        app.wizard_step, 2,
-        "WizardBack from step 2 must leave wizard_step != 2 to hide the wizard overlay"
-    );
-}
-
 // ── ProjectSelected (project_tracking) uses active-only index ─────────
 
 /// Verified not a bug: the view enumerates AFTER `filter(is_active)` and
@@ -2490,24 +2431,6 @@ fn open_in_harvest_without_address_goes_to_settings() {
 }
 
 #[test]
-fn wizard_profile_continue_saves_web_address() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings_form.weekly_hours_input = "41".into();
-    app.settings_form.percentage_input = "100".into();
-    app.settings_form.holidays_input = "25".into();
-    app.settings_form.first_work_day_input = String::new();
-    app.settings_form.web_address_input = "acme.harvestapp.com/".into();
-
-    drop(app.update_settings(SettingsMsg::WizardProfileContinue));
-
-    assert_eq!(
-        app.settings.harvest_web_address.as_deref(),
-        Some("https://acme.harvestapp.com")
-    );
-}
-
-#[test]
 fn budget_summary_team_scope_counts_members() {
     use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
@@ -3165,7 +3088,7 @@ fn booking_moves_managed_totals() {
 
 mod token_storage {
     use super::*;
-    use crate::app::startup::{is_unused, load_token};
+    use crate::app::startup::{load_token, setup_start};
     use easy_harvest_store::StoreError;
     use easy_harvest_store::io::LoadProblem;
     use easy_harvest_store::token::fake::MemoryStore;
@@ -3329,15 +3252,14 @@ mod token_storage {
             };
             let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
             let at = (now, &Zone::utc());
-            let is_known = pointer_problem.is_none();
-            let stores = load_startup_stores(&bootstrap, pointer_problem, at, false);
-            assert!(
-                !stores.is_first_start,
-                "no test runs in the real default folder"
-            );
-            let is_first_start = is_known && is_unused(dir, default);
+            let is_chosen = pointer_problem.is_none().then_some(dir != default);
+            let start = setup_start(dir, default, is_chosen);
+            let is_set_up = start.unfinished.is_none();
+            let stores =
+                is_set_up.then(|| load_startup_stores(&bootstrap, pointer_problem, at, false));
+            assert_eq!(stores.is_some(), dir.join("settings.json").exists());
             let mut app = EasyHarvest::test_instance(dir);
-            app.apply_token_load(load_token(store, dir, is_first_start));
+            app.apply_token_load(load_token(store, dir, &start));
             assert!(app.client.is_none());
             assert_eq!(app.page, Page::Settings);
             notice = app.token_notice;
@@ -3356,6 +3278,11 @@ mod token_storage {
             let (notice, log) = notice_after_start(store, (dir.path(), dir.path()), None);
             assert_eq!(notice, None);
             assert!(log.contains("INFO") && log.contains(cause), "{log}");
+            // The app creates the folder only when the user has chosen it.
+            let missing = dir.path().join("missing");
+            let (notice, _) = notice_after_start(store, (&missing, &missing), None);
+            assert_eq!(notice, None);
+            assert!(!missing.exists());
         }
     }
 
@@ -3387,7 +3314,6 @@ mod token_storage {
             ("months without settings", months.path().into(), None),
             ("history without settings", history.path().into(), None),
             ("only an empty work_days", still_syncing.path().into(), None),
-            ("missing folder", empty.path().join("missing"), None),
             ("unusable pointer", empty.path().into(), Some(unreadable())),
         ] {
             let (notice, _) = notice_after_start(&MemoryStore::broken(), (&dir, &dir), problem);
@@ -3395,13 +3321,13 @@ mod token_storage {
             assert!(notice.contains("store locked"), "{case}: {notice:?}");
         }
         let default = tempfile::tempdir().unwrap();
-        let chosen = (empty.path(), default.path());
-        let (notice, _) = notice_after_start(&MemoryStore::broken(), chosen, None);
-        let notice = notice.unwrap_or_default();
-        assert!(
-            notice.contains("store locked"),
-            "an empty chosen folder: {notice:?}"
-        );
+        let missing = empty.path().join("missing");
+        for chosen in [empty.path(), &missing] {
+            let folders = (chosen, default.path());
+            let (notice, _) = notice_after_start(&MemoryStore::broken(), folders, None);
+            let notice = notice.unwrap_or_default();
+            assert!(notice.contains("store locked"), "{chosen:?}: {notice:?}");
+        }
     }
 
     /// The old file is gone after it was read, so this is the only time the user is told.
@@ -4747,7 +4673,7 @@ fn tray_phase_follows_transitions_while_the_view_shows_another_month() {
     let today = app.now.date();
     app.current_date = Date::new(2024, 12, 10).unwrap();
     app.maybe_reload_work_day_store();
-    let phase = |app: &EasyHarvest| *app.tray_phase.lock().unwrap();
+    let phase = |app: &EasyHarvest| app.tray_phase.lock().unwrap().unwrap();
 
     drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
     assert_eq!(phase(&app), WorkPhase::Working);
@@ -4976,47 +4902,42 @@ fn an_adjustment_that_is_not_a_number_is_refused() {
     assert_eq!(form("1,5").validate(2025).unwrap().hours, 1.5);
 }
 
-/// The app with a client that reaches nothing, on the profile step.
-fn on_the_profile_step(dir: &std::path::Path) -> EasyHarvest {
+/// The app with a client that reaches nothing, on the page with the values after a log in.
+fn after_a_log_in(dir: &std::path::Path) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
     app.client = HarvestClient::for_stub(&ApiToken::new("t"), "1", "http://127.0.0.1:9").ok();
+    app.setup.step = Some(SetupStep::Work);
     app.page = Page::Settings;
-    app.wizard_step = 2;
-    // As on a first run: nothing was read and nothing entered yet.
-    app.pensum.set_settings_known(false);
     drop(app.update(Message::CurrentUserLoaded(Ok(CurrentUserInfo {
         id: 1,
         is_admin: false,
         name: "Ann".into(),
     }))));
-    app.fill_profile_form();
+    crate::app::setup::tests::open_work(&mut app);
     app
 }
 
 #[test]
-fn leaving_the_wizard_loads_the_day_page() {
-    for msg in [SettingsMsg::WizardProfileContinue, SettingsMsg::WizardBack] {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = on_the_profile_step(dir.path());
-        assert_eq!(app.entries_gen, 0);
-        let assignments = app.assignments_gen;
-        drop(app.update(Message::Settings(msg)));
-        assert_eq!(app.page, Page::Day);
-        assert_eq!((app.entries_gen, app.assignments_gen), (1, assignments + 1));
-    }
+fn confirming_the_values_loads_the_day_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = after_a_log_in(dir.path());
+    assert_eq!(app.entries_gen, 0);
+    let assignments = app.assignments_gen;
+    drop(app.update(Message::Setup(SetupMsg::FitsMe)));
+    assert_eq!(app.page, Page::Day);
+    assert_eq!((app.entries_gen, app.assignments_gen), (1, assignments + 1));
 }
 
 #[test]
-fn the_wizard_keeps_the_full_time_week() {
+fn the_pensum_keeps_the_full_time_week() {
     for pensum in ["75", "85", "33,3"] {
         let dir = tempfile::tempdir().unwrap();
-        let mut app = on_the_profile_step(dir.path());
-        for msg in [
-            SettingsMsg::WizardPensumChanged(pensum.into()),
-            SettingsMsg::WizardProfileContinue,
-        ] {
-            drop(app.update(Message::Settings(msg)));
+        let mut app = after_a_log_in(dir.path());
+        crate::app::setup::tests::open_work_fields(&mut app);
+        for msg in [SetupMsg::PensumChanged(pensum.into()), SetupMsg::FitsMe] {
+            drop(app.update(Message::Setup(msg)));
         }
+        assert_eq!(app.setup.error, None);
         assert_eq!(app.settings.total_weekly_hours, 41.0, "{pensum} %");
         assert_eq!(app.settings_form.weekly_hours_input, "41");
     }
@@ -5039,14 +4960,15 @@ fn saving_the_profile_unchanged_keeps_the_exact_values() {
 fn a_two_digit_year_is_refused_everywhere() {
     let text = "Write the year with four digits, for example 01.05.2025.";
     let dir = tempfile::tempdir().unwrap();
-    let mut app = on_the_profile_step(dir.path());
+    let mut app = after_a_log_in(dir.path());
     app.settings_form.first_work_day_input = "1.5.25".into();
-    for msg in [SettingsMsg::WizardProfileContinue, SettingsMsg::SaveProfile] {
-        app.settings_form.profile_error = None;
-        drop(app.update(Message::Settings(msg)));
-        assert_eq!(app.settings_form.profile_error.as_deref(), Some(text));
-        assert_eq!(app.settings.first_work_day, None);
-    }
+    drop(app.update(Message::Setup(SetupMsg::FitsMe)));
+    assert_eq!(app.setup.error.as_deref(), Some(text));
+    app.fill_profile_form();
+    app.settings_form.first_work_day_input = "1.5.25".into();
+    drop(app.update(Message::Settings(SettingsMsg::SaveProfile)));
+    assert_eq!(app.settings_form.profile_error.as_deref(), Some(text));
+    assert_eq!(app.settings.first_work_day, None);
     app.team
         .first_work_day_inputs
         .insert(9, "1.5.25".to_owned());

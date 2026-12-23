@@ -7,10 +7,6 @@ use super::{EasyHarvest, Message, Person, Task, ValidatedProfile};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::time::Date;
 
-/// Decimals of a number field, and of the full-time week computed from two of them. Enough that
-/// every whole percentage gives the exact hours back.
-const DECIMALS: i32 = 4;
-
 /// The years a typed first work day, pensum change or extra vacation day can be in; anything else
 /// is a typing error.
 pub(super) const PLAUSIBLE_YEARS: std::ops::RangeInclusive<i32> = 1950..=2100;
@@ -41,12 +37,6 @@ pub(super) fn parse_percentage(text: &str) -> Option<Percentage> {
     let percent: f64 = text.trim().replace(',', ".").parse().ok()?;
     let is_allowed = (1.0..=100.0).contains(&percent);
     Percentage::new(percent / 100.0).filter(|_| is_allowed)
-}
-
-/// `v` without the noise of a division, to the digits a number field shows.
-pub(super) fn rounded(v: f64) -> f64 {
-    let scale = 10_f64.powi(DECIMALS);
-    (v * scale).round() / scale
 }
 
 /// Whether a typed date has a plausible year: "1.5.25" is a date in the year 25.
@@ -112,17 +102,15 @@ struct ProfileTexts {
     first_work_day: String,
 }
 
-/// The inputs of the profile form that differ from what is saved, and the pensum they were typed
-/// at.
+/// The inputs of the profile form that differ from what is saved.
 pub(super) struct UnsavedProfile {
-    pensum: Percentage,
     weekly_hours: Option<String>,
     holidays: Option<String>,
     first_work_day: Option<String>,
 }
 
 impl EasyHarvest {
-    /// The start day typed in the settings or in the wizard.
+    /// The start day typed in the settings.
     ///
     /// # Errors
     ///
@@ -186,6 +174,9 @@ impl EasyHarvest {
         self.settings.total_weekly_hours = profile.weekly_hours;
         self.settings.total_holiday_days_per_year = profile.holidays;
         self.settings.first_work_day = profile.first_work_day;
+        if let Some(tasks) = &profile.vacation_task_ids {
+            self.settings.holiday_task_ids.clone_from(tasks);
+        }
         let was_known = self.pensum.set_settings_known(true);
         let is_first = self.has_no_own_pensum();
         let needs_history = !affected.is_empty() || is_first;
@@ -228,29 +219,19 @@ impl EasyHarvest {
         self.has_usable_history() && self.person_pensum(Person::Own).is_none()
     }
 
-    /// The saved profile as the settings form shows it, or the wizard on its profile step.
+    /// The saved profile as the settings form shows it.
     fn saved_profile(&self) -> ProfileTexts {
-        let hours = self.work_hours(Person::Own);
-        // The wizard asks for the hours at the pensum, the settings for the full-time week.
-        let weekly = if self.wizard_step == 2 {
-            hours.weekly_hours(self.now.date())
-        } else {
-            hours.weekly
-        };
         ProfileTexts {
-            weekly_hours: field_text(weekly),
+            weekly_hours: field_text(self.settings.total_weekly_hours),
             holidays: self.settings.total_holiday_days_per_year.to_string(),
             first_work_day: self.settings.first_work_day.map_or_default(Date::swiss),
         }
     }
 
-    /// Shows the saved profile in the settings form, or in the wizard on its profile step.
+    /// Shows the saved profile in the settings form.
     pub(super) fn fill_profile_form(&mut self) {
-        let percentage = percentage_text(self.pensum_today(Person::Own));
         let saved = self.saved_profile();
         let form = &mut self.settings_form;
-        form.wizard_hours_manual = false;
-        form.percentage_input = percentage;
         form.weekly_hours_input = saved.weekly_hours;
         form.holidays_input = saved.holidays;
         form.first_work_day_input = saved.first_work_day;
@@ -261,39 +242,23 @@ impl EasyHarvest {
         let (form, saved) = (&self.settings_form, self.saved_profile());
         let typed = |text: &String, saved: String| (*text != saved).then(|| text.clone());
         UnsavedProfile {
-            pensum: self.pensum_today(Person::Own),
             weekly_hours: typed(&form.weekly_hours_input, saved.weekly_hours),
             holidays: typed(&form.holidays_input, saved.holidays),
             first_work_day: typed(&form.first_work_day_input, saved.first_work_day),
         }
     }
 
-    /// Puts what was `typed` back. Hours typed in the wizard for another pensum would mean another
-    /// full-time week, so there the form says that they are replaced.
+    /// Puts what was `typed` back.
     pub(super) fn keep_unsaved_profile(&mut self, typed: UnsavedProfile) {
-        let pensum = self.pensum_today(Person::Own);
-        let is_for_other = self.wizard_step == 2 && pensum != typed.pensum;
         let form = &mut self.settings_form;
-        if let Some(holidays) = typed.holidays {
-            form.holidays_input = holidays;
-        }
-        if let Some(first_work_day) = typed.first_work_day {
-            form.first_work_day_input = first_work_day;
-        }
-        match typed.weekly_hours {
-            Some(hours) if is_for_other => {
-                form.profile_error = Some(format!(
-                    "Your pensum is {}%, not {}%. Check the weekly hours: {hours} was replaced by {}.",
-                    percentage_text(pensum),
-                    percentage_text(typed.pensum),
-                    form.weekly_hours_input,
-                ));
+        for (typed, input) in [
+            (typed.weekly_hours, &mut form.weekly_hours_input),
+            (typed.holidays, &mut form.holidays_input),
+            (typed.first_work_day, &mut form.first_work_day_input),
+        ] {
+            if let Some(typed) = typed {
+                *input = typed;
             }
-            Some(hours) => {
-                form.weekly_hours_input = hours;
-                form.wizard_hours_manual = true;
-            }
-            None => {}
         }
     }
 }
@@ -301,8 +266,9 @@ impl EasyHarvest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::setup::tests::open_work;
     use crate::app::tests::team_member;
-    use crate::app::{Clock, SettingsMsg, TeamMsg};
+    use crate::app::{Clock, SettingsMsg, SetupMsg, TeamMsg};
     use easy_harvest_core::time::Timestamp;
 
     #[test]
@@ -398,13 +364,13 @@ mod tests {
     }
 
     #[test]
-    fn the_wizard_refuses_a_start_day_too_far_ahead() {
+    fn the_page_after_a_log_in_refuses_a_start_day_too_far_ahead() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
-        app.wizard_step = 2;
+        open_work(&mut app);
         app.settings_form.first_work_day_input = "01.07.2062".into();
-        drop(app.update(Message::Settings(SettingsMsg::WizardProfileContinue)));
-        assert_eq!(app.settings_form.profile_error.as_deref(), Some(TOO_FAR));
+        drop(app.update(Message::Setup(SetupMsg::FitsMe)));
+        assert_eq!(app.setup.error.as_deref(), Some(TOO_FAR));
         assert_eq!(app.settings.first_work_day, None);
     }
 
@@ -424,12 +390,11 @@ mod tests {
             assert_eq!(shown, (refused.clone(), start), "{text:?}");
         }
 
-        // Somebody who connects with a new token comes past the wizard again.
-        app.wizard_step = 2;
+        // Somebody else who connects confirms the values again.
+        open_work(&mut app);
         app.settings_form.first_work_day_input.clear();
-        app.settings_form.profile_error = None;
-        drop(app.update(Message::Settings(SettingsMsg::WizardProfileContinue)));
-        assert_eq!(app.settings_form.profile_error, refused);
+        drop(app.update(Message::Setup(SetupMsg::FitsMe)));
+        assert_eq!(app.setup.error, refused);
         assert_eq!(app.settings.first_work_day, start);
     }
 }

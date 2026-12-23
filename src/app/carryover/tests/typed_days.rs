@@ -322,13 +322,13 @@ async fn a_corrected_pensum_changes_the_hours_and_not_the_days_of_the_years_afte
 async fn the_same_days_typed_again_replace_what_came_in_between() {
     let other_days = |_: &Path, there: &mut EasyHarvest| {
         assert!(there.take_over_settings());
-        there.follow_other_computers(there.now.date());
+        there.follow_other_computers();
         drop(there.save_typed_carryover(&typed(2023, 6.0)).unwrap());
     };
     let other_hours = |dir: &Path, _: &mut EasyHarvest| type_in_v1_13_0(dir, "2023", 16.4);
     let deleted = |_: &Path, there: &mut EasyHarvest| {
         assert!(there.take_over_settings());
-        there.follow_other_computers(there.now.date());
+        there.follow_other_computers();
         drop(there.on_carryover_delete(Person::Own, 2023));
     };
     let changes: [fn(&Path, &mut EasyHarvest); 3] = [other_days, other_hours, deleted];

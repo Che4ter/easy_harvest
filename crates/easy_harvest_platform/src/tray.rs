@@ -12,7 +12,7 @@ use easy_harvest_core::state::work_day::WorkPhase;
 // 2× Retina display this renders as a crisp 32pt icon without upscaling.
 const TRAY_32: &[u8] = include_bytes!("../../../assets/tray_32.rgba8");
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayAction {
     ToggleWindow,
     StartDay,
@@ -48,7 +48,19 @@ pub enum TrayError {
 
 /// Commands sent from the app to the OS tray thread.
 enum TrayCommand {
-    UpdatePhase(WorkPhase),
+    UpdatePhase(Option<WorkPhase>),
+}
+
+/// What the menu offers for the work day in `phase`; nothing while there is none, because the app
+/// is not set up yet.
+const fn day_actions(phase: Option<WorkPhase>) -> &'static [TrayAction] {
+    match phase {
+        Some(WorkPhase::Working) => &[TrayAction::StartBreak, TrayAction::EndDay],
+        Some(WorkPhase::OnBreak) => &[TrayAction::EndBreak],
+        Some(WorkPhase::Ended) => &[TrayAction::ResumeDay],
+        Some(WorkPhase::NotStarted) => &[TrayAction::StartDay],
+        None => &[],
+    }
 }
 
 /// Identifiers for the menu items.  Each phase-dependent action gets an id so
@@ -63,9 +75,9 @@ struct MenuIds {
     quit: tray_icon::menu::MenuId,
 }
 
-/// Build a context menu for the given work-phase.  Returns the `Menu` and the
+/// Build a context menu with the [`day_actions`] of `phase`.  Returns the `Menu` and the
 /// set of `MenuIds` that the event handler needs to decode clicks.
-fn build_menu(phase: WorkPhase) -> (Menu, MenuIds) {
+fn build_menu(phase: Option<WorkPhase>) -> (Menu, MenuIds) {
     let toggle = MenuItem::new("Open Easy Harvest", true, None);
     let start_day = MenuItem::new("Start Day", true, None);
     let start_break = MenuItem::new("Start Break", true, None);
@@ -88,23 +100,25 @@ fn build_menu(phase: WorkPhase) -> (Menu, MenuIds) {
     append_item(&menu, &toggle);
     append_item(&menu, &PredefinedMenuItem::separator());
 
-    match phase {
-        WorkPhase::NotStarted => {
-            append_item(&menu, &start_day);
-        }
-        WorkPhase::Working => {
-            append_item(&menu, &start_break);
-            append_item(&menu, &end_day);
-        }
-        WorkPhase::OnBreak => {
-            append_item(&menu, &end_break);
-        }
-        WorkPhase::Ended => {
-            append_item(&menu, &resume_day);
-        }
+    let actions = day_actions(phase);
+    for action in actions {
+        append_item(
+            &menu,
+            match action {
+                TrayAction::ToggleWindow => &toggle,
+                TrayAction::StartDay => &start_day,
+                TrayAction::StartBreak => &start_break,
+                TrayAction::EndBreak => &end_break,
+                TrayAction::EndDay => &end_day,
+                TrayAction::ResumeDay => &resume_day,
+                TrayAction::Quit => &quit,
+            },
+        );
     }
 
-    append_item(&menu, &PredefinedMenuItem::separator());
+    if !actions.is_empty() {
+        append_item(&menu, &PredefinedMenuItem::separator());
+    }
     append_item(&menu, &quit);
 
     (menu, ids)
@@ -338,7 +352,7 @@ impl Tray {
     /// - [`TrayError::Build`] if the platform refuses to create the tray icon.
     /// - [`TrayError::ThreadSpawn`] if the tray thread cannot be spawned.
     /// - [`TrayError::InitTimedOut`] if the thread does not report back within `TRAY_INIT_TIMEOUT` (5 seconds), or ends before it does.
-    pub async fn start(initial_phase: WorkPhase) -> Result<Self, TrayError> {
+    pub async fn start(initial_phase: Option<WorkPhase>) -> Result<Self, TrayError> {
         let (action_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<TrayCommand>();
 
@@ -432,9 +446,9 @@ impl Tray {
         }
     }
 
-    /// Rebuild the tray menu for `phase`.  A tray thread that has ended takes
-    /// no commands; the phase is dropped.
-    pub fn set_phase(&self, phase: WorkPhase) {
+    /// Rebuild the tray menu for `phase`, `None` while the app is not set up.  A tray thread
+    /// that has ended takes no commands; the phase is dropped.
+    pub fn set_phase(&self, phase: Option<WorkPhase>) {
         self.cmds.send(TrayCommand::UpdatePhase(phase));
     }
 }
@@ -468,6 +482,20 @@ mod tests {
         assert_eq!(TrayError::GtkInit.to_string(), "GTK init failed");
     }
 
+    #[test]
+    fn the_menu_has_no_work_day_before_the_app_is_set_up() {
+        use TrayAction::{EndBreak, EndDay, ResumeDay, StartBreak, StartDay};
+        assert_eq!(day_actions(None), []);
+        for (phase, actions) in [
+            (WorkPhase::NotStarted, &[StartDay][..]),
+            (WorkPhase::Working, &[StartBreak, EndDay]),
+            (WorkPhase::OnBreak, &[EndBreak]),
+            (WorkPhase::Ended, &[ResumeDay]),
+        ] {
+            assert_eq!(day_actions(Some(phase)), actions, "{phase:?}");
+        }
+    }
+
     /// What a test wake saw in the command channel each time it ran.
     #[derive(Debug, PartialEq)]
     enum Seen {
@@ -497,7 +525,7 @@ mod tests {
     #[test]
     fn a_command_is_queued_before_the_tray_thread_is_woken() {
         let (cmds, seen) = recording_commands();
-        cmds.send(TrayCommand::UpdatePhase(WorkPhase::Working));
+        cmds.send(TrayCommand::UpdatePhase(Some(WorkPhase::Working)));
         assert_eq!(*seen.lock().unwrap(), [Seen::Command]);
         drop(cmds);
         assert_eq!(*seen.lock().unwrap(), [Seen::Command, Seen::Closed]);
@@ -545,7 +573,7 @@ mod tests {
         let (_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
         let (cmds, seen) = recording_commands();
         let tray = Tray { action_rx, cmds };
-        tray.set_phase(WorkPhase::Working);
+        tray.set_phase(Some(WorkPhase::Working));
         assert_eq!(*seen.lock().unwrap(), [Seen::Command]);
     }
 }

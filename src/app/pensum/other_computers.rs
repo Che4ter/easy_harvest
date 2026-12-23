@@ -8,7 +8,6 @@ use super::super::{Message, Task};
 use super::marks::{JustRead, add_missing_notes, mark_from, mark_other_input, mark_outdated};
 use super::{EasyHarvest, Person, entry, entry_mut, everyone};
 use easy_harvest_core::state::pensum_history::PensumHistory;
-use easy_harvest_core::time::Date;
 use easy_harvest_store::NotTakenOver;
 
 /// Told once for as long as it lasts.
@@ -52,13 +51,12 @@ impl Arrived {
 
 impl EasyHarvest {
     /// Takes over the history file and the files its results are calculated from, and lets
-    /// everything follow that is kept in memory; `shown_on` is the day the figures on screen are
-    /// from. A history file that is missing or cannot be used is told once and changes nothing: it
+    /// everything follow that is kept in memory. A history file that is missing or cannot be used is told once and changes nothing: it
     /// may be on its way. One that could not be used so far is used from now on when it is there.
     ///
     /// Synchronous in `update`: named exception to RSUI-08, as every load of a changed store.
-    pub(in crate::app) fn follow_other_computers(&mut self, shown_on: Date) -> Arrived {
-        let shown = self.work_hours(Person::Own).pensum.at(shown_on);
+    pub(in crate::app) fn follow_other_computers(&mut self) -> Arrived {
+        let shown = self.shown_pensum();
         let before = self.history_now();
         let copies = self.old_fields_with_our_pensum();
         // The other computer calculates with bookings that are half corrected, and removes it.
@@ -113,21 +111,18 @@ impl EasyHarvest {
         for &who in &arrived.changed {
             self.drop_outdated_follow_up(who);
         }
-        // The wizard shows the hours of the pensum that was in force before.
-        if self.wizard_step == 2 && self.pensum_today(Person::Own) != shown {
-            self.fill_profile_form();
-        }
         if let Some(typed) = late {
             self.remove_entries_of([]);
             self.keep_unsaved_profile(typed);
         }
+        self.tell_other_pensum(shown);
         arrived
     }
 
     /// [`Self::follow_other_computers`] while the page stays: starts the calculations that are
     /// due and loads the balances on screen that changed.
     pub(in crate::app) fn follow_other_computers_on_page(&mut self) -> Task<Message> {
-        let arrived = self.follow_other_computers(self.now.date());
+        let arrived = self.follow_other_computers();
         let jobs = self.start_due_carryover_jobs(&arrived);
         Task::batch([jobs, self.reload_changed_balances(&arrived)])
     }

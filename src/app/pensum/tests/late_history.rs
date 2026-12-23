@@ -136,8 +136,7 @@ fn another_first_work_day_marks_the_late_history() {
     edit(dir.path(), "settings.json", older);
     let mut app = started(dir.path());
     arrive(dir.path(), &history);
-    let today = app.now.date();
-    app.follow_other_computers(today);
+    app.follow_other_computers();
     let mark = |who| app.person_pensum(who).unwrap().recalculate_from;
     assert_eq!(mark(Person::Own), Some(2023));
     assert_eq!(mark(SAM), None);
@@ -153,37 +152,26 @@ fn a_member_removed_meanwhile_leaves_the_late_history() {
     assert!(app.person_pensum(Person::Own).is_some());
 }
 
-/// The profile step of the wizard while only the old field is known.
-fn in_wizard_at_80_percent(app: &mut EasyHarvest) {
+/// The page after a log in while only the old field is known.
+fn after_a_log_in_at_80_percent(app: &mut EasyHarvest) {
     app.settings.work_percentage = 0.8;
-    app.page = Page::Settings;
-    app.wizard_step = 2;
-    app.fill_profile_form();
-    assert_eq!(app.settings_form.weekly_hours_input, "32.8");
+    open_work(app);
+    send(app, Message::Setup(SetupMsg::Change));
+    assert_eq!(app.shown_pensum(), Some(pct(80.0)));
 }
 
+/// The hours of the week and the days are not those of another pensum, so they stay.
 #[test]
-fn what_was_typed_in_the_wizard_stays_when_the_history_arrives() {
-    let (dir, history, mut app) = started_too_early("missing");
-    in_wizard_at_80_percent(&mut app);
-    app.settings_form.holidays_input = "27".into();
-    arrive(dir.path(), &history);
-    send(&mut app, Message::TrayToggle);
-    let form = &app.settings_form;
-    assert_eq!(form.holidays_input, "27");
-    // Not typed, so it follows the pensum.
-    assert_eq!(form.weekly_hours_input, "24.6");
-    assert_eq!(form.profile_error, None);
-}
-
-/// They were typed for 80 %, so at 60 % they would mean another full-time week.
-#[test]
-fn hours_typed_for_another_pensum_are_replaced_with_a_word() {
+fn what_was_typed_after_a_log_in_stays_when_the_history_arrives() {
     for by_button in [false, true] {
         let (dir, history, mut app) = started_too_early("missing");
-        in_wizard_at_80_percent(&mut app);
-        let typed = SettingsMsg::WizardWeeklyHoursChanged("32".into());
-        send(&mut app, Message::Settings(typed));
+        after_a_log_in_at_80_percent(&mut app);
+        for typed in [
+            SetupMsg::WeekChanged("42".into()),
+            SetupMsg::DaysChanged("27".into()),
+        ] {
+            send(&mut app, Message::Setup(typed));
+        }
         app.settings_form.first_work_day_input = "01.02.2023".into();
         arrive(dir.path(), &history);
         send(
@@ -194,20 +182,19 @@ fn hours_typed_for_another_pensum_are_replaced_with_a_word() {
                 Message::TrayToggle
             },
         );
-        let form = &app.settings_form;
-        assert_eq!(form.weekly_hours_input, "24.6");
-        assert_eq!(form.first_work_day_input, "01.02.2023");
         assert_eq!(
-            form.profile_error.as_deref(),
-            Some("Your pensum is 60%, not 80%. Check the weekly hours: 32 was replaced by 24.6.")
+            app.setup.error.as_deref(),
+            Some("Your pensum is 60 %, not 80 %. Check the hours a week.")
         );
-        // It does not stay beside the full-time week in the settings.
-        send(
-            &mut app,
-            Message::Settings(SettingsMsg::WizardProfileContinue),
+        assert_eq!(
+            app.work().unwrap().line(),
+            "You work 25.2 h a week: 60 % of 42 h."
         );
-        assert_eq!(app.wizard_step, 1);
-        assert_eq!(app.settings_form.profile_error, None);
+        assert_eq!(app.settings_form.first_work_day_input, "01.02.2023");
+        send(&mut app, Message::Setup(SetupMsg::FitsMe));
+        assert_eq!((app.setup.step, app.setup.error.clone()), (None, None));
+        assert_eq!(app.settings.total_weekly_hours, 42.0);
+        assert_eq!(app.settings.total_holiday_days_per_year, 27);
     }
 }
 
@@ -286,11 +273,11 @@ fn a_look_writes_nothing_while_the_history_is_not_there() {
 #[tokio::test]
 async fn a_new_history_in_place_of_a_missing_one_asks_first() {
     const QUESTION: &str = "The folder may still be syncing. Start a new history anyway?";
-    for wizard_step in [1, 2] {
+    for step in [None, Some(SetupStep::Work)] {
         for width in [480.0, 520.0] {
             let (dir, history, mut app) = started_too_early("missing");
             app.page = Page::Settings;
-            app.wizard_step = wizard_step;
+            app.setup.step = step;
             let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingHistory);
             let button = ("Start a new history", [8.0, 12.0]);
             let ask = Message::Pensum(ask);
@@ -301,7 +288,7 @@ async fn a_new_history_in_place_of_a_missing_one_asks_first() {
             let others = ["Try again", "Start a new history"];
             let stays = |text: &&(String, _)| after.contains(text) || others.contains(&&*text.0);
             let moved = before.iter().find(|text| !stays(text));
-            assert_eq!(moved, None, "step {wizard_step} at {width}");
+            assert_eq!(moved, None, "step {step:?} at {width}");
             assert!(!dir.path().join(HISTORY).exists());
 
             send(&mut app, Message::Pensum(PensumMsg::DeleteCancel));
@@ -328,7 +315,6 @@ async fn a_new_history_in_place_of_a_damaged_one_asks_nothing() {
     for way in ["damaged", "unreadable"] {
         let (_dir, _, mut app) = started_too_early(way);
         app.page = Page::Settings;
-        app.wizard_step = 1;
         assert!(!app.asks_before_new_history(), "{way}");
         let texts = shown(&app).await;
         assert!(texts.iter().any(|text| text == "Start a new history"));

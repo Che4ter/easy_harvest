@@ -31,6 +31,11 @@ pub(super) enum HistoryProblem {
     Missing,
     #[error("The file pensum_history.json is damaged. Backup: {0}")]
     Damaged(CorruptFile),
+    /// The setup looks at it without a trace, so there is no backup.
+    #[error(
+        "The file pensum_history.json is not complete. OneDrive may still be loading it. The app looks again by itself."
+    )]
+    Half,
     #[error("The file pensum_history.json could not be read: {0}")]
     Unreadable(#[source] StoreError),
 }
@@ -40,7 +45,7 @@ impl HistoryProblem {
     pub(super) fn notice(&self) -> &'static str {
         match self {
             Self::Missing => HISTORY_MISSING,
-            Self::Damaged(_) | Self::Unreadable(_) => HISTORY_UNUSABLE,
+            Self::Damaged(_) | Self::Half | Self::Unreadable(_) => HISTORY_UNUSABLE,
         }
     }
 
@@ -48,7 +53,7 @@ impl HistoryProblem {
     pub(super) fn notice_here(&self) -> &'static str {
         match self {
             Self::Missing => HISTORY_MISSING_HERE,
-            Self::Damaged(_) | Self::Unreadable(_) => HISTORY_UNUSABLE_HERE,
+            Self::Damaged(_) | Self::Half | Self::Unreadable(_) => HISTORY_UNUSABLE_HERE,
         }
     }
 }
@@ -107,10 +112,18 @@ impl PensumState {
             HistoryFile::Unusable(problem) => Some(problem.into()),
         };
         Self {
-            history: problem.map_or(Ok(history), Err),
             in_file,
-            is_loss_told: false,
             settings_known,
+            ..Self::of(problem.map_or(Ok(history), Err))
+        }
+    }
+
+    fn of(history: Result<Tracked<PensumHistory>, HistoryProblem>) -> Self {
+        Self {
+            history,
+            in_file: false,
+            is_loss_told: false,
+            settings_known: false,
             unsaved: OldFieldsChanged::default(),
             own_before: None,
             gone: BTreeSet::new(),
@@ -119,6 +132,28 @@ impl PensumState {
             follow_ups: HashMap::new(),
             booked_parts: BookedParts::new(),
         }
+    }
+
+    /// Nothing is known before the setup is finished.
+    pub(in crate::app) fn before_setup() -> Self {
+        Self::of(Ok(Tracked::default()))
+    }
+
+    /// Reads the history of the setup, without writing anything. With `starts_new` an empty one is
+    /// in the place of one that cannot be used.
+    pub(in crate::app) fn look(&mut self, settings: &Settings, starts_new: bool) {
+        let mut history = Tracked::<PensumHistory>::default();
+        let found = match history.take_over(&settings.data_dir) {
+            Ok(()) => Ok(history),
+            Err(_) if starts_new => Ok(Tracked::default()),
+            Err(NotTakenOver::Missing) if settings.pensum_history_since.is_none() => {
+                Ok(Tracked::default())
+            }
+            Err(NotTakenOver::Missing) => Err(HistoryProblem::Missing),
+            Err(NotTakenOver::Unreadable(e)) => Err(HistoryProblem::Unreadable(e)),
+            Err(NotTakenOver::Damaged(_)) => Err(HistoryProblem::Half),
+        };
+        self.history = found;
     }
 
     /// Reads a history that could not be used so far once more: it may have arrived. The file is

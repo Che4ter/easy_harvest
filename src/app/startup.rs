@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use super::pensum::old_percentage;
-use super::profile::{field_text, percentage_text};
+use super::profile::field_text;
+use super::setup::{self, FolderState, SetupStart};
 use super::{
     BootstrapConfig, Favorites, OvertimeAdjustmentStore, PensumState, ProjectTrackingPageState,
     SettingsFormState, SettingsWrites, Templates, WorkDayStore, midnight,
@@ -34,8 +34,79 @@ pub(super) struct StartupStores {
     /// The days the midnight split wrote.
     pub(super) split_days: Vec<WorkDay>,
     pub(super) banner: Option<String>,
-    /// Nobody can have used the app yet, see [`is_unused`].
-    pub(super) is_first_start: bool,
+}
+
+impl StartupStores {
+    /// Empty stores for a folder without whole settings. It may be that of another computer whose
+    /// files are on their way, so nothing in it is read or written here.
+    fn before_setup(data_dir: &Path, today: Date, autostart_enabled: bool) -> Self {
+        let mut settings = Settings::new(data_dir.to_path_buf());
+        settings.autostart = autostart_enabled;
+        let settings_seen = easy_harvest_store::settings::seen(&settings);
+        settings.mark_split_since(today);
+        Self {
+            settings,
+            settings_seen,
+            settings_writes: SettingsWrites::Allowed,
+            work_day_store: WorkDayStore::empty(today.year(), today.month()),
+            favorites: Tracked::default(),
+            templates: Tracked::default(),
+            project_tracking: ProjectTrackingPageState {
+                year: today.year(),
+                ..Default::default()
+            },
+            overtime_adjustments: Tracked::default(),
+            team_settings: Tracked::default(),
+            pensum: PensumState::before_setup(),
+            split_days: Vec::new(),
+            banner: None,
+        }
+    }
+}
+
+/// What the setup has to know of `data_dir`; `default` is the folder of somebody who chose none.
+/// `is_chosen` is `None` when the pointer cannot be used, so they may have chosen another one.
+pub(super) fn setup_start(data_dir: &Path, default: &Path, is_chosen: Option<bool>) -> SetupStart {
+    let is_default = data_dir == default;
+    let has_chosen = is_chosen == Some(true);
+    // The default folder is created again when it is gone.
+    let unfinished = setup::unfinished(data_dir, has_chosen && !is_default);
+    SetupStart {
+        is_first_start: is_default && is_chosen.is_some() && unfinished == Some(FolderState::Empty),
+        suggested: if has_chosen || unfinished.is_none() {
+            data_dir.to_path_buf()
+        } else {
+            easy_harvest_store::bootstrap::suggested_data_dir()
+        },
+        is_chosen: has_chosen,
+        unfinished,
+    }
+}
+
+/// What a start reads: the stores of a data folder that is set up, else empty ones and what the
+/// setup has to know. `is_chosen` is whether the pointer to the folder exists.
+pub(super) fn load_start(
+    bootstrap: &BootstrapConfig,
+    bootstrap_problem: Option<LoadProblem>,
+    at: (Timestamp, &Zone),
+    autostart_enabled: bool,
+    is_chosen: bool,
+) -> (StartupStores, SetupStart) {
+    let data_dir = &bootstrap.data_dir;
+    let default = easy_harvest_store::bootstrap::default_data_dir();
+    let is_known = bootstrap_problem.is_none();
+    let start = setup_start(data_dir, &default, is_known.then_some(is_chosen));
+    let stores = if start.unfinished.is_none() {
+        load_startup_stores(bootstrap, bootstrap_problem, at, autostart_enabled)
+    } else {
+        let today = at.1.local(at.0).date();
+        let problems: Vec<_> = bootstrap_problem.into_iter().collect();
+        StartupStores {
+            banner: problem_banner(&problems),
+            ..StartupStores::before_setup(data_dir, today, autostart_enabled)
+        }
+    };
+    (stores, start)
 }
 
 /// Add `banner` to the error banner on a new line, keeping what is there.
@@ -94,7 +165,7 @@ pub(crate) fn append_problem_banner(
 /// today as the first day of splitting, then run the midnight split on the
 /// loaded work days at `now` in `zone`. The first day of splitting is saved
 /// only when `settings.json` was read; a missing file gets it with the
-/// wizard's save, and an unreadable or corrupt file is never written here.
+/// setup's save, and an unreadable or corrupt file is never written here.
 /// `bootstrap_problem` is the problem of the bootstrap load, which happens
 /// before this (it reads the OS config directory, not the data directory).
 /// `autostart_enabled` is the OS autostart state the settings page shows.
@@ -106,12 +177,7 @@ pub(super) fn load_startup_stores(
 ) -> StartupStores {
     let today = zone.local(now).date();
     let mut problems = Vec::new();
-    let mut notices = prepare_folder(&bootstrap.data_dir, bootstrap_problem.is_none());
-    let is_first_start = bootstrap_problem.is_none()
-        && is_unused(
-            &bootstrap.data_dir,
-            &easy_harvest_store::bootstrap::default_data_dir(),
-        );
+    let mut notices = None;
     problems.extend(bootstrap_problem);
     let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
@@ -179,42 +245,15 @@ pub(super) fn load_startup_stores(
         pensum,
         split_days,
         banner,
-        is_first_start,
     }
 }
 
-/// Creates the default data folder; a chosen one that is missing is only reported, because an
-/// empty folder in its place would hide the real one. `is_known` is false when the pointer to
-/// the folder could not be used, so the user may have chosen another one.
-fn prepare_folder(data_dir: &Path, is_known: bool) -> Option<String> {
-    if data_dir.is_dir() {
-        return None;
-    }
-    if is_known && data_dir == easy_harvest_store::bootstrap::default_data_dir() {
-        return easy_harvest_store::io::create_dir(data_dir).err().map(|e| {
-            format!(
-                "The data folder could not be created: {}",
-                super::report(&e)
-            )
-        });
-    }
-    Some(format!(
+/// Said of a chosen folder that is missing: an empty one in its place would hide the real one.
+pub(super) fn folder_not_there(data_dir: &Path) -> String {
+    format!(
         "The data folder {} is not available, so your data is not shown and nothing is saved. Connect its drive or start the sync program, then restart the app.",
         data_dir.display()
-    ))
-}
-
-/// Whether nobody has used the app yet: `data_dir` is there, it is the `default` one, and the app
-/// made nothing in it. A chosen folder that is empty, a missing one and one that cannot be read
-/// can be the wrong place or not synced yet.
-pub(super) fn is_unused(data_dir: &Path, default: &Path) -> bool {
-    use easy_harvest_store::migrate::was_used;
-    data_dir == default && data_dir.is_dir() && matches!(was_used(data_dir), Ok(false))
-}
-
-/// The first step of the setup wizard: the data folder, unless it was chosen before.
-pub(super) fn first_wizard_step() -> u8 {
-    u8::from(BootstrapConfig::config_path().exists())
+    )
 }
 
 /// The OS credential store and the token loaded from it. Migrates a legacy
@@ -222,22 +261,27 @@ pub(super) fn first_wizard_step() -> u8 {
 /// token the Settings page opens).
 pub(super) fn load_credentials(
     data_dir: &Path,
-    is_first_start: bool,
+    start: &SetupStart,
 ) -> (Box<dyn CredentialStore>, TokenLoad) {
     let credentials: Box<dyn CredentialStore> = Box::new(token::OsKeyring);
-    let loaded = load_token(&*credentials, data_dir, is_first_start);
+    let loaded = load_token(&*credentials, data_dir, start);
     (credentials, loaded)
 }
 
-/// The token of `store`. At the first start nobody has connected yet, so a store that cannot be
+/// The token of `store`; before the setup is finished nothing is moved out of the data folder. At
+/// the first start nobody has connected yet, so a store that cannot be
 /// read (Linux without a keyring) is only noted in the log; connecting reports it.
 pub(super) fn load_token(
     store: &dyn CredentialStore,
     data_dir: &Path,
-    is_first_start: bool,
+    start: &SetupStart,
 ) -> TokenLoad {
-    let mut loaded = token::load(store, data_dir);
-    if is_first_start {
+    let mut loaded = if start.unfinished.is_none() {
+        token::load(store, data_dir)
+    } else {
+        token::load_stored(store)
+    };
+    if start.is_first_start {
         let problems = &mut loaded.problems;
         problems.retain(|problem| {
             let is_expected = matches!(problem, TokenStoreError::NotLoaded(_));
@@ -263,7 +307,6 @@ pub(super) fn join_notices(banner: Option<String>, logging_notice: Option<&str>)
 pub(super) fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState {
     let init_data_dir = settings.data_dir.display().to_string();
     let init_weekly = field_text(settings.total_weekly_hours);
-    let init_pct = percentage_text(old_percentage(settings.work_percentage));
     let init_holidays = settings.total_holiday_days_per_year.to_string();
     let init_first_work_day = settings
         .first_work_day
@@ -271,7 +314,6 @@ pub(super) fn initial_settings_form(settings: &Settings, today: Date) -> Setting
     let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
     SettingsFormState {
         weekly_hours_input: init_weekly,
-        percentage_input: init_pct,
         holidays_input: init_holidays,
         first_work_day_input: init_first_work_day,
         holiday_view_year: today.year(),

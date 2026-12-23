@@ -2,9 +2,11 @@ use super::super::drawn::shown;
 use super::super::harvest_stub::{
     NOBODY, carryover_answer, client, entry, finish, no_entries, stub,
 };
+use super::super::setup::tests::{open_work, open_work_fields};
 use super::super::tasks::{balance_end_for_year, year_balance_and_holidays};
 use super::super::{
-    Clock, HolidayStats, SettingsMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg, YearBalance,
+    Clock, HolidayStats, SettingsMsg, SetupMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg,
+    YearBalance,
 };
 use super::*;
 use easy_harvest_core::holidays::YearCarryover;
@@ -53,10 +55,10 @@ const TEAM: &str = r#"{
   ]
 }"#;
 
-const HISTORY: &str = "pensum_history.json";
+pub(in crate::app) const HISTORY: &str = "pensum_history.json";
 const SAM: Person = Person::Member(9);
 
-fn d(year: i32, month: u32, day: u32) -> Date {
+pub(in crate::app) fn d(year: i32, month: u32, day: u32) -> Date {
     Date::new(year, month, day).unwrap()
 }
 
@@ -70,7 +72,7 @@ fn noon(date: Date) -> Timestamp {
 }
 
 /// A data folder as v1.13.0 left it.
-fn old_folder() -> tempfile::TempDir {
+pub(in crate::app) fn old_folder() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("settings.json"), SETTINGS).unwrap();
     std::fs::write(dir.path().join("team_settings.json"), TEAM).unwrap();
@@ -78,7 +80,7 @@ fn old_folder() -> tempfile::TempDir {
 }
 
 /// The app as startup leaves it on `date`, with the profile of user 1 loaded.
-fn started_on(dir: &Path, date: Date) -> EasyHarvest {
+pub(in crate::app) fn started_on(dir: &Path, date: Date) -> EasyHarvest {
     let bootstrap = super::super::BootstrapConfig {
         data_dir: dir.to_path_buf(),
     };
@@ -107,16 +109,18 @@ fn started(dir: &Path) -> EasyHarvest {
     started_on(dir, d(2025, 1, 15))
 }
 
-fn read(dir: &Path, name: &str) -> Vec<u8> {
+pub(in crate::app) fn read(dir: &Path, name: &str) -> Vec<u8> {
     std::fs::read(dir.join(name)).unwrap()
 }
 
-fn json(dir: &Path, name: &str) -> serde_json::Value {
+pub(in crate::app) fn json(dir: &Path, name: &str) -> serde_json::Value {
     serde_json::from_slice(&read(dir, name)).unwrap()
 }
 
 /// Every file of the folder with its bytes and the time of its last write.
-fn state_of(dir: &Path) -> Vec<(std::path::PathBuf, std::time::SystemTime, Vec<u8>)> {
+pub(in crate::app) fn state_of(
+    dir: &Path,
+) -> Vec<(std::path::PathBuf, std::time::SystemTime, Vec<u8>)> {
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|file| file.unwrap())
@@ -131,7 +135,7 @@ fn state_of(dir: &Path) -> Vec<(std::path::PathBuf, std::time::SystemTime, Vec<u
 }
 
 /// What is there of a file that is still being synced.
-fn half_of(text: &str) -> &str {
+pub(in crate::app) fn half_of(text: &str) -> &str {
     text.split_at(text.len() / 2).0
 }
 
@@ -369,7 +373,6 @@ fn a_history_beside_missing_settings_is_used_and_not_changed() {
     let app = started_on(dir.path(), d(2025, 1, 21));
     assert_eq!(app.pensum_today(Person::Own), pct(60.0));
     assert_eq!(app.settings.work_percentage, 0.6);
-    assert_eq!(app.settings_form.percentage_input, "60");
     assert_eq!(app.pensum_changed_outside(Person::Own), None);
     assert_eq!(read(dir.path(), HISTORY), history);
     assert!(!dir.path().join("settings.json").exists());
@@ -487,7 +490,6 @@ fn a_change_made_by_this_version_on_another_computer_is_not_reported() {
     );
     assert_eq!(here.pensum_changed_outside(Person::Own), None);
     assert_eq!(here.pensum_today(Person::Own), pct(60.0));
-    assert_eq!(here.settings_form.percentage_input, "60");
 }
 
 #[test]
@@ -511,17 +513,14 @@ fn a_changed_row_reaches_the_old_field_and_the_next_start() {
 }
 
 #[test]
-fn the_wizard_creates_the_own_history() {
+fn the_values_after_a_log_in_create_the_own_history() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = started(dir.path());
-    app.settings_form.percentage_input = "80".into();
-    app.settings_form.weekly_hours_input = "32.8".into();
-    app.settings_form.holidays_input = "25".into();
-    send(
-        &mut app,
-        Message::Settings(SettingsMsg::WizardProfileContinue),
-    );
-    assert_eq!(app.settings_form.profile_error, None);
+    open_work_fields(&mut app);
+    for msg in [SetupMsg::PensumChanged("80".into()), SetupMsg::FitsMe] {
+        send(&mut app, Message::Setup(msg));
+    }
+    assert_eq!(app.setup.error, None);
     assert_eq!(json(dir.path(), HISTORY)["own"]["initial"], 0.8);
     let settings = json(dir.path(), "settings.json");
     assert_eq!(settings["work_percentage"], 0.8);

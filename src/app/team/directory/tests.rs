@@ -191,18 +191,18 @@ async fn a_user_who_is_no_administrator_never_asks() {
     assert_eq!(app.team.directory_error, None);
 }
 
-/// The wizard covers the page until the profile is confirmed.
+/// The page with the values covers the settings until they are confirmed.
 #[tokio::test]
-async fn the_wizard_does_not_ask_for_the_list() {
+async fn the_page_with_the_values_does_not_ask_for_the_list() {
     let dir = tempfile::tempdir().unwrap();
     let (url, log) = company();
     let mut app = admin(dir.path(), &url, true);
     app.page = Page::Settings;
-    app.wizard_step = 2;
+    app.setup.step = Some(crate::app::SetupStep::Work);
     let typed = ApiToken::new("x");
     run(&mut app, Message::Connect(ConnectMsg::TokenChanged(typed))).await;
     assert_eq!(asked(&log), 0);
-    app.wizard_step = 1;
+    app.setup.step = None;
     open(&mut app, Page::Settings).await;
     assert_eq!(asked(&log), 1);
 }

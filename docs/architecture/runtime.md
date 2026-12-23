@@ -36,8 +36,8 @@ changes (`app::work_day_save`), the read and save of a changed store
    again and are not copied over its values. When the history is damaged, cannot be
    read or is missing although `pensum_history_since` is set, no balance and no
    vacation is calculated and nothing writes its file until it can be read, which each look at
-   the folder tries again, or the user chooses "Start a new history" in the settings or the
-   wizard. For a missing file the banner says that the folder is probably still syncing, and
+   the folder tries again, or the user chooses "Start a new history" in the settings or on the
+   page with the usual values. For a missing file the banner says that the folder is probably still syncing, and
    "Start a new history" asks first.
 3. With a token and an account id it builds a `HarvestClient` and opens the day
    page; otherwise it opens settings. It opens the window and starts the
@@ -133,8 +133,27 @@ banner says so once, and the next of these moments tries again.
 A history that could not be used at the start is read again at each of these moments too
 (`PensumState::read_again`). Once it is there, the app goes on as after a start with it: it
 compares the results with the settings and the team, removes who was removed meanwhile, starts all
-carryover jobs, last year included, and closes the banner. What is typed in the profile form stays. Only hours
-typed in the wizard for another pensum are replaced, and the form says so.
+carryover jobs, last year included, and closes the banner. What is typed in the profile form stays. The
+page with the usual values says when the pensum is another one than it showed.
+
+## Setup
+
+Without a `settings.json` in the data folder, or with a half one, the start opens the setup
+(`app/setup.rs`) in place of the app. Until its last button nothing is written into the data
+folder: it may be that of another computer whose files are still arriving. Only the pointer file
+and the credential store are written, so the setup goes on after a restart.
+
+- `update_in_setup` lets through only the messages the setup needs. There are no tabs, no saves,
+  no carryover jobs and no midnight split, and the tray menu has no work day.
+- The folder is looked at on every clock tick, when the window is shown, after the connection and
+  before the last button, without a trace (`settings::read`, `PensumState::look`): a half file
+  gets no backup.
+- A `settings.json` that has arrived wins over everything typed: "This folder is set up already."
+  Half a file, or data without settings, is told in place of a save.
+- The last button saves, then reads the whole folder as a start does (`start_with_folder`).
+
+Whoever has settings never sees the setup. After a log out they connect on the same page, with the
+tabs, and confirm the values only when it is another account or person.
 
 ## A member removed on another computer
 

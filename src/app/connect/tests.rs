@@ -1,14 +1,15 @@
 use super::*;
 use crate::app::drawn::{drawn_on, shown};
 use crate::app::harvest_stub::{Log, NO_ANSWER, Request, messages, run, stub};
-use crate::app::{NavMsg, Page, SettingsMsg};
+use crate::app::{NavMsg, Page, SettingsMsg, SetupMsg, SetupStep};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::token::fake::MemoryStore;
 
 mod change;
 mod other_computer;
 
-const TOKEN: &str = "GLaDOS-1";
+pub(in crate::app) const TOKEN: &str = "GLaDOS-1";
+const WORK: Option<SetupStep> = Some(SetupStep::Work);
 const NOT_FOUND: &str =
     "Enter the account ID too. It is on the same page as the token, under Harvest, not Forecast.";
 const REFUSED: &str = "Harvest does not accept this. Copy the token again, or create a new one.";
@@ -27,10 +28,10 @@ pub(in crate::app) fn accepted(app: &EasyHarvest, id: i64) -> Message {
     Message::Connect(ConnectMsg::Checked(app.connect.request, Ok(connected)))
 }
 
-type Reply = (u16, String);
+pub(in crate::app) type Reply = (u16, String);
 
 /// The answer with `accounts`: ID, name and product of each.
-fn accounts(accounts: &[(i64, &str, &str)]) -> Reply {
+pub(in crate::app) fn accounts(accounts: &[(i64, &str, &str)]) -> Reply {
     let accounts: Vec<_> = accounts
         .iter()
         .map(|(id, name, product)| serde_json::json!({"id": id, "name": name, "product": product}))
@@ -41,23 +42,23 @@ fn accounts(accounts: &[(i64, &str, &str)]) -> Reply {
     (200, answer.to_string())
 }
 
-fn chell() -> Reply {
+pub(in crate::app) fn chell() -> Reply {
     let user =
         r#"{"id":7,"first_name":"Chell","last_name":"Johnson","email":"chell@aperture.example"}"#;
     (200, user.into())
 }
 
-const SCIENCE: (i64, &str, &str) = (10254, "Aperture Science", "harvest");
-const MESA: (i64, &str, &str) = (10255, "Black Mesa", "harvest");
+pub(in crate::app) const SCIENCE: (i64, &str, &str) = (10254, "Aperture Science", "harvest");
+pub(in crate::app) const MESA: (i64, &str, &str) = (10255, "Black Mesa", "harvest");
 
 /// The answer to a page load of somebody who has booked nothing.
-fn nothing() -> Reply {
+pub(in crate::app) fn nothing() -> Reply {
     let lists =
         r#"{"time_entries":[],"project_assignments":[],"results":[],"users":[],"total_pages":1}"#;
     (200, lists.into())
 }
 
-/// An app in the wizard with the token in its field. Harvest answers the two questions with
+/// An app that asks for the token, with one in its field. Harvest answers the two questions with
 /// `accounts` and `user`.
 struct Case {
     app: EasyHarvest,
@@ -155,7 +156,7 @@ impl Case {
         assert_eq!(self.store.stored(), None);
         assert_eq!(self.app.settings.account_id, "");
         assert!(self.app.client.is_none());
-        assert_eq!(self.app.wizard_step, 1);
+        assert_eq!(self.app.setup.step, None);
     }
 
     fn assert_connected(&self, account: &str, names: &str) {
@@ -167,7 +168,7 @@ impl Case {
     }
 }
 
-fn has(texts: &[String], text: &str) -> bool {
+pub(in crate::app) fn has(texts: &[String], text: &str) -> bool {
     texts.iter().any(|t| t == text)
 }
 
@@ -179,7 +180,7 @@ async fn one_account_is_taken_without_a_question() {
     case.submit().await;
     assert_eq!(case.asked(0), ["/accounts", "/users/me"]);
     case.assert_connected("10254", "Chell Johnson, Aperture Science");
-    assert_eq!(case.app.wizard_step, 2, "the profile comes next");
+    assert_eq!(case.app.setup.step, WORK, "the profile comes next");
 }
 
 #[tokio::test]
@@ -277,7 +278,7 @@ async fn another_token_is_looked_up_after_a_failed_lookup() {
 
 /// Only Harvest or a proxy that opens TLS could send this; the window stays usable.
 #[tokio::test]
-async fn every_button_of_the_wizard_can_be_reached_with_many_accounts() {
+async fn every_button_of_the_setup_can_be_reached_with_many_accounts() {
     let names: Vec<String> = (1..=12).map(|n| format!("Test chamber {n}")).collect();
     let many = (1..)
         .zip(&names)
@@ -450,7 +451,7 @@ async fn a_late_answer_changes_nothing() {
         Message::Connect(ConnectMsg::AccountChanged("3".into())),
         Message::Settings(SettingsMsg::Disconnect),
         // Every way out of the page.
-        Message::Settings(SettingsMsg::WizardBack),
+        Message::Setup(SetupMsg::Back),
         Message::Nav(NavMsg::PageChanged(Page::Day)),
         Message::WindowCloseRequested(iced::window::Id::unique()),
     ] {
@@ -468,13 +469,13 @@ async fn a_late_answer_changes_nothing() {
         case.submit().await;
         let check = case.app.update(Message::Connect(ConnectMsg::Choose(10254)));
         drop(case.app.update(change.clone()));
-        let step = case.app.wizard_step;
+        let step = case.app.setup.step;
         for late in messages(check).await {
             drop(case.app.update(late));
         }
         assert_eq!(case.store.stored(), None, "{change:?}");
         assert!(case.app.client.is_none());
-        assert_eq!(case.app.wizard_step, step, "{change:?}");
+        assert_eq!(case.app.setup.step, step, "{change:?}");
     }
 }
 
@@ -566,7 +567,7 @@ async fn a_new_token_keeps_the_account_in_use() {
     case.submit().await;
     case.assert_connected("10255", "Chell Johnson, Black Mesa");
     // The settings stay open, with what was typed elsewhere.
-    assert_eq!(case.app.wizard_step, 1);
+    assert_eq!(case.app.setup.step, None);
     assert_eq!(case.app.settings_form.holidays_input, "27");
     let texts = shown(&case.app).await;
     let status = "Connected as Chell Johnson, Black Mesa · Account 10255";
@@ -579,7 +580,7 @@ async fn a_token_of_another_account_changes_the_account() {
     let mut case = in_the_settings(accounts(&[SCIENCE]));
     case.submit().await;
     case.assert_connected("10254", "Chell Johnson, Aperture Science");
-    assert_eq!(case.app.wizard_step, 2, "the profile may be another one");
+    assert_eq!(case.app.setup.step, WORK, "the profile may be another one");
 }
 
 #[tokio::test]
@@ -615,7 +616,7 @@ async fn a_wrong_choice_of_the_account_can_be_corrected() {
 
     case.send(ConnectMsg::Choose(10254)).await;
     case.assert_connected("10254", "Chell Johnson, Aperture Science");
-    assert_eq!(case.app.wizard_step, 2);
+    assert_eq!(case.app.setup.step, WORK);
 }
 
 /// After a start the app does not know how many accounts the token has, and the field is empty.
@@ -633,7 +634,7 @@ async fn another_account_is_asked_for_with_the_stored_token() {
     case.send(ConnectMsg::OtherAccount).await;
     case.send(ConnectMsg::Choose(10255)).await;
     case.assert_connected("10255", "Chell Johnson, Black Mesa");
-    assert_eq!(case.app.wizard_step, 1, "nothing has changed");
+    assert_eq!(case.app.setup.step, None, "nothing has changed");
 
     let mut case = stored(accounts(&[MESA]));
     case.send(ConnectMsg::OtherAccount).await;
@@ -684,10 +685,10 @@ async fn the_name_is_shown_after_a_start_too() {
 }
 
 #[tokio::test]
-async fn the_way_to_the_token_is_told_in_the_wizard_and_in_the_settings() {
-    let wizard = Case::new(NO_ANSWER, chell());
+async fn the_way_to_the_token_is_told_in_the_setup_and_in_the_settings() {
+    let setup = Case::new(NO_ANSWER, chell());
     let settings = in_the_settings(NO_ANSWER);
-    for case in [wizard, settings] {
+    for case in [setup, settings] {
         let texts = shown(&case.app).await;
         for text in [
             "1. Open the Harvest page and log in.",

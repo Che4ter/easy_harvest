@@ -192,14 +192,12 @@ fn unreadable_stores_are_reported_and_kept() {
     }
 }
 
-/// An empty folder in place of a drive that is not connected would hide the
-/// real data, so none is created.
+/// An empty folder in place of a drive that is not connected would hide the real data, so none is
+/// created. At a start the first page of the setup says so.
 #[test]
-fn a_missing_data_folder_is_reported_and_not_created() {
+fn a_save_into_a_missing_data_folder_is_reported_and_creates_none() {
     let dir = tempfile::tempdir().unwrap();
     let gone = dir.path().join("drive");
-    let banner = startup_stores(&gone).banner.unwrap();
-    assert!(banner.contains("is not available"), "{banner}");
     let mut app = started(&gone);
     send(&mut app, SettingsMsg::TeamLeadModeToggle);
     assert!(!gone.exists());

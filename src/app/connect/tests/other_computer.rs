@@ -85,7 +85,7 @@ async fn after_a_change_elsewhere_the_account_in_use_can_be_kept() {
     case.send(ConnectMsg::OtherAccount).await;
     case.send(ConnectMsg::Choose(10255)).await;
     case.assert_connected("10255", "Chell Johnson, Black Mesa");
-    assert_eq!(case.app.wizard_step, 1, "nobody new");
+    assert_eq!(case.app.setup.step, None, "nobody new");
 
     let lookup = accounts(&[MESA]);
     let mut case = after_the_other_computer_wrote("10254", lookup).await;

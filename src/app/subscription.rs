@@ -133,18 +133,18 @@ fn event_message(event: TrayEvent, refresh: impl FnOnce()) -> Message {
 
 #[cfg(not(target_os = "macos"))]
 enum TrayState {
-    Bootstrap(Arc<Mutex<WorkPhase>>, Arc<Notify>),
+    Bootstrap(Arc<Mutex<Option<WorkPhase>>>, Arc<Notify>),
     Active {
         tray: Tray,
         notify: Arc<Notify>,
-        phase: Arc<Mutex<WorkPhase>>,
+        phase: Arc<Mutex<Option<WorkPhase>>>,
     },
     Failed,
 }
 
 #[cfg(not(target_os = "macos"))]
 struct TrayRecipe {
-    phase: Arc<Mutex<WorkPhase>>,
+    phase: Arc<Mutex<Option<WorkPhase>>>,
     update_notify: Arc<Notify>,
 }
 
@@ -208,7 +208,7 @@ impl iced::advanced::subscription::Recipe for TrayRecipe {
 
 #[cfg(not(target_os = "macos"))]
 fn tray_subscription(
-    phase: Arc<Mutex<WorkPhase>>,
+    phase: Arc<Mutex<Option<WorkPhase>>>,
     update_notify: Arc<Notify>,
 ) -> Subscription<Message> {
     iced::advanced::subscription::from_recipe(TrayRecipe {

@@ -1,0 +1,277 @@
+//! The page with the usual values.
+
+use super::*;
+
+/// The page of somebody new to whom Harvest gives these answers for the tasks.
+async fn work_page(answers: Vec<Reply>) -> (Computer, EasyHarvest) {
+    let computer = Computer::with(vec![accounts(&[SCIENCE])], answers);
+    let mut app = computer.at_work(&computer.root.path().join("Portal")).await;
+    count_from(&mut app, "01.01.2026").await;
+    (computer, app)
+}
+
+fn saved(computer: &Computer) -> Settings {
+    settings_file::read(&computer.root.path().join("Portal")).unwrap()
+}
+
+const QUESTION: &str = "On which task do you book vacation?";
+
+#[tokio::test]
+async fn the_usual_values_are_sentences_and_the_button_names_them() {
+    let answer = tasks(&[(1, "Testing"), (7, "Vacation"), (8, "Public holiday")]);
+    let (computer, mut app) = work_page(vec![answer]).await;
+    for text in [
+        "Step 3 of 5",
+        "Is this right for you?",
+        "Connected as Chell Johnson, Aperture Science.",
+        "Not you?",
+        "You work 41 hours in a full-time week.",
+        "Your pensum is 100 %, so you work 41 hours a week.",
+        "You have 25 vacation days a year.",
+        "You book vacation in Harvest on \"Vacation\" (Aperture Science, Absences).",
+        "If your pensum changed this year, today's counts here. Add the change later in Settings → Pensum.",
+        "Yes, 100 % and 41 h a week",
+        "No, change",
+        "Counts from",
+    ] {
+        assert_shown(&app, text).await;
+    }
+    for text in [QUESTION, "Full-time hours a week", "Your pensum"] {
+        assert_not_shown(&app, text).await;
+    }
+    send(&mut app, SetupMsg::FitsMe).await;
+    let saved = saved(&computer);
+    assert_eq!(
+        (saved.total_weekly_hours, saved.work_percentage),
+        (41.0, 1.0)
+    );
+    assert_eq!(saved.total_holiday_days_per_year, 25);
+    assert_eq!(saved.holiday_task_ids, [7]);
+}
+
+/// Several tasks fit, or none: only the user knows.
+#[tokio::test]
+async fn the_task_is_a_question_when_its_name_does_not_tell_it() {
+    let several = tasks(&[(1, "Testing"), (7, "Vacation"), (8, "Ferien")]);
+    let none = tasks(&[(1, "Testing"), (2, "Cake")]);
+    for (answer, first) in [(several, "Ferien"), (none, "Cake")] {
+        let (_computer, mut app) = work_page(vec![answer]).await;
+        assert_shown(&app, QUESTION).await;
+        assert_eq!(app.vacation_task_choices()[0].1, first);
+        assert!(!app.can_confirm_work());
+        send(&mut app, SetupMsg::FitsMe).await;
+        assert_eq!(app.setup.step, Some(SetupStep::Work));
+        let id = app.vacation_task_choices()[0].0;
+        send(&mut app, SetupMsg::TaskPicked(TaskChoice::Task(id))).await;
+        assert_not_shown(&app, QUESTION).await;
+        send(&mut app, SetupMsg::FitsMe).await;
+        assert_eq!(app.page, Page::Day);
+        assert_eq!(app.settings.holiday_task_ids, [id]);
+    }
+}
+
+#[tokio::test]
+async fn a_task_of_two_projects_is_one_task() {
+    let vacation: &[(i64, &str)] = &[(7, "Vacation")];
+    let answer = projects(&[("Absences", vacation), ("Test chambers", vacation)]);
+    let (_computer, app) = work_page(vec![answer]).await;
+    assert_eq!(app.setup.task, TaskChoice::Task(7));
+    assert_shown(&app, "You book vacation in Harvest on \"Vacation\".").await;
+}
+
+#[tokio::test]
+async fn somebody_without_their_task_in_the_list_goes_on() {
+    let (computer, mut app) = work_page(vec![tasks(&[(1, "Testing")])]).await;
+    assert_shown(&app, "My task is not in the list").await;
+    send(&mut app, SetupMsg::TaskPicked(TaskChoice::NotInTheList)).await;
+    assert_shown(
+        &app,
+        "Choose your vacation task later in Settings → Vacation task.",
+    )
+    .await;
+    // A slip: the list comes back with the fields.
+    send(&mut app, SetupMsg::Change).await;
+    assert_shown(&app, QUESTION).await;
+    assert!(!app.can_confirm_work());
+    send(&mut app, SetupMsg::TaskPicked(TaskChoice::NotInTheList)).await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    assert_eq!(app.page, Page::Day);
+    assert!(saved(&computer).holiday_task_ids.is_empty());
+}
+
+#[tokio::test]
+async fn other_values_are_typed_and_the_button_follows() {
+    let (computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    send(&mut app, SetupMsg::Change).await;
+    for text in [
+        "Full-time hours a week",
+        "Your pensum",
+        "Vacation days a year",
+    ] {
+        assert_shown(&app, text).await;
+    }
+    assert_not_shown(&app, "No, change").await;
+    send(&mut app, SetupMsg::WeekChanged("42".into())).await;
+    send(&mut app, SetupMsg::PensumChanged("60".into())).await;
+    assert_shown(&app, "You work 25.2 h a week: 60 % of 42 h.").await;
+    assert_shown(&app, "Yes, 60 % and 25.2 h a week").await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    let saved = saved(&computer);
+    assert_eq!(
+        (saved.total_weekly_hours, saved.work_percentage),
+        (42.0, 0.6)
+    );
+}
+
+#[tokio::test]
+async fn a_value_that_cannot_be_right_is_refused() {
+    const WEEK: &str = "Enter the hours of a full-time week, for example 41 (at most 60).";
+    const PENSUM: &str = "Enter your pensum from 1 to 100.";
+    const DAYS: &str = "Enter whole days from 0 to 60.";
+    let (computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    send(&mut app, SetupMsg::Change).await;
+    let week = |v: &str| SetupMsg::WeekChanged(v.into());
+    let pensum = |v: &str| SetupMsg::PensumChanged(v.into());
+    let days = |v: &str| SetupMsg::DaysChanged(v.into());
+    for (wrong, right, text) in [
+        (week("0"), week("41"), WEEK),
+        (week("61"), week("41"), WEEK),
+        (week("x"), week("41"), WEEK),
+        (week("nan"), week("41"), WEEK),
+        (pensum("0"), pensum("100"), PENSUM),
+        (pensum("101"), pensum("33,3"), PENSUM),
+        (days("61"), days("25"), DAYS),
+        (days("2.5"), days("0"), DAYS),
+    ] {
+        send(&mut app, wrong).await;
+        send(&mut app, SetupMsg::FitsMe).await;
+        assert_eq!(app.setup.error.as_deref(), Some(text));
+        assert_shown(&app, text).await;
+        assert_eq!(app.setup.step, Some(SetupStep::Work));
+        send(&mut app, right).await;
+        assert_eq!(app.setup.error, None);
+    }
+    for (day, text) in [
+        ("", "Enter the day like 01.07.2026."),
+        ("soon", "Enter the day like 01.07.2026."),
+        (
+            "01.07.2062",
+            "This day is more than a year away. Check the year.",
+        ),
+    ] {
+        count_from(&mut app, day).await;
+        send(&mut app, SetupMsg::FitsMe).await;
+        assert_eq!(app.setup.error.as_deref(), Some(text));
+    }
+    count_from(&mut app, "01.01.2026").await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    assert_eq!(app.page, Page::Day);
+    assert_eq!(saved(&computer).total_weekly_hours, 41.0);
+    assert!((app.pensum_today(Person::Own).share() - 0.333).abs() < 1e-9);
+}
+
+#[tokio::test]
+async fn tasks_that_do_not_load_can_be_asked_for_again_or_left_out() {
+    let failed = (503, String::new());
+    let answers = vec![failed.clone(), failed, tasks(&[(7, "Vacation")])];
+    let (_computer, mut app) = work_page(answers).await;
+    let texts = page(&app).await;
+    let is_told = |t: &String| t.starts_with("The tasks could not be loaded: ");
+    assert!(texts.iter().any(is_told), "{texts:?}");
+    assert_eq!(app.error_banner, None, "said once");
+    assert!(has(&texts, "Try again") && has(&texts, "Go on without"));
+    assert!(!app.can_confirm_work());
+    send(&mut app, SetupMsg::TaskPicked(TaskChoice::NotInTheList)).await;
+    assert!(app.can_confirm_work());
+    send(&mut app, SetupMsg::TaskPicked(TaskChoice::Open)).await;
+    for _ in 0..2 {
+        send(&mut app, SetupMsg::LoadTasks).await;
+    }
+    assert_eq!(app.setup.task, TaskChoice::Task(7));
+
+    // While they are on their way.
+    drop(app.update(Message::Setup(SetupMsg::LoadTasks)));
+    app.settings_form.cached_task_list.clear();
+    app.setup.task = TaskChoice::Open;
+    assert_shown(&app, "Loading your tasks from Harvest…").await;
+    assert_not_shown(&app, "Try again").await;
+
+    let (_computer, app) = work_page(vec![projects(&[])]).await;
+    let nobody = "No projects are assigned to you in Harvest. Ask your project lead.";
+    assert_shown(&app, nobody).await;
+}
+
+/// The account was the wrong one. Until another one is connected the token stays.
+#[tokio::test]
+async fn somebody_else_goes_back_to_the_accounts() {
+    let computer = Computer::with(
+        vec![accounts(&[SCIENCE, MESA])],
+        vec![tasks(&[(7, "Vacation")])],
+    );
+    let mut app = computer
+        .start(&computer.root.path().join("default"), false)
+        .await;
+    choose(&mut app, &computer.root.path().join("Portal")).await;
+    connect(&mut app).await;
+    let pick = |id| Message::Connect(ConnectMsg::Choose(id));
+    run(&mut app, pick(10254)).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Work));
+    send(&mut app, SetupMsg::NotMe).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Connect));
+    assert_shown(&app, "Which account do you use for work?").await;
+    assert_eq!(computer.store.stored().as_deref(), Some(TOKEN));
+    run(&mut app, pick(10255)).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Work));
+    assert_shown(&app, "Connected as Chell Johnson, Black Mesa.").await;
+    count_from(&mut app, "01.01.2026").await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    assert_eq!(saved(&computer).account_id, "10255");
+}
+
+/// Also for somebody who is not in the setup and comes back to the same account.
+#[tokio::test]
+async fn the_same_account_leads_back_to_the_page() {
+    let (_computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    send(&mut app, SetupMsg::NotMe).await;
+    let token = ConnectMsg::TokenChanged(ApiToken::new(TOKEN));
+    for msg in [token, ConnectMsg::Submit] {
+        run(&mut app, Message::Connect(msg)).await;
+    }
+    assert_eq!(app.setup.step, Some(SetupStep::Work));
+    app.setup.reason = SetupReason::Login;
+    send(&mut app, SetupMsg::NotMe).await;
+    run(
+        &mut app,
+        Message::Connect(ConnectMsg::TokenChanged(ApiToken::new(TOKEN))),
+    )
+    .await;
+    run(&mut app, Message::Connect(ConnectMsg::Submit)).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Work));
+}
+
+#[tokio::test]
+async fn a_token_that_harvest_does_not_answer_leads_to_its_page_after_a_restart() {
+    let computer = Computer::with(vec![NO_ANSWER], vec![nothing()]).connected();
+    let dir = computer.root.path().join("Portal");
+    std::fs::create_dir(&dir).unwrap();
+    let app = computer.start(&dir, true).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Connect));
+    assert_shown(&app, "Account ID").await;
+    assert_eq!(computer.store.stored().as_deref(), Some(TOKEN));
+}
+
+/// The page stays with the reason, and the setup is not finished.
+#[tokio::test]
+async fn a_save_that_fails_leaves_the_page_open() {
+    let (computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    let dir = computer.root.path().join("Portal");
+    std::fs::remove_dir(&dir).unwrap();
+    send(&mut app, SetupMsg::FitsMe).await;
+    let error = app.setup.error.clone().unwrap_or_default();
+    assert!(error.starts_with("Save failed: "), "{error}");
+    assert!(app.is_setup_open());
+    assert_tabs(&app, false).await;
+    std::fs::create_dir(&dir).unwrap();
+    send(&mut app, SetupMsg::FitsMe).await;
+    assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
+}

@@ -62,6 +62,19 @@ pub fn load_checked(data_dir: &Path) -> (Settings, SettingsFile) {
     (settings.normalized(), file)
 }
 
+/// Read `settings.json` from `data_dir`, for a folder that another computer may still be filling:
+/// nothing is written, not even a backup.
+///
+/// # Errors
+///
+/// - Returns [`NotTakenOver`] when the file is missing, cannot be read or is not whole.
+pub fn read(data_dir: &Path) -> Result<Settings, NotTakenOver> {
+    let text = super::io::read(&settings_path(data_dir))?.ok_or(NotTakenOver::Missing)?;
+    let mut settings: Settings = serde_json::from_str(&text)?;
+    settings.data_dir = data_dir.to_path_buf();
+    Ok(settings.normalized())
+}
+
 /// What [`save_changes`] takes as already saved: `settings` as they are now.
 #[must_use]
 pub fn seen(settings: &Settings) -> Seen {
@@ -172,6 +185,28 @@ mod tests {
             load(dir.path()).1,
             Some(LoadProblem::Unreadable(_))
         ));
+    }
+
+    #[test]
+    fn a_half_file_is_read_without_a_trace_until_it_is_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(read(dir.path()), Err(NotTakenOver::Missing)));
+        let mut settings = Settings::new(dir.path().to_path_buf());
+        settings.account_id = "10254".into();
+        save(&settings).unwrap();
+        let file = dir.path().join(FILE_NAME);
+        let whole = std::fs::read(&file).unwrap();
+        for part in [0, whole.len() / 2, whole.len() - 1] {
+            std::fs::write(&file, &whole[..part]).unwrap();
+            let found = read(dir.path());
+            assert!(matches!(found, Err(NotTakenOver::Damaged(_))), "{part}");
+            assert_eq!(std::fs::read(&file).unwrap(), whole[..part]);
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+        std::fs::write(&file, &whole).unwrap();
+        let found = read(dir.path()).unwrap();
+        assert_eq!(found.account_id, "10254");
+        assert_eq!(found.data_dir, dir.path());
     }
 
     #[test]

@@ -219,6 +219,21 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
     }
 }
 
+/// The API token of the credential store alone: the data folder is not looked at, so a plaintext
+/// file there stays until [`load`].
+pub fn load_stored(store: &dyn CredentialStore) -> TokenLoad {
+    let (token, problems) = match store.get() {
+        Ok(token) => (Some(token), Vec::new()),
+        Err(keyring::Error::NoEntry) => (None, Vec::new()),
+        Err(e) => (None, vec![TokenStoreError::NotLoaded(e)]),
+    };
+    TokenLoad {
+        token,
+        problems,
+        old_file: None,
+    }
+}
+
 /// Read and delete the legacy plaintext token file, if any.
 fn take_legacy_file(data_dir: &Path, problems: &mut Vec<TokenStoreError>) -> Option<ApiToken> {
     let path = legacy_file_path(data_dir);
@@ -246,6 +261,15 @@ fn remove_if_exists(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// [`save`], without a look at the data folder.
+///
+/// # Errors
+///
+/// - [`TokenStoreError::NotSaved`] if the credential store refuses the token.
+pub fn save_stored(store: &dyn CredentialStore, token: &ApiToken) -> Result<(), TokenStoreError> {
+    store.set(token).map_err(TokenStoreError::NotSaved)
+}
+
 /// Save the API token in the credential store. Nothing is written to disk.
 ///
 /// On success any legacy plaintext token file in `data_dir` is removed.
@@ -259,7 +283,7 @@ pub fn save(
     token: &ApiToken,
     data_dir: &Path,
 ) -> Result<(), TokenStoreError> {
-    store.set(token).map_err(TokenStoreError::NotSaved)?;
+    save_stored(store, token)?;
     let path = legacy_file_path(data_dir);
     remove_if_exists(&path).map_err(|e| TokenStoreError::LegacyFileNotRemoved(path, e))
 }
@@ -424,6 +448,29 @@ mod tests {
 
         assert_eq!(store.stored().as_deref(), Some("secret"));
         assert!(!legacy_file_path(dir.path()).exists());
+    }
+
+    /// The setup writes nothing into the data folder before its end.
+    #[test]
+    fn the_credential_store_alone_leaves_a_plaintext_file_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        write_legacy(dir.path(), "GLaDOS-0");
+        let store = MemoryStore::default();
+        let loaded = load_stored(&store);
+        assert!(loaded.token.is_none() && loaded.problems.is_empty());
+        save_stored(&store, &ApiToken::new("GLaDOS-1")).unwrap();
+        let loaded = load_stored(&store);
+        assert_eq!(
+            loaded.token.as_ref().map(ApiToken::expose),
+            Some("GLaDOS-1")
+        );
+        assert!(legacy_file_path(dir.path()).exists());
+
+        let broken = MemoryStore::broken();
+        let problems = load_stored(&broken).problems;
+        assert!(matches!(problems[..], [TokenStoreError::NotLoaded(_)]));
+        let refused = save_stored(&broken, &ApiToken::new("GLaDOS-1"));
+        assert!(matches!(refused, Err(TokenStoreError::NotSaved(_))));
     }
 
     /// Another name would lose the saved token of every user.

@@ -1,4 +1,4 @@
-//! Changing the data folder, in the setup wizard and in the settings. A folder that already
+//! Changing the data folder, in the settings and on the way back from a log out. A folder that already
 //! holds data is taken over as it is; an empty one gets a copy. Nothing is overwritten in either,
 //! the old folder keeps its files, and the pointer in `bootstrap.json` is written last.
 
@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use super::settings_save::SettingsWrites;
 use super::{EasyHarvest, HarvestClient, Message, SettingsMsg, Task};
 use easy_harvest_core::state::settings::Settings;
-use easy_harvest_store::bootstrap::{BootstrapConfig, default_data_dir};
+use easy_harvest_store::bootstrap::{BootstrapConfig, FOLDER_NAME, default_data_dir};
 use easy_harvest_store::settings::SettingsFile;
-use easy_harvest_store::{StoreError, migrate, settings as settings_file, token};
+use easy_harvest_store::{StoreError, migrate, settings as settings_file};
 
 #[cfg(test)]
 mod tests;
@@ -27,7 +27,7 @@ enum Change {
 
 /// Why the folder cannot be used; nothing was changed. `Display` is what the banner shows.
 #[derive(Debug, thiserror::Error)]
-enum FolderError {
+pub(super) enum FolderError {
     #[error("Choose a data folder first.")]
     Empty,
     #[error("Enter the full path of the data folder, for example {}", default_data_dir().display())]
@@ -52,23 +52,50 @@ enum FolderError {
     NotSaved(StoreError),
 }
 
-/// Makes `text` the data folder in place of the one of `current`; the pointer goes to the file
-/// `pointer`.
-fn change_folder(text: &str, current: &Settings, pointer: &Path) -> Result<Change, FolderError> {
+/// The folder `text` names.
+///
+/// # Errors
+///
+/// - [`FolderError::Empty`] and [`FolderError::Relative`] when it is no full path.
+pub(super) fn typed_folder(text: &str) -> Result<PathBuf, FolderError> {
     let text = text.trim();
     if text.is_empty() {
         return Err(FolderError::Empty);
     }
-    let new = PathBuf::from(text);
-    if !new.is_absolute() {
+    let folder = PathBuf::from(text);
+    if !folder.is_absolute() {
         return Err(FolderError::Relative);
     }
-    let save_pointer = || {
-        let bootstrap = BootstrapConfig {
-            data_dir: new.clone(),
-        };
-        bootstrap.save(pointer).map_err(FolderError::NotSaved)
+    Ok(folder)
+}
+
+/// Writes the path of the data folder `dir` to the file `pointer`. One that `is_new` is created
+/// first and has to take files.
+///
+/// # Errors
+///
+/// - [`FolderError::NotWritable`] when the new folder refuses files.
+/// - [`FolderError::NotSaved`] when it cannot be created, or the pointer cannot be written.
+pub(super) fn point_to(dir: &Path, is_new: bool, pointer: &Path) -> Result<(), FolderError> {
+    let created = is_new
+        .then(|| prepare(dir, FolderError::NotSaved))
+        .transpose()?;
+    let bootstrap = BootstrapConfig {
+        data_dir: dir.to_path_buf(),
     };
+    bootstrap.save(pointer).map_err(|e| {
+        if let Some(created) = created {
+            created.undo();
+        }
+        FolderError::NotSaved(e)
+    })
+}
+
+/// Makes `text` the data folder in place of the one of `current`; the pointer goes to the file
+/// `pointer`.
+fn change_folder(text: &str, current: &Settings, pointer: &Path) -> Result<Change, FolderError> {
+    let new = typed_folder(text)?;
+    let save_pointer = || point_to(&new, false, pointer);
     let has_data = migrate::holds_data(&new).map_err(FolderError::Unchecked)?;
     if migrate::is_same_folder(&new, &current.data_dir) {
         // Data there is only read here, so nobody has to be allowed to write to it.
@@ -147,9 +174,6 @@ fn copy_error_text(new_dir: &Path, e: &StoreError) -> String {
     }
 }
 
-/// The folder of the data inside one that is used otherwise.
-const FOLDER_NAME: &str = "EasyHarvest";
-
 /// The folder to use when the user chose `picked` in the dialog: a folder of its own inside one
 /// that is used otherwise.
 fn picked_folder(picked: &Path) -> PathBuf {
@@ -196,24 +220,18 @@ impl EasyHarvest {
             self.settings_form.data_dir_input = path.display().to_string();
             self.settings_form.saved.data_dir = false;
             self.settings_form.data_dir_note = None;
+            if self.is_setup_open() {
+                self.setup.error = None;
+                self.look_at_typed_folder();
+            }
         }
         Task::none()
     }
 
-    /// Uses the typed data folder and advances to the credentials step; on a failure the
-    /// wizard stays on this step and the banner says why.
-    pub(super) fn on_settings_wizard_next(&mut self) -> Task<Message> {
-        let Some(task) = self.change_data_folder(&BootstrapConfig::config_path()) else {
-            return Task::none();
-        };
-        self.wizard_step = 1;
-        task
-    }
-
     /// Uses the typed data folder; "Applied!" shows only when all of it worked.
     pub(super) fn on_settings_save_data_dir(&mut self) -> Task<Message> {
-        self.change_data_folder(&BootstrapConfig::config_path())
-            .unwrap_or_else(Task::none)
+        let pointer = self.setup.pointer.clone();
+        self.change_data_folder(&pointer).unwrap_or_else(Task::none)
     }
 
     /// Changes to the typed folder and writes its path to the file `pointer`; `None` when nothing
@@ -315,14 +333,11 @@ impl EasyHarvest {
 
     /// Builds the client for the account of the settings with the stored token.
     fn reconnect(&mut self) {
-        let loaded = token::load(&*self.credentials, &self.settings.data_dir);
-        self.keep_token_notices(&loaded);
+        let token = self.stored_token();
         // Every store of the new folder is read after this, with its problems.
         self.forget_loaded();
         self.connect.connected_as = None;
-        self.client = loaded
-            .token
-            .and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());
+        self.client = token.and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());
     }
 
     /// Discards the answers still on their way, loads the entries again and calculates the

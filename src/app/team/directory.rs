@@ -43,8 +43,8 @@ impl EasyHarvest {
             self.forget_directory();
             return Task::none();
         }
-        // The last step of the wizard covers the settings.
-        let is_shown = self.page == Page::Settings && self.wizard_step != 2;
+        // The pages after a log out cover the settings.
+        let is_shown = self.page == Page::Settings && self.setup_step().is_none();
         let was_asked = self.team.directory.is_some()
             || self.team.directory_loading
             || self.team.directory_error.is_some();

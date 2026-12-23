@@ -5,11 +5,11 @@ use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
     SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm, card_style,
     card_style_bordered, dropdown_container_style, field_label, input_style, month_abbr,
-    nav_arrow_btn, outline_btn, primary_btn, section_heading, suggestion_btn_style,
-    toggle_active_style, toggle_inactive_style, with_alpha,
+    nav_arrow_btn, primary_btn, section_heading, suggestion_btn_style, toggle_active_style,
+    toggle_inactive_style, with_alpha,
 };
 use super::{
-    carryover_view, connect_view, data_folder_view, member_card_view, pensum_view,
+    carryover_view, connect_view, data_folder_view, member_card_view, pensum_view, setup_view,
     update_channel_view, vacation_tasks_view,
 };
 use crate::app::{
@@ -17,12 +17,8 @@ use crate::app::{
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
-    if state.client.is_none() || state.wizard_step == 2 {
-        return match state.wizard_step {
-            0 => wizard_data_folder(state),
-            2 => wizard_profile(state),
-            _ => wizard_credentials(state),
-        };
+    if let Some(step) = state.setup_step() {
+        return setup_view::view(state, step);
     }
 
     let mut sections = column![connect_view::first_section(state)].spacing(SECTION_GAP);
@@ -92,240 +88,6 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .id(iced::widget::Id::new(SETTINGS_PAGE_ID))
         .height(Length::Fill)
         .into()
-}
-
-// ── Wizard: step 0 — data folder ─────────────────────────────────────────────
-
-fn wizard_data_folder(state: &EasyHarvest) -> Element<'_, Message> {
-    let use_default_btn =
-        outline_btn("Use Default").on_press(Message::Settings(SettingsMsg::WizardUseDefault));
-
-    let continue_btn =
-        primary_btn("Continue  →").on_press(Message::Settings(SettingsMsg::WizardNext));
-
-    let card = container(
-        column![
-            text("Welcome to Easy Harvest")
-                .font(FONT_SEMIBOLD)
-                .size(20)
-                .color(TEXT_PRIMARY),
-            text(
-                "Choose where to store your settings and time-tracking data. \
-                 Pointing to a OneDrive or Dropbox folder lets you sync \
-                 across all your devices.",
-            )
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED),
-            field_label("Data Folder"),
-            row![
-                text_input("Path…", &state.settings_form.data_dir_input)
-                    .on_input(|v| Message::Settings(SettingsMsg::DataDirChanged(v)))
-                    .size(13)
-                    .padding([8, 10])
-                    .style(input_style),
-                Space::new().width(8).height(8),
-                card_btn_sm("Browse…").on_press(Message::Settings(SettingsMsg::PickDataDir)),
-            ]
-            .align_y(Alignment::Center),
-            row![
-                use_default_btn,
-                Space::new().width(Length::Fill),
-                continue_btn,
-            ]
-            .align_y(Alignment::Center),
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(18)
-    .max_width(420);
-
-    container(card).center(Length::Fill).into()
-}
-
-// ── Wizard: step 1 — Harvest credentials ─────────────────────────────────────
-
-fn wizard_credentials(state: &EasyHarvest) -> Element<'_, Message> {
-    let back_btn = outline_btn("←  Back").on_press(Message::Settings(SettingsMsg::WizardBack));
-
-    let card = container(
-        column![
-            text("Connect to Harvest")
-                .font(FONT_SEMIBOLD)
-                .size(20)
-                .color(TEXT_PRIMARY),
-            data_folder_view::note(state),
-            connect_view::form(state),
-            row![
-                back_btn,
-                Space::new().width(Length::Fill),
-                connect_view::connect_button(state),
-            ]
-            .align_y(Alignment::Center),
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(18)
-    .max_width(420);
-
-    // Many accounts are higher than a small window.
-    let centered = container(card).center_x(Length::Fill);
-    container(scrollable(centered)).center(Length::Fill).into()
-}
-
-// ── Wizard: step 2 — work profile ────────────────────────────────────────────
-
-fn wizard_profile(state: &EasyHarvest) -> Element<'_, Message> {
-    let error_el: Element<Message> = if let Some(err) = &state.settings_form.profile_error {
-        text(err.as_str())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(DANGER)
-            .into()
-    } else {
-        Space::new().into()
-    };
-
-    let card = container(
-        column![
-            text("Set up your work profile")
-                .font(FONT_SEMIBOLD)
-                .size(20)
-                .color(TEXT_PRIMARY),
-            text("You can adjust these any time in Settings.")
-                .font(FONT_REGULAR)
-                .size(12)
-                .color(TEXT_MUTED),
-            pensum_view::problem_notice(state),
-            pensum_view::wizard_row(state),
-            wizard_weekly_hours_row(state),
-            wizard_vacation_row(state),
-            wizard_first_work_day_row(state),
-            wizard_web_address_field(state),
-            error_el,
-            row![
-                outline_btn("Skip for now").on_press(Message::Settings(SettingsMsg::WizardBack)),
-                Space::new().width(Length::Fill),
-                primary_btn("Get started  →")
-                    .on_press(Message::Settings(SettingsMsg::WizardProfileContinue)),
-            ]
-            .align_y(Alignment::Center),
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(18)
-    .max_width(420);
-
-    container(card).center(Length::Fill).into()
-}
-
-/// Wizard step 2: the weekly-hours input row, with the derived full-time label.
-fn wizard_weekly_hours_row(state: &EasyHarvest) -> Element<'_, Message> {
-    row![
-        text("Weekly hours")
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_MUTED)
-            .width(Length::Fill),
-        text_input("41", &state.settings_form.weekly_hours_input)
-            .on_input(|v| Message::Settings(SettingsMsg::WizardWeeklyHoursChanged(v)))
-            .size(13)
-            .padding([7, 8])
-            .align_x(iced::alignment::Horizontal::Right)
-            .style(input_style)
-            .width(72),
-        Space::new().width(8).height(8),
-        text(full_time_label(state))
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .width(Length::Fill),
-    ]
-    .align_y(Alignment::Center)
-    .into()
-}
-
-/// Wizard step 2: the vacation-days-per-year input row.
-fn wizard_vacation_row(state: &EasyHarvest) -> Element<'_, Message> {
-    row![
-        text("Vacation days / year")
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_MUTED)
-            .width(Length::Fill),
-        text_input("25", &state.settings_form.holidays_input)
-            .on_input(|v| Message::Settings(SettingsMsg::HolidaysChanged(v)))
-            .size(13)
-            .padding([7, 8])
-            .align_x(iced::alignment::Horizontal::Right)
-            .style(input_style)
-            .width(72),
-        Space::new().width(92),
-    ]
-    .align_y(Alignment::Center)
-    .into()
-}
-
-/// Wizard step 2: the first-work-day input row.
-fn wizard_first_work_day_row(state: &EasyHarvest) -> Element<'_, Message> {
-    row![
-        column![
-            text("First work day")
-                .font(FONT_REGULAR)
-                .size(13)
-                .color(TEXT_MUTED),
-            text("DD.MM.YYYY — leave blank if the date doesn't matter.")
-                .font(FONT_REGULAR)
-                .size(11)
-                .color(TEXT_MUTED),
-        ]
-        .spacing(1)
-        .width(Length::Fill),
-        text_input("DD.MM.YYYY", &state.settings_form.first_work_day_input)
-            .on_input(|v| Message::Settings(SettingsMsg::FirstWorkDayChanged(v)))
-            .size(13)
-            .padding([7, 8])
-            .style(input_style)
-            .width(100),
-        Space::new().width(92),
-    ]
-    .align_y(Alignment::Center)
-    .into()
-}
-
-/// Wizard step 2: the optional Harvest web address field.
-fn wizard_web_address_field(state: &EasyHarvest) -> Element<'_, Message> {
-    column![
-        text("Harvest web address")
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_MUTED),
-        text("Optional — lets the unsubmitted-weeks banner open your timesheet.")
-            .font(FONT_REGULAR)
-            .size(11)
-            .color(TEXT_MUTED),
-        text_input(
-            "yourcompany.harvestapp.com",
-            &state.settings_form.web_address_input
-        )
-        .on_input(|v| Message::Settings(SettingsMsg::WebAddressChanged(v)))
-        .size(13)
-        .padding([7, 8])
-        .style(input_style),
-    ]
-    .spacing(3)
-    .into()
-}
-
-/// Label showing the derived full-time hours next to the weekly-hours input.
-fn full_time_label(state: &EasyHarvest) -> String {
-    let full_time = state
-        .wizard_full_time_week()
-        .unwrap_or(state.settings.total_weekly_hours);
-    format!("h/week  ({full_time:.1}h full-time)")
 }
 
 // ── Work Profile section ──────────────────────────────────────────────────────

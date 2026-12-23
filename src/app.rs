@@ -18,7 +18,7 @@ use easy_harvest_core::stats::{HolidayStats, YearBalance};
 use easy_harvest_core::time::{Date, LocalDateTime, Timestamp, Zone};
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_platform::autostart;
-use easy_harvest_store::bootstrap::BootstrapConfig;
+use easy_harvest_store::bootstrap::{BootstrapConfig, company_folder};
 use easy_harvest_store::persistence::WorkDayStore;
 use easy_harvest_store::{Seen, Tracked};
 #[cfg(test)]
@@ -52,6 +52,7 @@ mod report;
 mod running_timer;
 mod settings;
 mod settings_save;
+mod setup;
 mod startup;
 mod stats;
 mod stores;
@@ -98,10 +99,16 @@ pub use running_timer::RunningSince;
 pub use settings::SettingsMsg;
 pub use settings::{SavedNotices, SettingsFormState, TemplateFormState, ValidatedProfile};
 pub use settings_save::SettingsWrites;
+pub use setup::SetupMsg;
+use setup::SetupState;
+pub use setup::TaskChoice;
+pub(crate) use setup::{FolderState, SetupStep, VacationTask, Work};
 #[cfg(test)]
 use startup::StartupStores;
 pub(crate) use startup::{append_banner, append_problem_banner};
-use startup::{initial_settings_form, join_notices, load_credentials, load_startup_stores};
+use startup::{
+    initial_settings_form, join_notices, load_credentials, load_start, load_startup_stores,
+};
 pub use stats::{OvertimeAdjustmentForm, StatsMsg};
 pub use team::{TeamMemberForm, TeamMemberStats, TeamMsg, TeamPageState};
 pub use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
@@ -164,6 +171,7 @@ pub enum Message {
     // Settings
     Settings(SettingsMsg),
     Connect(ConnectMsg),
+    Setup(SetupMsg),
 
     // Stats
     Stats(StatsMsg),
@@ -355,8 +363,7 @@ pub struct EasyHarvest {
     /// × pressed this session; deliberately not persisted.
     pub unsubmitted_dismissed: bool,
 
-    /// 0 = data-folder step, 1 = credentials step (first-run wizard only).
-    pub wizard_step: u8,
+    pub(crate) setup: Box<SetupState>,
 
     // Templates
     pub templates: Tracked<Templates>,
@@ -375,7 +382,7 @@ pub struct EasyHarvest {
 
     // Tray phase — shared with the tray thread so the context menu is phase-aware
     #[cfg(not(target_os = "macos"))]
-    pub tray_phase: std::sync::Arc<std::sync::Mutex<WorkPhase>>,
+    pub tray_phase: std::sync::Arc<std::sync::Mutex<Option<WorkPhase>>>,
     #[cfg(not(target_os = "macos"))]
     pub tray_update_notify: std::sync::Arc<tokio::sync::Notify>,
 }
@@ -488,6 +495,8 @@ impl EasyHarvest {
     pub(crate) fn new() -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
+        let pointer = BootstrapConfig::config_path();
+        let is_chosen = pointer.exists();
         let (bootstrap, boot_problem) = BootstrapConfig::load();
         let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         // After logging starts, so a failed refresh reaches the log.
@@ -496,18 +505,15 @@ impl EasyHarvest {
         let (now_stamp, zone, now) = Clock::System.read();
         let today = now.date();
         let at = (now_stamp, &zone);
-        let stores = load_startup_stores(&bootstrap, boot_problem, at, autostart::is_enabled());
+        let autostart = autostart::is_enabled();
+        let (stores, start) = load_start(&bootstrap, boot_problem, at, autostart, is_chosen);
         let settings = stores.settings;
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
-        let (credentials, loaded_token) =
-            load_credentials(&settings.data_dir, stores.is_first_start);
+        let (credentials, loaded_token) = load_credentials(&settings.data_dir, &start);
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
-
-        #[cfg(not(target_os = "macos"))]
-        let initial_tray_phase = stores.work_day_store.get_or_default(today).phase();
 
         let update_schedule = UpdateSchedule::new(&settings, now_stamp);
 
@@ -573,8 +579,7 @@ impl EasyHarvest {
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
             window: WindowState::at_start(),
-            // Skip the data-folder step if the user has already configured it.
-            wizard_step: startup::first_wizard_step(),
+            setup: SetupState::new(pointer, company_folder()),
             overtime_year: today.year(),
             overtime_adjustments: stores.overtime_adjustments,
             overtime_adj_form: None,
@@ -583,13 +588,12 @@ impl EasyHarvest {
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
             #[cfg(not(target_os = "macos"))]
-            tray_phase: std::sync::Arc::new(std::sync::Mutex::new(initial_tray_phase)),
+            tray_phase: std::sync::Arc::new(std::sync::Mutex::new(None)),
             #[cfg(not(target_os = "macos"))]
             tray_update_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
         };
 
-        state.start_with_loaded_history();
-        state.apply_token_load(loaded_token);
+        state.begin(start, loaded_token);
         let task = state.open_window_and_start_load();
 
         #[cfg(debug_assertions)]
@@ -617,9 +621,15 @@ impl EasyHarvest {
                 update_task,
             ])
         } else {
+            let resume = if self.is_setup_open() {
+                self.resume_setup()
+            } else {
+                Task::none()
+            };
             Task::batch([
                 open_task.map(|id| Message::WindowIdReceived(Some(id))),
                 update_task,
+                resume,
             ])
         }
     }
@@ -768,7 +778,7 @@ impl EasyHarvest {
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
-            wizard_step: 1,
+            setup: SetupState::new(data_dir.join("config").join("bootstrap.json"), None),
             overtime_year: today.year(),
             overtime_adjustments,
             overtime_adj_form: None,
@@ -777,7 +787,7 @@ impl EasyHarvest {
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
             #[cfg(not(target_os = "macos"))]
-            tray_phase: std::sync::Arc::new(std::sync::Mutex::new(WorkPhase::default())),
+            tray_phase: std::sync::Arc::new(std::sync::Mutex::new(Some(WorkPhase::default()))),
             #[cfg(not(target_os = "macos"))]
             tray_update_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
         };

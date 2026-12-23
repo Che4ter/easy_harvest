@@ -1441,7 +1441,7 @@ const ENDS: [End; 7] = [
         change_on_another_computer(app, |own| {
             own["changes"]["2025-06-01"] = serde_json::json!({ "percentage": 0.5 });
         });
-        app.follow_other_computers(app.now.date());
+        app.follow_other_computers();
     }),
     ("removing the member", SAM, |app, _| {
         drop(app.update(Message::Team(TeamMsg::RemoveMember(9))));

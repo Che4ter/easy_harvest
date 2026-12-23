@@ -134,7 +134,9 @@ impl EasyHarvest {
         let assignments_gen = self.assignments_gen;
         let now = self.now_stamp;
         // The account of the client: the one in the settings may come from another computer.
-        let owner = self.harvest_user_id.map(|user_id| CacheOwner {
+        // During the setup there is no cache: nothing is written into the data folder.
+        let user_id = self.harvest_user_id.filter(|_| !self.is_setup_open());
+        let owner = user_id.map(|user_id| CacheOwner {
             account_id: client.account_id().to_owned(),
             user_id,
         });
@@ -313,6 +315,10 @@ impl EasyHarvest {
     /// Update the tray's phase so the context menu shows the correct actions.
     #[cfg(not(target_os = "macos"))]
     pub(super) fn sync_tray_phase(&self) {
+        if self.is_setup_open() {
+            self.show_in_tray(None);
+            return;
+        }
         let today = self.now.date();
         // work_day_store is scoped to whatever month the Day view's
         // current_date is showing, which may not be today's month (e.g.
@@ -328,8 +334,14 @@ impl EasyHarvest {
                 .0
                 .get_or_default(today)
         };
+        self.show_in_tray(Some(day.phase()));
+    }
+
+    /// Without a phase the tray menu has no work day.
+    #[cfg(not(target_os = "macos"))]
+    fn show_in_tray(&self, phase: Option<easy_harvest_core::state::work_day::WorkPhase>) {
         if let Ok(mut lock) = self.tray_phase.lock() {
-            *lock = day.phase();
+            *lock = phase;
         }
         self.tray_update_notify.notify_one();
     }

@@ -38,7 +38,12 @@ impl EasyHarvest {
     /// Handles `message`. The midnight split runs before it; the day view moves to the new day
     /// only after it, so a click acts on the day the user saw.
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
-        let task = self.update_by_clock(message);
+        let task = if self.is_setup_open() {
+            self.update_in_setup(message)
+        } else {
+            self.update_by_clock(message)
+        };
+        self.follow_setup();
         // Any message can change the settings and the team: a save also takes over what another
         // computer wrote.
         let left = self.leave_removed_member();
@@ -54,7 +59,7 @@ impl EasyHarvest {
             return self.handle(message);
         };
         // A planned pensum may be in force now, and other computers were used meanwhile.
-        let arrived = self.follow_other_computers(previous);
+        let arrived = self.follow_other_computers();
         // A page whose question is about nothing any more is not busy.
         self.close_question_without_entry();
         if matches!(message, Message::Nav(NavMsg::PageChanged(_))) {
@@ -76,7 +81,7 @@ impl EasyHarvest {
         Task::batch([task, follow, year, self.reload_stale_page(), jobs, balances])
     }
 
-    fn handle(&mut self, message: Message) -> Task<Message> {
+    pub(super) fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             // ── Navigation / Date ──
             Message::Nav(msg) => self.update_navigation(msg),
@@ -90,6 +95,7 @@ impl EasyHarvest {
             // ── Settings ──
             Message::Settings(msg) => self.update_settings(msg),
             Message::Connect(msg) => self.update_connect(msg),
+            Message::Setup(msg) => self.update_setup(msg),
             Message::OfAccount(account, answer) if self.is_account_in_use(account) => {
                 self.handle(*answer)
             }
@@ -227,38 +233,10 @@ impl EasyHarvest {
                     // A second load asked for the profile while the first request ran.
                     return Task::none();
                 }
-                // Now that the user ID is known, (re-)dispatch the load
-                // for whichever page is currently active — this covers
-                // both the startup load (initial page is always Day)
-                // and any page the user navigated to while this fetch
-                // was still in flight (see the PageChanged deferral).
-                // A page that has nothing to load, like the settings, does not end the wait.
-                self.loading = false;
-                let company = self.load_company_task();
-                // The day page loads them itself; the settings list the tasks too.
-                let has_assignments = self.assignments_load == AssignmentsLoad::Loaded;
-                let assignments = if self.page == Page::Day || has_assignments {
-                    Task::none()
-                } else {
-                    self.assignments_gen += 1;
-                    self.load_assignments_task()
-                };
-                Task::batch([
-                    assignments,
-                    self.dispatch_page_load(&self.page.clone()),
-                    self.start_carryover_jobs(),
-                    self.update_unsubmitted(UnsubmittedMsg::Check { force: true }),
-                    self.for_account(AccountRequest::Company, company),
-                    // Background: budgets, so the entry form can show
-                    // what's left on the selected project.
-                    if self.project_tracking.managed.is_empty()
-                        && !self.project_tracking.managed_loading
-                    {
-                        self.start_managed_budgets_load()
-                    } else {
-                        Task::none()
-                    },
-                ])
+                if self.is_setup_open() {
+                    return self.load_for_setup();
+                }
+                self.load_for_user()
             }
             Err(e) => {
                 self.loading = false;
@@ -270,6 +248,40 @@ impl EasyHarvest {
                 Task::none()
             }
         }
+    }
+
+    /// Loads everything that needs the user.
+    pub(super) fn load_for_user(&mut self) -> Task<Message> {
+        // Now that the user ID is known, (re-)dispatch the load
+        // for whichever page is currently active — this covers
+        // both the startup load (initial page is always Day)
+        // and any page the user navigated to while this fetch
+        // was still in flight (see the PageChanged deferral).
+        // A page that has nothing to load, like the settings, does not end the wait.
+        self.loading = false;
+        let company = self.load_company_task();
+        // The day page loads them itself; the settings list the tasks too.
+        let has_assignments = self.assignments_load == AssignmentsLoad::Loaded;
+        let assignments = if self.page == Page::Day || has_assignments {
+            Task::none()
+        } else {
+            self.assignments_gen += 1;
+            self.load_assignments_task()
+        };
+        Task::batch([
+            assignments,
+            self.dispatch_page_load(&self.page.clone()),
+            self.start_carryover_jobs(),
+            self.update_unsubmitted(UnsubmittedMsg::Check { force: true }),
+            self.for_account(AccountRequest::Company, company),
+            // Background: budgets, so the entry form can show
+            // what's left on the selected project.
+            if self.project_tracking.managed.is_empty() && !self.project_tracking.managed_loading {
+                self.start_managed_budgets_load()
+            } else {
+                Task::none()
+            },
+        ])
     }
 
     /// Marks the tray unavailable and reopens the window if it was closed.
@@ -290,7 +302,12 @@ impl EasyHarvest {
     /// Focuses the window, or reopens it with an unsubmitted check when it was closed. Other
     /// computers may have been used while it was away.
     fn on_tray_toggle(&mut self) -> Task<Message> {
-        let followed = self.follow_other_computers_on_page();
+        let is_setup = self.is_setup_open();
+        let followed = if is_setup {
+            Task::none()
+        } else {
+            self.follow_other_computers_on_page()
+        };
         let shown = if let Some(id) = self.window_id {
             // Window exists — bring it to front.
             window::gain_focus(id)
@@ -299,6 +316,10 @@ impl EasyHarvest {
             let (new_id, open_task) = window::open(window_settings());
             self.window_id = Some(new_id);
             self.window.visible = true;
+            if is_setup {
+                let open = open_task.map(|id| Message::WindowIdReceived(Some(id)));
+                return Task::batch([open, self.resume_setup()]);
+            }
             // A timer may have been started or stopped elsewhere meanwhile.
             let day = if self.page == Page::Day && self.harvest_user_id.is_some() {
                 self.reload_day()
@@ -311,7 +332,12 @@ impl EasyHarvest {
                 day,
             ])
         };
-        Task::batch([followed, shown])
+        let setup = if is_setup {
+            self.resume_setup()
+        } else {
+            Task::none()
+        };
+        Task::batch([followed, setup, shown])
     }
 
     /// Verifies the checksum, then installs and relaunches on the blocking pool.
@@ -474,15 +500,15 @@ impl EasyHarvest {
         self.connect.start_over();
         // dismiss work-day editor on page change
         self.work_day_edit = WorkDayEditState::default();
-        // If the user navigates away while the profile wizard is open, dismiss it.
-        if page != Page::Settings && self.wizard_step == 2 {
-            self.wizard_step = 1;
+        // Whoever leaves the page after a log out does not want to answer.
+        if page != Page::Settings {
+            self.setup.step = None;
         }
         self.entry_form = None;
         self.pensum.close_lists();
         self.error_banner = None;
         self.project_tracking.drag = None;
-        let arrived = self.follow_other_computers(self.now.date());
+        let arrived = self.follow_other_computers();
         let jobs = self.start_due_carryover_jobs(&arrived);
         let task = if page == Page::Settings {
             // Refresh profile inputs from current settings

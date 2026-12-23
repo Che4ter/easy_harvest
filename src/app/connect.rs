@@ -1,4 +1,4 @@
-//! Connecting to Harvest with a token, in the wizard and in the settings: the account it belongs
+//! Connecting to Harvest with a token, in the setup and in the settings: the account it belongs
 //! to is asked for, the token is tried, and only then both are saved.
 
 use std::collections::BTreeSet;
@@ -126,6 +126,15 @@ pub struct Connected {
     user_name: String,
     /// Without a name when the ID was typed.
     account: HarvestAccount,
+}
+
+impl Connected {
+    fn owner(&self) -> CacheOwner {
+        CacheOwner {
+            account_id: self.account.id.to_string(),
+            user_id: self.user_id,
+        }
+    }
 }
 
 /// Prints no fields, as [`ConnectForm`].
@@ -333,9 +342,7 @@ impl EasyHarvest {
         self.connect.start_over();
         self.connect.needs_account_id = false;
         if self.connect.token_input.is_empty() {
-            let loaded = token::load(&*self.credentials, &self.settings.data_dir);
-            self.keep_token_notices(&loaded);
-            self.connect.token_input = loaded.token.unwrap_or_default();
+            self.connect.token_input = self.stored_token().unwrap_or_default();
         }
         self.connect.asks_which = true;
         self.look_up_accounts()
@@ -343,7 +350,7 @@ impl EasyHarvest {
 
     /// Asks for the accounts of the token in the field. The settings are read first: another computer
     /// may have changed the account, which the answer is compared with.
-    fn look_up_accounts(&mut self) -> Task<Message> {
+    pub(super) fn look_up_accounts(&mut self) -> Task<Message> {
         self.take_over_settings();
         let token = match self.connect.typed_token() {
             Ok(token) => token,
@@ -427,7 +434,7 @@ impl EasyHarvest {
         })
     }
 
-    /// Saves what Harvest accepted. The profile step follows, unless the same person connects again.
+    /// Saves what Harvest accepted and goes to the page that follows.
     fn on_connect_checked(
         &mut self,
         request: u64,
@@ -446,13 +453,13 @@ impl EasyHarvest {
             }
         };
         let is_same_person = self.is_same_person(&connected);
+        let is_usual_account = self.is_usual_account(&connected);
         let task = self.finish_connect(connected);
-        if !is_same_person && self.connect.error.is_none() {
-            self.wizard_step = 2;
-            self.fill_profile_form();
-            self.settings_form.profile_error = None;
+        if self.connect.error.is_some() {
+            return task;
         }
-        task
+        let next = self.follow_connection(is_same_person, is_usual_account);
+        Task::batch([task, next])
     }
 
     /// Whether the user of the app connects again. The account alone does not tell it: everybody in
@@ -463,13 +470,21 @@ impl EasyHarvest {
             && self.harvest_user_id == Some(connected.user_id)
     }
 
+    /// Whether somebody without a token, for example on a new computer, connects to the account of
+    /// the settings, and the projects in the cache are not those of another user.
+    fn is_usual_account(&self, connected: &Connected) -> bool {
+        let owner = connected.owner();
+        self.client.is_none()
+            && self.settings.account_id == owner.account_id
+            && cache::load_projects(&self.settings.data_dir)
+                .and_then(|cache| cache.owner)
+                .is_none_or(|known| known == owner)
+    }
+
     /// Whether nobody knows who used the app, for example because the token had expired before the
     /// start, and the projects in the cache are those of the user who connects.
     fn is_last_user(&self, connected: &Connected) -> bool {
-        let owner = CacheOwner {
-            account_id: connected.account.id.to_string(),
-            user_id: connected.user_id,
-        };
+        let owner = connected.owner();
         self.harvest_user_id.is_none()
             && self.account_id_in_use() == owner.account_id
             && cache::load_projects(&self.settings.data_dir).is_some_and(|c| c.is_of(&owner))
@@ -491,9 +506,12 @@ impl EasyHarvest {
         };
         // On failure the client still uses the token for this session; the notice says so until
         // it is fixed.
-        self.token_notice = token::save(&*self.credentials, &token, &self.settings.data_dir)
-            .err()
-            .map(|e| report(&e));
+        let saved = if self.is_setup_open() {
+            token::save_stored(&*self.credentials, &token)
+        } else {
+            token::save(&*self.credentials, &token, &self.settings.data_dir)
+        };
+        self.token_notice = saved.err().map(|e| report(&e));
         let earlier = std::mem::replace(&mut self.settings.account_id, account_id.clone());
         if !earlier.is_empty() && earlier != account_id {
             self.forget_web_address();

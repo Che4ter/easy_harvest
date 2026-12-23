@@ -87,9 +87,16 @@ fn saving_actions() -> Vec<Action> {
             app.settings_form.weekly_hours_input = "42".into();
             send(app, Message::Settings(SettingsMsg::SaveProfile));
         }),
-        ("finish the wizard", |app| {
-            app.settings_form.weekly_hours_input = "24".into();
-            send(app, Message::Settings(SettingsMsg::WizardProfileContinue));
+        ("confirm the values", |app| {
+            open_work(app);
+            for msg in [
+                SetupMsg::Change,
+                SetupMsg::WeekChanged("24".into()),
+                SetupMsg::FitsMe,
+            ] {
+                send(app, Message::Setup(msg));
+            }
+            app.setup.step = None;
         }),
         ("change the pensum", |app| {
             for who in [Person::Own, SAM] {
@@ -455,18 +462,18 @@ fn no_carryover_is_stored_without_real_settings() {
 }
 
 #[test]
-fn the_wizard_step_that_shows_the_notice_has_no_banner_with_it() {
+fn the_page_that_shows_the_notice_has_no_banner_with_it() {
     let dir = folder("damaged");
     let mut app = started(dir.path());
     app.page = Page::Settings;
     let banner = app.banner_text().unwrap();
     assert!(banner.lines().any(|line| line == HISTORY_UNUSABLE));
-    app.wizard_step = 2;
+    app.setup.step = Some(SetupStep::Work);
     let other = app.banner_text();
     assert!(other.is_none_or(|text| !text.contains("could not be read, so no balance")));
     app.error_banner = Some(format!("Not saved.\n{HISTORY_UNUSABLE}"));
     assert_eq!(app.banner_text().unwrap(), "Not saved.");
-    // On any other page the wizard is not shown.
+    // It is not on any other page.
     app.page = Page::Stats;
     assert!(app.banner_text().unwrap().contains(HISTORY_UNUSABLE));
 }

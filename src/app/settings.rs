@@ -1,13 +1,8 @@
-use super::pensum::PensumFormError;
-use super::person::hours_at;
-use super::profile::{
-    field_text, parse_first_work_day, parse_percentage, percentage_text, rounded,
-};
+use super::profile::parse_first_work_day;
 use super::{EasyHarvest, Message, Page, Person, Task};
 use easy_harvest_core::holidays::{PublicHoliday, swiss_public_holidays};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::time::Date;
-use easy_harvest_store as store;
 
 /// Which way `SettingsMsg::TemplateMoveUp` / `TemplateMoveDown` shifts a template.
 #[derive(Clone, Copy)]
@@ -29,10 +24,8 @@ pub struct SavedNotices {
 
 #[derive(Debug, Clone, Default)]
 pub struct SettingsFormState {
-    /// The full-time week; in the wizard the hours at the pensum.
+    /// The full-time week.
     pub weekly_hours_input: String,
-    /// The pensum of someone without a history, asked for by the wizard only.
-    pub percentage_input: String,
     pub holidays_input: String,
     pub first_work_day_input: String,
     pub saved: SavedNotices,
@@ -55,9 +48,6 @@ pub struct SettingsFormState {
     pub web_address_error: Option<String>,
     /// Every task once per project it is used in: ID, name, customer with project.
     pub cached_task_list: Vec<(i64, String, String)>,
-    /// True once the user has manually edited the weekly hours field in the wizard,
-    /// preventing pensum changes from overwriting it.
-    pub wizard_hours_manual: bool,
 }
 
 /// The most hours a week can have.
@@ -113,6 +103,7 @@ impl SettingsFormState {
             first_pensum: None,
             holidays,
             first_work_day,
+            vacation_task_ids: None,
         })
     }
 }
@@ -124,6 +115,8 @@ pub struct ValidatedProfile {
     pub first_pensum: Option<Percentage>,
     pub holidays: u32,
     pub first_work_day: Option<Date>,
+    /// `None` leaves the chosen ones.
+    pub vacation_task_ids: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -143,9 +136,6 @@ pub struct TemplateFormState {
 #[derive(Debug, Clone)]
 pub enum SettingsMsg {
     Disconnect,
-    WizardNext,
-    WizardBack,
-    WizardUseDefault,
     WeeklyHoursChanged(String),
     HolidaysChanged(String),
     FirstWorkDayChanged(String),
@@ -179,13 +169,6 @@ pub enum SettingsMsg {
     TemplateMoveUp(usize),
     TemplateMoveDown(usize),
 
-    /// Wizard step 2: pensum changed — auto-update weekly hours unless manually set.
-    WizardPensumChanged(String),
-    /// Wizard step 2: user manually edited weekly hours — stops auto-calc.
-    WizardWeeklyHoursChanged(String),
-    /// Wizard step 2: validate, save profile, and navigate to the Day view.
-    WizardProfileContinue,
-
     /// Recalculate All: every year from the first one on.
     CarryoverReset,
 
@@ -210,20 +193,6 @@ impl EasyHarvest {
     pub(super) fn update_settings(&mut self, msg: SettingsMsg) -> Task<Message> {
         match msg {
             SettingsMsg::Disconnect => self.on_settings_disconnect(),
-
-            SettingsMsg::WizardNext => self.on_settings_wizard_next(),
-
-            SettingsMsg::WizardBack => self.on_settings_wizard_back(),
-
-            SettingsMsg::WizardUseDefault => self.on_settings_wizard_use_default(),
-
-            SettingsMsg::WizardPensumChanged(v) => self.on_settings_wizard_pensum_changed(v),
-
-            SettingsMsg::WizardWeeklyHoursChanged(v) => {
-                self.on_settings_wizard_weekly_hours_changed(v)
-            }
-
-            SettingsMsg::WizardProfileContinue => self.on_settings_wizard_profile_continue(),
 
             SettingsMsg::WeeklyHoursChanged(v) => self.on_settings_weekly_hours_changed(v),
 
@@ -371,6 +340,7 @@ impl EasyHarvest {
     fn on_settings_first_work_day_changed(&mut self, v: String) -> Task<Message> {
         self.settings_form.first_work_day_input = v;
         self.settings_form.saved.profile = false;
+        self.setup.error = None;
         Task::none()
     }
 
@@ -384,6 +354,7 @@ impl EasyHarvest {
         self.settings_form.data_dir_input = v;
         self.settings_form.saved.data_dir = false;
         self.settings_form.data_dir_note = None;
+        self.forget_typed_folder();
         Task::none()
     }
 
@@ -394,22 +365,9 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Goes back one wizard step; from the profile step it skips to the day page.
-    fn on_settings_wizard_back(&mut self) -> Task<Message> {
-        if self.wizard_step == 2 {
-            // "Skip for now" — exit the profile step without saving.
-            self.wizard_step = 1;
-            return self.open_day_page();
-        }
-        self.connect.start_over();
-        self.wizard_step = 0;
-        self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
-        Task::none()
-    }
-
-    /// Leaves the wizard for the day page and loads it. While the user is not known yet the
+    /// Leaves the setup for the day page and loads it. While the user is not known yet the
     /// load waits for that answer, which loads the shown page.
-    fn open_day_page(&mut self) -> Task<Message> {
+    pub(super) fn open_day_page(&mut self) -> Task<Message> {
         self.page = Page::Day;
         self.pensum.close_lists();
         if self.harvest_user_id.is_some() {
@@ -417,130 +375,6 @@ impl EasyHarvest {
         } else {
             Task::none()
         }
-    }
-
-    /// Selects the default data folder and continues.
-    fn on_settings_wizard_use_default(&mut self) -> Task<Message> {
-        self.settings_form.data_dir_input =
-            store::bootstrap::default_data_dir().display().to_string();
-        Task::done(Message::Settings(SettingsMsg::WizardNext))
-    }
-
-    /// Recomputes the weekly hours from the pensum unless they were typed by hand.
-    fn on_settings_wizard_pensum_changed(&mut self, v: String) -> Task<Message> {
-        if !self.settings_form.wizard_hours_manual
-            && let Some(pensum) = parse_percentage(&v)
-        {
-            self.settings_form.weekly_hours_input = self.wizard_hours_text(pensum);
-        }
-        self.settings_form.percentage_input = v;
-        self.settings_form.profile_error = None;
-        Task::none()
-    }
-
-    /// Whether the wizard asks for the pensum: someone with a history changes it in the list, and
-    /// while the history cannot be used nobody knows whether there is one.
-    pub(crate) fn wizard_asks_for_pensum(&self) -> bool {
-        self.has_no_own_pensum()
-    }
-
-    /// The pensum the hours of the wizard are at; `None` while the typed one is wrong.
-    fn wizard_pensum(&self) -> Option<Percentage> {
-        if self.wizard_asks_for_pensum() {
-            parse_percentage(&self.settings_form.percentage_input)
-        } else {
-            Some(self.pensum_today(Person::Own))
-        }
-    }
-
-    /// The hours of a week at `pensum`, as the wizard shows them.
-    fn wizard_hours_text(&self, pensum: Percentage) -> String {
-        let hours = hours_at(self.settings.total_weekly_hours, pensum);
-        field_text(hours.weekly_hours(self.now.date()))
-    }
-
-    /// The full-time week behind the hours in the wizard; `None` while an input is wrong.
-    ///
-    /// The field shows the hours rounded: unless others were typed, the full-time week stays
-    /// exactly as it is.
-    pub(crate) fn wizard_full_time_week(&self) -> Option<f64> {
-        let pensum = self.wizard_pensum()?;
-        let text = &self.settings_form.weekly_hours_input;
-        let typed = parse_weekly_hours(text)?;
-        Some(if text.trim() == self.wizard_hours_text(pensum) {
-            self.settings.total_weekly_hours
-        } else {
-            rounded(typed / pensum.share())
-        })
-    }
-
-    fn on_settings_wizard_weekly_hours_changed(&mut self, v: String) -> Task<Message> {
-        self.settings_form.wizard_hours_manual = true;
-        self.settings_form.weekly_hours_input = v;
-        self.settings_form.profile_error = None;
-        Task::none()
-    }
-
-    /// Validates and saves the profile and leaves the wizard.
-    fn on_settings_wizard_profile_continue(&mut self) -> Task<Message> {
-        let Some(pensum) = self.wizard_pensum() else {
-            self.settings_form.profile_error = Some(format!("{}.", PensumFormError::Percentage));
-            return Task::none();
-        };
-        let Some(full_time) = self.wizard_full_time_week() else {
-            self.settings_form.profile_error =
-                Some("Weekly hours must be a positive number.".into());
-            return Task::none();
-        };
-        let first_work_day = match self.typed_start_day() {
-            Ok(date) => date,
-            Err(e) => {
-                self.settings_form.profile_error = Some(e.to_string());
-                return Task::none();
-            }
-        };
-        if full_time > HOURS_A_WEEK {
-            self.settings_form.profile_error = Some(format!(
-                "At {}% pensum, {}h/week implies {full_time:.1}h full-time, which exceeds the {HOURS_A_WEEK}h maximum.",
-                percentage_text(pensum),
-                self.settings_form.weekly_hours_input.trim(),
-            ));
-            return Task::none();
-        }
-        let Some(holidays) = self
-            .settings_form
-            .holidays_input
-            .trim()
-            .parse::<u32>()
-            .ok()
-            .filter(|&v| v <= 365)
-        else {
-            self.settings_form.profile_error =
-                Some("Vacation days must be a whole number (0–365).".into());
-            return Task::none();
-        };
-        if let Err(e) = self.use_typed_web_address() {
-            self.settings_form.profile_error = Some(e.to_string());
-            return Task::none();
-        }
-        let saved = self.store_profile(&ValidatedProfile {
-            weekly_hours: full_time,
-            first_pensum: Some(pensum),
-            holidays,
-            first_work_day,
-        });
-        let carryover = match saved {
-            Ok(task) => task,
-            Err(e) => {
-                self.settings_form.profile_error = Some(format!("Save failed: {e}"));
-                return Task::none();
-            }
-        };
-        self.settings_form.profile_error = None;
-        self.wizard_step = 1; // clear wizard flag (client is set, so step 1 never shows)
-        // The Settings page shows the values as they are saved.
-        self.fill_profile_form();
-        Task::batch([self.open_day_page(), carryover])
     }
 
     /// Validates and saves the profile.

@@ -1,4 +1,4 @@
-//! Connecting to Harvest: the way to the token and its field, for the wizard and the settings.
+//! Connecting to Harvest: the way to the token and its field, for the setup and the settings.
 
 use easy_harvest_core::secret::ApiToken;
 use iced::widget::{Space, button, column, container, row, text, text_input};
@@ -11,7 +11,7 @@ use super::{
 use crate::app::{ConnectMsg, EasyHarvest, Message, SettingsMsg, TOKEN_INPUT_ID};
 
 /// The steps to the token and its field, and below it what is asked or wrong. The button that
-/// connects is [`connect_button`]: the wizard has another one beside it.
+/// connects is [`connect_button`]: the setup has another one beside it.
 pub(super) fn form(state: &EasyHarvest) -> Element<'_, Message> {
     let open =
         card_btn_sm("Open the Harvest page").on_press(Message::Connect(ConnectMsg::OpenHarvest));

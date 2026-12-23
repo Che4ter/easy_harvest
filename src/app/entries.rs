@@ -332,7 +332,9 @@ impl EasyHarvest {
             }
             Err(e) => {
                 self.assignments_load = AssignmentsLoad::Failed(e.clone());
-                self.error_banner = Some(e);
+                if !self.tells_missing_tasks() {
+                    self.error_banner = Some(e);
+                }
             }
         }
         Task::none()

@@ -366,10 +366,10 @@ fn leaving_closes_the_form() {
             }),
         ),
         (
-            "the wizard ends",
+            "the values after a log in are confirmed",
             Box::new(|app| {
-                app.wizard_step = 2;
-                send(app, Message::Settings(SettingsMsg::WizardBack));
+                open_work(app);
+                send(app, Message::Setup(SetupMsg::FitsMe));
             }),
         ),
         (
@@ -425,7 +425,6 @@ fn saving_the_profile_leaves_the_pensum_alone() {
     // The clock went back over the change: 80 % is in force again.
     app.clock = Clock::Fixed(noon(d(2025, 1, 5)));
     app.fill_profile_form();
-    app.settings_form.percentage_input = "10".into();
     app.settings_form.weekly_hours_input = "42".into();
     send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
     assert_eq!(app.settings_form.profile_error, None);
@@ -437,12 +436,13 @@ fn saving_the_profile_leaves_the_pensum_alone() {
     assert_eq!(app.settings.total_weekly_hours, 42.0);
 }
 
-// ── The wizard ───────────────────────────────────────────────────────────────
+// ── The page after a log in ──────────────────────────────────────────────────
 
-/// The app on the profile step, as a connection leaves it.
-fn on_the_profile_step(dir: &Path) -> EasyHarvest {
+/// The app on the page with the values, as a connection leaves it.
+fn after_a_log_in(dir: &Path) -> EasyHarvest {
     let mut app = started(dir);
     app.client = None;
+    app.settings.account_id.clear();
     let connected = crate::app::connect::tests::accepted(&app, 1);
     send(&mut app, connected);
     let user = CurrentUserInfo {
@@ -451,24 +451,26 @@ fn on_the_profile_step(dir: &Path) -> EasyHarvest {
         name: "Ann".into(),
     };
     send(&mut app, Message::CurrentUserLoaded(Ok(user)));
-    assert_eq!(app.wizard_step, 2);
+    assert_eq!(app.setup.step, Some(SetupStep::Work));
+    open_work(&mut app);
     app
 }
 
-fn continue_wizard(app: &mut EasyHarvest) {
-    send(app, Message::Settings(SettingsMsg::WizardProfileContinue));
+fn setup(app: &mut EasyHarvest, messages: impl IntoIterator<Item = SetupMsg>) {
+    for msg in messages {
+        send(app, Message::Setup(msg));
+    }
 }
 
 #[test]
-fn the_wizard_sets_the_start_only_without_a_history() {
+fn the_page_sets_the_start_only_without_a_history() {
     let fresh = tempfile::tempdir().unwrap();
-    let mut app = on_the_profile_step(fresh.path());
-    assert!(app.wizard_asks_for_pensum());
-    let typed = SettingsMsg::WizardPensumChanged("80".into());
-    send(&mut app, Message::Settings(typed));
-    assert_eq!(app.settings_form.weekly_hours_input, "32.8");
-    continue_wizard(&mut app);
-    assert_eq!(app.settings_form.profile_error, None);
+    let mut app = after_a_log_in(fresh.path());
+    open_work_fields(&mut app);
+    assert!(app.asks_for_pensum());
+    let typed = SetupMsg::PensumChanged("80".into());
+    setup(&mut app, [typed, SetupMsg::FitsMe]);
+    assert_eq!(app.setup.error, None);
     let own = json(fresh.path(), HISTORY)["own"].clone();
     assert_eq!(
         (&own["initial"], &own["mirrored"]),
@@ -479,14 +481,15 @@ fn the_wizard_sets_the_start_only_without_a_history() {
     let dir = old_folder();
     plan(&mut started(dir.path()), Person::Own, d(2025, 1, 10), 60.0);
     let before = changes(dir.path(), Person::Own);
-    let mut app = on_the_profile_step(dir.path());
-    assert!(!app.wizard_asks_for_pensum());
-    assert_eq!(app.settings_form.weekly_hours_input, "24.6");
+    let mut app = after_a_log_in(dir.path());
+    let hours = app.work().unwrap().sentences()[1].clone();
+    assert_eq!(hours, "Your pensum is 60 %, so you work 24.6 hours a week.");
+    setup(&mut app, [SetupMsg::Change]);
+    assert!(!app.asks_for_pensum());
     // What an input left behind does not count.
-    app.settings_form.percentage_input = "10".into();
-    assert_eq!(app.wizard_full_time_week(), Some(41.0));
-    continue_wizard(&mut app);
-    assert_eq!(app.settings_form.profile_error, None);
+    let typed = SetupMsg::PensumChanged("10".into());
+    setup(&mut app, [typed, SetupMsg::FitsMe]);
+    assert_eq!(app.setup.error, None);
     assert_eq!(json(dir.path(), HISTORY)["own"]["initial"], 0.8);
     assert_eq!(changes(dir.path(), Person::Own), before);
     assert_eq!(app.settings.total_weekly_hours, 41.0);
@@ -494,25 +497,24 @@ fn the_wizard_sets_the_start_only_without_a_history() {
 }
 
 #[test]
-fn the_wizard_refuses_a_pensum_out_of_range() {
+fn the_page_refuses_a_pensum_out_of_range() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = on_the_profile_step(dir.path());
+    let mut app = after_a_log_in(dir.path());
+    open_work_fields(&mut app);
     for typed in ["", "0.5", "101"] {
-        app.settings_form.percentage_input = typed.into();
-        continue_wizard(&mut app);
+        let typed = SetupMsg::PensumChanged(typed.into());
+        setup(&mut app, [typed.clone(), SetupMsg::FitsMe]);
         assert_eq!(
-            app.settings_form.profile_error.as_deref(),
-            Some("Invalid pensum (1\u{2013}100)."),
-            "{typed}"
+            app.setup.error.as_deref(),
+            Some("Enter your pensum from 1 to 100."),
+            "{typed:?}"
         );
-        assert_eq!(app.wizard_step, 2);
+        assert_eq!(app.setup.step, Some(SetupStep::Work));
     }
 }
 
-/// The wizard shows the hours of the part-time week; the buttons of the notice and the button
-/// of the page fill its form again.
 #[test]
-fn the_wizard_keeps_the_full_time_week_when_its_form_is_filled_again() {
+fn the_page_goes_on_after_each_way_out_of_an_unusable_history() {
     let dir = old_folder();
     drop(started(dir.path()));
     let history = read(dir.path(), HISTORY);
@@ -521,32 +523,35 @@ fn the_wizard_keeps_the_full_time_week_when_its_form_is_filled_again() {
     let open_page = Message::Nav(NavMsg::PageChanged(Page::Settings));
     for (way_out, is_repaired) in [(try_again, true), (start_new, false), (open_page, true)] {
         std::fs::write(dir.path().join(HISTORY), "{").unwrap();
-        let mut app = on_the_profile_step(dir.path());
-        assert!(!app.has_usable_history());
-        assert!(
-            !app.wizard_asks_for_pensum(),
-            "it is not known if there is one"
-        );
+        let mut app = after_a_log_in(dir.path());
+        setup(&mut app, [SetupMsg::Change]);
+        assert!(!app.has_usable_history() && !app.can_confirm_work());
+        assert!(!app.asks_for_pensum(), "it is not known if there is one");
         if is_repaired {
             std::fs::write(dir.path().join(HISTORY), &history).unwrap();
         }
         let name = format!("{way_out:?}");
         send(&mut app, way_out);
-        assert_eq!(app.wizard_step, 2, "{name}");
-        assert_eq!(app.settings_form.weekly_hours_input, "32.8", "{name}");
-        continue_wizard(&mut app);
-        assert_eq!(app.settings_form.profile_error, None, "{name}");
+        assert_eq!(app.setup.step, Some(SetupStep::Work), "{name}");
+        assert_eq!(
+            app.work().unwrap().line(),
+            "You work 32.8 h a week: 80 % of 41 h.",
+            "{name}"
+        );
+        setup(&mut app, [SetupMsg::FitsMe]);
+        assert_eq!(app.setup.error, None, "{name}");
+        assert_eq!(app.page, Page::Day, "{name}");
         assert_eq!(app.settings.total_weekly_hours, 41.0, "{name}");
     }
 }
 
 #[test]
-fn a_change_at_midnight_does_not_move_the_full_time_week_of_the_wizard() {
+fn a_change_at_midnight_does_not_move_the_full_time_week_of_the_page() {
     let dir = old_folder();
     plan(&mut started(dir.path()), Person::Own, d(2025, 1, 16), 50.0);
-    let mut app = on_the_profile_step(dir.path());
+    let mut app = after_a_log_in(dir.path());
     read_clock_on(&mut app, d(2025, 1, 16));
-    assert_eq!(app.settings_form.weekly_hours_input, "20.5");
-    continue_wizard(&mut app);
+    assert_eq!(app.work().unwrap().yes(), "Yes, 50 % and 20.5 h a week");
+    setup(&mut app, [SetupMsg::FitsMe]);
     assert_eq!(app.settings.total_weekly_hours, 41.0);
 }

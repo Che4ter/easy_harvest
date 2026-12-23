@@ -12,7 +12,7 @@ use super::{
 };
 use crate::app::{
     EasyHarvest, Group, ListEntry, ListedPensum, Message, PensumEffect, PensumForm, PensumMsg,
-    PensumRow, Person, SettingsMsg, percentage_text,
+    PensumRow, Person, percentage_text,
 };
 
 // Fixed widths, so the columns line up whatever buttons a row has. Together with a date and the
@@ -346,42 +346,4 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
 
 pub(super) fn carryover_note(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
     state.carryover_note(who).map(|note| caption(note).into())
-}
-
-/// Wizard step 2: the pensum, as an input only for someone who has no history yet.
-pub(super) fn wizard_row(state: &EasyHarvest) -> Element<'_, Message> {
-    let pensum: Element<Message> = if state.wizard_asks_for_pensum() {
-        text_input("100", &state.settings_form.percentage_input)
-            .on_input(|v| Message::Settings(SettingsMsg::WizardPensumChanged(v)))
-            .size(13)
-            .padding([7, 8])
-            .align_x(Alignment::End)
-            .style(input_style)
-            .width(72)
-            .into()
-    } else {
-        text(percentage_text(state.pensum_today(Person::Own)))
-            .font(FONT_MEDIUM)
-            .size(13)
-            .color(TEXT_PRIMARY)
-            .align_x(Alignment::End)
-            .width(72)
-            .into()
-    };
-    row![
-        text("Pensum")
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_MUTED)
-            .width(Length::Fill),
-        pensum,
-        Space::new().width(8).height(8),
-        text("%")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .width(84),
-    ]
-    .align_y(Alignment::Center)
-    .into()
 }

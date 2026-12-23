@@ -34,6 +34,9 @@ impl EasyHarvest {
             self.impersonating.is_some(),
         );
 
+        // There are no other pages before the setup is finished.
+        let is_setup = self.is_setup_open();
+        let nav = (!is_setup).then_some(nav);
         let mut col = column![nav].spacing(0).height(iced::Length::Fill);
 
         if let Some(id) = self.impersonating {
@@ -56,7 +59,7 @@ impl EasyHarvest {
             ));
         }
 
-        if self.is_account_changed_elsewhere() {
+        if !is_setup && self.is_account_changed_elsewhere() {
             col = col.push(account_changed_banner());
         }
 

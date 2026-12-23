@@ -3,7 +3,7 @@
 use super::{
     BillablePageState, EasyHarvest, HarvestClient, Message, Page, ProjectTrackingPageState, Task,
     TeamPageState, TemplateFormState, VacationMsg, VacationPageState, append_problem_banner,
-    entry_save, startup,
+    entry_save, setup,
 };
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{cache, token};
@@ -115,7 +115,7 @@ impl EasyHarvest {
         self.for_account(AccountRequest::User, task)
     }
 
-    /// Clears the token and all per-account state, then returns to the setup wizard. The account in
+    /// Clears the token and all per-account state, then asks for the token again. The account in
     /// the common settings stays when it is one that only another computer uses.
     pub(super) fn on_settings_disconnect(&mut self) -> Task<Message> {
         // Clear token from the credential store and any legacy file.
@@ -132,8 +132,7 @@ impl EasyHarvest {
         self.forget_account();
         // A failed removal stays in the token notice; the banner keeps a save error.
         self.token_notice = clear_result.err().map(|e| super::report(&e));
-        // Determine wizard step: skip data-folder step if bootstrap exists.
-        self.wizard_step = startup::first_wizard_step();
+        self.setup.step = setup::first_step(false, false);
         self.page = Page::Settings;
         Task::none()
     }
@@ -142,6 +141,11 @@ impl EasyHarvest {
     /// else uses the app. What the user entered stays: the work days, the pensum, the team, the
     /// budgets, the templates and the favorites.
     pub(super) fn forget_account(&mut self) {
+        if self.is_setup_open() {
+            // Nothing of it is in the data folder, which may be that of another computer.
+            self.forget_loaded();
+            return;
+        }
         if let Err(e) = cache::clear(&self.settings.data_dir) {
             super::append_banner(
                 &mut self.error_banner,
@@ -186,8 +190,15 @@ impl EasyHarvest {
         let cur_year = cur_today.year();
         self.vacation = VacationPageState::new(cur_year);
         self.billable = BillablePageState::new(cur_year);
-        let (project_tracking, problems) =
-            ProjectTrackingPageState::new(&self.settings.data_dir, cur_year, cur_today);
+        let (project_tracking, problems) = if self.is_setup_open() {
+            let empty = ProjectTrackingPageState {
+                year: cur_year,
+                ..Default::default()
+            };
+            (empty, Vec::new())
+        } else {
+            ProjectTrackingPageState::new(&self.settings.data_dir, cur_year, cur_today)
+        };
         self.project_tracking = project_tracking;
         self.template_form = TemplateFormState::default();
         self.year_balance = None;

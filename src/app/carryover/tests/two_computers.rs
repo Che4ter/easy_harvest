@@ -207,7 +207,7 @@ async fn typed_one_deleted(who: Person, more: impl AsyncFn(&mut EasyHarvest, Tas
     give(&mut here, who, 2022, 5.0);
     let job = here.start_carryover_job(who);
     let answers = messages(job).await;
-    there.follow_other_computers(there.now.date());
+    there.follow_other_computers();
     let job = there.on_carryover_delete(who, 2024);
     more(&mut there, job).await;
     for answer in answers {

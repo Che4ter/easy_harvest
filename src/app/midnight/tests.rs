@@ -176,7 +176,7 @@ fn startup_without_a_settings_file_writes_none() {
 }
 
 #[test]
-fn the_wizard_save_after_a_missing_settings_file_stores_the_split_date() {
+fn the_setup_save_after_a_missing_settings_file_stores_the_split_date() {
     let dir = tempfile::tempdir().unwrap();
     let stores = startup_at_jan13(dir.path());
     assert!(!dir.path().join("settings.json").exists());
@@ -391,11 +391,11 @@ fn tray_phase_follows_the_split() {
     let mut app = started_jan14(dir.path());
     app.clock = at_utc(d(2025, 1, 14), 23, 30);
     send(&mut app, WorkDayMsg::StartBreak);
-    *app.tray_phase.lock().unwrap() = WorkPhase::NotStarted;
+    *app.tray_phase.lock().unwrap() = Some(WorkPhase::NotStarted);
     app.clock = fixed(JAN15_0030);
     // Any message reads the clock; this one does not sync the tray itself.
     drop(app.update(Message::TabPressed { shift: false }));
-    assert_eq!(*app.tray_phase.lock().unwrap(), WorkPhase::OnBreak);
+    assert_eq!(*app.tray_phase.lock().unwrap(), Some(WorkPhase::OnBreak));
 }
 
 #[test]
@@ -707,7 +707,7 @@ fn startup_across_months_keeps_the_split_days(open: Date, today: Date) {
     let day = app.work_day_store.get(today).unwrap();
     assert_eq!(day.start_time, Some(t(0, 0)));
     #[cfg(not(target_os = "macos"))]
-    assert_eq!(*app.tray_phase.lock().unwrap(), WorkPhase::Working);
+    assert_eq!(*app.tray_phase.lock().unwrap(), Some(WorkPhase::Working));
     send(&mut app, WorkDayMsg::End);
 
     let store = disk(dir.path(), today);

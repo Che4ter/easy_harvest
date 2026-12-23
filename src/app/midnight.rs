@@ -317,6 +317,10 @@ impl EasyHarvest {
         let today = self.now.date();
         let previous = std::mem::replace(&mut self.midnight.last_seen, today);
         let moved_forward = today > previous;
+        if self.is_setup_open() {
+            // The work days are read, and split, when it is finished.
+            return moved_forward.then_some(previous);
+        }
         if moved_forward {
             self.midnight.pending = true;
         }

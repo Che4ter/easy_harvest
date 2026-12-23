@@ -19,7 +19,9 @@ pub(super) use other_computers::Arrived;
 use super::profile::percentage_text;
 use super::startup::{append_banner_once, remove_banner_lines};
 use super::stores::save_store;
-use super::{CorrectionStep, EasyHarvest, Group, Message, Page, Person, Task, append_banner};
+use super::{
+    CorrectionStep, EasyHarvest, Group, Message, Page, Person, SetupStep, Task, append_banner,
+};
 use easy_harvest_core::pensum::{Percentage, StaleBooking};
 use easy_harvest_core::state::pensum_history::{PensumHistory, PersonPensum};
 use easy_harvest_core::time::Date;
@@ -169,11 +171,10 @@ impl EasyHarvest {
         matches!(self.pensum.history, Err(HistoryProblem::Missing))
     }
 
-    /// The problems the banner shows. The profile step of the wizard says itself what is wrong
-    /// with the history.
+    /// The problems the banner shows. The setup says itself what is wrong with the history.
     pub(super) fn banner_text(&self) -> Option<String> {
         let banner = self.error_banner.as_deref()?;
-        let is_in_step = self.page == Page::Settings && self.wizard_step == 2;
+        let is_in_step = self.page == Page::Settings && self.setup.step == Some(SetupStep::Work);
         let lines = banner.lines();
         let shown: Vec<_> = lines
             .filter(|&line| !(is_in_step && is_history_notice(line)))
@@ -381,6 +382,10 @@ impl EasyHarvest {
 
     pub(super) fn update_pensum(&mut self, msg: PensumMsg) -> Task<Message> {
         match msg {
+            PensumMsg::TryAgain | PensumMsg::StartNew if self.is_setup_open() => {
+                let is_new = matches!(msg, PensumMsg::StartNew);
+                self.look_at_history_again(is_new);
+            }
             PensumMsg::AddOpen(who) => self.open_new_pensum(who),
             PensumMsg::EditOpen(who, row) => self.open_pensum_row(who, row),
             PensumMsg::DateChanged(v) => self.type_in_pensum_form(|form| form.date_input = v),
@@ -397,10 +402,12 @@ impl EasyHarvest {
             PensumMsg::TryAgain => {
                 self.clear_history_banner();
                 let typed = self.unsaved_profile();
+                let shown = self.shown_pensum();
                 let gone = std::mem::take(&mut self.pensum.gone);
                 self.load_history_uncompared();
                 self.remove_entries_of(gone);
                 self.keep_unsaved_profile(typed);
+                self.tell_other_pensum(shown);
                 return self.show_with_history();
             }
             PensumMsg::StartNew => {

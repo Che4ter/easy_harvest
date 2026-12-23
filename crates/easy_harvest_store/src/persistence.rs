@@ -44,6 +44,18 @@ impl WorkDayStore {
             .join(format!("{year}-{month:02}.json"))
     }
 
+    /// A month without a day, for before the data folder is known.
+    #[must_use]
+    pub fn empty(year: i32, month: u32) -> Self {
+        Self {
+            year,
+            month,
+            days: BTreeMap::new(),
+            load_failed: false,
+            from_file: false,
+        }
+    }
+
     /// Load the month's store from disk.  Returns an empty store when the
     /// file doesn't exist yet or is corrupt, so the caller never needs to
     /// handle a cold-start case specially. A real read error (as opposed to

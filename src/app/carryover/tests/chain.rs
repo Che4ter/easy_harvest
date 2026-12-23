@@ -33,7 +33,7 @@ async fn a_typed_carryover_deleted_after_a_job_of_the_other_computer_is_calculat
     assert_carried_into_all(&here, Person::Own, right);
 
     give(&mut here, Person::Own, 2021, 5.0);
-    there.follow_other_computers(there.now.date());
+    there.follow_other_computers();
     let job = here.start_carryover_job(Person::Own);
     finish(&mut here, job).await;
     let job = there.on_carryover_delete(Person::Own, 2023);

@@ -1,4 +1,4 @@
-//! The Harvest web address the user types, in the settings and in the wizard.
+//! The Harvest web address the user types, in the settings.
 
 use super::{EasyHarvest, Message, Task};
 use easy_harvest_core::unsubmitted::harvest_address;
