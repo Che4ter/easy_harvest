@@ -6,9 +6,12 @@ use super::super::{
     Clock, HolidayStats, SettingsMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg, YearBalance,
 };
 use super::*;
+use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::PensumChange;
+use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::stats::PeriodStats;
 use easy_harvest_core::time::{Time, Timestamp, Zone};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// What v1.13.0 left behind: 80 % with a typed carryover and a computed one.

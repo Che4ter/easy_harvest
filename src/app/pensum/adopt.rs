@@ -7,6 +7,7 @@ use super::super::person::Person;
 use super::HISTORY_UNUSABLE;
 use super::form::PensumEdit;
 use super::marks::basis;
+use super::old_fields::OldFieldsChanged;
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::pensum_history::{
@@ -93,13 +94,6 @@ impl PensumState {
     pub(super) fn banner(&self) -> Option<String> {
         self.history.is_err().then(|| HISTORY_UNUSABLE.to_owned())
     }
-}
-
-/// Which of the files that hold the old fields have to be saved.
-#[derive(Debug, Default)]
-pub(in crate::app) struct OldFieldsChanged {
-    pub(in crate::app) settings: bool,
-    pub(in crate::app) team: bool,
 }
 
 /// An old percentage field as a pensum; 0 and values out of range count as 100 %.

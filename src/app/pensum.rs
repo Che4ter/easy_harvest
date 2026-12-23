@@ -1,11 +1,9 @@
 //! The pensum history in the app: loading it, taking over the fields of older versions, saving
-//! it, and keeping a copy in those fields so that older versions work beside this one.
-
-use std::collections::BTreeMap;
+//! it, and the messages of its list.
 
 pub use adopt::PensumState;
 pub(super) use adopt::old_percentage;
-use adopt::{OldFieldsChanged, adopt_missing, constant};
+use adopt::{adopt_missing, constant};
 use form::PensumEdit;
 pub(crate) use form::{ListedPensum, PensumForm};
 pub use form::{PensumFormError, Row};
@@ -14,14 +12,14 @@ pub(super) use marks::{
     Basis, is_outdated, mark_everything, mark_from, mark_outdated, mark_superseded, old_carryover,
     typed_years,
 };
+use old_fields::{changed_outside, old_share};
 
 use super::profile::percentage_text;
 use super::startup::{append_banner_once, remove_banner_lines};
 use super::stores::save_store;
 use super::{CorrectionStep, EasyHarvest, Group, Message, Page, Person, Task, append_banner};
-use easy_harvest_core::holidays::YearCarryover;
-use easy_harvest_core::pensum::{Percentage, StaleBooking, WorkHours};
-use easy_harvest_core::state::pensum_history::{ComputedCarryover, PensumHistory, PersonPensum};
+use easy_harvest_core::pensum::{Percentage, StaleBooking};
+use easy_harvest_core::state::pensum_history::{PensumHistory, PersonPensum};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::time::Date;
@@ -30,6 +28,7 @@ use easy_harvest_store::{StoreError, Tracked};
 mod adopt;
 mod form;
 mod marks;
+mod old_fields;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -117,82 +116,6 @@ pub(super) fn entry_mut(history: &mut PensumHistory, who: Person) -> Option<&mut
     }
 }
 
-/// The percentage in the old field `share` when neither this app nor one that has not caught up
-/// with the latest change wrote it.
-fn changed_outside(person: &PersonPensum, share: f64, today: Date) -> Option<Percentage> {
-    let old = old_percentage(share);
-    let pensum = &person.pensum;
-    let latest = pensum.changes.range(..=today).next_back();
-    let before_latest = latest.and_then(|(from, _)| from.add_days(-1));
-    let is_ours = [
-        Some(person.mirrored),
-        Some(pensum.at(today)),
-        before_latest.map(|date| pensum.at(date)),
-    ]
-    .into_iter()
-    .flatten()
-    .any(|ours| is_same(ours.share(), old.share()));
-    (!is_ours).then_some(old)
-}
-
-/// The person's old percentage field; `None` for a member who does not exist.
-fn old_share<'a>(
-    who: Person,
-    settings: &'a mut Settings,
-    team: &'a mut TeamSettings,
-) -> Option<&'a mut f64> {
-    match who {
-        Person::Own => Some(&mut settings.work_percentage),
-        Person::Member(id) => Some(&mut team.member_mut(id)?.work_percentage),
-    }
-}
-
-/// Makes the old carryover field hold the typed entries, a copy of every computed one, and the
-/// zero of the first work year. Any other entry was calculated by an older version with today's
-/// pensum and goes. An entry that already means the same stays as it is. Returns whether
-/// anything changed.
-///
-/// Nothing changes while the computed ones wait to be calculated again: an older version may
-/// have corrected the field.
-fn copy_carryover(
-    person: &PersonPensum,
-    weekly: f64,
-    first_work_day: Option<Date>,
-    old: &mut BTreeMap<i32, YearCarryover>,
-) -> bool {
-    if person.recalculate_from.is_some() {
-        return false;
-    }
-    let hours = WorkHours {
-        weekly,
-        pensum: person.pensum.clone(),
-    };
-    let mut computed = person.carryover.clone();
-    if let Some(first) = first_work_day {
-        computed.entry(first.year()).or_insert(ComputedCarryover {
-            vacation_days: 0.0,
-            overtime_hours: 0.0,
-            adopted: false,
-            vacation_days_per_year: None,
-        });
-    }
-    let before = old.len();
-    old.retain(|year, entry| entry.is_user_defined || computed.contains_key(year));
-    let mut changed = old.len() != before;
-    for (year, computed) in computed {
-        let is_kept = old.get(&year).is_some_and(|entry| {
-            entry.is_user_defined
-                || (is_same(entry.vacation_days(year, &hours), computed.vacation_days)
-                    && is_same(entry.overtime_hours, computed.overtime_hours))
-        });
-        if !is_kept {
-            old.insert(year, YearCarryover::of_computed(year, computed, &hours));
-            changed = true;
-        }
-    }
-    changed
-}
-
 impl EasyHarvest {
     /// The person's entry in the history; `None` while it cannot be used or has none.
     pub(super) fn person_pensum(&self, who: Person) -> Option<&PersonPensum> {
@@ -228,17 +151,6 @@ impl EasyHarvest {
     /// The percentage in force today, as the forms show it.
     pub(crate) fn pensum_today(&self, who: Person) -> Percentage {
         self.work_hours(who).pensum.at(self.now.date())
-    }
-
-    /// The pensum an older version wrote into the old field, until the user has dealt with it.
-    pub(crate) fn pensum_changed_outside(&self, who: Person) -> Option<Percentage> {
-        let person = self.person_pensum(who)?;
-        let share = match who {
-            Person::Own if self.pensum.settings_known => self.settings.work_percentage,
-            Person::Own => return None,
-            Person::Member(id) => self.team_settings.member(id)?.work_percentage,
-        };
-        changed_outside(person, share, self.now.date())
     }
 
     /// The one way the history changes: adds who is missing, applies `change` and saves. A changed
@@ -299,26 +211,6 @@ impl EasyHarvest {
         Ok(())
     }
 
-    /// Makes the old percentage field hold today's pensum, in memory.
-    fn copy_percentage(&mut self, who: Person) {
-        let Some(in_force) = self
-            .person_pensum(who)
-            .map(|p| p.pensum.at(self.now.date()))
-        else {
-            return;
-        };
-        let Some(share) = old_share(who, &mut self.settings, &mut self.team_settings) else {
-            return;
-        };
-        if is_same(old_percentage(*share).share(), in_force.share()) {
-            return;
-        }
-        *share = in_force.share();
-        if who != Person::Own || self.pensum.settings_known {
-            self.mark_old_fields_unsaved(who);
-        }
-    }
-
     /// [`Self::change_history`]; an error is added to the error banner. Returns whether the
     /// change was saved.
     pub(super) fn change_history_or_warn(
@@ -354,57 +246,6 @@ impl EasyHarvest {
         };
         append_banner_once(&mut self.error_banner, &text);
         false
-    }
-
-    /// Copies the computed carryover into the fields older versions read, in hours and in memory,
-    /// and notes since when the history has a file. Returns which files have to be saved for
-    /// this and for the percentages.
-    pub(super) fn update_old_fields(&mut self) -> OldFieldsChanged {
-        let Ok(history) = &self.pensum.history else {
-            return OldFieldsChanged::default();
-        };
-        let is_known = self.pensum.settings_known;
-        let settings = &mut self.settings;
-        let weekly = settings.total_weekly_hours;
-        let unsaved = &mut self.pensum.unsaved;
-        if self.pensum.in_file && settings.pensum_history_since.is_none() {
-            settings.pensum_history_since = Some(self.now.date());
-            unsaved.settings |= is_known;
-        }
-        if let Some(own) = &history.own {
-            let start = settings.first_work_day;
-            let is_changed = copy_carryover(own, weekly, start, &mut settings.carryover);
-            unsaved.settings |= is_changed && is_known;
-        }
-        // Without the real full-time week the hours of a member's days are not known.
-        let members = self.team_settings.members.iter_mut().filter(|_| is_known);
-        for member in members {
-            if let Some(person) = history.members.get(&member.harvest_user_id) {
-                let start = member.first_work_day;
-                unsaved.team |= copy_carryover(person, weekly, start, &mut member.carryover);
-            }
-        }
-        std::mem::take(unsaved)
-    }
-
-    /// Has the file with the old fields of `who` saved by the next
-    /// [`Self::copy_pensum_to_old_fields`], for a change that is not a copy.
-    pub(super) fn mark_old_fields_unsaved(&mut self, who: Person) {
-        match who {
-            Person::Own => self.pensum.unsaved.settings = true,
-            Person::Member(_) => self.pensum.unsaved.team = true,
-        }
-    }
-
-    /// [`Self::update_old_fields`], and saves the files that changed.
-    pub(super) fn copy_pensum_to_old_fields(&mut self) {
-        let changed = self.update_old_fields();
-        if changed.settings {
-            self.save_settings_or_warn();
-        }
-        if changed.team {
-            self.save_team_or_warn();
-        }
     }
 
     /// Adds who is missing in the history, applies `change` and makes the old fields follow: for
@@ -603,27 +444,6 @@ impl EasyHarvest {
             return Task::none();
         }
         self.start_carryover_jobs()
-    }
-
-    /// The history stays right, so the old field gets its pensum back.
-    fn ignore_outside(&mut self, who: Person) {
-        if self.pensum_changed_outside(who).is_none() || !self.is_still_in_team_or_warn(who) {
-            return;
-        }
-        let share = self.pensum_today(who).share();
-        match who {
-            Person::Own => {
-                self.settings.work_percentage = share;
-                self.save_settings_or_warn();
-            }
-            Person::Member(id) => {
-                if let Some(member) = self.team_settings.member_mut(id) {
-                    member.work_percentage = share;
-                }
-                self.save_team_or_warn();
-            }
-        }
-        self.bring_pensum_up_to_date(|_| {});
     }
 
     /// Starts the history of a member who is about to be added, also when an earlier one with
