@@ -463,14 +463,16 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
                     .size(12)
                     .color(balance_color(c.overtime_hours, Decimals::One)),
             ]
-            .align_y(Alignment::Center)
-            .wrap();
+            .align_y(Alignment::Center);
+            // The question needs their place.
+            let is_asking = state.is_asking_to_delete(Person::Own, ListEntry::Carryover(year));
 
             container(
                 row![
                     year_chip,
                     Space::new().width(12).height(12),
-                    container(values).width(Length::Fill),
+                    (!is_asking).then_some(values),
+                    Space::new().width(Length::Fill),
                     delete,
                 ]
                 .align_y(Alignment::Center),

@@ -120,7 +120,8 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
                         .color(balance_color(c.overtime_hours, Decimals::One)),
                 ]
                 .spacing(8)
-                .wrap();
+                .wrap()
+                .vertical_spacing(2);
                 row![
                     caption(format!("{} → {}", year - 1, year)),
                     container(values).width(Length::Fill),
