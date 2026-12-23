@@ -1,13 +1,14 @@
 //! Loading the pensum history and making entries from the fields of older versions.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 
 use super::super::pensum_follow_up::{BookedParts, FollowUp};
 use super::super::person::Person;
-use super::HISTORY_UNUSABLE;
 use super::form::{ListEntry, PensumEdit};
 use super::marks::basis;
 use super::old_fields::OldFieldsChanged;
+use super::{HISTORY_MISSING, HISTORY_MISSING_HERE, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
@@ -18,19 +19,47 @@ use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_store::io::{CorruptFile, LoadProblem};
 use easy_harvest_store::pensum_history::HistoryFile;
-use easy_harvest_store::{StoreError, Tracked};
+use easy_harvest_store::{NotTakenOver, StoreError, Tracked};
 
 /// Why the history cannot be used. `Display` is the text the settings show.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum HistoryProblem {
+    /// The settings say that there is one.
     #[error(
-        "The file pensum_history.json is missing. If your data folder is synced, wait until the file is there."
+        "The file pensum_history.json is missing. The app looks for it again whenever you open a page."
     )]
     Missing,
     #[error("The file pensum_history.json is damaged. Backup: {0}")]
     Damaged(CorruptFile),
     #[error("The file pensum_history.json could not be read: {0}")]
     Unreadable(#[source] StoreError),
+}
+
+impl HistoryProblem {
+    /// What is shown in place of a balance.
+    pub(super) fn notice(&self) -> &'static str {
+        match self {
+            Self::Missing => HISTORY_MISSING,
+            Self::Damaged(_) | Self::Unreadable(_) => HISTORY_UNUSABLE,
+        }
+    }
+
+    /// [`Self::notice`] where the way out stands right below.
+    pub(super) fn notice_here(&self) -> &'static str {
+        match self {
+            Self::Missing => HISTORY_MISSING_HERE,
+            Self::Damaged(_) | Self::Unreadable(_) => HISTORY_UNUSABLE_HERE,
+        }
+    }
+}
+
+impl From<LoadProblem> for HistoryProblem {
+    fn from(problem: LoadProblem) -> Self {
+        match problem {
+            LoadProblem::Corrupt(corrupt) => Self::Damaged(corrupt),
+            LoadProblem::Unreadable(e) => Self::Unreadable(e),
+        }
+    }
 }
 
 /// The pensum history and what is known about the files around it.
@@ -75,12 +104,7 @@ impl PensumState {
             HistoryFile::Missing => settings
                 .pensum_history_since
                 .map(|_| HistoryProblem::Missing),
-            HistoryFile::Unusable(LoadProblem::Corrupt(corrupt)) => {
-                Some(HistoryProblem::Damaged(corrupt))
-            }
-            HistoryFile::Unusable(LoadProblem::Unreadable(e)) => {
-                Some(HistoryProblem::Unreadable(e))
-            }
+            HistoryFile::Unusable(problem) => Some(problem.into()),
         };
         Self {
             history: problem.map_or(Ok(history), Err),
@@ -95,6 +119,31 @@ impl PensumState {
             follow_ups: HashMap::new(),
             booked_parts: BookedParts::new(),
         }
+    }
+
+    /// Reads a history that could not be used so far once more: it may have arrived. The file is
+    /// not written, and there is no new history when it is missing.
+    pub(super) fn read_again(&mut self, data_dir: &Path) {
+        let Err(before) = &self.history else {
+            return;
+        };
+        let mut history = Tracked::<PensumHistory>::default();
+        let found = match history.take_over(data_dir) {
+            Ok(()) => Ok(history),
+            Err(NotTakenOver::Missing) => Err(HistoryProblem::Missing),
+            Err(NotTakenOver::Unreadable(e)) => Err(HistoryProblem::Unreadable(e)),
+            // There is a backup already, and maybe the rest of the file is still on its way.
+            Err(NotTakenOver::Damaged(_)) if matches!(before, HistoryProblem::Damaged(_)) => return,
+            Err(NotTakenOver::Damaged(_)) => {
+                match easy_harvest_store::pensum_history::load(data_dir) {
+                    (history, HistoryFile::Found) => Ok(history),
+                    (_, HistoryFile::Missing) => Err(HistoryProblem::Missing),
+                    (_, HistoryFile::Unusable(problem)) => Err(problem.into()),
+                }
+            }
+        };
+        self.in_file = found.is_ok();
+        self.history = found;
     }
 
     /// Closes what is open on the lists: their page, its year or the account is left.
@@ -119,8 +168,8 @@ impl PensumState {
     }
 
     /// The banner line while the history cannot be used.
-    pub(super) fn banner(&self) -> Option<String> {
-        self.history.is_err().then(|| HISTORY_UNUSABLE.to_owned())
+    pub(super) fn banner(&self) -> Option<&'static str> {
+        self.history.as_ref().err().map(HistoryProblem::notice)
     }
 }
 

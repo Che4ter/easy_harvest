@@ -40,12 +40,30 @@ macro_rules! history_unusable {
     };
 }
 
+macro_rules! history_missing {
+    () => {
+        "Your pensum history is not in the data folder yet, probably because the folder is still syncing. No balance is shown until it is there."
+    };
+}
+
+macro_rules! with_way_out {
+    ($notice:expr) => {
+        concat!($notice, " See Settings \u{2192} Pensum.")
+    };
+}
+
 /// What is shown where the way out stands right below.
-pub(crate) const HISTORY_UNUSABLE_HERE: &str = history_unusable!();
+const HISTORY_UNUSABLE_HERE: &str = history_unusable!();
+const HISTORY_MISSING_HERE: &str = history_missing!();
 
 /// What is shown in place of a balance while the history cannot be used.
-pub(crate) const HISTORY_UNUSABLE: &str =
-    concat!(history_unusable!(), " See Settings \u{2192} Pensum.");
+const HISTORY_UNUSABLE: &str = with_way_out!(history_unusable!());
+/// The same when the file is not there, although this folder had one.
+const HISTORY_MISSING: &str = with_way_out!(history_missing!());
+
+fn is_history_notice(line: &str) -> bool {
+    line == HISTORY_UNUSABLE || line == HISTORY_MISSING
+}
 
 /// How the line begins that says why no new history was started.
 const NOT_STARTED: &str = "No new pensum history was started, because its file cannot be written: ";
@@ -57,8 +75,8 @@ const TOLERANCE: f64 = 1e-6;
 #[derive(Debug, thiserror::Error)]
 pub(super) enum HistorySaveError {
     /// What the file holds is not known, so nothing is written over it.
-    #[error("{HISTORY_UNUSABLE}")]
-    Unusable,
+    #[error("{0}")]
+    Unusable(&'static str),
     #[error(transparent)]
     Store(#[from] StoreError),
 }
@@ -130,6 +148,17 @@ impl EasyHarvest {
         self.pensum.history.is_ok()
     }
 
+    /// What to show in place of a balance; `None` while the history can be used.
+    pub(crate) fn history_notice(&self) -> Option<&'static str> {
+        self.pensum.banner()
+    }
+
+    /// [`Self::history_notice`] where the way out stands right below.
+    pub(crate) fn history_notice_here(&self) -> Option<&'static str> {
+        let problem = self.pensum.history.as_ref().err()?;
+        Some(problem.notice_here())
+    }
+
     /// Why the history cannot be used, for the settings page.
     pub(crate) fn history_problem(&self) -> Option<String> {
         self.pensum.history.as_ref().err().map(ToString::to_string)
@@ -142,7 +171,7 @@ impl EasyHarvest {
         let is_in_step = self.page == Page::Settings && self.wizard_step == 2;
         let lines = banner.lines();
         let shown: Vec<_> = lines
-            .filter(|&line| !(is_in_step && line == HISTORY_UNUSABLE))
+            .filter(|&line| !(is_in_step && is_history_notice(line)))
             .collect();
         (!shown.is_empty()).then(|| shown.join("\n"))
     }
@@ -174,8 +203,9 @@ impl EasyHarvest {
         &mut self,
         change: impl FnOnce(&mut PensumHistory),
     ) -> Result<(), HistorySaveError> {
-        let Ok(history) = &self.pensum.history else {
-            return Err(HistorySaveError::Unusable);
+        let history = match &self.pensum.history {
+            Ok(history) => history,
+            Err(problem) => return Err(HistorySaveError::Unusable(problem.notice())),
         };
         let is_known = self.pensum.settings_known;
         let today = self.now.date();
@@ -260,7 +290,7 @@ impl EasyHarvest {
     pub(super) fn warn_history_not_saved(&mut self, saved: Result<(), HistorySaveError>) -> bool {
         let text = match saved {
             Ok(()) => return true,
-            Err(e @ HistorySaveError::Unusable) => e.to_string(),
+            Err(e @ HistorySaveError::Unusable(_)) => e.to_string(),
             Err(e) => format!("Failed to save the pensum history: {e}"),
         };
         append_banner_once(&mut self.error_banner, &text);
@@ -338,7 +368,7 @@ impl EasyHarvest {
     /// Uses the history just loaded with `change`, or says that it cannot be used.
     fn use_loaded_history(&mut self, change: impl FnOnce(&mut PensumHistory)) {
         if let Some(banner) = self.pensum.banner() {
-            append_banner_once(&mut self.error_banner, &banner);
+            append_banner_once(&mut self.error_banner, banner);
         }
         self.bring_pensum_up_to_date(change);
         self.fill_profile_form();
@@ -361,9 +391,11 @@ impl EasyHarvest {
             PensumMsg::Delete(who, date) => return self.delete_pensum_change(who, date),
             PensumMsg::TryAgain => {
                 self.clear_history_banner();
+                let typed = self.typed_profile();
                 let gone = std::mem::take(&mut self.pensum.gone);
                 self.load_history_uncompared();
                 self.remove_entries_of(gone);
+                self.keep_typed_profile(typed);
                 return self.show_with_history();
             }
             PensumMsg::StartNew => {
@@ -389,7 +421,7 @@ impl EasyHarvest {
     /// again if it is still so.
     fn clear_history_banner(&mut self) {
         remove_banner_lines(&mut self.error_banner, |line| {
-            line == HISTORY_UNUSABLE || line.starts_with(NOT_STARTED)
+            is_history_notice(line) || line.starts_with(NOT_STARTED)
         });
     }
 

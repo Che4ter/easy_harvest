@@ -41,8 +41,8 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         );
     }
 
-    if !state.has_usable_history() {
-        return year_row_notice(year_row, crate::app::HISTORY_UNUSABLE);
+    if let Some(notice) = state.history_notice() {
+        return year_row_notice(year_row, notice);
     }
 
     if state.loading {

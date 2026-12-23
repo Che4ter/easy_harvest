@@ -640,7 +640,7 @@ impl EasyHarvest {
                 return Task::none();
             }
             // The way out of an unusable history starts the jobs again.
-            Err(HistorySaveError::Unusable) => {
+            Err(HistorySaveError::Unusable(_)) => {
                 self.warn_history_not_saved(saved);
                 return Task::none();
             }

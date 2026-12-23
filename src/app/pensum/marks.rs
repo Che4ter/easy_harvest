@@ -73,7 +73,7 @@ impl JustRead {
         }
     }
 
-    fn has_typed_of(self, who: Person) -> bool {
+    pub(super) fn has_typed_of(self, who: Person) -> bool {
         match who {
             Person::Own => self.settings,
             Person::Member(_) => self.team,

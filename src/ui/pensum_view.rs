@@ -11,8 +11,8 @@ use super::{
     input_style, primary_btn, section_heading,
 };
 use crate::app::{
-    EasyHarvest, Group, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListEntry, ListedPensum, Message,
-    PensumEffect, PensumForm, PensumMsg, PensumRow, Person, SettingsMsg, percentage_text,
+    EasyHarvest, Group, ListEntry, ListedPensum, Message, PensumEffect, PensumForm, PensumMsg,
+    PensumRow, Person, SettingsMsg, percentage_text,
 };
 
 // Fixed widths, so the columns line up whatever buttons a row has. Together with a date and the
@@ -30,11 +30,11 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
         Person::Member(_) => column![field_label("Pensum")],
     }
     .spacing(8);
-    if !state.has_usable_history() {
+    if let Some(notice) = state.history_notice() {
         return match who {
             Person::Own => section.push(problem_notice(state)),
             // The way out is beside the user's own pensum.
-            Person::Member(_) => section.push(history_unusable(HISTORY_UNUSABLE)),
+            Person::Member(_) => section.push(history_unusable(notice)),
         }
         .into();
     }
@@ -195,7 +195,7 @@ fn history_unusable(notice: &'static str) -> Element<'static, Message> {
 pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let problem = state.history_problem()?;
     let notice = column![
-        history_unusable(HISTORY_UNUSABLE_HERE),
+        history_unusable(state.history_notice_here()?),
         caption(problem),
         caption(
             "A new history starts with the current pensum for all days. Changes and extra vacation days entered before are lost."

@@ -1,8 +1,8 @@
 use super::person::{Person, YearInputs};
 use super::{
-    BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HISTORY_UNUSABLE,
-    HarvestClient, HolidayStats, Message, ProjectCache, StatsMsg, Task, TeamMsg, VacationMsg,
-    WorkDayStore, YearBalance,
+    BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient,
+    HolidayStats, Message, ProjectCache, StatsMsg, Task, TeamMsg, VacationMsg, WorkDayStore,
+    YearBalance,
 };
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
@@ -146,8 +146,13 @@ impl EasyHarvest {
         let balance_end = balance_end_for_year(year, today);
         let r#gen = self.stats_gen;
         let Some(inputs) = self.year_inputs(self.shown_person(), year) else {
-            let result = Err(HISTORY_UNUSABLE.to_owned());
-            return Task::done(Message::Stats(StatsMsg::Loaded(r#gen, result)));
+            // A member who is gone is not shown any more.
+            return self.history_notice().map_or_else(Task::none, |notice| {
+                Task::done(Message::Stats(StatsMsg::Loaded(
+                    r#gen,
+                    Err(notice.to_owned()),
+                )))
+            });
         };
         let (client, user_id) = match self.own_requests(inputs.user_id) {
             Ok(request) => request,
@@ -187,11 +192,9 @@ impl EasyHarvest {
             move |result| Message::Team(TeamMsg::MemberStatsLoaded(request, id, result));
         let today = self.now.date();
         let Some(inputs) = self.year_inputs(Person::Member(id), today.year()) else {
-            return if self.has_usable_history() {
-                Task::none()
-            } else {
-                Task::done(to_message(Err(HISTORY_UNUSABLE.to_owned())))
-            };
+            return self.history_notice().map_or_else(Task::none, |notice| {
+                Task::done(to_message(Err(notice.to_owned())))
+            });
         };
         let (client, user_id) = match self.own_requests(inputs.user_id) {
             Ok(request) => request,

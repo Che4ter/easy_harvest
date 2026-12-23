@@ -24,6 +24,15 @@ pub(super) fn break_history(dir: &Path, way: &str) {
     }
 }
 
+/// What is shown in place of a balance.
+pub(super) fn notice(way: &str) -> &'static str {
+    if way == "missing" {
+        HISTORY_MISSING
+    } else {
+        HISTORY_UNUSABLE
+    }
+}
+
 /// What lies at the path of the history: nothing, a folder or the bytes of a file.
 pub(super) fn at_history(dir: &Path) -> (bool, Option<Vec<u8>>) {
     let file = dir.join(HISTORY);
@@ -38,7 +47,7 @@ fn it_shows_no_balance_and_no_vacation_and_says_so() {
         assert!(!app.has_usable_history(), "{way}");
         let banner = app.error_banner.clone().unwrap();
         assert!(
-            banner.lines().any(|line| line == HISTORY_UNUSABLE),
+            banner.lines().any(|line| line == notice(way)),
             "{way}: {banner}"
         );
         assert!(app.history_problem().unwrap().contains(HISTORY), "{way}");
@@ -64,7 +73,7 @@ async fn the_statistics_page_ends_loading_with_the_reason() {
         send(&mut app, message);
     }
     assert!(!app.loading);
-    assert_eq!(app.error_banner.as_deref(), Some(HISTORY_UNUSABLE));
+    assert_eq!(app.error_banner.as_deref(), Some(HISTORY_MISSING));
 }
 
 /// What an action is called, and the action.
@@ -86,7 +95,7 @@ fn saving_actions() -> Vec<Action> {
             for who in [Person::Own, SAM] {
                 drop(set_in_force(app, who, "60"));
                 let error = app.pensum_form(who).unwrap().error.clone().unwrap();
-                assert!(error.contains(HISTORY_UNUSABLE), "{error}");
+                assert!(error.contains(app.history_notice().unwrap()), "{error}");
                 let delete = PensumMsg::Delete(who, d(2024, 7, 1));
                 send(app, Message::Pensum(delete));
             }
@@ -104,7 +113,10 @@ fn saving_actions() -> Vec<Action> {
             app.settings_form.carryover_overtime_input = "8".into();
             send(app, Message::Settings(SettingsMsg::CarryoverSave));
             let error = app.settings_form.carryover_error.as_deref();
-            assert!(error.unwrap().contains(HISTORY_UNUSABLE), "{error:?}");
+            assert!(
+                error.unwrap().contains(app.history_notice().unwrap()),
+                "{error:?}"
+            );
         }),
         ("recalculate", |app| {
             send(app, Message::Settings(SettingsMsg::CarryoverReset));
@@ -215,7 +227,7 @@ fn an_answer_that_finds_it_unusable_stores_nothing() {
             let files = ["settings.json", "team_settings.json"];
             let others = files.map(|name| read(dir.path(), name));
             send(&mut app, answer);
-            assert_eq!(app.error_banner.as_deref(), Some(HISTORY_UNUSABLE), "{way}");
+            assert_eq!(app.error_banner.as_deref(), Some(notice(way)), "{way}");
             assert_eq!(at_history(dir.path()), before, "{way}");
             assert_eq!(files.map(|name| read(dir.path(), name)), others, "{way}");
         }
@@ -229,7 +241,7 @@ fn a_profile_change_that_needs_it_is_refused_with_the_reason() {
     app.settings_form.weekly_hours_input = "42".into();
     send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
     let error = app.settings_form.profile_error.clone().unwrap();
-    assert!(error.contains(HISTORY_UNUSABLE), "{error}");
+    assert!(error.contains(HISTORY_MISSING), "{error}");
     assert_eq!(app.settings.total_weekly_hours, 41.0);
 
     // The vacation days do not need it.
@@ -255,7 +267,7 @@ fn booking_vacation_is_refused_with_the_reason() {
     let task = app.update(Message::Vacation(VacationMsg::FormSubmit));
     assert_eq!(task.units(), 0);
     let form = app.vacation.form.as_ref().unwrap();
-    assert_eq!(form.error.as_deref(), Some(HISTORY_UNUSABLE));
+    assert_eq!(form.error.as_deref(), Some(HISTORY_MISSING));
 }
 
 #[test]
@@ -281,7 +293,7 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
             app.error_banner
                 .as_deref()
                 .unwrap()
-                .matches(HISTORY_UNUSABLE)
+                .matches(notice(way))
                 .count(),
             1
         );
@@ -315,7 +327,7 @@ fn a_new_history_starts_with_the_old_fields() {
             way == "damaged",
             "{way}: {banner}"
         );
-        assert!(!banner.contains(HISTORY_UNUSABLE), "{way}: {banner}");
+        assert!(!banner.contains(notice(way)), "{way}: {banner}");
         assert_eq!(app.pensum_today(Person::Own), pct(80.0), "{way}");
         assert_eq!(app.pensum_today(SAM), pct(50.0), "{way}");
         assert_eq!(json(dir.path(), HISTORY)["own"]["initial"], 0.8, "{way}");

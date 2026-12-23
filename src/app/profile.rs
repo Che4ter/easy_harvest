@@ -81,6 +81,22 @@ pub(super) enum ProfileSaveError {
     Settings(#[from] SettingsSaveError),
 }
 
+/// The saved profile in the inputs of its form.
+struct ProfileTexts {
+    weekly_hours: String,
+    holidays: String,
+    first_work_day: String,
+}
+
+/// The inputs of the profile form that differ from what is saved, and the pensum they were typed
+/// at.
+pub(super) struct TypedProfile {
+    pensum: Percentage,
+    weekly_hours: Option<String>,
+    holidays: Option<String>,
+    first_work_day: Option<String>,
+}
+
 impl EasyHarvest {
     /// Saves the profile, the pensum history first, and calculates the carryovers again that
     /// another first work day or full-time week makes wrong.
@@ -157,9 +173,8 @@ impl EasyHarvest {
         self.has_usable_history() && self.person_pensum(Person::Own).is_none()
     }
 
-    /// Shows the saved profile in the settings form, or in the wizard on its profile step.
-    pub(super) fn fill_profile_form(&mut self) {
-        let percentage = percentage_text(self.pensum_today(Person::Own));
+    /// The saved profile as the settings form shows it, or the wizard on its profile step.
+    fn saved_profile(&self) -> ProfileTexts {
         let hours = self.work_hours(Person::Own);
         // The wizard asks for the hours at the pensum, the settings for the full-time week.
         let weekly = if self.wizard_step == 2 {
@@ -167,12 +182,64 @@ impl EasyHarvest {
         } else {
             hours.weekly
         };
+        ProfileTexts {
+            weekly_hours: field_text(weekly),
+            holidays: self.settings.total_holiday_days_per_year.to_string(),
+            first_work_day: self.settings.first_work_day.map_or_default(Date::swiss),
+        }
+    }
+
+    /// Shows the saved profile in the settings form, or in the wizard on its profile step.
+    pub(super) fn fill_profile_form(&mut self) {
+        let percentage = percentage_text(self.pensum_today(Person::Own));
+        let saved = self.saved_profile();
         let form = &mut self.settings_form;
         form.wizard_hours_manual = false;
-        form.weekly_hours_input = field_text(weekly);
         form.percentage_input = percentage;
-        form.holidays_input = self.settings.total_holiday_days_per_year.to_string();
-        form.first_work_day_input = self.settings.first_work_day.map_or_default(Date::swiss);
+        form.weekly_hours_input = saved.weekly_hours;
+        form.holidays_input = saved.holidays;
+        form.first_work_day_input = saved.first_work_day;
+    }
+
+    /// What is typed in the profile form and not saved, before another history fills the form.
+    pub(super) fn typed_profile(&self) -> TypedProfile {
+        let (form, saved) = (&self.settings_form, self.saved_profile());
+        let typed = |text: &String, saved: String| (*text != saved).then(|| text.clone());
+        TypedProfile {
+            pensum: self.pensum_today(Person::Own),
+            weekly_hours: typed(&form.weekly_hours_input, saved.weekly_hours),
+            holidays: typed(&form.holidays_input, saved.holidays),
+            first_work_day: typed(&form.first_work_day_input, saved.first_work_day),
+        }
+    }
+
+    /// Puts what was `typed` back. Hours typed in the wizard for another pensum would mean another
+    /// full-time week, so there the form says that they are replaced.
+    pub(super) fn keep_typed_profile(&mut self, typed: TypedProfile) {
+        let pensum = self.pensum_today(Person::Own);
+        let is_for_other = self.wizard_step == 2 && pensum != typed.pensum;
+        let form = &mut self.settings_form;
+        if let Some(holidays) = typed.holidays {
+            form.holidays_input = holidays;
+        }
+        if let Some(first_work_day) = typed.first_work_day {
+            form.first_work_day_input = first_work_day;
+        }
+        match typed.weekly_hours {
+            Some(hours) if is_for_other => {
+                form.profile_error = Some(format!(
+                    "Your pensum is {}%, not {}%. Check the weekly hours: {hours} was replaced by {}.",
+                    percentage_text(pensum),
+                    percentage_text(typed.pensum),
+                    form.weekly_hours_input,
+                ));
+            }
+            Some(hours) => {
+                form.weekly_hours_input = hours;
+                form.wizard_hours_manual = true;
+            }
+            None => {}
+        }
     }
 }
 

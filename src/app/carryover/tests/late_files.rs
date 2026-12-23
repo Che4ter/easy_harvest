@@ -114,7 +114,7 @@ fn orders(files: &[&'static str]) -> Vec<Vec<&'static str>> {
 }
 
 /// How the files are late, and whether the app starts again after each one or only looks.
-const WAYS: [(bool, bool); 3] = [(false, true), (true, true), (false, false)];
+const WAYS: [(bool, bool); 4] = [(false, true), (true, true), (false, false), (true, false)];
 
 /// Takes `files` away or leaves the first half of each, and brings them back in every order, each
 /// in the next `ways` of [`WAYS`].
@@ -148,6 +148,7 @@ async fn in_every_order(
                 }
                 look(&mut app).await;
             }
+            assert_eq!(figures(&app), expected, "{what}, before the next start");
             for _ in 0..2 {
                 day = day.add_days(1).unwrap();
                 app = started(dir.path(), url, day).await;
@@ -168,7 +169,7 @@ async fn figures_of_v1_13_0_stay_in_whatever_order_its_files_arrive() {
         let kept = [2200, 2300, 2400, 2500].map(|hours| (300, hours));
         (old_folder(&url), [kept; 2])
     };
-    in_every_order(folder, &[SETTINGS, TEAM, ADJUSTMENTS], 3, &url).await;
+    in_every_order(folder, &[SETTINGS, TEAM, ADJUSTMENTS], 4, &url).await;
 }
 
 /// The vacation tasks that count for Sam come with another file than Sam.
@@ -179,7 +180,7 @@ async fn figures_of_v1_13_0_stay_for_a_member_without_own_tasks() {
         let kept = [2200, 2300, 2400, 2500].map(|hours| (300, hours));
         (old_folder_without_tasks_of_sam(&url), [kept; 2])
     };
-    in_every_order(folder, &[SETTINGS, TEAM, ADJUSTMENTS], 3, &url).await;
+    in_every_order(folder, &[SETTINGS, TEAM, ADJUSTMENTS], 4, &url).await;
 }
 
 /// Everything in `dir` calculated by this version.
@@ -200,6 +201,15 @@ async fn figures_of_this_version_stay_in_whatever_order_its_files_arrive() {
     let folder = async || calculated(old_folder(&url), &url).await;
     let files = [SETTINGS, TEAM, ADJUSTMENTS, HISTORY];
     Box::pin(in_every_order(folder, &files, 1, &url)).await;
+}
+
+/// The usual start on a second computer.
+#[tokio::test]
+async fn figures_of_this_version_stay_when_the_settings_come_first() {
+    let url = harvest();
+    let folder = async || calculated(old_folder(&url), &url).await;
+    let files = [TEAM, ADJUSTMENTS, HISTORY];
+    Box::pin(in_every_order(folder, &files, 4, &url)).await;
 }
 
 #[tokio::test]

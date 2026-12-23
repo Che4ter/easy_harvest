@@ -265,7 +265,7 @@ fn a_history_that_cannot_be_used_is_not_written() {
         let before = super::unusable::at_history(dir.path());
         for who in EVERYONE {
             enter(&mut app, who, "5", "cake");
-            let expected = format!("Save failed: {HISTORY_UNUSABLE}");
+            let expected = format!("Save failed: {}", super::unusable::notice(way));
             assert_eq!(error(&app, who), Some(expected), "{way}");
         }
         assert_eq!(super::unusable::at_history(dir.path()), before, "{way}");

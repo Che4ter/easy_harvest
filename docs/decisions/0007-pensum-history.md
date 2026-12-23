@@ -54,7 +54,7 @@ Chosen: (B). The owner approved the design on 2026-12-22.
   entry is removed only when the member is removed in this app, or was in the team this session knew and is
   gone from a team file that was really read.
 * **A file that cannot be read is not an empty one.** The app then shows no balance and writes nothing, until
-  the user chooses "Try again" or "Start a new history".
+  the file can be read or the user chooses "Start a new history". It tries again whenever a page is opened.
 
 ### Consequences
 
