@@ -42,7 +42,7 @@ mod work;
 
 /// A page of the setup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SetupStep {
+pub enum SetupStep {
     /// Where the data is stored.
     Folder,
     /// The token.
@@ -180,6 +180,8 @@ pub enum SetupMsg {
     TryPreview,
     /// The last button.
     Finish,
+    /// Something on the last page is wrong: back to the page where it was entered.
+    ChangeOn(SetupStep),
     /// Somebody else is connected.
     NotMe,
 }
@@ -319,6 +321,7 @@ impl EasyHarvest {
             SetupMsg::PreviewIsSlow(number) => self.on_preview_is_slow(number),
             SetupMsg::TryPreview => self.forget_preview(),
             SetupMsg::Finish => return self.finish(),
+            SetupMsg::ChangeOn(step) => self.change_on(step),
             SetupMsg::NotMe => {
                 self.setup.step = Some(SetupStep::Connect);
                 self.setup.error = None;

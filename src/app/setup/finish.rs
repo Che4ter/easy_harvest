@@ -184,6 +184,20 @@ impl EasyHarvest {
         self.setup.reason == SetupReason::SecondComputer
     }
 
+    /// From the last page to the one where a line of it was entered, with everything that was typed.
+    /// The settings of another computer are changed in the settings later.
+    pub(super) fn change_on(&mut self, step: SetupStep) {
+        if self.setup.step != Some(SetupStep::Check) || self.is_second_computer() {
+            return;
+        }
+        if step == SetupStep::Work && !self.setup.is_changing {
+            self.open_work_fields();
+        }
+        self.setup.step = Some(step);
+        self.setup.error = None;
+        self.setup.start.error = None;
+    }
+
     /// One page back, with everything that was typed; from the settings of another computer to the
     /// choice of the folder.
     pub(super) fn go_back(&mut self) -> Task<Message> {

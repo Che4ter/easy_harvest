@@ -13,6 +13,7 @@ const MOST_HOURS: f64 = 60.0;
 /// The most vacation days a year.
 const MOST_DAYS: u32 = 60;
 
+/// Said when no task in the list fits.
 const TASK_LATER: &str = "Choose your vacation task later in Settings \u{2192} Vacation task.";
 
 const TASK_STAYS: &str = "Your vacation task stays as it is.";
@@ -147,10 +148,6 @@ impl EasyHarvest {
         self.setup.pensum_input = percentage_text(saved.pensum);
         self.setup.days_input = saved.days.to_string();
         self.setup.error = None;
-        if self.setup.task == TaskChoice::NotInTheList {
-            // Shows the list again.
-            self.setup.task = TaskChoice::Open;
-        }
     }
 
     fn saved_work(&self) -> Work {
@@ -242,18 +239,23 @@ impl EasyHarvest {
         if self.has_vacation_task() {
             return VacationTask::Told(self.task_sentence(&self.settings.holiday_task_ids));
         }
-        if self.setup.task == TaskChoice::NotInTheList {
-            return VacationTask::Told(TASK_LATER.to_owned());
-        }
-        if let Some(reason) = self.missing_tasks() {
-            return VacationTask::NoList(reason);
+        let is_without = self.setup.task == TaskChoice::NotInTheList;
+        match self.missing_tasks() {
+            Some(reason) if !is_without => return VacationTask::NoList(reason),
+            // With the fields open the list is there to correct the answer.
+            None if self.setup.is_changing => return VacationTask::Asked,
+            _ => {}
         }
         match self.setup.task {
-            TaskChoice::Task(id) if !self.setup.is_changing => {
-                VacationTask::Told(self.task_sentence(&[id]))
-            }
-            _ => VacationTask::Asked,
+            TaskChoice::NotInTheList => VacationTask::Told(TASK_LATER.to_owned()),
+            TaskChoice::Task(id) => VacationTask::Told(self.task_sentence(&[id])),
+            TaskChoice::Open => VacationTask::Asked,
         }
+    }
+
+    /// What follows from the answer that no task in the list fits.
+    pub(crate) fn without_task_note(&self) -> Option<&'static str> {
+        (self.setup.task == TaskChoice::NotInTheList).then_some(TASK_LATER)
     }
 
     /// Names the tasks `ids`, with the project when it is only one.

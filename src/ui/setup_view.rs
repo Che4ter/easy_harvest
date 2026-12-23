@@ -6,8 +6,8 @@ use iced::{Alignment, Element, Length};
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, SECTION_GAP, TEXT_PRIMARY, WARNING,
     accent_btn_style, accent_chip_style, caption, card_btn_sm, card_style,
-    dropdown_container_style, field_label, input_style, on_card, outline_btn, primary_btn,
-    suggestion_btn_style, with_alpha,
+    dropdown_container_style, field_label, input_style, on_card, outline_btn, outline_btn_style,
+    primary_btn, suggestion_btn_style, with_alpha,
 };
 use super::{connect_view, data_folder_view, pensum_view, start_view};
 use crate::app::{
@@ -173,14 +173,35 @@ pub(super) fn connected_as(state: &EasyHarvest) -> Element<'_, Message> {
         || "Connected.".to_owned(),
         |names| format!("Connected as {names}."),
     );
-    let link = button(text("Not you?").font(FONT_MEDIUM).size(12))
+    with_link(caption(who).into(), "Not you?", SetupMsg::NotMe)
+}
+
+/// A line of a page with a link at its right edge.
+pub(super) fn with_link<'a>(
+    line: Element<'a, Message>,
+    label: &'a str,
+    msg: SetupMsg,
+) -> Element<'a, Message> {
+    let link = button(text(label).font(FONT_MEDIUM).size(12))
         .style(button::text)
         .padding(0)
-        .on_press(Message::Setup(SetupMsg::NotMe));
-    row![container(caption(who)).width(Length::Fill), link]
+        .on_press(Message::Setup(msg));
+    row![container(line).width(Length::Fill), link]
         .spacing(8)
         .align_y(Alignment::Center)
         .into()
+}
+
+/// The answer that was chosen among others: with a border and a tint.
+pub(super) fn chosen(answer: button::Button<'_, Message>) -> button::Button<'_, Message> {
+    answer.style(|theme, status| {
+        let style = outline_btn_style(theme, status);
+        button::Style {
+            background: Some(with_alpha(ACCENT, 0.12).into()),
+            border: style.border.color(ACCENT),
+            ..style
+        }
+    })
 }
 
 fn work(state: &EasyHarvest) -> Element<'_, Message> {
@@ -318,11 +339,18 @@ fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
                 .style(dropdown_container_style)
                 .max_height(LIST_HEIGHT)
                 .width(Length::Fill);
+            let without = state.without_task_note();
             let other = SetupMsg::TaskPicked(TaskChoice::NotInTheList);
+            let other = card_btn_sm("My task is not in the list").on_press(Message::Setup(other));
             column![
                 field_label("On which task do you book vacation?"),
                 list,
-                card_btn_sm("My task is not in the list").on_press(Message::Setup(other)),
+                if without.is_some() {
+                    chosen(other)
+                } else {
+                    other
+                },
+                without.map(caption),
             ]
             .spacing(8)
             .into()

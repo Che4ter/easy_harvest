@@ -92,11 +92,10 @@ async fn somebody_without_their_task_in_the_list_goes_on() {
         "Choose your vacation task later in Settings → Vacation task.",
     )
     .await;
-    // A slip: the list comes back with the fields.
+    // A slip: the list comes back with the fields, and the answer stays.
     send(&mut app, SetupMsg::Change).await;
     assert_shown(&app, QUESTION).await;
-    assert!(!app.can_confirm_work());
-    send(&mut app, SetupMsg::TaskPicked(TaskChoice::NotInTheList)).await;
+    assert!(app.can_confirm_work());
     finish_from(&mut app, "01.01.2026").await;
     assert_eq!(app.page, Page::Day);
     assert!(saved(&computer).holiday_task_ids.is_empty());

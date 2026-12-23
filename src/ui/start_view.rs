@@ -3,10 +3,12 @@
 use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
-use super::setup_view::{NUMBER_WIDTH, back, buttons, connected_as, error, main_button, sentence};
+use super::setup_view::{
+    NUMBER_WIDTH, back, buttons, chosen, connected_as, error, main_button, sentence, with_link,
+};
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, SECTION_GAP, TEXT_PRIMARY, WARNING, caption, card_btn_sm,
-    input_style, on_card, with_alpha,
+    DANGER, FONT_MEDIUM, SECTION_GAP, TEXT_PRIMARY, WARNING, caption, card_btn_sm, input_style,
+    on_card,
 };
 use crate::app::{EasyHarvest, Message, Preview, SetupMsg, Since, StartField};
 
@@ -20,8 +22,16 @@ pub(super) fn start(state: &EasyHarvest) -> Element<'_, Message> {
     let form = &state.setup.start;
     let year = form.year;
     let answers = row![
-        answer(format!("Before {year}"), Since::Before, form.since),
-        answer(format!("In {year} or later"), Since::ThisYear, form.since),
+        answer(
+            format!("Before {year}"),
+            Since::Before,
+            form.since == Since::Before
+        ),
+        answer(
+            format!("In {year} or later"),
+            Since::ThisYear,
+            form.since == Since::ThisYear
+        ),
     ];
     let is_answered = form.since != Since::Open;
     let next = Message::Setup(SetupMsg::Next);
@@ -41,26 +51,18 @@ pub(super) fn start(state: &EasyHarvest) -> Element<'_, Message> {
     .into()
 }
 
-/// One of the two answers, half of the line; the chosen one has a border and a tint.
-fn answer(label: String, since: Since, chosen: Since) -> Element<'static, Message> {
+/// One of the two answers, half of the line.
+fn answer(label: String, since: Since, is_chosen: bool) -> Element<'static, Message> {
     let label = text(label).font(FONT_MEDIUM).size(14).color(TEXT_PRIMARY);
     let label = label.width(Length::Fill).align_x(Alignment::Center);
     let answer = on_card(button(label).padding([9, 12]))
         .width(Length::FillPortion(1))
         .on_press(Message::Setup(SetupMsg::Since(since)));
-    if since != chosen {
-        return answer.into();
+    if is_chosen {
+        chosen(answer).into()
+    } else {
+        answer.into()
     }
-    answer
-        .style(|theme, status| {
-            let style = super::outline_btn_style(theme, status);
-            button::Style {
-                background: Some(with_alpha(ACCENT, 0.12).into()),
-                border: style.border.color(ACCENT),
-                ..style
-            }
-        })
-        .into()
 }
 
 /// The field `at` with its label on the left, and what is wrong with it below.
@@ -151,13 +153,15 @@ pub(super) fn check(state: &EasyHarvest) -> Element<'_, Message> {
             "Closing the window does not end Easy Harvest. Its icon stays beside the clock, perhaps behind the small arrow.",
         )
     });
+    let lines = state.check_sentences().into_iter();
+    let lines = lines.map(|(line, at)| with_link(sentence(line), "Change", SetupMsg::ChangeOn(at)));
     let finish = Message::Setup(SetupMsg::Finish);
     let finish = main_button("Start", state.can_finish().then_some(finish));
     column![
         connected_as(state),
         folder.map(|problem| caption(problem).color(WARNING)),
         history.map(|notice| caption(notice).color(WARNING)),
-        column(state.check_sentences().into_iter().map(sentence)).spacing(8),
+        column(lines).spacing(8),
         balance(state),
         stays,
         error(state),

@@ -181,15 +181,19 @@ impl EasyHarvest {
         Some(start_sentence(first, self.typed_before(first.year())))
     }
 
-    /// Everything that was typed, for the last page.
-    pub(crate) fn check_sentences(&self) -> Vec<String> {
+    /// Everything that was typed, for the last page, each with the page where it is changed.
+    pub(crate) fn check_sentences(&self) -> Vec<(String, SetupStep)> {
         let (Ok(work), Ok(profile)) = (self.work(), self.confirmed_profile()) else {
             return Vec::new();
         };
         let start = profile.first_work_day;
         let days = format!("You have {} a year.", vacation_days_text(work.days.into()));
-        let mut sentences = vec![work.line(), format!("{days} {}", self.booked_on())];
-        sentences.extend(start.map(|first| start_sentence(first, self.setup.brought_along)));
+        let start = start.map(|first| start_sentence(first, self.setup.brought_along));
+        let mut sentences = vec![
+            (work.line(), SetupStep::Work),
+            (format!("{days} {}", self.booked_on()), SetupStep::Work),
+        ];
+        sentences.extend(start.map(|start| (start, SetupStep::Start)));
         sentences
     }
 }
