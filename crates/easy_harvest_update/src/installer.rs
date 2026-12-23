@@ -189,14 +189,21 @@ pub async fn download_bytes(
 /// retrying a download would be pointless — the new binary is already in place.
 #[derive(Debug, Clone)]
 pub enum InstallError {
+    /// The system does not let the user replace the program, although its folder takes new files.
+    /// Nothing has changed.
+    NotAllowed,
     ReplaceFailed(String),
     RelaunchFailed(String),
 }
 
-/// Logs the cause, then flattens it into the `Clone` string the app matches on.
-fn replace_failed(e: impl std::error::Error) -> InstallError {
+/// Logs the cause, then flattens it into what the app matches on.
+fn replace_failed(e: &std::io::Error) -> InstallError {
     tracing::warn!(error = %e, "could not replace the running executable");
-    InstallError::ReplaceFailed(e.to_string())
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        InstallError::NotAllowed
+    } else {
+        InstallError::ReplaceFailed(e.to_string())
+    }
 }
 
 /// How long the new version is watched after it started. A binary the system cannot load ends
@@ -211,12 +218,13 @@ const START_WATCH: std::time::Duration = std::time::Duration::from_secs(3);
 ///
 /// # Errors
 ///
+/// - [`InstallError::NotAllowed`] if the user has no right to replace the executable.
 /// - [`InstallError::ReplaceFailed`] if the executable path cannot be determined, if the new file cannot be written or swapped in, or if the new version did not start and the previous one was put back.
 /// - [`InstallError::RelaunchFailed`] if the new version did not start and the previous one could not be put back.
 pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
-    let installation = Installation::current().map_err(replace_failed)?;
+    let installation = Installation::current().map_err(|e| replace_failed(&e))?;
     let exe = installation.program();
-    crate::swap::replace(exe, bytes).map_err(replace_failed)?;
+    crate::swap::replace(exe, bytes).map_err(|e| replace_failed(&e))?;
     if let Err(e) = start_and_watch(exe, START_WATCH) {
         tracing::warn!(error = %e, "the new version did not start");
         return Err(match crate::swap::roll_back(exe) {
@@ -317,6 +325,13 @@ mod tests {
         assert_eq!(err.to_string(), "GitHub answered with an error (404).");
     }
 
+    /// A new file can be written, but the program belongs to somebody else: another try fails too.
+    #[test]
+    fn a_program_that_may_not_be_replaced_has_its_own_error() {
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(matches!(replace_failed(&denied), InstallError::NotAllowed));
+    }
+
     /// As in the Harvest client: the second try reads the proxy settings anew.
     #[tokio::test]
     async fn a_failed_connection_is_tried_once_more() {
@@ -340,7 +355,7 @@ mod tests {
 
     #[test]
     fn install_error_keeps_the_cause_text_in_its_string() {
-        let InstallError::ReplaceFailed(text) = replace_failed(std::io::Error::other("nope"))
+        let InstallError::ReplaceFailed(text) = replace_failed(&std::io::Error::other("nope"))
         else {
             panic!("expected ReplaceFailed");
         };

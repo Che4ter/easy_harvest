@@ -22,7 +22,7 @@ pub enum UpdateState {
         assets: Option<UpdateAssets>,
     },
     /// A newer version is available, but this copy cannot replace itself: its folder takes no
-    /// files. The banner says so and has the link only.
+    /// files, or the program may not be replaced. The banner says so and has the link only.
     AvailableByHand {
         tag: String,
     },

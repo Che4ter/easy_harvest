@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::Clock;
+use crate::app::InstallError;
 use crate::app::WorkDayMsg;
 use crate::app::harvest_stub::{Log, NOBODY, run, stub};
 use crate::logging::capture::capture_log;
@@ -354,6 +355,19 @@ fn a_version_to_install_by_hand_is_shown_and_cannot_be_started() {
     assert_eq!(app.update(Message::StartUpdate).units(), 0);
     drop(app.update(Message::TestVersionsToggled(false)));
     assert!(matches!(app.update_state, UpdateState::Idle), "withdrawn");
+}
+
+/// The folder took the test file, but the program in it belongs to somebody else.
+#[test]
+fn an_update_that_may_not_replace_the_program_is_left_to_the_user() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    app.update_state = installing();
+    drop(app.update(Message::UpdateInstalled(Err(InstallError::NotAllowed))));
+    assert_eq!(
+        format!("{:?}", app.update_state),
+        format!("{:?}", by_hand())
+    );
 }
 
 #[test]

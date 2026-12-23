@@ -66,7 +66,7 @@ fn stage(exe: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
 #[cfg(unix)]
 fn swap(exe: &Path, staged: &Path, previous: &Path) -> io::Result<()> {
     std::fs::copy(exe, previous)?;
-    std::fs::rename(staged, exe)
+    std::fs::rename(staged, exe).inspect_err(|_| remove_logged(previous))
 }
 
 /// Windows cannot overwrite a running executable, only rename it.
@@ -83,15 +83,18 @@ fn swap_by_renaming(exe: &Path, staged: &Path, previous: &Path) -> io::Result<()
         return Ok(());
     };
     if let Err(back) = std::fs::rename(previous, exe) {
-        return Err(io::Error::new(
-            back.kind(),
-            format!(
-                "{e}; the previous version could not be put back ({back}) and is at {}",
-                previous.display()
-            ),
-        ));
+        return Err(not_put_back(&e, &back, previous));
     }
     Err(e)
+}
+
+#[cfg(any(test, not(unix)))]
+fn not_put_back(e: &io::Error, back: &io::Error, previous: &Path) -> io::Error {
+    // Not the kind of `back`: a lack of rights would be told as if nothing had changed.
+    io::Error::other(format!(
+        "{e}; the previous version could not be put back ({back}) and is at {}",
+        previous.display()
+    ))
 }
 
 fn remove_if_present(path: &Path) -> io::Result<()> {
@@ -103,7 +106,7 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
 
 fn remove_logged(path: &Path) {
     if let Err(e) = remove_if_present(path) {
-        tracing::warn!(error = %e, "could not remove the temporary update file");
+        tracing::warn!(error = %e, "could not remove a file of the failed update");
     }
 }
 
@@ -166,6 +169,25 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert_eq!(std::fs::read(&exe).unwrap(), b"old");
         assert_eq!(files(dir.path()), ["easy_harvest.exe"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_cannot_be_replaced_leaves_no_copy_behind() {
+        let (dir, exe) = installed();
+        let missing = dir.path().join("missing.tmp");
+        swap(&exe, &missing, &previous_path(&exe)).unwrap_err();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+        assert_eq!(files(dir.path()), ["easy_harvest.exe"]);
+    }
+
+    /// The path of the only copy has to reach the user, whatever kept it from its place.
+    #[test]
+    fn a_program_that_is_missing_now_is_no_lack_of_rights() {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let e = not_put_back(&denied(), &denied(), Path::new("apps/easy_harvest.exe.old"));
+        assert_ne!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert!(e.to_string().contains("easy_harvest.exe.old"), "{e}");
     }
 
     #[test]

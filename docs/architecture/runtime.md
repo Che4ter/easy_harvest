@@ -282,7 +282,9 @@ and names the days that are left. One booking runs at a time, whatever form is o
 4. `install_and_relaunch` writes and syncs a temporary file next to the executable, swaps
    it in by renaming (`easy_harvest_update::swap`; the previous version stays as
    `<name>.old`), starts the new process and watches it for three seconds; on success the
-   app exits (`UpdateInstalled(Ok)`). If any step fails, or the new version ends with a
+   app exits (`UpdateInstalled(Ok)`). If the user has no right to replace the program, although
+   the folder takes new files (`InstallError::NotAllowed`), the state is `AvailableByHand`. If any
+   other step fails, or the new version ends with a
    failure in that time, the previous version is put back and the state is a retryable
    `Failed`. Only if it cannot be put back (`InstallError::RelaunchFailed`) is the state
    `UpdateState::InstalledNeedsManualRestart` (`src/app/update.rs`). Unix removes the kept

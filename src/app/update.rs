@@ -137,10 +137,6 @@ impl EasyHarvest {
 
             Message::TrayUnavailable => self.on_tray_unavailable(),
 
-            #[expect(
-                clippy::match_same_arms,
-                reason = "unrelated messages that happen to share a body; merging them hides the dispatch"
-            )]
             Message::QuitApp => iced::exit(),
 
             Message::TrayToggle => self.on_tray_toggle(),
@@ -197,26 +193,7 @@ impl EasyHarvest {
 
             Message::UpdateDownloaded(result) => self.on_update_downloaded(result),
 
-            Message::UpdateInstalled(Ok(())) => iced::exit(),
-            Message::UpdateInstalled(Err(InstallError::ReplaceFailed(reason))) => {
-                // The old binary is still intact — recover `assets` from the
-                // Installing state so "Update now" can retry the download.
-                let UpdateState::Installing { tag, assets } = &self.update_state else {
-                    return Task::none();
-                };
-                self.update_state = UpdateState::Failed {
-                    reason,
-                    tag: tag.clone(),
-                    assets: assets.clone(),
-                };
-                Task::none()
-            }
-            Message::UpdateInstalled(Err(InstallError::RelaunchFailed(reason))) => {
-                // The new binary is already in place; a "retry download" button
-                // would be wrong here, so this is a distinct, non-retryable state.
-                self.update_state = UpdateState::InstalledNeedsManualRestart(reason);
-                Task::none()
-            }
+            Message::UpdateInstalled(result) => self.on_update_installed(result),
         }
     }
 
@@ -343,6 +320,33 @@ impl EasyHarvest {
                 Task::none()
             }
         }
+    }
+
+    /// Ends the app for the new version, or says what the user can do now.
+    fn on_update_installed(&mut self, result: Result<(), InstallError>) -> Task<Message> {
+        let Err(e) = result else {
+            return iced::exit();
+        };
+        let next = match (e, &self.update_state) {
+            // The new version is in place already: another download would be wrong.
+            (InstallError::RelaunchFailed(reason), _) => {
+                UpdateState::InstalledNeedsManualRestart(reason)
+            }
+            (InstallError::NotAllowed, UpdateState::Installing { tag, .. }) => {
+                UpdateState::AvailableByHand { tag: tag.clone() }
+            }
+            // The old version is still in place, so "Update now" can try again.
+            (InstallError::ReplaceFailed(reason), UpdateState::Installing { tag, assets }) => {
+                UpdateState::Failed {
+                    reason,
+                    tag: tag.clone(),
+                    assets: assets.clone(),
+                }
+            }
+            _ => return Task::none(),
+        };
+        self.update_state = next;
+        Task::none()
     }
 
     // ── Navigation / Date ────────────────────────────────────────────────────

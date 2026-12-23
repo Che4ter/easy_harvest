@@ -61,6 +61,7 @@ fn play_the_app(folder: &Path) {
     let new_version = std::fs::read(folder.join("new-version")).unwrap();
     let result = match install_and_relaunch(&new_version) {
         Ok(()) => "installed".to_owned(),
+        Err(InstallError::NotAllowed) => "not allowed".to_owned(),
         Err(InstallError::ReplaceFailed(e)) => format!("kept: {e}"),
         Err(InstallError::RelaunchFailed(e)) => format!("broken: {e}"),
     };
