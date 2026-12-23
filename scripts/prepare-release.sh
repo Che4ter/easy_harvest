@@ -25,9 +25,10 @@ if grep -qxF "$tag" <<< "$(cut -d ' ' -f 1 <<< "$releases")"; then
 fi
 if ! grep -q '[^[:space:]]' "$notes"; then
     # The notes of a stable version start at the previous stable one: its betas get deleted.
-    stable_only=()
-    if [[ $tag != *-* ]]; then stable_only=(--exclude '*-*'); fi
-    previous=$(git describe --tags --abbrev=0 "${stable_only[@]}" HEAD^ 2>/dev/null || true)
+    # No empty array: the bash of macOS (3.2) takes it for an unset variable.
+    exclude=''
+    if [[ $tag != *-* ]]; then exclude='*-*'; fi
+    previous=$(git describe --tags --abbrev=0 --exclude "$exclude" HEAD^ 2>/dev/null || true)
     git log "${previous:+$previous..}HEAD" --pretty='tformat:- %s' > "$notes"
 fi
 if [[ $tag == *-* ]]; then
