@@ -248,7 +248,9 @@ and names the days that are left. One booking runs at a time, whatever form is o
      managed by your IT." (`UpdateState::SwitchedOff`), until a later check finds the file gone.
    - It runs at startup, then on the clock tick once 24 hours plus a spread have passed since the
      last check, also while the window is closed. The spread is chosen at random at each start (0
-     to 60 minutes), so that the computers of a company do not ask at the same moment.
+     to 60 minutes), so that the computers of a company do not ask at the same moment. After a
+     check that failed it is one hour plus the spread, each time: a computer that starts before its
+     network is up would otherwise fail every day.
    - It runs when the channel in the settings changes, by the toggle in Settings or by another
      computer. A change to `Stable` first withdraws an offer or a failed install.
    - None of this happens while an update is downloaded or installed or waits for a restart; it is

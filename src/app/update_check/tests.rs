@@ -4,7 +4,8 @@ use crate::app::WorkDayMsg;
 use crate::app::harvest_stub::{Log, NOBODY, run, stub};
 use crate::logging::capture::capture_log;
 
-const DAY: i64 = 24 * 60 * 60;
+const HOUR: i64 = 60 * 60;
+const DAY: i64 = 24 * HOUR;
 /// The spread of the computer in these tests.
 const SPREAD: i64 = 1200;
 
@@ -83,6 +84,52 @@ fn a_check_runs_once_a_day_plus_the_spread_also_without_a_window() {
     }
     app.window.visible = true;
     assert!(tick(&mut app, 12 * DAY), "with a window too");
+}
+
+/// A computer that starts before its network is up would otherwise never hear of a new version.
+#[test]
+fn after_a_failed_check_the_next_one_comes_after_an_hour_plus_the_spread() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let again = HOUR + SPREAD;
+    // Every failed check is followed after the same time: the waits do not grow.
+    for failures in 0..4 {
+        apply(&mut app, UpdateCheck::Failed);
+        let last = failures * again;
+        assert!(!tick(&mut app, last + again - 1), "{failures}");
+        assert!(tick(&mut app, last + again), "{failures}");
+    }
+    let last = 4 * again;
+    for good in [UpdateCheck::NoNewer, UpdateCheck::SwitchedOff] {
+        apply(&mut app, UpdateCheck::Failed);
+        apply(&mut app, good);
+        assert!(!tick(&mut app, last + DAY), "a good check holds for a day");
+    }
+    assert!(tick(&mut app, last + DAY + SPREAD));
+}
+
+/// The check that failed asked for a channel the settings have left; the one that counts runs.
+#[test]
+fn a_failure_on_the_channel_left_behind_brings_no_early_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    drop(app.update(Message::TestVersionsToggled(true)));
+    drop(app.update(Message::UpdateCheckResult(
+        Channel::Stable,
+        UpdateCheck::Failed,
+    )));
+    assert!(!tick(&mut app, HOUR + SPREAD));
+}
+
+/// The check fails while the user has already started the version offered before.
+#[test]
+fn a_check_that_fails_during_a_download_is_made_up_for_after_an_hour() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    app.update_state = UpdateState::Downloading { assets: assets() };
+    apply(&mut app, UpdateCheck::Failed);
+    app.update_state = failed();
+    assert!(tick(&mut app, HOUR + SPREAD));
 }
 
 /// Otherwise no check would run until the clock is back where it was.

@@ -74,7 +74,7 @@ A wizard asks for:
 
 ## Updates
 
-The app asks GitHub for a newer version at the start and once a day while it runs. It installs nothing on its own:
+The app asks GitHub for a newer version at the start and once a day while it runs, or an hour later if GitHub could not be reached. It installs nothing on its own:
 
 - **Linux and Windows:** a banner offers the version. **Update now** downloads it, compares its SHA-256 checksum with the one GitHub names for the file, replaces the program and restarts it. If the new version does not start, the previous one is put back.
 - **macOS:** a banner links to the release. Install it by hand as above.

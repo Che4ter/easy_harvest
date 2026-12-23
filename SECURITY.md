@@ -37,7 +37,7 @@ There is no telemetry and no server of this project. The app itself talks to two
 | To | What | When |
 |---|---|---|
 | Harvest, `api.harvestapp.com` | the token and account ID with every request; the time entries you create, change or delete, with their notes; the user IDs and dates of the entries it reads, in team lead mode also those of the members | while you use the app |
-| GitHub, `api.github.com`, `github.com` and its download server | the version of the app, and like every request the IP address. Nothing from Harvest and no name | the update check at the start and once a day, and the download you start |
+| GitHub, `api.github.com`, `github.com` and its download server | the version of the app, and like every request the IP address. Nothing from Harvest and no name | the update check at the start and once a day, or an hour later if it failed; and the download you start |
 
 On Windows and Linux the file `updates-off` beside the program stops all requests to GitHub ([README](README.md#for-it-departments)).
 

@@ -64,11 +64,15 @@ pub enum UpdateCheck {
     Failed,
 }
 
-/// While the app runs it looks for a new version once a day.
+/// While the app runs it looks for a new version once a day after a check that worked.
 const CHECK_INTERVAL_SECS: i64 = 24 * 60 * 60;
 
-/// The most that is added to a day. GitHub counts requests per address, and a company has one for
-/// all computers, which are often started at the same time.
+/// After a check that failed: often the network was not up yet when the computer started, and the
+/// next day it would be the same.
+const RETRY_INTERVAL_SECS: i64 = 60 * 60;
+
+/// The most that is added to an interval. GitHub counts requests per address, and a company has
+/// one for all computers, which are often started at the same time.
 const MAX_SPREAD_SECS: u64 = 60 * 60;
 
 /// When the last release check started and on which channel.
@@ -78,6 +82,8 @@ pub struct UpdateSchedule {
     installation: Option<Installation>,
     channel: Channel,
     checked_at: Timestamp,
+    /// Whether the last check that ended gave no result.
+    has_failed: bool,
     /// Added to the interval; differs between computers.
     spread_secs: i64,
 }
@@ -92,6 +98,7 @@ impl UpdateSchedule {
             installation,
             channel: channel_of(settings),
             checked_at: now,
+            has_failed: false,
             spread_secs: random_spread(),
         }
     }
@@ -99,7 +106,12 @@ impl UpdateSchedule {
     /// Also when the clock was set back behind the last check, which would stop them for as long.
     fn is_due(&self, now: Timestamp) -> bool {
         let passed = now.seconds_since(self.checked_at);
-        passed < 0 || passed >= CHECK_INTERVAL_SECS + self.spread_secs
+        let interval = if self.has_failed {
+            RETRY_INTERVAL_SECS
+        } else {
+            CHECK_INTERVAL_SECS
+        };
+        passed < 0 || passed >= interval + self.spread_secs
     }
 }
 
@@ -195,7 +207,7 @@ impl EasyHarvest {
         )
     }
 
-    /// The daily check, on the clock tick.
+    /// The next check, on the clock tick.
     pub(super) fn check_for_update_when_due(&mut self) -> Task<Message> {
         if self.update_schedule.is_due(self.now_stamp) && !self.is_updating() {
             self.check_for_update()
@@ -255,6 +267,9 @@ impl EasyHarvest {
     /// update is under way. After a failed check an offer stays. Updates that are switched off end
     /// a download too, but not an install: that one is about to replace the program.
     pub(super) fn on_update_check_result(&mut self, channel: Channel, result: UpdateCheck) {
+        if channel == self.update_schedule.channel {
+            self.update_schedule.has_failed = result == UpdateCheck::Failed;
+        }
         let is_ignored = if result == UpdateCheck::SwitchedOff {
             self.is_updating() && !matches!(self.update_state, UpdateState::Downloading { .. })
         } else {
