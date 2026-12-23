@@ -97,7 +97,7 @@ A check that fails shows no message; the reason is in the [log](#where-things-ar
 
 The last two rows are not needed with `updates-off`. Buttons that open Harvest or the release page use the browser (`<company>.harvestapp.com`, `github.com`). Windows and macOS may contact the issuer of a certificate to check it.
 
-**Proxy.** On Windows and macOS the app uses the proxy of the system settings. The environment variable `HTTPS_PROXY` works on every system and is the only way on Linux. A proxy script (PAC, WPAD) is not read.
+**Proxy.** On Windows and macOS the app uses the proxy of the system settings. The environment variable `HTTPS_PROXY` works on every system and is the only way on Linux. A proxy script (PAC, WPAD) is not read. A Windows setting with one proxy per protocol (`http=proxy:8080;https=proxy:8080`) does not work, because the app then expects encryption on the way to the proxy itself; set the environment variable `HTTPS_PROXY=http://proxy:8080` there. A change of the system settings needs no restart: when a connection fails, the app reads them again.
 
 **Certificates.** The app trusts the certificates that the system trusts, including a company's own root certificate.
 
@@ -201,7 +201,7 @@ Changing the data folder in Settings copies all existing files to the new locati
 
 Only one copy of the app runs per user on a computer.
 
-An old version stored the token as the plain file `harvest_token` in the data folder. The app moves it to the credential store, deletes the file and tells you. Copies may remain in the history of a synced folder: create a new token in Harvest and delete the old one.
+An old version stored the token as the plain file `harvest_token` in the data folder. The app moves it to the credential store, or leaves it out if a token is there already, deletes the file and tells you. Copies may remain in the history of a synced folder: create a new token in Harvest and delete the old one.
 
 ### Where things are
 
@@ -223,12 +223,14 @@ Your time entries stay in Harvest. The start and end of your work days, breaks, 
 
 Go through the steps in this order. The settings are not shown any more after **Log out**.
 
+**Never delete a folder that is or holds your data folder, if you keep your records.**
+
 ### Windows
 
 1. In the app, open **Settings** and switch **Launch at startup** to **Disabled**.
 2. **Settings → Log out**. This deletes the token from the Credential Manager.
 3. Right-click the tray icon and choose **Quit Easy Harvest**. Closing the window is not enough.
-4. Delete the program file and, if there is one, the file with the same name and `.old` at the end beside it.
+4. Delete the program file and what may lie beside it: the file with the same name and `.old` at the end, `updates-off`, and after an interrupted update `.easy_harvest-update-<number>.tmp`.
 5. Delete the folder `%LOCALAPPDATA%\easy_harvest` (log).
 6. Delete the folder `%APPDATA%\easy_harvest` (settings). **If this is also your data folder and you keep your records, delete only `bootstrap.json` in it.**
 7. Delete the data folder, if you do not keep your records.
@@ -237,7 +239,7 @@ Go through the steps in this order. The settings are not shown any more after **
 
 1. **Settings → Log out**. This deletes the token from the Keychain.
 2. Close the window. This ends the app.
-3. Delete `Easy Harvest.app`.
+3. Delete `Easy Harvest.app` and, if there is one, the file `updates-off` beside it.
 4. Delete the folder `~/Library/Caches/easy_harvest` (log).
 5. Delete the folder `~/Library/Application Support/easy_harvest` (settings). **If this is also your data folder and you keep your records, delete only `bootstrap.json` in it.** It is the data folder unless you chose another one.
 6. Delete the data folder, if you do not keep your records.
@@ -247,13 +249,14 @@ Go through the steps in this order. The settings are not shown any more after **
 1. In the app, open **Settings** and switch **Launch at startup** to **Disabled**.
 2. **Settings → Log out**. This deletes the token from the keyring.
 3. Choose **Quit Easy Harvest** in the menu of the tray icon. Without a tray icon, close the window.
-4. Delete the program file and, if there is one, the file with the same name and `.old` at the end beside it.
+4. Delete the program file and what may lie beside it: the file with the same name and `.old` at the end, `updates-off`, and after an interrupted update `.easy_harvest-update-<number>.tmp`.
 5. Delete the folder `~/.local/state/easy_harvest` (log), the folder `~/.config/easy_harvest` (settings) and the file `~/.local/share/icons/hicolor/128x128/apps/easy_harvest.png`.
 6. Delete the data folder, if you do not keep your records.
 
 ### On every system
 
 - If the data folder is synced, deleting it also deletes the data on your other computers. If you changed the data folder once, the earlier one still holds its files.
+- If the data folder is synced, **Log out** also clears the account ID and the web address for your other computers. At its next start the app there asks for the token and the account ID again.
 - Last, delete the Personal Access Token in Harvest (Settings → Developers), unless another computer uses it.
 
 ### If you are logged out already, or the program is gone
