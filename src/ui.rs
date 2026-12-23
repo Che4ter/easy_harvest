@@ -647,6 +647,15 @@ pub fn outline_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<
         .padding([8, 12])
 }
 
+/// [`outline_btn_sm`] with a border that is visible on a card.
+pub fn card_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
+    outline_btn_sm(label).style(|theme, status| {
+        let style = outline_btn_style(theme, status);
+        let border = style.border.color(with_alpha(TEXT_MUTED, 0.5));
+        button::Style { border, ..style }
+    })
+}
+
 /// Section heading — `FONT_SEMIBOLD` 14, `TEXT_PRIMARY`.
 pub fn section_heading(title: &str) -> Element<'_, Message> {
     text(title)
@@ -750,14 +759,14 @@ pub fn stat_chip(
     subtitle: String,
     color: Color,
 ) -> Element<'_, Message> {
-    let mut chip = column![text(value).font(FONT_SEMIBOLD).size(20).color(color)];
-    if !subtitle.is_empty() {
-        chip = chip.push(text(subtitle).font(FONT_REGULAR).size(12).color(color));
-    }
     container(
-        chip.push(caption(label))
-            .spacing(2)
-            .align_x(Alignment::Center),
+        column![
+            text(value).font(FONT_SEMIBOLD).size(20).color(color),
+            text(subtitle).font(FONT_REGULAR).size(12).color(color),
+            caption(label),
+        ]
+        .spacing(2)
+        .align_x(Alignment::Center),
     )
     .style(|_| raised_container_style(8.0))
     .padding([10, 16])

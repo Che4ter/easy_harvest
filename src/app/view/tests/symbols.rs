@@ -5,6 +5,19 @@ use crate::app::drawn::fonts;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+/// The characters beyond ASCII in a line of code. A comment starts the line or follows a space,
+/// unlike the slashes of a link.
+fn symbols_of(line: &str) -> Vec<char> {
+    let line = format!(" {}", line.trim_start());
+    let code = line.split(" //").next().unwrap();
+    let escaped = code.split("\\u{").skip(1).map(|rest| {
+        let digits = rest.split('}').next().unwrap();
+        char::from_u32(u32::from_str_radix(digits, 16).unwrap()).unwrap()
+    });
+    let all = code.chars().chain(escaped);
+    all.filter(|c| !c.is_ascii()).collect()
+}
+
 /// The characters beyond ASCII in the code below `dir`, without comments and test files, and
 /// where each is.
 fn symbols(dir: &Path, found: &mut BTreeSet<(char, String)>) {
@@ -21,14 +34,23 @@ fn symbols(dir: &Path, found: &mut BTreeSet<(char, String)>) {
         let source = std::fs::read_to_string(&path).unwrap();
         let code = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
         for line in code.lines() {
-            let line = line.split("//").next().unwrap();
-            let escaped = line.split("\\u{").skip(1).map(|rest| {
-                let digits = rest.split('}').next().unwrap();
-                char::from_u32(u32::from_str_radix(digits, 16).unwrap()).unwrap()
-            });
-            let beyond = line.chars().chain(escaped).filter(|c| !c.is_ascii());
-            found.extend(beyond.map(|c| (c, name.clone().into_owned())));
+            found.extend(
+                symbols_of(line)
+                    .into_iter()
+                    .map(|c| (c, name.clone().into_owned())),
+            );
         }
+    }
+}
+
+#[test]
+fn only_a_comment_may_have_any_symbol() {
+    assert_eq!(
+        symbols_of(r#"link("https://a.example/ → more \u{2212}")"#),
+        ['→', '−']
+    );
+    for comment in ["    // a → b", "/// a → b", "let x = 1; // a → b"] {
+        assert!(symbols_of(comment).is_empty(), "{comment}");
     }
 }
 
@@ -36,9 +58,15 @@ fn symbols(dir: &Path, found: &mut BTreeSet<(char, String)>) {
 #[test]
 fn the_fonts_of_the_app_have_every_symbol() {
     let mut found = BTreeSet::new();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    symbols(&source, &mut found);
-    assert!(found.iter().any(|(c, _)| *c == '▶'), "{found:?}");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    symbols(&root.join("src"), &mut found);
+    // Their texts are shown too, such as errors and the notice on unsubmitted weeks.
+    for package in std::fs::read_dir(root.join("crates")).unwrap() {
+        symbols(&package.unwrap().path().join("src"), &mut found);
+    }
+    for (symbol, file) in [('▶', "day_view.rs"), ('–', "unsubmitted.rs")] {
+        assert!(found.contains(&(symbol, file.to_owned())), "{found:?}");
+    }
 
     // Not held during the assertion: a failure would take the other tests of a view with it.
     let missing: Vec<_> = {

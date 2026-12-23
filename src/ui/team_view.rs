@@ -1,10 +1,10 @@
-use iced::widget::{Space, button, column, container, row, scrollable, text};
+use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_MUTED,
-    TEXT_PRIMARY, WARNING, balance_color, caption, card_style, outline_btn_sm, outline_btn_style,
-    section_heading, signed, unsigned, with_alpha,
+    DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_PRIMARY,
+    WARNING, balance_color, caption, card_btn_sm, card_style, outline_btn_sm, section_heading,
+    signed, unsigned,
 };
 use crate::app::{EasyHarvest, Message, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
@@ -70,11 +70,9 @@ fn member_card<'a>(
         .size(15)
         .color(TEXT_PRIMARY)
         .wrapping(text::Wrapping::WordOrGlyph);
-    let impersonate = outline_btn_sm("Impersonate")
-        .style(on_card_btn_style)
-        .on_press(Message::Team(TeamMsg::ImpersonationStart(
-            member.harvest_user_id,
-        )));
+    let impersonate = card_btn_sm("Impersonate").on_press(Message::Team(
+        TeamMsg::ImpersonationStart(member.harvest_user_id),
+    ));
     // The name takes the width that is left and wraps, so a long one never pushes the button out.
     let name_row = row![
         container(
@@ -149,13 +147,4 @@ fn figure(label: &str, value: String, color: Color) -> Element<'_, Message> {
     .spacing(2)
     .width(Length::Fill)
     .into()
-}
-
-/// The outline button with a border that is visible on a card.
-fn on_card_btn_style(theme: &iced::Theme, status: button::Status) -> button::Style {
-    let style = outline_btn_style(theme, status);
-    button::Style {
-        border: style.border.color(with_alpha(TEXT_MUTED, 0.5)),
-        ..style
-    }
 }
