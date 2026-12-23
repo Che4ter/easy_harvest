@@ -1,10 +1,17 @@
 use std::path::Path;
 
+use super::DirectoryUser;
 use crate::app::account::AccountRequest;
 use crate::app::harvest_stub::{Log, connected, run, stub};
 use crate::app::startup::StartupStores;
-use crate::app::{ConnectMsg, EasyHarvest, Message, NavMsg, Page, SettingsMsg, TeamMsg};
+use crate::app::tests::team_member;
+use crate::app::{
+    ConnectMsg, EasyHarvest, Message, NavMsg, Page, SettingsMsg, TeamMemberForm, TeamMsg,
+    TeamPageState,
+};
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
+use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_store::token::fake::MemoryStore;
 
 /// A Harvest with an active and a former user.
@@ -43,7 +50,9 @@ fn asked(log: &Log) -> usize {
 
 /// What the app knows about the company's users.
 fn known(app: &EasyHarvest) -> String {
-    format!("{:?}", app.team.directory)
+    let users = app.team.directory.iter().flatten();
+    let lines = users.map(|user| format!("{} {} {}", user.id, user.name, user.email));
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 #[tokio::test]
@@ -286,4 +295,59 @@ fn a_file_with_the_list_is_gone_after_a_change_to_its_folder() {
     assert!(app.change_data_folder(&pointer).is_some());
     assert_eq!(app.settings.data_dir, new);
     assert_eq!(cached(&new), ["project_assignments.json"]);
+}
+
+/// They are in the state and the messages of the app, which somebody may log.
+#[test]
+fn debug_texts_of_the_team_name_nobody() {
+    const PARTS: [&str; 3] = ["Chell", "Johnson", "aperture"];
+    let (name, email) = ("Chell Johnson", "chell@aperture.example");
+    let user = DirectoryUser {
+        id: 11,
+        name: name.into(),
+        email: email.into(),
+    };
+    let mut member = team_member(11, name);
+    let adjustment = OvertimeAdjustment {
+        id: 1,
+        date: "2026-01-15".into(),
+        hours: 1.0,
+        reason: format!("for {name}"),
+    };
+    let adjustments = &mut member.overtime_adjustments;
+    adjustments.adjustments_for_mut(2026).push(adjustment);
+    let team = TeamSettings {
+        members: vec![member.clone()],
+    };
+    let form = TeamMemberForm {
+        name_input: name.into(),
+        id_input: email.into(),
+        error: Some(format!("{name} is in the team")),
+        ..TeamMemberForm::default()
+    };
+    let mut page = TeamPageState::new();
+    page.add_form = form.clone();
+    page.directory = Some(vec![user.clone()]);
+    page.directory_query = name.into();
+    let mut texts = vec![
+        format!("{user:?}"),
+        format!("{member:?}"),
+        format!("{team:?}"),
+        format!("{form:?}"),
+        format!("{page:?}"),
+    ];
+    for msg in [
+        TeamMsg::NameChanged(name.into()),
+        TeamMsg::HarvestIdChanged(email.into()),
+        TeamMsg::DirectoryQueryChanged(name.into()),
+        TeamMsg::DirectoryLoaded(Ok(vec![user])),
+        TeamMsg::AdjReasonChanged(11, format!("for {name}")),
+    ] {
+        texts.push(format!("{:?}", Message::Team(msg)));
+    }
+    let named: Vec<_> = texts
+        .iter()
+        .filter(|text| PARTS.iter().any(|part| text.contains(part)))
+        .collect();
+    assert!(named.is_empty(), "{named:#?}");
 }
