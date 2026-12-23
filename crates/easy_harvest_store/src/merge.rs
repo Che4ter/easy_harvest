@@ -507,4 +507,22 @@ mod tests {
             member(0.8, json!([adjustment(0, "theirs")]))
         );
     }
+
+    /// The days are saved by month without a merge today; one would need them to be whole.
+    #[test]
+    fn a_break_of_a_later_version_is_deleted_and_its_day_keeps_the_other_fields() {
+        use easy_harvest_core::state::work_day::WorkDay;
+        let theirs = json!({
+            "date": "2026-04-07", "start_time": "08:00:00", "end_time": null, "site": "Enrichment Center",
+            "breaks": [{"start": "12:00:00", "end": "12:30:00", "place": "Test Chamber 17"}]
+        });
+        let day: WorkDay = serde_json::from_value(theirs.clone()).unwrap();
+        let seen = serde_json::to_value(&day).unwrap();
+        let mut changed = day;
+        changed.breaks.clear();
+        let mine = serde_json::to_value(&changed).unwrap();
+        let mut expected = theirs.clone();
+        expected["breaks"] = json!([]);
+        assert_eq!(merge(&seen, &mine, theirs), expected);
+    }
 }

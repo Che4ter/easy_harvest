@@ -798,6 +798,7 @@ fn work_day_break_outside_envelope_rejected() {
     app.work_day_edit.breaks = vec![BreakFields {
         start: EditField::typed("07:00"),
         end: EditField::typed("08:00"),
+        ..BreakFields::default()
     }];
 
     drop(app.update_work_day(WorkDayMsg::EditSave));

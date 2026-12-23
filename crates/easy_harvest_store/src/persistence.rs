@@ -276,4 +276,47 @@ mod tests {
         // Still the directory the test made: nothing replaced it.
         assert!(file.is_dir());
     }
+
+    /// The month as a later version wrote it: this one knows neither `site` nor `place`.
+    const LATER: &str = r#"{
+  "2026-04-07": {
+    "date": "2026-04-07",
+    "start_time": "08:00:00",
+    "breaks": [
+      {
+        "start": "12:00:00",
+        "end": "12:30:00",
+        "place": "Test Chamber 17"
+      }
+    ],
+    "end_time": "17:00:00",
+    "site": "Enrichment Center"
+  },
+  "2026-04-08": {
+    "date": "2026-04-08",
+    "start_time": "08:00:00",
+    "breaks": [],
+    "end_time": null,
+    "site": "Old Aperture"
+  }
+}"#;
+
+    #[test]
+    fn a_save_keeps_what_a_later_version_wrote_for_every_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = WorkDayStore::path(dir.path(), 2026, 4);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, LATER).unwrap();
+        let mut store = WorkDayStore::load(dir.path(), 2026, 4).0;
+        let mut today = store.get_or_default(date(8));
+        today.end(t(17, 0), utc());
+        store.set(today);
+        store.save(dir.path()).unwrap();
+
+        let ended = r#""end_time": "17:00:00",
+    "end_offset": "+00:00",
+    "site": "Old Aperture""#;
+        let expected = LATER.replace("\"end_time\": null,\n    \"site\": \"Old Aperture\"", ended);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), expected);
+    }
 }
