@@ -82,7 +82,7 @@ impl EasyHarvest {
                 mark_from(own, own_mark);
             }
             for who in everyone(history).into_iter().filter(|_| is_known) {
-                add_missing_notes(history, who, &files);
+                add_missing_notes(history, who, &files, just_read);
                 mark_other_input(history, who, &files, just_read, year);
             }
         });

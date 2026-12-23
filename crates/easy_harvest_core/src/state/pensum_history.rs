@@ -53,8 +53,9 @@ pub struct ComputedFor {
 pub struct ComputedCarryover {
     pub vacation_days: f64,
     pub overtime_hours: f64,
-    /// Taken over from the old files: replaced only by a recalculation the user starts or a
-    /// pensum change that affects it.
+    /// Taken over from the old files. Kept, also when it is of last year, until something it
+    /// was calculated with changes (see [`CalculatedWith`] and [`ComputedFor`]), a carryover
+    /// before it is typed or deleted, or the user has all years calculated again.
     #[serde(default)]
     pub adopted: bool,
     /// The vacation days per year the year before was calculated with, or that were set when it was
@@ -75,8 +76,29 @@ pub struct CalculatedWith {
     pub pensum: Pensum,
     /// The extra vacation days.
     pub extra_days: f64,
-    /// The sum of the manual overtime adjustments, in hours.
-    pub adjustments: f64,
+    /// The sum of the manual overtime adjustments, in hours. `None` for a result of an older
+    /// version while their file could not be read since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjustments: Option<f64>,
     /// The tasks whose entries counted as vacation.
     pub vacation_task_ids: BTreeSet<i64>,
+    /// What the year itself started with. `None` for a result of an older version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried: Option<Carried>,
+}
+
+/// What a year starts with, typed or calculated.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Carried {
+    pub vacation_days: f64,
+    pub overtime_hours: f64,
+}
+
+impl From<&ComputedCarryover> for Carried {
+    fn from(computed: &ComputedCarryover) -> Self {
+        Self {
+            vacation_days: computed.vacation_days,
+            overtime_hours: computed.overtime_hours,
+        }
+    }
 }

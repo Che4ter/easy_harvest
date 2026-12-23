@@ -9,8 +9,8 @@ pub use extra_vacation::ExtraVacationMsg;
 pub use form::{ListEntry, PensumFormError, Row};
 pub(crate) use form::{ListedPensum, PensumEffect, PensumForm};
 pub(super) use marks::{
-    Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input, mark_outdated,
-    mark_superseded, old_carryover, typed_years,
+    AdjustmentsFile, Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input,
+    mark_outdated, mark_superseded, old_carryover, typed_years,
 };
 use marks::{add_missing_notes, mark_changed_pensum};
 use old_fields::{changed_outside, old_share};
@@ -321,7 +321,7 @@ impl EasyHarvest {
         let just_read = JustRead {
             settings: true,
             team: true,
-            // Read once more, because without its file it says nothing.
+            // Read once more, because that says how the file was found.
             adjustments: self.take_over_own_adjustments(),
         };
         let files = self.other_files();
@@ -329,7 +329,7 @@ impl EasyHarvest {
         self.use_loaded_history(|history| {
             for who in everyone(history).into_iter().filter(|_| is_known) {
                 mark_outdated(history, who, &files.settings, &files.team);
-                add_missing_notes(history, who, &files);
+                add_missing_notes(history, who, &files, just_read);
                 mark_other_input(history, who, &files, just_read, year);
             }
         });

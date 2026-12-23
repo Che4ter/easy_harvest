@@ -7,7 +7,7 @@ use super::pensum::{old_carryover, old_percentage};
 use crate::ui::{Decimals, unsigned};
 use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
-use easy_harvest_core::state::pensum_history::ComputedCarryover;
+use easy_harvest_core::state::pensum_history::{Carried, ComputedCarryover};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::time::Date;
@@ -48,21 +48,6 @@ impl YearInputs {
             self.carried.vacation_days + self.extra_days,
             self.year,
         )
-    }
-}
-
-/// What the year before hands over.
-pub(super) struct Carried {
-    pub(super) vacation_days: f64,
-    pub(super) overtime_hours: f64,
-}
-
-impl From<&ComputedCarryover> for Carried {
-    fn from(computed: &ComputedCarryover) -> Self {
-        Self {
-            vacation_days: computed.vacation_days,
-            overtime_hours: computed.overtime_hours,
-        }
     }
 }
 

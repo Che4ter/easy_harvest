@@ -556,6 +556,26 @@ mod tests {
         assert_eq!(days_left(&[], Some(2025)), []);
     }
 
+    /// The answer left that year out, because its result was typed when the job began.
+    #[test]
+    fn a_result_deleted_there_is_not_written_back() {
+        let dir = folder();
+        let mut a = loaded(dir.path());
+        let own = a.own.as_mut().unwrap();
+        own.recalculate_from = Some(2024);
+        own.carryover = BTreeMap::from([(2025, computed(1.0, 0.0)), (2026, computed(1.0, 0.0))]);
+        a.save(dir.path()).unwrap();
+        let mut b = loaded(dir.path());
+
+        a.own.as_mut().unwrap().carryover.remove(&2025);
+        a.save(dir.path()).unwrap();
+        b.own.as_mut().unwrap().recalculate_from = None;
+        b.save(dir.path()).unwrap();
+        let own = loaded(dir.path()).own.clone().unwrap();
+        assert_eq!(own.carryover, BTreeMap::from([(2026, computed(1.0, 0.0))]));
+        assert_eq!(own.recalculate_from, None);
+    }
+
     /// This session found no file and adopted the old fields; the synced file came before its save.
     #[test]
     fn a_history_that_arrives_late_is_kept() {

@@ -76,13 +76,21 @@ it is switched on. They are calculated one after the other, so the 100 requests 
    not a third time.
 
 Each result also notes what its year was calculated with (`calculated_with`): the pensum of the
-year, the extra vacation days, the sum of the adjustments and the vacation tasks. When something
-else applies to a past year now, `mark_other_input` marks it, however the change came in: also
+year, the extra vacation days, the sum of the adjustments, the vacation tasks and what the year
+itself started with (`carried`), so that each year builds on the one that stands before it, also
+when two computers wrote them. When something else applies to a past year now, `mark_other_input` marks it, however the change came in: also
 when an older version made it, or when a mark got lost on the way. Every change of the history
-compares the pensum and the extra days, which are in the same file. The other two are compared only
+compares the pensum and the extra days, which are in the same file. The others are compared only
 right after their file was read, that is at the start, at each look at the folder and for each
 job; a file that cannot be read is not compared. A result without a note counts as calculated with
 what applies when it is first read, and gets its note then.
+
+The files of a synced folder can arrive one after the other, so a note holds only what was read.
+Without `settings.json` or the team file nothing is noted for the people in it. The adjustments
+stay open in the note until their file can be read. Nobody who never entered one has that file;
+when it is still missing a week after the first start with a history (`pensum_history_since`), it
+counts as empty (`AdjustmentsFile`). Until then an adjustment that an older version enters for a
+year this version never calculated cannot be told from a late file and needs "Recalculate All".
 
 Each computed carryover holds the vacation days per year it was calculated with; one taken over
 from the files of an older version holds the number that was set at that moment. `year_inputs`

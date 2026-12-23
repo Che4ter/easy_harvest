@@ -68,6 +68,37 @@ fn toggle_pensum(person: &mut PersonPensum, year: i32) {
     }
 }
 
+/// Types a carryover into `year`, or deletes the typed one.
+fn toggle_typed(app: &mut EasyHarvest, year: i32) -> Task<Message> {
+    let mut years = app.settings.carryover.iter();
+    let typed = years.find(|(_, entry)| entry.is_user_defined);
+    if let Some((&year, _)) = typed {
+        return app.on_carryover_delete(Person::Own, year);
+    }
+    let typed = YearCarryover {
+        holiday_hours: 16.4,
+        overtime_hours: 9.0,
+        is_user_defined: true,
+        ..Default::default()
+    };
+    app.save_typed_carryover(year, typed).unwrap()
+}
+
+/// 1 January 2021 or 1 March 2022, as the form and the card set it.
+fn toggle_first_work_day(app: &mut EasyHarvest, who: Person) -> Task<Message> {
+    let first = d(2021, 1, 1);
+    let is_first = app.first_work_day(who) == Some(first);
+    let other = if is_first { d(2022, 3, 1) } else { first };
+    match who {
+        Person::Own => {
+            app.fill_profile_form();
+            app.settings_form.first_work_day_input = other.swiss();
+            app.update(Message::Settings(SettingsMsg::SaveProfile))
+        }
+        Person::Member(id) => app.set_member_first_work_day(id, Some(other)),
+    }
+}
+
 /// One change, job, look or answer on one of the two computers, or a change that arrives in a file
 /// without a mark.
 async fn one_step(
@@ -78,7 +109,7 @@ async fn one_step(
 ) -> String {
     let (at, who) = (dice.roll(2), BOTH[dice.roll(2)]);
     let year = 2021 + i32::try_from(dice.roll(6)).unwrap();
-    let step = dice.roll(16);
+    let step = dice.roll(20);
     let app = &mut apps[at];
     let task = match step {
         0 | 1 => {
@@ -133,7 +164,10 @@ async fn one_step(
             }
             Task::none()
         }
-        10 => app.follow_other_computers_on_page(),
+        10 | 11 => app.follow_other_computers_on_page(),
+        12 if who == Person::Own => toggle_typed(app, year.clamp(2022, 2025)),
+        12 => app.on_carryover_delete(who, year.clamp(2022, 2025)),
+        13 => toggle_first_work_day(app, who),
         _ if waiting.is_empty() => Task::none(),
         _ => {
             let (at, answer) = waiting.remove(dice.roll(waiting.len()));
@@ -146,8 +180,8 @@ async fn one_step(
     format!("{at} {who:?} {step} {year}")
 }
 
-/// Seeds that each end wrong without one of the checks in `pensum/marks.rs` or in the merge.
-const CHAMBERS: [u64; 6] = [3, 10, 73, 103, 308, 359];
+/// Seeds that each end wrong without one of the checks in `pensum/marks.rs`.
+const CHAMBERS: [u64; 6] = [6, 79, 501, 624, 1601, 1868];
 
 /// Whatever the order, both computers end with what a calculation from scratch gives. The numbers
 /// of the test chambers are the seeds.

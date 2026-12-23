@@ -45,7 +45,11 @@ pub(in crate::app) fn note(
 ) {
     if let Some(job) = app.carryover_jobs.running.get(&who) {
         for (into, result) in years {
-            result.calculated_with = Some(job.basis.of_year(into - 1));
+            // The figures are invented, so none is built on the one before.
+            result.calculated_with = Some(CalculatedWith {
+                carried: None,
+                ..job.basis.of_year(into - 1)
+            });
         }
     }
 }
@@ -1012,7 +1016,9 @@ async fn the_statistics_page_stores_no_carryover() {
 
 mod adjusted;
 mod any_order;
+mod chain;
 mod extra_vacation;
+mod late_files;
 mod tasks_of_the_lead;
 mod two_computers;
 mod typed;
