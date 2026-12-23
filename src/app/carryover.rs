@@ -8,7 +8,7 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use super::pensum::{
-    AdjustmentsFile, Arrived, Basis, HistorySaveError, JustRead, entry_mut, is_same,
+    AdjustmentsFile, Arrived, Basis, HistorySaveError, JustRead, OtherFiles, entry_mut, is_same,
     mark_everything, mark_from, mark_other_input, mark_outdated, mark_superseded, old_carryover,
     typed_years,
 };
@@ -16,8 +16,11 @@ use super::person::YearInputs;
 use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
 use super::tasks::load_year;
 use super::{EasyHarvest, HarvestClient, ListEntry, Message, Page, Person, Task};
-use easy_harvest_core::state::pensum_history::{CalculatedWith, ComputedCarryover, PersonPensum};
+use easy_harvest_core::state::pensum_history::{
+    CalculatedWith, ComputedCarryover, PensumHistory, PersonPensum,
+};
 use easy_harvest_core::time::Date;
+use easy_harvest_harvest::client::HarvestError;
 use easy_harvest_store::NotTakenOver;
 
 #[cfg(test)]
@@ -127,6 +130,18 @@ fn years_to_compute(
         .collect()
 }
 
+/// Marks the years of `who` that were calculated with something else than what `files` hold now.
+pub(super) fn mark_before_job(
+    history: &mut PensumHistory,
+    who: Person,
+    files: &OtherFiles,
+    just_read: JustRead,
+    current_year: i32,
+) {
+    mark_outdated(history, who, &files.settings, &files.team);
+    mark_other_input(history, who, files, just_read, current_year);
+}
+
 /// Whether both hold the same years with the same values, up to rounding.
 fn is_same_carryover(
     a: &BTreeMap<i32, ComputedCarryover>,
@@ -140,14 +155,29 @@ fn is_same_carryover(
         })
 }
 
+/// The bookings of a past year did not come, so nothing can be carried into `next`.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "The carryover into {next} could not be calculated ({})",
+    super::without_full_stop(&.source.to_string())
+)]
+pub(super) struct YearNotLoaded {
+    next: i32,
+    pub(super) source: HarvestError,
+}
+
 /// Loads `years`, which are in order, one after the other and returns what each hands over to the
 /// next one. A year continues from the result of the one before it.
-async fn compute_years(
+///
+/// # Errors
+///
+/// - [`YearNotLoaded`] for the first year whose bookings Harvest does not return.
+pub(super) async fn compute_years(
     client: &HarvestClient,
     user_id: i64,
     years: Vec<(YearInputs, CalculatedWith)>,
     today: Date,
-) -> Result<BTreeMap<i32, ComputedCarryover>, String> {
+) -> Result<BTreeMap<i32, ComputedCarryover>, YearNotLoaded> {
     let mut computed = BTreeMap::<i32, ComputedCarryover>::new();
     for (mut inputs, mut calculated_with) in years {
         if let Some(before) = computed.get(&inputs.year) {
@@ -155,14 +185,9 @@ async fn compute_years(
         }
         calculated_with.carried = Some(inputs.carried);
         let next = inputs.year + 1;
-        let (balance, holidays) =
-            load_year(client, user_id, &inputs, today)
-                .await
-                .map_err(|e| {
-                    let text = super::report(&e);
-                    let cause = super::without_full_stop(&text);
-                    format!("The carryover into {next} could not be calculated ({cause})")
-                })?;
+        let (balance, holidays) = load_year(client, user_id, &inputs, today)
+            .await
+            .map_err(|source| YearNotLoaded { next, source })?;
         let result = ComputedCarryover {
             vacation_days: holidays.days_remaining,
             overtime_hours: balance.total_balance,
@@ -177,7 +202,7 @@ async fn compute_years(
 
 /// Removes the carryovers of zero that were taken over from the old fields, except the one of the
 /// first work year, which is zero by definition.
-fn remove_adopted_zeros(person: &mut PersonPensum, first_work_day: Option<Date>) {
+pub(super) fn remove_adopted_zeros(person: &mut PersonPensum, first_work_day: Option<Date>) {
     // Without a first work day nothing would calculate them again.
     let Some(first_work_day) = first_work_day else {
         return;
@@ -522,30 +547,17 @@ impl EasyHarvest {
             return Task::none();
         }
         let just_read = self.take_over_files_of(who);
-        let year = self.now.date().year();
-        if !self.mark_carryovers(|h, files| {
-            mark_outdated(h, who, &files.settings, &files.team);
-            mark_other_input(h, who, files, just_read, year);
-        }) {
+        let today = self.now.date();
+        if !self.mark_carryovers(|h, files| mark_before_job(h, who, files, just_read, today.year()))
+        {
             return Task::none();
         }
-        let (Some(person), Some((computed_for, old))) = (
-            self.person_pensum(who),
-            old_carryover(who, &self.settings, &self.team_settings),
-        ) else {
+        let Some((inputs, basis)) = self.years_to_calculate(who) else {
             return Task::none();
         };
-        let Some(basis) = Basis::new(person, who, &self.other_files()) else {
-            return Task::none();
-        };
-        let today = self.now.date();
-        let start = computed_for.first_work_day;
-        let years = years_to_compute(person, &typed_years(old), start, today.year());
-        let is_correction = person.recalculate_from.is_some();
-        let inputs: Vec<_> = years
-            .into_iter()
-            .filter_map(|year| Some((self.year_inputs(who, year)?, basis.of_year(year))))
-            .collect();
+        let is_correction = self
+            .person_pensum(who)
+            .is_some_and(|person| person.recalculate_from.is_some());
         let Some(user_id) = inputs.first().map(|(first, _)| first.user_id) else {
             // A mark without a year to calculate is settled at once.
             return if is_correction {
@@ -572,7 +584,12 @@ impl EasyHarvest {
                     Some(turn) => Some(turn.acquire_owned().await.map_err(|e| super::report(&e))?),
                     None => None,
                 };
-                compute_years(&client, user_id, inputs, today).await
+                let computed = compute_years(&client, user_id, inputs, today).await;
+                computed.map_err(|e| {
+                    // The log gets the causes too.
+                    super::report(&e.source);
+                    e.to_string()
+                })
             },
             move |result| Message::CarryoverComputed(who, number, result),
         )
@@ -586,6 +603,23 @@ impl EasyHarvest {
         };
         jobs.running.insert(who, job);
         task
+    }
+
+    /// The past years of `who` to calculate, each with what it is calculated from.
+    pub(super) fn years_to_calculate(
+        &self,
+        who: Person,
+    ) -> Option<(Vec<(YearInputs, CalculatedWith)>, Basis)> {
+        let person = self.person_pensum(who)?;
+        let (computed_for, old) = old_carryover(who, &self.settings, &self.team_settings)?;
+        let basis = Basis::new(person, who, &self.other_files())?;
+        let start = computed_for.first_work_day;
+        let years = years_to_compute(person, &typed_years(old), start, self.now.date().year());
+        let inputs = years
+            .into_iter()
+            .filter_map(|year| Some((self.year_inputs(who, year)?, basis.of_year(year))))
+            .collect();
+        Some((inputs, basis))
     }
 
     /// Stores the answer of a job. After an error nothing is stored and a mark stays.

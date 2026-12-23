@@ -23,6 +23,7 @@ pub enum Person {
 }
 
 /// What the balance and the vacation of one person and year are calculated from.
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct YearInputs {
     pub(super) year: i32,
     /// `None` while the signed-in user's profile is not loaded.

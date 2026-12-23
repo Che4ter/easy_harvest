@@ -4,9 +4,10 @@ use easy_harvest_core::secret::ApiToken;
 use iced::widget::{Space, button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
+use super::setup_view::main_button;
 use super::{
     DANGER, FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style, field_label,
-    input_style, outline_btn_style, primary_btn, section_heading, with_alpha,
+    input_style, outline_btn_style, section_heading, with_alpha,
 };
 use crate::app::{ConnectMsg, EasyHarvest, Message, SettingsMsg, TOKEN_INPUT_ID};
 
@@ -87,7 +88,7 @@ pub(super) fn connect_button(state: &EasyHarvest) -> Option<Element<'_, Message>
         "Connect"
     };
     let submit = Message::Connect(ConnectMsg::Submit);
-    let button = primary_btn(label).on_press_maybe((!form.connecting).then_some(submit));
+    let button = main_button(label, (!form.connecting).then_some(submit));
     form.choices.is_empty().then(|| button.into())
 }
 

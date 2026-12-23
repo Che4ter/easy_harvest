@@ -47,7 +47,7 @@ impl EasyHarvest {
         } else {
             self.update_by_clock(message)
         };
-        self.follow_setup();
+        let setup = self.follow_setup();
         // Any message can change the settings and the team: a save also takes over what another
         // computer wrote.
         let left = self.leave_removed_member();
@@ -55,7 +55,7 @@ impl EasyHarvest {
         let vacation = self.follow_vacation_scopes();
         let directory = self.follow_directory();
         let update = self.follow_update_channel();
-        Task::batch([task, left, vacation, directory, update])
+        Task::batch([task, setup, left, vacation, directory, update])
     }
 
     fn update_by_clock(&mut self, message: Message) -> Task<Message> {

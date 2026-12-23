@@ -148,22 +148,33 @@ that everybody sees which one it is; with a stored token the page for it is left
   no carryover jobs and no midnight split, and the tray menu has no work day.
 - The folder is looked at (`setup/look.rs`) on every clock tick, when the window is shown, after the
   connection and before the last button, without a trace: a half file gets no backup.
-- Only the last button looks in `update`, so that nothing comes between the look and the save. All
-  other looks, also the one of "Continue", run in a `Task`, one at a time: a network drive that is
-  gone may take minutes to answer. Until it does, the buttons say so and do nothing.
+- Only "Yes" and "Start" look in `update`, so that nothing comes between the look and what follows
+  from it, for "Start" the save. All other looks, also the one of "Continue", run in a `Task`, one
+  at a time: a network drive that is gone may take minutes to answer. Until it does, the buttons
+  say so and do nothing.
 - A chosen folder that is gone is told and not created again, also the default one.
 - A `settings.json` that has arrived wins over everything typed: "This folder is set up already."
   Half a file is told in place of a save. With another account than the one in use, the account of
   the settings is taken if the token has it; else the last page says what "Start" changes.
 - Files of the app without settings mean that the folder may still be loading. The setup stays on
-  page 1 or goes back there until the settings are there or the user chooses "Set up anew". That
-  choice counts for this folder and not for a pensum history that comes later.
-- After "Set up anew" today's pensum of the history stays. The file is copied to
-  `pensum_history.json.before-setup` first, because the new first work day can take years out.
-- The last button saves, then reads the whole folder as a start does (`start_with_folder`).
+  page 1 or goes back there, also from the last page, until the settings are there or the user
+  chooses "Set up anew". That choice counts for this folder and not for a pensum history that comes
+  later.
+- The last page shows the balance up to yesterday before anything is saved. `preview_inputs` puts
+  what was typed into the settings and the history in memory, marks and picks the years as a
+  carryover job does, and puts everything back (`EasyHarvest::try_out`). The bookings go through
+  `compute_years` and `load_year`, the functions behind the jobs and the pages. It is asked for
+  again when what it is calculated from changes, and an answer for older values is not used.
+  Without an answer from Harvest the setup can be finished all the same.
+- "Start" looks into the folder once more, saves the history and then the settings, and reads the
+  whole folder as a start does (`start_with_folder`). When a save fails, the page stays with what
+  was typed.
+- After "Set up anew" today's pensum of the history stays. "Start" first copies the file to
+  `pensum_history.json.before-setup`, because the new first work day can take years out.
 
 Whoever has settings never sees the setup. After a log out they connect on the same page, with the
-tabs, and confirm the values only when it is another account or person.
+tabs, and confirm the values only when it is another account or person. The day the app counts from
+stays then; without one the last two pages of the setup ask for it.
 
 ## A member removed on another computer
 

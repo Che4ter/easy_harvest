@@ -1,11 +1,16 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
-use super::pensum::{HistorySaveError, entry_mut, mark_outdated};
+use super::pensum::{HistorySaveError, entry_mut, mark_from, mark_outdated};
+use super::person::hours_at;
 use super::settings::ProfileError;
 use super::settings_save::{SettingsSaveError, SettingsWrites};
 use super::{EasyHarvest, Message, Person, Task, ValidatedProfile};
 use easy_harvest_core::pensum::Percentage;
+use easy_harvest_core::state::pensum_history::{PensumHistory, TypedVacation};
+use easy_harvest_core::state::settings::Settings;
+use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::time::Date;
+use easy_harvest_store::Tracked;
 
 /// The years a typed first work day, pensum change or extra vacation day can be in; anything else
 /// is a typing error.
@@ -109,6 +114,44 @@ pub(super) struct UnsavedProfile {
     first_work_day: Option<String>,
 }
 
+/// What a new profile changes in the pensum history.
+pub(super) struct ProfileChange {
+    /// Whose carryovers it makes wrong.
+    affected: Vec<Person>,
+    /// The history says nothing of the user yet.
+    is_first: bool,
+    first_pensum: Option<Percentage>,
+    /// The typed days of a year, and whether they or its hours are others than before.
+    typed: Option<(i32, TypedVacation, bool)>,
+    settings: Settings,
+    team: Tracked<TeamSettings>,
+}
+
+impl ProfileChange {
+    fn needs_history(&self) -> bool {
+        !self.affected.is_empty() || self.is_first || self.typed.is_some()
+    }
+
+    pub(super) fn apply(&self, history: &mut PensumHistory) {
+        if let (true, Some(start), Some(own)) = (
+            self.is_first,
+            self.first_pensum,
+            entry_mut(history, Person::Own),
+        ) {
+            own.pensum.initial = start;
+        }
+        if let (Some((year, vacation, is_change)), Some(own)) =
+            (&self.typed, entry_mut(history, Person::Own))
+        {
+            own.typed_vacation.insert(*year, *vacation);
+            mark_from(own, is_change.then_some(*year));
+        }
+        for &who in &self.affected {
+            mark_outdated(history, who, &self.settings, &self.team);
+        }
+    }
+}
+
 impl EasyHarvest {
     /// The start day typed in the settings.
     ///
@@ -157,43 +200,11 @@ impl EasyHarvest {
             self.warn_settings_blocked();
             return Err(SettingsSaveError::Blocked.into());
         }
-        let has_new_start = self.settings.first_work_day != profile.first_work_day;
-        let has_new_week =
-            self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();
-        let mut affected = Vec::new();
-        if has_new_start || has_new_week {
-            affected.push(Person::Own);
-        }
-        // Every member's stored carryover was calculated with the lead's full-time week.
-        if has_new_week && self.settings.team_lead_mode {
-            let members = self.team_settings.members.iter();
-            affected.extend(members.map(|m| Person::Member(m.harvest_user_id)));
-        }
-
         let before = self.settings.clone();
-        self.settings.total_weekly_hours = profile.weekly_hours;
-        self.settings.total_holiday_days_per_year = profile.holidays;
-        self.settings.first_work_day = profile.first_work_day;
-        if let Some(tasks) = &profile.vacation_task_ids {
-            self.settings.holiday_task_ids.clone_from(tasks);
-        }
+        let change = self.enter_profile(profile);
         let was_known = self.pensum.set_settings_known(true);
-        let is_first = self.has_no_own_pensum();
-        let needs_history = !affected.is_empty() || is_first;
-        if needs_history {
-            let (settings, team) = (self.settings.clone(), self.team_settings.clone());
-            let saved = self.change_history(|history| {
-                if let (true, Some(start), Some(own)) = (
-                    is_first,
-                    profile.first_pensum,
-                    entry_mut(history, Person::Own),
-                ) {
-                    own.pensum.initial = start;
-                }
-                for &who in &affected {
-                    mark_outdated(history, who, &settings, &team);
-                }
-            });
+        if change.needs_history() {
+            let saved = self.change_history(|history| change.apply(history));
             if let Err(e) = saved {
                 self.settings = before;
                 self.pensum.set_settings_known(was_known);
@@ -208,10 +219,59 @@ impl EasyHarvest {
         saved?;
         self.recompute_expected_hours();
         self.recompute_vacation_summary();
-        let jobs = affected
+        let jobs = change
+            .affected
             .into_iter()
             .map(|who| self.start_carryover_job(who));
         Ok(Task::batch(jobs.collect::<Vec<_>>()))
+    }
+
+    /// Puts `profile` into the settings in memory, and returns what it changes in the history.
+    pub(super) fn enter_profile(&mut self, profile: &ValidatedProfile) -> ProfileChange {
+        let has_new_start = self.settings.first_work_day != profile.first_work_day;
+        let has_new_week =
+            self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();
+        let mut affected = Vec::new();
+        if has_new_start || has_new_week {
+            affected.push(Person::Own);
+        }
+        // Every member's stored carryover was calculated with the lead's full-time week.
+        if has_new_week && self.settings.team_lead_mode {
+            let members = self.team_settings.members.iter();
+            affected.extend(members.map(|m| Person::Member(m.harvest_user_id)));
+        }
+        let brought_along = profile.brought_along.map(|typed| {
+            let is_change = self.typed_before(typed.year) != Some(typed.carried());
+            (typed, is_change)
+        });
+        if brought_along.is_some() && !affected.contains(&Person::Own) {
+            affected.push(Person::Own);
+        }
+        self.settings.total_weekly_hours = profile.weekly_hours;
+        self.settings.total_holiday_days_per_year = profile.holidays;
+        self.settings.first_work_day = profile.first_work_day;
+        if let Some(tasks) = &profile.vacation_task_ids {
+            self.settings.holiday_task_ids.clone_from(tasks);
+        }
+        let is_first = self.has_no_own_pensum();
+        // The days become hours with the week and the pensum that are saved with them.
+        let hours = match profile.first_pensum {
+            Some(first) if is_first => hours_at(profile.weekly_hours, first),
+            _ => self.work_hours(Person::Own),
+        };
+        let typed = brought_along.map(|(typed, is_change)| {
+            let (entry, vacation) = typed.entries(&hours);
+            self.settings.carryover.insert(typed.year, entry);
+            (typed.year, vacation, is_change)
+        });
+        ProfileChange {
+            affected,
+            is_first,
+            first_pensum: profile.first_pensum,
+            typed,
+            settings: self.settings.clone(),
+            team: self.team_settings.clone(),
+        }
     }
 
     /// Whether the history can be used and says nothing of the user yet.
@@ -266,9 +326,8 @@ impl EasyHarvest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::setup::tests::open_work;
     use crate::app::tests::team_member;
-    use crate::app::{Clock, SettingsMsg, SetupMsg, TeamMsg};
+    use crate::app::{Clock, SettingsMsg, TeamMsg};
     use easy_harvest_core::time::Timestamp;
 
     #[test]
@@ -364,17 +423,6 @@ mod tests {
     }
 
     #[test]
-    fn the_page_after_a_log_in_refuses_a_start_day_too_far_ahead() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = app(dir.path());
-        open_work(&mut app);
-        app.settings_form.first_work_day_input = "01.07.2062".into();
-        drop(app.update(Message::Setup(SetupMsg::FitsMe)));
-        assert_eq!(app.setup.error.as_deref(), Some(TOO_FAR));
-        assert_eq!(app.settings.first_work_day, None);
-    }
-
-    #[test]
     fn a_known_start_day_cannot_be_emptied() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
@@ -389,12 +437,5 @@ mod tests {
             let shown = save_start(&mut app, Person::Own, text);
             assert_eq!(shown, (refused.clone(), start), "{text:?}");
         }
-
-        // Somebody else who connects confirms the values again.
-        open_work(&mut app);
-        app.settings_form.first_work_day_input.clear();
-        drop(app.update(Message::Setup(SetupMsg::FitsMe)));
-        assert_eq!(app.setup.error, refused);
-        assert_eq!(app.settings.first_work_day, start);
     }
 }

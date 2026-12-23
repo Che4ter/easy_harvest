@@ -1,3 +1,4 @@
+use super::carryover_form::BroughtAlong;
 use super::profile::parse_first_work_day;
 use super::{EasyHarvest, Message, Page, Person, Task};
 use easy_harvest_core::holidays::{PublicHoliday, swiss_public_holidays};
@@ -104,6 +105,7 @@ impl SettingsFormState {
             holidays,
             first_work_day,
             vacation_task_ids: None,
+            brought_along: None,
         })
     }
 }
@@ -117,6 +119,8 @@ pub struct ValidatedProfile {
     pub first_work_day: Option<Date>,
     /// `None` leaves the chosen ones.
     pub vacation_task_ids: Option<Vec<i64>>,
+    /// What the year of the first work day starts with; `None` leaves the carryover as it is.
+    pub(crate) brought_along: Option<BroughtAlong>,
 }
 
 #[derive(Debug, Clone, Default)]

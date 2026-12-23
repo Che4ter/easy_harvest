@@ -311,7 +311,7 @@ impl EasyHarvest {
         self.setup.error = None;
         self.setup.is_changing = false;
         self.setup.starts_new_history = false;
-        if self.setup.step == Some(SetupStep::Work) {
+        if self.setup.step.is_some_and(SetupStep::is_after_connection) {
             self.setup.step = Some(SetupStep::Check);
         }
         let account = self.settings.account_id.clone();

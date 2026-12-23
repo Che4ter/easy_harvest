@@ -9,7 +9,9 @@ use easy_harvest_core::state::work_day::WorkPhase;
 #[cfg(not(target_os = "macos"))]
 use easy_harvest_platform::tray::{Tray, TrayAction, TrayError, TrayEvent};
 
-use super::{EasyHarvest, Message, ProjectTrackingMsg, Subscription, WorkDayMsg, keyboard, window};
+use super::{
+    EasyHarvest, Message, ProjectTrackingMsg, SetupMsg, Subscription, WorkDayMsg, keyboard, window,
+};
 
 // ── Subscription ──────────────────────────────────────────────────────────────
 
@@ -43,6 +45,13 @@ impl EasyHarvest {
             Subscription::none()
         };
 
+        // Without a field in focus: a field hands on its own.
+        let enter = if self.is_next_on_enter() {
+            keyboard::listen().filter_map(|event| next_on_enter(&event))
+        } else {
+            Subscription::none()
+        };
+
         #[cfg(not(target_os = "macos"))]
         {
             let close = window::close_requests().map(Message::WindowCloseRequested);
@@ -51,6 +60,7 @@ impl EasyHarvest {
                 tab,
                 rescaled,
                 drag,
+                enter,
                 close,
                 tray_subscription(
                     std::sync::Arc::clone(&self.tray_phase),
@@ -60,8 +70,21 @@ impl EasyHarvest {
         }
         #[cfg(target_os = "macos")]
         {
-            Subscription::batch([tick, tab, rescaled, drag])
+            Subscription::batch([tick, tab, rescaled, drag, enter])
         }
+    }
+}
+
+/// Enter is the orange button. A key that is held down counts once: it would press the buttons of
+/// the pages after this one too.
+fn next_on_enter(event: &keyboard::Event) -> Option<Message> {
+    match event {
+        keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Enter),
+            repeat: false,
+            ..
+        } => Some(Message::Setup(SetupMsg::Next)),
+        _ => None,
     }
 }
 
@@ -220,6 +243,7 @@ fn tray_subscription(
 #[cfg(all(test, not(target_os = "macos")))]
 mod tests {
     use super::*;
+    use keyboard::key::{Code, Named, Physical};
 
     #[test]
     fn tray_actions_map_to_their_app_messages() {
@@ -282,5 +306,22 @@ mod tests {
         let msg = event_message(TrayEvent::Action(TrayAction::Quit), || refreshed += 1);
         assert!(matches!(msg, Message::QuitApp));
         assert_eq!(refreshed, 0);
+    }
+
+    #[test]
+    fn enter_counts_once_however_long_it_is_held() {
+        let pressed = |key: Named, repeat| keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key),
+            modified_key: keyboard::Key::Named(key),
+            physical_key: Physical::Code(Code::Enter),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat,
+        };
+        let next = |event| matches!(next_on_enter(&event), Some(Message::Setup(SetupMsg::Next)));
+        assert!(next(pressed(Named::Enter, false)));
+        assert!(!next(pressed(Named::Enter, true)));
+        assert!(!next(pressed(Named::Space, false)));
     }
 }

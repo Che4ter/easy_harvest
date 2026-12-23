@@ -1,12 +1,10 @@
 //! The page with the usual working hours: sentences to confirm, and the fields for whoever they do
 //! not fit.
 
-use super::{SetupStep, TaskChoice};
-use crate::app::profile::{field_text, field_value, parse_percentage, parse_start_day};
-use crate::app::settings::ProfileError;
-use crate::app::{EasyHarvest, Message, Person, Task, ValidatedProfile, percentage_text, report};
+use super::{SetupReason, SetupStep, StartForm, TaskChoice};
+use crate::app::profile::{field_text, field_value, parse_percentage};
+use crate::app::{EasyHarvest, Message, Person, Task, ValidatedProfile, percentage_text};
 use easy_harvest_core::pensum::Percentage;
-use easy_harvest_core::time::Date;
 
 /// The most hours of a full-time week.
 const MOST_HOURS: f64 = 60.0;
@@ -18,6 +16,8 @@ const WRONG_WEEK: &str = "Enter the hours of a full-time week, for example 41 (a
 const WRONG_PENSUM: &str = "Enter your pensum from 1 to 100.";
 const WRONG_DAYS: &str = "Enter whole days from 0 to 60.";
 const TASK_LATER: &str = "Choose your vacation task later in Settings \u{2192} Vacation task.";
+
+const TASK_STAYS: &str = "Your vacation task stays as it is.";
 
 /// What the names of vacation tasks hold, in the languages of the country and in English.
 const VACATION_WORDS: [&str; 8] = [
@@ -117,9 +117,8 @@ impl EasyHarvest {
     pub(super) fn fill_work(&mut self) {
         self.setup.is_changing = false;
         self.setup.task = TaskChoice::Open;
+        self.setup.start = StartForm::default();
         self.setup.error = None;
-        let start = self.settings.first_work_day.map_or_default(Date::swiss);
-        self.settings_form.first_work_day_input = start;
     }
 
     pub(super) fn type_work(&mut self, change: impl FnOnce(&mut super::SetupState)) {
@@ -178,10 +177,17 @@ impl EasyHarvest {
         })
     }
 
-    /// The pensum on the page; `None` on every other one and while the field is wrong.
+    /// Whether the values are asked for or shown for a last look, not those of another computer.
+    fn confirms_work(&self) -> bool {
+        self.setup.step.is_some_and(SetupStep::is_after_connection)
+            && self.setup.reason != SetupReason::SecondComputer
+    }
+
+    /// The pensum on the page; `None` where it is not asked for and while the field is wrong.
     pub(in crate::app) fn shown_pensum(&self) -> Option<Percentage> {
-        let is_here = self.setup.step == Some(SetupStep::Work);
-        is_here.then(|| self.work().ok())?.map(|work| work.pensum)
+        self.confirms_work()
+            .then(|| self.work().ok())?
+            .map(|work| work.pensum)
     }
 
     /// Says that a history has arrived with another pensum than the one `shown` before.
@@ -189,7 +195,7 @@ impl EasyHarvest {
         let is_known = self.has_usable_history() && !self.has_no_own_pensum();
         let now = self.pensum_today(Person::Own);
         if let Some(before) = shown.filter(|before| is_known && *before != now)
-            && self.setup.step == Some(SetupStep::Work)
+            && self.confirms_work()
         {
             self.setup.error = Some(format!(
                 "Your pensum is {} %, not {} %. Check the hours a week.",
@@ -250,9 +256,25 @@ impl EasyHarvest {
             })
             .collect();
         if names.is_empty() {
-            return "Your vacation task stays as it is.".to_owned();
+            return TASK_STAYS.to_owned();
         }
         format!("You book vacation in Harvest on {}.", names.join(" and "))
+    }
+
+    /// Where vacation is booked, for the last page.
+    pub(super) fn booked_on(&self) -> String {
+        let chosen = match self.setup.task {
+            _ if self.has_vacation_task() => self.settings.holiday_task_ids.clone(),
+            TaskChoice::Task(id) => vec![id],
+            TaskChoice::NotInTheList | TaskChoice::Open => return TASK_LATER.to_owned(),
+        };
+        let tasks = self.vacation_task_matches("");
+        let names = tasks.iter().filter(|(id, ..)| chosen.contains(id));
+        let names: Vec<_> = names.map(|(_, name, _)| format!("\"{name}\"")).collect();
+        if names.is_empty() {
+            return TASK_STAYS.to_owned();
+        }
+        format!("You book them on {}.", names.join(" and "))
     }
 
     /// Whether the page with the values is open, which says itself why there are no tasks.
@@ -275,11 +297,16 @@ impl EasyHarvest {
     }
 
     /// The values as they are saved.
-    fn confirmed_profile(&self) -> Result<ValidatedProfile, String> {
+    pub(super) fn confirmed_profile(&self) -> Result<ValidatedProfile, String> {
         let work = self.work().map_err(str::to_owned)?;
-        let start = parse_start_day(&self.settings_form.first_work_day_input, self.now.date())
-            .and_then(|day| day.ok_or(ProfileError::FirstWorkDay))
-            .map_err(|e| e.to_string())?;
+        let (start, brought_along) = match self.settings.first_work_day {
+            Some(start) => (start, None),
+            None => self
+                .setup
+                .start
+                .validate(self.now.date())
+                .map_err(|e| e.to_string())?,
+        };
         let task = match self.setup.task {
             _ if self.has_vacation_task() => None,
             TaskChoice::Task(id) => Some(vec![id]),
@@ -292,71 +319,30 @@ impl EasyHarvest {
             holidays: work.days,
             first_work_day: Some(start),
             vacation_task_ids: task,
+            brought_along,
         })
     }
 
-    /// Saves the values and opens the day page. In the setup this is the first write into the data
-    /// folder, so it is looked at once more just before.
+    /// Goes on with the values: to the question since when to count, or to the day page when that is
+    /// known.
     pub(super) fn on_fits_me(&mut self) -> Task<Message> {
         if self.setup.step != Some(SetupStep::Work) || !self.can_confirm_work() {
             return Task::none();
         }
         self.setup.error = None;
-        let is_setup = self.is_setup_open();
-        let look = if is_setup {
-            if self.is_waiting_for_folder() {
-                return Task::none();
-            }
-            let look = self.look_into_folder_now();
-            if self.setup.error.is_none() && self.setup.step == Some(SetupStep::Work) {
-                self.setup.error = self.setup_folder_problem();
-            }
-            if self.setup.step != Some(SetupStep::Work)
-                || self.setup.error.is_some()
-                || !self.can_confirm_work()
-            {
-                return look;
-            }
-            look
-        } else {
-            Task::none()
-        };
-        let profile = match self.confirmed_profile() {
-            Ok(profile) => profile,
-            Err(text) => {
-                self.setup.error = Some(text);
-                return look;
-            }
-        };
-        if is_setup && let Err(e) = self.keep_found_history() {
-            self.setup.error = Some(format!("Save failed: {}", report(&e)));
+        let (look, goes_on) = self.look_before_going_on();
+        if !goes_on {
             return look;
         }
-        let tasks = self.settings.holiday_task_ids.clone();
-        // From here on the folder is written.
-        let step = self.setup.step.take();
-        let jobs = match self.store_profile(&profile) {
-            Ok(jobs) => jobs,
-            Err(e) => {
-                self.setup.step = step;
-                self.setup.error = Some(format!("Save failed: {e}"));
-                return look;
-            }
-        };
-        if is_setup {
-            // The start below begins them again, with everything that is in the folder.
-            drop(jobs);
-            self.carryover_jobs.stop_all();
-            return self.start_with_folder();
+        if let Err(text) = self.work() {
+            self.setup.error = Some(text.to_owned());
+            return look;
         }
-        self.setup.is_changing = false;
-        self.fill_profile_form();
-        let jobs = if self.settings.holiday_task_ids == tasks {
-            jobs
-        } else {
-            Task::batch([jobs, self.start_jobs_with_own_tasks()])
-        };
-        Task::batch([self.open_day_page(), jobs])
+        if self.settings.first_work_day.is_none() {
+            self.open_start_page();
+            return look;
+        }
+        Task::batch([look, self.save_setup()])
     }
 }
 

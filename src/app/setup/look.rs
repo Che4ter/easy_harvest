@@ -148,6 +148,14 @@ impl Anew {
         }
     }
 
+    /// The history in `dir` is known.
+    pub(super) const fn with_history(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            has_history: true,
+        }
+    }
+
     /// Whether `look` found the same folder, and no history the user did not know of.
     pub(super) fn covers(&self, look: &Look) -> bool {
         self.dir == look.dir && (self.has_history || !look.history.is_there())

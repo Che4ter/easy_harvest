@@ -13,6 +13,7 @@ pub mod project_tracking_view;
 mod running_notice;
 pub mod settings_view;
 mod setup_view;
+mod start_view;
 pub mod stats_view;
 pub mod team_view;
 mod theme;
@@ -25,8 +26,8 @@ pub use theme::{
     SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
 
-pub(crate) use amount::{Decimals, signed, unsigned};
-use amount::{balance_color, is_negative, is_nothing};
+pub(crate) use amount::{Decimals, is_negative, signed, unsigned};
+use amount::{balance_color, is_nothing};
 use iced::widget::{Space, button, column, container, row, stack, text, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 

@@ -82,9 +82,8 @@ async fn whoever_sets_up_anew_keeps_the_history() {
         assert_not_shown(&app, LOADING).await;
         assert_shown(&app, "Your pensum is 60 %, so you work 24.6 hours a week.").await;
     }
-    count_from(&mut app, "01.01.2026").await;
     assert_eq!(files(&dir), before);
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2026").await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
     assert_eq!(settings_file::read(&dir).unwrap().work_percentage, 0.6);
     let now = files(&dir);
@@ -111,11 +110,10 @@ async fn without_a_copy_the_history_stays_as_it_is() {
     let mut app = started(&computer).await;
     choose_anew(&mut app, &dir).await;
     connect(&mut app).await;
-    count_from(&mut app, "01.01.2026").await;
-    send(&mut app, SetupMsg::FitsMe).await;
+    finish_from(&mut app, "01.01.2026").await;
     let error = app.setup.error.clone().unwrap_or_default();
     assert!(error.starts_with("Save failed: "), "{error}");
-    assert_eq!(app.setup.step, Some(SetupStep::Work));
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
     assert_eq!(files(&dir), before);
 }
 
@@ -128,7 +126,6 @@ async fn a_history_that_arrives_after_set_up_anew_asks_again() {
     let mut app = started(&computer).await;
     choose_anew(&mut app, &dir).await;
     connect(&mut app).await;
-    count_from(&mut app, "01.01.2026").await;
     run(&mut app, tick()).await;
     assert_eq!(app.setup.step, Some(SetupStep::Work));
     arrive(&first, &dir, &[HISTORY]);
@@ -265,16 +262,27 @@ async fn a_folder_that_does_not_answer_stops_only_the_buttons() {
     let computer = Computer::new();
     let dir = computer.root.path().join("Portal");
     let mut app = computer.at_work(&dir).await;
-    count_from(&mut app, "01.01.2026").await;
     let look = app.update(tick());
     send(&mut app, SetupMsg::FitsMe).await;
     assert_eq!(app.setup.step, Some(SetupStep::Work));
+    assert_shown(&app, NO_ANSWER).await;
+    finish(&mut app, look).await;
+    assert_not_shown(&app, NO_ANSWER).await;
+
+    send(&mut app, SetupMsg::FitsMe).await;
+    say_before(&mut app, "12.5", "3").await;
+    let look = app.update(tick());
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
     assert_shown(&app, NO_ANSWER).await;
     assert!(files(&dir).is_empty());
     finish(&mut app, look).await;
     assert_not_shown(&app, NO_ANSWER).await;
 
-    send(&mut app, SetupMsg::Back).await;
+    for _ in 0..3 {
+        send(&mut app, SetupMsg::Back).await;
+    }
+    assert_eq!(app.setup.step, Some(SetupStep::Folder));
     let look = app.update(tick());
     send(&mut app, SetupMsg::Next).await;
     assert_eq!(app.setup.step, Some(SetupStep::Folder));

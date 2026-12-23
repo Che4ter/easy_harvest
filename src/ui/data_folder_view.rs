@@ -10,11 +10,9 @@ use super::{
 use crate::app::{EasyHarvest, Message, SettingsMsg};
 
 /// What the last folder change did, when there is something to say about it.
-pub(super) fn note(state: &EasyHarvest) -> Element<'_, Message> {
-    match &state.settings_form.data_dir_note {
-        Some(note) => caption(note).into(),
-        None => Space::new().into(),
-    }
+pub(super) fn note(state: &EasyHarvest) -> Option<Element<'_, Message>> {
+    let note = state.settings_form.data_dir_note.as_ref()?;
+    Some(caption(note).into())
 }
 
 pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {

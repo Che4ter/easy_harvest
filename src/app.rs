@@ -102,8 +102,8 @@ pub use settings::{SavedNotices, SettingsFormState, TemplateFormState, Validated
 pub use settings_save::SettingsWrites;
 pub use setup::SetupMsg;
 use setup::SetupState;
-pub use setup::TaskChoice;
-pub(crate) use setup::{FolderState, SetupStep, VacationTask, Work};
+pub use setup::{Balance, Since, TaskChoice};
+pub(crate) use setup::{FolderState, Preview, SetupStep, VacationTask, Work};
 #[cfg(test)]
 use startup::StartupStores;
 pub(crate) use startup::{append_banner, append_problem_banner};
