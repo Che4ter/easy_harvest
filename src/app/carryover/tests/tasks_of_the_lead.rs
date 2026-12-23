@@ -142,7 +142,7 @@ async fn results_stay_while_the_settings_of_the_lead_are_still_syncing() {
     let path = dir.path().join("settings.json");
     let synced = std::fs::read(&path).unwrap();
     let number = here.carryover_jobs.last_number;
-    for bytes in [&synced[..synced.len() / 2], &synced[..]] {
+    for bytes in [&synced[..synced.len() / 2], &*synced] {
         std::fs::write(&path, bytes).unwrap();
         let look = here.follow_other_computers_on_page();
         finish(&mut here, look).await;
