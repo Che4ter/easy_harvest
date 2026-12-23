@@ -440,6 +440,8 @@ whether it is shown.
      (`Installation::can_replace_itself`; on macOS in the folder around the bundle). Otherwise it
      gives `AvailableByHand`: the banner names the version and says that the folder is
      write-protected, with the link to the release and no "Update now".
+   - The link of the banner opens the page of the offered version, never the list of all releases,
+     where a test version can stand on top (`UpdateState::release_page`).
    - No newer release gives `Idle`. After a failed check the
      state stays as it is; the reason goes to the log once and no banner is shown. A result from a
      channel the setting has since left, or one that arrives while an update is under way, is

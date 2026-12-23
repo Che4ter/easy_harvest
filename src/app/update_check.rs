@@ -6,7 +6,7 @@ use easy_harvest_core::state::settings::{Settings, UpdateChannel};
 use easy_harvest_core::time::Timestamp;
 use easy_harvest_update::installation::Installation;
 use easy_harvest_update::installer::{UpdateError, remove_replaced_version};
-use easy_harvest_update::release::{Channel, is_stable_version, newer_release, release_url};
+use easy_harvest_update::release::{Channel, is_stable_version, newer_release, release_page, release_url};
 
 #[cfg(test)]
 mod tests;
@@ -46,10 +46,28 @@ pub enum UpdateState {
     /// The binary was replaced successfully, but relaunching the new
     /// process failed. No retry — the download is already done and the
     /// binary is already updated; the user just needs to start it by hand.
-    InstalledNeedsManualRestart(String),
+    InstalledNeedsManualRestart {
+        tag: String,
+        reason: String,
+    },
 }
 
 impl UpdateState {
+    /// The page of the version the banner is about. The list of all releases can have a test
+    /// version on top, which is not for everybody.
+    pub(super) fn release_page(&self) -> String {
+        let tag = match self {
+            Self::Idle | Self::SwitchedOff => None,
+            Self::Available { tag, .. }
+            | Self::AvailableByHand { tag }
+            | Self::Downloading { tag, .. }
+            | Self::Installing { tag, .. }
+            | Self::Failed { tag, .. }
+            | Self::InstalledNeedsManualRestart { tag, .. } => Some(tag.as_str()),
+        };
+        release_page(REPOSITORY, tag.unwrap_or_default())
+    }
+
     /// Whether the user can start or fetch a test version now.
     fn offers_test_version(&self) -> bool {
         let (Self::Available { tag, .. }
@@ -212,7 +230,7 @@ impl EasyHarvest {
             self.update_state,
             UpdateState::Downloading { .. }
                 | UpdateState::Installing { .. }
-                | UpdateState::InstalledNeedsManualRestart(_)
+                | UpdateState::InstalledNeedsManualRestart { .. }
         )
     }
 

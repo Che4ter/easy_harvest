@@ -4969,7 +4969,7 @@ fn a_new_version_that_did_not_start_asks_for_a_restart() {
     drop(app.update(Message::UpdateInstalled(failed)));
     assert!(matches!(
         &app.update_state,
-        UpdateState::InstalledNeedsManualRestart(reason) if reason == "no such file"
+        UpdateState::InstalledNeedsManualRestart { reason, .. } if reason == "no such file"
     ));
     // A release check that ends now does not hide the notice.
     drop(app.update(Message::UpdateCheckResult(
@@ -4978,7 +4978,7 @@ fn a_new_version_that_did_not_start_asks_for_a_restart() {
     )));
     assert!(matches!(
         app.update_state,
-        UpdateState::InstalledNeedsManualRestart(_)
+        UpdateState::InstalledNeedsManualRestart { .. }
     ));
 }
 

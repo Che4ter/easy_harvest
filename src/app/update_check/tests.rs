@@ -61,6 +61,13 @@ fn by_hand() -> UpdateState {
     }
 }
 
+fn needs_restart() -> UpdateState {
+    UpdateState::InstalledNeedsManualRestart {
+        tag: "v9.0.0".into(),
+        reason: "no".into(),
+    }
+}
+
 /// The clock ticks `seconds` after the start; returns whether a check started.
 fn tick(app: &mut EasyHarvest, seconds: i64) -> bool {
     let start = 1_736_942_400;
@@ -176,7 +183,7 @@ fn no_check_runs_while_an_update_is_under_way() {
     for state in [
         downloading(),
         installing(),
-        UpdateState::InstalledNeedsManualRestart("no".into()),
+        needs_restart(),
     ] {
         let mut app = app(dir.path());
         let before = format!("{state:?}");
@@ -437,7 +444,7 @@ fn switched_off_does_not_hide_a_running_install() {
     let mut app = app(dir.path());
     for state in [
         installing(),
-        UpdateState::InstalledNeedsManualRestart("no".into()),
+        needs_restart(),
     ] {
         let before = format!("{state:?}");
         app.update_state = state;
@@ -476,5 +483,25 @@ async fn the_replaced_version_goes_once_a_window_was_drawn() {
         run(&mut app, sent.next().await.unwrap()).await;
         assert!(!replaced.exists(), "setup: {is_setup}");
         assert!(into_recipes(app.first_window_drawn()).is_empty());
+    }
+}
+
+/// The list of all releases can have a test version on top.
+#[test]
+fn the_link_of_the_banner_opens_the_offered_version() {
+    let offered = [
+        available(),
+        by_hand(),
+        downloading(),
+        installing(),
+        failed(),
+        needs_restart(),
+    ];
+    for state in offered {
+        assert_eq!(
+            state.release_page(),
+            "https://github.com/Che4ter/easy_harvest/releases/tag/v9.0.0",
+            "{state:?}"
+        );
     }
 }

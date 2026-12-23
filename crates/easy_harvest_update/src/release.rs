@@ -122,6 +122,23 @@ pub fn release_url(repository: &str, channel: Channel) -> Result<String, UpdateE
     })
 }
 
+/// The page of the release `tag` of `repository` (as for [`release_url`]), made from the version it
+/// names; without one the page of the latest stable release.
+pub fn release_page(repository: &str, tag: &str) -> String {
+    let releases = format!("{}/releases", repository.trim_end_matches(".git"));
+    let Some(version) = parse_semver(tag) else {
+        return format!("{releases}/latest");
+    };
+    let Version {
+        major,
+        minor,
+        patch,
+        beta,
+    } = version;
+    let beta = beta.map_or_default(|n| format!("-beta.{n}"));
+    format!("{releases}/tag/v{major}.{minor}.{patch}{beta}")
+}
+
 /// The release object's version, unless it is a draft or its tag is not a supported one.
 fn release_version(release: &Value) -> Option<Version> {
     if release
@@ -189,7 +206,7 @@ fn is_stable(release: &Value, version: Version) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Channel, UpdateError, Version, parse_semver, release_url};
+    use super::{Channel, UpdateError, Version, parse_semver, release_page, release_url};
 
     #[test]
     fn a_stable_tag_parses_with_or_without_the_v() {
@@ -297,6 +314,18 @@ mod tests {
         );
         let error = release_url("nonsense", Channel::Test).unwrap_err();
         assert!(matches!(error, UpdateError::Build(_)), "{error:?}");
+    }
+
+    /// Nothing of the answer but a checked version gets into the address.
+    #[test]
+    fn the_page_of_a_release_is_made_from_its_version() {
+        let page = |tag| release_page("https://github.com/acme/app.git", tag);
+        let base = "https://github.com/acme/app/releases";
+        assert_eq!(page("v1.14.0"), format!("{base}/tag/v1.14.0"));
+        assert_eq!(page("v1.14.0-beta.2"), format!("{base}/tag/v1.14.0-beta.2"));
+        for tag in ["", "../../evil", "v1.14.0/../v1.15.0-beta.1", "v1.14.0?x"] {
+            assert_eq!(page(tag), format!("{base}/latest"), "{tag:?}");
+        }
     }
 
     #[test]

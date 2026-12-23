@@ -229,7 +229,7 @@ pub enum Message {
     UpdateCheckResult(Channel, UpdateCheck),
     TestVersionsToggled(bool),
     OldTokenNoticeClosed,
-    // Open the GitHub releases page in the default browser
+    // Open the page of the offered release on GitHub in the default browser
     OpenReleases,
     // User clicked "Update now" (valid from Available or Failed states)
     StartUpdate,
