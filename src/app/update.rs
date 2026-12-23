@@ -181,6 +181,8 @@ impl EasyHarvest {
 
             Message::TrayToggle => self.on_tray_toggle(),
 
+            Message::WindowDrawn => self.on_window_drawn(),
+
             Message::WindowIdReceived(id) => {
                 self.window_id = id;
                 Task::none()
@@ -223,9 +225,8 @@ impl EasyHarvest {
             Message::TestVersionsToggled(on) => self.on_test_versions_toggled(on),
 
             Message::OpenReleases => {
-                let url = format!("{}/releases", env!("CARGO_PKG_REPOSITORY"));
-                if let Err(e) = open::that_detached(url) {
-                    tracing::warn!(error = %e, "could not open the releases page");
+                if let Err(e) = open::that_detached(self.update_state.release_page()) {
+                    tracing::warn!(error = %e, "could not open the page of the release");
                 }
                 Task::none()
             }
@@ -417,8 +418,11 @@ impl EasyHarvest {
         };
         let next = match (e, &self.update_state) {
             // The new version is in place already: another download would be wrong.
-            (InstallError::RelaunchFailed(reason), _) => {
-                UpdateState::InstalledNeedsManualRestart(reason)
+            (InstallError::RelaunchFailed(reason), UpdateState::Installing { tag, .. }) => {
+                UpdateState::InstalledNeedsManualRestart {
+                    tag: tag.clone(),
+                    reason,
+                }
             }
             (InstallError::NotAllowed, UpdateState::Installing { tag, .. }) => {
                 UpdateState::AvailableByHand { tag: tag.clone() }

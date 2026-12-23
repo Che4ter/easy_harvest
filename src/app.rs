@@ -233,7 +233,7 @@ pub enum Message {
     UpdateCheckResult(Channel, UpdateCheck),
     TestVersionsToggled(bool),
     NoticeClosed(banner::Notice),
-    // Open the GitHub releases page in the default browser
+    // Open the page of the offered release on GitHub in the default browser
     OpenReleases,
     // User clicked "Update now" (valid from Available or Failed states)
     StartUpdate,
@@ -242,6 +242,9 @@ pub enum Message {
     // Binary replace + relaunch finished: Ok(()) means the new process was
     // spawned and this process should now quit.
     UpdateInstalled(Result<(), InstallError>),
+
+    /// A window was drawn, reported until the first one was.
+    WindowDrawn,
 
     // Focus
     TabPressed {

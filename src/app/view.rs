@@ -380,7 +380,7 @@ fn update_text(state: &UpdateState) -> Option<String> {
         UpdateState::Downloading { .. } => "Downloading update…".to_owned(),
         UpdateState::Installing { .. } => "Installing update…".to_owned(),
         UpdateState::Failed { reason, .. } => format!("Update failed: {reason}"),
-        UpdateState::InstalledNeedsManualRestart(reason) => format!(
+        UpdateState::InstalledNeedsManualRestart { reason, .. } => format!(
             "Update installed but couldn't restart automatically: {}. Please launch Easy Harvest manually.",
             without_full_stop(reason)
         ),
@@ -400,7 +400,7 @@ const fn update_button(state: &UpdateState) -> Option<(&'static str, bool)> {
         | UpdateState::SwitchedOff
         | UpdateState::Available { assets: None, .. }
         | UpdateState::AvailableByHand { .. }
-        | UpdateState::InstalledNeedsManualRestart(_) => None,
+        | UpdateState::InstalledNeedsManualRestart { .. } => None,
     }
 }
 

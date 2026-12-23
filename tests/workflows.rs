@@ -489,9 +489,33 @@ fn steps(body: &str) -> Vec<Vec<&str>> {
     found
 }
 
+/// Whether the job `deny` of the release is the workflow `deny.yml`.
+fn looks_for_vulnerabilities(release: &str) -> bool {
+    jobs(release).iter().any(|(name, body)| {
+        name == "deny"
+            && body
+                .lines()
+                .any(|line| line.trim() == "uses: $/.github/workflows/deny.yml")
+    })
+}
+
+/// Whether the step `upload` fills a draft and only the last step makes it public.
+fn is_public_at_the_end(steps: &[Vec<&str>], upload: usize) -> bool {
+    // GitHub refuses a draft that is to be "Latest", so only the last step says that.
+    let is_draft = steps[upload].contains(&"draft: true")
+        && !steps[upload]
+            .iter()
+            .any(|line| line.starts_with("make_latest:"));
+    is_draft
+        && steps.last().is_some_and(|step| {
+            step.contains(&"run: gh release edit \"$TAG\" --draft=false --latest=\"$LATEST\"")
+                && !step.iter().any(|line| line.starts_with("if:"))
+        })
+}
+
 /// What is wrong with the way `release.yml` hands the files to the release: the programs come from
 /// the build jobs only, by name and checksum, the documents from a folder of their own, and a
-/// missing file or a failed job stops the release.
+/// missing file or a failed job stops the release. Nobody sees the release before all of it is there.
 fn publish_faults(release: &str, documents: &[String]) -> Vec<String> {
     let mut faults = Vec::new();
     let assets: Vec<&str> = release
@@ -507,9 +531,12 @@ fn publish_faults(release: &str, documents: &[String]) -> Vec<String> {
         .map_or_default(|(_, body)| body);
     if !body
         .lines()
-        .any(|line| line.trim() == "needs: [build, documents]")
+        .any(|line| line.trim() == "needs: [build, documents, deny]")
     {
-        faults.push("publish does not wait for build and documents".to_owned());
+        faults.push("publish does not wait for build, documents and deny".to_owned());
+    }
+    if !looks_for_vulnerabilities(release) {
+        faults.push("known vulnerabilities do not stop the release".to_owned());
     }
     let steps = steps(&body);
 
@@ -581,6 +608,9 @@ fn publish_faults(release: &str, documents: &[String]) -> Vec<String> {
     if !steps[publish].contains(&"fail_on_unmatched_files: true") {
         faults.push("a missing file does not fail the release".to_owned());
     }
+    if !is_public_at_the_end(&steps, publish) {
+        faults.push("the release is public before its files are there".to_owned());
+    }
     faults
 }
 
@@ -590,7 +620,18 @@ fn the_release_publishes_exactly_what_its_jobs_made() -> io::Result<()> {
     let documents = documents()?;
     assert_eq!(publish_faults(&release, &documents), Vec::<String>::new());
     for (from, to) in [
-        ("needs: [build, documents]", "needs: build"),
+        (
+            "needs: [build, documents, deny]",
+            "needs: [build, documents]",
+        ),
+        ("needs: [build, documents, deny]", "needs: [build, deny]"),
+        ("uses: $/.github/workflows/deny.yml", "runs-on: x"),
+        ("          draft: true\n", ""),
+        (
+            "          draft: true\n",
+            "          draft: true\n          make_latest: true\n",
+        ),
+        (" --latest=\"$LATEST\"", ""),
         (
             "fail_on_unmatched_files: true",
             "fail_on_unmatched_files: false",
@@ -709,7 +750,8 @@ fn ci_and_release_use_the_same_tool_versions() -> io::Result<()> {
     Ok(())
 }
 
-/// Whether `cargo deny` runs on a schedule, on the default branch, for both lockfiles.
+/// Whether `cargo deny` runs on a schedule, on the default branch, for both lockfiles, and as a
+/// job of the release.
 fn deny_runs_weekly(deny: &str) -> bool {
     let code: Vec<&str> = deny
         .lines()
@@ -734,6 +776,7 @@ fn deny_runs_weekly(deny: &str) -> bool {
         .filter(|line| line.contains("uses: EmbarkStudios/cargo-deny-action@"))
         .count();
     schedule
+        && code.contains(&"  workflow_call:")
         && runs == 2
         && code
             .iter()
@@ -748,6 +791,7 @@ fn known_vulnerabilities_are_looked_up_every_week() -> io::Result<()> {
         ("  schedule:\n    - cron: '23 5 * * 1'\n", ""),
         ("    - cron: '23 5 * * 1'", "    # - cron: '23 5 * * 1'"),
         ("23 5 * * 1", "23 5 1 1 *"),
+        ("  workflow_call:\n", ""),
         ("manifest-path: scripts/clippy-probe/Cargo.toml", ""),
     ] {
         let faulty = deny.replacen(from, to, 1);

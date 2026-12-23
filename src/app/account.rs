@@ -29,6 +29,20 @@ fn failed_change(answer: &Message) -> Option<String> {
     }
 }
 
+/// What kind of change `answer` is about, for the log: the text for the user names days.
+fn kind_of_change(answer: &Message) -> &'static str {
+    match answer {
+        Message::Entry(answer) => match **answer {
+            EntryMsg::Created(..) => "new entry",
+            EntryMsg::Updated(..) => "changed entry",
+            EntryMsg::Deleted(..) => "deleted entry",
+            _ => "timer",
+        },
+        Message::Vacation(VacationMsg::EntryDeleted(..)) => "deleted vacation",
+        _ => "vacation booking",
+    }
+}
+
 /// Whether quitting waits for the change that `answer` is about.
 fn is_waited_for(answer: &Message) -> bool {
     match answer {
@@ -182,7 +196,10 @@ impl EasyHarvest {
         let Some(failure) = failed_change(answer) else {
             return;
         };
-        tracing::warn!(error = %failure, "a change for an account that was left has failed");
+        tracing::warn!(
+            change = kind_of_change(answer),
+            "a change for an account that was left has failed"
+        );
         let text = if self.client.is_none() {
             failure
         } else if account < self.account_requests.since_folder_change {

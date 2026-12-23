@@ -200,14 +200,15 @@ fn replace_failed(e: &std::io::Error) -> InstallError {
 }
 
 /// How long the new version is watched after it started. A binary the system cannot load ends
-/// at once; past this the update counts as good.
+/// at once. One that loads waits for this process to end before it does anything else, so what
+/// fails later is not seen here; [`remove_replaced_version`] is for that.
 const START_WATCH: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Install `bytes` as the running executable and relaunch it.
 ///
 /// The new file is staged next to the executable and swapped in by renaming.
 /// If the new version cannot be started, or fails within three seconds, the previous one is
-/// put back.
+/// put back. Otherwise it stays beside the new one until [`remove_replaced_version`].
 ///
 /// # Errors
 ///
@@ -230,9 +231,6 @@ pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
             }
         });
     }
-    // Windows keeps this process's own file open; the next start removes it there.
-    #[cfg(unix)]
-    crate::swap::remove_previous(exe);
     Ok(())
 }
 
@@ -270,13 +268,10 @@ fn start_and_watch(exe: &std::path::Path, watch: std::time::Duration) -> std::io
     }
 }
 
-/// Deletes the version an earlier update replaced. Call it once at start-up: on Windows the
-/// updating process cannot delete its own file.
-pub fn remove_replaced_version() {
-    #[cfg(windows)]
-    if let Ok(installation) = Installation::current() {
-        crate::swap::remove_previous(installation.program());
-    }
+/// Deletes the version an earlier update of `installation` replaced. Call it once the running
+/// version has shown that it works: until then the replaced one is the only way back.
+pub fn remove_replaced_version(installation: &Installation) {
+    crate::swap::remove_previous(installation.program());
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────

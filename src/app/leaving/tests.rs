@@ -184,7 +184,8 @@ async fn a_failed_booking_of_an_account_that_was_left_is_told_all_the_same() {
             app.client = Some(client(NOBODY));
         }
         let log = capture_log(|| assert!(!exits(app.update(answer))));
-        assert!(log.contains("16.01.2025"), "{log}");
+        assert!(log.contains("change=\"vacation booking\""), "{log}");
+        assert!(!log.contains("16.01.2025"), "{log}");
         assert!(!exits(app.update(finished(Change::Vacation))));
         let banner = app.error_banner.clone().unwrap();
         assert!(banner.contains("Still booked: 16.01.2025"), "{banner}");

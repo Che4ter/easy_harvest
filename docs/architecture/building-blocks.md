@@ -129,6 +129,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `persistence` | work days per month; guards against saving over a month it could not read | `WorkDayStore` |
 | `tracked`, `merge` | the one save of every JSON store: it reads the file again and applies only what changed here since it was last read or written, a three-way merge on JSON that keeps fields this version does not know. It writes nothing when the file cannot be read, when a damaged file could not be backed up, or when the data folder is missing. `take_over` only reads: what another computer wrote joins the store in memory | `Tracked`, `Stored`, `Seen`, `NotTakenOver` |
 | `io`, `error` | atomic write (own temporary name per save, on Windows up to 0.2 s of retries while the target is locked), files 0600 and folders 0700 on Unix, up to five backups of a damaged file, tolerant load; the store's error | `CorruptFile`, `LoadProblem`, `StoreError` |
+| `rights` | Unix: at the start, takes the rights of other users from files and folders an older version made; a chosen data folder that holds other things keeps its own | `restrict_app_dir`, `restrict_data_dir` |
 | `leftovers` | removes temporary files older than a day at startup, and the list of company users that versions before 1.14 write to `cache/company_users.json`: at startup, after a change of the data folder and when logging out | `remove_stale_temp_files`, `remove_company_users` |
 | `bootstrap`, `migrate`, `files` | data-folder location; whether a folder holds data, and the copy of the data files into one that does not; the one list of the data files | `BootstrapConfig`, `holds_data`, `was_used`, `is_used_otherwise`, `create_writable`, `Copied` |
 | `token` | API token in the OS keyring; takes over and deletes the plaintext file `harvest_token` of an older version | `CredentialStore`, `TokenStoreError`; `token::fake::MemoryStore` behind feature `test-utils` |
@@ -186,7 +187,7 @@ is their local stand-in for Harvest, which records the requests a handler sends.
 `crates/easy_harvest_harvest/tests/stub_server.rs` runs the client against a local stub server;
 `crates/easy_harvest_update/tests/no_env.rs` checks that the update crate reads no `env!`;
 `crates/easy_harvest_update/tests/channel_selection.rs` runs `newer_release` against a local server for both channels;
-`tests/prune_prereleases.rs` and `tests/apply_release_version.rs` run `scripts/prune-prereleases.sh` (which betas a stable release deletes) and `scripts/apply-release-version.sh` (the release tag becomes the built version);
+`tests/prune_prereleases.rs`, `tests/apply_release_version.rs` and `tests/prepare_release.rs` run `scripts/prune-prereleases.sh` (which betas a stable release deletes), `scripts/apply-release-version.sh` (the release tag becomes the built version) and `scripts/prepare-release.sh` (the notes, and whether the release becomes "Latest");
 `tests/harvest_api.rs` runs against the live API (ignored by default);
 `tests/harvest_user_agent.rs` checks that the Harvest client sends the app version;
 `tests/workflows.rs`, `tests/expect_budget.rs`, `tests/file_size.rs` and

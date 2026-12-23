@@ -38,6 +38,8 @@ impl EasyHarvest {
             _ => None,
         });
 
+        let drawn = self.first_window_drawn();
+
         // Card drag on the Projects page: release drops, Escape cancels.
         let drag = if self.project_tracking.drag.is_some() {
             iced::event::listen_with(drag_event)
@@ -59,6 +61,7 @@ impl EasyHarvest {
                 tick,
                 tab,
                 rescaled,
+                drawn,
                 drag,
                 enter,
                 close,
@@ -70,7 +73,18 @@ impl EasyHarvest {
         }
         #[cfg(target_os = "macos")]
         {
-            Subscription::batch([tick, tab, rescaled, drag, enter])
+            Subscription::batch([tick, tab, rescaled, drawn, drag, enter])
+        }
+    }
+}
+
+impl EasyHarvest {
+    /// Says that a window was drawn, until [`Self::on_window_drawn`] knows it.
+    pub(super) fn first_window_drawn(&self) -> Subscription<Message> {
+        if self.update_schedule.is_window_awaited() {
+            window::frames().map(|_| Message::WindowDrawn)
+        } else {
+            Subscription::none()
         }
     }
 }

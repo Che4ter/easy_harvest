@@ -10,12 +10,15 @@ on:
   schedule:
     - cron: '23 5 * * 1'
   workflow_dispatch:
+  # A job of release.yml: a failure stops the release.
+  workflow_call:
 
 # Read-only; the job needs no more.
 permissions:
   contents: read
 
-# A newer push to the same ref supersedes the run in progress; a scheduled run is left alone.
+# A newer push to the same ref supersedes the run in progress; a scheduled run is left alone. In a
+# release `github.workflow` is "Release", so the run of the pushed tag does not stop that one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true

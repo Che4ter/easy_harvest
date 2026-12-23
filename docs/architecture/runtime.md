@@ -457,6 +457,8 @@ whether it is shown.
      (`Installation::can_replace_itself`; on macOS in the folder around the bundle). Otherwise it
      gives `AvailableByHand`: the banner names the version and says that the folder is
      write-protected, with the link to the release and no "Update now".
+   - The link of the banner opens the page of the offered version, never the list of all releases,
+     where a test version can stand on top (`UpdateState::release_page`).
    - No newer release gives `Idle`. After a failed check the
      state stays as it is; the reason goes to the log once and no banner is shown. A result from a
      channel the setting has since left, or one that arrives while an update is under way, is
@@ -466,7 +468,9 @@ whether it is shown.
    workflow rejects any other tag, writes the tag's version into the workspace
    version and the `Cargo.lock` member entries of its own checkout before it
    tests and builds (`scripts/apply-release-version.sh`), and publishes a `-beta.N` tag as a
-   pre-release. Cargo.toml's version is not bumped by hand and nothing is committed back. A
+   pre-release, with notes that begin with a link to the normal version
+   (`scripts/prepare-release.sh`). The release is a draft until all files are uploaded, and it is
+   published only if `cargo deny` passes. Cargo.toml's version is not bumped by hand and nothing is committed back. A
    stable release deletes the betas it supersedes.
 2. The user chooses "Update now" (`Message::StartUpdate`): state `Downloading`. After another look
    for `updates-off`, `installer::download_bytes` fetches the platform asset and stops at the
@@ -486,5 +490,8 @@ whether it is shown.
    other step fails, or the new version ends with a
    failure in that time, the previous version is put back and the state is a retryable
    `Failed`. Only if it cannot be put back (`InstallError::RelaunchFailed`) is the state
-   `UpdateState::InstalledNeedsManualRestart` (`src/app/update.rs`). Unix removes the kept
-   version at once, Windows at the next start (`remove_replaced_version`).
+   `UpdateState::InstalledNeedsManualRestart` (`src/app/update.rs`).
+5. The new version first waits for the lock of the old one, so the three seconds show only whether
+   the system can load it. `<name>.old` therefore stays until the new version has drawn its first
+   window, on every system (`Message::WindowDrawn`, `remove_replaced_version`). If it fails before
+   that, nothing is put back by itself: the user gives `<name>.old` the name of the program again.
