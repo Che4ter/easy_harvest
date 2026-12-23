@@ -44,6 +44,7 @@ fn the_profile_and_the_company_list_say_it_too() {
 
     let mut app = connected(dir.path(), NOBODY);
     app.harvest_user_is_admin = true;
+    app.settings.team_lead_mode = true;
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let load = Message::Team(TeamMsg::DirectoryRefresh);
     runtime.block_on(run(&mut app, load));

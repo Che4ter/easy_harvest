@@ -72,6 +72,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `pensum_follow_up.rs` | after a saved pensum change the vacation that is still booked with the old hours, and the adjustments and typed carryovers to check | `start_follow_up` |
 | `pensum_follow_up/listed.rs` | the groups, lines and buttons of that list | `Group` |
 | `pensum_follow_up/correction.rs` | the correction of those bookings in Harvest (own bookings only, by group) and the known part of a day of each | `CorrectionStep`, `BookedPart` |
+| `team/directory.rs` | the list of the company's users for the search in the settings. It is loaded for an administrator in team lead mode once the settings are open, holds number, name and e-mail address of the active users, and stays in memory; switching the mode off and logging out forget it | `DirectoryUser`, `follow_directory` |
 | `team/removed.rs` | whether a member is still in the team file, and what follows when another computer removed them | `is_still_in_team`, `take_over_team` |
 
 ### `easy_harvest_core` (depends on serde and jiff only)
@@ -98,11 +99,11 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `settings`, `favorites`, `templates`, `team`, `overtime_adjustments`, `cache`, `project_budgets`, `project_tracking_layout`, `pensum_history` | file I/O of each store: `load`, which returns a `Tracked` store and what was wrong with the file (`settings` also `defaults`, `load_checked`, which says whether the file was found, missing, corrupt or unreadable, `save_changes` and `take_over`; `cache` `load_projects`, `save_projects`, `load_user_directory`, `save_user_directory`; `project_budgets::load` also reads the legacy format; `pensum_history::load` says whether the file was found, missing or unusable) | |
+| `settings`, `favorites`, `templates`, `team`, `overtime_adjustments`, `cache`, `project_budgets`, `project_tracking_layout`, `pensum_history` | file I/O of each store: `load`, which returns a `Tracked` store and what was wrong with the file (`settings` also `defaults`, `load_checked`, which says whether the file was found, missing, corrupt or unreadable, `save_changes` and `take_over`; `cache` `load_projects`, `save_projects`; `project_budgets::load` also reads the legacy format; `pensum_history::load` says whether the file was found, missing or unusable) | |
 | `persistence` | work days per month; guards against saving over a month it could not read | `WorkDayStore` |
 | `tracked`, `merge` | the one save of every JSON store: it reads the file again and applies only what changed here since it was last read or written, a three-way merge on JSON that keeps fields this version does not know. It writes nothing when the file cannot be read, when a damaged file could not be backed up, or when the data folder is missing. `take_over` only reads: what another computer wrote joins the store in memory | `Tracked`, `Stored`, `Seen`, `NotTakenOver` |
 | `io`, `error` | atomic write (own temporary name per save, on Windows up to 0.2 s of retries while the target is locked), files 0600 and folders 0700 on Unix, up to five backups of a damaged file, tolerant load; the store's error | `CorruptFile`, `LoadProblem`, `StoreError` |
-| `leftovers` | removes temporary files older than a day at startup | `remove_stale_temp_files` |
+| `leftovers` | removes temporary files older than a day at startup, and the list of company users that versions before 1.14 write to `cache/company_users.json`: at startup, after a change of the data folder and when logging out | `remove_stale_temp_files`, `remove_company_users` |
 | `bootstrap`, `migrate` | data-folder location; whether a folder holds data, and the copy of the data files into one that does not | `BootstrapConfig`, `holds_data`, `copy_data_files` |
 | `token` | API token in the OS keyring; takes over and deletes the plaintext file `harvest_token` of an older version | `CredentialStore`, `TokenStoreError`; `token::fake::MemoryStore` behind feature `test-utils` |
 

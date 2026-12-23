@@ -1,5 +1,8 @@
-//! Temporary files of saves that never finished: the process was killed between creating the
-//! file and renaming it, or a version before 1.14 could not write it.
+//! Files nobody needs any more.
+//!
+//! The list of company users that versions before 1.14 kept, and the temporary files of saves that
+//! never finished: the process was killed between creating the file and renaming it, or a version
+//! before 1.14 could not write it.
 
 use std::path::Path;
 
@@ -35,6 +38,27 @@ pub fn remove_stale_temp_files(data_dir: &Path, now: Timestamp) {
             {
                 tracing::warn!(path = %entry.path().display(), error = %e, "could not remove a temporary file");
             }
+        }
+    }
+}
+
+/// Remove the lists of company users that versions before 1.14 write to `cache/`. Best effort.
+///
+/// Names and e-mail addresses do not belong into a folder that may be synced. The backup of a damaged list and the copy a sync program makes of a conflict start with the
+/// same name.
+pub fn remove_company_users(data_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(data_dir.join("cache")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        // A temporary file may belong to a save of another computer; it goes when it is old.
+        if name.starts_with("company_users")
+            && !name.ends_with(".tmp")
+            && let Err(e) = std::fs::remove_file(entry.path())
+        {
+            tracing::warn!(path = %entry.path().display(), error = %e, "could not remove a list of company users");
         }
     }
 }

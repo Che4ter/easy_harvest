@@ -956,13 +956,13 @@ fn roster_status(state: &EasyHarvest) -> Element<'_, Message> {
             .size(12)
             .color(DANGER)
             .into()
-    } else if state.team.directory_loading && state.team.directory.is_empty() {
+    } else if state.team.directory_loading && state.team.directory.is_none() {
         text("Loading company directory…")
             .font(FONT_REGULAR)
             .size(12)
             .color(TEXT_MUTED)
             .into()
-    } else if state.team.directory.is_empty() {
+    } else if state.team.directory.is_none() {
         text("Directory not loaded yet — press \"Refresh directory\".")
             .font(FONT_REGULAR)
             .size(12)
@@ -989,20 +989,20 @@ fn roster_suggestions(state: &EasyHarvest) -> Element<'_, Message> {
             .team
             .directory
             .iter()
-            .filter(|u| u.is_active && !existing_ids.contains(&u.id))
+            .flatten()
+            .filter(|u| !existing_ids.contains(&u.id))
             .filter(|u| {
                 if let Ok(id) = query.parse::<i64>() {
                     return u.id == id;
                 }
-                let full_name = format!("{} {}", u.first_name, u.last_name).to_lowercase();
-                full_name.contains(&query) || u.email.to_lowercase().contains(&query)
+                u.name.to_lowercase().contains(&query) || u.email.to_lowercase().contains(&query)
             })
             .take(8)
             .map(|u| {
                 let user_id = u.id;
                 button(
                     column![
-                        text(format!("{} {}", u.first_name, u.last_name))
+                        text(u.name.clone())
                             .font(FONT_MEDIUM)
                             .size(13)
                             .color(TEXT_PRIMARY),

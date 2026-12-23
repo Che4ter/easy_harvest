@@ -1,19 +1,19 @@
-use super::account::AccountRequest;
 use super::pensum::PensumFormError;
 use super::profile::{parse_first_work_day, parse_percentage, percentage_text};
 use super::{
     EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
     Person, Task, YearBalance,
 };
-use easy_harvest_core::models::User;
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
-use easy_harvest_core::state::{cache::UserDirectoryCache, team::TeamMember};
+use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::Date;
-use easy_harvest_store as store;
 use std::collections::{BTreeMap, HashMap};
 
+mod directory;
 mod removed;
+
+use directory::DirectoryUser;
 
 // ── Sub-state ────────────────────────────────────────────────────────────────
 
@@ -56,10 +56,8 @@ pub struct TeamPageState {
     /// The number of the last request for a member's card. Only goes up.
     pub last_card_request: u64,
 
-    /// Company user directory for the "add member" roster picker.
-    /// Populated from `UserDirectoryCache` (or a live fetch) on first use of
-    /// the Team page — empty and unused for non-admin accounts.
-    pub directory: Vec<User>,
+    /// The company's users; `None` until they are loaded.
+    pub directory: Option<Vec<DirectoryUser>>,
     pub directory_loading: bool,
     pub directory_error: Option<String>,
     /// Search text typed into the roster picker; also doubles as the
@@ -103,13 +101,9 @@ pub enum TeamMsg {
     /// dispatched automatically right after `AddMember` — no manual button.
     FirstWorkDayDetected(i64, Result<Option<Date>, String>),
 
-    /// Load the company user directory if it isn't already loaded this
-    /// session, preferring a fresh disk cache over a live fetch. No-op for
-    /// non-admin accounts. Dispatched whenever the Team page loads.
-    DirectoryEnsureLoaded,
-    /// Force a live re-fetch, bypassing the cache ("↺ Refresh directory").
+    /// Loads the list of the company's users again ("↺ Refresh directory").
     DirectoryRefresh,
-    DirectoryLoaded(Result<Vec<User>, String>),
+    DirectoryLoaded(Result<Vec<DirectoryUser>, String>),
     DirectoryQueryChanged(String),
     /// User picked a directory entry — fills the add-member name/ID fields.
     DirectoryPick(i64),
@@ -221,18 +215,22 @@ impl EasyHarvest {
 
             TeamMsg::AdjDelete(id, adj_id) => self.on_team_adj_delete(id, adj_id),
 
-            TeamMsg::DirectoryEnsureLoaded => self.on_team_directory_ensure_loaded(),
+            TeamMsg::DirectoryRefresh => self.load_directory(),
 
-            TeamMsg::DirectoryRefresh => self.on_team_directory_refresh(),
-
-            TeamMsg::DirectoryLoaded(result) => self.on_team_directory_loaded(result),
+            TeamMsg::DirectoryLoaded(result) => {
+                self.on_directory_loaded(result);
+                Task::none()
+            }
 
             TeamMsg::DirectoryQueryChanged(v) => {
                 self.team.directory_query = v;
                 Task::none()
             }
 
-            TeamMsg::DirectoryPick(id) => self.on_team_directory_pick(id),
+            TeamMsg::DirectoryPick(id) => {
+                self.on_directory_pick(id);
+                Task::none()
+            }
         }
     }
 
@@ -585,67 +583,5 @@ impl EasyHarvest {
             return Task::none();
         }
         self.follow_adjusted_year(Person::Member(id), year, Message::Team(TeamMsg::Refresh))
-    }
-
-    /// Loads the user directory from the cache or from Harvest, for admins only.
-    fn on_team_directory_ensure_loaded(&mut self) -> Task<Message> {
-        if !self.harvest_user_is_admin {
-            return Task::none();
-        }
-        if !self.team.directory.is_empty() {
-            return Task::none();
-        }
-        if let Some(cache) = store::cache::load_user_directory(&self.settings.data_dir)
-            && cache.is_valid(self.now_stamp)
-        {
-            self.team.directory = cache.users;
-            return Task::none();
-        }
-        if self.client.is_none() {
-            return Task::none();
-        }
-        self.team.directory_loading = true;
-        self.team.directory_error = None;
-        let task = self.load_team_directory_task();
-        self.for_account(AccountRequest::Directory, task)
-    }
-
-    /// Reloads the user directory from Harvest, bypassing the cache.
-    fn on_team_directory_refresh(&mut self) -> Task<Message> {
-        if !self.harvest_user_is_admin || self.client.is_none() {
-            return Task::none();
-        }
-        self.team.directory_loading = true;
-        self.team.directory_error = None;
-        let task = self.load_team_directory_task();
-        self.for_account(AccountRequest::Directory, task)
-    }
-
-    /// Stores the user directory and writes it to the cache file.
-    fn on_team_directory_loaded(&mut self, result: Result<Vec<User>, String>) -> Task<Message> {
-        self.team.directory_loading = false;
-        match result {
-            Ok(users) => {
-                self.team.directory_error = None;
-                let cache = UserDirectoryCache::new(users.clone(), self.now_stamp);
-                if let Err(e) = store::cache::save_user_directory(&cache, &self.settings.data_dir) {
-                    self.error_banner = Some(format!("Failed to cache user directory: {e}"));
-                }
-                self.team.directory = users;
-            }
-            Err(e) => self.team.directory_error = Some(e),
-        }
-        Task::none()
-    }
-
-    /// Prefills the add-member form from the picked directory user.
-    fn on_team_directory_pick(&mut self, id: i64) -> Task<Message> {
-        if let Some(user) = self.team.directory.iter().find(|u| u.id == id) {
-            self.team.add_form.name_input = format!("{} {}", user.first_name, user.last_name);
-            self.team.add_form.id_input = user.id.to_string();
-            self.team.add_form.error = None;
-        }
-        self.team.directory_query = String::new();
-        Task::none()
     }
 }

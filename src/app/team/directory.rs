@@ -1,0 +1,103 @@
+//! The list of the company's users, for the search that fills the form for a new team member.
+//!
+//! Only administrators get it from Harvest. It holds names and addresses of a whole company, so it
+//! is loaded only in team lead mode and once the settings are open, and never written to a file.
+
+use super::TeamMsg;
+use crate::app::account::AccountRequest;
+use crate::app::{EasyHarvest, Message, Page, Task, report};
+use easy_harvest_core::models::User;
+
+#[cfg(test)]
+mod tests;
+
+/// An active user of the company, with what the search finds and shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectoryUser {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+}
+
+impl DirectoryUser {
+    /// `None` for a user who has left.
+    fn new(user: User) -> Option<Self> {
+        user.is_active.then(|| Self {
+            id: user.id,
+            name: format!("{} {}", user.first_name, user.last_name),
+            email: user.email,
+        })
+    }
+}
+
+impl EasyHarvest {
+    fn may_use_directory(&self) -> bool {
+        self.harvest_user_is_admin && self.settings.team_lead_mode
+    }
+
+    /// Loads the list when the settings are open and it was not asked for yet, and forgets it when
+    /// it is not needed any more. Runs after every message: the page, the mode and the account
+    /// change in many places, the mode also on another computer.
+    pub(in crate::app) fn follow_directory(&mut self) -> Task<Message> {
+        if !self.may_use_directory() {
+            self.forget_directory();
+            return Task::none();
+        }
+        // The last step of the wizard covers the settings.
+        let is_shown = self.page == Page::Settings && self.wizard_step != 2;
+        let was_asked = self.team.directory.is_some()
+            || self.team.directory_loading
+            || self.team.directory_error.is_some();
+        if is_shown && !was_asked {
+            self.load_directory()
+        } else {
+            Task::none()
+        }
+    }
+
+    fn forget_directory(&mut self) {
+        if let Some(request) = self.account_requests.remove(&AccountRequest::Directory) {
+            request.abort();
+        }
+        self.team.directory = None;
+        self.team.directory_loading = false;
+        self.team.directory_error = None;
+        self.team.directory_query.clear();
+    }
+
+    /// Asks Harvest for the list, also when there is one.
+    pub(super) fn load_directory(&mut self) -> Task<Message> {
+        let Some(client) = self.client.clone().filter(|_| self.may_use_directory()) else {
+            return Task::none();
+        };
+        self.team.directory_loading = true;
+        self.team.directory_error = None;
+        let task = Task::perform(
+            async move {
+                let users = client.list_all_users().await.map_err(|e| report(&e))?;
+                Ok(users.into_iter().filter_map(DirectoryUser::new).collect())
+            },
+            |result| Message::Team(TeamMsg::DirectoryLoaded(result)),
+        );
+        self.for_account(AccountRequest::Directory, task)
+    }
+
+    pub(super) fn on_directory_loaded(&mut self, result: Result<Vec<DirectoryUser>, String>) {
+        self.team.directory_loading = false;
+        match result {
+            Ok(users) => self.team.directory = Some(users),
+            Err(e) => self.team.directory_error = Some(e),
+        }
+    }
+
+    /// Fills the form for a new member with the picked user.
+    pub(super) fn on_directory_pick(&mut self, id: i64) {
+        let mut users = self.team.directory.iter().flatten();
+        if let Some(user) = users.find(|u| u.id == id) {
+            self.team.add_form.name_input.clone_from(&user.name);
+            self.team.add_form.id_input = user.id.to_string();
+            self.team.add_form.error = None;
+        }
+        self.team.directory_query.clear();
+    }
+}

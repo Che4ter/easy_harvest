@@ -43,7 +43,9 @@ impl EasyHarvest {
         // computer wrote.
         let left = self.leave_removed_member();
         let vacation = self.follow_vacation_scopes();
-        Task::batch([task, left, vacation, self.follow_update_channel()])
+        let directory = self.follow_directory();
+        let update = self.follow_update_channel();
+        Task::batch([task, left, vacation, directory, update])
     }
 
     fn update_by_clock(&mut self, message: Message) -> Task<Message> {
@@ -354,7 +356,7 @@ impl EasyHarvest {
                 self.stats_gen += 1;
                 self.load_stats_task()
             }
-            Page::Settings => self.update_team(TeamMsg::DirectoryEnsureLoaded),
+            Page::Settings => Task::none(),
             Page::Vacation => {
                 let reload = self.vacation.entries.is_empty() || self.vacation.stale;
                 if reload && self.client.is_some() {
@@ -410,10 +412,7 @@ impl EasyHarvest {
                 // nothing would ever clear it (`MemberStatsLoaded` only clears the
                 // per-member flag), and doing so would leave a stuck global spinner
                 // whenever this arm runs after a deferred `CurrentUserLoaded`.
-                Task::batch([
-                    self.update_team(TeamMsg::Refresh),
-                    self.update_team(TeamMsg::DirectoryEnsureLoaded),
-                ])
+                self.update_team(TeamMsg::Refresh)
             }
         }
     }
@@ -445,7 +444,9 @@ impl EasyHarvest {
             self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
             self.settings_form.saved.data_dir = false;
             self.settings_form.data_dir_note = None;
-            self.update_team(TeamMsg::DirectoryEnsureLoaded)
+            // Loads the list of users again if that failed before.
+            self.team.directory_error = None;
+            Task::none()
         } else if self.client.is_some() && self.harvest_user_id.is_none() {
             // The current-user fetch hasn't resolved yet. Firing this
             // page's load now would call list_all_time_entries without

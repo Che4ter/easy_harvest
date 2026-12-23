@@ -207,19 +207,6 @@ impl EasyHarvest {
         )
     }
 
-    /// Fetch the full company user directory (`GET /v2/users`) for the
-    /// roster picker. Administrator-only endpoint — callers must check
-    /// `self.harvest_user_is_admin` before dispatching this.
-    pub(super) fn load_team_directory_task(&self) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-        Task::perform(
-            async move { client.list_all_users().await.map_err(|e| super::report(&e)) },
-            |result| Message::Team(TeamMsg::DirectoryLoaded(result)),
-        )
-    }
-
     /// Detect a new team member's `first_work_day` from their earliest booked
     /// time entry, so newly added members don't start out accruing negative
     /// overtime for days before they actually started. `Ok(None)` (no entries

@@ -189,6 +189,7 @@ impl EasyHarvest {
         // Everything is read before anything is saved: a save writes what the app holds, and until
         // here that is the data of the old folder.
         self.reload_stores_from(&new);
+        easy_harvest_store::leftovers::remove_company_users(&new);
         if is_kept {
             self.reload_history_for_kept_settings();
         } else if is_copy {

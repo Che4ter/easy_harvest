@@ -157,6 +157,7 @@ pub(super) fn load_startup_stores(
         append_banner(&mut banner, notice);
     }
     easy_harvest_store::leftovers::remove_stale_temp_files(&settings.data_dir, now);
+    easy_harvest_store::leftovers::remove_company_users(&settings.data_dir);
     StartupStores {
         settings,
         settings_seen,

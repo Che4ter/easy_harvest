@@ -60,9 +60,10 @@ impl EasyHarvest {
         if let Err(e) = cache::clear(&self.settings.data_dir) {
             super::append_banner(
                 &mut self.error_banner,
-                format!("The saved project and user lists could not be removed: {e}"),
+                format!("The saved project list could not be removed: {e}"),
             );
         }
+        easy_harvest_store::leftovers::remove_company_users(&self.settings.data_dir);
         self.client = None;
         self.harvest_user_id = None;
         self.harvest_user_is_admin = false;

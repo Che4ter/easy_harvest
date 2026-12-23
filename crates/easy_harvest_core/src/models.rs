@@ -94,7 +94,7 @@ pub struct UpdateTimeEntry {
 
 // --- User ---
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct User {
     pub id: i64,
     pub first_name: String,

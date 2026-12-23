@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::models::{ProjectAssignment, User};
+use crate::models::ProjectAssignment;
 use crate::time::Timestamp;
 
 /// Cache entries older than this many seconds are stale.
@@ -47,39 +47,11 @@ impl ProjectCache {
     }
 }
 
-/// Cached company user directory (`GET /v2/users`) with a 24-hour TTL.
-///
-/// Only populated for accounts with Harvest Administrator access — the
-/// underlying endpoint 403s otherwise. Lives at
-/// `<data_dir>/cache/company_users.json`.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct UserDirectoryCache {
-    pub users: Vec<User>,
-    pub fetched_at: Timestamp,
-}
-
-impl UserDirectoryCache {
-    /// Create a new cache stamped with `now`.
-    pub fn new(users: Vec<User>, now: Timestamp) -> Self {
-        Self {
-            users,
-            fetched_at: now,
-        }
-    }
-
-    /// Returns `true` if the cache is younger than 24 hours at `now`.
-    pub fn is_valid(&self, now: Timestamp) -> bool {
-        is_fresh(self.fetched_at, now)
-    }
-}
-
 /// Sample cache contents for the tests of this crate and, with feature `test-utils`, of
 /// dependent crates.
 #[cfg(any(test, feature = "test-utils"))]
 pub mod test_data {
-    use crate::models::{
-        ClientRef, ProjectAssignment, ProjectRef, ProjectTaskAssignment, TaskRef, User,
-    };
+    use crate::models::{ClientRef, ProjectAssignment, ProjectRef, ProjectTaskAssignment, TaskRef};
 
     /// One active assignment: project "Alpha" of client "Acme" with the billable task "Dev".
     pub fn assignments() -> Vec<ProjectAssignment> {
@@ -108,19 +80,6 @@ pub mod test_data {
             }],
         }]
     }
-
-    /// One active user, Ada Lovelace (`ada@example.com`).
-    pub fn users() -> Vec<User> {
-        vec![User {
-            id: 1,
-            first_name: "Ada".into(),
-            last_name: "Lovelace".into(),
-            email: "ada@example.com".into(),
-            weekly_capacity: Some(144_000),
-            is_admin: false,
-            is_active: true,
-        }]
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -129,7 +88,7 @@ pub mod test_data {
 
 #[cfg(test)]
 mod tests {
-    use super::test_data::{assignments as dummy_assignments, users as dummy_users};
+    use super::test_data::assignments as dummy_assignments;
     use super::*;
 
     fn at(seconds: i64) -> Timestamp {
@@ -154,25 +113,5 @@ mod tests {
     fn test_stale_cache_is_invalid() {
         let cache = ProjectCache::new(dummy_assignments(), at(0));
         assert!(!cache.is_valid(at(1_000_000)));
-    }
-
-    #[test]
-    fn test_new_user_directory_cache_is_stamped_with_now_and_valid() {
-        let cache = UserDirectoryCache::new(dummy_users(), at(2_000_000));
-        assert_eq!(cache.fetched_at, at(2_000_000));
-        assert!(cache.is_valid(at(2_000_000)));
-    }
-
-    #[test]
-    fn test_user_directory_cache_freshness_boundary_is_exactly_24_hours() {
-        let cache = UserDirectoryCache::new(dummy_users(), at(2_000_000));
-        assert!(cache.is_valid(at(2_000_000 + 86_399)));
-        assert!(!cache.is_valid(at(2_000_000 + 86_400)));
-    }
-
-    #[test]
-    fn test_stale_user_directory_cache_is_invalid() {
-        let cache = UserDirectoryCache::new(dummy_users(), at(0));
-        assert!(!cache.is_valid(at(2_000_000)));
     }
 }

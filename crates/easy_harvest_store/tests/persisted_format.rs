@@ -37,7 +37,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use easy_harvest_core::holidays::YearCarryover;
-use easy_harvest_core::state::cache::{ProjectCache, UserDirectoryCache};
+use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::favorites::Favorites;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::PensumHistory;
@@ -314,30 +314,6 @@ const PROJECT_CACHE: &str = r#"{
   "fetched_at": "2026-03-02T08:15:30.123456789Z"
 }"#;
 
-const USER_CACHE: &str = r#"{
-  "users": [
-    {
-      "id": 4001,
-      "first_name": "First A",
-      "last_name": "Last A",
-      "email": "user.a@example.invalid",
-      "weekly_capacity": 147600,
-      "is_admin": true,
-      "is_active": true
-    },
-    {
-      "id": 4002,
-      "first_name": "First B",
-      "last_name": "Last B",
-      "email": "user.b@example.invalid",
-      "weekly_capacity": null,
-      "is_admin": false,
-      "is_active": false
-    }
-  ],
-  "fetched_at": "2026-03-02T08:15:31.5Z"
-}"#;
-
 const BOOTSTRAP: &str = r#"{ "data_dir": "data/easy_harvest" }"#;
 
 // ---------------------------------------------------------------------------
@@ -380,11 +356,6 @@ fn generate_persisted_fixtures() {
         .unwrap();
     easy_harvest_store::cache::save_projects(&from_json::<ProjectCache>(PROJECT_CACHE), &dir)
         .unwrap();
-    easy_harvest_store::cache::save_user_directory(
-        &from_json::<UserDirectoryCache>(USER_CACHE),
-        &dir,
-    )
-    .unwrap();
 
     // `BootstrapConfig::save` writes to a fixed path in the OS config directory, so the file
     // is produced the way `save` does it: pretty JSON of the value.
@@ -496,12 +467,6 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
             None => bad.push("cache/project_assignments.json (unreadable)".to_owned()),
         }
     }
-    if src.join("cache/company_users.json").exists() {
-        match easy_harvest_store::cache::load_user_directory(src) {
-            Some(cache) => easy_harvest_store::cache::save_user_directory(&cache, out).unwrap(),
-            None => bad.push("cache/company_users.json (unreadable)".to_owned()),
-        }
-    }
     if let Ok(entries) = fs::read_dir(src.join("work_days")) {
         let mut names: Vec<String> = entries
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -527,7 +492,6 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
         "project_tracking_layout.json",
         "team_settings.json",
         "cache/project_assignments.json",
-        "cache/company_users.json",
     ] {
         compare.push(rel.to_owned());
     }
@@ -584,7 +548,6 @@ fn persisted_files_round_trip_byte_identical() {
     assert!(out.path().join("work_days/2026-03.json").exists());
     assert!(out.path().join("work_days/2026-10.json").exists());
     assert!(out.path().join("cache/project_assignments.json").exists());
-    assert!(out.path().join("cache/company_users.json").exists());
 }
 
 #[test]
