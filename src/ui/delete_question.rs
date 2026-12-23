@@ -2,7 +2,7 @@
 //! the button was that asks: a double click deletes nothing, and no text moves.
 
 use iced::widget::{Space, button, container, opaque, row, stack, text};
-use iced::{Alignment, Background, Color, Element, Length, gradient};
+use iced::{Alignment, Background, Color, Element, Length, Padding, gradient};
 
 use super::{
     DANGER, FONT_MEDIUM, FONT_SEMIBOLD, TEXT_MUTED, card_btn_sm, compact_ghost_btn,
@@ -102,6 +102,7 @@ impl Deletion {
         let question = (self.entry != ListEntry::Member).then_some("Delete?");
         let question = container(delete_question(question, cancel, self.delete))
             .height(Length::Fill)
+            .padding(Padding::ZERO.left(6))
             .align_y(Alignment::Center)
             .style(move |_| background.into());
         let covered = row![fade_to(background), opaque(question)];
