@@ -208,7 +208,9 @@ fn entitlement_text(year: i32, summary: &VacationSummary, daily_hours: f64) -> S
         return format!("{total} days total entitlement  ({total_hours}h)");
     }
     let base = unsigned(total_days - carryover_days - extra_days, Decimals::Two);
-    format!("{base}d base{extra}{carried} = {total} days  ({total_hours}h)")
+    // Joined by spaces at which no line breaks.
+    let total = format!("= {total} days  ({total_hours}h)").replace(' ', "\u{a0}");
+    format!("{base}d base{extra}{carried} {total}")
 }
 
 /// The year's vacation entries as rows, or a hint when there are none.
@@ -487,15 +489,19 @@ fn vacation_row(
 mod tests {
     use super::*;
 
-    /// The caption of 2027 at 8.2 hours a day.
-    fn text_of(base: f64, extra_days: f64, carryover_days: f64) -> String {
-        let summary = VacationSummary {
+    fn summary_of(base: f64, extra_days: f64, carryover_days: f64) -> VacationSummary {
+        VacationSummary {
             total_days: base + extra_days + carryover_days,
             carryover_days,
             extra_days,
             ..VacationSummary::default()
-        };
-        entitlement_text(2027, &summary, 8.2)
+        }
+    }
+
+    /// The caption of 2027 at 8.2 hours a day, as it reads.
+    fn text_of(base: f64, extra_days: f64, carryover_days: f64) -> String {
+        let summary = summary_of(base, extra_days, carryover_days);
+        entitlement_text(2027, &summary, 8.2).replace('\u{a0}', " ")
     }
 
     #[test]
@@ -512,6 +518,14 @@ mod tests {
             text_of(25.0, 2.08, -1.5),
             "25.00d base + 2.08d extra - 1.50d (12.30h) carried over from 2026 = 25.58 days  (209.76h)"
         );
+    }
+
+    /// A line breaks only at a plain space, so the total and its hours stay together.
+    #[test]
+    fn the_total_and_its_hours_are_not_split() {
+        let text = entitlement_text(2027, &summary_of(25.0, 5.0, 3.0), 8.2);
+        let last = text.rsplit(' ').next().unwrap();
+        assert_eq!(last, "=\u{a0}33.00\u{a0}days\u{a0}\u{a0}(270.60h)");
     }
 
     /// Taking the parts off the total again leaves a hair less than 0.
