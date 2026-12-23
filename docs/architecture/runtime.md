@@ -13,9 +13,7 @@ changes (`app::work_day_save`), the read and save of a changed store
 ## Startup
 
 1. `main` claims to be the only running copy (`instance::claim`): a second one
-   ends. On Linux it asks the running copy to show its window first, by a
-   connection to the socket `instance.sock` beside the lock file; elsewhere, or
-   when nobody listens, it shows a message. Then it calls `app::run()`, which starts
+   shows a message and ends. Then it calls `app::run()`, which starts
    `iced::daemon`. If the lock file cannot be used, the app starts without that
    guard and hands the reason to `EasyHarvest::new`, which starts the log first
    and then notes it there; the icon is installed after that too. If the log
@@ -309,7 +307,8 @@ booked in part without a word. `src/app/leaving.rs` therefore holds the end back
    its state is asked instead (`is_correcting_bookings`).
 2. `quit` ends the app at once when nothing is under way. Otherwise the window comes to the
    front, opened again if only the tray icon was left, and says for example "Booking your vacation. The app closes when it is
-   done." Closing the window hides it as before while there is a tray icon.
+   done." On Wayland an app cannot bring its window to the front: one that is covered or minimised
+   stays so. Closing the window hides it as before while there is a tray icon.
 3. After every message `leave_when_done` looks whether the last change is through and then ends the
    app. If the change failed, the app stays open, because its error would close with the window, and
    the banner says why, with the days that are still booked: the form or the list with the error can
@@ -320,8 +319,9 @@ booked in part without a word. `src/app/leaving.rs` therefore holds the end back
    stored: the next start reads from Harvest what is really booked.
 
 An answer for an account that is no longer in use is dropped, except that of a vacation booking or
-an entry that failed: it can have left something in Harvest. The banner tells it, with a sentence
-that it is about the account before when another one is connected already, and the app stays open
+an entry that failed: it can have left something in Harvest. The banner tells it, and the app stays
+open. When a connection is there already, a sentence before it says that it is about the account
+before, or from before the change of the data folder if that brought the other account
 (`on_answer_of_left_account`).
 
 A downloaded update waits in the same way; after a failed change it is offered again. While an
@@ -337,9 +337,10 @@ not start, or its thread has ended) opens a hidden window again, and closing it 
 On Wayland the tray thread also watches the name `org.kde.StatusNotifierWatcher` on the session bus:
 GNOME has nobody there without its extension, so no icon is shown. Then closing the window ends the
 app too, until the name appears (`TrayHidden`, `TrayReady`). A window that is hidden already stays
-so, because GNOME takes the icons away on its lock screen as well. If they do not come back, a second
-start of the app shows the window (see Startup). On X11 this is not looked at: the
-indicator library has an older kind of icon there, and the app cannot tell whether it is shown.
+so, because GNOME takes the icons away on its lock screen as well. If they do not come back, the
+message of a second start says on Linux to end the process and to start the app again. On X11 this
+is not looked at: the indicator library has an older kind of icon there, and the app cannot tell
+whether it is shown.
 
 ## Self-update
 
