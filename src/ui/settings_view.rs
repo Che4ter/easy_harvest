@@ -1,7 +1,5 @@
 use easy_harvest_core::secret::ApiToken;
-use easy_harvest_core::state::team::TeamMember;
-use easy_harvest_core::time::Date;
-use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use super::{
@@ -12,10 +10,8 @@ use super::{
     outline_btn_style, primary_btn, section_heading, signed, suggestion_btn_style,
     toggle_active_style, toggle_inactive_style,
 };
-use super::{data_folder_view, delete_question::delete_button, pensum_view, update_channel_view};
-use crate::app::{
-    EasyHarvest, EntryMsg, ListEntry, Message, OvertimeAdjustmentForm, Person, SettingsMsg, TeamMsg,
-};
+use super::{data_folder_view, member_card_view, pensum_view, update_channel_view};
+use crate::app::{EasyHarvest, EntryMsg, Message, Person, SettingsMsg, TeamMsg};
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     if state.client.is_none() || state.wizard_step == 2 {
@@ -406,6 +402,18 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
 
 // ── Carryover section ─────────────────────────────────────────────────────────
 
+/// A darker surface on a card.
+pub(super) fn surface_style() -> container::Style {
+    container::Style {
+        background: Some(iced::Background::Color(SURFACE)),
+        border: iced::Border {
+            radius: 8.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
     let newest_first = state.settings.carryover.iter().rev();
     let rows: Vec<Element<Message>> = newest_first
@@ -459,14 +467,7 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
                 ]
                 .align_y(Alignment::Center),
             )
-            .style(|_| container::Style {
-                background: Some(iced::Background::Color(SURFACE)),
-                border: iced::Border {
-                    radius: 8.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            })
+            .style(|_| surface_style())
             .padding([8, 10])
             .width(Length::Fill)
             .into()
@@ -876,7 +877,7 @@ fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
         .team_settings
         .members
         .iter()
-        .map(|m| team_member_settings_card(state, m))
+        .map(|m| member_card_view::member_card(state, m))
         .collect();
 
     let members_list: Element<Message> = if member_cards.is_empty() {
@@ -1032,202 +1033,6 @@ fn roster_suggestions(state: &EasyHarvest) -> Element<'_, Message> {
                 .into()
         }
     }
-}
-
-fn team_member_settings_card<'a>(
-    state: &'a EasyHarvest,
-    member: &'a TeamMember,
-) -> Element<'a, Message> {
-    let id = member.harvest_user_id;
-    let year = state.now.date().year();
-
-    let recalc_btn =
-        outline_btn_sm("↺ Recalculate All").on_press(Message::Team(TeamMsg::CarryoverReset(id)));
-
-    let adj_toggle = if state.team.adjustment_forms.contains_key(&id) {
-        outline_btn_sm("Cancel").on_press(Message::Team(TeamMsg::AdjHideForm(id)))
-    } else {
-        outline_btn_sm("+ Add Adjustment").on_press(Message::Team(TeamMsg::AdjShowForm(id)))
-    };
-
-    let mut body = column![
-        member_header(member, id),
-        pensum_view::pensum_section(state, Person::Member(id)),
-        member_first_work_day_row(state, member, id),
-        caption("Carryover"),
-        pensum_view::carryover_note(state, Person::Member(id)),
-        member_carryover_list(state, member),
-        row![Space::new().width(Length::Fill), recalc_btn],
-        caption(format!("Manual overtime adjustments ({year})")),
-        member_adjustment_list(state, member, year),
-        row![Space::new().width(Length::Fill), adj_toggle],
-    ]
-    .spacing(8);
-
-    if let Some(form) = state.team.adjustment_forms.get(&id) {
-        body = body.push(member_adjustment_form(form, id));
-    }
-
-    container(body)
-        .style(|_| container::Style {
-            background: Some(iced::Background::Color(SURFACE)),
-            border: iced::Border {
-                radius: 8.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        })
-        .padding(10)
-        .width(Length::Fill)
-        .into()
-}
-
-/// Team member card: the name row with the remove button.
-fn member_header(member: &TeamMember, id: i64) -> Row<'_, Message> {
-    row![
-        text(format!("{}  ·  #{id}", member.display_name))
-            .font(FONT_SEMIBOLD)
-            .size(14)
-            .color(TEXT_PRIMARY),
-        Space::new().width(Length::Fill),
-        delete_chip_btn(Message::Team(TeamMsg::RemoveMember(id))),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
-}
-
-/// Team member card: the first-work-day input row.
-fn member_first_work_day_row<'a>(
-    state: &'a EasyHarvest,
-    member: &'a TeamMember,
-    id: i64,
-) -> Row<'a, Message> {
-    let fwd_display = state
-        .team
-        .first_work_day_inputs
-        .get(&id)
-        .cloned()
-        .unwrap_or_else(|| member.first_work_day.map_or_default(Date::swiss));
-    row![
-        field_label("First work day"),
-        text_input("DD.MM.YYYY", &fwd_display)
-            .on_input(move |v| Message::Team(TeamMsg::FirstWorkDayInputChanged(id, v)))
-            .size(13)
-            .padding([6, 10])
-            .style(input_style)
-            .width(Length::Fixed(120.0)),
-        Space::new().width(Length::Fill),
-        outline_btn_sm("Save").on_press(Message::Team(TeamMsg::FirstWorkDaySave(id))),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
-}
-
-/// Team member card: the carryover rows, or a hint when there are none.
-fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Element<'a, Message> {
-    let id = member.harvest_user_id;
-    let who = Person::Member(id);
-    let carryover_rows: Vec<Element<Message>> = {
-        let newest_first = member.carryover.iter().rev();
-        newest_first
-            .map(|(&year, c)| {
-                row![
-                    caption(format!("{} → {}", year - 1, year)),
-                    text(format!("{} vac", state.carried_vacation_text(who, year, c)))
-                        .font(FONT_MEDIUM)
-                        .size(12)
-                        .color(TEXT_PRIMARY),
-                    text(format!("{}h OT", signed(c.overtime_hours, Decimals::One)))
-                        .font(FONT_MEDIUM)
-                        .size(12)
-                        .color(balance_color(c.overtime_hours, Decimals::One)),
-                    Space::new().width(Length::Fill),
-                    delete_chip_btn(Message::Team(TeamMsg::CarryoverDelete(id, year))),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .into()
-            })
-            .collect()
-    };
-
-    if carryover_rows.is_empty() {
-        caption("No carryover entries yet.").into()
-    } else {
-        column(carryover_rows).spacing(LIST_ROW_SPACING).into()
-    }
-}
-
-/// Team member card: the manual overtime adjustments of the year, or a hint when there are none.
-fn member_adjustment_list<'a>(
-    state: &EasyHarvest,
-    member: &'a TeamMember,
-    year: i32,
-) -> Element<'a, Message> {
-    let id = member.harvest_user_id;
-    let adjustments = member.overtime_adjustments.adjustments_for(year);
-    let adj_rows: Vec<Element<Message>> = adjustments
-        .iter()
-        .map(|a| {
-            row![
-                caption(a.date.clone()),
-                text(format!("{}h", signed(a.hours, Decimals::Two)))
-                    .font(FONT_MEDIUM)
-                    .size(12)
-                    .color(balance_color(a.hours, Decimals::Two)),
-                caption(&a.reason).width(Length::Fill),
-                delete_button(
-                    state,
-                    Person::Member(id),
-                    ListEntry::Adjustment(a.id),
-                    delete_chip_btn,
-                    Message::Team(TeamMsg::AdjDelete(id, a.id)),
-                ),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .into()
-        })
-        .collect();
-
-    if adj_rows.is_empty() {
-        caption("No manual adjustments.").into()
-    } else {
-        column(adj_rows).spacing(LIST_ROW_SPACING).into()
-    }
-}
-
-/// Team member card: the inline add-adjustment form with its error line.
-fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_, Message> {
-    let err = form.error.as_ref().map(|e| caption(e).color(DANGER));
-    column![
-        row![
-            text_input("DD.MM.YYYY", &form.date_input)
-                .on_input(move |v| Message::Team(TeamMsg::AdjDateChanged(id, v)))
-                .size(13)
-                .padding([6, 10])
-                .style(input_style)
-                .width(Length::FillPortion(1)),
-            text_input("Hours (+/-)", &form.hours_input)
-                .on_input(move |v| Message::Team(TeamMsg::AdjHoursChanged(id, v)))
-                .size(13)
-                .padding([6, 10])
-                .style(input_style)
-                .width(Length::FillPortion(1)),
-            text_input("Reason", &form.reason_input)
-                .on_input(move |v| Message::Team(TeamMsg::AdjReasonChanged(id, v)))
-                .size(13)
-                .padding([6, 10])
-                .style(input_style)
-                .width(Length::FillPortion(2)),
-            outline_btn_sm("Save").on_press(Message::Team(TeamMsg::AdjSubmit(id))),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center),
-        err,
-    ]
-    .spacing(4)
-    .into()
 }
 
 // ── Autostart section ─────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@ mod day_check;
 pub mod day_view;
 mod delete_question;
 mod extra_vacation_view;
+mod member_card_view;
 mod pensum_view;
 pub mod project_tracking_view;
 mod running_notice;
