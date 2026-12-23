@@ -1,5 +1,7 @@
 use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
-use super::{EasyHarvest, ListEntry, Message, Person, Task, TimeEntry, VACATION_TASK_SEARCH_ID};
+use super::{
+    EasyHarvest, ListEntry, Message, Page, Person, Task, TimeEntry, VACATION_TASK_SEARCH_ID,
+};
 use easy_harvest_core::time::Date;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
@@ -76,6 +78,8 @@ pub struct VacationSummary {
 #[derive(Debug, Clone)]
 pub struct VacationPageState {
     pub entries: Vec<TimeEntry>,
+    /// Whether `entries` are the last answer; without entries the page says which it is.
+    pub is_loaded: bool,
     pub year: i32,
     pub form: Option<VacationForm>,
     pub summary: Option<VacationSummary>,
@@ -89,6 +93,7 @@ impl VacationPageState {
     pub fn new(year: i32) -> Self {
         Self {
             entries: Vec::new(),
+            is_loaded: false,
             year,
             form: None,
             summary: None,
@@ -211,7 +216,8 @@ impl EasyHarvest {
         if r#gen != self.vacation_gen {
             return Task::none();
         }
-        self.loading = false;
+        self.end_loading(&Page::Vacation);
+        self.vacation.is_loaded = result.is_ok();
         self.note_outcome("Could not load the vacation", &result);
         match result {
             Ok(entries) => {

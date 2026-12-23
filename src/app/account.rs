@@ -285,6 +285,7 @@ impl EasyHarvest {
         self.account_requests.account += 1;
         self.forget_unsubmitted_weeks();
         self.harvest_user_id = None;
+        self.day_loaded = None;
         self.harvest_user_is_admin = false;
         self.impersonating = None;
         self.recompute_expected_hours();

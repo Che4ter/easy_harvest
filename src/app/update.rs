@@ -425,6 +425,15 @@ impl EasyHarvest {
 
     // ── Navigation / Date ────────────────────────────────────────────────────
 
+    /// After an answer for `page`: ends "Loading…", unless the open page waits for its own answer.
+    /// Viewing a member loads three pages at once.
+    pub(super) fn end_loading(&mut self, page: &Page) {
+        let has_own_answer = matches!(self.page, Page::Day | Page::Stats | Page::Vacation);
+        if self.page == *page || !has_own_answer {
+            self.loading = false;
+        }
+    }
+
     /// Fire the background load task appropriate for `page`, bumping that
     /// page's generation counter so stale in-flight responses are discarded.
     /// Without a known user the load asks for the profile instead (see
@@ -451,6 +460,7 @@ impl EasyHarvest {
                     self.vacation_gen += 1;
                     self.load_vacation_task()
                 } else {
+                    self.loading = false;
                     // The vacation tasks or the pensum may have changed.
                     if self.vacation.summary.is_some() {
                         self.recompute_vacation_summary();

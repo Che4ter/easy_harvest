@@ -318,6 +318,8 @@ pub struct EasyHarvest {
     pub favorites: Tracked<Favorites>,
     pub current_date: Date,
     pub entries: Vec<TimeEntry>,
+    /// The day `entries` are the answer for; without entries the page says whether it is the shown one.
+    day_loaded: Option<Date>,
     pub entry_form: Option<EntryForm>,
     /// Request numbers and the age of the running entry's hours.
     pub booking: BookingState,
@@ -558,6 +560,7 @@ impl EasyHarvest {
             favorites: stores.favorites,
             current_date: today,
             entries: Vec::new(),
+            day_loaded: None,
             entry_form: None,
             booking: BookingState::new(now_stamp),
             pending_delete: None,
@@ -729,6 +732,7 @@ impl EasyHarvest {
             favorites: Tracked::default(),
             current_date: today,
             entries: Vec::new(),
+            day_loaded: None,
             entry_form: None,
             booking: BookingState::new(now_stamp),
             pending_delete: None,

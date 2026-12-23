@@ -56,6 +56,7 @@ impl EasyHarvest {
         // Clear stale API-fetched data
         self.forget_assignments();
         self.entries.clear();
+        self.day_loaded = None;
         self.vacation = VacationPageState {
             // It goes on; a change of the account has already cleared it.
             booking: self.vacation.booking,

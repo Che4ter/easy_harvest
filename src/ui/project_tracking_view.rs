@@ -44,12 +44,11 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     ]
     .align_y(Alignment::Center);
 
-    let form_btn = if pt.form.is_some() {
-        outline_btn_sm("Cancel").on_press(Message::ProjectTracking(ProjectTrackingMsg::HideForm))
-    } else {
+    // "Cancel" is in the form: here the second click of a double click would close it again.
+    let form_btn = pt.form.is_none().then(|| {
         outline_btn_sm("+ Add manual budget")
             .on_press(Message::ProjectTracking(ProjectTrackingMsg::ShowForm))
-    };
+    });
     let search_row = row![
         search_field("Search project or client…", &pt.search, |text| {
             Message::ProjectTracking(ProjectTrackingMsg::SearchChanged(text))
@@ -702,8 +701,14 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
             suggestions,
             chips,
             error_el,
-            primary_btn("Save Budget")
-                .on_press(Message::ProjectTracking(ProjectTrackingMsg::FormSubmit)),
+            row![
+                primary_btn("Save Budget")
+                    .on_press(Message::ProjectTracking(ProjectTrackingMsg::FormSubmit)),
+                card_btn_sm("Cancel")
+                    .on_press(Message::ProjectTracking(ProjectTrackingMsg::HideForm)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ]
         .spacing(8),
     )

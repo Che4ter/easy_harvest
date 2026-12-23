@@ -1,5 +1,5 @@
 use super::startup::append_banner_once;
-use super::{EasyHarvest, HolidayStats, ListEntry, Message, Person, Task, YearBalance};
+use super::{EasyHarvest, HolidayStats, ListEntry, Message, Page, Person, Task, YearBalance};
 use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
@@ -168,7 +168,7 @@ impl EasyHarvest {
         if r#gen != self.stats_gen {
             return Task::none();
         }
-        self.loading = false;
+        self.end_loading(&Page::Stats);
         // The banner has the notice about the history already, or gets it as it is elsewhere.
         if let (Err(e), Some(notice)) = (&result, self.history_notice())
             && e == notice

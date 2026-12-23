@@ -1,6 +1,7 @@
 use super::entry_save::{CreatedEntry, SaveError, SaveRequest};
 use super::{
-    AssignmentsLoad, Date, EasyHarvest, Message, ProjectAssignment, RunningSince, Task, TimeEntry,
+    AssignmentsLoad, Date, EasyHarvest, Message, Page, ProjectAssignment, RunningSince, Task,
+    TimeEntry,
 };
 
 // ── Entry form ──────────────────────────────────────────────────────────────
@@ -275,6 +276,16 @@ impl EasyHarvest {
         }
     }
 
+    /// What the day page says in the place of its entries while Harvest has not told them.
+    pub(crate) fn day_note(&self) -> Option<&'static str> {
+        let is_missing = self.client.is_some() && self.day_loaded != Some(self.current_date);
+        if self.loading {
+            Some("Loading\u{2026}")
+        } else {
+            (self.entries.is_empty() && is_missing).then_some("Not loaded.")
+        }
+    }
+
     fn on_entries_loaded(
         &mut self,
         r#gen: u64,
@@ -283,7 +294,8 @@ impl EasyHarvest {
         if r#gen != self.entries_gen {
             return Task::none();
         }
-        self.loading = false;
+        self.end_loading(&Page::Day);
+        self.day_loaded = result.is_ok().then_some(self.current_date);
         self.pending_delete = None;
         self.note_outcome("Could not load the day", &result);
         let Ok(entries) = result else {

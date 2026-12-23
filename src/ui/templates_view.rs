@@ -95,7 +95,12 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
             .padding([8, 10])
             .style(input_style),
         error,
-        save_btn,
+        row![
+            save_btn,
+            card_btn_sm("Cancel").on_press(Message::Settings(SettingsMsg::TemplateAddCancel)),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
     ]
     .spacing(8)
     .into()
@@ -126,15 +131,9 @@ fn template_move_btn(label: &str, msg: Option<SettingsMsg>) -> Element<'_, Messa
 }
 
 pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
-    let header_btn: Element<Message> = if state.template_form.open {
-        card_btn_sm("Cancel")
-            .on_press(Message::Settings(SettingsMsg::TemplateAddCancel))
-            .into()
-    } else {
-        primary_btn("+ Add")
-            .on_press(Message::Settings(SettingsMsg::TemplateAddOpen))
-            .into()
-    };
+    // "Cancel" is in the form: here the second click of a double click would close it again.
+    let header_btn = (!state.template_form.open)
+        .then(|| primary_btn("+ Add").on_press(Message::Settings(SettingsMsg::TemplateAddOpen)));
 
     let heading_row = row![
         section_heading("Entry Templates"),

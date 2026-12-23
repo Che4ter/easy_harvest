@@ -67,6 +67,7 @@ async fn the_statistics_page_ends_loading_with_the_reason() {
     let dir = folder("missing");
     let mut app = started(dir.path());
     app.error_banner = None;
+    app.page = Page::Stats;
     app.loading = true;
     let task = app.load_stats_task();
     for message in super::super::super::harvest_stub::messages(task).await {

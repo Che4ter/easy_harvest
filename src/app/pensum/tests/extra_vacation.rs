@@ -519,6 +519,7 @@ async fn a_viewed_member_shows_their_days_without_buttons() {
 async fn the_vacation_page_says_that_the_carryover_is_being_updated() {
     let dir = old_folder();
     let mut app = page_of(dir.path(), 2024);
+    app.vacation.is_loaded = true;
     let note = "Carryover is being updated";
     assert_eq!(count(&shown(&app).await, note), 0);
     enter(&mut app, Person::Own, "5", "ten years of testing");

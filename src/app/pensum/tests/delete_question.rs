@@ -174,6 +174,7 @@ fn opened(dir: &Path, list: &List) -> EasyHarvest {
     app.page = list.page.clone();
     (app.vacation.year, app.overtime_year) = (2025, 2025);
     app.project_tracking.year = 2025;
+    app.recompute_vacation_summary();
     app
 }
 

@@ -8,9 +8,11 @@ use crate::logging::capture::capture_log;
 use easy_harvest_core::time::Zone;
 use easy_harvest_harvest::client::HarvestClient;
 
+mod add_buttons;
 mod buttons;
 mod day;
 mod member_card;
+mod not_loaded;
 mod overtime;
 mod projects;
 mod symbols;

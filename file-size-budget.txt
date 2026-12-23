@@ -1,2 +1,2 @@
 # Non-test lines per file over 800 (RSDESIGN-15); only ever lowered. See tests/file_size.rs.
-src/ui/day_view.rs 1300
+src/ui/day_view.rs 1295
