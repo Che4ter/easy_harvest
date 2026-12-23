@@ -58,7 +58,13 @@ Time-entry requests always name a user: Harvest answers one without a user id wi
 everybody's entries. `own_requests` (`src/app/tasks.rs`) is the one guard. While the profile is
 not known, a page load asks for it first, and its arrival loads the open page. A profile that did
 not load, as after a start without a network, is asked for again once a minute and when the tray
-icon is clicked (`retry_profile` in `src/app/account.rs`).
+icon is clicked (`retry_profile` in `src/app/account.rs`). With a known user the clock asks for the
+shown day in the same way when its load failed (`retry_day` in `src/app/entries.rs`).
+
+What the clock tries again would bring back a line of the red banner that the user has closed. So
+closed lines are kept until the user does something new, and for these causes the banner leaves
+them out until it has worked once or another cause comes (`note_repeated` and `by_clock` in
+`src/app/banner.rs`).
 
 ## Carryover jobs
 
@@ -93,7 +99,8 @@ A new day starts the jobs of everybody as a start does, so what was booked late 
 although the app stays in the tray for weeks. For an older year only the app's own bookings are
 known: `follow_own_booking` (`src/app/late_booking.rs`) marks their year and starts the user's job.
 A carryover taken over from an older version stays in both cases. After an own booking before it
-the banner says that it does not count and that "Recalculate All" counts it.
+the banner says that it does not count and that "Recalculate All" counts it. The line goes as soon
+as that carryover was calculated in any way. A deletion that Harvest refuses gives no line.
 
 Each result also notes what its year was calculated with (`calculated_with`): the pensum of the
 year, the extra vacation days, the sum of the adjustments, the vacation tasks (of a member without
@@ -392,7 +399,8 @@ booked in part without a word. `src/app/leaving.rs` therefore holds the end back
 3. After every message `leave_when_done` looks whether the last change is through and then ends the
    app. If the change failed, the app stays open, because its error would close with the window, and
    the banner says why, with the days that are still booked: the form or the list with the error can
-   be on another page.
+   be on another page. A downloaded version is kept: it waits for the form with the error, and
+   without one for the user to press "Restart now".
 4. When 60 seconds pass without a step, the app ends all the same, and after 5 minutes in any case.
    A step is a day that is booked or taken back, or an answer to a correction (`Steps`). The log then
    says that the last answer is missing and that the change may be there in part. Nothing about it is
@@ -466,8 +474,10 @@ whether it is shown.
 3. `Message::UpdateDownloaded` checks the bytes against the release's SHA-256
    digest. A mismatch ends in `UpdateState::Failed`; a match moves to
    `Installing`, once no booking is under way any more (see above) and no form is open, because
-   the restart would take away what is typed. The banner says so, and its button "Restart now"
-   does not wait for the form (`must_update_wait`, `on_update_pressed` in `src/app/leaving.rs`).
+   the restart would take away what is typed. The banner names the page with the form, and its
+   button "Restart now" does not wait for it (`page_with_form`, `on_update_pressed` in
+   `src/app/leaving.rs`). The forms of members count in team lead mode only: without it nobody finds
+   them.
 4. `install_and_relaunch` writes and syncs a temporary file next to the executable, swaps
    it in by renaming (`easy_harvest_update::swap`; the previous version stays as
    `<name>.old`), starts the new process and watches it for three seconds; on success the
