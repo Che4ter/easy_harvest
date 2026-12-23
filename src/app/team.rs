@@ -511,6 +511,9 @@ impl EasyHarvest {
             return Task::none();
         }
         let adj_year = validated.date.year();
+        if !self.mark_adjusted_year(Person::Member(id), adj_year) {
+            return Task::none();
+        }
         if let Some(member) = self.team_settings.member_mut(id) {
             let adj_id = member.overtime_adjustments.next_id;
             member.overtime_adjustments.next_id += 1;
@@ -537,27 +540,38 @@ impl EasyHarvest {
             }
         }
         self.team.adjustment_forms.remove(&id);
-        Task::done(Message::Team(TeamMsg::Refresh))
+        self.follow_adjusted_year(
+            Person::Member(id),
+            adj_year,
+            Message::Team(TeamMsg::Refresh),
+        )
     }
 
-    /// Deletes the member's overtime adjustment, restoring it if the save fails, and refreshes the team.
+    /// Deletes the member's overtime adjustment, restoring it if the save fails, and refreshes the
+    /// team. Right after midnight on 31 December the card still shows those of last year.
     fn on_team_adj_delete(&mut self, id: i64, adj_id: u64) -> Task<Message> {
         if !self.is_still_in_team_or_warn(Person::Member(id)) {
             return Task::none();
         }
-        let current_year = self.now.date().year();
-        let removed: Vec<_> = self.team_settings.member(id).map_or_default(|m| {
-            m.overtime_adjustments
-                .adjustments_for(current_year)
-                .iter()
-                .filter(|a| a.id == adj_id)
-                .cloned()
-                .collect()
+        let years = self
+            .team_settings
+            .member(id)
+            .map(|m| &m.overtime_adjustments.years);
+        let found = years.into_iter().flatten().rev().find_map(|(&year, all)| {
+            let adjustment = all.iter().find(|a| a.id == adj_id)?;
+            Some((year, adjustment.clone()))
         });
+        let Some((year, removed)) = found else {
+            // Another computer deleted it.
+            return Task::done(Message::Team(TeamMsg::Refresh));
+        };
+        if !self.mark_adjusted_year(Person::Member(id), year) {
+            return Task::none();
+        }
         if let Some(member) = self.team_settings.member_mut(id) {
             member
                 .overtime_adjustments
-                .adjustments_for_mut(current_year)
+                .adjustments_for_mut(year)
                 .retain(|a| a.id != adj_id);
         }
         if !self.save_team_or_warn() {
@@ -565,12 +579,12 @@ impl EasyHarvest {
             if let Some(member) = self.team_settings.member_mut(id) {
                 member
                     .overtime_adjustments
-                    .adjustments_for_mut(current_year)
-                    .extend(removed);
+                    .adjustments_for_mut(year)
+                    .push(removed);
             }
             return Task::none();
         }
-        Task::done(Message::Team(TeamMsg::Refresh))
+        self.follow_adjusted_year(Person::Member(id), year, Message::Team(TeamMsg::Refresh))
     }
 
     /// Loads the user directory from the cache or from Harvest, for admins only.

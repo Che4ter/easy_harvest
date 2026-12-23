@@ -3,7 +3,7 @@
 use super::*;
 
 /// The user and Sam since 2020 with one hour of overtime a year, all years calculated.
-async fn one_hour_a_year(dir: &Path) -> EasyHarvest {
+pub(super) async fn one_hour_a_year(dir: &Path) -> EasyHarvest {
     let full_time = Pensum::constant(pct(100.0));
     let (url, _) =
         stub(move |request, _| entry_list(&worked(&full_time, asked(request).1, 1.0, 25)));
@@ -36,7 +36,7 @@ fn delete(app: &mut EasyHarvest, who: Person, year: i32) -> Task<Message> {
 
 /// The overtime carried into 2021 to 2025, and no mark.
 #[track_caller]
-fn assert_years(app: &EasyHarvest, who: Person, hours: [f64; 5]) {
+pub(super) fn assert_years(app: &EasyHarvest, who: Person, hours: [f64; 5]) {
     let found = [2021, 2022, 2023, 2024, 2025]
         .map(|year| app.year_inputs(who, year).unwrap().carried.overtime_hours);
     let is_right = found.iter().zip(&hours).all(|(a, b)| (a - b).abs() < 1e-6);

@@ -1,4 +1,4 @@
-use super::{EasyHarvest, HolidayStats, Message, Task, YearBalance};
+use super::{EasyHarvest, HolidayStats, Message, Person, Task, YearBalance};
 use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
@@ -239,6 +239,7 @@ impl EasyHarvest {
     }
 
     /// Saves a new overtime adjustment, undoing it if the save fails, and refreshes the statistics.
+    /// One of a past year calculates the years after it again.
     fn on_stats_adj_submit(&mut self) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
@@ -258,6 +259,9 @@ impl EasyHarvest {
         };
 
         let year = self.overtime_year;
+        if !self.mark_adjusted_year(Person::Own, year) {
+            return Task::none();
+        }
         let id = self.overtime_adjustments.next_id;
         self.overtime_adjustments.next_id += 1;
         self.overtime_adjustments.adjustments_for_mut(year).push(
@@ -283,16 +287,19 @@ impl EasyHarvest {
             return Task::none();
         }
         self.overtime_adj_form = None;
-
-        Task::done(Message::Stats(StatsMsg::Refresh))
+        self.follow_adjusted_year(Person::Own, year, Message::Stats(StatsMsg::Refresh))
     }
 
     /// Deletes the overtime adjustment, restoring it if the save fails, and refreshes the statistics.
+    /// One of a past year calculates the years after it again.
     fn on_stats_adj_delete(&mut self, id: u64) -> Task<Message> {
         if self.impersonating.is_some() {
             return Task::none();
         }
         let year = self.overtime_year;
+        if !self.mark_adjusted_year(Person::Own, year) {
+            return Task::none();
+        }
         // Stash the item before removing it so we can roll back on save failure.
         let removed: Vec<_> = self
             .overtime_adjustments
@@ -316,7 +323,6 @@ impl EasyHarvest {
             self.error_banner = Some(format!("Failed to save adjustments: {e}"));
             return Task::none();
         }
-        // Refresh stats to reflect the deletion
-        Task::done(Message::Stats(StatsMsg::Refresh))
+        self.follow_adjusted_year(Person::Own, year, Message::Stats(StatsMsg::Refresh))
     }
 }

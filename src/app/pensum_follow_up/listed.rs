@@ -212,21 +212,28 @@ pub(super) fn booking_lines(bookings: &[StaleBooking], hours: &WorkHours) -> Vec
 }
 
 /// The adjustments and the typed carryovers from `year` on, with what the user sees elsewhere.
+/// No page changes the adjustments before `first_editable`.
 pub(super) fn by_hand_lines(
     year: i32,
+    first_editable: i32,
     adjustments: &OvertimeAdjustmentStore,
     carryover: &BTreeMap<i32, YearCarryover>,
     hours: &WorkHours,
 ) -> Vec<String> {
-    let adjusted = adjustments.years.range(year..).flat_map(|(_, all)| all);
-    let adjusted = adjusted.map(|adjustment| {
+    let adjusted = adjustments.years.range(year..);
+    let adjusted = adjusted.flat_map(|(year, all)| all.iter().map(move |one| (*year, one)));
+    let adjusted = adjusted.map(|(year, adjustment)| {
         let date = Date::parse_iso(&adjustment.date);
         let date = date.map_or_else(|| adjustment.date.clone(), Date::swiss);
         let (hours, reason) = (adjustment.hours, &adjustment.reason);
-        format!(
+        let mut line = format!(
             "Adjustment of {date}: {}h ({reason})",
             signed(hours, Decimals::Two)
-        )
+        );
+        if year < first_editable {
+            line.push_str(". The app cannot change it.");
+        }
+        line
     });
     let typed = carryover.range(year..).filter(|(_, c)| c.is_user_defined);
     let typed = typed.map(|(&into, c)| {

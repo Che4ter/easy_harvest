@@ -276,6 +276,47 @@ impl EasyHarvest {
         Ok(self.start_carryover_job(Person::Own))
     }
 
+    /// Before an adjustment of `who` in `year` is changed: marks a past year. Returns `false` when
+    /// that could not be saved, and the banner says why.
+    pub(super) fn mark_adjusted_year(&mut self, who: Person, year: i32) -> bool {
+        year >= self.now.date().year()
+            || self.change_history_or_warn(|history| {
+                if let Some(person) = entry_mut(history, who) {
+                    mark_from(person, Some(year));
+                }
+            })
+    }
+
+    /// After that change was saved: calculates the years after a past one again and sends
+    /// `refresh` to the page.
+    pub(super) fn follow_adjusted_year(
+        &mut self,
+        who: Person,
+        year: i32,
+        refresh: Message,
+    ) -> Task<Message> {
+        let job = if year < self.now.date().year() {
+            self.start_carryover_job(who)
+        } else {
+            Task::none()
+        };
+        Task::batch([Task::done(refresh), job])
+    }
+
+    /// Takes over the adjustments of `who` that another computer changed, so a job counts them.
+    fn take_over_adjustments(&mut self, who: Person) {
+        match who {
+            Person::Own => {
+                let data_dir = &self.settings.data_dir;
+                if let Err(e) = self.overtime_adjustments.take_over(data_dir) {
+                    // Without an adjustment there is no file.
+                    tracing::debug!(error = %e, "the adjustments were not taken over");
+                }
+            }
+            Person::Member(_) => self.take_over_team(),
+        }
+    }
+
     /// Removes the carryover into `year`, typed or computed, and calculates it and the years
     /// after it again.
     pub(super) fn on_carryover_delete(&mut self, who: Person, year: i32) -> Task<Message> {
@@ -446,6 +487,7 @@ impl EasyHarvest {
         if is_too_early || !self.can_change_carryover() {
             return Task::none();
         }
+        self.take_over_adjustments(who);
         self.refresh_when_outdated(who);
         if !self.mark_when_outdated(who) {
             return Task::none();

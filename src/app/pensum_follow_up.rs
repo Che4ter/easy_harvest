@@ -197,7 +197,13 @@ impl EasyHarvest {
             self.first_changed_day(who, before, after),
             self.entered_by_hand(who),
         ) {
-            listed.by_hand = by_hand_lines(first.year(), adjustments, carryover, after);
+            // The card of a member has only those of this year.
+            let first_editable = match who {
+                Person::Own => i32::MIN,
+                Person::Member(_) => self.now.date().year(),
+            };
+            let year = first.year();
+            listed.by_hand = by_hand_lines(year, first_editable, adjustments, carryover, after);
         }
         let hint = match who {
             Person::Own if self.impersonating.is_none() => None,

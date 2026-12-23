@@ -961,6 +961,7 @@ async fn the_statistics_page_stores_no_carryover() {
     }
 }
 
+mod adjusted;
 mod typed;
 mod vacation_days;
 mod warning;

@@ -480,7 +480,8 @@ async fn what_was_entered_by_hand_in_the_affected_years_is_named_with_year_and_v
 
     changed(&mut app, SAM, "01.07.2024", "80").await;
     let sam = app.pensum_follow_up(SAM).unwrap();
-    assert_eq!(sam.by_hand, ["Adjustment of 31.12.2024: +4.00h (Pensum)"]);
+    let past = "Adjustment of 31.12.2024: +4.00h (Pensum). The app cannot change it.";
+    assert_eq!(sam.by_hand, [past]);
     assert_eq!(sent(&log), []);
 }
 
