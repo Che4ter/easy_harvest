@@ -1370,6 +1370,39 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
     assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
 }
 
+/// Typed while the detection was running, or from the data folder that was chosen meanwhile.
+#[test]
+fn a_detected_first_work_day_does_not_replace_a_known_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.team_settings.members.push(team_member(7, "Chell"));
+    let typed = TeamMsg::FirstWorkDayInputChanged(7, "01.02.2024".into());
+    let detected = || TeamMsg::FirstWorkDayDetected(7, Ok(Date::new(2026, 3, 17)));
+    for msg in [typed, TeamMsg::FirstWorkDaySave(7), detected()] {
+        drop(app.update_team(msg));
+    }
+    let known = Date::new(2024, 2, 1);
+    assert_eq!(app.team_settings.member(7).unwrap().first_work_day, known);
+    let saved = easy_harvest_store::team::load(dir.path()).0;
+    assert_eq!(saved.member(7).unwrap().first_work_day, known);
+}
+
+/// The day is stored, but what the user is typing is not taken from them.
+#[test]
+fn a_detected_first_work_day_leaves_the_field_that_is_being_typed_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.team_settings.members.push(team_member(7, "Chell"));
+    let typed = TeamMsg::FirstWorkDayInputChanged(7, "01.02.20".into());
+    let day = Date::new(2025, 1, 6);
+    for msg in [typed, TeamMsg::FirstWorkDayDetected(7, Ok(day))] {
+        drop(app.update_team(msg));
+    }
+    assert_eq!(app.team_settings.member(7).unwrap().first_work_day, day);
+    let field = app.team.first_work_day_inputs.get(&7);
+    assert_eq!(field.map(String::as_str), Some("01.02.20"));
+}
+
 #[test]
 fn first_work_day_detected_none_leaves_member_unset_without_error() {
     let dir = tempfile::tempdir().unwrap();

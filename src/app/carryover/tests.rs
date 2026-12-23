@@ -888,6 +888,7 @@ async fn a_detected_first_work_day_calculates_the_years_since() {
     let (url, _) =
         stub(move |request, _| entry_list(&worked(&full_time, asked(request).1, 1.0, 25)));
     let mut app = app(dir.path(), &url, 2020);
+    app.team_settings.members[0].first_work_day = None;
     know(&mut app, SAM, &[(2021, result(5.0, 5.0))]);
     let typed = YearCarryover {
         overtime_hours: 99.0,

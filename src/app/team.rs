@@ -440,7 +440,8 @@ impl EasyHarvest {
         self.set_member_first_work_day(id, parsed)
     }
 
-    /// Stores the detected first work day; no entries yet is not an error.
+    /// Stores the detected first work day of a member who has none yet; no entries yet is not an
+    /// error. What the user is typing stays in the field.
     fn on_team_first_work_day_detected(
         &mut self,
         id: i64,
@@ -448,7 +449,15 @@ impl EasyHarvest {
     ) -> Task<Message> {
         match result {
             Ok(Some(date)) if self.is_still_in_team(Person::Member(id)) => {
-                self.set_member_first_work_day(id, Some(date))
+                let member = self.team_settings.member(id);
+                if member.is_some_and(|m| m.first_work_day.is_some()) {
+                    return Task::none();
+                }
+                let typed = self.team.first_work_day_inputs.get(&id).cloned();
+                let task = self.set_member_first_work_day(id, Some(date));
+                let typed = typed.map(|text| (id, text));
+                self.team.first_work_day_inputs.extend(typed);
+                task
             }
             // No entries yet — expected for a brand-new hire, not an error.
             Ok(_) => Task::none(),
