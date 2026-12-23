@@ -1,7 +1,7 @@
 use super::account::AccountRequest;
 use super::{
-    AssignmentsLoad, CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page, Task,
-    TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
+    AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page,
+    Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window, window_settings,
 };
 
 // ── Date picker state ───────────────────────────────────────────────────────
@@ -46,7 +46,8 @@ impl EasyHarvest {
         let vacation = self.follow_vacation_scopes();
         let directory = self.follow_directory();
         let update = self.follow_update_channel();
-        Task::batch([task, left, vacation, directory, update])
+        let bookings = self.follow_stale_bookings();
+        Task::batch([task, left, vacation, directory, update, bookings])
     }
 
     fn update_by_clock(&mut self, message: Message) -> Task<Message> {
@@ -102,6 +103,9 @@ impl EasyHarvest {
 
             // ── Project Tracking ──
             Message::ProjectTracking(msg) => self.update_project_tracking(msg),
+
+            // ── Bookings ──
+            Message::Bookings(msg) => self.update_bookings(msg),
 
             // ── Team ──
             Message::Team(msg) => self.update_team(msg),
@@ -448,6 +452,7 @@ impl EasyHarvest {
                 };
                 Task::batch([manual, managed])
             }
+            Page::Bookings => self.open_bookings(),
             Page::Team => {
                 // Team page tracks loading per-member (`TeamMemberStats::loading`),
                 // not via the global `self.loading` flag, so we don't set it here —
@@ -460,8 +465,12 @@ impl EasyHarvest {
     }
 
     /// Switches the page, dismissing open forms, and loads its data; the load waits until the current user is known.
-    fn on_page_changed(&mut self, page: Page) -> Task<Message> {
-        if self.impersonating.is_some() && matches!(page, Page::Billable | Page::ProjectTracking) {
+    pub(super) fn on_page_changed(&mut self, page: Page) -> Task<Message> {
+        let is_own_only = matches!(
+            page,
+            Page::Billable | Page::ProjectTracking | Page::Bookings
+        );
+        if self.impersonating.is_some() && is_own_only {
             return Task::none();
         }
         // ensure the date-picker popup is always dismissed when the
@@ -591,7 +600,7 @@ fn chooses_date(message: &Message) -> bool {
         message,
         Message::Nav(
             NavMsg::DatePrev | NavMsg::DateNext | NavMsg::DateToday | NavMsg::DatePickerSelect(_)
-        )
+        ) | Message::Bookings(BookingsMsg::DayOpened(_))
     )
 }
 

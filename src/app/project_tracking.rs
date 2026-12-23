@@ -170,7 +170,7 @@ pub enum ProjectTrackingMsg {
     NameChanged(String),
     BudgetHoursChanged(String),
     ProjectQueryChanged(String),
-    ProjectSelected(usize),
+    ProjectSelected(i64),
     ProjectRemoved(i64),
     ScopeChanged(BudgetScope),
     FormSubmit,
@@ -259,8 +259,8 @@ impl EasyHarvest {
                 self.on_project_tracking_project_query_changed(v)
             }
 
-            ProjectTrackingMsg::ProjectSelected(idx) => {
-                self.on_project_tracking_project_selected(idx)
+            ProjectTrackingMsg::ProjectSelected(id) => {
+                self.on_project_tracking_project_selected(id)
             }
 
             ProjectTrackingMsg::ProjectRemoved(pid) => {
@@ -504,17 +504,12 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn on_project_tracking_project_selected(&mut self, idx: usize) -> Task<Message> {
-        if let Some(f) = &mut self.project_tracking.form {
-            if let Some(a) = self.assignments.iter().filter(|a| a.is_active).nth(idx) {
-                let pid = a.project.id;
-                if !f.selected_projects.iter().any(|(id, _, _)| *id == pid) {
-                    f.selected_projects
-                        .push((pid, a.project.name.clone(), a.client.name.clone()));
-                }
-            }
-            f.project_query.clear();
-            f.error = None;
+    fn on_project_tracking_project_selected(&mut self, id: i64) -> Task<Message> {
+        if let Some(mut form) = self.project_tracking.form.take() {
+            form.selected_projects = self.with_project(form.selected_projects, id);
+            form.project_query.clear();
+            form.error = None;
+            self.project_tracking.form = Some(form);
         }
         Task::none()
     }

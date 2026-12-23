@@ -2,7 +2,7 @@ use iced::widget::{button, container, row, text};
 use iced::{self, Color, Element, Subscription, Task, Theme, font, keyboard, window};
 
 use crate::ui::{
-    ACCENT, BACKGROUND, DANGER, SUCCESS, TEXT_PRIMARY, billable_view, day_view,
+    ACCENT, BACKGROUND, DANGER, SUCCESS, TEXT_PRIMARY, billable_view, bookings_view, day_view,
     project_tracking_view, settings_view, stats_view, team_view, vacation_view,
 };
 use easy_harvest_core::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, UpdateTimeEntry};
@@ -30,6 +30,7 @@ mod account;
 mod assignments;
 mod billable;
 mod booked_hours;
+mod bookings;
 mod budget_form;
 mod carryover;
 mod carryover_form;
@@ -48,6 +49,7 @@ mod pensum;
 mod pensum_follow_up;
 mod person;
 mod profile;
+mod project_choice;
 mod project_search;
 mod project_tracking;
 mod report;
@@ -77,6 +79,7 @@ mod work_day_save;
 pub use assignments::AssignmentsLoad;
 pub use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub use booked_hours::BookingState;
+pub use bookings::{BookingsMsg, BookingsPageState, Load, Period, PersonChoice};
 pub use budget_form::BudgetForm;
 pub(crate) use connect::ConnectForm;
 use connect::Hosts;
@@ -92,6 +95,7 @@ pub use pensum::{
 pub use pensum_follow_up::{CorrectionStep, Group};
 pub use person::Person;
 pub(crate) use profile::percentage_text;
+pub(crate) use project_choice::{project_label, project_name};
 pub use project_tracking::{
     BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };
@@ -129,6 +133,7 @@ pub enum Page {
     Vacation,
     Billable,
     ProjectTracking,
+    Bookings,
     Team,
 }
 
@@ -179,6 +184,7 @@ pub enum Message {
 
     // Project Tracking
     ProjectTracking(ProjectTrackingMsg),
+    Bookings(BookingsMsg),
 
     // Team
     Team(TeamMsg),
@@ -340,6 +346,7 @@ pub struct EasyHarvest {
     pub vacation: VacationPageState,
     pub billable: BillablePageState,
     pub project_tracking: ProjectTrackingPageState,
+    pub bookings: Box<BookingsPageState>,
     pub team_settings: Tracked<easy_harvest_core::state::team::TeamSettings>,
     pub team: TeamPageState,
     /// The pensum history of the user and the team members, with their computed carryover.
@@ -512,17 +519,16 @@ impl EasyHarvest {
         #[cfg(not(target_os = "macos"))]
         let initial_tray_phase = stores.work_day_store.get_or_default(today).phase();
 
-        let update_schedule = UpdateSchedule::new(&settings, now_stamp);
-
         let mut state = Self {
             page: Page::Settings,
             clock: Clock::System,
             now,
             now_stamp,
             zone,
-            // Both borrow `settings`, so they come before it moves in.
+            // They borrow `settings`, so they come before it moves in.
             error_banner: join_notices(stores.banner, logging.check_data_dir(&settings.data_dir)),
             settings_form: initial_settings_form(&settings, today),
+            update_schedule: UpdateSchedule::new(&settings, now_stamp),
             connect: ConnectForm::new(&settings.account_id),
             hosts: Hosts::Harvest,
             settings,
@@ -565,13 +571,13 @@ impl EasyHarvest {
             vacation: VacationPageState::new(today.year()),
             date_picker: DatePickerState::new(today),
             billable: BillablePageState::new(today.year()),
+            bookings: Box::default(),
             project_tracking: stores.project_tracking,
             team_settings: stores.team_settings,
             pensum: stores.pensum,
             team: TeamPageState::new(),
             window_id: None,
             update_state: UpdateState::Idle,
-            update_schedule,
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
@@ -757,6 +763,7 @@ impl EasyHarvest {
             midnight: MidnightState::new(today),
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
+            bookings: Box::default(),
             project_tracking: ProjectTrackingPageState::new(data_dir, today.year(), today).0,
             team_settings,
             team: TeamPageState::new(),

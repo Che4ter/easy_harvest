@@ -68,6 +68,29 @@ async fn current_user_request_carries_path_and_auth_and_parses() {
     );
 }
 
+/// Without a user, so that a manager gets the entries of everybody.
+#[tokio::test]
+async fn the_entries_of_a_project_are_asked_for_between_two_dates() {
+    for (from, to, path) in [
+        (
+            Some("2026-06-01"),
+            Some("2026-06-30"),
+            "/time_entries?project_id=17&from=2026-06-01&to=2026-06-30&page=1",
+        ),
+        (None, None, "/time_entries?project_id=17&page=1"),
+    ] {
+        let (url, head) = one_shot_stub(r#"{"time_entries":[],"total_pages":1}"#).unwrap();
+        let client = HarvestClient::for_stub(&ApiToken::new("tok-1"), "4242", &url).unwrap();
+        let entries = client.list_all_project_time_entries(17, from, to).await;
+        assert!(entries.unwrap().is_empty());
+        let head = head.recv().unwrap();
+        assert_eq!(
+            head.lines().next(),
+            Some(format!("GET {path} HTTP/1.1").as_str())
+        );
+    }
+}
+
 #[tokio::test]
 async fn running_entry_request_asks_for_the_users_running_timer() {
     let (url, head) = one_shot_stub(

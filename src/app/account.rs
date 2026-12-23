@@ -134,6 +134,7 @@ impl EasyHarvest {
         let (project_tracking, problems) =
             ProjectTrackingPageState::new(&self.settings.data_dir, cur_year, cur_today);
         self.project_tracking = project_tracking;
+        *self.bookings = self.bookings.for_next_account();
         self.template_form = TemplateFormState::default();
         self.year_balance = None;
         self.holiday_stats = None;

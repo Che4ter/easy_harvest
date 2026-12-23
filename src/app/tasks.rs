@@ -514,7 +514,7 @@ impl EasyHarvest {
                         None
                     };
                     let mut entries = client
-                        .list_all_project_time_entries(project_id, from.as_deref())
+                        .list_all_project_time_entries(project_id, from.as_deref(), None)
                         .await
                         .map_err(|e| super::report(&e))?;
                     if personal {

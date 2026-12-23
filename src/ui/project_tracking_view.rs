@@ -5,13 +5,13 @@ use iced::widget::{
 };
 use iced::{Alignment, Color, Element, Length};
 
+use super::project_picker;
 use super::search_field::search_field;
 use super::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
-    badge, caption, card_btn_sm, card_style, delete_chip_btn, dropdown_container_style,
-    field_label, format_hhmm, input_style, nav_arrow_btn, outline_btn_sm, primary_btn,
-    progress_bar, refresh_btn, section_heading, stacked_progress_bar, suggestion_btn_style,
+    badge, caption, card_btn_sm, card_style, field_label, format_hhmm, input_style, nav_arrow_btn,
+    outline_btn_sm, primary_btn, progress_bar, refresh_btn, section_heading, stacked_progress_bar,
     toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{
@@ -600,6 +600,15 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
         Space::new().into()
     };
 
+    let offered = state.offered_projects(&form.project_query, &form.selected_projects);
+    let suggestions = project_picker::suggestions(&offered, |id| {
+        Message::ProjectTracking(ProjectTrackingMsg::ProjectSelected(id))
+    });
+    let chips = project_picker::chips(&form.selected_projects, |id| {
+        Message::ProjectTracking(ProjectTrackingMsg::ProjectRemoved(id))
+    })
+    .unwrap_or_else(|| caption("No projects selected").into());
+
     container(
         column![
             section_heading(title),
@@ -622,8 +631,8 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
                 .style(input_style)
                 .size(13)
                 .padding([8, 10]),
-            project_suggestions(state, form),
-            selected_project_chips(form),
+            suggestions,
+            chips,
             error_el,
             primary_btn("Save Budget")
                 .on_press(Message::ProjectTracking(ProjectTrackingMsg::FormSubmit)),
@@ -634,90 +643,6 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
     .padding(14)
     .width(Length::Fill)
     .into()
-}
-
-/// Budget form: dropdown of active projects matching the search query, empty while the query is.
-fn project_suggestions<'a>(state: &'a EasyHarvest, form: &BudgetForm) -> Element<'a, Message> {
-    let query = form.project_query.to_lowercase();
-    let selected_ids: Vec<i64> = form
-        .selected_projects
-        .iter()
-        .map(|(id, _, _)| *id)
-        .collect();
-    let suggestions: Vec<(usize, &str, &str)> = state
-        .assignments
-        .iter()
-        .filter(|a| a.is_active)
-        .enumerate()
-        .filter(|(_, a)| !selected_ids.contains(&a.project.id))
-        .filter(|(_, a)| {
-            !query.is_empty()
-                && (a.project.name.to_lowercase().contains(&query)
-                    || a.client.name.to_lowercase().contains(&query))
-        })
-        .take(6)
-        .map(|(i, a)| (i, a.project.name.as_str(), a.client.name.as_str()))
-        .collect();
-
-    if suggestions.is_empty() {
-        Space::new().into()
-    } else {
-        let items: Vec<Element<Message>> = suggestions
-            .iter()
-            .map(|&(idx, proj, client)| {
-                button(
-                    text(format!("{proj} — {client}"))
-                        .font(FONT_REGULAR)
-                        .size(13)
-                        .color(TEXT_PRIMARY),
-                )
-                .style(suggestion_btn_style)
-                .padding([8, 12])
-                .width(Length::Fill)
-                .on_press(Message::ProjectTracking(
-                    ProjectTrackingMsg::ProjectSelected(idx),
-                ))
-                .into()
-            })
-            .collect();
-        container(column(items).spacing(1))
-            .style(dropdown_container_style)
-            .width(Length::Fill)
-            .into()
-    }
-}
-
-/// Budget form: the selected projects as removable chips, or a hint when none are selected.
-fn selected_project_chips(form: &BudgetForm) -> Element<'_, Message> {
-    let chips: Vec<Element<Message>> = form
-        .selected_projects
-        .iter()
-        .map(|(pid, name, client)| {
-            let pid = *pid;
-            row![
-                container(
-                    text(format!("{name} — {client}"))
-                        .font(FONT_REGULAR)
-                        .size(12)
-                        .color(TEXT_PRIMARY),
-                )
-                .style(|_| super::raised_container_style(4.0))
-                .padding([4, 8]),
-                delete_chip_btn(Message::ProjectTracking(
-                    ProjectTrackingMsg::ProjectRemoved(pid)
-                )),
-            ]
-            .spacing(4)
-            .align_y(Alignment::Center)
-            .into()
-        })
-        .collect();
-
-    if chips.is_empty() {
-        caption("No projects selected").into()
-    } else {
-        column(chips).spacing(4).into()
-    }
 }
 
 /// Budget form: the Me / Me + team toggle, only for team leads who have members.

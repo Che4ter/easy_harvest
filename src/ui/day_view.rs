@@ -696,7 +696,7 @@ fn entry_status_badge(entry: &TimeEntry) -> Element<'_, Message> {
 }
 
 /// Builds the green dot shown in front of a running entry.
-fn running_dot<'a>() -> Element<'a, Message> {
+pub(super) fn running_dot<'a>() -> Element<'a, Message> {
     container(Space::new().width(8).height(8))
         .style(|_| container::Style {
             background: Some(iced::Background::Color(SUCCESS)),

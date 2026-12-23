@@ -366,7 +366,7 @@ impl HarvestClient {
     }
 
     /// Fetch every time entry (of all users) booked on `project_id`,
-    /// optionally starting at `from` (`YYYY-MM-DD`). Handles pagination.
+    /// optionally from `from` up to and including `to` (`YYYY-MM-DD`). Handles pagination.
     ///
     /// # Errors
     ///
@@ -380,10 +380,11 @@ impl HarvestClient {
         &self,
         project_id: i64,
         from: Option<&str>,
+        to: Option<&str>,
     ) -> Result<Vec<TimeEntry>, HarvestError> {
         paginate_all(|page| async move {
             let resp = self
-                .list_time_entries(None, from, None, None, Some(project_id), Some(page))
+                .list_time_entries(None, from, to, None, Some(project_id), Some(page))
                 .await?;
             Ok((resp.time_entries, resp.total_pages))
         })

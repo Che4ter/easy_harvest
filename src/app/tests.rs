@@ -1041,21 +1041,15 @@ fn wizard_back_from_step2_navigates_to_day() {
     );
 }
 
-// ── ProjectSelected (project_tracking) uses active-only index ─────────
+// ── ProjectSelected (project_tracking) ─────────
 
-/// Verified not a bug: the view enumerates AFTER `filter(is_active)` and
-/// the handler uses `.filter(is_active).nth(idx)` — both use the same
-/// active-only subsequence. This test documents that with inactive assignments
-/// interspersed, clicking on an active one still selects the correct project.
 #[test]
-fn project_tracking_project_selected_correct_with_inactive_interspersed() {
+fn a_budget_form_takes_an_active_project_once() {
     use easy_harvest_core::models::ProjectAssignment;
 
     let dir = tempfile::TempDir::new().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
 
-    // assignments = [inactive_B, active_A, active_C]
-    // active-only subsequence: [active_A (idx 0), active_C (idx 1)]
     let inactive_b = ProjectAssignment {
         id: 10,
         project: ProjectRef {
@@ -1110,9 +1104,10 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
     drop(app.update_project_tracking(ProjectTrackingMsg::ShowForm));
     assert!(app.project_tracking.form.is_some());
 
-    // Click the 2nd active project (active_C, active-only idx 1).
-    // The inactive_B at the start must NOT shift the index.
-    drop(app.update_project_tracking(ProjectTrackingMsg::ProjectSelected(1)));
+    // The inactive project is not offered, so it cannot be selected either.
+    for id in [1000, 3000, 3000] {
+        drop(app.update_project_tracking(ProjectTrackingMsg::ProjectSelected(id)));
+    }
 
     let selected = &app
         .project_tracking
@@ -1120,11 +1115,8 @@ fn project_tracking_project_selected_correct_with_inactive_interspersed() {
         .as_ref()
         .unwrap()
         .selected_projects;
-    assert_eq!(selected.len(), 1);
-    assert_eq!(
-        selected[0].0, 3000,
-        "active-only idx 1 must resolve to Active C (project_id 3000), not the inactive or Active A"
-    );
+    let active_c = (3000, "Active C".to_owned(), "Client".to_owned());
+    assert_eq!(*selected, [active_c]);
 }
 
 // ── EntryForm.submitting is cleared on Created/Updated error ───────────

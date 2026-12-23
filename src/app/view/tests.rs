@@ -103,26 +103,55 @@ async fn a_window_starts_large_enough_and_cannot_be_made_too_small() {
     );
 }
 
-/// Every label is as wide as in a wide window, on one line, inside the bar and beside the others.
+/// Every label is as wide as in a wide window, inside the bar and beside the others; there are at
+/// most two lines, with the settings at the end of the last one.
 #[tokio::test]
 async fn all_navigation_buttons_are_fully_visible() {
     let window = crate::app::window_settings();
     let smallest = window.min_size.map_or(window.size.width, |s| s.width);
-    for (is_team_lead, count) in [(false, 6), (true, 7)] {
+    for (is_team_lead, count) in [(false, 7), (true, 8)] {
         let bar = || nav_bar(&Page::Day, is_team_lead, false);
         let size = |(_, text): &(_, Rectangle)| (text.width.to_bits(), text.height.to_bits());
         let wide: Vec<_> = texts_in(bar(), 2000.0).await.iter().map(size).collect();
         assert_eq!(wide.len(), count);
-        for width in [window.size.width, smallest] {
+        let widths = (0u8..100).map(|step| smallest + 2.0 * f32::from(step));
+        for width in widths.chain([window.size.width]) {
             let texts = texts_in(bar(), width).await;
             let case = format!("{width} wide, team lead {is_team_lead}: {texts:?}");
             assert_eq!(texts.iter().map(size).collect::<Vec<_>>(), wide, "{case}");
+            let lines: std::collections::BTreeSet<_> =
+                texts.iter().map(|t| t.1.y.to_bits()).collect();
+            assert!(lines.len() <= 2, "{case}");
+            let (label, settings) = texts.last().unwrap();
+            assert_eq!(label, "Settings", "{case}");
+            let last = |(_, t): &(_, Rectangle)| {
+                t.y <= settings.y && t.center_x() <= settings.center_x() + 1.0
+            };
+            assert!(texts.iter().all(last), "{case}");
             for (i, (_, text)) in texts.iter().enumerate() {
                 assert!(text.x >= 0.0 && text.x + text.width <= width, "{case}");
                 let mut others = texts.iter().skip(i + 1);
                 assert!(!others.any(|(_, other)| text.intersects(other)), "{case}");
             }
         }
+    }
+}
+
+/// On two lines the buttons are below each other.
+#[tokio::test]
+async fn two_lines_of_pages_have_the_same_columns() {
+    let texts = texts_in(nav_bar(&Page::Bookings, true, false), 480.0).await;
+    let center = |label: &str| {
+        let (_, text) = texts.iter().find(|(text, _)| text == label).unwrap();
+        text.center_x().round()
+    };
+    for (above, below) in [
+        ("Day", "Projects"),
+        ("Vacation", "Bookings"),
+        ("Overtime", "Team"),
+        ("Billable", "Settings"),
+    ] {
+        assert!((center(above) - center(below)).abs() <= 1.0, "{texts:?}");
     }
 }
 

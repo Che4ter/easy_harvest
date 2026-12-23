@@ -227,7 +227,8 @@ idle day view to the new day, so a click acts on the day the user saw. The view 
 an edit or a delete question is open or the message chose a date itself. When the year changed, the
 vacation, overtime, billable and projects pages go on to the new one in the same way if they showed
 the last one (`follow_new_year`); a page with an open form or question stays, and so does one on
-another year.
+another year. The Bookings page reckons its period from the current day and loads again if it is
+open.
 The carryover jobs start last: all of them when the year changed, on any other new day the failed
 ones and those with a mark or a missing year. The clock tick also runs while only the tray icon is
 shown (once a minute), so the tray menu follows the new day.
@@ -259,8 +260,19 @@ A running entry counts with its hours at the last answer plus the time since (`l
 `src/app/booked_hours.rs`): in the day's sum, in "to book" and in Fill. The last two compare the
 bookings with the recorded work time and leave out vacation; the bar and its target count it.
 
-After a booking the Vacation, Billable and Projects pages are marked stale and load again when
-opened.
+After a booking the Vacation, Billable, Projects and Bookings pages are marked stale and load again
+when opened. The Bookings page also does so while it is open.
+
+## The Bookings page
+
+It asks Harvest for the entries of each chosen project between the two dates, three projects at a
+time, without a user ID: Harvest then gives a manager or an administrator everybody's entries and
+anyone else their own. One message brings all answers (`BookingsMsg::Loaded`), so a project that
+failed is named beside the bookings of the others. A new choice stops the load that is running, and
+an answer with an older number is dropped. Person, text and "Only without a note" filter what is in
+memory (`easy_harvest_core::bookings::list`). The page has its own `Load` in place of the `loading`
+flag of the app. Nothing of it is written to disk or to the log; log out and another account forget
+the bookings and the choice.
 
 ## Booking vacation
 

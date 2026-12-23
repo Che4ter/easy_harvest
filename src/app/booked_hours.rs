@@ -97,12 +97,13 @@ impl EasyHarvest {
             .unbooked_hours(booked, self.now_stamp, &self.zone)
     }
 
-    /// After a booking, or a new day: the Vacation, Billable and Projects pages load again when
-    /// they are next opened.
+    /// After a booking, or a new day: the Vacation, Billable, Projects and Bookings pages load
+    /// again when they are next opened.
     pub(super) fn mark_booked_pages_stale(&mut self) {
         self.vacation.stale = true;
         self.billable.stale = true;
         self.project_tracking.stale = true;
+        self.bookings.stale = true;
     }
 
     /// Reloads the open page if it is one of those and stale.
