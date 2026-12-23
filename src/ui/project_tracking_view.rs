@@ -16,7 +16,7 @@ use super::{
 };
 use crate::app::{
     BudgetForm, BudgetSummary, DragState, EasyHarvest, Message, ProjectTrackingMsg, SplitState,
-    managed_card_title,
+    managed_card_title, without_full_stop,
 };
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit, Segment};
 
@@ -65,6 +65,13 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         content = content.push(budget_form(state, form));
     }
 
+    if let Some(reason) = &pt.managed_failed {
+        content = content.push(caption(format!(
+            "The budgets of your projects could not be loaded. {} Press Refresh to try again.",
+            sentence(reason)
+        )));
+    }
+
     let (visible, hidden) = state.listed_cards();
     let searched = pt.search.trim();
     let is_searching = !searched.is_empty();
@@ -72,6 +79,8 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     if visible.is_empty() && hidden.is_empty() {
         let message = if any_loading {
             "Loading…".to_owned()
+        } else if pt.managed_failed.is_some() && !is_searching {
+            "No manual budgets for this year.".to_owned()
         } else if is_searching {
             format!("No project matches \"{searched}\".")
         } else {
@@ -378,6 +387,11 @@ fn split_legend<'a>(segments: &[(&'a Segment, Color)], approximate: bool) -> Ele
         .into()
 }
 
+/// `reason` with one full stop: some of the errors are sentences, some are not.
+fn sentence(reason: &str) -> String {
+    format!("{}.", without_full_stop(reason))
+}
+
 fn managed_card<'a>(
     m: &'a ManagedBudget,
     split: Option<&'a SplitState>,
@@ -417,6 +431,21 @@ fn managed_card<'a>(
 
     let plain_bar = || progress_bar(pct.min(1.0), bar_color, 6);
     let mut body = column![header].spacing(8);
+    // What is used of a personal budget is known only from the user's own hours.
+    if m.personal && !matches!(split, Some(SplitState::Ready(_))) {
+        let budget = text(format!("Budget: {}", format_hhmm(m.budget_hours)))
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_MUTED);
+        let note = match split {
+            Some(SplitState::Failed(reason)) => format!(
+                "Your hours could not be loaded. {} Press Refresh to try again.",
+                sentence(reason)
+            ),
+            _ => "Loading your hours…".to_owned(),
+        };
+        return card_shell(body.push(budget).push(caption(note)), key, place);
+    }
     match split {
         // A personal budget only ever holds the user's own hours: plain bar.
         Some(SplitState::Ready(_)) if m.personal => body = body.push(plain_bar()),
@@ -433,7 +462,13 @@ fn managed_card<'a>(
                     .push(split_legend(&segments, split.approximate));
             }
         }
-        Some(SplitState::Failed) => body = body.push(plain_bar()),
+        Some(SplitState::Failed(reason)) => {
+            let note = format!(
+                "The hours by person could not be loaded. {}",
+                sentence(reason)
+            );
+            body = body.push(plain_bar()).push(caption(note));
+        }
         Some(SplitState::Loading) | None => {
             let loading: Element<Message> = caption("loading split…").into();
             body = body.push(plain_bar()).push(loading);

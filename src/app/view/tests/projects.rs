@@ -1,0 +1,171 @@
+//! What the Projects page says about hours that are not known.
+
+use crate::app::drawn::shown;
+use crate::app::harvest_stub::{NOBODY, connected};
+use crate::app::{EasyHarvest, Page, ProjectTrackingMsg, SplitState};
+use easy_harvest_core::budget_split::ManagedBudget;
+use easy_harvest_core::models::{ProjectAssignment, ProjectBudgetReport};
+use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
+
+const REASON: &str = "The server did not answer in time.";
+
+/// A budget of 40 hours, `spent` of them used as far as Harvest or the app has said so far.
+fn budget(project_id: i64, spent: f64, personal: bool) -> ManagedBudget {
+    ManagedBudget {
+        project_id,
+        project_name: format!("Test Chamber {project_id}"),
+        client_name: "Aperture Science".into(),
+        budget_hours: 40.0,
+        spent_hours: spent,
+        remaining_hours: 40.0 - spent,
+        is_monthly: false,
+        budget_by: "project".into(),
+        personal,
+    }
+}
+
+fn projects_page(dir: &std::path::Path, managed: Vec<ManagedBudget>) -> EasyHarvest {
+    let mut app = connected(dir, NOBODY);
+    app.page = Page::ProjectTracking;
+    app.project_tracking.managed = managed;
+    app
+}
+
+fn manual_budget(app: &mut EasyHarvest) {
+    let year = app.project_tracking.year;
+    app.project_tracking
+        .budgets
+        .budgets_for_mut(year)
+        .push(ProjectBudget {
+            id: 1,
+            name: "Cake".into(),
+            budget_hours: 50.0,
+            project_ids: vec![10],
+            task_ids: Vec::new(),
+            scope: BudgetScope::Me,
+        });
+}
+
+fn answer(app: &mut EasyHarvest, msg: ProjectTrackingMsg) {
+    drop(app.update_project_tracking(msg));
+}
+
+/// No text reads as a result: nothing used, all of it left.
+fn assert_no_result(texts: &[String]) {
+    let result = |t: &String| {
+        t.contains("remaining") || t.starts_with("0:00") || t.contains(" / ") || t.ends_with('%')
+    };
+    assert!(!texts.iter().any(result), "{texts:?}");
+}
+
+fn says(texts: &[String], wanted: &str) -> bool {
+    texts.iter().any(|t| t == wanted)
+}
+
+#[tokio::test]
+async fn a_personal_budget_shows_no_result_until_the_hours_are_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = projects_page(dir.path(), vec![budget(17, 0.0, true)]);
+    let texts = shown(&app).await;
+    assert_no_result(&texts);
+    assert!(says(&texts, "Budget: 40:00"), "{texts:?}");
+    assert!(says(&texts, "Loading your hours…"), "{texts:?}");
+
+    let failed = ProjectTrackingMsg::SplitLoaded(app.managed_budgets_gen, 17, Err(REASON.into()));
+    answer(&mut app, failed);
+    let texts = shown(&app).await;
+    assert_no_result(&texts);
+    assert!(says(&texts, "Budget: 40:00"), "{texts:?}");
+    let told = format!("Your hours could not be loaded. {REASON} Press Refresh to try again.");
+    assert!(says(&texts, &told), "{texts:?}");
+}
+
+/// The totals of a managed project come from Harvest and are right without the split.
+#[tokio::test]
+async fn a_managed_budget_keeps_its_totals_and_says_that_the_split_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = projects_page(dir.path(), vec![budget(17, 10.0, false)]);
+    let failed = ProjectTrackingMsg::SplitLoaded(app.managed_budgets_gen, 17, Err(REASON.into()));
+    answer(&mut app, failed);
+    let texts = shown(&app).await;
+    assert!(says(&texts, "10:00 / 40:00"), "{texts:?}");
+    let told = format!("The hours by person could not be loaded. {REASON}");
+    assert!(says(&texts, &told), "{texts:?}");
+}
+
+#[tokio::test]
+async fn budgets_that_failed_to_load_are_not_said_to_be_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = projects_page(dir.path(), Vec::new());
+    app.managed_budgets_gen = 4;
+    answer(
+        &mut app,
+        ProjectTrackingMsg::ManagedLoaded(4, Err(REASON.into())),
+    );
+    let told = format!(
+        "The budgets of your projects could not be loaded. {REASON} Press Refresh to try again."
+    );
+    let texts = shown(&app).await;
+    assert!(says(&texts, &told), "{texts:?}");
+    assert!(
+        !texts.iter().any(|t| t.starts_with("No managed")),
+        "{texts:?}"
+    );
+    assert!(
+        app.project_tracking.stale,
+        "the page loads again when it is next opened"
+    );
+
+    // Beside a card, too: the list would look complete.
+    manual_budget(&mut app);
+    assert!(says(&shown(&app).await, &told));
+
+    let none: (Vec<ProjectAssignment>, Vec<ProjectBudgetReport>) = (Vec::new(), Vec::new());
+    answer(
+        &mut app,
+        ProjectTrackingMsg::ManagedLoaded(4, Ok(Some(none))),
+    );
+    assert!(!says(&shown(&app).await, &told));
+}
+
+/// Refresh gives up the hours that are on their way.
+#[tokio::test]
+async fn hours_do_not_load_for_ever_after_a_failed_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = projects_page(dir.path(), vec![budget(17, 0.0, true)]);
+    let splits = &mut app.project_tracking.managed_splits;
+    splits.insert(17, SplitState::Loading);
+    let r#gen = app.managed_budgets_gen;
+    answer(
+        &mut app,
+        ProjectTrackingMsg::ManagedLoaded(r#gen, Err(REASON.into())),
+    );
+    let texts = shown(&app).await;
+    assert!(!says(&texts, "Loading your hours…"), "{texts:?}");
+}
+
+/// Another year, and then the entries that do not come.
+#[tokio::test]
+async fn a_manual_budget_without_its_entries_shows_no_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = projects_page(dir.path(), Vec::new());
+    manual_budget(&mut app);
+    let year = app.project_tracking.year;
+    app.show_projects_year(year);
+    assert_no_result(&shown(&app).await);
+
+    let r#gen = app.project_tracking_gen;
+    answer(
+        &mut app,
+        ProjectTrackingMsg::EntriesLoaded(r#gen, Err(REASON.into())),
+    );
+    assert_no_result(&shown(&app).await);
+
+    answer(
+        &mut app,
+        ProjectTrackingMsg::EntriesLoaded(r#gen, Ok(Vec::new())),
+    );
+    let texts = shown(&app).await;
+    assert!(says(&texts, "0:00 of 50:00 used"), "{texts:?}");
+    assert!(says(&texts, "0%"), "{texts:?}");
+}

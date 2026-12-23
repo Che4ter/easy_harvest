@@ -31,7 +31,8 @@ pub struct BudgetSummary {
 pub enum SplitState {
     Loading,
     Ready(PersonSplit),
-    Failed,
+    /// Why it could not be loaded.
+    Failed(String),
 }
 
 /// An in-progress card drag.
@@ -50,12 +51,16 @@ pub struct ProjectTrackingPageState {
     pub budgets: Tracked<ProjectBudgetStore>,
     pub year: i32,
     pub entries: Vec<TimeEntry>,
+    /// Harvest has answered for the entries of `year`: without one, nothing was booked.
+    pub(super) entries_loaded: bool,
     pub summaries: Vec<BudgetSummary>,
     pub form: Option<BudgetForm>,
     /// Harvest hour budgets of projects the user manages (year-independent).
     pub managed: Vec<ManagedBudget>,
     pub managed_splits: HashMap<i64, SplitState>,
     pub managed_loading: bool,
+    /// Why the last load of `managed` failed; what it holds may be of a load before.
+    pub managed_failed: Option<String>,
     pub layout: Tracked<ProjectTrackingLayout>,
     pub show_hidden: bool,
     /// What the search field holds; kept while the app runs, never saved.
@@ -278,8 +283,7 @@ impl EasyHarvest {
     /// Shows the budgets of `year`, with no entry of the year before. The caller loads its entries.
     pub(super) fn show_projects_year(&mut self, year: i32) {
         self.project_tracking.year = year;
-        self.project_tracking.entries.clear();
-        self.project_tracking.entries.shrink_to_fit();
+        self.invalidate_project_tracking_entries();
         self.project_tracking.form = None;
         self.project_tracking_gen += 1;
         self.recompute_project_tracking_summaries();
@@ -291,7 +295,6 @@ impl EasyHarvest {
         let year = self.project_tracking.year;
         if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
             self.loading = true;
-            self.project_tracking.summaries.clear();
             self.load_project_tracking_task()
         } else {
             Task::none()
@@ -300,9 +303,7 @@ impl EasyHarvest {
 
     /// Clears the cached entries and reloads both the personal and the managed budgets.
     fn on_project_tracking_refresh(&mut self) -> Task<Message> {
-        self.project_tracking.entries.clear();
-        self.project_tracking.entries.shrink_to_fit();
-        self.project_tracking.summaries.clear();
+        self.invalidate_project_tracking_entries();
         let year = self.project_tracking.year;
         let manual = if self.client.is_some()
             && !self.project_tracking.budgets.budgets_for(year).is_empty()
@@ -329,6 +330,7 @@ impl EasyHarvest {
         match result {
             Ok(entries) => {
                 self.project_tracking.entries = entries;
+                self.project_tracking.entries_loaded = true;
                 self.recompute_project_tracking_summaries();
             }
             Err(e) => {
@@ -349,6 +351,7 @@ impl EasyHarvest {
             return Task::none();
         }
         self.project_tracking.managed_loading = false;
+        self.project_tracking.managed_failed = result.as_ref().err().cloned();
         match result {
             Ok(Some((assignments, reports))) => {
                 let mut managed = managed_hour_budgets(&assignments, &reports);
@@ -368,6 +371,13 @@ impl EasyHarvest {
                 Task::none()
             }
             Err(e) => {
+                // The splits of the load before were given up for this one.
+                for split in self.project_tracking.managed_splits.values_mut() {
+                    if matches!(split, SplitState::Loading) {
+                        *split = SplitState::Failed(e.clone());
+                    }
+                }
+                self.project_tracking.stale = true;
                 self.error_banner = Some(e);
                 Task::none()
             }
@@ -392,12 +402,12 @@ impl EasyHarvest {
                 .iter_mut()
                 .find(|m| m.project_id == project_id && m.personal),
         ) {
-            m.spent_hours = split.segments.iter().map(|s| s.hours).sum();
+            m.spent_hours = split.segments.iter().fold(0.0, |sum, s| sum + s.hours);
             m.remaining_hours = m.budget_hours - m.spent_hours;
         }
         let state = match result {
             Ok(split) => SplitState::Ready(split),
-            Err(_) => SplitState::Failed,
+            Err(e) => SplitState::Failed(e),
         };
         self.project_tracking
             .managed_splits
@@ -707,6 +717,7 @@ impl EasyHarvest {
         }
         self.managed_budgets_gen += 1;
         self.project_tracking.managed_loading = true;
+        self.project_tracking.managed_failed = None;
         self.load_managed_budgets_task()
     }
 

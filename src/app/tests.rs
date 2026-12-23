@@ -2783,7 +2783,7 @@ fn failed_split_keeps_totals() {
 
     assert!(matches!(
         app.project_tracking.managed_splits.get(&42),
-        Some(SplitState::Failed)
+        Some(SplitState::Failed(e)) if e == "nope"
     ));
     assert!(
         app.project_tracking

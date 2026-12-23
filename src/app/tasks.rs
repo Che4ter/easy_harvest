@@ -540,9 +540,15 @@ impl EasyHarvest {
         }))
     }
 
+    /// Counts the entries for the manual budgets of the year; without the entries of that year
+    /// there is no summary, because nothing booked and nothing known are not the same.
     pub(super) fn recompute_project_tracking_summaries(&mut self) {
         let year = self.project_tracking.year;
         let entries = &self.project_tracking.entries;
+        if entries.is_empty() && !self.project_tracking.entries_loaded {
+            self.project_tracking.summaries.clear();
+            return;
+        }
         // Me + team falls back to Me when team mode is off or there are no
         // members; the stored scope is left untouched.
         let mut budgets = self.project_tracking.budgets.budgets_for(year).to_vec();
@@ -555,10 +561,11 @@ impl EasyHarvest {
             compute_budget_summaries(&budgets, entries, self.harvest_user_id);
     }
 
-    /// Drops loaded manual-budget entries and summaries after a team setting
-    /// changed (team lead mode, member list), so "Me + team" budgets reload
+    /// Drops loaded manual-budget entries and summaries: for another year, before a load, or
+    /// after a team setting changed (team lead mode, member list), so "Me + team" budgets reload
     /// with the current members the next time the Projects page opens.
     pub(super) fn invalidate_project_tracking_entries(&mut self) {
+        self.project_tracking.entries_loaded = false;
         self.project_tracking.entries.clear();
         self.project_tracking.entries.shrink_to_fit();
         self.project_tracking.summaries.clear();
@@ -600,8 +607,8 @@ pub(super) fn compute_budget_summaries(
             let used_hours: f64 = counted
                 .iter()
                 .filter(|e| budget.task_ids.is_empty() || budget.task_ids.contains(&e.task.id))
-                .map(|e| e.hours)
-                .sum();
+                // The sum of nothing would be -0, which reads "-0%".
+                .fold(0.0, |sum, e| sum + e.hours);
             let task_filter: Option<std::collections::HashSet<i64>> =
                 (!budget.task_ids.is_empty()).then(|| budget.task_ids.iter().copied().collect());
             let split =
