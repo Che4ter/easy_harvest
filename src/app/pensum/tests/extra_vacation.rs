@@ -80,7 +80,7 @@ fn days_added_on_another_computer_are_on_the_vacation_page_when_it_opens() {
 
 // ── The form ─────────────────────────────────────────────────────────────────
 
-fn act(app: &mut EasyHarvest, msg: ExtraVacationMsg) -> Task<Message> {
+pub(super) fn act(app: &mut EasyHarvest, msg: ExtraVacationMsg) -> Task<Message> {
     app.update(Message::ExtraVacation(msg))
 }
 
@@ -90,13 +90,13 @@ fn enter(app: &mut EasyHarvest, who: Person, days: &str, note: &str) -> usize {
     fill_and_save(app, days, note)
 }
 
-fn fill_and_save(app: &mut EasyHarvest, days: &str, note: &str) -> usize {
+pub(super) fn fill_and_save(app: &mut EasyHarvest, days: &str, note: &str) -> usize {
     drop(act(app, ExtraVacationMsg::DaysChanged(days.into())));
     drop(act(app, ExtraVacationMsg::NoteChanged(note.into())));
     act(app, ExtraVacationMsg::Save).units()
 }
 
-fn error(app: &EasyHarvest, who: Person) -> Option<String> {
+pub(super) fn error(app: &EasyHarvest, who: Person) -> Option<String> {
     app.extra_vacation_form(who)
         .expect("the form is open")
         .error
@@ -113,7 +113,7 @@ fn page_of(dir: &Path, year: i32) -> EasyHarvest {
 }
 
 /// The entries of `who` for `year` in the file, as id, days and note.
-fn in_file(dir: &Path, who: Person, year: i32) -> Vec<(u64, f64, String)> {
+pub(super) fn in_file(dir: &Path, who: Person, year: i32) -> Vec<(u64, f64, String)> {
     let file = easy_harvest_store::pensum_history::load(dir).0;
     let person = super::super::entry(&file, who);
     let entries = person.unwrap().extra_vacation.of_year(year);
@@ -395,7 +395,7 @@ fn the_form_closes_when_its_page_or_year_is_left() {
 
 // ── The section ──────────────────────────────────────────────────────────────
 
-fn count(texts: &[String], wanted: &str) -> usize {
+pub(super) fn count(texts: &[String], wanted: &str) -> usize {
     texts.iter().filter(|text| *text == wanted).count()
 }
 

@@ -80,7 +80,7 @@ type Press = (&'static str, fn(&mut EasyHarvest));
 /// Everything that saves on their card.
 #[test]
 fn nothing_saved_on_their_card_brings_them_back() {
-    let actions: [Press; 8] = [
+    let actions: [Press; 10] = [
         ("add a change", |app| {
             act(app, PensumMsg::AddOpen(SAM));
             fill(app, "01.08.2025", "70");
@@ -119,6 +119,23 @@ fn nothing_saved_on_their_card_brings_them_back() {
             ] {
                 send(app, Message::Team(msg));
             }
+        }),
+        ("add extra vacation days", |app| {
+            for msg in [
+                ExtraVacationMsg::Open(SAM),
+                ExtraVacationMsg::YearChanged("2025".into()),
+                ExtraVacationMsg::DaysChanged("5".into()),
+                ExtraVacationMsg::NoteChanged("cake".into()),
+                ExtraVacationMsg::Save,
+            ] {
+                send(app, Message::ExtraVacation(msg));
+            }
+        }),
+        ("delete extra vacation days", |app| {
+            send(
+                app,
+                Message::ExtraVacation(ExtraVacationMsg::Delete(SAM, 0)),
+            );
         }),
         ("delete an adjustment", |app| {
             send(app, Message::Team(TeamMsg::AdjDelete(9, 0)));

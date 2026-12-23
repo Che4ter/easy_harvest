@@ -1,16 +1,16 @@
-//! The card of a team member in the settings: pensum, first work day, carryovers and overtime
-//! adjustments.
+//! The card of a team member in the settings: pensum, first work day, carryovers, overtime
+//! adjustments and extra vacation days.
 
 use iced::widget::{Row, Space, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use super::delete_question::delete_button;
-use super::pensum_view;
 use super::settings_view::surface_style;
 use super::{
     DANGER, Decimals, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, TEXT_PRIMARY, balance_color,
     caption, delete_chip_btn, field_label, input_style, outline_btn_sm, signed,
 };
+use super::{extra_vacation_view, pensum_view};
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::Date;
@@ -44,6 +44,7 @@ pub(super) fn member_card<'a>(
         caption(format!("Manual overtime adjustments ({year})")),
         member_adjustment_list(state, member, year),
         new_adjustment,
+        extra_vacation_view::member_section(state, id),
     ]
     .spacing(8);
 
@@ -55,7 +56,7 @@ pub(super) fn member_card<'a>(
 }
 
 /// `buttons` at the right side of the card.
-fn at_the_end<'a>(buttons: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+pub(super) fn at_the_end<'a>(buttons: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     row![Space::new().width(Length::Fill), buttons.into()].into()
 }
 
