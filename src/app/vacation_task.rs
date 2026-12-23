@@ -1,6 +1,6 @@
 //! The tasks that count as vacation: the list to choose from, the search in it and the choice.
 
-use super::{EasyHarvest, Message, Person, Task};
+use super::{EasyHarvest, Message, NavMsg, Page, Person, Task};
 
 #[cfg(test)]
 mod tests;
@@ -25,6 +25,15 @@ impl EasyHarvest {
         }
         tasks.sort_by(|a, b| a.1.cmp(&b.1));
         self.settings_form.cached_task_list = tasks;
+    }
+
+    /// Opens the settings at the top, with the cursor in the field `field`. The page comes first:
+    /// a field can only be found on the page that is shown.
+    pub(super) fn open_settings_at(&mut self, field: &'static str) -> Task<Message> {
+        use iced::widget::operation::{AbsoluteOffset, focus, scroll_to};
+        let opened = self.update(Message::Nav(NavMsg::PageChanged(Page::Settings)));
+        let top = AbsoluteOffset { x: 0.0, y: 0.0 };
+        Task::batch([scroll_to(SETTINGS_PAGE_ID, top).chain(focus(field)), opened])
     }
 
     /// The tasks whose name, project or customer holds `query`; all when it is empty. Each task

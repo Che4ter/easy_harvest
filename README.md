@@ -257,7 +257,7 @@ Go through the steps in this order. The settings are not shown any more after **
 
 - If the data folder is synced, deleting it also deletes the data on your other computers. If you changed the data folder once, the earlier one still holds its files.
 - If the data folder is synced, **Log out** also clears the account ID and the web address for your other computers. At its next start the app there asks for the token and the account ID again.
-- Last, delete the Personal Access Token in Harvest (Settings → Developers), unless another computer uses it.
+- Last, delete the Personal Access Token at <https://id.getharvest.com/developers>, unless another computer uses it.
 
 ### If you are logged out already, or the program is gone
 

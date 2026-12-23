@@ -105,20 +105,29 @@ pub(super) enum ProfileSaveError {
 }
 
 impl EasyHarvest {
+    /// The start day typed in the settings or in the wizard.
+    ///
+    /// # Errors
+    ///
+    /// - A [`ProfileError`] when it is wrong, or empty although one is stored: without it nothing
+    ///   is carried into a new year.
+    pub(super) fn typed_start_day(&self) -> Result<Option<Date>, ProfileError> {
+        let day = parse_start_day(&self.settings_form.first_work_day_input, self.now.date())?;
+        if day.is_none() && self.settings.first_work_day.is_some() {
+            return Err(ProfileError::FirstWorkDay);
+        }
+        Ok(day)
+    }
+
     /// The profile typed in the settings.
     ///
     /// # Errors
     ///
-    /// - A [`ProfileError`] when a field is wrong, or when the start day is empty although one is
-    ///   stored: without it nothing is carried into a new year.
+    /// - A [`ProfileError`] when a field is wrong.
     pub(super) fn typed_profile(&self) -> Result<ValidatedProfile, ProfileError> {
         let form = &self.settings_form;
         let mut profile = form.validate_profile()?;
-        if let Some(start) = profile.first_work_day {
-            check_start_day(start, self.now.date())?;
-        } else if self.settings.first_work_day.is_some() {
-            return Err(ProfileError::FirstWorkDay);
-        }
+        profile.first_work_day = self.typed_start_day()?;
         profile.weekly_hours = field_value(
             &form.weekly_hours_input,
             profile.weekly_hours,
@@ -346,5 +355,13 @@ mod tests {
             let shown = save_start(&mut app, Person::Own, text);
             assert_eq!(shown, (refused.clone(), start), "{text:?}");
         }
+
+        // Somebody who connects with a new token comes past the wizard again.
+        app.wizard_step = 2;
+        app.settings_form.first_work_day_input.clear();
+        app.settings_form.profile_error = None;
+        drop(app.update(Message::Settings(SettingsMsg::WizardProfileContinue)));
+        assert_eq!(app.settings_form.profile_error, refused);
+        assert_eq!(app.settings.first_work_day, start);
     }
 }

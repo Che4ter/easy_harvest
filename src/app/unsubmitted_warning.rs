@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use super::account::AccountRequest;
 use super::settings_save::SettingsSaveError;
-use super::{EasyHarvest, Message, NavMsg, Page, Task};
+use super::{EasyHarvest, Message, Task};
 use easy_harvest_core::unsubmitted::{
     UnsubmittedWeek, harvest_site, normalize_web_address, submission_cutoff, unsubmitted_weeks,
     week_url,
@@ -112,8 +112,7 @@ impl EasyHarvest {
                     self.unsubmitted_weeks.first(),
                 ) else {
                     // No usable address (non-admins can't look it up): ask for it.
-                    return Task::done(Message::Nav(NavMsg::PageChanged(Page::Settings)))
-                        .chain(iced::widget::operation::focus(WEB_ADDRESS_INPUT_ID));
+                    return self.open_settings_at(WEB_ADDRESS_INPUT_ID);
                 };
                 if let Err(e) = open::that_detached(week_url(&base, oldest.monday)) {
                     tracing::warn!(error = %e, "could not open Harvest in the browser");

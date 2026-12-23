@@ -1,7 +1,7 @@
 use crate::app::drawn::shown;
-use crate::app::harvest_stub::{entry_msg, messages};
+use crate::app::harvest_stub::entry_msg;
 use crate::app::tests::team_member;
-use crate::app::{EasyHarvest, EntryMsg, Message, NavMsg, Page, SettingsMsg, VacationMsg};
+use crate::app::{EasyHarvest, EntryMsg, Message, Page, SettingsMsg, VacationMsg};
 use easy_harvest_core::models::ProjectAssignment;
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_harvest::client::HarvestClient;
@@ -157,6 +157,17 @@ async fn the_reason_for_an_empty_list_is_told() {
     }
 }
 
+/// The old failure does not stay while the app asks again.
+#[tokio::test]
+async fn a_new_try_replaces_the_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = waiting(dir.path(), Page::Settings);
+    answer(&mut app, Err("no network".into()));
+    drop(app.update(entry_msg(EntryMsg::SyncAssignments)));
+    let texts = shown(&app).await;
+    assert!(has(&texts, LOADING), "{texts:?}");
+}
+
 /// What was loaded before is still there and still counted.
 #[tokio::test]
 async fn a_failed_sync_keeps_the_tasks() {
@@ -208,14 +219,12 @@ async fn the_vacation_page_leads_to_the_choice() {
     assert!(!has(&texts, "+ Add"), "{texts:?}");
 
     let task = app.update(Message::Vacation(VacationMsg::ChooseTask));
-    let sent = messages(task).await;
-    let [Message::Nav(NavMsg::PageChanged(Page::Settings))] = sent.as_slice() else {
-        panic!("{sent:?}");
-    };
+    // The search can only be found once the page is there.
+    assert_eq!(app.page, Page::Settings);
+    drop(task);
     // The card is the first one there while no task is chosen.
     two_tasks(&mut app);
     app.settings.harvest_web_address = Some("https://aperture.harvestapp.com".into());
-    app.page = Page::Settings;
     let position = |texts: &[String], heading: &str| texts.iter().position(|t| t == heading);
     let texts = shown(&app).await;
     assert!(position(&texts, "Vacation task") < position(&texts, "Project Assignments"));

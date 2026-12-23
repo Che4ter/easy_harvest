@@ -155,14 +155,12 @@ pub fn harvest_address(text: &str) -> Option<String> {
         .or_else(|| text.strip_prefix("http://"))
         .unwrap_or(&text);
     let host = address.split(['/', '?', '#']).next()?;
-    if host.split('.').any(str::is_empty) {
+    let company = host.strip_suffix(".harvestapp.com").unwrap_or(host);
+    let is_name = |part: &str| !part.is_empty() && !part.starts_with('-') && !part.ends_with('-');
+    if !company.split('.').all(is_name) || (company == host && host.contains('.')) {
         return None;
     }
-    if host.contains('.') {
-        harvest_site(host)
-    } else {
-        harvest_site(&format!("{host}.harvestapp.com"))
-    }
+    harvest_site(&format!("{company}.harvestapp.com"))
 }
 
 /// The address if it is a Harvest site, `None` otherwise.
@@ -416,6 +414,10 @@ mod tests {
             "acme.example",
             "ftp://acme",
             "https://acme@evil.example",
+            "harvestapp.com",
+            "-acme",
+            "acme-",
+            "acme.-eu.harvestapp.com",
         ] {
             assert_eq!(harvest_address(text), None, "{text}");
         }

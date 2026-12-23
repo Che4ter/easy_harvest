@@ -1,7 +1,6 @@
 use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
 use super::{
-    EasyHarvest, HISTORY_UNUSABLE, Message, NavMsg, Page, Person, SETTINGS_PAGE_ID, Task,
-    TimeEntry, VACATION_TASK_SEARCH_ID,
+    EasyHarvest, HISTORY_UNUSABLE, Message, Person, Task, TimeEntry, VACATION_TASK_SEARCH_ID,
 };
 use easy_harvest_core::time::Date;
 
@@ -143,7 +142,7 @@ impl EasyHarvest {
                 self.on_vacation_entries_loaded(r#gen, result)
             }
 
-            VacationMsg::ChooseTask => choose_task(),
+            VacationMsg::ChooseTask => self.open_settings_at(VACATION_TASK_SEARCH_ID),
 
             VacationMsg::ShowForm => self.on_vacation_show_form(),
 
@@ -480,17 +479,6 @@ impl EasyHarvest {
 }
 
 // ── Pure helpers (extracted for unit-testability) ────────────────────────────
-
-/// Opens the settings at the top, where the vacation task is while none is chosen.
-fn choose_task() -> Task<Message> {
-    use iced::widget::operation::{AbsoluteOffset, focus, scroll_to};
-    Task::done(Message::Nav(NavMsg::PageChanged(Page::Settings)))
-        .chain(scroll_to(
-            SETTINGS_PAGE_ID,
-            AbsoluteOffset { x: 0.0, y: 0.0 },
-        ))
-        .chain(focus(VACATION_TASK_SEARCH_ID))
-}
 
 /// Given `assignments`, return the project id for `task_id` that
 /// prefers a non-billable task assignment.  Falls back to the first matching

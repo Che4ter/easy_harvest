@@ -154,6 +154,9 @@ impl EasyHarvest {
 
             EntryMsg::SyncAssignments => {
                 self.assignments_gen += 1;
+                if self.assignments.is_empty() {
+                    self.assignments_load = AssignmentsLoad::Waiting;
+                }
                 self.force_load_assignments_task()
             }
 

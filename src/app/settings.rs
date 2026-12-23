@@ -1,7 +1,7 @@
 use super::pensum::PensumFormError;
 use super::person::hours_at;
 use super::profile::{
-    field_text, parse_first_work_day, parse_percentage, parse_start_day, percentage_text, rounded,
+    field_text, parse_first_work_day, parse_percentage, percentage_text, rounded,
 };
 use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
 use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, swiss_public_holidays};
@@ -72,7 +72,7 @@ const HOURS_A_WEEK: f64 = 168.0;
 pub enum ProfileError {
     #[error("Invalid weekly hours (must be 1\u{2013}168)")]
     WeeklyHours,
-    #[error("Invalid holiday days")]
+    #[error("Invalid vacation days")]
     Holidays,
     #[error("Enter the day like 01.07.2026.")]
     FirstWorkDay,
@@ -639,8 +639,7 @@ impl EasyHarvest {
                 Some("Weekly hours must be a positive number.".into());
             return Task::none();
         };
-        let start = &self.settings_form.first_work_day_input;
-        let first_work_day = match parse_start_day(start, self.now.date()) {
+        let first_work_day = match self.typed_start_day() {
             Ok(date) => date,
             Err(e) => {
                 self.settings_form.profile_error = Some(e.to_string());

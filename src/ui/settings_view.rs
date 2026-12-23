@@ -348,7 +348,7 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
     let weekly = super::format_hhmm(hours.weekly_hours(today));
     let vacation = state
         .vacation_entitlement(Person::Own, today.year())
-        .map_or_default(|days| format!(" · {days:.1} holiday days"));
+        .map_or_default(|days| format!(" · {days:.1} vacation days"));
 
     let summary = caption(format!("{daily}/day · {weekly}/week{vacation}"));
 

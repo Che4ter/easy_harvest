@@ -2583,9 +2583,10 @@ fn open_in_harvest_without_address_goes_to_settings() {
     app.settings.harvest_web_address = None;
     drop(app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week()))));
 
-    // Returns a navigation task rather than silently doing nothing.
     let task = app.update_unsubmitted(UnsubmittedMsg::OpenInHarvest);
-    assert!(task.units() > 0);
+    // The field can only be found once the page is there.
+    assert_eq!(app.page, Page::Settings);
+    assert!(task.units() > 0, "nothing puts the cursor into the field");
 }
 
 #[test]
@@ -4052,7 +4053,7 @@ fn profile_error_texts() {
         text("0", "25", ""),
         "Invalid weekly hours (must be 1\u{2013}168)"
     );
-    assert_eq!(text("41", "400", ""), "Invalid holiday days");
+    assert_eq!(text("41", "400", ""), "Invalid vacation days");
     assert_eq!(text("41", "25", "nope"), "Enter the day like 01.07.2026.");
 }
 
