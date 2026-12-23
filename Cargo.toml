@@ -24,7 +24,8 @@ reqwest = { version = "0.13.2", features = ["json", "rustls", "query"], default-
 # Serialization
 serde = { version = "1", features = ["derive"] }
 # `preserve_order`: a file keeps the order of its fields when a save changes one of them.
-serde_json = { version = "1", features = ["preserve_order"] }
+# `float_roundtrip`: a number is read back exactly as it was saved.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
 # Date/Time
 # Behind the facade `easy_harvest_core::time` only (ADR-0005). Defaults minus `tzdb-concatenated`

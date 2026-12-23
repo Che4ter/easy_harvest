@@ -197,6 +197,27 @@ mod tests {
         assert_eq!(*loaded(dir.path()), *history);
     }
 
+    /// Days taken over from hours have as many digits as a number can have.
+    #[test]
+    fn every_number_is_read_back_as_it_was_saved() {
+        let days: Vec<_> = (1..=2000).map(|n| f64::from(n) / 656.0).collect();
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = load(dir.path()).0;
+        let mut own = full_time();
+        own.carryover = (1..)
+            .zip(&days)
+            .map(|(n, &d)| (n, computed(d, 0.0)))
+            .collect();
+        history.own = Some(own);
+        history.save(dir.path()).unwrap();
+        let read = loaded(dir.path());
+        let read = read.own.as_ref().unwrap().carryover.values();
+        let other = read
+            .zip(&days)
+            .filter(|(c, days)| c.vacation_days != **days);
+        assert_eq!(other.count(), 0, "of {} changed", days.len());
+    }
+
     #[test]
     fn changes_of_two_sessions_are_both_kept() {
         let dir = folder();
