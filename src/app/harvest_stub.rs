@@ -3,13 +3,16 @@
 
 use super::{
     EasyHarvest, EntryMsg, HarvestClient, Message, Person, ProjectAssignment, Task, TimeEntry,
+    VacationMsg,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use iced::futures::StreamExt;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// One request the stub received.
 #[derive(Debug, Clone)]
@@ -52,6 +55,20 @@ impl Log {
     pub(super) fn count(&self, method: &str) -> usize {
         self.all().iter().filter(|r| r.method == method).count()
     }
+}
+
+thread_local! {
+    /// The request at which each stub of this test crashed.
+    static CRASHES: RefCell<Vec<Arc<OnceLock<String>>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Fails the test when one of its stubs crashed: the app only sees a lost connection, which many
+/// tests would take for the answer they expect.
+fn assert_no_stub_crashed() {
+    CRASHES.with_borrow(|crashes| {
+        let crashed: Vec<&String> = crashes.iter().filter_map(|c| c.get()).collect();
+        assert!(crashed.is_empty(), "the stub crashed at {crashed:?}");
+    });
 }
 
 /// The answer of a stub that closes the connection without one.
@@ -101,13 +118,24 @@ pub(super) fn stub(
     let url = format!("http://{}", listener.local_addr().unwrap());
     let log = Log::default();
     let seen = log.clone();
+    let crash = Arc::new(OnceLock::new());
+    CRASHES.with_borrow_mut(|crashes| crashes.push(Arc::clone(&crash)));
     // Detached: the thread ends with the test process.
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut reader = BufReader::new(stream.unwrap());
-            let request = read_request(&mut reader);
-            seen.push(request.clone());
-            let (status, body) = reply(&request, seen.count(&request.method));
+            let mut line = "a request that cannot be read".to_owned();
+            let answer = catch_unwind(AssertUnwindSafe(|| {
+                let request = read_request(&mut reader);
+                line = request.line();
+                seen.push(request.clone());
+                reply(&request, seen.count(&request.method))
+            }));
+            // Noted before the connection closes, so before the app goes on.
+            let Ok((status, body)) = answer else {
+                drop(crash.set(line));
+                return;
+            };
             if status != 0 {
                 drop(write!(
                     reader.get_mut(),
@@ -142,7 +170,7 @@ pub(super) async fn messages(task: Task<Message>) -> Vec<Message> {
     let Some(stream) = iced_runtime::task::into_stream(task) else {
         return Vec::new();
     };
-    stream
+    let messages = stream
         .filter_map(|action| async {
             match action {
                 iced_runtime::Action::Output(message) => Some(message),
@@ -150,7 +178,18 @@ pub(super) async fn messages(task: Task<Message>) -> Vec<Message> {
             }
         })
         .collect()
-        .await
+        .await;
+    assert_no_stub_crashed();
+    messages
+}
+
+#[tokio::test]
+#[should_panic(expected = "the stub crashed at [\"GET /time_entries")]
+async fn a_crash_of_the_stub_fails_the_test() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _) = stub(|_, _| panic!("the stub does not know this request"));
+    let mut app = connected(dir.path(), &url);
+    run(&mut app, Message::Vacation(VacationMsg::Refresh)).await;
 }
 
 /// Sends `message` and everything that follows from it, until no task is left.

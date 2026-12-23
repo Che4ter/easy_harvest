@@ -79,6 +79,10 @@ fn harvest(entries: &[Held], faulty: Option<(i64, Fault)>) -> (String, Log, Entr
     let store = Arc::clone(&entries);
     let (url, log) = stub(move |request, _| {
         let mut entries = store.lock().unwrap();
+        if request.path.contains("is_running=true") {
+            let running = entries.iter().filter(|e| e.running);
+            return entry_list(&running.map(held_json).collect::<Vec<_>>());
+        }
         if request.method == "GET" {
             let range = between(request, "from=")..=between(request, "to=");
             let found = entries.iter().filter(|e| range.contains(&e.date));
