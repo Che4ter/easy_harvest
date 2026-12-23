@@ -15,7 +15,8 @@ use crate::app::{
     Work,
 };
 
-const CARD_WIDTH: f32 = 420.0;
+/// The buttons of the page with the values have to fit into one line.
+const CARD_WIDTH: f32 = 460.0;
 
 /// The list of the tasks scrolls from here on.
 const LIST_HEIGHT: f32 = 170.0;
@@ -76,7 +77,9 @@ fn buttons<'a>(
     left: Option<Element<'a, Message>>,
     right: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
+    // The space counts twice, before and after the one that fills.
     row![left, Space::new().width(Length::Fill), right]
+        .spacing(4)
         .align_y(Alignment::Center)
         .into()
 }

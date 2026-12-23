@@ -316,46 +316,56 @@ async fn button_places(app: &EasyHarvest, width: f32, labels: &[&str]) -> Vec<ic
     labels.iter().map(place).collect()
 }
 
+/// The least space between two buttons, and that between their border and the label.
+const GAP: f32 = 8.0 + 2.0 * 16.0;
+
 /// As on the other pages: back at the left, the main button at the right.
 #[tokio::test]
 async fn the_buttons_of_the_page_are_in_one_line() {
     let (_computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
-    for width in [480.0, 520.0] {
-        app.fill_work();
-        app.preselect_task();
-        let labels = ["Back", "No, change", "Yes, 100 % and 41 h a week"];
-        let places = button_places(&app, width, &labels).await;
-        let [back, change, yes] = places[..] else {
-            panic!("{places:?}");
-        };
-        assert!(back.x < change.x && change.x < yes.x, "{places:?}");
-        for place in &places {
-            assert!(
-                (place.center_y() - yes.center_y()).abs() < 1.5,
-                "{places:?}"
-            );
+    for (week, share, yes) in [
+        (41.0, 1.0, "Yes, 100 % and 41 h a week"),
+        (41.0, 0.6, "Yes, 60 % and 24.6 h a week"),
+        (41.25, 0.333, "Yes, 33.3 % and 13.74 h a week"),
+    ] {
+        app.settings.total_weekly_hours = week;
+        app.settings.work_percentage = share;
+        for width in [480.0, 520.0] {
+            app.fill_work();
+            app.preselect_task();
+            let places = button_places(&app, width, &["Back", "No, change", yes]).await;
+            let [back, change, main] = places[..] else {
+                panic!("{places:?}");
+            };
+            for (left, right) in [(back, change), (change, main)] {
+                let gap = right.x - left.x - left.width;
+                assert!(gap >= GAP - 0.5, "{yes} {width}: {gap}");
+                let is_level = (left.center_y() - right.center_y()).abs() < 1.5;
+                assert!(is_level, "{yes} {width}: {places:?}");
+            }
+            app.open_work_fields();
+            let places = button_places(&app, width, &["Back", yes]).await;
+            let sides = [places[0].x, places[1].x];
+            assert_eq!(sides, [back.x, main.x], "the same place with the fields");
         }
-        app.open_work_fields();
-        let places = button_places(&app, width, &["Back", labels[2]]).await;
-        let sides = [places[0].x, places[1].x];
-        assert_eq!(sides, [back.x, yes.x], "the same place with the fields");
     }
 }
 
-/// A long label does not push the button out of the card.
+/// A label that is too long does not push the button out of the card.
 #[tokio::test]
 async fn a_long_main_button_stays_at_the_right() {
     let (_computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    let right = |place: iced::Rectangle| place.x + place.width;
     let labels = ["Yes, 100 % and 41 h a week"];
-    let right = |places: &[iced::Rectangle]| places[0].x + places[0].width;
-    let usual = button_places(&app, 480.0, &labels).await;
+    let usual = button_places(&app, 420.0, &labels).await[0];
     app.settings.total_weekly_hours = 41.25;
     app.settings.work_percentage = 0.333;
     let labels = ["Yes, 33.3 % and 13.74 h a week", "No, change", "Back"];
-    let places = button_places(&app, 480.0, &labels).await;
-    assert!((right(&places) - right(&usual)).abs() < 1.0, "{places:?}");
+    // Narrower than the window can be.
+    let places = button_places(&app, 420.0, &labels).await;
+    assert!((right(places[0]) - right(usual)).abs() < 1.0, "{places:?}");
     for place in &places {
-        assert_eq!(place.height, usual[0].height, "in one line: {places:?}");
+        assert_eq!(place.height, usual.height, "in one line: {places:?}");
     }
     assert!(places[2].x < places[1].x, "{places:?}");
 }
