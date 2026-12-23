@@ -47,8 +47,9 @@ Chosen: (B). The owner approved the design on 2026-12-22.
   taken stay days when the pensum changes. The old files get a copy in hours. Values the user typed stay in
   the old files.
 * **A past year keeps its number of vacation days.** Each computed carryover holds the number it was
-  calculated with, so a raise from this year on credits nothing for past years. "Recalculate All" uses
-  today's number for all years. This point was added after the approval and is to be confirmed by the owner.
+  calculated with, so a raise from this year on credits nothing for past years. One taken over from the
+  old files holds the number set at that moment, because no file says later which one it was.
+  "Recalculate All" uses today's number for all years. This point was added after the approval and is to be confirmed by the owner.
 * **A file that cannot be read is not an empty one.** The app then shows no balance and writes nothing, until
   the user chooses "Try again" or "Start a new history".
 
@@ -58,7 +59,8 @@ Chosen: (B). The owner approved the design on 2026-12-22.
 * Good, because an older version cannot delete the history.
 * Bad, because there are two places to keep in step, and a rule for the case that an older version changes the old field.
 * Bad, because someone who goes back to v1.13.0 sees its balance with one pensum for all days again.
-* Bad, because someone who corrects a wrong number of vacation days must press "Recalculate All" for past years.
+* Bad, because someone who corrects a wrong number of vacation days must press "Recalculate All" for past
+  years, also when the number was changed before the first start of this version.
 
 ### Confirmation
 

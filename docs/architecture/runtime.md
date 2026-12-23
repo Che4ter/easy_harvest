@@ -50,16 +50,18 @@ not known, a page load asks for it first, and its arrival loads the open page.
 `start_carryover_job` (`src/app/carryover.rs`) is the one way a carryover is calculated: at
 start, when the year changes while the app runs, after a change of the data folder, after a change
 of the pensum, the first work day or the full-time week, after a carryover was typed or deleted,
-after vacation bookings were corrected, and for "Recalculate All". One job per person reads all
-years it needs in one task, in order, each continuing from the one before; `years_to_compute` says
-which. Members are calculated only in team lead mode, and all of them when it is switched on. They
-are calculated one after the other, so the 100 requests Harvest allows in 15 seconds last; a 429
-is waited for by the client.
+after an adjustment of a past year was added or deleted, after vacation bookings were corrected,
+when another computer left a mark or a year is missing, and for "Recalculate All". One job per
+person reads all years it needs in one task, in order, each continuing from the one before;
+`years_to_compute` says which. Members are calculated only in team lead mode, and all of them when
+it is switched on. They are calculated one after the other, so the 100 requests Harvest allows in
+15 seconds last; a 429 is waited for by the client.
 
 1. What changes a past year first sets the mark `recalculate_from` in the pensum history. For the
    pensum `change_history` does that itself.
-2. The job compares `computed_for` with the settings. When they differ, the settings and the team
-   are read again, because another computer may have changed both; what still differs is marked.
+2. The job takes over the adjustments another computer changed and compares `computed_for` with the
+   settings. When they differ, the settings and the team are taken over too, because another
+   computer may have changed both; what still differs is marked.
 3. The answer replaces all its years together with `computed_for` and removes the mark. An answer
    counts only for the job that runs now: a newer job, log out, another data folder and removing
    the member stop the requests and drop the answer. After an error nothing is stored, the mark
@@ -71,12 +73,34 @@ is waited for by the client.
    team. When the pensum, the first work day, the full-time week or a typed carryover is not what
    the job used, the years are marked and the job runs once more, not a third time.
 
-Each computed carryover holds the vacation days per year it was calculated with, and `year_inputs`
+Each computed carryover holds the vacation days per year it was calculated with; one taken over
+from the files of an older version holds the number that was set at that moment. `year_inputs`
 (`src/app/person.rs`) uses that number for its year again once the year is past. Another number in
 the settings thus counts from the current year on; only "Recalculate All" and deleting a carryover
 use it for past years.
 
-Until the answer arrives the old values are shown with "Carryover is being updated".
+Until the answer arrives the old values are shown with "Carryover is being updated". While a mark
+stands and no job runs, for example after an error, the note is "Carryover is not up to date"
+(`carryover_note`).
+
+## Changes of another computer
+
+The app can stay in the tray for weeks while another computer changes the same folder. On each new
+day, when a page is opened and when the window is shown from the tray, `follow_other_computers`
+(`src/app/pensum/other_computers.rs`) takes over the team and `pensum_history.json`:
+
+1. What changed follows in memory: the day target, the vacation page, the fields older versions
+   read, a balance on screen. A list of bookings with the old hours, or their correction, ends. An
+   open form stays and is checked against the new list when it is saved.
+2. A mark or a missing year starts the job of that person, unless one runs or the last one failed
+   today. A mark that is new here starts it in any case. While bookings are corrected the user's
+   own mark stays, even when the other computer removed it: it calculated with half of them.
+3. A file is written only when something is left to change, for example the copy of a planned pensum
+   that comes into force today.
+
+A file that is missing, damaged or half synced changes nothing in memory and is not written. The
+banner says so once, and the next of these moments tries again. A history that could not be used at
+start waits for the user as before.
 
 ## A member removed on another computer
 
@@ -86,6 +110,11 @@ a member who is gone would bring them back. Whoever changes something for a memb
 member is gone, their form closes, their requests stop and the banner says that nothing was changed
 for them. The answer of a carryover job is dropped without a message. Viewing a member who is gone
 ends.
+
+Their entry leaves the pensum history when the member is removed or found gone, because this
+computer may have written it back. An entry of nobody that another computer wrote back goes with
+the next save of the history (`drop_strangers` in `src/app/pensum.rs`), but only when the team file
+can be read and does not have them either.
 
 ## After a pensum change
 
@@ -121,8 +150,8 @@ A correction goes this way, whichever button started it
 3. One booking after the other is read again and then gets its new hours, only the hours. It is
    left alone when its hours, task, date, lock or timer are no longer as listed, when it is gone,
    or when it is no vacation by the settings of that moment. Each request is a step of its own in
-   `update` (`CorrectionStep`). The correction stops at the first error, and nothing more is sent
-   after a change of another computer. In the end the list is read once more and shows what is
+   `update` (`CorrectionStep`). The correction stops at the first error, and nothing more is read or
+   sent after a change of another computer. In the end the list is read once more and shows what is
    left, with the reason.
 4. The app remembers which part of a day each of these bookings is (`BookedPart`), with the hours it
    has: those it was listed with, and those it got once Harvest confirmed the change. Both count
@@ -152,12 +181,13 @@ After an error while reading, the list shows the reason with "Try again".
 
 ## The first message after midnight
 
-`update` reads the clock before each message. When the date moved forward it takes over the team
-file, copies the pensum now in force into the fields older versions read (`follow_pensum_since`),
-runs the midnight split, then the message, and only then moves an idle day view to the new day, so
-a click acts on the day the user saw. The view stays when a form, an edit or a delete question is open or the
-message chose a date itself. When the year changed, the carryover jobs start last; on any other
-new day only the failed ones do. The clock tick also runs while only the tray icon is shown (once a
+`update` reads the clock before each message. When the date moved forward it runs the midnight
+split, takes over what other computers wrote and copies the pensum now in force into the fields
+older versions read (`follow_other_computers`), then handles the message, and only then moves an
+idle day view to the new day, so a click acts on the day the user saw. The view stays when a form,
+an edit or a delete question is open or the message chose a date itself. The carryover jobs start
+last: all of them when the year changed, on any other new day the failed ones and those with a mark
+or a missing year. The clock tick also runs while only the tray icon is shown (once a
 minute), so the tray menu follows the new day.
 
 ## Booking time (new entry)

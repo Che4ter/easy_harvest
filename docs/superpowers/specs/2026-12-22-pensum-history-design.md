@@ -70,8 +70,8 @@ The owner chose the visible design (list with dates) on 2026-12-22; approach 2 i
   midnight. If the old field matches neither `mirrored` nor the pensum before or after the latest change, something else changed it: the app
   keeps its history, leaves the old field alone and shows "Your pensum was changed to 60 % outside this version. Add it with its date under
   Settings → Pensum." with "Ignore".
-- **A computed carryover remembers the vacation days per year** it was calculated with (`vacation_days_per_year`, absent for adopted ones: then
-  today's number counts). Someone who gets 27 days from this year on must not find extra days from past years.
+- **A computed carryover remembers the vacation days per year** it was calculated with (`vacation_days_per_year`; an adopted one gets the number
+  set when it is taken over, because nobody knows it later). Someone who gets 27 days from this year on must not find extra days from past years.
 - **`computed_for`** (`first_work_day`, `weekly_hours`) says what the computed carryover was calculated with. If the settings differ at start,
   someone corrected them in v1.13.0 or on another computer: the years are calculated again instead of the old values coming back.
 - **Unreadable is not empty.** With an unreadable or corrupt file the app shows no balance and writes no carryover; the Pensum section
@@ -129,7 +129,8 @@ Settings → Profile. The label is "Pensum" everywhere (today also "Work percent
 - Changes before the first work day stay in the list when that date moves later. The last one before it is in force from the first work day
   on; only one that is followed by another on or before that day is marked inactive.
 - The text under the form compares the pensum before and after the save, day by day from the first work day on, and names every period that
-  changes with its old and new hours. It is a warning when past days change, and says so when no work day changes.
+  changes with its old and new hours. It is a warning when past days change, and says so when no work day changes. For a new change with the
+  pensum that already holds it adds the order: save this change first, then edit the row before it ("since start").
 - The setup wizard keeps its one field; it sets `initial` only when no history exists. After reconnecting it shows the pensum read-only.
 - The profile form no longer writes the pensum; the list does. The team member card gets the same list.
 
