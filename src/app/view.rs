@@ -1,7 +1,8 @@
 use super::{
-    Color, ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, TeamMsg, UnsubmittedMsg,
-    UpdateState, billable_view, bookings_view, button, container, day_view, project_tracking_view,
-    row, settings_view, stats_view, team_view, text, vacation_view, window, without_full_stop,
+    Color, ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, SetupMsg, TeamMsg,
+    UnsubmittedMsg, UpdateState, billable_view, bookings_view, button, container, day_view,
+    project_tracking_view, row, settings_view, stats_view, team_view, text, vacation_view, window,
+    without_full_stop,
 };
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use crate::ui::{
@@ -65,6 +66,10 @@ impl EasyHarvest {
 
         if !is_setup && self.is_account_changed_elsewhere() {
             col = col.push(account_changed_banner());
+        }
+
+        if self.asks_for_start() {
+            col = col.push(start_day_banner());
         }
 
         if let Some(notice) = self.leaving_notice() {
@@ -294,6 +299,18 @@ fn account_changed_banner() -> Element<'static, Message> {
             "Open settings",
             Message::Connect(ConnectMsg::OpenSettings),
         )],
+    )
+}
+
+fn start_day_banner() -> Element<'static, Message> {
+    action_banner(
+        "Easy Harvest does not know from when to count. Without that nothing is carried into a new year."
+            .to_owned(),
+        WARNING,
+        vec![
+            banner_btn("Answer", Message::Setup(SetupMsg::AnswerStart)),
+            banner_btn("×", Message::Setup(SetupMsg::CloseStartQuestion)),
+        ],
     )
 }
 

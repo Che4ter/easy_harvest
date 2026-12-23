@@ -7,6 +7,7 @@ use super::{
 };
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
+use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_core::state::project_budgets::BudgetScope;
@@ -667,16 +668,32 @@ pub(super) async fn load_year(
     inputs: &YearInputs,
     today: Date,
 ) -> Result<(YearBalance, HolidayStats), HarvestError> {
-    let year = inputs.year;
+    let entries = load_bookings(client, user_id, inputs.year).await?;
+    Ok(calculate_year(&entries, inputs, today))
+}
+
+/// Everything `user_id` has booked in `year`.
+///
+/// # Errors
+///
+/// - A [`HarvestError`] when the bookings do not come.
+pub(super) async fn load_bookings(
+    client: &HarvestClient,
+    user_id: i64,
+    year: i32,
+) -> Result<Vec<TimeEntry>, HarvestError> {
     let (from, to) = (format!("{year}-01-01"), format!("{year}-12-31"));
-    let entries = client.list_all_time_entries(user_id, &from, &to).await?;
-    let balance_end = balance_end_for_year(year, today);
-    Ok(year_balance_and_holidays(
-        &entries,
-        year,
-        balance_end,
-        inputs,
-    ))
+    client.list_all_time_entries(user_id, &from, &to).await
+}
+
+/// [`year_balance_and_holidays`] of the year of `inputs` up to `today`.
+pub(super) fn calculate_year(
+    entries: &[TimeEntry],
+    inputs: &YearInputs,
+    today: Date,
+) -> (YearBalance, HolidayStats) {
+    let balance_end = balance_end_for_year(inputs.year, today);
+    year_balance_and_holidays(entries, inputs.year, balance_end, inputs)
 }
 
 /// The balance of `year` up to `balance_end`, and the vacation of the whole year: the one

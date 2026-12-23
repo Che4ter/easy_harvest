@@ -114,6 +114,16 @@ fn field<'a>(
 /// What was left at the end of the year before.
 fn left(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.setup.start.year;
+    // Whoever has used the app until now has figures: 0 is no answer for them.
+    let is_known = state.setup.start.known.is_some();
+    let hint = if is_known {
+        "The app has used these values until now."
+    } else {
+        "Nothing left: enter 0. Not known yet: enter 0 and correct it later in Settings → Carryover."
+    };
+    let earlier = (!state.is_setup_open()).then(|| {
+        caption("Earlier years are not calculated any more. What they left is in the two fields.")
+    });
     column![
         sentence(format!(
             "The app counts from 1 January {year}. What did you have left on 31 December {}?",
@@ -125,9 +135,8 @@ fn left(state: &EasyHarvest) -> Element<'_, Message> {
         ]
         .spacing(4),
         field(state, StartField::Vacation, "Vacation", Some("days")),
-        caption(
-            "Nothing left: enter 0. Not known yet: enter 0 and correct it later in Settings → Carryover."
-        ),
+        caption(hint),
+        earlier,
     ]
     .spacing(SECTION_GAP)
     .into()

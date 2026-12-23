@@ -284,6 +284,10 @@ impl EasyHarvest {
         let chosen = match self.setup.task {
             _ if self.has_vacation_task() => self.settings.holiday_task_ids.clone(),
             TaskChoice::Task(id) => vec![id],
+            // One that is not in the list any more, and nobody is asked for another.
+            TaskChoice::Open if !self.settings.holiday_task_ids.is_empty() => {
+                return TASK_STAYS.to_owned();
+            }
             TaskChoice::NotInTheList | TaskChoice::Open => return TASK_LATER.to_owned(),
         };
         let tasks = self.vacation_task_matches("");
@@ -311,7 +315,9 @@ impl EasyHarvest {
     pub(crate) fn can_confirm_work(&self) -> bool {
         self.client.is_some()
             && self.has_usable_history()
-            && (self.has_vacation_task() || self.setup.task != TaskChoice::Open)
+            && (self.has_vacation_task()
+                || self.setup.task != TaskChoice::Open
+                || self.is_start_question())
     }
 
     /// The values as they are saved.
@@ -322,8 +328,8 @@ impl EasyHarvest {
     pub(super) fn confirmed_profile(&self) -> Result<ValidatedProfile, ConfirmError> {
         let work = self.work()?;
         let (start, brought_along) = match self.settings.first_work_day {
-            Some(start) => (start, None),
-            None => self.setup.start.validate(self.now.date())?,
+            Some(start) if !self.is_start_question() => (start, None),
+            _ => self.setup.start.validate(self.now.date())?,
         };
         let task = match self.setup.task {
             _ if self.has_vacation_task() => None,
@@ -356,7 +362,7 @@ impl EasyHarvest {
             self.setup.error = Some(e.to_string());
             return look;
         }
-        if self.settings.first_work_day.is_none() {
+        if self.settings.first_work_day.is_none() || self.is_start_question() {
             self.open_start_page();
             return look;
         }

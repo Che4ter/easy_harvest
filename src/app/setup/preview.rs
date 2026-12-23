@@ -10,7 +10,7 @@ use super::{SetupReason, SetupStep};
 use crate::app::carryover::{YearNotLoaded, compute_years, mark_before_job, remove_adopted_zeros};
 use crate::app::pensum::{JustRead, entry_mut};
 use crate::app::person::YearInputs;
-use crate::app::tasks::load_year;
+use crate::app::tasks::{calculate_year, load_bookings};
 use crate::app::{EasyHarvest, Message, Person, SetupMsg, Task, without_full_stop};
 use crate::ui::{Decimals, is_negative, signed};
 use easy_harvest_core::state::pensum_history::CalculatedWith;
@@ -42,6 +42,8 @@ pub(crate) enum Preview {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Balance {
     pub overtime: f64,
+    /// What the overtime page shows without the change, for somebody who uses the app already.
+    pub until_now: Option<f64>,
     /// The vacation days booked in the whole year.
     pub booked_days: f64,
     pub days_left: f64,
@@ -68,9 +70,14 @@ impl Balance {
     pub(crate) fn sentence(&self) -> String {
         let (booked, left) = (vacation_days_text(self.booked_days), short(self.days_left));
         let are = |days: &str| if days == "1" { "is" } else { "are" };
+        let now = hours_text(self.overtime);
+        let compared = match self.until_now.map(hours_text) {
+            None => ".".to_owned(),
+            Some(before) if before == now => ", as until now.".to_owned(),
+            Some(before) => format!(". Until now it was {before} h."),
+        };
         format!(
-            "By yesterday that gives {} h overtime. {booked} {} booked this year, {left} {} left.",
-            hours_text(self.overtime),
+            "By yesterday that gives {now} h overtime{compared} {booked} {} booked this year, {left} {} left.",
             are(&short(self.booked_days)),
             are(&left)
         )
@@ -101,13 +108,20 @@ pub(super) struct PreviewInputs {
     /// The past years whose result is not known, in order.
     past: Vec<(YearInputs, CalculatedWith)>,
     this_year: YearInputs,
+    /// This year as the pages calculate it before anything is saved.
+    until_now: Option<YearInputs>,
     /// Yesterday: today is hardly ever booked yet.
     until: Date,
 }
 
 impl PreviewInputs {
     /// Without the user: that they are known a moment later changes no balance.
-    fn new(past: Vec<(YearInputs, CalculatedWith)>, this_year: YearInputs, until: Date) -> Self {
+    fn new(
+        past: Vec<(YearInputs, CalculatedWith)>,
+        this_year: YearInputs,
+        until_now: Option<YearInputs>,
+        until: Date,
+    ) -> Self {
         let anybody = |inputs| YearInputs {
             user_id: None,
             ..inputs
@@ -118,6 +132,7 @@ impl PreviewInputs {
                 .map(|(inputs, with)| (anybody(inputs), with))
                 .collect(),
             this_year: anybody(this_year),
+            until_now: until_now.map(anybody),
             until,
         }
     }
@@ -142,9 +157,13 @@ impl PreviewInputs {
         if let Some(last) = results.get(&this_year.year) {
             this_year.carried = last.into();
         }
-        let (balance, vacation) = load_year(&client, user_id, &this_year, self.until).await?;
+        let year = load_bookings(&client, user_id, this_year.year).await?;
+        let (balance, vacation) = calculate_year(&year, &this_year, self.until);
+        let until_now = self.until_now;
+        let until_now = until_now.map(|inputs| calculate_year(&year, &inputs, self.until).0);
         Ok(Balance {
             overtime: balance.total_balance,
+            until_now: until_now.map(|balance| balance.total_balance),
             booked_days: vacation.days_taken,
             days_left: vacation.days_remaining,
         })
@@ -189,6 +208,9 @@ impl EasyHarvest {
         };
         let adjustments = self.setup.adjustments;
         let today = self.now.date();
+        let until_now = (!self.is_setup_open())
+            .then(|| self.year_inputs(Person::Own, today.year()))
+            .flatten();
         let tried = self.try_out(|app| {
             let mut brought_along = None;
             if let Some(profile) = &profile {
@@ -211,18 +233,19 @@ impl EasyHarvest {
                 };
                 mark_before_job(history, Person::Own, &files, just_read, today.year());
             });
-            Some((brought_along, app.current_inputs(today)))
+            Some((brought_along, app.current_inputs(today, until_now)))
         });
         let (brought_along, inputs) = tried?;
         self.setup.brought_along = brought_along;
         inputs
     }
 
-    /// What the pages are calculated from now.
-    fn current_inputs(&self, today: Date) -> Option<PreviewInputs> {
+    /// What the pages are calculated from now, to compare with `until_now`.
+    fn current_inputs(&self, today: Date, until_now: Option<YearInputs>) -> Option<PreviewInputs> {
         let (past, _) = self.years_to_calculate(Person::Own)?;
         let this_year = self.year_inputs(Person::Own, today.year())?;
-        Some(PreviewInputs::new(past, this_year, today.add_days(-1)?))
+        let until = today.add_days(-1)?;
+        Some(PreviewInputs::new(past, this_year, until_now, until))
     }
 
     /// After each message: asks for the balance while the last page is open, and again when it is
@@ -296,6 +319,7 @@ mod tests {
     async fn told(needs: u64, patience: u64) -> Vec<Message> {
         let balance = Balance {
             overtime: 1.0,
+            until_now: None,
             booked_days: 0.0,
             days_left: 5.0,
         };

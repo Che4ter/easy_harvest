@@ -1,7 +1,7 @@
 //! The end of the setup: a last look into the data folder, and the first write into it.
 
 use super::look::Anew;
-use super::{Preview, SetupReason, SetupStep};
+use super::{Preview, SetupReason, SetupStep, TaskChoice};
 use crate::app::profile::ProfileSaveError;
 use crate::app::{
     EasyHarvest, Message, PensumState, Person, Task, ValidatedProfile, report, without_full_stop,
@@ -69,7 +69,7 @@ impl EasyHarvest {
 
     /// Saves everything that was confirmed and opens the day page. After an error the page stays,
     /// with what was there before.
-    pub(super) fn save_setup(&mut self) -> Task<Message> {
+    pub(in crate::app) fn save_setup(&mut self) -> Task<Message> {
         let profile = match self.confirmed_profile() {
             Ok(profile) => profile,
             Err(e) => {
@@ -161,6 +161,9 @@ impl EasyHarvest {
         } else {
             self.follow_other_computers_on_page()
         };
+        if self.is_question_answered() {
+            return arrived;
+        }
         // Files that have arrived can change the balance: then it is shown before it counts.
         if let Some(preview) = self.follow_preview() {
             return Task::batch([arrived, preview]);
@@ -199,9 +202,20 @@ impl EasyHarvest {
     }
 
     /// One page back, with everything that was typed; from the settings of another computer to the
-    /// choice of the folder.
+    /// choice of the folder. Whoever uses the app already gets back into it from the page with the
+    /// start day.
     pub(super) fn go_back(&mut self) -> Task<Message> {
         let step = match self.setup.step {
+            Some(SetupStep::Start) if self.is_start_question() => {
+                self.leave_question();
+                return Task::none();
+            }
+            Some(SetupStep::Work) if self.is_start_question() => {
+                // Without the values that were typed there.
+                self.setup.is_changing = false;
+                self.setup.task = TaskChoice::Open;
+                SetupStep::Check
+            }
             Some(SetupStep::Start) => SetupStep::Work,
             Some(SetupStep::Check) if !self.is_second_computer() => SetupStep::Start,
             _ => return self.back_to_folder(),

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::pensum_history::Carried;
+use easy_harvest_core::time::Date;
 use easy_harvest_store::token::{self, TokenLoad};
 
 use super::account::AccountRequest;
@@ -35,6 +36,7 @@ mod finish;
 mod folder;
 mod look;
 mod preview;
+mod question;
 mod start;
 #[cfg(test)]
 pub(super) mod tests;
@@ -72,6 +74,8 @@ pub(crate) enum SetupReason {
     /// The app is set up, but nobody or somebody else is logged in. The other pages stay open.
     #[default]
     Login,
+    /// Somebody who is logged in answers since when to count. The other pages stay open.
+    StartDay,
 }
 
 /// The task somebody books vacation on.
@@ -125,6 +129,12 @@ pub(crate) struct SetupState {
     chosen: BTreeSet<PathBuf>,
     /// The user starts a new pensum history in place of one that cannot be used.
     starts_new_history: bool,
+    /// The bar about a missing start day is closed until the next start.
+    is_question_closed: bool,
+    /// The start day that the question replaces.
+    replaced_start: Option<Date>,
+    /// The page the question was opened on.
+    opened_on: Option<Page>,
 }
 
 /// Leaves out what was typed and the folders, whose paths can name a person.
@@ -197,6 +207,10 @@ pub enum SetupMsg {
     ChangeOn(SetupStep),
     /// Somebody else is connected.
     NotMe,
+    /// The bar about a missing start day: answer now.
+    AnswerStart,
+    /// The bar goes away until the next start.
+    CloseStartQuestion,
 }
 
 /// The page to begin with; `None` for somebody who is connected and has settings. A setup that is
@@ -253,7 +267,11 @@ impl EasyHarvest {
     /// Whether the setup is open: there are no other pages, and nothing is written into the data
     /// folder.
     pub(crate) fn is_setup_open(&self) -> bool {
-        self.setup.step.is_some() && self.setup.reason != SetupReason::Login
+        let is_setup = matches!(
+            self.setup.reason,
+            SetupReason::First | SetupReason::SecondComputer
+        );
+        self.setup.step.is_some() && is_setup
     }
 
     /// What is wrong with the chosen folder, for the pages after the first one.
@@ -342,6 +360,8 @@ impl EasyHarvest {
                 self.setup.error = None;
                 return self.ask_for_account();
             }
+            SetupMsg::AnswerStart => self.answer_start(),
+            SetupMsg::CloseStartQuestion => self.setup.is_question_closed = true,
         }
         Task::none()
     }
@@ -378,6 +398,7 @@ impl EasyHarvest {
         if is_later && self.client.is_none() && !self.connect.connecting && self.window.visible {
             self.setup.step = Some(SetupStep::Connect);
         }
+        self.follow_question();
         self.preselect_task();
         self.follow_preview().unwrap_or_else(Task::none)
     }
@@ -398,7 +419,7 @@ impl EasyHarvest {
                 self.setup.step = Some(SetupStep::Check);
                 self.look_into_folder()
             }
-            SetupReason::Login => {
+            SetupReason::Login | SetupReason::StartDay => {
                 let is_asked = self.setup.step == Some(SetupStep::Connect) && is_same_person;
                 if is_asked || !(is_same_person || is_usual_account) {
                     self.open_work_page();

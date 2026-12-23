@@ -28,6 +28,7 @@ mod last_page;
 mod notices;
 mod other_account;
 mod people;
+mod question;
 mod second_computer;
 mod work_page;
 

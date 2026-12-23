@@ -303,6 +303,7 @@ async fn many_hours_that_were_brought_along_are_not_unusual() {
 fn more_than_100_hours_away_or_less_than_no_days_is_unusual() {
     let balance = |overtime, days_left| Balance {
         overtime,
+        until_now: None,
         booked_days: 1.0,
         days_left,
     };
@@ -349,6 +350,7 @@ async fn a_late_answer_changes_nothing() {
             number,
             Ok(Balance {
                 overtime: 99.0,
+                until_now: None,
                 booked_days: 0.0,
                 days_left: 0.0,
             }),

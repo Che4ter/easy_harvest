@@ -165,6 +165,7 @@ async fn start_does_not_wait_forever_for_the_balance() {
     // The answer is still used.
     let balance = Balance {
         overtime: 1.0,
+        until_now: None,
         booked_days: 0.0,
         days_left: 5.0,
     };

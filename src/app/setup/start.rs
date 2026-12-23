@@ -1,12 +1,12 @@
 //! The page that asks since when the app shall count, and what was left before that.
 
 use super::SetupStep;
-use crate::app::EasyHarvest;
 use crate::app::carryover_form::{
     BroughtAlong, CarryoverFormError, typed_overtime, typed_vacation_days,
 };
 use crate::app::profile::{check_start_day, field_text, parse_day};
 use crate::app::settings::ProfileError;
+use crate::app::{EasyHarvest, Person};
 use crate::ui::month_name;
 use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
@@ -40,6 +40,8 @@ pub(crate) struct StartForm {
     pub overtime_input: String,
     pub vacation_input: String,
     pub day_input: String,
+    /// What the app carries into the year now, for somebody who uses it already.
+    pub known: Option<Carried>,
     /// The field that is wrong, and what the page says below it.
     pub error: Option<(StartField, String)>,
 }
@@ -70,7 +72,31 @@ impl StartError {
     }
 }
 
+/// The figure of a field: the `known` one while the field still shows it, whatever its size.
+fn figure<E>(
+    text: &str,
+    known: Option<f64>,
+    typed: impl FnOnce(&str) -> Result<f64, E>,
+) -> Result<f64, E> {
+    match known {
+        Some(known) if text.trim() == field_text(known) => Ok(known),
+        _ => typed(text),
+    }
+}
+
 impl StartForm {
+    /// The page for `year` with what the app carries into it now in the fields.
+    pub(super) fn with_known(year: i32, known: Option<Carried>) -> Self {
+        let text = |of: fn(Carried) -> f64| known.map(of).map_or_default(field_text);
+        Self {
+            year,
+            overtime_input: text(|known| known.overtime_hours),
+            vacation_input: text(|known| known.vacation_days),
+            known,
+            ..Self::default()
+        }
+    }
+
     /// What is wrong with `field`.
     pub(crate) fn error_at(&self, field: StartField) -> Option<&str> {
         let (_, text) = self.error.as_ref().filter(|(at, _)| *at == field)?;
@@ -91,8 +117,16 @@ impl StartForm {
             Since::Before => {
                 let left = BroughtAlong {
                     year: self.year,
-                    overtime_hours: typed_overtime(&self.overtime_input)?,
-                    vacation_days: typed_vacation_days(&self.vacation_input)?,
+                    overtime_hours: figure(
+                        &self.overtime_input,
+                        self.known.map(|known| known.overtime_hours),
+                        typed_overtime,
+                    )?,
+                    vacation_days: figure(
+                        &self.vacation_input,
+                        self.known.map(|known| known.vacation_days),
+                        typed_vacation_days,
+                    )?,
                 };
                 let first = Date::new(self.year, 1, 1).ok_or(ProfileError::FirstWorkDay)?;
                 Ok((first, Some(left)))
@@ -139,16 +173,27 @@ fn start_sentence(first: Date, brought_along: Option<Carried>) -> String {
 }
 
 impl EasyHarvest {
+    /// What the app carries into `year` now.
+    pub(super) fn carried_now(&self, year: i32) -> Option<Carried> {
+        Some(self.year_inputs(Person::Own, year)?.carried)
+    }
+
     /// Opens the page. What was typed there stays, unless it was for another year.
     pub(super) fn open_start_page(&mut self) {
-        let year = self.now.date().year();
-        if self.setup.start.year != year {
-            self.setup.start = StartForm {
-                year,
-                ..StartForm::default()
-            };
-        }
         self.setup.step = Some(SetupStep::Start);
+        if self.is_start_question() {
+            return;
+        }
+        let is_setup = self.is_setup_open();
+        let year = if is_setup {
+            self.now.date().year()
+        } else {
+            self.start_year_to_ask()
+        };
+        if self.setup.start.year != year {
+            let known = (!is_setup).then(|| self.carried_now(year)).flatten();
+            self.setup.start = StartForm::with_known(year, known);
+        }
     }
 
     /// Goes to the last page when the answers are right.
@@ -175,9 +220,13 @@ impl EasyHarvest {
         self.setup.error = None;
     }
 
-    /// Since when the app counts by the settings; `None` while they do not say it.
+    /// Since when the app counts by the settings; `None` while they do not say it, and while
+    /// somebody is asked for another day.
     pub(crate) fn known_start(&self) -> Option<String> {
         let first = self.settings.first_work_day?;
+        if self.is_start_question() {
+            return None;
+        }
         Some(start_sentence(first, self.typed_before(first.year())))
     }
 

@@ -523,8 +523,9 @@ impl EasyHarvest {
         self.connect.start_over();
         // dismiss work-day editor on page change
         self.work_day_edit = WorkDayEditState::default();
-        // Whoever leaves the page after a log out does not want to answer.
-        if page != Page::Settings {
+        // Whoever leaves the page after a log out does not want to answer, nor who opens the
+        // settings from the question about the start day.
+        if page != Page::Settings || self.is_start_question() {
             self.setup.step = None;
         }
         self.entry_form = None;
