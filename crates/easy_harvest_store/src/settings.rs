@@ -7,8 +7,10 @@ use super::io::{CorruptFile, LoadProblem, Loaded};
 use super::tracked::{NotTakenOver, Seen, read_changes, write_changes};
 use easy_harvest_core::state::settings::Settings;
 
+const FILE_NAME: &str = "settings.json";
+
 fn settings_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("settings.json")
+    data_dir.join(FILE_NAME)
 }
 
 /// The default settings: every field at its default, the data folder at

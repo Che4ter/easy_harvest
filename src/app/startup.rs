@@ -34,8 +34,7 @@ pub(super) struct StartupStores {
     /// The days the midnight split wrote.
     pub(super) split_days: Vec<WorkDay>,
     pub(super) banner: Option<String>,
-    /// Nobody can have used the app with this data folder: it is there and empty, and it is the
-    /// right one.
+    /// Nobody can have used the app yet, see [`is_unused`].
     pub(super) is_first_start: bool,
 }
 
@@ -108,7 +107,11 @@ pub(super) fn load_startup_stores(
     let today = zone.local(now).date();
     let mut problems = Vec::new();
     let mut notices = prepare_folder(&bootstrap.data_dir, bootstrap_problem.is_none());
-    let is_first_start = bootstrap_problem.is_none() && is_unused(&bootstrap.data_dir);
+    let is_first_start = bootstrap_problem.is_none()
+        && is_unused(
+            &bootstrap.data_dir,
+            &easy_harvest_store::bootstrap::default_data_dir(),
+        );
     problems.extend(bootstrap_problem);
     let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
@@ -201,10 +204,12 @@ fn prepare_folder(data_dir: &Path, is_known: bool) -> Option<String> {
     ))
 }
 
-/// Whether `data_dir` is there and holds no data. A missing folder, and one that cannot be read,
-/// can hold some.
-fn is_unused(data_dir: &Path) -> bool {
-    data_dir.is_dir() && matches!(easy_harvest_store::migrate::holds_data(data_dir), Ok(false))
+/// Whether nobody has used the app yet: `data_dir` is there, it is the `default` one, and the app
+/// made nothing in it. A chosen folder that is empty, a missing one and one that cannot be read
+/// can be the wrong place or not synced yet.
+pub(super) fn is_unused(data_dir: &Path, default: &Path) -> bool {
+    use easy_harvest_store::migrate::was_used;
+    data_dir == default && data_dir.is_dir() && matches!(was_used(data_dir), Ok(false))
 }
 
 /// The first step of the setup wizard: the data folder, unless it was chosen before.

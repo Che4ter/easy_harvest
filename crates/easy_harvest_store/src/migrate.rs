@@ -3,21 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
+use super::files::FILES;
 use super::io;
 use super::leftovers::is_temp_name;
 use super::{StoreError, token};
-
-/// The data files besides the months in `work_days/`.
-const FILES: [&str; 8] = [
-    "settings.json",
-    "favorites.json",
-    "templates.json",
-    "overtime_adjustments.json",
-    "project_budgets.json",
-    "team_settings.json",
-    "project_tracking_layout.json",
-    "pensum_history.json",
-];
 
 const WORK_DAYS: &str = "work_days";
 
@@ -37,15 +26,32 @@ fn is_own_name(name: &str) -> bool {
 /// a sync program is still filling can hold no data yet, but already an empty `work_days/`.
 #[must_use]
 pub fn is_used_otherwise(dir: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(mut names) = names_in(dir) else {
         return false;
     };
-    let names: Vec<String> = entries
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| !OF_THE_SYSTEM.iter().any(|s| s.eq_ignore_ascii_case(name)))
-        .collect();
+    names.retain(|name| !OF_THE_SYSTEM.iter().any(|s| s.eq_ignore_ascii_case(name)));
     !names.is_empty() && !names.iter().any(|name| is_own_name(name))
+}
+
+/// Whether the app has been in `dir` before: it made something there, if only an empty
+/// `work_days/`.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Read`] when that cannot be told because the folder cannot be read.
+pub fn was_used(dir: &Path) -> Result<bool, StoreError> {
+    let names = names_in(dir).map_err(|source| StoreError::Read {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    Ok(names.iter().any(|name| is_own_name(name)))
+}
+
+/// The names of the files and folders in `dir`.
+fn names_in(dir: &Path) -> std::io::Result<Vec<String>> {
+    std::fs::read_dir(dir)?
+        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+        .collect()
 }
 
 /// Whether `a` and `b` are the same folder, also through a link or in another spelling.

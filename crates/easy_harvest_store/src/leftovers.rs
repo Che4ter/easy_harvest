@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use super::files::FILES;
 use easy_harvest_core::time::Timestamp;
 
 /// The age from which a temporary file is left over. A save takes moments, but another computer
@@ -68,20 +69,10 @@ pub(crate) fn is_temp_name(name: &str) -> bool {
     let numbers = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'-');
     let known = |s: &str| {
         numbers(s)
-            || matches!(
-                s,
-                "settings"
-                    | "favorites"
-                    | "templates"
-                    | "overtime_adjustments"
-                    | "project_budgets"
-                    | "team_settings"
-                    | "project_tracking_layout"
-                    | "pensum_history"
-                    | "project_assignments"
-                    | "company_users"
-                    | "write-test"
-            )
+            || matches!(s, "project_assignments" | "company_users" | "write-test")
+            || FILES
+                .iter()
+                .any(|file| file.strip_suffix(".json") == Some(s))
     };
     name.strip_suffix(".tmp")
         .and_then(|rest| rest.split_once('.'))

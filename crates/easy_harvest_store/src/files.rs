@@ -1,0 +1,38 @@
+//! The names of the data files, for whoever has to know all of them.
+
+/// The data files besides the months in `work_days/`.
+pub(crate) const FILES: [&str; 8] = [
+    "settings.json",
+    "favorites.json",
+    "templates.json",
+    "overtime_adjustments.json",
+    "project_budgets.json",
+    "team_settings.json",
+    "project_tracking_layout.json",
+    "pensum_history.json",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// A store that is missing here would be left behind when the data folder is changed.
+    #[test]
+    fn every_store_of_the_crate_is_listed() {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut stores = BTreeSet::new();
+        for file in std::fs::read_dir(source).unwrap() {
+            let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            for line in text.lines().map(str::trim) {
+                if line.contains("const FILE_NAME: ")
+                    && let Some((_, name)) = line.split_once(" = ")
+                {
+                    stores.insert(name.trim_matches(['"', ';']).to_owned());
+                }
+            }
+        }
+        let listed: BTreeSet<_> = FILES.iter().map(ToString::to_string).collect();
+        assert_eq!(listed, stores);
+    }
+}

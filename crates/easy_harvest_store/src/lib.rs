@@ -9,6 +9,7 @@ pub mod bootstrap;
 pub mod cache;
 pub mod error;
 pub mod favorites;
+mod files;
 pub mod io;
 pub mod leftovers;
 mod merge;
