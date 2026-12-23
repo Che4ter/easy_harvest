@@ -11,8 +11,9 @@ use super::{
     toggle_active_style, toggle_inactive_style,
 };
 use super::{
-    data_folder_view, delete_question::delete_button, member_card_view, pensum_view,
-    update_channel_view,
+    data_folder_view,
+    delete_question::{DeleteButton, Deletion},
+    member_card_view, pensum_view, update_channel_view,
 };
 use crate::app::{EasyHarvest, EntryMsg, ListEntry, Message, Person, SettingsMsg, TeamMsg};
 
@@ -421,11 +422,11 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
     let newest_first = state.settings.carryover.iter().rev();
     let rows: Vec<Element<Message>> = newest_first
         .map(|(&year, c)| {
-            let delete = delete_button(
+            let deletion = Deletion::new(
                 state,
                 Person::Own,
                 ListEntry::Carryover(year),
-                super::delete_chip_btn,
+                DeleteButton::Chip,
                 Message::Settings(SettingsMsg::CarryoverDelete(year)),
             );
 
@@ -464,21 +465,18 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
                     .color(balance_color(c.overtime_hours, Decimals::One)),
             ]
             .align_y(Alignment::Center);
-            // The question needs their place.
-            let is_asking = state.is_asking_to_delete(Person::Own, ListEntry::Carryover(year));
-            container(
-                row![
-                    year_chip,
-                    Space::new().width(12).height(12),
-                    container((!is_asking).then_some(values)).width(Length::Fill),
-                    delete,
-                ]
-                .align_y(Alignment::Center),
-            )
-            .style(|_| surface_style())
-            .padding([8, 10])
-            .width(Length::Fill)
-            .into()
+            let row = row![
+                year_chip,
+                Space::new().width(12).height(12),
+                container(values).width(Length::Fill),
+                deletion.button(),
+            ]
+            .align_y(Alignment::Center);
+            container(deletion.over(row, SURFACE))
+                .style(|_| surface_style())
+                .padding([8, 10])
+                .width(Length::Fill)
+                .into()
         })
         .collect();
 

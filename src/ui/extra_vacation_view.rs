@@ -5,12 +5,12 @@ use iced::widget::text::Wrapping;
 use iced::widget::{Column, Space, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
-use super::delete_question::delete_button;
+use super::delete_question::{DeleteButton, Deletion};
 use super::member_card_view::at_the_end;
 use super::{
-    DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, TEXT_MUTED,
-    TEXT_PRIMARY, balance_color, caption, card_btn_sm, card_style, delete_chip_btn, field_label,
-    input_style, outline_btn_sm, primary_btn, section_heading, signed,
+    DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE,
+    SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, balance_color, caption, card_btn_sm, card_style,
+    field_label, input_style, outline_btn_sm, primary_btn, section_heading, signed,
 };
 use crate::app::{EasyHarvest, ExtraVacationForm, ExtraVacationMsg, ListEntry, Message, Person};
 use easy_harvest_core::state::extra_vacation::ExtraVacation;
@@ -47,16 +47,8 @@ pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Messag
             .into()
     } else {
         let rows = entries.iter().map(|entry| {
-            let delete = is_own.then(|| {
-                delete_button(
-                    state,
-                    who,
-                    ListEntry::ExtraVacation(entry.id),
-                    |ask| card_btn_sm("Delete").on_press(ask).into(),
-                    Message::ExtraVacation(ExtraVacationMsg::Delete(who, entry.id)),
-                )
-            });
-            entry_row(entry, delete)
+            let deletion = is_own.then(|| deletion_of(state, who, entry, DeleteButton::Card));
+            entry_row(entry, deletion)
         });
         Column::with_children(rows).spacing(LIST_ROW_SPACING).into()
     };
@@ -65,10 +57,23 @@ pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Messag
         .into()
 }
 
-fn entry_row<'a>(
-    entry: &'a ExtraVacation,
-    delete: Option<Element<'a, Message>>,
-) -> Element<'a, Message> {
+fn deletion_of(
+    state: &EasyHarvest,
+    who: Person,
+    entry: &ExtraVacation,
+    button: DeleteButton,
+) -> Deletion {
+    let delete = Message::ExtraVacation(ExtraVacationMsg::Delete(who, entry.id));
+    Deletion::new(
+        state,
+        who,
+        ListEntry::ExtraVacation(entry.id),
+        button,
+        delete,
+    )
+}
+
+fn entry_row(entry: &ExtraVacation, deletion: Option<Deletion>) -> Element<'_, Message> {
     let days = text(format!("{} days", signed(entry.days, Decimals::Two)))
         .font(FONT_SEMIBOLD)
         .size(13)
@@ -80,15 +85,18 @@ fn entry_row<'a>(
         .color(TEXT_PRIMARY)
         .wrapping(Wrapping::WordOrGlyph)
         .width(Length::Fill);
-    container(
-        row![days, note, delete]
-            .spacing(8)
-            .align_y(Alignment::Center),
-    )
-    .style(card_style)
-    .padding([8, 12])
-    .width(Length::Fill)
-    .into()
+    let row = row![days, note, deletion.as_ref().map(Deletion::button)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    let row = match deletion {
+        Some(deletion) => deletion.over(row, SURFACE_RAISED),
+        None => row.into(),
+    };
+    container(row)
+        .style(card_style)
+        .padding([8, 12])
+        .width(Length::Fill)
+        .into()
 }
 
 fn form_card(form: &ExtraVacationForm) -> Element<'_, Message> {
@@ -173,17 +181,11 @@ fn member_row<'a>(
     let note = caption(&entry.note)
         .wrapping(Wrapping::WordOrGlyph)
         .width(Length::Fill);
-    let delete = delete_button(
-        state,
-        who,
-        ListEntry::ExtraVacation(entry.id),
-        delete_chip_btn,
-        Message::ExtraVacation(ExtraVacationMsg::Delete(who, entry.id)),
-    );
-    row![caption(year), days, note, delete]
+    let deletion = deletion_of(state, who, entry, DeleteButton::Chip);
+    let row = row![caption(year), days, note, deletion.button()]
         .spacing(8)
-        .align_y(Alignment::Center)
-        .into()
+        .align_y(Alignment::Center);
+    deletion.over(row, SURFACE)
 }
 
 fn member_form(form: &ExtraVacationForm) -> Element<'_, Message> {

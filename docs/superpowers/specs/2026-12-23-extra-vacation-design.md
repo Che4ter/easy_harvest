@@ -62,9 +62,12 @@ Not part of it: editing an entry (delete and add, as with overtime adjustments),
 - **New year:** the vacation, overtime, billable and projects pages go on to it when they showed the year that ended. With an open
   form or question they stay on the year the user saw when they began to type, also after the form is closed; what was typed stays and
   counts there.
-- **"Delete" and "×"** ask once in the row ("Delete? Cancel Confirm"), as in the pensum list. This holds for extra days, overtime
-  adjustments and carryovers, of the user and of a member, and for a planned vacation, whose booking in Harvest is deleted. The
-  question closes no open form. When the pensum change that is being edited is deleted, its form closes.
+- **"Delete" and "×"** ask once in the row ("Delete? Confirm Cancel"). This holds for the pensum, extra days, overtime adjustments and
+  carryovers, of the user and of a member, for a booking on the day page and for a planned vacation, whose booking in Harvest is
+  deleted. "Cancel" stands where the button was, so a double click deletes nothing; the question lies over the end of the row, so no
+  text moves. It closes no open form. When the pensum change that is being edited is deleted, its form closes. When the entry is
+  gone or its day has come, the question closes. Until Harvest has answered, a booking cannot be deleted a second time.
+- **"×" beside the name of a member** asks too and says what goes: "Remove Wheatley with pensum, carryovers and extra days?"
 - **"Cancel"** of an open form is beside the button that saves, not in the place of the button that opens the form.
 - **Member card in the settings**, below the overtime adjustments: the list with **all years**, the newest first, and a form with a
   field "Year", preset to this year. The adjustments there know only this year; for a gift in 2027 or a late entry that is too little.

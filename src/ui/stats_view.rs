@@ -2,11 +2,11 @@ use iced::alignment::Horizontal;
 use iced::widget::{Space, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
-use super::delete_question::delete_button;
+use super::delete_question::{DeleteButton, Deletion};
 use super::{
-    DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_MUTED,
-    TEXT_PRIMARY, balance_color, card_btn_sm, card_style, field_label, input_style, nav_arrow_btn,
-    outline_btn_sm, primary_btn, refresh_btn, section_heading, signed,
+    DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED,
+    TEXT_MUTED, TEXT_PRIMARY, balance_color, card_btn_sm, card_style, field_label, input_style,
+    nav_arrow_btn, outline_btn_sm, primary_btn, refresh_btn, section_heading, signed,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -291,44 +291,44 @@ fn adjustment_row<'a>(state: &EasyHarvest, adj: &'a OvertimeAdjustment) -> Eleme
     let display_date = Date::parse_iso(&adj.date).map_or_else(|| adj.date.clone(), Date::swiss);
 
     let id = adj.id;
+    let deletion = Deletion::new(
+        state,
+        Person::Own,
+        ListEntry::Adjustment(id),
+        DeleteButton::Card,
+        Message::Stats(StatsMsg::AdjDelete(id)),
+    );
     let delete = if state.impersonating.is_some() {
         card_btn_sm("Delete").into()
     } else {
-        delete_button(
-            state,
-            Person::Own,
-            ListEntry::Adjustment(id),
-            |ask| card_btn_sm("Delete").on_press(ask).into(),
-            Message::Stats(StatsMsg::AdjDelete(id)),
-        )
+        deletion.button()
     };
-    container(
-        row![
-            text(display_date)
-                .font(FONT_REGULAR)
-                .size(13)
-                .color(TEXT_MUTED)
-                .width(90),
-            text(hours_text(adj.hours))
-                .font(FONT_SEMIBOLD)
-                .size(13)
-                .color(balance_color(adj.hours, Decimals::Two))
-                .width(80)
-                .align_x(Horizontal::Right),
-            text(adj.reason.clone())
-                .font(FONT_REGULAR)
-                .size(13)
-                .color(TEXT_PRIMARY)
-                .width(Length::Fill),
-            delete,
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-    )
-    .style(card_style)
-    .padding([8, 12])
-    .width(Length::Fill)
-    .into()
+    let row = row![
+        text(display_date)
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_MUTED)
+            .width(90),
+        text(hours_text(adj.hours))
+            .font(FONT_SEMIBOLD)
+            .size(13)
+            .color(balance_color(adj.hours, Decimals::Two))
+            .width(80)
+            .align_x(Horizontal::Right),
+        text(adj.reason.clone())
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_PRIMARY)
+            .width(Length::Fill),
+        delete,
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    container(deletion.over(row, SURFACE_RAISED))
+        .style(card_style)
+        .padding([8, 12])
+        .width(Length::Fill)
+        .into()
 }
 
 fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {

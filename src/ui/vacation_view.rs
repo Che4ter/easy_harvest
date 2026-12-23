@@ -2,10 +2,10 @@ use iced::alignment::Horizontal;
 use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
-use super::delete_question::delete_button;
+use super::delete_question::{DeleteButton, Deletion};
 use super::{
     ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
-    PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, delete_chip_btn,
+    PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, caption,
     input_style, is_nothing, list_row_style, month_abbr, nav_arrow_btn, primary_btn, refresh_btn,
     stat_chip, toggle_active_style, toggle_inactive_style, unsigned,
 };
@@ -455,58 +455,52 @@ fn vacation_row<'a>(
         .color(hours_color)
         .width(HOURS_WIDTH)
         .align_x(Horizontal::Right);
-    let booking = ListEntry::Booking(entry.id);
-    let delete = (is_future && state.impersonating.is_none()).then(|| {
-        delete_button(
+    // Until Harvest has answered nobody knows whether the entry is gone.
+    let can_delete =
+        is_future && state.impersonating.is_none() && !state.is_deleting_entry(entry.id);
+    let deletion = can_delete.then(|| {
+        Deletion::new(
             state,
             Person::Own,
-            booking,
-            delete_chip_btn,
+            ListEntry::Booking(entry.id),
+            DeleteButton::Chip,
             Message::Vacation(VacationMsg::DeleteEntry(entry.id)),
         )
     });
-    // The question needs the place of both.
-    let end: Element<Message> = if state.is_asking_to_delete(Person::Own, booking) {
-        container(delete)
-            .width(HOURS_WIDTH + ROW_GAP + DELETE_WIDTH)
-            .align_x(Horizontal::Right)
-            .into()
-    } else {
-        let delete = container(delete)
-            .width(DELETE_WIDTH)
-            .height(super::DELETE_CHIP_HEIGHT)
-            .align_x(Horizontal::Right);
-        row![hours, delete]
-            .spacing(ROW_GAP)
-            .align_y(Alignment::Center)
-            .into()
-    };
+    let delete = container(deletion.as_ref().map(Deletion::button))
+        .width(DELETE_WIDTH)
+        .height(super::DELETE_CHIP_HEIGHT)
+        .align_x(Horizontal::Right);
 
-    container(
-        row![
-            text(date_str)
-                .font(FONT_REGULAR)
-                .size(12)
-                .color(TEXT_MUTED)
-                .width(96),
-            column![
-                text(entry.task.name.clone())
-                    .font(FONT_MEDIUM)
-                    .size(13)
-                    .color(TEXT_PRIMARY),
-                notes_el,
-            ]
-            .spacing(2)
-            .width(Length::Fill),
-            end,
+    let row = row![
+        text(date_str)
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+            .width(96),
+        column![
+            text(entry.task.name.clone())
+                .font(FONT_MEDIUM)
+                .size(13)
+                .color(TEXT_PRIMARY),
+            notes_el,
         ]
-        .spacing(ROW_GAP)
-        .align_y(Alignment::Center),
-    )
-    .style(list_row_style)
-    .padding([10, 12])
-    .width(Length::Fill)
-    .into()
+        .spacing(2)
+        .width(Length::Fill),
+        hours,
+        delete,
+    ]
+    .spacing(ROW_GAP)
+    .align_y(Alignment::Center);
+    let row = match deletion {
+        Some(deletion) => deletion.over(row, SURFACE_RAISED),
+        None => row.into(),
+    };
+    container(row)
+        .style(list_row_style)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .into()
 }
 
 #[cfg(test)]

@@ -4,11 +4,11 @@
 use iced::widget::{Row, Space, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
-use super::delete_question::delete_button;
+use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
-    DANGER, Decimals, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, TEXT_PRIMARY, balance_color,
-    caption, card_btn_sm, delete_chip_btn, field_label, input_style, signed,
+    DANGER, Decimals, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE, TEXT_PRIMARY,
+    balance_color, caption, card_btn_sm, field_label, input_style, signed,
 };
 use super::{extra_vacation_view, pensum_view};
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, TeamMsg};
@@ -34,7 +34,7 @@ pub(super) fn member_card<'a>(
     };
 
     let body = column![
-        member_header(member, id),
+        member_header(state, member),
         pensum_view::pensum_section(state, Person::Member(id)),
         member_first_work_day_row(state, member, id),
         caption("Carryover"),
@@ -60,18 +60,37 @@ pub(super) fn at_the_end<'a>(buttons: impl Into<Element<'a, Message>>) -> Elemen
     row![Space::new().width(Length::Fill), buttons.into()].into()
 }
 
-/// The name row with the remove button.
-fn member_header(member: &TeamMember, id: i64) -> Row<'_, Message> {
-    row![
-        text(format!("{}  ·  #{id}", member.display_name))
+/// The name row with the remove button, and the question before the member is removed.
+fn member_header<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Element<'a, Message> {
+    let id = member.harvest_user_id;
+    let who = Person::Member(id);
+    let deletion = Deletion::new(
+        state,
+        who,
+        ListEntry::Member,
+        DeleteButton::Chip,
+        Message::Team(TeamMsg::RemoveMember(id)),
+    );
+    let name = &member.display_name;
+    let row = row![
+        text(format!("{name}  ·  #{id}"))
             .font(FONT_SEMIBOLD)
             .size(14)
-            .color(TEXT_PRIMARY),
-        Space::new().width(Length::Fill),
-        delete_chip_btn(Message::Team(TeamMsg::RemoveMember(id))),
+            .color(TEXT_PRIMARY)
+            .width(Length::Fill),
+        deletion.button(),
     ]
     .spacing(8)
-    .align_y(Alignment::Center)
+    .align_y(Alignment::Center);
+    let question = state
+        .is_asking_to_delete(who, ListEntry::Member)
+        .then(|| format!("Remove {name} with pensum, carryovers and extra days?"));
+    column![
+        deletion.over(row, SURFACE),
+        question.map(|question| caption(question).color(DANGER)),
+    ]
+    .spacing(4)
+    .into()
 }
 
 /// The first-work-day input row.
@@ -120,22 +139,22 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
                         .color(balance_color(c.overtime_hours, Decimals::One)),
                 ]
                 .spacing(8)
-                .wrap()
-                .vertical_spacing(2);
-                row![
+                .wrap();
+                let deletion = Deletion::new(
+                    state,
+                    who,
+                    ListEntry::Carryover(year),
+                    DeleteButton::Chip,
+                    Message::Team(TeamMsg::CarryoverDelete(id, year)),
+                );
+                let row = row![
                     caption(format!("{} → {}", year - 1, year)),
                     container(values).width(Length::Fill),
-                    delete_button(
-                        state,
-                        who,
-                        ListEntry::Carryover(year),
-                        delete_chip_btn,
-                        Message::Team(TeamMsg::CarryoverDelete(id, year)),
-                    ),
+                    deletion.button(),
                 ]
                 .spacing(8)
-                .align_y(Alignment::Center)
-                .into()
+                .align_y(Alignment::Center);
+                deletion.over(row, SURFACE)
             })
             .collect()
     };
@@ -158,24 +177,25 @@ fn member_adjustment_list<'a>(
     let adj_rows: Vec<Element<Message>> = adjustments
         .iter()
         .map(|a| {
-            row![
+            let deletion = Deletion::new(
+                state,
+                Person::Member(id),
+                ListEntry::Adjustment(a.id),
+                DeleteButton::Chip,
+                Message::Team(TeamMsg::AdjDelete(id, a.id)),
+            );
+            let row = row![
                 caption(a.date.clone()),
                 text(format!("{}h", signed(a.hours, Decimals::Two)))
                     .font(FONT_MEDIUM)
                     .size(12)
                     .color(balance_color(a.hours, Decimals::Two)),
                 caption(&a.reason).width(Length::Fill),
-                delete_button(
-                    state,
-                    Person::Member(id),
-                    ListEntry::Adjustment(a.id),
-                    delete_chip_btn,
-                    Message::Team(TeamMsg::AdjDelete(id, a.id)),
-                ),
+                deletion.button(),
             ]
             .spacing(8)
-            .align_y(Alignment::Center)
-            .into()
+            .align_y(Alignment::Center);
+            deletion.over(row, SURFACE)
         })
         .collect();
 

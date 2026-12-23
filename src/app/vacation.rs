@@ -122,7 +122,8 @@ pub enum VacationMsg {
     FormSubmit,
     EntriesCreated(Result<Vec<TimeEntry>, VacationBookingError>),
     DeleteEntry(i64),
-    EntryDeleted(Result<i64, String>),
+    /// The entry with this id was deleted, or why it was not.
+    EntryDeleted(i64, Result<(), String>),
 }
 
 impl EasyHarvest {
@@ -158,7 +159,7 @@ impl EasyHarvest {
 
             VacationMsg::DeleteEntry(id) => self.on_vacation_delete_entry(id),
 
-            VacationMsg::EntryDeleted(result) => self.on_vacation_entry_deleted(result),
+            VacationMsg::EntryDeleted(id, result) => self.on_vacation_entry_deleted(id, result),
         }
     }
 
@@ -404,26 +405,29 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
+        if !self.booking.start_deletion(id) {
+            return Task::none();
+        }
         Task::perform(
             async move {
                 client
                     .delete_time_entry(id)
                     .await
-                    .map(|()| id)
                     .map_err(|e| super::report(&e))
             },
-            |result| Message::Vacation(VacationMsg::EntryDeleted(result)),
+            move |result| Message::Vacation(VacationMsg::EntryDeleted(id, result)),
         )
     }
 
     /// Removes the entry and recomputes the vacation summary.
-    fn on_vacation_entry_deleted(&mut self, result: Result<i64, String>) -> Task<Message> {
+    fn on_vacation_entry_deleted(&mut self, id: i64, result: Result<(), String>) -> Task<Message> {
+        self.booking.end_deletion(id);
         self.mark_booked_pages_stale();
         if self.impersonating.is_some() {
             return Task::none();
         }
         match result {
-            Ok(id) => {
+            Ok(()) => {
                 self.close_delete_question(Person::Own, ListEntry::Booking(id));
                 self.vacation.entries.retain(|e| e.id != id);
                 self.recompute_vacation_summary();

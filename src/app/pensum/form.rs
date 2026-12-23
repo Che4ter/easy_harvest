@@ -99,6 +99,8 @@ pub enum ListEntry {
     Carryover(i32),
     /// A planned vacation; it is deleted in Harvest.
     Booking(i64),
+    /// The team member with everything that is stored of them.
+    Member,
 }
 
 /// The form that is open on a list of one person; one at a time.
@@ -394,6 +396,58 @@ impl EasyHarvest {
     /// Closes the question before `entry` of `who` is deleted: it is answered.
     pub(in crate::app) fn close_delete_question(&mut self, who: Person, entry: ListEntry) {
         self.pensum.question.take_if(|open| *open == (who, entry));
+    }
+
+    /// Closes the question when its entry is not in the list any more: another computer deleted
+    /// it, or the day of a planned vacation has come.
+    pub(in crate::app) fn close_question_without_entry(&mut self) {
+        let is_gone = self
+            .pensum
+            .question
+            .is_some_and(|(who, entry)| !self.is_listed(who, entry));
+        if is_gone {
+            self.pensum.question = None;
+        }
+    }
+
+    /// Whether `entry` is in the list of `who` that is shown.
+    fn is_listed(&self, who: Person, entry: ListEntry) -> bool {
+        let member = match who {
+            Person::Own => None,
+            Person::Member(id) => self.team_settings.member(id),
+        };
+        match entry {
+            ListEntry::PensumChange(date) => self
+                .person_pensum(who)
+                .is_some_and(|person| person.pensum.changes.contains_key(&date)),
+            ListEntry::ExtraVacation(id) => {
+                let year = self.extra_vacation(who).and_then(|list| list.year_of(id));
+                year.is_some_and(|year| who != Person::Own || year == self.vacation.year)
+            }
+            ListEntry::Adjustment(id) => {
+                let list = match who {
+                    Person::Own => self
+                        .overtime_adjustments
+                        .adjustments_for(self.overtime_year),
+                    Person::Member(_) => member.map_or(&[][..], |member| {
+                        let year = self.now.date().year();
+                        member.overtime_adjustments.adjustments_for(year)
+                    }),
+                };
+                list.iter().any(|adjustment| adjustment.id == id)
+            }
+            ListEntry::Carryover(year) => {
+                let own = (who == Person::Own).then_some(&self.settings.carryover);
+                let list = own.or_else(|| member.map(|member| &member.carryover));
+                list.is_some_and(|list| list.contains_key(&year))
+            }
+            ListEntry::Booking(id) => {
+                let entry = self.vacation.entries.iter().find(|entry| entry.id == id);
+                let date = entry.and_then(|entry| Date::parse_iso(&entry.spent_date));
+                date.is_some_and(|date| date > self.now.date())
+            }
+            ListEntry::Member => member.is_some(),
+        }
     }
 
     /// What the open form does to the days; `None` when none is open and while an input is wrong.

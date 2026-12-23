@@ -3,17 +3,20 @@
 
 use super::{EasyHarvest, Message, Page, Task, TimeEntry};
 use easy_harvest_core::time::Timestamp;
+use std::collections::BTreeSet;
 
 #[cfg(test)]
 mod tests;
 
 /// Booking state of the day page.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct BookingState {
     /// The number of the last create or update request; only ever increased.
     pub last_request: u64,
     /// When the hours of the running entry were last read from Harvest.
     pub hours_read_at: Timestamp,
+    /// The entries whose deletion Harvest has not answered yet.
+    deleting: BTreeSet<i64>,
 }
 
 impl BookingState {
@@ -22,11 +25,27 @@ impl BookingState {
         Self {
             last_request: 0,
             hours_read_at: now,
+            deleting: BTreeSet::new(),
         }
+    }
+
+    /// Notes the request that deletes entry `id`; `false` when one is on its way.
+    pub(super) fn start_deletion(&mut self, id: i64) -> bool {
+        self.deleting.insert(id)
+    }
+
+    /// Harvest has answered the request that deletes entry `id`.
+    pub(super) fn end_deletion(&mut self, id: i64) {
+        self.deleting.remove(&id);
     }
 }
 
 impl EasyHarvest {
+    /// Whether the request that deletes entry `id` has no answer yet.
+    pub(crate) fn is_deleting_entry(&self, id: i64) -> bool {
+        self.booking.deleting.contains(&id)
+    }
+
     /// The hours of `entry` now: a running one has grown since Harvest sent its hours.
     pub(crate) fn live_hours(&self, entry: &TimeEntry) -> f64 {
         if !entry.is_running {

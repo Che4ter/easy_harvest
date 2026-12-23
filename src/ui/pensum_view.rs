@@ -81,7 +81,10 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
     let buttons: Element<Message> = match listed.row {
         PensumRow::Start => hours_and_edit.into(),
         PensumRow::From(date) if deleted.is_some() => delete_question(
-            Message::Pensum(PensumMsg::DeleteCancel),
+            Some("Delete?"),
+            compact_ghost_btn("Cancel", TEXT_MUTED)
+                .width(DELETE_WIDTH)
+                .on_press(Message::Pensum(PensumMsg::DeleteCancel)),
             Message::Pensum(PensumMsg::Delete(who, date)),
         ),
         PensumRow::From(date) => hours_and_edit
@@ -100,7 +103,13 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
         mark,
         Space::new().width(Length::Fill),
         value(listed.percentage, PERCENTAGE_WIDTH),
-        container(buttons).width(HOURS_WIDTH + EDIT_WIDTH + DELETE_WIDTH + 2.0 * ROW_GAP),
+        container(buttons)
+            .width(HOURS_WIDTH + EDIT_WIDTH + DELETE_WIDTH + 2.0 * ROW_GAP)
+            .align_x(if deleted.is_some() {
+                Alignment::End
+            } else {
+                Alignment::Start
+            }),
     ]
     .spacing(ROW_GAP)
     .align_y(Alignment::Center);

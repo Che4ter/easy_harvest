@@ -614,12 +614,8 @@ fn entry_list(state: &EasyHarvest) -> Element<'_, Message> {
         .center_x(Length::Fill)
         .into()
     } else {
-        let pending = state.pending_delete;
-        let rows: Vec<Element<Message>> = state
-            .entries
-            .iter()
-            .map(|e| entry_row(e, state.live_hours(e), pending, impersonating))
-            .collect();
+        let rows: Vec<Element<Message>> =
+            state.entries.iter().map(|e| entry_row(state, e)).collect();
         scrollable(
             column(rows)
                 .spacing(LIST_ROW_SPACING)
@@ -637,12 +633,7 @@ fn entry_list(state: &EasyHarvest) -> Element<'_, Message> {
         .into()
 }
 
-fn entry_row(
-    entry: &TimeEntry,
-    hours: f64,
-    pending_delete: Option<i64>,
-    impersonating: bool,
-) -> Element<'_, Message> {
+fn entry_row<'a>(state: &EasyHarvest, entry: &'a TimeEntry) -> Element<'a, Message> {
     let locked_indicator = entry_status_badge(entry);
 
     let client_project = text(format!("{} › {}", entry.client.name, entry.project.name))
@@ -660,12 +651,12 @@ fn entry_row(
         _ => Space::new().into(),
     };
 
-    let hours = text(super::format_hhmm(hours))
+    let hours = text(super::format_hhmm(state.live_hours(entry)))
         .font(FONT_SEMIBOLD)
         .size(13)
         .color(ACCENT);
 
-    let actions = entry_actions(entry, pending_delete, impersonating);
+    let actions = entry_actions(state, entry);
 
     let title: Element<Message> = if entry.is_running {
         row![running_dot(), client_project]
@@ -741,19 +732,19 @@ fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Element<'a,
 }
 
 /// Builds the confirm-delete row or the timer / edit / delete buttons of an entry row.
-fn entry_actions<'a>(
-    entry: &TimeEntry,
-    pending_delete: Option<i64>,
-    impersonating: bool,
-) -> Element<'a, Message> {
+fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Element<'a, Message> {
+    let impersonating = state.impersonating.is_some();
+    let can_delete = !impersonating && !state.is_deleting_entry(entry.id);
     let timer_btn = entry_timer_button(entry, impersonating);
     let locked_or_pending =
         entry.is_locked || entry.approval_status.as_deref() == Some("submitted");
     if locked_or_pending {
         Space::new().into()
-    } else if pending_delete == Some(entry.id) {
+    } else if state.pending_delete == Some(entry.id) {
         delete_question(
-            Message::Entry(Box::new(EntryMsg::DeleteCancel)),
+            Some("Delete?"),
+            compact_ghost_btn("Cancel", TEXT_MUTED)
+                .on_press(Message::Entry(Box::new(EntryMsg::DeleteCancel))),
             Message::Entry(Box::new(EntryMsg::Delete(entry.id))),
         )
     } else {
@@ -765,8 +756,7 @@ fn entry_actions<'a>(
             ),
             Space::new().width(2).height(2),
             compact_ghost_btn("Delete", DANGER).on_press_maybe(
-                (!impersonating)
-                    .then_some(Message::Entry(Box::new(EntryMsg::DeleteRequest(entry.id))))
+                can_delete.then_some(Message::Entry(Box::new(EntryMsg::DeleteRequest(entry.id))))
             ),
         ]
         .align_y(Alignment::Center)

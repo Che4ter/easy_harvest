@@ -3,8 +3,14 @@
 
 use super::form::{act, fill};
 use super::*;
-use crate::app::NavMsg;
 use crate::app::drawn::texts_in;
+use crate::app::harvest_stub::{Request, run};
+use crate::app::{EntryMsg, NavMsg};
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
+use iced::{Padding, Rectangle};
+
+/// A note that needs more lines beside a question than without one.
+const LONG: &str = "Ten years of watching ten thousand test subjects, most of them asleep, without a single day off";
 
 /// A list with two entries, 0 and 1, on the page where they are shown.
 struct List {
@@ -75,7 +81,7 @@ fn lists() -> [List; 6] {
             button: "\u{d7}",
             entry: |id| ListEntry::Booking(booked(id)),
             // As if Harvest had deleted it at once.
-            delete: |id| Message::Vacation(VacationMsg::EntryDeleted(Ok(booked(id)))),
+            delete: |id| Message::Vacation(VacationMsg::EntryDeleted(booked(id), Ok(()))),
             left: |app| app.vacation.entries.len(),
         },
     ]
@@ -93,7 +99,7 @@ fn booked(id: u64) -> i64 {
 /// The page of `list` in a folder where every list has two entries in 2025.
 fn opened(dir: &Path, list: &List) -> EasyHarvest {
     let adjustment =
-        |id| serde_json::json!({ "id": id, "date": "2025-01-10", "hours": 1.0, "reason": "cake" });
+        |id| serde_json::json!({ "id": id, "date": "2025-01-10", "hours": 1.0, "reason": LONG });
     let adjustments =
         serde_json::json!({ "next_id": 2, "years": { "2025": [adjustment(0), adjustment(1)] } });
     std::fs::write(
@@ -120,7 +126,7 @@ fn opened(dir: &Path, list: &List) -> EasyHarvest {
     app.overtime_adjustments = easy_harvest_store::overtime_adjustments::load(dir).0;
     app.change_history(|history| {
         let extra = &mut entry_mut(history, Person::Own).unwrap().extra_vacation;
-        extra.add(2025, 5.0, "ten years of testing".into());
+        extra.add(2025, 5.0, LONG.into());
         extra.add(2025, 1.0, "cake".into());
     })
     .unwrap();
@@ -158,8 +164,6 @@ fn it_stands_in_the_row_until_it_is_answered() {
     }
 }
 
-/// Where the button was there is "Confirm" after the first click, and the next row after the
-/// second one.
 #[tokio::test]
 async fn clicking_on_removes_one_entry_and_asks_for_the_next() {
     for list in lists() {
@@ -173,30 +177,303 @@ async fn clicking_on_removes_one_entry_and_asks_for_the_next() {
         for text in ["Delete?", "Cancel", "Confirm"] {
             assert_eq!(texts(&asked, text), 1, "{} {text}: {asked:?}", list.name);
         }
-        let gone = texts(&before, list.button) - texts(&asked, list.button);
-        assert_eq!(gone, 1, "{}: {asked:?}", list.name);
         send(&mut app, (list.delete)(0));
         assert_eq!(texts(&shown(&app).await, "Delete?"), 0, "{}", list.name);
     }
 }
 
-/// In the smallest window too the rows below stay where they are.
+/// The text `wanted` in `texts` with the padding of its button.
+fn buttons(texts: &[(String, Rectangle)], wanted: &str, padding: [f32; 2]) -> Vec<Rectangle> {
+    let found = texts.iter().filter(|(text, _)| text == wanted);
+    found
+        .map(|(_, text)| text.expand(Padding::from(padding)))
+        .collect()
+}
+
+/// Asks with `ask` and checks where the answers are. `button` is what was pressed, with its
+/// padding. Returns the texts before and after.
+async fn assert_cancel_is_under_the_pointer(
+    app: &mut EasyHarvest,
+    width: f32,
+    (button, padding): (&str, [f32; 2]),
+    ask: Message,
+) -> [Vec<(String, Rectangle)>; 2] {
+    let id = iced::window::Id::unique();
+    let before = texts_in(app.view(id), width).await;
+    send(app, ask.clone());
+    let after = texts_in(app.view(id), width).await;
+    let pressed = buttons(&before, button, padding);
+    let answers = ["Cancel", "Confirm"].map(|answer| {
+        // The one beside "Confirm": a form has a "Cancel" too.
+        let confirm = after.iter().find(|(text, _)| text == "Confirm").unwrap().1;
+        // "Cancel" has the look of the button, but is no smaller than "Confirm".
+        let padding = match (answer, padding) {
+            ("Cancel", [8.0, 12.0]) => padding,
+            _ => [3.0, 8.0],
+        };
+        let mut found = buttons(&after, answer, padding);
+        found.retain(|found| (found.center_y() - confirm.center_y()).abs() < 1.0);
+        found.pop().unwrap()
+    });
+    let [cancel, confirm] = answers;
+    let is_covered = |old: &&Rectangle| {
+        old.x >= cancel.x - 0.5
+            && old.x + old.width <= cancel.x + cancel.width + 0.5
+            && (old.center_y() - cancel.center_y()).abs() < 0.5
+    };
+    let covered: Vec<_> = pressed.iter().filter(is_covered).collect();
+    assert_eq!(
+        covered.len(),
+        1,
+        "{ask:?} at {width}: {cancel:?} {pressed:?}"
+    );
+    assert!(
+        !covered[0].intersects(&confirm),
+        "{ask:?} at {width}: {confirm:?}"
+    );
+    [before, after]
+}
+
+/// A second click where the first one was cancels, and no text moves under the pointer.
 #[tokio::test]
-async fn it_moves_nothing_below_a_carryover() {
-    let [_, _, _, own, ..] = lists();
-    let dir = old_folder();
-    let mut app = opened(dir.path(), &own);
-    let mut below = Vec::new();
-    for is_asked in [false, true] {
-        if is_asked {
-            ask(&mut app, &own, 0);
+async fn cancel_is_where_the_button_was() {
+    for list in lists() {
+        for width in [480.0, 520.0] {
+            let dir = old_folder();
+            let mut app = opened(dir.path(), &list);
+            for id in [0, 1] {
+                let padding = if list.button == "Delete" {
+                    [8.0, 12.0]
+                } else {
+                    [2.0, 7.0]
+                };
+                let ask = Message::Pensum(PensumMsg::DeleteAsk(list.who, (list.entry)(id)));
+                let button = (list.button, padding);
+                let [before, after] =
+                    assert_cancel_is_under_the_pointer(&mut app, width, button, ask).await;
+                let moved = before.iter().find(|text| !after.contains(text));
+                assert_eq!(moved, None, "{} at {width}", list.name);
+                send(&mut app, Message::Pensum(PensumMsg::DeleteCancel));
+            }
         }
-        let texts = texts_in(app.view(iced::window::Id::unique()), 480.0).await;
-        assert_eq!(texts.iter().any(|(text, _)| text == "Delete?"), is_asked);
-        let heading = texts.iter().find(|(text, _)| text == "Public Holidays");
-        below.push(heading.unwrap().1.y);
     }
-    assert_eq!(below[0], below[1]);
+}
+
+#[tokio::test]
+async fn cancel_is_where_the_button_of_a_pensum_change_was() {
+    for who in [Person::Own, SAM] {
+        for width in [480.0, 520.0] {
+            let dir = old_folder();
+            let mut app = started(dir.path());
+            app.page = Page::Settings;
+            let change = d(2025, 6, 1);
+            plan(&mut app, who, change, 60.0);
+            let ask = Message::Pensum(PensumMsg::DeleteAsk(who, ListEntry::PensumChange(change)));
+            assert_cancel_is_under_the_pointer(&mut app, width, ("Delete", [3.0, 8.0]), ask).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn cancel_is_where_the_button_of_a_booking_on_the_day_page_was() {
+    for width in [480.0, 520.0] {
+        let dir = old_folder();
+        let mut app = started(dir.path());
+        app.page = Page::Day;
+        let mut booking = entry(7, "2025-01-15", 1.0, 1, false);
+        booking.notes = Some(LONG.into());
+        app.entries = vec![booking];
+        let ask = Message::Entry(Box::new(EntryMsg::DeleteRequest(7)));
+        assert_cancel_is_under_the_pointer(&mut app, width, ("Delete", [3.0, 8.0]), ask).await;
+    }
+}
+
+/// It removes more than any other "\u{d7}", so the question says what.
+#[tokio::test]
+async fn removing_a_member_asks_and_names_what_goes() {
+    for name in ["Wheatley", LONG] {
+        for width in [480.0, 520.0] {
+            let dir = old_folder();
+            let mut app = started(dir.path());
+            app.page = Page::Settings;
+            app.team_settings.member_mut(9).unwrap().display_name = name.into();
+            let ask = Message::Pensum(PensumMsg::DeleteAsk(SAM, ListEntry::Member));
+            let button = ("\u{d7}", [2.0, 7.0]);
+            let [_, after] = assert_cancel_is_under_the_pointer(&mut app, width, button, ask).await;
+            let question = format!("Remove {name} with pensum, carryovers and extra days?");
+            let (_, question) = after.iter().find(|(text, _)| *text == question).unwrap();
+            assert!(question.x + question.width <= width - 20.0, "{question:?}");
+        }
+    }
+
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    let ask = PensumMsg::DeleteAsk(SAM, ListEntry::Member);
+    act(&mut app, ask);
+    assert!(app.team_settings.member(9).is_some());
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
+    assert!(app.team_settings.member(9).is_none());
+    assert!(app.pensum.question.is_none());
+}
+
+/// A page with tomorrow's vacation of the user, on 15 January 2025.
+fn tomorrow(dir: &Path) -> EasyHarvest {
+    let mut app = started(dir);
+    app.page = Page::Vacation;
+    app.vacation.entries = vec![entry(2, "2025-01-16", 8.2, 99, false)];
+    app.recompute_vacation_summary();
+    app
+}
+
+/// They work 80 %.
+const HOURS: &str = "1.25 days  (8.20h)";
+
+/// From midnight on the vacation is used and cannot be deleted here any more.
+#[tokio::test]
+async fn a_row_keeps_its_hours_when_the_day_comes_meanwhile() {
+    let dir = old_folder();
+    let mut app = tomorrow(dir.path());
+    let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::Booking(2));
+    act(&mut app, ask);
+    assert!(shown(&app).await.iter().any(|text| text == "Delete?"));
+    read_clock_on(&mut app, d(2025, 1, 16));
+    let entries = app.vacation.entries.clone();
+    let answer = VacationMsg::EntriesLoaded(app.vacation_gen, Ok(entries));
+    send(&mut app, Message::Vacation(answer));
+    let texts = shown(&app).await;
+    assert!(texts.iter().any(|text| text == HOURS), "{texts:?}");
+    assert!(!texts.iter().any(|text| text == "Delete?"), "{texts:?}");
+    assert!(app.pensum.question.is_none());
+}
+
+/// Whether a row of the vacation page has a "\u{d7}".
+async fn can_delete(app: &EasyHarvest) -> bool {
+    shown(app).await.iter().any(|text| text == "\u{d7}")
+}
+
+#[tokio::test]
+async fn a_planned_vacation_is_deleted_in_harvest_with_one_request() {
+    let dir = old_folder();
+    let (url, log) = stub(|_, _| (200, String::new()));
+    let mut app = tomorrow(dir.path());
+    app.client = Some(client(&url));
+    app.vacation
+        .entries
+        .insert(0, entry(1, "2025-01-20", 8.2, 99, false));
+    let delete = || Message::Vacation(VacationMsg::DeleteEntry(2));
+    act(
+        &mut app,
+        PensumMsg::DeleteAsk(Person::Own, ListEntry::Booking(2)),
+    );
+    let request = app.update(delete());
+    assert!(app.pensum.question.is_none());
+    assert_eq!(app.update(delete()).units(), 0, "it is on its way");
+    finish(&mut app, request).await;
+    let sent: Vec<_> = log.all().iter().map(Request::line).collect();
+    assert_eq!(sent, ["DELETE /time_entries/2"]);
+    let left: Vec<_> = app.vacation.entries.iter().map(|e| e.id).collect();
+    assert_eq!(left, [1]);
+}
+
+/// Without an answer nobody knows whether it is gone; after a failure it can be tried again.
+#[tokio::test]
+async fn a_vacation_has_no_button_while_harvest_deletes_it() {
+    let dir = old_folder();
+    let (url, log) = stub(|_, _| (500, String::new()));
+    let mut app = tomorrow(dir.path());
+    app.client = Some(client(&url));
+    assert!(can_delete(&app).await);
+    let delete = || Message::Vacation(VacationMsg::DeleteEntry(2));
+    let request = app.update(delete());
+    assert!(!can_delete(&app).await);
+    assert!(shown(&app).await.iter().any(|text| text == HOURS));
+    finish(&mut app, request).await;
+    assert!(can_delete(&app).await);
+    assert!(app.error_banner.is_some());
+    run(&mut app, delete()).await;
+    assert_eq!(log.count("DELETE"), 2);
+}
+
+/// The same request on the day page.
+#[tokio::test]
+async fn a_booking_is_deleted_once_until_harvest_answers() {
+    let dir = old_folder();
+    let (url, log) = stub(|_, _| (200, String::new()));
+    let mut app = started(dir.path());
+    app.client = Some(client(&url));
+    app.entries = vec![entry(7, "2025-01-15", 1.0, 1, false)];
+    let delete = || Message::Entry(Box::new(EntryMsg::Delete(7)));
+    let request = app.update(delete());
+    assert_eq!(app.update(delete()).units(), 0);
+    finish(&mut app, request).await;
+    assert_eq!(log.count("DELETE"), 1);
+    assert!(app.entries.is_empty());
+}
+
+/// Another computer deleted the entry, or it is not among the loaded ones any more.
+#[test]
+fn it_closes_when_its_entry_is_gone() {
+    for list in lists() {
+        let dir = old_folder();
+        let mut app = opened(dir.path(), &list);
+        for id in [1, 0] {
+            ask(&mut app, &list, 0);
+            match list.name {
+                "planned vacation" => app.vacation.entries.retain(|e| e.id != booked(id)),
+                _ => delete_elsewhere(&mut app, &list, id),
+            }
+            send(&mut app, Message::WorkDay(WorkDayMsg::Tick));
+            assert_eq!(is_asked(&app, &list, 0), id == 1, "{} {id}", list.name);
+        }
+    }
+
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    let change = d(2025, 6, 1);
+    plan(&mut app, SAM, change, 60.0);
+    let question = PensumMsg::DeleteAsk(SAM, ListEntry::PensumChange(change));
+    act(&mut app, question);
+    assert!(app.pensum.question.is_some());
+    app.change_history(|history| {
+        let changes = &mut entry_mut(history, SAM).unwrap().pensum.changes;
+        changes.clear();
+    })
+    .unwrap();
+    send(&mut app, Message::WorkDay(WorkDayMsg::Tick));
+    assert!(app.pensum.question.is_none());
+}
+
+/// Removes entry `id` of `list` in memory, as when the file of another computer was taken over.
+fn delete_elsewhere(app: &mut EasyHarvest, list: &List, id: u64) {
+    let id_of = |a: &OvertimeAdjustment| a.id == id;
+    match (list.entry)(id) {
+        ListEntry::ExtraVacation(id) => {
+            app.change_history(|history| {
+                entry_mut(history, Person::Own)
+                    .unwrap()
+                    .extra_vacation
+                    .remove(id);
+            })
+            .unwrap();
+        }
+        ListEntry::Adjustment(_) if list.who == SAM => {
+            let sam = app.team_settings.member_mut(9).unwrap();
+            let theirs = sam.overtime_adjustments.adjustments_for_mut(2025);
+            theirs.retain(|a| !id_of(a));
+        }
+        ListEntry::Adjustment(_) => {
+            let own = app.overtime_adjustments.adjustments_for_mut(2025);
+            own.retain(|a| !id_of(a));
+        }
+        ListEntry::Carryover(year) if list.who == SAM => {
+            let sam = app.team_settings.member_mut(9).unwrap();
+            sam.carryover.remove(&year);
+        }
+        ListEntry::Carryover(year) => {
+            app.settings.carryover.remove(&year);
+        }
+        other => panic!("{other:?} is in no list"),
+    }
 }
 
 #[test]
@@ -276,15 +553,4 @@ fn the_form_of_a_deleted_change_closes() {
     act(&mut app, PensumMsg::EditOpen(SAM, Row::From(change)));
     act(&mut app, PensumMsg::Delete(SAM, change));
     assert!(app.pensum_form(SAM).is_none());
-}
-
-/// Harvest is asked once; until it answers the row is still there.
-#[test]
-fn it_is_answered_when_the_request_is_sent() {
-    let [.., planned] = lists();
-    let dir = old_folder();
-    let mut app = opened(dir.path(), &planned);
-    ask(&mut app, &planned, 0);
-    send(&mut app, Message::Vacation(VacationMsg::DeleteEntry(1)));
-    assert!(app.pensum.question.is_none());
 }
