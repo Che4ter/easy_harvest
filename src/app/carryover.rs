@@ -15,7 +15,7 @@ use super::person::YearInputs;
 use super::profile::ProfileSaveError;
 use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
 use super::tasks::load_year;
-use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
+use super::{EasyHarvest, HarvestClient, ListEntry, Message, Page, Person, Task};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::pensum_history::{CalculatedWith, ComputedCarryover, PersonPensum};
 use easy_harvest_core::time::Date;
@@ -347,6 +347,7 @@ impl EasyHarvest {
                 mark_from(person, Some(year));
             }
         });
+        self.close_delete_question(who, ListEntry::Carryover(year));
         if !is_removed {
             return Task::none();
         }

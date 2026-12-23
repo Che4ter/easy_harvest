@@ -2,4 +2,4 @@
 src/app/project_tracking.rs 840
 src/app/settings.rs 932
 src/ui/day_view.rs 1318
-src/ui/settings_view.rs 1514
+src/ui/settings_view.rs 1522

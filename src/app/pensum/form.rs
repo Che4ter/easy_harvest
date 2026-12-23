@@ -95,6 +95,10 @@ pub enum ListEntry {
     PensumChange(Date),
     ExtraVacation(u64),
     Adjustment(u64),
+    /// The carryover into this year.
+    Carryover(i32),
+    /// A planned vacation; it is deleted in Harvest.
+    Booking(i64),
 }
 
 /// The form that is open on a list of one person; one at a time.

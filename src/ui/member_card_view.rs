@@ -106,8 +106,7 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
         let newest_first = member.carryover.iter().rev();
         newest_first
             .map(|(&year, c)| {
-                row![
-                    caption(format!("{} → {}", year - 1, year)),
+                let values = row![
                     text(format!("{} vac", state.carried_vacation_text(who, year, c)))
                         .font(FONT_MEDIUM)
                         .size(12)
@@ -116,8 +115,19 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
                         .font(FONT_MEDIUM)
                         .size(12)
                         .color(balance_color(c.overtime_hours, Decimals::One)),
-                    Space::new().width(Length::Fill),
-                    delete_chip_btn(Message::Team(TeamMsg::CarryoverDelete(id, year))),
+                ]
+                .spacing(8)
+                .wrap();
+                row![
+                    caption(format!("{} → {}", year - 1, year)),
+                    container(values).width(Length::Fill),
+                    delete_button(
+                        state,
+                        who,
+                        ListEntry::Carryover(year),
+                        delete_chip_btn,
+                        Message::Team(TeamMsg::CarryoverDelete(id, year)),
+                    ),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center)

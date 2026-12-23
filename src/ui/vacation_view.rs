@@ -2,13 +2,16 @@ use iced::alignment::Horizontal;
 use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
+use super::delete_question::delete_button;
 use super::{
     ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, delete_chip_btn,
     input_style, is_nothing, list_row_style, month_abbr, nav_arrow_btn, primary_btn, refresh_btn,
     stat_chip, toggle_active_style, toggle_inactive_style, unsigned,
 };
-use crate::app::{EasyHarvest, Message, VacationForm, VacationMsg, VacationSummary};
+use crate::app::{
+    EasyHarvest, ListEntry, Message, Person, VacationForm, VacationMsg, VacationSummary,
+};
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::time::Date;
@@ -76,7 +79,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             summary_row(&summary, daily_hours),
             caption(entitlement_text(year, &summary, daily_hours)),
             form_el,
-            entries_list(&vac_entries, &hours, today, impersonating),
+            entries_list(state, &vac_entries, &hours),
             super::extra_vacation_view::year_section(state, year),
         ]
         .spacing(SECTION_GAP)
@@ -215,10 +218,9 @@ fn entitlement_text(year: i32, summary: &VacationSummary, daily_hours: f64) -> S
 
 /// The year's vacation entries as rows, or a hint when there are none.
 fn entries_list<'a>(
+    state: &EasyHarvest,
     vac_entries: &[&'a TimeEntry],
     hours: &WorkHours,
-    today: Date,
-    impersonating: bool,
 ) -> Element<'a, Message> {
     if vac_entries.is_empty() {
         text("No vacation entries for this year.")
@@ -227,12 +229,13 @@ fn entries_list<'a>(
             .color(TEXT_MUTED)
             .into()
     } else {
+        let today = state.now.date();
         let rows: Vec<Element<Message>> = vac_entries
             .iter()
             .map(|e| {
                 let date = Date::parse_iso(&e.spent_date).unwrap_or(today);
                 let days = hours.days(e.hours, date);
-                vacation_row(e, days, date > today, impersonating)
+                vacation_row(state, e, days, date > today)
             })
             .collect();
         column(rows).spacing(LIST_ROW_SPACING).into()
@@ -413,12 +416,17 @@ fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
 
 // ── Entry row ─────────────────────────────────────────────────────────────────
 
-fn vacation_row(
-    entry: &TimeEntry,
+/// Fits `1.00 days  (8.00h)`.
+const HOURS_WIDTH: f32 = 150.0;
+const DELETE_WIDTH: f32 = 32.0;
+const ROW_GAP: f32 = 8.0;
+
+fn vacation_row<'a>(
+    state: &EasyHarvest,
+    entry: &'a TimeEntry,
     days: f64,
     is_future: bool,
-    impersonating: bool,
-) -> Element<'_, Message> {
+) -> Element<'a, Message> {
     let date_str = Date::parse_iso(&entry.spent_date).map_or_else(
         || entry.spent_date.clone(),
         |d| format!("{:2} {}", d.day(), month_abbr(d.month())),
@@ -441,16 +449,38 @@ fn vacation_row(
         caption(notes).into()
     };
 
-    let delete_btn: Element<Message> = if is_future && !impersonating {
-        let id = entry.id;
-        delete_chip_btn(Message::Vacation(VacationMsg::DeleteEntry(id)))
-    } else {
-        Space::new().into()
-    };
-    let delete_slot = container(delete_btn)
-        .width(32)
-        .height(super::DELETE_CHIP_HEIGHT)
+    let hours = text(day_str)
+        .font(FONT_SEMIBOLD)
+        .size(13)
+        .color(hours_color)
+        .width(HOURS_WIDTH)
         .align_x(Horizontal::Right);
+    let booking = ListEntry::Booking(entry.id);
+    let delete = (is_future && state.impersonating.is_none()).then(|| {
+        delete_button(
+            state,
+            Person::Own,
+            booking,
+            delete_chip_btn,
+            Message::Vacation(VacationMsg::DeleteEntry(entry.id)),
+        )
+    });
+    // The question needs the place of both.
+    let end: Element<Message> = if state.is_asking_to_delete(Person::Own, booking) {
+        container(delete)
+            .width(HOURS_WIDTH + ROW_GAP + DELETE_WIDTH)
+            .align_x(Horizontal::Right)
+            .into()
+    } else {
+        let delete = container(delete)
+            .width(DELETE_WIDTH)
+            .height(super::DELETE_CHIP_HEIGHT)
+            .align_x(Horizontal::Right);
+        row![hours, delete]
+            .spacing(ROW_GAP)
+            .align_y(Alignment::Center)
+            .into()
+    };
 
     container(
         row![
@@ -468,15 +498,9 @@ fn vacation_row(
             ]
             .spacing(2)
             .width(Length::Fill),
-            text(day_str)
-                .font(FONT_SEMIBOLD)
-                .size(13)
-                .color(hours_color)
-                .width(150)
-                .align_x(Horizontal::Right),
-            delete_slot,
+            end,
         ]
-        .spacing(8)
+        .spacing(ROW_GAP)
         .align_y(Alignment::Center),
     )
     .style(list_row_style)

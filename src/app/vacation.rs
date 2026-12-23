@@ -1,5 +1,5 @@
 use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
-use super::{EasyHarvest, HISTORY_UNUSABLE, Message, Person, Task, TimeEntry};
+use super::{EasyHarvest, HISTORY_UNUSABLE, ListEntry, Message, Person, Task, TimeEntry};
 use easy_harvest_core::time::Date;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
@@ -397,6 +397,7 @@ impl EasyHarvest {
 
     /// Sends the delete request to Harvest.
     fn on_vacation_delete_entry(&mut self, id: i64) -> Task<Message> {
+        self.close_delete_question(Person::Own, ListEntry::Booking(id));
         if self.impersonating.is_some() {
             return Task::none();
         }
@@ -423,6 +424,7 @@ impl EasyHarvest {
         }
         match result {
             Ok(id) => {
+                self.close_delete_question(Person::Own, ListEntry::Booking(id));
                 self.vacation.entries.retain(|e| e.id != id);
                 self.recompute_vacation_summary();
             }

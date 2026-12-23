@@ -10,8 +10,11 @@ use super::{
     outline_btn_style, primary_btn, section_heading, signed, suggestion_btn_style,
     toggle_active_style, toggle_inactive_style,
 };
-use super::{data_folder_view, member_card_view, pensum_view, update_channel_view};
-use crate::app::{EasyHarvest, EntryMsg, Message, Person, SettingsMsg, TeamMsg};
+use super::{
+    data_folder_view, delete_question::delete_button, member_card_view, pensum_view,
+    update_channel_view,
+};
+use crate::app::{EasyHarvest, EntryMsg, ListEntry, Message, Person, SettingsMsg, TeamMsg};
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     if state.client.is_none() || state.wizard_step == 2 {
@@ -418,8 +421,13 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
     let newest_first = state.settings.carryover.iter().rev();
     let rows: Vec<Element<Message>> = newest_first
         .map(|(&year, c)| {
-            let del_btn =
-                super::delete_chip_btn(Message::Settings(SettingsMsg::CarryoverDelete(year)));
+            let delete = delete_button(
+                state,
+                Person::Own,
+                ListEntry::Carryover(year),
+                super::delete_chip_btn,
+                Message::Settings(SettingsMsg::CarryoverDelete(year)),
+            );
 
             // Year chip — shows "PREV → YEAR" to clarify this is unused balance
             // from the prior year carried into `year`.
@@ -455,15 +463,15 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
                     .size(12)
                     .color(balance_color(c.overtime_hours, Decimals::One)),
             ]
-            .align_y(Alignment::Center);
+            .align_y(Alignment::Center)
+            .wrap();
 
             container(
                 row![
                     year_chip,
                     Space::new().width(12).height(12),
-                    values,
-                    Space::new().width(Length::Fill),
-                    del_btn
+                    container(values).width(Length::Fill),
+                    delete,
                 ]
                 .align_y(Alignment::Center),
             )
