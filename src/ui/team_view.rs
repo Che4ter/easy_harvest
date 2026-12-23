@@ -108,8 +108,9 @@ fn member_card<'a>(
                         format!("{}h", signed(total_balance, Decimals::One)),
                         balance_color(total_balance, Decimals::One),
                     ),
+                    // Planned days too: "remaining" is without them.
                     figure(
-                        "Vacation taken",
+                        "Vacation booked",
                         format!("{:.1}d", holidays.map_or(0.0, |h| h.days_taken)),
                         TEXT_PRIMARY,
                     ),

@@ -60,7 +60,7 @@ async fn the_figures_of_all_cards_stand_below_each_other() {
     let window = window_settings();
     for width in [window.size.width, window.min_size.unwrap().width] {
         let texts = texts(&app, width).await;
-        let columns = ["Overtime", "Vacation taken", "Vacation remaining"].map(|label| {
+        let columns = ["Overtime", "Vacation booked", "Vacation remaining"].map(|label| {
             // The first "Overtime" is the page in the navigation.
             let cards = all(&texts, label).split_off(usize::from(label == "Overtime"));
             assert_eq!(cards.len(), 2, "{label}");
