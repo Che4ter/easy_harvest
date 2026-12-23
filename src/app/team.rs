@@ -386,7 +386,7 @@ impl EasyHarvest {
         self.pending_delete = None;
         self.overtime_adj_form = None;
         self.vacation.form = None;
-        self.error_banner = None;
+        self.clear_banner();
         self.entries.clear();
         self.year_balance = None;
         self.holiday_stats = None;
@@ -413,7 +413,7 @@ impl EasyHarvest {
         self.pending_delete = None;
         self.overtime_adj_form = None;
         self.vacation.form = None;
-        self.error_banner = None;
+        self.clear_banner();
         self.entries.clear();
         self.year_balance = None;
         self.holiday_stats = None;

@@ -1,3 +1,4 @@
+use super::banner::Notice;
 use super::{
     Color, ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, SetupMsg, TeamMsg,
     UnsubmittedMsg, UpdateState, billable_view, bookings_view, button, container, day_view,
@@ -53,14 +54,14 @@ impl EasyHarvest {
         }
 
         if let Some(notice) = &self.token_notice {
-            col = col.push(error_banner(notice.as_str()));
+            col = col.push(action_banner(notice.clone(), DANGER, Vec::new()));
         }
 
         if let Some(notice) = &self.old_token_notice {
             col = col.push(action_banner(
                 notice.clone(),
                 WARNING,
-                vec![banner_btn("×", Message::OldTokenNoticeClosed)],
+                vec![banner_btn("×", Message::NoticeClosed(Notice::OldToken))],
             ));
         }
 
@@ -85,7 +86,8 @@ impl EasyHarvest {
         }
 
         if let Some(err) = self.banner_text() {
-            col = col.push(error_banner(err));
+            let close = banner_btn("×", Message::NoticeClosed(Notice::Errors));
+            col = col.push(action_banner(err, DANGER, vec![close]));
         }
 
         if self.show_unsubmitted_banner() {
@@ -238,21 +240,19 @@ fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element
         .into()
 }
 
-/// Full-width coloured bar: message on the left, buttons on the right.
+/// Full-width coloured bar: message on the left, buttons on the right. Each line of the message is
+/// about something else, so there is a gap between them.
 fn action_banner(
     message: String,
     background: Color,
     actions: Vec<Element<'_, Message>>,
 ) -> Element<'_, Message> {
-    let mut content = row![
-        text(message)
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(Color::WHITE)
-            .width(iced::Length::Fill),
-    ]
-    .spacing(8)
-    .align_y(iced::Alignment::Center);
+    let lines = message.lines().map(|line| {
+        let line = text(line.to_owned()).font(FONT_REGULAR).size(13);
+        line.color(Color::WHITE).into()
+    });
+    let lines = column(lines).spacing(6).width(iced::Length::Fill);
+    let mut content = row![lines].spacing(8).align_y(iced::Alignment::Center);
     for action in actions {
         content = content.push(action);
     }
@@ -344,17 +344,6 @@ fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
         WARNING,
         actions,
     )
-}
-
-fn error_banner<'a>(msg: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    container(text(msg).font(FONT_REGULAR).size(13).color(Color::WHITE))
-        .style(|_| container::Style {
-            background: Some(iced::Background::Color(DANGER)),
-            ..Default::default()
-        })
-        .padding([8, 16])
-        .width(iced::Length::Fill)
-        .into()
 }
 
 /// What the banner says while a downloaded version waits for a form.

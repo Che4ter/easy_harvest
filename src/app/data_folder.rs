@@ -259,7 +259,7 @@ impl EasyHarvest {
             }
         };
         // An earlier failure is over; what follows adds its own lines.
-        self.error_banner = None;
+        self.clear_banner();
         let new = PathBuf::from(input.trim());
         let old = std::mem::replace(&mut self.settings.data_dir, new.clone());
         // The token lives in the OS credential store, which does not depend on the folder.

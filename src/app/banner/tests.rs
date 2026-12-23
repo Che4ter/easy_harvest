@@ -1,10 +1,11 @@
+use crate::app::drawn::{click, texts_in};
 use crate::app::harvest_stub::{
     Log, NO_ANSWER, NOBODY, connected, entry, entry_json, entry_list, entry_msg, no_entries, run,
     stub,
 };
 use crate::app::{
-    BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, ProjectTrackingMsg,
-    StatsMsg, VacationMsg, WorkDayMsg,
+    BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg, Page,
+    ProjectTrackingMsg, StatsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
 use std::sync::Arc;
@@ -299,5 +300,84 @@ async fn a_start_without_a_network_recovers_when_the_window_is_opened() {
         run(&mut app, Message::TrayToggle).await;
         assert_eq!((app.harvest_user_id, app.entries.len()), (Some(1), 1));
         assert_eq!(app.error_banner, None);
+    }
+}
+
+/// Three causes are three things, not one long text.
+#[tokio::test]
+async fn there_is_a_gap_between_the_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.error_banner = Some(format!("{NOTICE}\nThe cake is a lie."));
+    let texts = texts_in(app.view(iced::window::Id::unique()), 520.0).await;
+    let place = |wanted: &str| texts.iter().find(|(text, _)| text == wanted).unwrap().1;
+    let (first, second) = (place(NOTICE), place("The cake is a lie."));
+    let gap = second.y - (first.y + first.height);
+    assert!((4.0..=8.0).contains(&gap), "{gap}");
+}
+
+/// Whoever closes the line knows that there is no network.
+#[tokio::test]
+async fn a_closed_line_does_not_come_back_with_the_clock() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, log, _) = started_offline(dir.path()).await;
+    app.settings.first_work_day = Date::new(2025, 1, 1);
+    let line = lines(&app)[0].to_owned();
+    click(&mut app, "\u{d7}").await;
+    assert_eq!(app.error_banner, None);
+    for minute in 1..10 {
+        app.clock = at(NOON + minute * 60);
+        run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+        assert_eq!(app.error_banner, None, "minute {minute}");
+    }
+    assert_eq!(asked_for_user(&log), 10, "it is asked for all the same");
+
+    for action in [
+        Message::Nav(NavMsg::PageChanged(Page::Day)),
+        Message::Nav(NavMsg::DatePrev),
+        Message::TrayToggle,
+    ] {
+        let name = format!("{action:?}");
+        app.window_id = None;
+        run(&mut app, action).await;
+        assert_eq!(lines(&app), [&line], "{name}");
+        click(&mut app, "\u{d7}").await;
+        assert_eq!(app.error_banner, None);
+    }
+}
+
+#[tokio::test]
+async fn a_closed_line_comes_back_with_another_cause_or_after_a_success() {
+    let dir = tempfile::tempdir().unwrap();
+    for cause in &CAUSES[..2] {
+        let mut app = connected(dir.path(), NOBODY);
+        app.settings.first_work_day = Date::new(2025, 1, 1);
+        let line = |text: &str| format!("{}{text}", cause.0);
+        answer(&mut app, cause, Err("The lift is stuck."));
+        click(&mut app, "\u{d7}").await;
+        answer(&mut app, cause, Err("The lift is stuck."));
+        assert_eq!(app.error_banner, None, "{}", cause.0);
+        answer(&mut app, cause, Err("The cake is a lie."));
+        assert_eq!(lines(&app), [line("The cake is a lie.")]);
+        answer(&mut app, cause, Ok(()));
+        assert_eq!(app.error_banner, None);
+        answer(&mut app, cause, Err("The lift is stuck."));
+        assert_eq!(lines(&app), [line("The lift is stuck.")]);
+    }
+}
+
+/// The rest is asked for by the user only, so each failure answers a new press.
+#[tokio::test]
+async fn a_closed_line_about_something_the_user_does_comes_back_each_time() {
+    let dir = tempfile::tempdir().unwrap();
+    for cause in &CAUSES[2..] {
+        let mut app = connected(dir.path(), NOBODY);
+        app.settings.first_work_day = Date::new(2025, 1, 1);
+        for _ in 0..2 {
+            answer(&mut app, cause, Err("The lift is stuck."));
+            assert_eq!(lines(&app), [format!("{}The lift is stuck.", cause.0)]);
+            click(&mut app, "\u{d7}").await;
+            assert_eq!(app.error_banner, None);
+        }
     }
 }

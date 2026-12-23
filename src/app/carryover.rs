@@ -289,6 +289,7 @@ impl EasyHarvest {
             }
             Person::Member(_) => append_banner_once(banner, TEAM_CARRYOVER_FAILED),
         }
+        self.hide_closed_lines();
     }
 
     /// Forgets the last failure of `who` with its line in the banner. The one line of the team
@@ -297,9 +298,14 @@ impl EasyHarvest {
         let failed = &mut self.carryover_jobs.failed;
         failed.remove(&who);
         match who {
-            Person::Own => remove_banner_lines(&mut self.error_banner, is_own_failure),
+            Person::Own => {
+                remove_banner_lines(&mut self.error_banner, is_own_failure);
+                self.forget_closed_lines(is_own_failure);
+            }
             Person::Member(_) if failed.iter().all(|who| *who == Person::Own) => {
-                remove_banner_lines(&mut self.error_banner, |line| line == TEAM_CARRYOVER_FAILED);
+                let is_theirs = |line: &str| line == TEAM_CARRYOVER_FAILED;
+                remove_banner_lines(&mut self.error_banner, is_theirs);
+                self.forget_closed_lines(is_theirs);
             }
             Person::Member(_) => {}
         }
@@ -572,6 +578,7 @@ impl EasyHarvest {
     /// Calculates the past years of `who` that are missing, marked or may have changed, in one
     /// task. It replaces a job of `who` that still runs.
     pub(super) fn start_carryover_job(&mut self, who: Person) -> Task<Message> {
+        self.say_closed_lines_again();
         self.run_carryover_job(who, Repeat::Once)
     }
 

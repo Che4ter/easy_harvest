@@ -157,11 +157,20 @@ pub(super) async fn shown(app: &EasyHarvest) -> Vec<String> {
     texts.into_iter().map(|(text, _)| text).collect()
 }
 
-/// Clicks twice on the same point, that of the first button `label`, and sends what each click says.
+/// Clicks on the first button `label` and sends what the click says.
+pub(super) async fn click(app: &mut EasyHarvest, label: &str) {
+    clicks(app, label, 1).await;
+}
+
+/// [`click`], and once more on the same point.
 pub(super) async fn double_click(app: &mut EasyHarvest, label: &str) {
+    clicks(app, label, 2).await;
+}
+
+async fn clicks(app: &mut EasyHarvest, label: &str, count: usize) {
     let mut renderer = new_renderer().await;
     let mut point = None;
-    for _ in 0..2 {
+    for _ in 0..count {
         let mut messages = Vec::new();
         {
             let view = app.view(window::Id::unique());

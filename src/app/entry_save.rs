@@ -252,6 +252,7 @@ impl EasyHarvest {
 
     /// Asks Harvest for the shown day again; the list stays until the answer arrives.
     pub(super) fn reload_day(&mut self) -> Task<Message> {
+        self.say_closed_lines_again();
         self.entries_gen += 1;
         self.load_entries_task()
     }

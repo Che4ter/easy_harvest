@@ -54,20 +54,7 @@ impl EasyHarvest {
 
             WorkDayMsg::Resume => self.on_resume(),
 
-            WorkDayMsg::Tick => {
-                self.recheck_split();
-                #[cfg(not(target_os = "macos"))]
-                self.sync_tray_phase();
-                let update = self.check_for_update_when_due();
-                let carryover = self.try_failed_jobs_again();
-                let profile = self.retry_profile(Retry::WhenDue);
-                if !self.window.visible {
-                    return Task::batch([update, carryover, profile]);
-                }
-                // Throttled, so this re-checks every few minutes while visible.
-                let unsubmitted = self.update_unsubmitted(UnsubmittedMsg::Check { force: false });
-                Task::batch([update, carryover, profile, unsubmitted])
-            }
+            WorkDayMsg::Tick => self.by_clock(Self::on_tick),
 
             WorkDayMsg::EditStart => {
                 let day = self.work_day_store.get_or_default(self.current_date);
@@ -118,6 +105,21 @@ impl EasyHarvest {
 
             WorkDayMsg::EditSave => self.on_edit_save(),
         }
+    }
+
+    fn on_tick(&mut self) -> Task<Message> {
+        self.recheck_split();
+        #[cfg(not(target_os = "macos"))]
+        self.sync_tray_phase();
+        let update = self.check_for_update_when_due();
+        let carryover = self.try_failed_jobs_again();
+        let profile = self.retry_profile(Retry::WhenDue);
+        if !self.window.visible {
+            return Task::batch([update, carryover, profile]);
+        }
+        // Throttled, so this re-checks every few minutes while visible.
+        let unsubmitted = self.update_unsubmitted(UnsubmittedMsg::Check { force: false });
+        Task::batch([update, carryover, profile, unsubmitted])
     }
 
     /// Clears the end time, records the gap as a break, saves the day and syncs the tray. A day

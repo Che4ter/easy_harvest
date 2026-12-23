@@ -1,3 +1,4 @@
+use super::banner::Notice;
 use super::project_tracking::visible_and_hidden_cards;
 use super::tasks::{
     compute_budget_summaries, dedup_entries_by_id, load_project_cache, on_blocking_pool,
@@ -3380,7 +3381,7 @@ mod token_storage {
         let notice = app.old_token_notice.clone().unwrap_or_default();
         assert!(notice.contains("create a new token in Harvest"), "{notice}");
 
-        drop(app.update(Message::OldTokenNoticeClosed));
+        drop(app.update(Message::NoticeClosed(Notice::OldToken)));
         assert_eq!(app.old_token_notice, None);
     }
 
@@ -3398,7 +3399,7 @@ mod token_storage {
         assert_eq!(app.token_notice, None);
         let notice = app.old_token_notice.clone().unwrap_or_default();
         assert!(notice.contains("The file has been deleted."), "{notice}");
-        drop(app.update(Message::OldTokenNoticeClosed));
+        drop(app.update(Message::NoticeClosed(Notice::OldToken)));
         assert_eq!(app.old_token_notice, None);
     }
 

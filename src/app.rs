@@ -232,7 +232,7 @@ pub enum Message {
     // How the release check on this channel ended.
     UpdateCheckResult(Channel, UpdateCheck),
     TestVersionsToggled(bool),
-    OldTokenNoticeClosed,
+    NoticeClosed(banner::Notice),
     // Open the GitHub releases page in the default browser
     OpenReleases,
     // User clicked "Update now" (valid from Available or Failed states)

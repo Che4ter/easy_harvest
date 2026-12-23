@@ -297,7 +297,7 @@ impl EasyHarvest {
         self.end_loading(&Page::Day);
         self.day_loaded = result.is_ok().then_some(self.current_date);
         self.pending_delete = None;
-        self.note_outcome("Could not load the day", &result);
+        self.note_repeated("Could not load the day", &result);
         let Ok(entries) = result else {
             return Task::none();
         };

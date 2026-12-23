@@ -15,7 +15,7 @@ impl EasyHarvest {
             return Task::none();
         }
         self.carryover_jobs.new_day_at = Some(self.now_stamp);
-        self.start_carryover_jobs()
+        self.by_clock(Self::start_carryover_jobs)
     }
 
     /// On the clock tick: tries the jobs of a new day that failed once more.

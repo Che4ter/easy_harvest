@@ -3,6 +3,7 @@
 use std::sync::atomic::AtomicU16;
 
 use super::*;
+use crate::app::drawn::click;
 
 const OTHER: &str = "Something else is wrong";
 const AGAIN: &str = "It is tried again tomorrow and at the next start.";
@@ -82,6 +83,32 @@ async fn the_line_of_the_team_stays_until_no_member_is_left_with_a_failure() {
     // The last one leaves the team instead.
     drop(app.update(Message::Team(TeamMsg::RemoveMember(10))));
     assert_eq!(app.error_banner, None);
+}
+
+/// The second try after five minutes and the next days are the clock's; "Recalculate All" is not.
+#[tokio::test]
+async fn a_closed_line_stays_closed_until_the_user_calculates_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _) = stub(|_, _| (500, String::new()));
+    let mut app = app(dir.path(), &url, 2023);
+    for who in [Person::Own, SAM] {
+        calculate(&mut app, who).await;
+    }
+    assert_eq!(lines(&app).len(), 2);
+    let own = lines(&app)[0].to_owned();
+    click(&mut app, "\u{d7}").await;
+    assert_eq!(app.error_banner, None);
+    let of_carryovers = |app: &EasyHarvest| {
+        let shown = lines(app).into_iter();
+        let found = shown.filter(|line| line.contains("carryover"));
+        found.map(ToOwned::to_owned).collect::<Vec<_>>()
+    };
+    for day in [16, 17] {
+        read_clock(&mut app, day).await;
+        assert_eq!(of_carryovers(&app), [String::new(); 0], "{day}");
+    }
+    run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
+    assert_eq!(of_carryovers(&app), [own]);
 }
 
 /// Harvest answered, but the file cannot be written on that day.

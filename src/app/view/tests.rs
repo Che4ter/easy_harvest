@@ -70,13 +70,14 @@ async fn every_notice_is_drawn_and_one_that_can_be_closed_has_its_button() {
             "{notice}: {texts:?}"
         );
     }
-    assert!(!texts.iter().any(|text| text == "×"), "{texts:?}");
+    // The store stays locked, so its notice stays too.
+    let crosses = |texts: &[String]| texts.iter().filter(|text| *text == "×").count();
+    assert_eq!(crosses(&texts), 1, "{texts:?}");
 
     app.old_token_notice = Some("create a new token".into());
     let texts = shown(&app).await;
-    for part in ["create a new token", "×"] {
-        assert!(texts.iter().any(|text| text == part), "{part}: {texts:?}");
-    }
+    assert!(texts.iter().any(|text| text == "create a new token"));
+    assert_eq!(crosses(&texts), 2, "{texts:?}");
 }
 
 /// The settings say who looks after updates while the IT of the company does.

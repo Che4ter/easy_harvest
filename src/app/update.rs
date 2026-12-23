@@ -88,7 +88,10 @@ impl EasyHarvest {
     pub(super) fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             // ── Navigation / Date ──
-            Message::Nav(msg) => self.update_navigation(msg),
+            Message::Nav(msg) => {
+                self.say_closed_lines_again();
+                self.update_navigation(msg)
+            }
 
             // ── Entries / Timer ──
             Message::Entry(msg) => self.update_entries(*msg),
@@ -212,8 +215,8 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            Message::OldTokenNoticeClosed => {
-                self.old_token_notice = None;
+            Message::NoticeClosed(notice) => {
+                self.on_notice_closed(notice);
                 Task::none()
             }
 
@@ -238,7 +241,7 @@ impl EasyHarvest {
     /// Stores the user and starts the page load plus the background carryover jobs, unsubmitted check, company and budget loads.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
         self.account_requests.running.remove(&AccountRequest::User);
-        self.note_outcome("Could not load user profile", &result);
+        self.note_repeated("Could not load user profile", &result);
         match result {
             Ok(info) => {
                 let known = self.harvest_user_id == Some(info.id);
@@ -547,7 +550,7 @@ impl EasyHarvest {
         }
         self.entry_form = None;
         self.pensum.close_lists();
-        self.error_banner = None;
+        self.clear_banner();
         self.project_tracking.drag = None;
         let arrived = self.follow_other_computers();
         let jobs = self.start_due_carryover_jobs(&arrived);

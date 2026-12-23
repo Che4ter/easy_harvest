@@ -50,6 +50,8 @@ pub(super) struct AccountRequests {
     account: u64,
     /// When Harvest was last asked who the user is.
     user_asked_at: Option<Timestamp>,
+    /// The lines of the red banner that the user closed since the last thing they did.
+    pub(super) closed_lines: Vec<String>,
     /// The first number after the last change of the data folder that led to another account.
     since_folder_change: u64,
 }
@@ -191,6 +193,7 @@ impl EasyHarvest {
 
     /// Asks Harvest who the token belongs to; every such request goes through here.
     pub(super) fn load_profile(&mut self) -> Task<Message> {
+        self.say_closed_lines_again();
         self.account_requests.user_asked_at = Some(self.now_stamp);
         let task = self.load_current_user_task();
         self.for_account(AccountRequest::User, task)
@@ -224,7 +227,7 @@ impl EasyHarvest {
             self.forget_web_address();
         }
         self.connect = self.connect.after_logout();
-        self.error_banner = None;
+        self.clear_banner();
         self.save_settings_or_warn();
         self.client = None;
         self.forget_account();
