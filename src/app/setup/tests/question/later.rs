@@ -173,6 +173,70 @@ async fn an_older_version_that_writes_its_settings_back_in_january_takes_no_figu
     }
 }
 
+/// What the older version took away is back, and then the first day is another one.
+#[tokio::test]
+async fn a_figure_that_came_back_does_not_outlive_another_first_day() {
+    for (day, is_in_settings, overtime, days_left) in [
+        ("01.07.2026", false, 0.0, 7.6),
+        ("01.05.2024", true, 2.74, 51.7),
+    ] {
+        for runs in [true, false] {
+            let case = format!("{day}, runs: {runs}");
+            let mut computer = computer_with_bookings();
+            let dir = computer.root.path().join("Portal");
+            write_old_folder(&dir, 0.8, CALCULATED);
+            let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+            let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
+            answer(&mut app).await;
+            finish_question(&mut app).await;
+            std::fs::write(dir.join("settings.json"), old_settings).unwrap();
+            let mut app = find(&mut computer, &dir, app, runs).await;
+            assert_eq!(carried(&app).map(f64::round), [18.0, 10.0], "{case}");
+            if is_in_settings {
+                type_start(&mut app, day).await;
+            } else {
+                for msg in [
+                    SetupMsg::AnswerStart,
+                    SetupMsg::Since(Since::ThisYear),
+                    SetupMsg::StartDayChanged(day.into()),
+                    SetupMsg::Next,
+                ] {
+                    send(&mut app, msg).await;
+                }
+                finish_question(&mut app).await;
+            }
+            let shown = on_the_pages(&mut app).await;
+            assert!((shown.0 - overtime).abs() < 0.01, "{case}: {shown:?}");
+            assert!((shown.1 - days_left).abs() < 0.05, "{case}: {shown:?}");
+            let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+            assert_eq!(on_the_pages(&mut app).await, shown, "{case}");
+        }
+    }
+}
+
+/// The settings of the older version can hold another week too: then the years after the answer
+/// are calculated again.
+#[tokio::test]
+async fn another_week_that_comes_with_the_old_settings_is_noticed() {
+    let mut computer = computer_with_bookings();
+    let dir = computer.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+    let old_settings = std::fs::read_to_string(dir.join("settings.json")).unwrap();
+    answer(&mut app).await;
+    finish_question(&mut app).await;
+    let mut app = on(&mut computer, &dir, JANUARY).await;
+    assert_figures(on_the_pages(&mut app).await, 18.97, 55.0);
+    let into_2027 =
+        |app: &EasyHarvest| app.person_pensum(Person::Own).unwrap().carryover[&2027].overtime_hours;
+    assert!((into_2027(&app) - 18.97).abs() < 0.01);
+    let other_week = old_settings.replace("41.0", "40.0");
+    assert_ne!(other_week, old_settings);
+    std::fs::write(dir.join("settings.json"), other_week).unwrap();
+    let app = find(&mut computer, &dir, app, true).await;
+    assert!(into_2027(&app) > 50.0, "{}", into_2027(&app));
+}
+
 /// What the user typed or deleted last counts, not what the app had calculated before.
 #[tokio::test]
 async fn a_figure_that_was_changed_or_deleted_does_not_come_back() {

@@ -262,6 +262,11 @@ pub(super) fn restore_typed(history: &mut PensumHistory, who: Person, files: &Ot
             (!is_there).then_some((year, carried))
         });
     let lost: Vec<_> = lost.collect();
+    if !lost.is_empty() {
+        // Another start day that is given next is a change then, which removes the figure. An
+        // earlier note stays: it tells what else has changed.
+        person.computed_for.get_or_insert(current);
+    }
     for (year, carried) in lost {
         let basis = Basis::new(person, who, files);
         let result = ComputedCarryover {
