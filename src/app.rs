@@ -491,12 +491,8 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
         let (bootstrap, boot_problem) = BootstrapConfig::load();
-        let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
         let (now_stamp, zone, now) = Clock::System.read();
-        // After logging starts, so what fails here reaches the log.
-        startup::log_degraded_start(no_guard, &zone);
-        startup::refresh_desktop_entries();
-        easy_harvest_update::installer::remove_replaced_version();
+        let mut logging = startup::start_log(&bootstrap.data_dir, no_guard, &zone);
         let today = now.date();
         let at = (now_stamp, &zone);
         let stores = load_startup_stores(&bootstrap, boot_problem, at, autostart::is_enabled());
@@ -520,10 +516,7 @@ impl EasyHarvest {
             zone,
             // They borrow `settings`, so they come before it moves in.
             error_banner: join_notices(stores.banner, logging.check_data_dir(&settings.data_dir)),
-            settings_form: SettingsFormState {
-                log_problem: logging.problem(),
-                ..initial_settings_form(&settings, today)
-            },
+            settings_form: initial_settings_form(&settings, today, logging.problem()),
             update_schedule: UpdateSchedule::new(&settings, now_stamp),
             connect: ConnectForm::new(&settings.account_id),
             hosts: Hosts::Harvest,

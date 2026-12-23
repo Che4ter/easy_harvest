@@ -1,11 +1,12 @@
 use super::*;
 use easy_harvest_core::state::templates::{EntryTemplate, Templates};
+use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::Tracked;
 // Only the tests in a child process need them.
 #[cfg(target_os = "linux")]
 use {
     super::super::settings_save::SETTINGS_UNREADABLE, crate::app::Person,
-    easy_harvest_core::secret::ApiToken, easy_harvest_harvest::client::HarvestClient,
+    easy_harvest_core::secret::ApiToken,
 };
 
 #[cfg(target_os = "linux")]

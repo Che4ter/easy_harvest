@@ -461,7 +461,7 @@ mod tests {
         let Some(dir) = std::env::var_os(FIRST_RUN_DIR).map(PathBuf::from) else {
             return;
         };
-        assert!(install(&dir, Arc::new(AtomicBool::new(true))).is_ok());
+        install(&dir, Arc::new(AtomicBool::new(true))).unwrap();
         assert!(dir.is_dir());
     }
 

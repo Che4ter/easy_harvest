@@ -51,8 +51,8 @@ pub struct ProjectTrackingPageState {
     pub budgets: Tracked<ProjectBudgetStore>,
     pub year: i32,
     pub entries: Vec<TimeEntry>,
-    /// Harvest has answered for the entries of `year`: without one, nothing was booked.
-    pub(super) entries_loaded: bool,
+    /// The year whose entries Harvest has given: without one of them, nothing was booked in it.
+    pub(super) entries_year: Option<i32>,
     pub summaries: Vec<BudgetSummary>,
     pub form: Option<BudgetForm>,
     /// Harvest hour budgets of projects the user manages (year-independent).
@@ -330,7 +330,7 @@ impl EasyHarvest {
         match result {
             Ok(entries) => {
                 self.project_tracking.entries = entries;
-                self.project_tracking.entries_loaded = true;
+                self.project_tracking.entries_year = Some(self.project_tracking.year);
                 self.recompute_project_tracking_summaries();
             }
             Err(e) => {

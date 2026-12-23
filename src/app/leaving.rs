@@ -26,7 +26,7 @@ pub enum Change {
     Correction,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum LeavingMsg {
     /// Harvest has answered the last request of the change.
     Finished(Change),

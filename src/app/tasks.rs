@@ -545,7 +545,7 @@ impl EasyHarvest {
     pub(super) fn recompute_project_tracking_summaries(&mut self) {
         let year = self.project_tracking.year;
         let entries = &self.project_tracking.entries;
-        if entries.is_empty() && !self.project_tracking.entries_loaded {
+        if entries.is_empty() && self.project_tracking.entries_year != Some(year) {
             self.project_tracking.summaries.clear();
             return;
         }
@@ -565,7 +565,7 @@ impl EasyHarvest {
     /// after a team setting changed (team lead mode, member list), so "Me + team" budgets reload
     /// with the current members the next time the Projects page opens.
     pub(super) fn invalidate_project_tracking_entries(&mut self) {
-        self.project_tracking.entries_loaded = false;
+        self.project_tracking.entries_year = None;
         self.project_tracking.entries.clear();
         self.project_tracking.entries.shrink_to_fit();
         self.project_tracking.summaries.clear();
