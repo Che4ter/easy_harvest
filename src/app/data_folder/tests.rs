@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::{VacationBookingError, VacationMsg};
 use easy_harvest_core::state::templates::{EntryTemplate, Templates};
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::Tracked;
@@ -488,6 +489,42 @@ fn what_the_account_before_showed_is_forgotten_with_the_folder() {
     drop(app.change_data_folder(&pointer).unwrap());
     assert_eq!(app.settings.account_id, "2");
     assert!(app.unsubmitted_weeks.is_empty() && app.assignments.is_empty());
+}
+
+/// The user changed a folder, not the account, even when the new folder names another one.
+#[tokio::test]
+async fn a_booking_that_fails_after_the_change_of_the_folder_is_told_as_such() {
+    use crate::app::harvest_stub::{NOBODY, connected, messages};
+    for (account, start) in [
+        ("1", "The vacation was not booked: "),
+        (
+            "2",
+            "This is from before you changed the data folder. The vacation was not",
+        ),
+    ] {
+        let Folders {
+            _root,
+            old,
+            new,
+            pointer,
+        } = folders();
+        let mut app = connected(&old, NOBODY);
+        app.settings.account_id = "1".into();
+        app.credentials = Box::new(token::fake::MemoryStore::with_token("t"));
+        let failure = VacationBookingError::NotBooked("Harvest did not answer.".into());
+        let failure = Message::Vacation(VacationMsg::EntriesCreated(Err(failure)));
+        let answer = messages(app.answer_for_account(Task::done(failure))).await;
+        std::fs::create_dir_all(&new).unwrap();
+        settings_file::save(&settings(&new, account, 40.0)).unwrap();
+        app.settings_form.data_dir_input = new.display().to_string();
+        drop(app.change_data_folder(&pointer).unwrap());
+        assert!(app.client.is_some());
+        for message in answer {
+            drop(app.update(message));
+        }
+        let banner = app.error_banner.unwrap_or_default();
+        assert!(banner.starts_with(start), "{account}: {banner}");
+    }
 }
 
 /// The answer belongs to the folder in which the user pressed "Connect".

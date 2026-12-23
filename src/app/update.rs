@@ -155,8 +155,8 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            Message::OfAccount(_, answer) => {
-                self.on_answer_of_left_account(&answer);
+            Message::OfAccount(account, answer) => {
+                self.on_answer_of_left_account(account, &answer);
                 Task::none()
             }
 

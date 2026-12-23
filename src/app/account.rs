@@ -22,6 +22,8 @@ pub(super) struct AccountRequests {
     pub(super) running: HashMap<AccountRequest, Handle>,
     /// The number of the account; every other one gets a higher one.
     account: u64,
+    /// The first number after the last change of the data folder that led to another account.
+    since_folder_change: u64,
 }
 
 /// Requests whose answer carries no request number; one of each kind runs at a time.
@@ -94,9 +96,9 @@ impl EasyHarvest {
         task.map(move |answer| Message::OfAccount(account, Box::new(answer)))
     }
 
-    /// Takes an answer for an account that is no longer in use. A change that failed there is told
+    /// Takes an answer for `account`, which is no longer in use. A change that failed there is told
     /// all the same, because it can have left something in Harvest; the rest is of no interest.
-    pub(super) fn on_answer_of_left_account(&mut self, answer: &Message) {
+    pub(super) fn on_answer_of_left_account(&mut self, account: u64, answer: &Message) {
         let failure = match answer {
             Message::Vacation(VacationMsg::EntriesCreated(Err(e))) => Some(e.banner_text()),
             Message::Entry(answer) => failed_save(answer),
@@ -106,10 +108,13 @@ impl EasyHarvest {
             return;
         };
         tracing::warn!(error = %failure, "a change for an account that was left has failed");
-        let text = if self.client.is_some() {
-            format!("This is about the account you used before. {failure}")
-        } else {
+        let text = if self.client.is_none() {
             failure
+        } else if account < self.account_requests.since_folder_change {
+            // The user did not choose another account; the settings in the folder name it.
+            format!("This is from before you changed the data folder. {failure}")
+        } else {
+            format!("This is about the account you used before. {failure}")
         };
         append_banner(&mut self.error_banner, text.clone());
         self.leaving.note_failure(text);
@@ -160,12 +165,19 @@ impl EasyHarvest {
         append_problem_banner(&mut self.error_banner, problems);
     }
 
+    /// [`Self::forget_loaded`] when the settings of another data folder name another account.
+    pub(super) fn forget_loaded_with_folder(&mut self) {
+        // Every store of the new folder is read after this, with its problems.
+        self.forget_loaded();
+        self.account_requests.since_folder_change = self.account_requests.account;
+    }
+
     /// The part of [`Self::forget_account`] in memory; returns the problems of the budgets,
     /// which are read again.
     ///
     /// The request numbers only go up: an answer for the old account that is still on its way
     /// must not match the first request of the next one.
-    pub(super) fn forget_loaded(&mut self) -> Vec<LoadProblem> {
+    fn forget_loaded(&mut self) -> Vec<LoadProblem> {
         for (_, request) in self.account_requests.running.drain() {
             request.abort();
         }

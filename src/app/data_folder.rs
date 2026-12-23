@@ -317,8 +317,7 @@ impl EasyHarvest {
     fn reconnect(&mut self) {
         let loaded = token::load(&*self.credentials, &self.settings.data_dir);
         self.keep_token_notices(&loaded);
-        // Every store of the new folder is read after this, with its problems.
-        self.forget_loaded();
+        self.forget_loaded_with_folder();
         self.connect.connected_as = None;
         self.set_up_client(loaded.token);
     }
