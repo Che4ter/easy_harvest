@@ -8,17 +8,19 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use super::pensum::{
-    Arrived, Basis, HistorySaveError, JustRead, entry_mut, is_same, mark_everything, mark_from,
-    mark_other_input, mark_outdated, mark_superseded, old_carryover, typed_years,
+    AdjustmentsFile, Arrived, Basis, HistorySaveError, JustRead, entry_mut, is_same,
+    mark_everything, mark_from, mark_other_input, mark_outdated, mark_superseded, old_carryover,
+    typed_years,
 };
 use super::person::YearInputs;
 use super::profile::ProfileSaveError;
 use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
 use super::tasks::load_year;
-use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
+use super::{EasyHarvest, HarvestClient, ListEntry, Message, Page, Person, Task};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::pensum_history::{CalculatedWith, ComputedCarryover, PersonPensum};
 use easy_harvest_core::time::Date;
+use easy_harvest_store::NotTakenOver;
 
 #[cfg(test)]
 pub(super) mod tests;
@@ -33,6 +35,9 @@ fn is_own_failure(line: &str) -> bool {
 
 /// The banner for team members; one line for all of them, since one cause fails them all.
 const TEAM_CARRYOVER_FAILED: &str = "The carryover of some team members could not be updated, so their balances are not complete. It is tried again tomorrow and at the next start.";
+
+/// How long after the first start with a history the file with the adjustments may still be on its way.
+const DAYS_FOR_ADJUSTMENTS: i64 = 7;
 
 /// Whether a job runs again when the history changed on another computer meanwhile. Only once per
 /// answer, so two computers never keep each other busy.
@@ -146,10 +151,11 @@ async fn compute_years(
     today: Date,
 ) -> Result<BTreeMap<i32, ComputedCarryover>, String> {
     let mut computed = BTreeMap::<i32, ComputedCarryover>::new();
-    for (mut inputs, calculated_with) in years {
+    for (mut inputs, mut calculated_with) in years {
         if let Some(before) = computed.get(&inputs.year) {
             inputs.carried = before.into();
         }
+        calculated_with.carried = Some(inputs.carried);
         let next = inputs.year + 1;
         let (balance, holidays) =
             load_year(client, user_id, &inputs, today)
@@ -316,14 +322,21 @@ impl EasyHarvest {
         Task::batch([Task::done(refresh), job])
     }
 
-    /// Takes over the user's adjustments that another computer changed. Returns whether their file
-    /// could be read; without an adjustment there is none.
-    pub(super) fn take_over_own_adjustments(&mut self) -> bool {
-        let read = self.overtime_adjustments.take_over(&self.settings.data_dir);
-        if let Err(e) = &read {
-            tracing::debug!(error = %e, "the adjustments were not taken over");
+    /// Takes over the user's adjustments that another computer changed. Without an adjustment there
+    /// is no file, which looks as if it were still being synced: after a week it never was there.
+    pub(super) fn take_over_own_adjustments(&mut self) -> AdjustmentsFile {
+        let data_dir = &self.settings.data_dir;
+        let Err(e) = self.overtime_adjustments.take_over(data_dir) else {
+            return AdjustmentsFile::Read;
+        };
+        tracing::debug!(error = %e, "the adjustments were not taken over");
+        let since = self.settings.pensum_history_since;
+        let days = since.map_or(0, |since| since.days_until(self.now.date()));
+        if matches!(e, NotTakenOver::Missing) && days >= DAYS_FOR_ADJUSTMENTS {
+            AdjustmentsFile::NeverThere
+        } else {
+            AdjustmentsFile::Unknown
         }
-        read.is_ok()
     }
 
     /// Takes over what the years of `who` are calculated from, so that a job counts what another
@@ -334,7 +347,11 @@ impl EasyHarvest {
             // The full-time week of the members is there too.
             settings: self.take_over_settings(),
             team: !is_own && self.take_over_team(),
-            adjustments: is_own && self.take_over_own_adjustments(),
+            adjustments: if is_own {
+                self.take_over_own_adjustments()
+            } else {
+                AdjustmentsFile::Unknown
+            },
         }
     }
 
@@ -347,6 +364,7 @@ impl EasyHarvest {
                 mark_from(person, Some(year));
             }
         });
+        self.close_delete_question(who, ListEntry::Carryover(year));
         if !is_removed {
             return Task::none();
         }
@@ -468,6 +486,17 @@ impl EasyHarvest {
             return Task::none();
         }
         self.start_carryover_jobs_of(|who| *who != Person::Own)
+    }
+
+    /// Starts the jobs of all who use the vacation tasks of the user: the user and the members
+    /// without own ones.
+    pub(super) fn start_jobs_with_own_tasks(&mut self) -> Task<Message> {
+        let members = self.team_settings.members.iter();
+        let with_other_tasks: Vec<_> = members
+            .filter(|member| !member.holiday_task_ids.is_empty())
+            .map(|member| Person::Member(member.harvest_user_id))
+            .collect();
+        self.start_carryover_jobs_of(|who| !with_other_tasks.contains(who))
     }
 
     fn start_carryover_jobs_of(&mut self, is_wanted: impl Fn(&Person) -> bool) -> Task<Message> {

@@ -120,7 +120,7 @@ fn a_booking_makes_the_other_pages_load_again_once() {
         EntryMsg::Updated(request, Ok(saved())),
         EntryMsg::TimerStarted(Ok(saved())),
         EntryMsg::TimerStopped(Ok(saved())),
-        EntryMsg::Deleted(Ok(2)),
+        EntryMsg::Deleted(2, Ok(())),
     ];
     for (n, change) in (1..).zip(changes) {
         let name = format!("{change:?}");

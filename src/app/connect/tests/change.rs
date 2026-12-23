@@ -4,7 +4,9 @@
 use super::*;
 use crate::app::harvest_stub::{assignment, entry, entry_json, entry_list, entry_msg, finish};
 use crate::app::tests::team_member;
-use crate::app::{EntryMsg, VacationMsg};
+use crate::app::{
+    EntryMsg, ExtraVacationMsg, ListEntry, PensumMsg, Person, StatsMsg, TeamMsg, VacationMsg,
+};
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -240,7 +242,7 @@ async fn an_answer_to_the_old_account_changes_nothing_in_the_new_one() {
             entry_msg(EntryMsg::Delete(5)),
             entry_msg(EntryMsg::TimerStart(1)),
             entry_msg(EntryMsg::TimerStop(1)),
-            Message::Vacation(VacationMsg::DeleteEntry(5)),
+            Message::Vacation(VacationMsg::DeleteEntry(6)),
             entry_msg(EntryMsg::ShowForm),
             entry_msg(EntryMsg::ProjectSelected(0)),
             entry_msg(EntryMsg::HoursChanged("7:15".into())),
@@ -267,5 +269,46 @@ async fn an_answer_to_the_old_account_changes_nothing_in_the_new_one() {
         let cache = app.settings.data_dir.join("cache");
         let cache = cache.join("project_assignments.json");
         assert!(!cache.exists(), "log out: {is_logout}");
+    }
+}
+
+/// Forms, questions and a deletion on its way belong to the account they were started in.
+#[tokio::test]
+async fn nothing_is_open_or_on_its_way_after_a_change() {
+    let wheatley = Person::Member(42);
+    for is_logout in [false, true] {
+        for open in [
+            Message::Pensum(PensumMsg::DeleteAsk(Person::Own, ListEntry::Booking(1))),
+            Message::Pensum(PensumMsg::DeleteAsk(wheatley, ListEntry::Member)),
+            Message::Pensum(PensumMsg::AddOpen(wheatley)),
+            Message::ExtraVacation(ExtraVacationMsg::Open(Person::Own)),
+            Message::Stats(StatsMsg::ShowAdjForm),
+            Message::Team(TeamMsg::AdjShowForm(42)),
+        ] {
+            let what = format!("{open:?}, log out: {is_logout}");
+            let (mut case, _) = in_the_old_account().await;
+            let app = &mut case.app;
+            app.vacation.entries = vec![entry(1, "2025-01-16", 8.0, 1, false)];
+            let is_open = |app: &EasyHarvest| {
+                app.pensum.question.is_some()
+                    || app.pensum.edit.is_some()
+                    || app.overtime_adj_form.is_some()
+                    || !app.team.adjustment_forms.is_empty()
+            };
+            drop(app.update(open));
+            assert!(is_open(app), "{what}");
+            let deletion = app.update(entry_msg(EntryMsg::Delete(5)));
+            assert!(app.is_deleting_entry(5));
+
+            drop(app.update(if is_logout {
+                Message::Settings(SettingsMsg::Disconnect)
+            } else {
+                accepted(app, 10254)
+            }));
+            assert!(!is_open(app), "{what}");
+            assert!(!app.is_deleting_entry(5), "{what}");
+            finish(app, deletion).await;
+            assert!(!app.is_deleting_entry(5), "{what}");
+        }
     }
 }

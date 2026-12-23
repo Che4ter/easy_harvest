@@ -164,7 +164,8 @@ fn seen_of_person(
 
 /// When this save clears the mark in the file, the results it came with count as set now, also
 /// those that are as this session saw them: another computer may have written others meanwhile,
-/// and without the mark nobody would replace them.
+/// and without the mark nobody would replace them. A result that is gone there stays gone: it was
+/// deleted, and a missing one is calculated.
 fn forget_marked_results(
     seen: &mut Map<String, Value>,
     mine: &Map<String, Value>,
@@ -175,12 +176,13 @@ fn forget_marked_results(
     else {
         return;
     };
-    let results = mine.get("carryover").and_then(Value::as_object);
+    let results = |entry: &Map<String, Value>| entry.get("carryover")?.as_object().cloned();
     let known = seen.get_mut("carryover").and_then(Value::as_object_mut);
-    if let (Some(results), Some(known)) = (results, known) {
+    if let (Some(mine), Some(theirs), Some(known)) = (results(mine), results(theirs), known) {
         // The result of a year stands under the next one.
         let is_marked = |year: &str| year.parse::<i64>().is_ok_and(|year| year > from);
-        known.retain(|year, _| !(is_marked(year) && results.contains_key(year)));
+        let is_in_both = |year: &str| mine.contains_key(year) && theirs.contains_key(year);
+        known.retain(|year, _| !(is_marked(year) && is_in_both(year)));
     }
 }
 

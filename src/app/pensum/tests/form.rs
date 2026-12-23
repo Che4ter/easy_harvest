@@ -132,17 +132,23 @@ fn a_change_is_deleted_after_a_question() {
     let mut app = started(dir.path());
     let date = d(2024, 7, 1);
     plan(&mut app, Person::Own, date, 60.0);
-    let row = Row::From(date);
-    act(&mut app, PensumMsg::DeleteAsk(Person::Own, date));
-    assert!(app.is_deleting_pensum(Person::Own, row));
-    assert!(!app.is_deleting_pensum(SAM, row));
-    act(&mut app, PensumMsg::Cancel);
-    assert!(!app.is_deleting_pensum(Person::Own, row));
+    let entry = ListEntry::PensumChange(date);
+    act(
+        &mut app,
+        PensumMsg::DeleteAsk(Person::Own, ListEntry::PensumChange(date)),
+    );
+    assert!(app.is_asking_to_delete(Person::Own, entry));
+    assert!(!app.is_asking_to_delete(SAM, entry));
+    act(&mut app, PensumMsg::DeleteCancel);
+    assert!(!app.is_asking_to_delete(Person::Own, entry));
     assert_eq!(changes(dir.path(), Person::Own).len(), 1);
 
-    act(&mut app, PensumMsg::DeleteAsk(Person::Own, date));
+    act(
+        &mut app,
+        PensumMsg::DeleteAsk(Person::Own, ListEntry::PensumChange(date)),
+    );
     act(&mut app, PensumMsg::Delete(Person::Own, date));
-    assert!(!app.is_deleting_pensum(Person::Own, row));
+    assert!(!app.is_asking_to_delete(Person::Own, entry));
     assert!(changes(dir.path(), Person::Own).is_empty());
     assert_eq!(mark(&app, Person::Own), Some(2024));
     assert!(app.is_carryover_updating(Person::Own));
@@ -227,7 +233,10 @@ fn a_failed_save_keeps_the_form_and_the_history() {
     );
 
     let date = d(2024, 7, 1);
-    act(&mut app, PensumMsg::DeleteAsk(Person::Own, date));
+    act(
+        &mut app,
+        PensumMsg::DeleteAsk(Person::Own, ListEntry::PensumChange(date)),
+    );
     act(&mut app, PensumMsg::Delete(Person::Own, date));
     assert!(app.error_banner.unwrap().contains("pensum history"));
     assert_eq!(state_of(dir.path()), before);
@@ -316,8 +325,6 @@ fn one_form_is_open_at_a_time() {
     assert!(app.pensum_form(Person::Own).is_none());
     assert_eq!(app.pensum_form(SAM).unwrap().percentage_input, "50");
     plan(&mut app, SAM, d(2025, 6, 1), 60.0);
-    act(&mut app, PensumMsg::DeleteAsk(SAM, d(2025, 6, 1)));
-    assert!(app.pensum_form(SAM).is_none());
     // A row that is gone cannot be edited.
     act(
         &mut app,

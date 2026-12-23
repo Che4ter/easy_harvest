@@ -82,9 +82,12 @@ pub use entries::{EntryForm, EntryMsg};
 pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
 pub use midnight::MidnightState;
 pub(crate) use pensum::{
-    ExtraVacationForm, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, PensumForm,
+    ExtraVacationForm, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, PensumEffect,
+    PensumForm,
 };
-pub use pensum::{ExtraVacationMsg, PensumFormError, PensumMsg, PensumState, Row as PensumRow};
+pub use pensum::{
+    ExtraVacationMsg, ListEntry, PensumFormError, PensumMsg, PensumState, Row as PensumRow,
+};
 pub use pensum_follow_up::{CorrectionStep, Group};
 pub use person::Person;
 pub(crate) use profile::percentage_text;

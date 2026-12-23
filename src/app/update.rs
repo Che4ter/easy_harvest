@@ -42,6 +42,7 @@ impl EasyHarvest {
         // Any message can change the settings and the team: a save also takes over what another
         // computer wrote.
         let left = self.leave_removed_member();
+        self.close_question_without_entry();
         let vacation = self.follow_vacation_scopes();
         let directory = self.follow_directory();
         let update = self.follow_update_channel();
@@ -54,6 +55,8 @@ impl EasyHarvest {
         };
         // A planned pensum may be in force now, and other computers were used meanwhile.
         let arrived = self.follow_other_computers(previous);
+        // A page whose question is about nothing any more is not busy.
+        self.close_question_without_entry();
         if matches!(message, Message::Nav(NavMsg::PageChanged(_))) {
             self.pensum.tell_loss_again();
         }
@@ -67,7 +70,7 @@ impl EasyHarvest {
         } else {
             Task::none()
         };
-        let year = self.follow_new_year(previous, idle_pages);
+        let year = self.follow_new_year(previous, &idle_pages);
         let jobs = self.follow_day_with_carryover_jobs(previous, &arrived);
         let balances = self.reload_changed_balances(&arrived);
         Task::batch([task, follow, year, self.reload_stale_page(), jobs, balances])
@@ -472,7 +475,7 @@ impl EasyHarvest {
             self.wizard_step = 1;
         }
         self.entry_form = None;
-        self.pensum.edit = None;
+        self.pensum.close_lists();
         self.error_banner = None;
         self.project_tracking.drag = None;
         let arrived = self.follow_other_computers(self.now.date());

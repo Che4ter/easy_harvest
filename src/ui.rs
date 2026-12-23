@@ -4,7 +4,9 @@ mod connect_view;
 pub mod data_folder_view;
 mod day_check;
 pub mod day_view;
+mod delete_question;
 mod extra_vacation_view;
+mod member_card_view;
 mod pensum_view;
 pub mod project_tracking_view;
 mod running_notice;
@@ -593,26 +595,6 @@ pub fn compact_ghost_btn(label: &str, color: Color) -> button::Button<'_, Messag
     button(text(label).font(FONT_MEDIUM).size(12).color(color))
         .style(ghost_btn_style)
         .padding([3, 8])
-}
-
-/// The question in place of a row's buttons before the row is deleted.
-pub fn delete_question<'a>(cancel: Message, delete: Message) -> Element<'a, Message> {
-    let confirm = text("Confirm")
-        .font(FONT_SEMIBOLD)
-        .size(12)
-        .color(Color::WHITE);
-    row![
-        text("Delete?").font(FONT_MEDIUM).size(12).color(DANGER),
-        Space::new().width(6).height(6),
-        compact_ghost_btn("Cancel", TEXT_MUTED).on_press(cancel),
-        Space::new().width(4).height(4),
-        button(confirm)
-            .style(danger_btn_style)
-            .padding([3, 8])
-            .on_press(delete),
-    ]
-    .align_y(Alignment::Center)
-    .into()
 }
 
 /// Large ghost — `FONT_MEDIUM` 14, `TEXT_MUTED`, padding [10, 16].

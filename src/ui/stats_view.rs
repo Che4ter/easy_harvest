@@ -2,12 +2,13 @@ use iced::alignment::Horizontal;
 use iced::widget::{Space, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
+use super::delete_question::{DeleteButton, Deletion};
 use super::{
-    DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_MUTED,
-    TEXT_PRIMARY, balance_color, card_style, field_label, input_style, nav_arrow_btn,
-    outline_btn_sm, primary_btn, refresh_btn, section_heading, signed, unsigned,
+    DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED,
+    TEXT_MUTED, TEXT_PRIMARY, balance_color, card_btn_sm, card_style, field_label, input_style,
+    nav_arrow_btn, outline_btn_sm, primary_btn, refresh_btn, section_heading, signed, unsigned,
 };
-use crate::app::{EasyHarvest, Message, OvertimeAdjustmentForm, StatsMsg};
+use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::stats::MonthSummary;
 use easy_harvest_core::time::Date;
@@ -246,28 +247,18 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
         Some(member) => member.overtime_adjustments.adjustments_for(year),
         None => state.overtime_adjustments.adjustments_for(year),
     };
-    let impersonating = state.impersonating.is_some();
 
-    let toggle_btn: Option<Element<Message>> = if impersonating {
-        None
-    } else if state.overtime_adj_form.is_some() {
-        Some(Element::from(
-            outline_btn_sm("Cancel").on_press(Message::Stats(StatsMsg::HideAdjForm)),
-        ))
-    } else {
-        Some(Element::from(
-            outline_btn_sm("+ Add Adjustment").on_press(Message::Stats(StatsMsg::ShowAdjForm)),
-        ))
-    };
-
-    let mut heading_row = row![
+    // "Cancel" is in the form: here the second click of a double click would close it again.
+    let may_open = state.impersonating.is_none() && state.overtime_adj_form.is_none();
+    let button = may_open.then(|| {
+        outline_btn_sm("+ Add Adjustment").on_press(Message::Stats(StatsMsg::ShowAdjForm))
+    });
+    let heading_row = row![
         section_heading("Adjustments"),
-        Space::new().width(Length::Fill)
+        Space::new().width(Length::Fill),
+        button,
     ]
     .align_y(Alignment::Center);
-    if let Some(btn) = toggle_btn {
-        heading_row = heading_row.push(btn);
-    }
 
     let mut content = column![heading_row].spacing(8);
 
@@ -287,7 +278,7 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
     } else {
         let rows: Vec<Element<Message>> = adjustments
             .iter()
-            .map(|adj| adjustment_row(adj, impersonating))
+            .map(|adj| adjustment_row(state, adj))
             .collect();
         content = content.push(column(rows).spacing(4));
     }
@@ -295,40 +286,49 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
     container(content).width(Length::Fill).into()
 }
 
-fn adjustment_row(adj: &OvertimeAdjustment, impersonating: bool) -> Element<'_, Message> {
+fn adjustment_row<'a>(state: &EasyHarvest, adj: &'a OvertimeAdjustment) -> Element<'a, Message> {
     // Format date for display: YYYY-MM-DD → DD.MM.YYYY
     let display_date = Date::parse_iso(&adj.date).map_or_else(|| adj.date.clone(), Date::swiss);
 
     let id = adj.id;
-    container(
-        row![
-            text(display_date)
-                .font(FONT_REGULAR)
-                .size(13)
-                .color(TEXT_MUTED)
-                .width(90),
-            text(hours_text(adj.hours))
-                .font(FONT_SEMIBOLD)
-                .size(13)
-                .color(balance_color(adj.hours, Decimals::Two))
-                .width(80)
-                .align_x(Horizontal::Right),
-            text(adj.reason.clone())
-                .font(FONT_REGULAR)
-                .size(13)
-                .color(TEXT_PRIMARY)
-                .width(Length::Fill),
-            outline_btn_sm("Delete").on_press_maybe(
-                (!impersonating).then_some(Message::Stats(StatsMsg::AdjDelete(id)))
-            ),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-    )
-    .style(card_style)
-    .padding([8, 12])
-    .width(Length::Fill)
-    .into()
+    let deletion = Deletion::new(
+        state,
+        Person::Own,
+        ListEntry::Adjustment(id),
+        DeleteButton::Card,
+        Message::Stats(StatsMsg::AdjDelete(id)),
+    );
+    let delete = if state.impersonating.is_some() {
+        card_btn_sm("Delete").into()
+    } else {
+        deletion.button()
+    };
+    let row = row![
+        text(display_date)
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_MUTED)
+            .width(90),
+        text(hours_text(adj.hours))
+            .font(FONT_SEMIBOLD)
+            .size(13)
+            .color(balance_color(adj.hours, Decimals::Two))
+            .width(80)
+            .align_x(Horizontal::Right),
+        text(adj.reason.clone())
+            .font(FONT_REGULAR)
+            .size(13)
+            .color(TEXT_PRIMARY)
+            .width(Length::Fill),
+        delete,
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    container(deletion.over(row, SURFACE_RAISED))
+        .style(card_style)
+        .padding([8, 12])
+        .width(Length::Fill)
+        .into()
 }
 
 fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
@@ -363,7 +363,12 @@ fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
                 .size(13)
                 .padding([8, 10]),
             error_el,
-            primary_btn("Add Adjustment").on_press(Message::Stats(StatsMsg::AdjSubmit)),
+            row![
+                primary_btn("Add Adjustment").on_press(Message::Stats(StatsMsg::AdjSubmit)),
+                card_btn_sm("Cancel").on_press(Message::Stats(StatsMsg::HideAdjForm)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ]
         .spacing(8),
     )

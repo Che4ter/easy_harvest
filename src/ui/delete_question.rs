@@ -1,0 +1,127 @@
+//! The question before an entry is deleted. It lies over the end of the row, with "Cancel" where
+//! the button was that asks: a double click deletes nothing, and no text moves.
+
+use iced::widget::{Space, button, container, opaque, row, stack, text};
+use iced::{Alignment, Background, Color, Element, Length, Padding, gradient};
+
+use super::{
+    DANGER, FONT_MEDIUM, FONT_SEMIBOLD, TEXT_MUTED, card_btn_sm, compact_ghost_btn,
+    danger_btn_style, delete_chip_btn, with_alpha,
+};
+use crate::app::{EasyHarvest, ListEntry, Message, PensumMsg, Person};
+
+/// The answers, after `question` if there is one. `cancel` is at least as wide as the button in
+/// whose place it stands.
+pub(super) fn delete_question<'a>(
+    question: Option<&'a str>,
+    cancel: button::Button<'a, Message>,
+    delete: Message,
+) -> Element<'a, Message> {
+    let question = question.map(|question| {
+        let question = text(question).font(FONT_MEDIUM).size(12).color(DANGER);
+        row![question, Space::new().width(6)]
+    });
+    let confirm = text("Confirm")
+        .font(FONT_SEMIBOLD)
+        .size(12)
+        .color(Color::WHITE);
+    row![
+        question,
+        button(confirm)
+            .style(danger_btn_style)
+            .padding([3, 8])
+            .on_press(delete),
+        Space::new().width(4),
+        cancel,
+    ]
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// The button of a row that asks before the row is deleted.
+#[derive(Clone, Copy)]
+pub(super) enum DeleteButton {
+    /// "×".
+    Chip,
+    /// "Delete" with the border of a button on a card.
+    Card,
+}
+
+/// How `entry` of `who` is deleted: the button that asks, and the question once it was pressed.
+pub(super) struct Deletion {
+    who: Person,
+    entry: ListEntry,
+    is_asking: bool,
+    button: DeleteButton,
+    delete: Message,
+}
+
+impl Deletion {
+    /// `delete` is the answer that deletes.
+    pub(super) fn new(
+        state: &EasyHarvest,
+        who: Person,
+        entry: ListEntry,
+        button: DeleteButton,
+        delete: Message,
+    ) -> Self {
+        Self {
+            who,
+            entry,
+            is_asking: state.is_asking_to_delete(who, entry),
+            button,
+            delete,
+        }
+    }
+
+    /// The button that asks. It stands at the end of the row.
+    pub(super) fn button(&self) -> Element<'static, Message> {
+        let ask = Message::Pensum(PensumMsg::DeleteAsk(self.who, self.entry));
+        match self.button {
+            DeleteButton::Chip => delete_chip_btn(ask),
+            DeleteButton::Card => card_btn_sm("Delete").on_press(ask).into(),
+        }
+    }
+
+    /// `row` with the question over its end while it is open. `background` is the colour behind
+    /// the row.
+    pub(super) fn over<'a>(
+        self,
+        row: impl Into<Element<'a, Message>>,
+        background: Color,
+    ) -> Element<'a, Message> {
+        if !self.is_asking {
+            return row.into();
+        }
+        let cancel = match self.button {
+            DeleteButton::Chip => compact_ghost_btn("Cancel", TEXT_MUTED),
+            DeleteButton::Card => card_btn_sm("Cancel"),
+        };
+        let cancel = cancel.on_press(Message::Pensum(PensumMsg::DeleteCancel));
+        // The question about a member is a text of its own below the name.
+        let question = (self.entry != ListEntry::Member).then_some("Delete?");
+        let question = container(delete_question(question, cancel, self.delete))
+            .height(Length::Fill)
+            .padding(Padding::ZERO.left(6))
+            .align_y(Alignment::Center)
+            .style(move |_| background.into());
+        let covered = row![fade_to(background), opaque(question)];
+        let covered = container(covered)
+            .width(Length::Fill)
+            .align_x(Alignment::End);
+        stack![row.into(), covered].width(Length::Fill).into()
+    }
+}
+
+/// The text under the question ends softly.
+fn fade_to<'a>(background: Color) -> Element<'a, Message> {
+    let to_the_right = std::f32::consts::FRAC_PI_2;
+    let fade = gradient::Linear::new(to_the_right)
+        .add_stop(0.0, with_alpha(background, 0.0))
+        .add_stop(1.0, background);
+    container(Space::new())
+        .width(16)
+        .height(Length::Fill)
+        .style(move |_| container::Style::default().background(Background::from(fade)))
+        .into()
+}

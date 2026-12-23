@@ -7,12 +7,12 @@ use iced::{Alignment, Element, Length};
 
 use super::{
     DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, TEXT_MUTED, TEXT_PRIMARY, WARNING, badge,
-    caption, card_btn_sm, compact_ghost_btn, delete_question, field_label, input_style,
-    primary_btn, section_heading,
+    caption, card_btn_sm, compact_ghost_btn, delete_question::delete_question, field_label,
+    input_style, primary_btn, section_heading,
 };
 use crate::app::{
-    EasyHarvest, Group, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, Message, PensumForm,
-    PensumMsg, PensumRow, Person, SettingsMsg, percentage_text,
+    EasyHarvest, Group, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListEntry, ListedPensum, Message,
+    PensumEffect, PensumForm, PensumMsg, PensumRow, Person, SettingsMsg, percentage_text,
 };
 
 // Fixed widths, so the columns line up whatever buttons a row has. Together with a date and the
@@ -73,18 +73,28 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
     let hours_and_edit = row![value(listed.hours, HOURS_WIDTH), edit]
         .spacing(ROW_GAP)
         .align_y(Alignment::Center);
-    let is_deleting = state.is_deleting_pensum(who, listed.row);
+    let deleted = match listed.row {
+        PensumRow::Start => None,
+        PensumRow::From(date) => Some(date),
+    }
+    .filter(|&date| state.is_asking_to_delete(who, ListEntry::PensumChange(date)));
     let buttons: Element<Message> = match listed.row {
         PensumRow::Start => hours_and_edit.into(),
-        PensumRow::From(date) if is_deleting => delete_question(
-            Message::Pensum(PensumMsg::Cancel),
+        PensumRow::From(date) if deleted.is_some() => delete_question(
+            Some("Delete?"),
+            compact_ghost_btn("Cancel", TEXT_MUTED)
+                .width(DELETE_WIDTH)
+                .on_press(Message::Pensum(PensumMsg::DeleteCancel)),
             Message::Pensum(PensumMsg::Delete(who, date)),
         ),
         PensumRow::From(date) => hours_and_edit
             .push(
                 compact_ghost_btn("Delete", DANGER)
                     .width(DELETE_WIDTH)
-                    .on_press(Message::Pensum(PensumMsg::DeleteAsk(who, date))),
+                    .on_press(Message::Pensum(PensumMsg::DeleteAsk(
+                        who,
+                        ListEntry::PensumChange(date),
+                    ))),
             )
             .into(),
     };
@@ -93,11 +103,18 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
         mark,
         Space::new().width(Length::Fill),
         value(listed.percentage, PERCENTAGE_WIDTH),
-        container(buttons).width(HOURS_WIDTH + EDIT_WIDTH + DELETE_WIDTH + 2.0 * ROW_GAP),
+        container(buttons)
+            .width(HOURS_WIDTH + EDIT_WIDTH + DELETE_WIDTH + 2.0 * ROW_GAP)
+            .align_x(if deleted.is_some() {
+                Alignment::End
+            } else {
+                Alignment::Start
+            }),
     ]
     .spacing(ROW_GAP)
     .align_y(Alignment::Center);
-    let effect = is_deleting.then(|| effect_text(state)).flatten();
+    let effect = deleted.and_then(|date| state.deletion_effect(who, date));
+    let effect = effect.map(effect_text);
     column![line, effect].spacing(4).into()
 }
 
@@ -138,7 +155,7 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
     let note = |content: String, color| text(content).font(FONT_REGULAR).size(12).color(color);
     column![
         inputs,
-        effect_text(state),
+        state.pensum_effect().map(effect_text),
         form.error.clone().map(|e| note(e, DANGER)),
         row![
             Space::new().width(Length::Fill),
@@ -152,16 +169,18 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
     .into()
 }
 
-/// What the open form or question does to the days, a warning when past ones change.
-fn effect_text(state: &EasyHarvest) -> Option<Element<'_, Message>> {
-    let effect = state.pensum_effect()?;
+/// What an open form or question does to the days, a warning when past ones change.
+fn effect_text(effect: PensumEffect) -> Element<'static, Message> {
     let color = if effect.is_past {
         WARNING
     } else {
         TEXT_PRIMARY
     };
-    let effect = text(effect.text).font(FONT_REGULAR).size(12).color(color);
-    Some(effect.into())
+    text(effect.text)
+        .font(FONT_REGULAR)
+        .size(12)
+        .color(color)
+        .into()
 }
 
 fn history_unusable(notice: &'static str) -> Element<'static, Message> {

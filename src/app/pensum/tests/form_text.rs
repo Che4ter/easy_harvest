@@ -13,11 +13,14 @@ fn rows(app: &EasyHarvest, who: Person) -> Vec<String> {
     .collect()
 }
 
-/// What the open form or question says about the days; past days are named in front of it.
+/// What the open form says about the days; past days are named in front of it.
 fn effect(app: &EasyHarvest) -> Option<String> {
-    let effect = app.pensum_effect()?;
+    app.pensum_effect().as_ref().map(with_past)
+}
+
+fn with_past(effect: &PensumEffect) -> String {
     let past = if effect.is_past { "past: " } else { "" };
-    Some(format!("{past}{}", effect.text))
+    format!("{past}{}", effect.text)
 }
 
 /// Opens `row` of the user's list, enters date and pensum, and says what saving would do.
@@ -287,9 +290,8 @@ fn the_delete_question_says_which_days_change() {
     let dir = old_folder();
     let mut app = started(dir.path());
     plan(&mut app, SAM, d(2024, 9, 1), 60.0);
-    act(&mut app, PensumMsg::DeleteAsk(SAM, d(2024, 9, 1)));
     assert_eq!(
-        effect(&app).unwrap(),
+        with_past(&app.deletion_effect(SAM, d(2024, 9, 1)).unwrap()),
         "past: From 1 September 2024 Sam works 4.1 h per day instead of 4.9 h. All other days stay as they are."
     );
 }

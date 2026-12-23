@@ -460,7 +460,7 @@ impl EasyHarvest {
     /// load waits for that answer, which loads the shown page.
     fn open_day_page(&mut self) -> Task<Message> {
         self.page = Page::Day;
-        self.pensum.edit = None;
+        self.pensum.close_lists();
         if self.harvest_user_id.is_some() {
             self.dispatch_page_load(&Page::Day)
         } else {

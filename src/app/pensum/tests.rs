@@ -861,6 +861,7 @@ async fn the_vacation_page_and_the_settings_show_the_same_hours() {
         assert_eq!(page[at - 1], hours, "{label}: {page:?}");
     }
     let carried = "25.00d base + 5.00d (24.60h) carried over from 2024 = 30.00 days  (147.60h)";
+    let page: Vec<_> = page.iter().map(|t| t.replace('\u{a0}', " ")).collect();
     assert!(page.iter().any(|text| text == carried), "{page:?}");
 
     app.page = Page::Settings;
@@ -869,10 +870,12 @@ async fn the_vacation_page_and_the_settings_show_the_same_hours() {
 }
 
 mod computed_for;
+mod delete_question;
 mod extra_vacation;
 mod folder;
 mod form;
 mod form_text;
+mod member_extra_vacation;
 mod members;
 mod other_computer;
 mod removed;

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::NavMsg;
+use crate::app::drawn::texts_in;
 
 const EVERYONE: [Person; 2] = [Person::Own, SAM];
 
@@ -79,7 +80,7 @@ fn days_added_on_another_computer_are_on_the_vacation_page_when_it_opens() {
 
 // ── The form ─────────────────────────────────────────────────────────────────
 
-fn act(app: &mut EasyHarvest, msg: ExtraVacationMsg) -> Task<Message> {
+pub(super) fn act(app: &mut EasyHarvest, msg: ExtraVacationMsg) -> Task<Message> {
     app.update(Message::ExtraVacation(msg))
 }
 
@@ -89,13 +90,13 @@ fn enter(app: &mut EasyHarvest, who: Person, days: &str, note: &str) -> usize {
     fill_and_save(app, days, note)
 }
 
-fn fill_and_save(app: &mut EasyHarvest, days: &str, note: &str) -> usize {
+pub(super) fn fill_and_save(app: &mut EasyHarvest, days: &str, note: &str) -> usize {
     drop(act(app, ExtraVacationMsg::DaysChanged(days.into())));
     drop(act(app, ExtraVacationMsg::NoteChanged(note.into())));
     act(app, ExtraVacationMsg::Save).units()
 }
 
-fn error(app: &EasyHarvest, who: Person) -> Option<String> {
+pub(super) fn error(app: &EasyHarvest, who: Person) -> Option<String> {
     app.extra_vacation_form(who)
         .expect("the form is open")
         .error
@@ -112,7 +113,7 @@ fn page_of(dir: &Path, year: i32) -> EasyHarvest {
 }
 
 /// The entries of `who` for `year` in the file, as id, days and note.
-fn in_file(dir: &Path, who: Person, year: i32) -> Vec<(u64, f64, String)> {
+pub(super) fn in_file(dir: &Path, who: Person, year: i32) -> Vec<(u64, f64, String)> {
     let file = easy_harvest_store::pensum_history::load(dir).0;
     let person = super::super::entry(&file, who);
     let entries = person.unwrap().extra_vacation.of_year(year);
@@ -166,6 +167,17 @@ fn days_of_a_past_year_calculate_the_years_after_it() {
     assert!(app.is_carryover_updating(Person::Own));
 }
 
+/// A double click on the button, or Enter twice.
+#[test]
+fn saving_twice_adds_one_entry() {
+    let dir = old_folder();
+    let mut app = page_of(dir.path(), 2025);
+    enter(&mut app, Person::Own, "5", "ten years of testing");
+    drop(act(&mut app, ExtraVacationMsg::Save));
+    assert_eq!(in_file(dir.path(), Person::Own, 2025).len(), 1);
+    assert!(app.extra_vacation_form(Person::Own).is_none());
+}
+
 /// On the page of a later year too.
 #[test]
 fn a_member_gets_days_for_this_year_in_their_own_list() {
@@ -210,7 +222,7 @@ fn a_past_year_needs_the_first_work_day() {
     });
     let mut app = page_of(dir.path(), 2024);
     enter(&mut app, Person::Own, "5", "cake");
-    let text = "Enter the first work day in the settings first. Without it nothing is carried over from a past year.";
+    let text = "Enter the day under \u{201c}Counts from\u{201d} in the settings first. Without it nothing is carried over from a past year.";
     assert_eq!(error(&app, Person::Own).as_deref(), Some(text));
     assert_eq!(in_file(dir.path(), Person::Own, 2024), []);
     app.vacation.year = 2025;
@@ -250,11 +262,13 @@ fn a_history_that_cannot_be_used_is_not_written() {
     for way in super::unusable::WAYS {
         let dir = super::unusable::folder(way);
         let mut app = page_of(dir.path(), 2025);
+        let before = super::unusable::at_history(dir.path());
         for who in EVERYONE {
             enter(&mut app, who, "5", "cake");
             let expected = format!("Save failed: {HISTORY_UNUSABLE}");
             assert_eq!(error(&app, who), Some(expected), "{way}");
         }
+        assert_eq!(super::unusable::at_history(dir.path()), before, "{way}");
     }
 }
 
@@ -381,7 +395,7 @@ fn the_form_closes_when_its_page_or_year_is_left() {
 
 // ── The section ──────────────────────────────────────────────────────────────
 
-fn count(texts: &[String], wanted: &str) -> usize {
+pub(super) fn count(texts: &[String], wanted: &str) -> usize {
     texts.iter().filter(|text| *text == wanted).count()
 }
 
@@ -440,6 +454,43 @@ async fn the_form_is_in_the_section_with_its_error() {
         assert_eq!(count(&texts, text), 1, "{text}: {texts:?}");
     }
     assert_eq!(count(&texts, "+ Add days"), 0);
+}
+
+/// The second click of a double click does not close what the first one opened.
+#[tokio::test]
+async fn where_the_button_was_that_opens_the_form_is_nothing_to_click() {
+    for (page, label, open) in [
+        (
+            Page::Vacation,
+            "+ Add days",
+            Message::ExtraVacation(ExtraVacationMsg::Open(Person::Own)),
+        ),
+        (
+            Page::Stats,
+            "+ Add Adjustment",
+            Message::Stats(StatsMsg::ShowAdjForm),
+        ),
+        (
+            Page::Settings,
+            "+ Add Adjustment",
+            Message::Team(TeamMsg::AdjShowForm(9)),
+        ),
+    ] {
+        let dir = old_folder();
+        let mut app = page_of(dir.path(), 2025);
+        app.page = page;
+        let window = iced::window::Id::unique();
+        let texts = texts_in(app.view(window), 520.0).await;
+        let button = texts.iter().find(|(text, _)| text == label).unwrap().1;
+        send(&mut app, open);
+        let texts = texts_in(app.view(window), 520.0).await;
+        assert!(texts.iter().any(|(text, _)| text == "Cancel"), "{label}");
+        // The padding of the button is 12 and 8 px.
+        let there = texts
+            .iter()
+            .find(|(_, text)| text.intersects(&button.expand([8.0, 12.0])));
+        assert_eq!(there, None, "{label}");
+    }
 }
 
 #[tokio::test]

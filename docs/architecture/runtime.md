@@ -52,10 +52,10 @@ not known, a page load asks for it first, and its arrival loads the open page.
 `start_carryover_job` (`src/app/carryover.rs`) is the one way a carryover is calculated: at
 start, when the year changes while the app runs, after a change of the data folder, after a change
 of the pensum, the first work day, the full-time week or the vacation tasks, after a carryover was
-typed or deleted, after an adjustment of a past year was added or deleted, after vacation bookings were corrected,
-when another computer left a mark or a year is missing, and for "Recalculate All". One job per
-person reads all years it needs in one task, in order, each continuing from the one before;
-`years_to_compute` says which. Members are calculated only in team lead mode, and all of them when
+typed or deleted, after an adjustment or an extra vacation day of a past year was added or deleted,
+after vacation bookings were corrected, when another computer left a mark or a year is missing, and
+for "Recalculate All". One job per person reads all years it needs in one task, in order, each
+continuing from the one before; `years_to_compute` says which. Members are calculated only in team lead mode, and all of them when
 it is switched on. They are calculated one after the other, so the 100 requests Harvest allows in
 15 seconds last; a 429 is waited for by the client.
 
@@ -71,17 +71,27 @@ it is switched on. They are calculated one after the other, so the 100 requests 
    start tries again, and while the app runs each new day does so once for the persons whose last
    job failed. The banner has one line for the user and one for the whole team. A new cause
    replaces the user's line, and a success removes only these lines.
-4. After the save the files are read again. When anything of what the job used (`Basis`) is not
-   what applies now, the years are marked and the job runs once more, not a third time.
+4. After the save the files are read again. When anything of what the job used (`Basis`, with the
+   extra vacation days) is not what applies now, the years are marked and the job runs once more,
+   not a third time.
 
 Each result also notes what its year was calculated with (`calculated_with`): the pensum of the
-year, the extra vacation days, the sum of the adjustments and the vacation tasks. When something
-else applies to a past year now, `mark_other_input` marks it, however the change came in: also
-when an older version made it, or when a mark got lost on the way. Every change of the history
-compares the pensum and the extra days, which are in the same file. The other two are compared only
-right after their file was read, that is at the start, at each look at the folder and for each
-job; a file that cannot be read is not compared. A result without a note counts as calculated with
-what applies when it is first read, and gets its note then.
+year, the extra vacation days, the sum of the adjustments, the vacation tasks (of a member without
+own ones those of the team lead) and what the year itself started with (`carried`), so that each
+year builds on the one that stands before it, also when two computers wrote them. When something
+else applies to a past year now, `mark_other_input` marks it, however the change came in: also when
+an older version made it, or when a mark got lost on the way. Every change of the history compares
+the pensum and the extra days, which are in the same file. The others are compared only right after
+their file was read, that is at the start, at each look at the folder and for each job; a file that
+cannot be read is not compared. A result without a note counts as calculated with what applies when
+it is first read, and gets its note then.
+
+The files of a synced folder can arrive one after the other, so a note holds only what was read.
+Without `settings.json` or the team file nothing is noted for the people in it. The adjustments
+stay open in the note until their file can be read. Nobody who never entered one has that file;
+when it is still missing a week after the first start with a history (`pensum_history_since`), it
+counts as empty (`AdjustmentsFile`). Until then an adjustment that an older version enters for a
+year this version never calculated cannot be told from a late file and needs "Recalculate All".
 
 Each computed carryover holds the vacation days per year it was calculated with; one taken over
 from the files of an older version holds the number that was set at that moment. `year_inputs`
@@ -202,8 +212,9 @@ split, takes over what other computers wrote and copies the pensum now in force 
 older versions read (`follow_other_computers`), then handles the message, and only then moves an
 idle day view to the new day, so a click acts on the day the user saw. The view stays when a form,
 an edit or a delete question is open or the message chose a date itself. When the year changed, the
-vacation and the overtime page go on to the new one in the same way if they showed the last one
-(`follow_new_year`); a page with an open form or question stays, and so does one on another year.
+vacation, overtime, billable and projects pages go on to the new one in the same way if they showed
+the last one (`follow_new_year`); a page with an open form or question stays, and so does one on
+another year.
 The carryover jobs start last: all of them when the year changed, on any other new day the failed
 ones and those with a mark or a missing year. The clock tick also runs while only the tray icon is
 shown (once a minute), so the tray menu follows the new day.

@@ -7,7 +7,7 @@ use crate::app::{NavMsg, VacationForm};
 const LOST: &str = "The file pensum_history.json cannot be read right now, so pensum changes of another computer do not arrive. The app goes on with what it knows and tries again when you open a page.";
 
 /// Two computers that opened the same folder.
-fn two_computers() -> (tempfile::TempDir, EasyHarvest, EasyHarvest) {
+pub(super) fn two_computers() -> (tempfile::TempDir, EasyHarvest, EasyHarvest) {
     let dir = old_folder();
     drop(started(dir.path()));
     let [here, there] = [(); 2].map(|()| started(dir.path()));
@@ -35,9 +35,9 @@ fn forget_last_year(dir: &Path) {
 }
 
 /// A moment at which the history file is taken over.
-type Moment = (&'static str, fn(&mut EasyHarvest));
+pub(super) type Moment = (&'static str, fn(&mut EasyHarvest));
 
-const MOMENTS: [Moment; 4] = [
+pub(super) const MOMENTS: [Moment; 4] = [
     ("midnight", |app| {
         read_clock_on(app, app.now.date().add_days(1).unwrap());
     }),

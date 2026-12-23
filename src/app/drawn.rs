@@ -52,7 +52,7 @@ pub(super) async fn drawn_in(
     drawn_on(element, Size::new(width, 720.0)).await
 }
 
-/// The texts of `element` in a window of `size` and what it looks like without a graphics card.
+/// [`drawn_in`] in a window of `size`; a high one shows a whole page.
 pub(super) async fn drawn_on(
     mut element: Element<'_, Message>,
     size: Size,

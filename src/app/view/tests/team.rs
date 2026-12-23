@@ -60,7 +60,7 @@ async fn the_figures_of_all_cards_stand_below_each_other() {
     let window = window_settings();
     for width in [window.size.width, window.min_size.unwrap().width] {
         let texts = texts(&app, width).await;
-        let columns = ["Overtime", "Vacation taken", "Vacation remaining"].map(|label| {
+        let columns = ["Overtime", "Vacation booked", "Vacation remaining"].map(|label| {
             // The first "Overtime" is the page in the navigation.
             let cards = all(&texts, label).split_off(usize::from(label == "Overtime"));
             assert_eq!(cards.len(), 2, "{label}");
@@ -95,4 +95,15 @@ async fn a_long_name_wraps_beside_the_button() {
         let is_beside = name.y < button.y + button.height && button.y < name.y + name.height;
         assert!(is_beside, "{name:?} {button:?}");
     }
+}
+
+/// The sum of no booking is -0.
+#[tokio::test]
+async fn no_vacation_has_no_sign() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = team_page(dir.path(), &[("GLaDOS", 0.0)]);
+    let stats = app.team.stats.get_mut(&11).unwrap();
+    stats.holiday_stats.as_mut().unwrap().days_taken = -0.0;
+    let texts = texts(&app, 520.0).await;
+    assert_eq!(all(&texts, "0.0d").len(), 1, "{texts:?}");
 }

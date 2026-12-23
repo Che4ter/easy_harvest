@@ -101,6 +101,7 @@ fn member_card<'a>(
                 let balance = s.year_balance.as_ref();
                 let holidays = s.holiday_stats.as_ref();
                 let total_balance = balance.map_or(0.0, |b| b.total_balance);
+                let days_booked = holidays.map_or(0.0, |h| h.days_taken);
                 let days_remaining = holidays.map_or(0.0, |h| h.days_remaining);
                 row![
                     figure(
@@ -108,9 +109,10 @@ fn member_card<'a>(
                         format!("{}h", signed(total_balance, Decimals::One)),
                         balance_color(total_balance, Decimals::One),
                     ),
+                    // Planned days too: "remaining" is without them.
                     figure(
-                        "Vacation taken",
-                        format!("{:.1}d", holidays.map_or(0.0, |h| h.days_taken)),
+                        "Vacation booked",
+                        format!("{}d", unsigned(days_booked, Decimals::One)),
                         TEXT_PRIMARY,
                     ),
                     figure(

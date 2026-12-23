@@ -2,13 +2,16 @@ use iced::alignment::Horizontal;
 use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
+use super::delete_question::{DeleteButton, Deletion};
 use super::{
     ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
-    PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, delete_chip_btn,
+    PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, caption,
     input_style, is_nothing, list_row_style, month_abbr, nav_arrow_btn, primary_btn, refresh_btn,
     stat_chip, toggle_active_style, toggle_inactive_style, unsigned,
 };
-use crate::app::{EasyHarvest, Message, VacationForm, VacationMsg, VacationSummary};
+use crate::app::{
+    EasyHarvest, ListEntry, Message, Person, VacationForm, VacationMsg, VacationSummary,
+};
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::time::Date;
@@ -25,8 +28,8 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
     let impersonating = state.impersonating.is_some();
     let task_ids = state
-        .impersonated_member()
-        .map_or(&state.settings.holiday_task_ids, |m| &m.holiday_task_ids);
+        .vacation_tasks(state.shown_person())
+        .unwrap_or_default();
     let year_row = year_nav_row(state, !impersonating && !task_ids.is_empty());
 
     if task_ids.is_empty() {
@@ -78,7 +81,7 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             summary_row(&summary, daily_hours),
             caption(entitlement_text(year, &summary, daily_hours)),
             form_el,
-            entries_list(&vac_entries, &hours, today, impersonating),
+            entries_list(state, &vac_entries, &hours),
             super::extra_vacation_view::year_section(state, year),
         ]
         .spacing(SECTION_GAP)
@@ -215,15 +218,16 @@ fn entitlement_text(year: i32, summary: &VacationSummary, daily_hours: f64) -> S
         return format!("{total} days total entitlement  ({total_hours}h)");
     }
     let base = unsigned(total_days - carryover_days - extra_days, Decimals::Two);
-    format!("{base}d base{extra}{carried} = {total} days  ({total_hours}h)")
+    // Joined by spaces at which no line breaks.
+    let total = format!("= {total} days  ({total_hours}h)").replace(' ', "\u{a0}");
+    format!("{base}d base{extra}{carried} {total}")
 }
 
 /// The year's vacation entries as rows, or a hint when there are none.
 fn entries_list<'a>(
+    state: &EasyHarvest,
     vac_entries: &[&'a TimeEntry],
     hours: &WorkHours,
-    today: Date,
-    impersonating: bool,
 ) -> Element<'a, Message> {
     if vac_entries.is_empty() {
         text("No vacation entries for this year.")
@@ -232,12 +236,13 @@ fn entries_list<'a>(
             .color(TEXT_MUTED)
             .into()
     } else {
+        let today = state.now.date();
         let rows: Vec<Element<Message>> = vac_entries
             .iter()
             .map(|e| {
                 let date = Date::parse_iso(&e.spent_date).unwrap_or(today);
                 let days = hours.days(e.hours, date);
-                vacation_row(e, days, date > today, impersonating)
+                vacation_row(state, e, days, date > today)
             })
             .collect();
         column(rows).spacing(LIST_ROW_SPACING).into()
@@ -418,12 +423,17 @@ fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
 
 // ── Entry row ─────────────────────────────────────────────────────────────────
 
-fn vacation_row(
-    entry: &TimeEntry,
+/// Fits `1.00 days  (8.00h)`.
+const HOURS_WIDTH: f32 = 150.0;
+const DELETE_WIDTH: f32 = 32.0;
+const ROW_GAP: f32 = 8.0;
+
+fn vacation_row<'a>(
+    state: &EasyHarvest,
+    entry: &'a TimeEntry,
     days: f64,
     is_future: bool,
-    impersonating: bool,
-) -> Element<'_, Message> {
+) -> Element<'a, Message> {
     let date_str = Date::parse_iso(&entry.spent_date).map_or_else(
         || entry.spent_date.clone(),
         |d| format!("{:2} {}", d.day(), month_abbr(d.month())),
@@ -446,63 +456,77 @@ fn vacation_row(
         caption(notes).into()
     };
 
-    let delete_btn: Element<Message> = if is_future && !impersonating {
-        let id = entry.id;
-        delete_chip_btn(Message::Vacation(VacationMsg::DeleteEntry(id)))
-    } else {
-        Space::new().into()
-    };
-    let delete_slot = container(delete_btn)
-        .width(32)
+    let hours = text(day_str)
+        .font(FONT_SEMIBOLD)
+        .size(13)
+        .color(hours_color)
+        .width(HOURS_WIDTH)
+        .align_x(Horizontal::Right);
+    // Until Harvest has answered nobody knows whether the entry is gone.
+    let can_delete =
+        is_future && state.impersonating.is_none() && !state.is_deleting_entry(entry.id);
+    let deletion = can_delete.then(|| {
+        Deletion::new(
+            state,
+            Person::Own,
+            ListEntry::Booking(entry.id),
+            DeleteButton::Chip,
+            Message::Vacation(VacationMsg::DeleteEntry(entry.id)),
+        )
+    });
+    let delete = container(deletion.as_ref().map(Deletion::button))
+        .width(DELETE_WIDTH)
         .height(super::DELETE_CHIP_HEIGHT)
         .align_x(Horizontal::Right);
 
-    container(
-        row![
-            text(date_str)
-                .font(FONT_REGULAR)
-                .size(12)
-                .color(TEXT_MUTED)
-                .width(96),
-            column![
-                text(entry.task.name.clone())
-                    .font(FONT_MEDIUM)
-                    .size(13)
-                    .color(TEXT_PRIMARY),
-                notes_el,
-            ]
-            .spacing(2)
-            .width(Length::Fill),
-            text(day_str)
-                .font(FONT_SEMIBOLD)
+    let row = row![
+        text(date_str)
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+            .width(96),
+        column![
+            text(entry.task.name.clone())
+                .font(FONT_MEDIUM)
                 .size(13)
-                .color(hours_color)
-                .width(150)
-                .align_x(Horizontal::Right),
-            delete_slot,
+                .color(TEXT_PRIMARY),
+            notes_el,
         ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-    )
-    .style(list_row_style)
-    .padding([10, 12])
-    .width(Length::Fill)
-    .into()
+        .spacing(2)
+        .width(Length::Fill),
+        hours,
+        delete,
+    ]
+    .spacing(ROW_GAP)
+    .align_y(Alignment::Center);
+    let row = match deletion {
+        Some(deletion) => deletion.over(row, SURFACE_RAISED),
+        None => row.into(),
+    };
+    container(row)
+        .style(list_row_style)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .into()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The caption of 2027 at 8.2 hours a day.
-    fn text_of(base: f64, extra_days: f64, carryover_days: f64) -> String {
-        let summary = VacationSummary {
+    fn summary_of(base: f64, extra_days: f64, carryover_days: f64) -> VacationSummary {
+        VacationSummary {
             total_days: base + extra_days + carryover_days,
             carryover_days,
             extra_days,
             ..VacationSummary::default()
-        };
-        entitlement_text(2027, &summary, 8.2)
+        }
+    }
+
+    /// The caption of 2027 at 8.2 hours a day, as it reads.
+    fn text_of(base: f64, extra_days: f64, carryover_days: f64) -> String {
+        let summary = summary_of(base, extra_days, carryover_days);
+        entitlement_text(2027, &summary, 8.2).replace('\u{a0}', " ")
     }
 
     #[test]
@@ -519,6 +543,14 @@ mod tests {
             text_of(25.0, 2.08, -1.5),
             "25.00d base + 2.08d extra - 1.50d (12.30h) carried over from 2026 = 25.58 days  (209.76h)"
         );
+    }
+
+    /// A line breaks only at a plain space, so the total and its hours stay together.
+    #[test]
+    fn the_total_and_its_hours_are_not_split() {
+        let text = entitlement_text(2027, &summary_of(25.0, 5.0, 3.0), 8.2);
+        let last = text.rsplit(' ').next().unwrap();
+        assert_eq!(last, "=\u{a0}33.00\u{a0}days\u{a0}\u{a0}(270.60h)");
     }
 
     /// Taking the parts off the total again leaves a hair less than 0.

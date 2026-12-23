@@ -89,12 +89,24 @@ pub(crate) struct ListedPensum {
     pub(crate) mark: Option<RowMark>,
 }
 
-/// What is open on a list of one person; one thing at a time.
+/// An entry of one of the lists of a person that is deleted only after a question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListEntry {
+    PensumChange(Date),
+    ExtraVacation(u64),
+    Adjustment(u64),
+    /// The carryover into this year.
+    Carryover(i32),
+    /// A planned vacation; it is deleted in Harvest.
+    Booking(i64),
+    /// The team member with everything that is stored of them.
+    Member,
+}
+
+/// The form that is open on a list of one person; one at a time.
 #[derive(Debug, Clone)]
 pub(in crate::app) enum PensumEdit {
     Form(PensumForm),
-    /// The question before a change is deleted.
-    DeleteQuestion(Person, Date),
     /// The form for extra vacation days, on the vacation page and on the member card.
     ExtraVacation(ExtraVacationForm),
 }
@@ -376,45 +388,103 @@ impl EasyHarvest {
         }
     }
 
-    /// Whether the question before `row` of `who` is deleted is open.
-    pub(crate) fn is_deleting_pensum(&self, who: Person, row: Row) -> bool {
-        matches!(
-            self.pensum.edit,
-            Some(PensumEdit::DeleteQuestion(of, date)) if of == who && Row::From(date) == row
+    /// Whether the question before `entry` of `who` is deleted is open.
+    pub(crate) fn is_asking_to_delete(&self, who: Person, entry: ListEntry) -> bool {
+        self.pensum.question == Some((who, entry))
+    }
+
+    /// Closes the question before `entry` of `who` is deleted: it is answered.
+    pub(in crate::app) fn close_delete_question(&mut self, who: Person, entry: ListEntry) {
+        self.pensum.question.take_if(|open| *open == (who, entry));
+    }
+
+    /// Closes the question when its entry is not in the list any more: another computer deleted
+    /// it, or the day of a planned vacation has come.
+    pub(in crate::app) fn close_question_without_entry(&mut self) {
+        let is_gone = self
+            .pensum
+            .question
+            .is_some_and(|(who, entry)| !self.is_listed(who, entry));
+        if is_gone {
+            self.pensum.question = None;
+        }
+    }
+
+    /// Whether `entry` is in the list of `who` that is shown.
+    fn is_listed(&self, who: Person, entry: ListEntry) -> bool {
+        let member = match who {
+            Person::Own => None,
+            Person::Member(id) => self.team_settings.member(id),
+        };
+        match entry {
+            ListEntry::PensumChange(date) => self
+                .person_pensum(who)
+                .is_some_and(|person| person.pensum.changes.contains_key(&date)),
+            ListEntry::ExtraVacation(id) => {
+                let year = self.extra_vacation(who).and_then(|list| list.year_of(id));
+                year.is_some_and(|year| who != Person::Own || year == self.vacation.year)
+            }
+            ListEntry::Adjustment(id) => {
+                let list = match who {
+                    Person::Own => self
+                        .overtime_adjustments
+                        .adjustments_for(self.overtime_year),
+                    Person::Member(_) => member.map_or(&[][..], |member| {
+                        let year = self.now.date().year();
+                        member.overtime_adjustments.adjustments_for(year)
+                    }),
+                };
+                list.iter().any(|adjustment| adjustment.id == id)
+            }
+            ListEntry::Carryover(year) => {
+                let own = (who == Person::Own).then_some(&self.settings.carryover);
+                let list = own.or_else(|| member.map(|member| &member.carryover));
+                list.is_some_and(|list| list.contains_key(&year))
+            }
+            ListEntry::Booking(id) => {
+                let entry = self.vacation.entries.iter().find(|entry| entry.id == id);
+                let date = entry.and_then(|entry| Date::parse_iso(&entry.spent_date));
+                date.is_some_and(|date| date > self.now.date())
+            }
+            ListEntry::Member => member.is_some(),
+        }
+    }
+
+    /// What the open form does to the days; `None` when none is open and while an input is wrong.
+    pub(crate) fn pensum_effect(&self) -> Option<PensumEffect> {
+        let Some(PensumEdit::Form(form)) = &self.pensum.edit else {
+            return None;
+        };
+        let before = self.work_hours(form.who).pensum;
+        let first_work_day = self.first_work_day(form.who);
+        let (row, percentage) = form.checked(&before, first_work_day).ok()?;
+        let mut after = before.clone();
+        form.apply(&mut after, row, percentage);
+        self.effect_of(
+            form.who,
+            &after,
+            form.unchanged_text(&before, row, percentage),
         )
     }
 
-    /// What the open form or the open question does to the days; `None` when nothing is open and
-    /// while an input is wrong.
-    pub(crate) fn pensum_effect(&self) -> Option<PensumEffect> {
-        let who = match self.pensum.edit.as_ref()? {
-            PensumEdit::Form(form) => form.who,
-            PensumEdit::DeleteQuestion(who, _) => *who,
-            PensumEdit::ExtraVacation(_) => return None,
-        };
+    /// What deleting the pensum change of `who` from `date` on does to the days.
+    pub(crate) fn deletion_effect(&self, who: Person, date: Date) -> Option<PensumEffect> {
+        let mut after = self.work_hours(who).pensum;
+        after.changes.remove(&date);
+        self.effect_of(who, &after, NO_DAY_CHANGES.to_owned())
+    }
+
+    /// What `after` in place of the pensum of `who` does to the days; `unchanged` when nothing.
+    fn effect_of(&self, who: Person, after: &Pensum, unchanged: String) -> Option<PensumEffect> {
         let works = match who {
             Person::Own => "you work".to_owned(),
             Person::Member(id) => format!("{} works", self.team_settings.member(id)?.display_name),
         };
+        let (first_work_day, today) = (self.first_work_day(who), self.now.date());
         let hours = self.work_hours(who);
-        let first_work_day = self.first_work_day(who);
-        let today = self.now.date();
-        let mut after = hours.pensum.clone();
-        let unchanged = match self.pensum.edit.as_ref()? {
-            PensumEdit::Form(form) => {
-                let (row, percentage) = form.checked(&hours.pensum, first_work_day).ok()?;
-                form.apply(&mut after, row, percentage);
-                form.unchanged_text(&hours.pensum, row, percentage)
-            }
-            PensumEdit::DeleteQuestion(_, date) => {
-                after.changes.remove(date);
-                NO_DAY_CHANGES.to_owned()
-            }
-            PensumEdit::ExtraVacation(_) => return None,
-        };
         Some(PensumEffect::of(
             &hours,
-            &after,
+            after,
             first_work_day,
             today,
             &works,
@@ -445,12 +515,12 @@ impl EasyHarvest {
     /// Closes what is open on a list of `who`, who is not in the team any more. Returns whether
     /// something was.
     pub(in crate::app) fn close_pensum_edit_of(&mut self, who: Person) -> bool {
-        let closed = self.pensum.edit.take_if(|edit| match edit {
+        let form = self.pensum.edit.take_if(|edit| match edit {
             PensumEdit::Form(form) => form.who == who,
-            PensumEdit::DeleteQuestion(of, _) => *of == who,
             PensumEdit::ExtraVacation(form) => form.who == who,
         });
-        closed.is_some()
+        let question = self.pensum.question.take_if(|(of, _)| *of == who);
+        form.is_some() || question.is_some()
     }
 
     /// Saves the open form and closes it; without a save it stays open and says why.
@@ -506,7 +576,12 @@ impl EasyHarvest {
         if !is_deleted {
             return Task::none();
         }
-        self.pensum.edit = None;
+        self.close_delete_question(who, ListEntry::PensumChange(date));
+        // The row a form edits is gone.
+        self.pensum.edit.take_if(|edit| {
+            matches!(edit, PensumEdit::Form(form)
+                if form.who == who && form.edited_row() == Some(Row::From(date)))
+        });
         self.follow_changed_pensum(who, before)
     }
 

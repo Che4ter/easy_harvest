@@ -3,11 +3,34 @@
 use iced::{Rectangle, Size, window};
 
 use crate::app::drawn::{Picture, drawn_in, drawn_on};
+use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::tests::team_member;
-use crate::app::{EasyHarvest, ExtraVacationMsg, Message, Page, Person};
+use crate::app::{
+    EasyHarvest, ExtraVacationMsg, Message, Page, PensumMsg, Person, StatsMsg, TeamMsg,
+};
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
-/// The border has another colour than the card around it.
+/// How far a border is from the colour of the card, of 255.
+const VISIBLE: u32 = 40;
+
+/// Whether the left edge of the button with this `text` stands out from the card around it.
+fn has_border(picture: &Picture, (label, text): &(String, Rectangle)) -> bool {
+    // The border lies inside the padding, which is wider in a switch.
+    let is_switch = ["Turn on", "Disabled"].contains(&label.as_str());
+    let padding = if is_switch { 14.0 } else { 12.0 };
+    let button = Rectangle::new(text.position(), text.size()).expand([0.0, padding]);
+    let Rectangle { x, y, .. } = button.snap().unwrap();
+    let [x, y] = [x, y + 8].map(|pixel| usize::try_from(pixel).unwrap());
+    let row = &picture[y];
+    let card = row[x - 4];
+    // Between two pixels the border is half in each.
+    let edge = row[x - 1..=x + 1].iter().map(|pixel| {
+        let channels = pixel.iter().zip(card);
+        channels.map(|(a, b)| u32::from(a.abs_diff(b))).max()
+    });
+    edge.flatten().sum::<u32>() >= VISIBLE
+}
+
 #[tokio::test]
 async fn a_button_on_a_card_has_a_visible_border() {
     let dir = tempfile::tempdir().unwrap();
@@ -28,6 +51,15 @@ async fn a_button_on_a_card_has_a_visible_border() {
         .push(budget);
     app.recompute_project_tracking_summaries();
     app.settings.holiday_task_ids = vec![99];
+    for msg in [
+        StatsMsg::ShowAdjForm,
+        StatsMsg::AdjDateChanged(app.now.date().swiss()),
+        StatsMsg::AdjHoursChanged("2".into()),
+        StatsMsg::AdjReasonChanged("cake".into()),
+        StatsMsg::AdjSubmit,
+    ] {
+        drop(app.update(Message::Stats(msg)));
+    }
     app.vacation.year = app.now.date().year();
     for msg in [
         ExtraVacationMsg::Open(Person::Own),
@@ -43,28 +75,18 @@ async fn a_button_on_a_card_has_a_visible_border() {
         (Page::Team, &["Impersonate"][..]),
         (Page::ProjectTracking, &["Edit", "Hide", "Delete"]),
         (Page::Vacation, &["Delete"]),
+        (Page::Stats, &["Delete"]),
     ] {
         app.page = page;
         let (texts, picture) = drawn_in(app.view(window::Id::unique()), 520.0).await;
         for label in labels {
-            let (_, text) = texts.iter().find(|(text, _)| text == label).unwrap();
-            if !has_border(&picture, *text) {
+            let button = texts.iter().find(|(text, _)| text == label).unwrap();
+            if !has_border(&picture, button) {
                 without.push(label);
             }
         }
     }
     assert!(without.is_empty(), "{without:?}");
-}
-
-/// Whether the button around `text` has a border of another colour than the card.
-fn has_border(picture: &Picture, text: Rectangle) -> bool {
-    // The padding of a button is 12 px, that of a switch 14; the border lies inside.
-    let button = Rectangle::new(text.position(), text.size()).expand([0.0, 12.0]);
-    let Rectangle { x, y, .. } = button.snap().unwrap();
-    let [x, y] = [x, y + 8].map(|pixel| usize::try_from(pixel).unwrap());
-    let row = &picture[y];
-    let card = row[x - 4];
-    row[x - 3..=x + 1].iter().any(|pixel| *pixel != card)
 }
 
 #[tokio::test]
@@ -96,12 +118,61 @@ async fn the_buttons_on_the_settings_cards_have_one_too() {
         let (texts, picture) = drawn_on(app.view(window::Id::unique()), page).await;
         for label in labels {
             // The templates have an orange "+ Add" as well, further up.
-            let (_, text) = texts.iter().rfind(|(text, _)| text == label).unwrap();
-            assert!(text.y < page.height, "{label}");
-            if !has_border(&picture, *text) {
+            let button = texts.iter().rfind(|(text, _)| text == label).unwrap();
+            assert!(button.1.y < page.height, "{label}");
+            if !has_border(&picture, button) {
                 without.push(label);
             }
         }
     }
     assert!(without.is_empty(), "{without:?}");
+}
+
+/// The card of a member in the settings, first with its forms closed.
+#[tokio::test]
+async fn the_buttons_of_a_members_card_have_a_visible_border() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.settings.team_lead_mode = true;
+    app.team_settings.members = vec![team_member(11, "Chell")];
+    app.reload_history();
+    app.page = Page::Settings;
+    let chell = Person::Member(11);
+    let closed = [
+        "+ Pensum change",
+        "Save",
+        "\u{21ba} Recalculate All",
+        "+ Add Adjustment",
+        "+ Add days",
+    ];
+    let mut faint = Vec::new();
+    for (open, labels) in [
+        (None, &closed[..]),
+        (
+            Some(Message::Team(TeamMsg::AdjShowForm(11))),
+            &["Cancel", "Save"],
+        ),
+        (
+            Some(Message::ExtraVacation(ExtraVacationMsg::Open(chell))),
+            &["Cancel", "Save"],
+        ),
+        (
+            Some(Message::Pensum(PensumMsg::AddOpen(chell))),
+            &["Cancel"],
+        ),
+    ] {
+        drop(open.map(|open| app.update(open)));
+        let view = app.view(window::Id::unique());
+        let (texts, picture) = drawn_on(view, Size::new(520.0, 6000.0)).await;
+        let card = texts.iter().position(|(text, _)| text.starts_with("Chell"));
+        let card = &texts[card.unwrap()..];
+        for label in labels {
+            let buttons: Vec<_> = card.iter().filter(|(text, _)| text == label).collect();
+            assert!(!buttons.is_empty(), "{label}: {card:?}");
+            if buttons.iter().any(|button| !has_border(&picture, button)) {
+                faint.push(*label);
+            }
+        }
+    }
+    assert!(faint.is_empty(), "{faint:?}");
 }

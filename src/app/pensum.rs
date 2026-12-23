@@ -6,12 +6,11 @@ pub(super) use adopt::old_percentage;
 use adopt::{adopt_missing, constant};
 pub(crate) use extra_vacation::ExtraVacationForm;
 pub use extra_vacation::ExtraVacationMsg;
-use form::PensumEdit;
-pub(crate) use form::{ListedPensum, PensumForm};
-pub use form::{PensumFormError, Row};
+pub use form::{ListEntry, PensumFormError, Row};
+pub(crate) use form::{ListedPensum, PensumEffect, PensumForm};
 pub(super) use marks::{
-    Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input, mark_outdated,
-    mark_superseded, old_carryover, typed_years,
+    AdjustmentsFile, Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input,
+    mark_outdated, mark_superseded, old_carryover, typed_years,
 };
 use marks::{add_missing_notes, mark_changed_pensum};
 use old_fields::{changed_outside, old_share};
@@ -74,10 +73,12 @@ pub enum PensumMsg {
     DateChanged(String),
     PercentageChanged(String),
     Save,
-    /// Close the form or the question before a deletion.
+    /// Close the form.
     Cancel,
-    /// Ask before the change on the date is deleted.
-    DeleteAsk(Person, Date),
+    /// Ask before the entry is deleted.
+    DeleteAsk(Person, ListEntry),
+    /// Close that question.
+    DeleteCancel,
     Delete(Person, Date),
     /// Read the history file again.
     TryAgain,
@@ -320,7 +321,7 @@ impl EasyHarvest {
         let just_read = JustRead {
             settings: true,
             team: true,
-            // Read once more, because without its file it says nothing.
+            // Read once more, because that says how the file was found.
             adjustments: self.take_over_own_adjustments(),
         };
         let files = self.other_files();
@@ -328,7 +329,7 @@ impl EasyHarvest {
         self.use_loaded_history(|history| {
             for who in everyone(history).into_iter().filter(|_| is_known) {
                 mark_outdated(history, who, &files.settings, &files.team);
-                add_missing_notes(history, who, &files);
+                add_missing_notes(history, who, &files, just_read);
                 mark_other_input(history, who, &files, just_read, year);
             }
         });
@@ -353,8 +354,9 @@ impl EasyHarvest {
             }
             PensumMsg::Save => return self.save_pensum_form(),
             PensumMsg::Cancel => self.pensum.edit = None,
-            PensumMsg::DeleteAsk(who, date) => {
-                self.pensum.edit = Some(PensumEdit::DeleteQuestion(who, date));
+            PensumMsg::DeleteCancel => self.pensum.question = None,
+            PensumMsg::DeleteAsk(who, entry) => {
+                self.pensum.question = Some((who, entry));
             }
             PensumMsg::Delete(who, date) => return self.delete_pensum_change(who, date),
             PensumMsg::TryAgain => {

@@ -2,7 +2,7 @@
 //! one.
 
 use super::super::profile::PLAUSIBLE_YEARS;
-use super::form::{PensumEdit, PensumSaveError};
+use super::form::{ListEntry, PensumEdit, PensumSaveError};
 use super::{EasyHarvest, Message, Person, Task, entry_mut, is_same};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::time::Date;
@@ -16,6 +16,8 @@ pub enum ExtraVacationMsg {
     /// Open the form: for the year of the vacation page, for a member for this year.
     Open(Person),
     Cancel,
+    /// Only the form of a member asks for the year.
+    YearChanged(String),
     DaysChanged(String),
     NoteChanged(String),
     Save,
@@ -40,9 +42,13 @@ pub(super) enum ExtraVacationError {
     BeforeFirstWorkDay(i32),
     /// Only for a past year: the days of this one and of later ones count anyway.
     #[error(
-        "Enter the first work day in the settings first. Without it nothing is carried over from a past year."
+        "Enter the day under \u{201c}Counts from\u{201d} in the settings first. Without it nothing is carried over from a past year."
     )]
     NoFirstWorkDay,
+    #[error(
+        "Enter this person's first work day first. Without it nothing is carried over from a past year."
+    )]
+    MemberWithoutFirstWorkDay,
 }
 
 /// The inputs of a new entry.
@@ -107,7 +113,12 @@ impl ExtraVacationForm {
             Some(first) if year < first.year() => {
                 return Err(ExtraVacationError::BeforeFirstWorkDay(year));
             }
-            None if year < this_year => return Err(ExtraVacationError::NoFirstWorkDay),
+            None if year < this_year => {
+                return Err(match self.who {
+                    Person::Own => ExtraVacationError::NoFirstWorkDay,
+                    Person::Member(_) => ExtraVacationError::MemberWithoutFirstWorkDay,
+                });
+            }
             _ => {}
         }
         let days = parse_days(&self.days_input)?;
@@ -150,6 +161,9 @@ impl EasyHarvest {
                 }
             }
             ExtraVacationMsg::Cancel => self.pensum.edit = None,
+            ExtraVacationMsg::YearChanged(v) => {
+                self.type_in_extra_vacation_form(|form| form.year_input = v);
+            }
             ExtraVacationMsg::DaysChanged(v) => {
                 self.type_in_extra_vacation_form(|form| form.days_input = v);
             }
@@ -226,6 +240,7 @@ impl EasyHarvest {
         if !self.can_change_extra_vacation(who) || !self.is_still_in_team_or_warn(who) {
             return Task::none();
         }
+        self.close_delete_question(who, ListEntry::ExtraVacation(id));
         let Some(year) = self.extra_vacation(who).and_then(|list| list.year_of(id)) else {
             return Task::none();
         };
@@ -347,7 +362,7 @@ mod tests {
             ),
             (
                 NoFirstWorkDay,
-                "Enter the first work day in the settings first. Without it nothing is carried over from a past year.",
+                "Enter the day under \u{201c}Counts from\u{201d} in the settings first. Without it nothing is carried over from a past year.",
             ),
         ] {
             assert_eq!(error.to_string(), text);

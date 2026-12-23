@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use super::super::pensum_follow_up::{BookedParts, FollowUp};
 use super::super::person::Person;
 use super::HISTORY_UNUSABLE;
-use super::form::PensumEdit;
+use super::form::{ListEntry, PensumEdit};
 use super::marks::basis;
 use super::old_fields::OldFieldsChanged;
 use easy_harvest_core::holidays::YearCarryover;
@@ -53,8 +53,12 @@ pub struct PensumState {
     pub(super) own_before: Option<PersonPensum>,
     /// Members who left the team while the app ran and whose entry could not be removed yet.
     pub(in crate::app) gone: BTreeSet<i64>,
-    /// What is open on a list of the settings page or of the vacation page. Goes with the history it changes.
+    /// The form that is open on a list of the settings or of the vacation page. Goes with the
+    /// history it changes.
     pub(in crate::app) edit: Option<PensumEdit>,
+    /// The entry of such a list or of the overtime page that is deleted once the user confirms
+    /// it. Beside `edit`, so that asking closes no form.
+    pub(in crate::app) question: Option<(Person, ListEntry)>,
     /// What was found after the last change of each person. Goes with the history that changed.
     pub(in crate::app) follow_ups: HashMap<Person, FollowUp>,
     /// Which part of a day the bookings are that the user had corrected. Not stored.
@@ -87,9 +91,20 @@ impl PensumState {
             own_before: None,
             gone: BTreeSet::new(),
             edit: None,
+            question: None,
             follow_ups: HashMap::new(),
             booked_parts: BookedParts::new(),
         }
+    }
+
+    /// Closes what is open on the lists: their page, its year or the account is left.
+    pub(in crate::app) fn close_lists(&mut self) {
+        self.edit = None;
+        self.question = None;
+    }
+
+    pub(in crate::app) fn is_list_busy(&self) -> bool {
+        self.edit.is_some() || self.question.is_some()
     }
 
     /// Has the next look at a history file that cannot be used told again: the banner is about to

@@ -247,9 +247,9 @@ pub enum ProjectTrackingMsg {
 impl EasyHarvest {
     pub(super) fn update_project_tracking(&mut self, msg: ProjectTrackingMsg) -> Task<Message> {
         match msg {
-            ProjectTrackingMsg::YearPrev => self.on_project_tracking_year_prev(),
+            ProjectTrackingMsg::YearPrev => self.step_projects_year(-1),
 
-            ProjectTrackingMsg::YearNext => self.on_project_tracking_year_next(),
+            ProjectTrackingMsg::YearNext => self.step_projects_year(1),
 
             ProjectTrackingMsg::Refresh => self.on_project_tracking_refresh(),
 
@@ -336,38 +336,25 @@ impl EasyHarvest {
         }
     }
 
-    /// Steps to the previous year and reloads that year's entries.
-    fn on_project_tracking_year_prev(&mut self) -> Task<Message> {
-        self.project_tracking.year -= 1;
+    /// Shows the budgets of `year`, with no entry of the year before. The caller loads its entries.
+    pub(super) fn show_projects_year(&mut self, year: i32) {
+        self.project_tracking.year = year;
         self.project_tracking.entries.clear();
         self.project_tracking.entries.shrink_to_fit();
-        self.project_tracking.summaries.clear();
         self.project_tracking.form = None;
-        let year = self.project_tracking.year;
-        if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
-            self.loading = true;
-            self.project_tracking_gen += 1;
-            self.load_project_tracking_task()
-        } else {
-            self.recompute_project_tracking_summaries();
-            Task::none()
-        }
+        self.project_tracking_gen += 1;
+        self.recompute_project_tracking_summaries();
     }
 
-    /// Steps to the next year and reloads that year's entries.
-    fn on_project_tracking_year_next(&mut self) -> Task<Message> {
-        self.project_tracking.year += 1;
-        self.project_tracking.entries.clear();
-        self.project_tracking.entries.shrink_to_fit();
-        self.project_tracking.summaries.clear();
-        self.project_tracking.form = None;
+    /// Moves the page by `years` and loads the entries of that year.
+    fn step_projects_year(&mut self, years: i32) -> Task<Message> {
+        self.show_projects_year(self.project_tracking.year + years);
         let year = self.project_tracking.year;
         if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
             self.loading = true;
-            self.project_tracking_gen += 1;
+            self.project_tracking.summaries.clear();
             self.load_project_tracking_task()
         } else {
-            self.recompute_project_tracking_summaries();
             Task::none()
         }
     }

@@ -1888,7 +1888,7 @@ fn entry_deleted_no_ops_while_impersonating() {
     app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
     app.impersonating = Some(9);
 
-    drop(app.update_entries(EntryMsg::Deleted(Ok(1))));
+    drop(app.update_entries(EntryMsg::Deleted(1, Ok(()))));
 
     assert_eq!(
         app.entries.len(),
@@ -2237,7 +2237,7 @@ fn vacation_entry_deleted_no_ops_while_impersonating() {
     app.vacation.entries = vec![entry];
     app.impersonating = Some(9);
 
-    drop(app.update_vacation(VacationMsg::EntryDeleted(Ok(1))));
+    drop(app.update_vacation(VacationMsg::EntryDeleted(1, Ok(()))));
 
     assert_eq!(app.vacation.entries.len(), 1);
 }

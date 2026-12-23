@@ -133,7 +133,8 @@ pub enum EntryMsg {
     DeleteRequest(i64),
     DeleteCancel,
     Delete(i64),
-    Deleted(Result<i64, String>),
+    /// The entry with this id was deleted, or why it was not.
+    Deleted(i64, Result<(), String>),
     TimerStart(i64),
     TimerStop(i64),
     TimerStarted(Result<TimeEntry, String>),
@@ -258,7 +259,7 @@ impl EasyHarvest {
 
             EntryMsg::Delete(id) => self.on_delete(id),
 
-            EntryMsg::Deleted(result) => self.on_deleted(result),
+            EntryMsg::Deleted(id, result) => self.on_deleted(id, result),
 
             EntryMsg::TimerStart(id) => self.on_timer_start(id),
 
@@ -362,25 +363,28 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
+        if !self.booking.start_deletion(id) {
+            return Task::none();
+        }
         self.answer_for_account(Task::perform(
             async move {
                 client
                     .delete_time_entry(id)
                     .await
-                    .map(|()| id)
                     .map_err(|e| super::report(&e))
             },
-            |result| Message::Entry(Box::new(EntryMsg::Deleted(result))),
+            move |result| Message::Entry(Box::new(EntryMsg::Deleted(id, result))),
         ))
     }
 
     /// Removes the entry from the list and its hours from the budget bookings.
-    fn on_deleted(&mut self, result: Result<i64, String>) -> Task<Message> {
+    fn on_deleted(&mut self, id: i64, result: Result<(), String>) -> Task<Message> {
+        self.booking.end_deletion(id);
         if self.impersonating.is_some() {
             return Task::none();
         }
         match result {
-            Ok(id) => {
+            Ok(()) => {
                 self.mark_booked_pages_stale();
                 let old = self.entries.iter().find(|e| e.id == id).cloned();
                 self.apply_booking_to_budgets(old.as_ref(), None);

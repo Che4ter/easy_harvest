@@ -248,4 +248,10 @@ async fn the_page_of_a_member_without_a_task_has_no_button() {
     assert!(!has(&texts, CHOOSE), "{texts:?}");
     let told = "No vacation task is known for this person.";
     assert!(has(&texts, told), "{texts:?}");
+
+    // The task of the team lead counts for a member without an own one.
+    two_tasks(&mut app);
+    drop(app.update(Message::Settings(SettingsMsg::HolidayTaskToggle(900))));
+    let texts = shown(&app).await;
+    assert!(!has(&texts, told), "{texts:?}");
 }

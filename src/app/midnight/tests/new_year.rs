@@ -1,10 +1,13 @@
-//! The vacation and the overtime page when the year turns while the app runs.
+//! The pages of a year when the year turns while the app runs.
 
 use super::*;
 use crate::app::harvest_stub::{NOBODY, client, entry, entry_list, finish, stub};
-use crate::app::{ExtraVacationMsg, PensumMsg, Person, StatsMsg, VacationMsg};
+use crate::app::{
+    BillableMsg, ExtraVacationMsg, PensumMsg, Person, ProjectTrackingMsg, StatsMsg, VacationMsg,
+};
+use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
-/// The app in the last evening of 2025; `page` is open and both pages show 2025.
+/// The app in the last evening of 2025; `page` is open and the pages of a year show 2025.
 fn on_dec31(dir: &Path, page: Page) -> EasyHarvest {
     let dec31 = d(2025, 12, 31);
     let mut app = EasyHarvest::test_instance(dir);
@@ -17,6 +20,7 @@ fn on_dec31(dir: &Path, page: Page) -> EasyHarvest {
     tick(&mut app);
     app.page = page;
     (app.vacation.year, app.overtime_year) = (2025, 2025);
+    (app.billable.year, app.project_tracking.year) = (2025, 2025);
     app
 }
 
@@ -214,5 +218,147 @@ fn a_page_opened_by_the_first_click_shows_the_new_year() {
         app.clock = at_utc(d(2026, 1, 5), 8, 0);
         act(&mut app, Message::Nav(NavMsg::PageChanged(page)));
         assert_eq!(years(&app), (2026, 2026));
+    }
+}
+
+/// The years of the Billable and the Projects page.
+fn project_years(app: &EasyHarvest) -> (i32, i32) {
+    (app.billable.year, app.project_tracking.year)
+}
+
+#[test]
+fn billable_and_projects_go_on_too_but_not_from_another_year() {
+    for page in [Page::Billable, Page::ProjectTracking, Page::Day] {
+        for (shown, want) in [((2025, 2025), (2026, 2026)), ((2024, 2023), (2024, 2023))] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = on_dec31(dir.path(), page.clone());
+            (app.billable.year, app.project_tracking.year) = shown;
+            app.billable.month = Some(12);
+            app.clock = at_utc(d(2026, 1, 5), 8, 1);
+            tick(&mut app);
+            assert_eq!(project_years(&app), want, "{page:?}");
+            // As with an arrow: December of the new year is no answer to anything.
+            let month = (shown == want).then_some(12);
+            assert_eq!(app.billable.month, month, "{page:?}");
+        }
+    }
+}
+
+#[test]
+fn an_arrow_clicked_first_is_one_step_on_billable_and_projects() {
+    for (page, back) in [
+        (Page::Billable, Message::Billable(BillableMsg::YearPrev)),
+        (
+            Page::ProjectTracking,
+            Message::ProjectTracking(ProjectTrackingMsg::YearPrev),
+        ),
+    ] {
+        for (from, want) in [(2025, 2024), (2026, 2025)] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = on_dec31(dir.path(), page.clone());
+            (app.billable.year, app.project_tracking.year) = (from, from);
+            app.clock = at_utc(d(2026, 1, 1), 8, 0);
+            act(&mut app, back.clone());
+            let (billable, projects) = project_years(&app);
+            let shown = if page == Page::Billable {
+                billable
+            } else {
+                projects
+            };
+            assert_eq!(shown, want, "{back:?} from {from}");
+        }
+    }
+}
+
+/// A budget belongs to the year of the page.
+#[test]
+fn an_open_budget_keeps_the_projects_page_on_its_year() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_dec31(dir.path(), Page::ProjectTracking);
+    act(
+        &mut app,
+        Message::ProjectTracking(ProjectTrackingMsg::ShowForm),
+    );
+    app.clock = at_utc(d(2026, 1, 1), 8, 0);
+    tick(&mut app);
+    assert!(app.project_tracking.form.is_some());
+    assert_eq!(project_years(&app), (2026, 2025));
+}
+
+fn budget() -> ProjectBudget {
+    ProjectBudget {
+        id: 0,
+        name: "Turrets".into(),
+        budget_hours: 40.0,
+        project_ids: vec![10],
+        task_ids: Vec::new(),
+        scope: BudgetScope::Me,
+    }
+}
+
+#[tokio::test]
+async fn billable_and_projects_load_the_new_year() {
+    for page in [Page::Billable, Page::ProjectTracking] {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, log) = stub(|_, _| entry_list(&[]));
+        let mut app = on_dec31(dir.path(), page.clone());
+        app.client = Some(client(&url));
+        app.settings.first_work_day = None;
+        app.current_date = d(2025, 12, 1);
+        let old = vec![entry(1, "2025-12-30", 8.0, 1, false)];
+        app.billable.entries.clone_from(&old);
+        app.project_tracking.entries = old;
+        for year in [2025, 2026] {
+            let budgets = app.project_tracking.budgets.budgets_for_mut(year);
+            budgets.push(budget());
+        }
+        app.clock = at_utc(d(2026, 1, 1), 0, 1);
+        let task = app.update(Message::WorkDay(WorkDayMsg::Tick));
+        finish(&mut app, task).await;
+        assert!(app.billable.entries.is_empty(), "{page:?}");
+        assert!(app.project_tracking.entries.is_empty(), "{page:?}");
+        let requests = log.all();
+        let is_asked = requests.iter().any(|r| r.path.contains("from=2026-01-01"));
+        assert!(is_asked, "{page:?}: {requests:?}");
+    }
+}
+
+/// The answer for last year is dropped, and nothing else would end "Loading…": without a budget
+/// the Projects page asks for nothing.
+#[test]
+fn a_page_that_was_loading_in_the_background_does_not_leave_loading_on() {
+    for page in [Page::Vacation, Page::Billable, Page::ProjectTracking] {
+        for next in [Page::Settings, Page::Team] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = on_dec31(dir.path(), Page::Day);
+            let budgets = app.project_tracking.budgets.budgets_for_mut(2025);
+            budgets.push(budget());
+            act(&mut app, Message::Nav(NavMsg::PageChanged(page.clone())));
+            assert!(app.loading, "{page:?}");
+            act(&mut app, Message::Nav(NavMsg::PageChanged(next)));
+            assert!(app.loading, "{page:?}");
+            app.clock = at_utc(d(2026, 1, 1), 0, 1);
+            tick(&mut app);
+            assert!(!app.loading, "{page:?}");
+            let open = NavMsg::PageChanged(Page::ProjectTracking);
+            act(&mut app, Message::Nav(open));
+            assert!(!app.loading, "{page:?}");
+        }
+    }
+}
+
+/// These two load whenever they are opened, so an answer is on its way.
+#[test]
+fn the_day_and_the_overtime_page_go_on_loading() {
+    for page in [Page::Day, Page::Stats] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_dec31(dir.path(), Page::Vacation);
+        app.overtime_year = 2024;
+        act(&mut app, Message::Nav(NavMsg::PageChanged(page.clone())));
+        // Keeps the day page on its day.
+        app.pending_delete = Some(1);
+        app.clock = at_utc(d(2026, 1, 1), 0, 1);
+        tick(&mut app);
+        assert!(app.loading, "{page:?}");
     }
 }

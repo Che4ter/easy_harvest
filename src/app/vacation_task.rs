@@ -1,6 +1,6 @@
 //! The tasks that count as vacation: the list to choose from, the search in it and the choice.
 
-use super::{EasyHarvest, Message, NavMsg, Page, Person, Task};
+use super::{EasyHarvest, Message, NavMsg, Page, Task};
 
 #[cfg(test)]
 mod tests;
@@ -62,6 +62,6 @@ impl EasyHarvest {
             self.settings_form.holiday_task_query.clear();
         }
         let is_saved = self.save_settings_or_warn();
-        Task::batch(is_saved.then(|| self.start_carryover_job(Person::Own)))
+        Task::batch(is_saved.then(|| self.start_jobs_with_own_tasks()))
     }
 }

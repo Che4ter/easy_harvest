@@ -1,4 +1,4 @@
-use super::{EasyHarvest, HolidayStats, Message, Person, Task, YearBalance};
+use super::{EasyHarvest, HolidayStats, ListEntry, Message, Person, Task, YearBalance};
 use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
@@ -142,6 +142,7 @@ impl EasyHarvest {
     /// Moves the page by `years` and loads the statistics of that year.
     fn step_overtime_year(&mut self, years: i32) -> Task<Message> {
         self.show_overtime_year(self.overtime_year + years);
+        self.pensum.close_lists();
         if self.client.is_some() {
             self.loading = true;
             self.load_stats_task()
@@ -285,6 +286,7 @@ impl EasyHarvest {
         if self.impersonating.is_some() {
             return Task::none();
         }
+        self.close_delete_question(Person::Own, ListEntry::Adjustment(id));
         let year = self.overtime_year;
         if !self.mark_adjusted_year(Person::Own, year) {
             return Task::none();

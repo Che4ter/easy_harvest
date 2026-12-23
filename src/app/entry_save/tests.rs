@@ -303,7 +303,7 @@ fn viewing_a_member_sends_no_change() {
             entry_msg(EntryMsg::Delete(5)),
             entry_msg(EntryMsg::TimerStart(5)),
             entry_msg(EntryMsg::TimerStop(5)),
-            Message::Vacation(VacationMsg::DeleteEntry(5)),
+            Message::Vacation(VacationMsg::DeleteEntry(6)),
         ]
     };
     for change in changes() {

@@ -141,7 +141,8 @@ impl EasyHarvest {
         self.overtime_adj_form = None;
         self.entry_form = None;
         self.pending_delete = None;
-        self.pensum.edit = None;
+        self.booking.forget_deletions();
+        self.pensum.close_lists();
         self.pensum.follow_ups.clear();
         self.pensum.booked_parts.clear();
         self.loading = false;

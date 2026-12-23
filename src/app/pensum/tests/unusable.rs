@@ -25,7 +25,7 @@ pub(super) fn break_history(dir: &Path, way: &str) {
 }
 
 /// What lies at the path of the history: nothing, a folder or the bytes of a file.
-fn at_history(dir: &Path) -> (bool, Option<Vec<u8>>) {
+pub(super) fn at_history(dir: &Path) -> (bool, Option<Vec<u8>>) {
     let file = dir.join(HISTORY);
     (file.is_dir(), std::fs::read(file).ok())
 }
