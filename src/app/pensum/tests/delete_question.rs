@@ -107,7 +107,7 @@ fn opened(dir: &Path, list: &List) -> EasyHarvest {
     let carryover = |days: f64| serde_json::json!({ "holiday_hours": days * 8.2, "overtime_hours": 1.0, "is_user_defined": true });
     let carryovers = serde_json::json!({ "2024": carryover(2.0), "2025": carryover(3.0) });
     edit(dir, "settings.json", |settings| {
-        settings["carryover"] = carryovers.clone()
+        settings["carryover"] = carryovers.clone();
     });
     edit(dir, "team_settings.json", |team| {
         team["members"][0]["carryover"] = carryovers;
