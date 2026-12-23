@@ -214,7 +214,7 @@ mod tests {
         let read = read.own.as_ref().unwrap().carryover.values();
         let other = read
             .zip(&days)
-            .filter(|(c, days)| c.vacation_days != **days);
+            .filter(|(c, days)| c.vacation_days.to_bits() != days.to_bits());
         assert_eq!(other.count(), 0, "of {} changed", days.len());
     }
 
@@ -241,6 +241,36 @@ mod tests {
         change(member, 4, 0.4);
         assert_eq!(*b, expected);
         assert_eq!(*loaded(dir.path()), expected);
+    }
+
+    /// One session deletes what the other one edits: the last save wins, for a change and for a
+    /// whole member.
+    #[test]
+    fn deleted_here_and_edited_there_the_last_save_wins() {
+        for deletes_first in [true, false] {
+            let dir = folder();
+            let mut before = loaded(dir.path());
+            change(before.own.as_mut().unwrap(), 7, 0.8);
+            before.save(dir.path()).unwrap();
+            let [mut deleting, mut editing] = [(); 2].map(|()| loaded(dir.path()));
+            let own = deleting.own.as_mut().unwrap();
+            own.pensum.changes.remove(&date(7));
+            deleting.members.remove(&7);
+            change(editing.own.as_mut().unwrap(), 7, 0.6);
+            change(editing.members.get_mut(&7).unwrap(), 9, 0.5);
+            let edited = editing.clone();
+            if deletes_first {
+                deleting.save(dir.path()).unwrap();
+                editing.save(dir.path()).unwrap();
+                assert_eq!(*loaded(dir.path()), *edited);
+            } else {
+                editing.save(dir.path()).unwrap();
+                deleting.save(dir.path()).unwrap();
+                let left = loaded(dir.path());
+                assert!(left.own.as_ref().unwrap().pensum.changes.is_empty());
+                assert!(left.members.is_empty());
+            }
+        }
     }
 
     #[test]

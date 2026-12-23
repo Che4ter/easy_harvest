@@ -113,9 +113,9 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zero_carryovers_checked: Option<Date>,
 
-    /// The day `pensum_history.json` was first written; from then on a missing file is
-    /// noticed. Written once; absent from the file while unset, so files written before stay
-    /// unchanged. Versions before 1.14 drop it when they save.
+    /// The day this version noted that `pensum_history.json` exists; from then on a missing file
+    /// is noticed. Versions before 1.14 drop it when they save, and the next save here notes it
+    /// again. Absent from the file while unset, so files written before stay unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pensum_history_since: Option<Date>,
 

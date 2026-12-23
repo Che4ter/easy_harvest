@@ -79,7 +79,8 @@ fn merge_fields(
             "next_id" => found.as_u64().max(after.as_u64()).into(),
             "use_count" => added_uses(before, after, found),
             "recalculate_from" => earliest_mark(before, after, found),
-            // One result, or what it was calculated with: the fields belong together.
+            // One result, or what it was calculated with: the fields belong together. A field only
+            // a newer version knows goes too, because it belonged to the replaced result.
             _ if ["is_user_defined", "vacation_days", "weekly_hours"]
                 .iter()
                 .any(|field| after.get(field).is_some()) =>

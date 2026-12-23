@@ -302,21 +302,39 @@ fn try_again_does_not_compare() {
     assert_eq!(json(dir.path(), HISTORY)["own"], calculated);
 }
 
-/// The settings of the other computer are read when its values are found.
+/// The settings and the team of the other computer are read when its values are found.
 #[tokio::test]
 async fn an_app_with_old_settings_calculates_with_those_of_another_computer() {
-    let dir = old_folder();
-    let (url, _) = one_hour_a_year();
-    let [mut here, mut there] = two_computers(dir.path(), d(2026, 1, 15));
-    here.client = Some(client(&url));
-    there.client = Some(client(&url));
-    correct_first_work_day(&mut there);
-    let job = there.start_carryover_job(Person::Own);
-    finish(&mut there, job).await;
-    let job = here.start_carryover_job(Person::Own);
-    finish(&mut here, job).await;
-    assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
-    assert_settled(dir.path(), &url, Person::Own).await;
+    for (who, somebody_else) in [(Person::Own, SAM), (SAM, Person::Own)] {
+        let dir = old_folder();
+        let (url, _) = one_hour_a_year();
+        let [mut here, mut there] = two_computers(dir.path(), d(2026, 1, 15));
+        here.client = Some(client(&url));
+        there.client = Some(client(&url));
+        if who == Person::Own {
+            correct_first_work_day(&mut there);
+        } else {
+            let inputs = &mut there.team.first_work_day_inputs;
+            inputs.insert(9, "01.06.2024".into());
+            send(&mut there, Message::Team(TeamMsg::FirstWorkDaySave(9)));
+        }
+        let job = there.start_carryover_job(who);
+        finish(&mut there, job).await;
+        let first_work_day = |app: &EasyHarvest| {
+            let (current, _) = old_carryover(who, &app.settings, &app.team_settings).unwrap();
+            current.first_work_day
+        };
+        let corrected = Some(d(2024, 6, 1));
+        // This save takes over the values of `who`, but not what they were calculated with.
+        drop(here.on_carryover_reset(somebody_else));
+        assert_ne!(first_work_day(&here), corrected, "{who:?}");
+        let job = here.start_carryover_job(who);
+        assert_eq!(first_work_day(&here), corrected, "{who:?}");
+        let mark = here.person_pensum(who).unwrap().recalculate_from;
+        assert_eq!(mark, None, "{who:?}: they are right already");
+        finish(&mut here, job).await;
+        assert_settled(dir.path(), &url, who).await;
+    }
 }
 
 // ── Two computers at the same time ───────────────────────────────────────────

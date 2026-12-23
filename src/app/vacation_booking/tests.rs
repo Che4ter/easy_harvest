@@ -362,6 +362,20 @@ async fn a_half_holiday_is_booked_with_half_a_day() {
     );
 }
 
+/// 1 May is a Friday in 2026.
+#[tokio::test]
+async fn the_first_of_may_is_booked_with_half_a_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, log) = form_2026(dir.path(), "30.04.2026", "04.05.2026", &[]);
+    run(&mut app, submit()).await;
+    let days = [
+        ("2026-04-30", 8.2),
+        ("2026-05-01", 4.1),
+        ("2026-05-04", 8.2),
+    ];
+    assert_booked(&log, &days);
+}
+
 #[tokio::test]
 async fn a_half_day_on_a_half_holiday_is_the_same_half_a_day() {
     let dir = tempfile::tempdir().unwrap();
@@ -408,10 +422,10 @@ async fn a_booked_half_holiday_is_full_with_half_a_day() {
 }
 
 #[tokio::test]
-async fn a_booked_half_holiday_counts_half_a_day_and_leaves_no_balance() {
+async fn a_range_with_a_half_holiday_counts_half_a_day_less_and_leaves_no_balance() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, log) = form_2026(dir.path(), "24.12.2026", "24.12.2026", &[]);
-    app.settings.first_work_day = Some(d("2026-12-24"));
+    let (mut app, log) = form_2026(dir.path(), "23.12.2026", "28.12.2026", &[]);
+    app.settings.first_work_day = Some(d("2026-12-23"));
     run(&mut app, submit()).await;
     let booked = posted(&log);
     let entries: Vec<TimeEntry> = booked
@@ -420,15 +434,31 @@ async fn a_booked_half_holiday_counts_half_a_day_and_leaves_no_balance() {
         .collect();
 
     let inputs = app.year_inputs(Person::Own, 2026).unwrap();
-    let (balance, holidays) = year_balance_and_holidays(&entries, 2026, d("2026-12-24"), &inputs);
+    let (balance, holidays) = year_balance_and_holidays(&entries, 2026, d("2026-12-28"), &inputs);
     assert!(balance.period.balance_hours.abs() < 1e-9, "{balance:?}");
-    assert!((holidays.days_taken - 0.5).abs() < 1e-9, "{holidays:?}");
+    assert!((holidays.days_taken - 2.5).abs() < 1e-9, "{holidays:?}");
+    let remaining = holidays.total_days - 2.5;
+    assert!(
+        (holidays.days_remaining - remaining).abs() < 1e-9,
+        "{holidays:?}"
+    );
+    // The whole year, as the carryover into the next one counts it.
+    let (balance, holidays) = year_balance_and_holidays(&entries, 2026, d("2026-12-31"), &inputs);
+    let missing = -8.2 * 2.5; // 29 and 30 December and half of the 31st
+    assert!(
+        (balance.total_balance - missing).abs() < 1e-9,
+        "{balance:?}"
+    );
+    assert!(
+        (holidays.days_remaining - remaining).abs() < 1e-9,
+        "{holidays:?}"
+    );
 
     app.vacation.entries = entries;
     app.recompute_vacation_summary();
     let summary = app.vacation.summary.unwrap();
     let days = summary.used_days + summary.booked_days;
-    assert!((days - 0.5).abs() < 1e-9, "{summary:?}");
+    assert!((days - 2.5).abs() < 1e-9, "{summary:?}");
 }
 
 #[test]

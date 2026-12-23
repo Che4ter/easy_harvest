@@ -9,7 +9,12 @@ const WAYS: [&str; 3] = ["missing", "damaged", "unreadable"];
 fn folder(way: &str) -> tempfile::TempDir {
     let dir = old_folder();
     drop(started(dir.path()));
-    let file = dir.path().join(HISTORY);
+    break_history(dir.path(), way);
+    dir
+}
+
+fn break_history(dir: &Path, way: &str) {
+    let file = dir.join(HISTORY);
     std::fs::remove_file(&file).unwrap();
     match way {
         "damaged" => std::fs::write(&file, "{ \"own\": {").unwrap(),
@@ -17,7 +22,6 @@ fn folder(way: &str) -> tempfile::TempDir {
         "unreadable" => std::fs::create_dir(&file).unwrap(),
         _ => {}
     }
-    dir
 }
 
 /// What lies at the path of the history: nothing, a folder or the bytes of a file.
@@ -106,10 +110,6 @@ fn saving_actions() -> Vec<Action> {
             send(app, Message::Settings(SettingsMsg::CarryoverReset));
             send(app, Message::Team(TeamMsg::CarryoverReset(9)));
         }),
-        ("receive a carryover", |app| {
-            calculate(app, Person::Own, &[2026]);
-            calculate(app, SAM, &[2026]);
-        }),
         ("receive the statistics of a past year", |app| {
             app.settings.carryover.remove(&2025);
             app.overtime_year = 2024;
@@ -194,6 +194,30 @@ fn no_carryover_is_stored_and_no_pensum_changed() {
                 team,
                 "{way}: {name}"
             );
+        }
+    }
+}
+
+/// The jobs were started while the history could be used.
+#[test]
+fn an_answer_that_finds_it_unusable_stores_nothing() {
+    for way in WAYS {
+        for who in [Person::Own, SAM] {
+            let dir = old_folder();
+            let mut app = started_on(dir.path(), d(2026, 1, 15));
+            assert_eq!(app.start_carryover_job(who).units(), 1);
+            let answer = carryover_answer(&app, who, BTreeMap::from([(2026, COMPUTED)]));
+            break_history(dir.path(), way);
+            app.pensum = PensumState::load(&app.settings, true);
+            assert!(!app.has_usable_history(), "{way}");
+            app.error_banner = None;
+            let before = at_history(dir.path());
+            let files = ["settings.json", "team_settings.json"];
+            let others = files.map(|name| read(dir.path(), name));
+            send(&mut app, answer);
+            assert_eq!(app.error_banner.as_deref(), Some(HISTORY_UNUSABLE), "{way}");
+            assert_eq!(at_history(dir.path()), before, "{way}");
+            assert_eq!(files.map(|name| read(dir.path(), name)), others, "{way}");
         }
     }
 }

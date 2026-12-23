@@ -145,17 +145,23 @@ fn people_are_taken_over_after_a_change_only_from_real_settings() {
     assert!(!new.path().join(HISTORY).exists(), "defaults say nothing");
 }
 
+/// Without team lead mode the new folder starts no job that would replace the one of the member.
 #[test]
 fn an_answer_for_a_member_of_the_old_folder_is_dropped() {
-    let (old, new) = (old_folder(), old_folder());
-    let mut app = started_on(old.path(), d(2026, 1, 15));
-    assert_eq!(app.start_carryover_job(SAM).units(), 1);
-    let years = BTreeMap::from([(2026, COMPUTED)]);
-    let answer = carryover_answer(&app, SAM, years);
-    go(&mut app, new.path());
-    send(&mut app, answer);
-    let sam = &json(new.path(), HISTORY)["members"]["9"];
-    assert_eq!(sam["carryover"].get("2026"), None);
+    for team_lead_mode in [true, false] {
+        let (old, new) = (old_folder(), old_folder());
+        edit(new.path(), "settings.json", |settings| {
+            settings["team_lead_mode"] = team_lead_mode.into();
+        });
+        let mut app = started_on(old.path(), d(2026, 1, 15));
+        assert_eq!(app.start_carryover_job(SAM).units(), 1);
+        let years = BTreeMap::from([(2026, COMPUTED)]);
+        let answer = carryover_answer(&app, SAM, years);
+        go(&mut app, new.path());
+        send(&mut app, answer);
+        let sam = &json(new.path(), HISTORY)["members"]["9"];
+        assert_eq!(sam["carryover"].get("2026"), None, "{team_lead_mode}");
+    }
 }
 
 /// The new folder has started its own jobs.
