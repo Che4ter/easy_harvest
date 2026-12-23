@@ -4,7 +4,7 @@
 use iced::widget::{Row, Space, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
-use super::carryover_view::carried_vacation_color;
+use super::carryover_view::{carried_vacation_color, empty_years_note};
 use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
@@ -40,6 +40,7 @@ pub(super) fn member_card<'a>(
         member_first_work_day_row(state, member, id),
         caption("Carryover"),
         pensum_view::carryover_note(state, Person::Member(id)),
+        empty_years_note(state, Person::Member(id)),
         member_carryover_list(state, member),
         at_the_end(recalc_btn),
         caption(format!("Manual overtime adjustments ({year})")),

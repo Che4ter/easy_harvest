@@ -66,6 +66,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `profile.rs` | the profile fields as text and back; it sets where the history starts for someone who has none, any other pensum is changed in the list | |
 | `carryover.rs` | the year carryover of the user and the members: one job per person for all years, its answer and the resets. Results go to the pensum history in days; a failed request stores nothing; zeros stored by older versions are calculated again once | `start_carryover_job`, `years_to_compute`, `carryover_note` |
 | `carryover_form.rs` | the carryover the user types, with its vacation in days: checks the fields, asks before it replaces a year, and saves the days in the pensum history and the entry in the settings | `BroughtAlong`, `save_typed_carryover`, `parse_overtime`, `parse_vacation_days` |
+| `empty_years.rs` | the years from the first work day on in which almost nothing is booked, found from the stored results without a request; the overtime page and the carryover cards say so, and no figure changes | `empty_years`, `empty_years_text` |
 | `pensum.rs` | the pensum history: loading it and the one way to change and save it. A history that cannot be used is not held, so nothing can write it | `change_history` |
 | `pensum/adopt.rs` | reading the history file and the entries made from the old fields | `PensumState`, `adopt_missing` |
 | `pensum/old_fields.rs` | the copy of today's pensum and of the carryover in the fields older versions read, and what an older version wrote there | `update_old_fields`, `pensum_changed_outside` |

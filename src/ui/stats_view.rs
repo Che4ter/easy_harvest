@@ -37,6 +37,10 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
             sections = sections.push(note);
         }
         sections = sections
+            .push(super::carryover_view::empty_years_note(
+                state,
+                state.shown_person(),
+            ))
             .push(balance_card)
             .push(monthly_section)
             .push(adjustments_section);

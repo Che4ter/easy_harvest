@@ -8,9 +8,9 @@ use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
     ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
-    SECTION_GAP, SURFACE, TEXT_MUTED, TEXT_PRIMARY, accent_chip_style, balance_color, caption,
-    card_btn_sm, card_style, field_label, ghost_btn_style, input_style, is_negative, pensum_view,
-    primary_btn, section_heading, signed,
+    SECTION_GAP, SURFACE, TEXT_MUTED, TEXT_PRIMARY, WARNING, accent_chip_style, balance_color,
+    caption, card_btn_sm, card_style, field_label, ghost_btn_style, input_style, is_negative,
+    pensum_view, primary_btn, section_heading, signed,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
 use easy_harvest_core::holidays::YearCarryover;
@@ -51,6 +51,7 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
              Do you have an official figure? Enter it here, then it counts.",
         ),
         pensum_view::carryover_note(state, Person::Own),
+        empty_years_note(state, Person::Own),
         list,
         form(state),
         error,
@@ -65,6 +66,15 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
         .padding(12)
         .width(Length::Fill)
         .into()
+}
+
+/// Says that years without bookings count as not worked.
+pub(super) fn empty_years_note(
+    state: &EasyHarvest,
+    who: Person,
+) -> Option<Element<'static, Message>> {
+    let note = text(state.empty_years_text(who)?);
+    Some(note.font(FONT_REGULAR).size(12).color(WARNING).into())
 }
 
 /// Red for vacation days that are owed.
