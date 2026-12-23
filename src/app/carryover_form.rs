@@ -186,8 +186,9 @@ impl EasyHarvest {
         }
     }
 
-    /// Saves what the user typed for themselves and calculates the years after it again. The days
-    /// are saved in the history, before the entry in the settings: alone they count nowhere.
+    /// Saves what the user typed for themselves and calculates the years after it again, unless it
+    /// is what they typed before: then no figure taken over from an older version is replaced. The
+    /// days are saved in the history, before the entry in the settings: alone they count nowhere.
     ///
     /// # Errors
     ///
@@ -210,11 +211,12 @@ impl EasyHarvest {
             vacation_days: typed.vacation_days,
             holiday_hours: entry.holiday_hours,
         };
+        let is_change = self.typed_before(year) != Some(carried);
         let mut days_before = None;
         self.change_history(|history| {
             if let Some(own) = entry_mut(history, Person::Own) {
                 days_before = own.typed_vacation.insert(year, vacation);
-                mark_from(own, Some(year));
+                mark_from(own, is_change.then_some(year));
             }
         })?;
         let entry_before = self.settings.carryover.insert(year, entry);

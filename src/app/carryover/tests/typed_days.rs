@@ -1,7 +1,7 @@
 //! A carryover typed in days: the days stay, whatever the pensum and an older version do.
 
 use super::any_order::edit_file;
-use super::two_computers::{assert_carried_into_all, give, harvest, two_computers};
+use super::two_computers::{assert_carried_into_all, carried, give, harvest, two_computers};
 use super::*;
 use crate::app::carryover_form::BroughtAlong;
 
@@ -366,5 +366,56 @@ async fn the_same_days_typed_again_replace_what_came_in_between() {
         let history = file(dir.path(), "pensum_history.json");
         let days = &history["own"]["typed_vacation"]["2023"]["vacation_days"];
         assert_eq!(days, 3.0, "{n}");
+    }
+}
+
+/// Vacation days and overtime as typed, and what they carry into 2022 to 2025 when that changes.
+type Edit = (&'static str, &'static str, Option<[(f64, f64); 4]>);
+
+/// v1.13.0 typed 2023 and calculated the years after it with bookings that are gone.
+#[tokio::test]
+async fn only_another_figure_replaces_the_years_taken_over_after_it() {
+    let edits: [Edit; 3] = [
+        ("3", "9", None),
+        (
+            "3",
+            "8",
+            Some([(0.0, 1.0), (3.0, 8.0), (3.0, 9.0), (3.0, 10.0)]),
+        ),
+        ("-2", "9", Some(after(-2.0))),
+    ];
+    for (days, hours, expected) in edits {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path(), &harvest(), 2021);
+        let into = |days: f64, overtime_hours, is_user_defined| YearCarryover {
+            holiday_hours: days * 8.2,
+            overtime_hours,
+            is_user_defined,
+            ..Default::default()
+        };
+        app.settings.carryover = BTreeMap::from([
+            (2022, into(0.0, 1.0, false)),
+            (2023, into(3.0, 9.0, true)),
+            (2024, into(7.0, 70.0, false)),
+            (2025, into(8.0, 80.0, false)),
+        ]);
+        app.change_history(|_| {}).unwrap();
+        app.save_settings().unwrap();
+        let before = carried(&app, Person::Own);
+        assert!(stored(&app, Person::Own).carryover[&2025].adopted);
+
+        drop(app.on_carryover_edit(2023));
+        app.settings_form.carryover_holiday_input = days.into();
+        app.settings_form.carryover_overtime_input = hours.into();
+        let job = app.update(Message::Settings(SettingsMsg::CarryoverSave));
+        finish(&mut app, job).await;
+        assert_eq!(app.settings_form.carryover_error, None);
+        if let Some(expected) = expected {
+            assert_carried_into_all(&app, Person::Own, expected);
+        } else {
+            assert_eq!(carried(&app, Person::Own), before);
+        }
+        let typed = &stored(&app, Person::Own).typed_vacation[&2023];
+        assert_eq!(typed.vacation_days.to_string(), days, "kept in days now");
     }
 }
