@@ -5,6 +5,7 @@ use crate::app::drawn::{shown, texts_in};
 use crate::app::harvest_stub::entry;
 use easy_harvest_harvest::client::HarvestClient;
 
+mod day;
 mod symbols;
 mod team;
 

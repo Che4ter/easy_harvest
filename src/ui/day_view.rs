@@ -179,17 +179,13 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     };
 
     // Left label: how long you've actually been working.
-    let worked_label = if phase == WorkPhase::NotStarted {
-        text("Not started".to_string())
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_MUTED)
+    let (worked_text, font, worked_color) = if phase == WorkPhase::NotStarted {
+        ("Not started".to_owned(), FONT_REGULAR, TEXT_MUTED)
     } else {
-        text(format!("{} worked", super::fmt_hm(worked_h)))
-            .font(FONT_MEDIUM)
-            .size(13)
-            .color(TEXT_PRIMARY)
+        let worked = format!("{} worked", super::fmt_hm(worked_h));
+        (worked, FONT_MEDIUM, TEXT_PRIMARY)
     };
+    let worked_label = text(worked_text).font(font).size(13).color(worked_color);
 
     let (booked_text, color) = booked_label(phase, worked_h, booked);
     let right_label = text(booked_text).font(FONT_MEDIUM).size(12).color(color);
@@ -214,11 +210,13 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
 /// What the booked hours are against the worked ones, and the colour of the text and the bar.
 ///
 /// The bar is as long as the booked share of the day; that a day is not over is no warning.
-/// Nothing is said of a day without any hours.
+/// Without recorded work time there is nothing to compare with: the text is the sum, if any.
 fn booked_label(phase: WorkPhase, worked: f64, booked: f64) -> (String, Color) {
     let to_book = worked - booked;
-    if phase == WorkPhase::NotStarted && booked < 0.01 {
-        (String::new(), SUCCESS)
+    if phase == WorkPhase::NotStarted {
+        let has_hours = booked >= 0.01;
+        let sum = has_hours.then(|| format!("{} booked", super::fmt_hm(booked)));
+        (sum.unwrap_or_default(), SUCCESS)
     } else if to_book > 0.01 {
         (format!("{} to book", super::fmt_hm(to_book)), DANGER)
     } else if to_book < -0.01 {
