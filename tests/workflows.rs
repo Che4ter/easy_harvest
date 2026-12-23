@@ -469,17 +469,24 @@ fn the_publish_job_names_every_built_file() -> io::Result<()> {
     Ok(())
 }
 
-/// The files the script of the job `documents` writes are named in the publish step too.
+/// The files the two scripts of the job `documents` write are named in the publish step too.
 #[test]
 fn the_publish_job_names_every_document() -> io::Result<()> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let licenses = fs::read_to_string(root.join("scripts/third-party-licenses.sh"))?;
-    let written: Vec<String> = licenses
+    let sbom = fs::read_to_string(root.join("scripts/sbom.sh"))?;
+    let mut written: Vec<String> = licenses
         .lines()
         .filter_map(|line| line.split_once("\"$out/")?.1.strip_suffix('"'))
         .map(str::to_owned)
         .collect();
     assert_eq!(written.len(), 2, "{written:?}");
+    written.extend(sbom.lines().filter_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some("sbom") && words.next()?.contains('-'))
+            .then(|| words.next().map(|name| format!("{name}.cdx.json")))?
+    }));
+    assert_eq!(written.len(), 5, "{written:?}");
     let (_, release) = workflows()?
         .into_iter()
         .find(|(name, _)| name == "release.yml")

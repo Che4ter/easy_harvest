@@ -194,10 +194,10 @@ jobs:
 
   # What is built in and under which licenses. No build here, so one runner does all platforms.
   documents:
-    name: Licenses
+    name: Licenses and SBOM
     needs: test
     runs-on: ubuntu-latest
-    # Read-only, like `build`: the code of the tool and its dependencies runs in this job.
+    # Read-only, like `build`: the code of the two tools and their dependencies runs in this job.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -208,18 +208,24 @@ jobs:
           # Pinned; bump deliberately with rust-version in Cargo.toml.
           toolchain: 1.100.1
 
-      # The text names the version; the jobs above check that it is the tag.
+      # Both documents name the version; the jobs above check that it is the tag.
       - name: Set the version from the tag
         env:
           TAG: ${{ github.ref_name }}
         run: bash scripts/apply-release-version.sh "$TAG"
 
-      # The same version as in ci.yml. cargo-about 0.9.3 was published to crates.io on 2026-10-26.
-      - name: Install cargo-about
-        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+      # The same versions as in ci.yml. cargo-about 0.9.3 was published to crates.io on
+      # 2026-10-26, cargo-cyclonedx 0.5.10 on 2026-11-06.
+      - name: Install cargo-about and cargo-cyclonedx
+        run: |
+          cargo install cargo-about --version 0.9.3 --locked --features cli
+          cargo install cargo-cyclonedx --version 0.5.10 --locked
 
       - name: License texts
         run: bash scripts/third-party-licenses.sh documents
+
+      - name: SBOM (CycloneDX)
+        run: bash scripts/sbom.sh documents
 
       - name: Hand the files to the publish job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -285,6 +291,9 @@ jobs:
             dist/easy_harvest-macos-aarch64.zip
             dist/THIRD-PARTY-LICENSES.txt
             dist/RUST-LIBRARY-LICENSES.html
+            dist/easy_harvest-linux-x86_64.cdx.json
+            dist/easy_harvest-windows-x86_64.cdx.json
+            dist/easy_harvest-macos-aarch64.cdx.json
           fail_on_unmatched_files: true
           # Tag suffix is the single source of truth: a tag containing '-'
           # (e.g. v1.6.0-beta.1) is published as a prerelease. The app offers
