@@ -28,6 +28,8 @@ fn failed_change(answer: &Message) -> Option<String> {
 #[derive(Debug, Default)]
 pub(super) struct AccountRequests {
     pub(super) running: HashMap<AccountRequest, Handle>,
+    /// The projects were asked for by hand and have not arrived: until then the cache does not count.
+    pub(super) is_refresh_awaited: bool,
     /// The number of the account; every other one gets a higher one.
     account: u64,
 }
@@ -141,6 +143,7 @@ impl EasyHarvest {
         for (_, request) in self.account_requests.running.drain() {
             request.abort();
         }
+        self.account_requests.is_refresh_awaited = false;
         self.account_requests.account += 1;
         self.forget_unsubmitted_weeks();
         self.harvest_user_id = None;

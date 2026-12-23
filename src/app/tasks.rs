@@ -121,10 +121,14 @@ impl EasyHarvest {
         self.load_assignments_task_inner(true)
     }
 
+    /// The request replaces the one that runs, so after a refresh by hand it may not take the
+    /// cache either.
     fn load_assignments_task_inner(&mut self, force: bool) -> Task<Message> {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
+        let force = force || self.account_requests.is_refresh_awaited;
+        self.account_requests.is_refresh_awaited = force;
         let data_dir = self.settings.data_dir.clone();
         let assignments_gen = self.assignments_gen;
         let now = self.now_stamp;

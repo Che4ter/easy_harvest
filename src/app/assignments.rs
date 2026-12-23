@@ -6,6 +6,9 @@ use easy_harvest_core::models::ProjectAssignment;
 use easy_harvest_core::time::Timestamp;
 use easy_harvest_harvest::client::HarvestClient;
 
+#[cfg(test)]
+mod tests;
+
 /// What came of asking Harvest for the project assignments.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum AssignmentsLoad {
