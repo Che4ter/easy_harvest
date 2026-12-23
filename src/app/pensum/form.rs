@@ -265,6 +265,23 @@ impl PensumForm {
         Ok((self.row(pensum, first_work_day)?, self.percentage()?))
     }
 
+    /// What to tell when saving the form changes no day. Someone who enters an earlier change is
+    /// told how to give the days before it their pensum. The other order would offer bookings
+    /// that are right for correction.
+    fn unchanged_text(&self, pensum: &Pensum, row: Row, percentage: Percentage) -> String {
+        let (None, Row::From(date)) = (self.edited, row) else {
+            return NO_DAY_CHANGES.to_owned();
+        };
+        let before = date
+            .add_days(-1)
+            .map_or(Row::Start, |day| Row::in_force(pensum, day));
+        format!(
+            "No work day changes: the days before {} are at {} too. If they were different, save this change first, then edit \"{before}\".",
+            long_date(date),
+            percent(percentage)
+        )
+    }
+
     /// Puts `row` with `percentage` in the place of the edited row.
     fn apply(&self, pensum: &mut Pensum, row: Row, percentage: Percentage) {
         if let Some(Row::From(before)) = self.edited_row() {
@@ -278,6 +295,8 @@ impl PensumForm {
         }
     }
 }
+
+const NO_DAY_CHANGES: &str = "No work day changes.";
 
 /// `text` with a capital at the beginning.
 fn capitalized(text: &str) -> String {
@@ -304,13 +323,15 @@ fn period_line(period: &ChangedPeriod, weekly: f64, today: Date, works: &str) ->
 }
 
 impl PensumEffect {
-    /// Compares `hours` with `after`, the pensum once it is saved.
+    /// Compares `hours` with `after`, the pensum once it is saved; `unchanged` is the text for
+    /// when that is the same on every day.
     fn of(
         hours: &WorkHours,
         after: &Pensum,
         first_work_day: Option<Date>,
         today: Date,
         works: &str,
+        unchanged: String,
     ) -> Self {
         let periods = hours.pensum.changed_periods(after, first_work_day);
         let lines: Vec<_> = periods
@@ -318,7 +339,7 @@ impl PensumEffect {
             .map(|period| period_line(period, hours.weekly, today, works))
             .collect();
         let text = match periods.as_slice() {
-            [] => "No work day changes.".to_owned(),
+            [] => unchanged,
             [all] if all.from == first_work_day && all.until.is_none() => lines.join("\n"),
             _ => format!("{} All other days stay as they are.", lines.join("\n")),
         };
@@ -373,21 +394,24 @@ impl EasyHarvest {
         let first_work_day = self.first_work_day(who);
         let today = self.now.date();
         let mut after = hours.pensum.clone();
-        match self.pensum.edit.as_ref()? {
+        let unchanged = match self.pensum.edit.as_ref()? {
             PensumEdit::Form(form) => {
                 let (row, percentage) = form.checked(&hours.pensum, first_work_day).ok()?;
                 form.apply(&mut after, row, percentage);
+                form.unchanged_text(&hours.pensum, row, percentage)
             }
             PensumEdit::DeleteQuestion(_, date) => {
                 after.changes.remove(date);
+                NO_DAY_CHANGES.to_owned()
             }
-        }
+        };
         Some(PensumEffect::of(
             &hours,
             &after,
             first_work_day,
             today,
             &works,
+            unchanged,
         ))
     }
 

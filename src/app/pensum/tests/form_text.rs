@@ -115,8 +115,6 @@ fn a_new_change_says_which_days_get_other_hours() {
         effect(&app).unwrap(),
         "From 1 July 2026 you work 4.1 h per day instead of 6.6 h. All other days stay as they are."
     );
-    fill(&mut app, "01.07.2026", "80");
-    assert_eq!(effect(&app).unwrap(), "No work day changes.");
     fill(&mut app, "01.07.2026", "80.4");
     assert_eq!(
         effect(&app).unwrap(),
@@ -129,6 +127,27 @@ fn a_new_change_says_which_days_get_other_hours() {
         effect(&app).unwrap(),
         "From 1 July 2026 Sam works 6.6 h per day instead of 4.1 h. All other days stay as they are."
     );
+}
+
+/// Someone who went from 100 to 80 % before the first start only finds 80 %.
+#[test]
+fn a_new_change_to_the_pensum_that_holds_already_says_where_the_days_before_are_edited() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    for who in [Person::Own, SAM] {
+        let percent = if who == SAM { "50" } else { "80" };
+        act(&mut app, PensumMsg::AddOpen(who));
+        fill(&mut app, "01.11.2024", percent);
+        let start = format!(
+            "No work day changes: the days before 1 November 2024 are at {percent} % too. If they were different, save this change first, then edit \"since start\"."
+        );
+        assert_eq!(effect(&app).unwrap(), start);
+    }
+    plan(&mut app, Person::Own, d(2024, 8, 1), 60.0);
+    act(&mut app, PensumMsg::AddOpen(Person::Own));
+    fill(&mut app, "01.11.2024", "60");
+    let text = effect(&app).unwrap();
+    assert!(text.ends_with("then edit \"from 01.08.2024\"."), "{text}");
 }
 
 #[test]

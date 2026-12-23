@@ -485,6 +485,52 @@ async fn what_was_entered_by_hand_in_the_affected_years_is_named_with_year_and_v
     assert_eq!(sent(&log), []);
 }
 
+/// 100 % until June 2024 and 80 % since, but the app knows only the 80 %. The form gives the
+/// order; the other way round the bookings since July would be offered for correction.
+#[tokio::test]
+async fn a_change_of_the_past_is_added_before_since_start_is_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    let bookings = [held(1, "2024-03-04", 8.2), held(2, "2024-08-05", 6.56)];
+    let (url, log, _) = harvest(&bookings, None);
+    let mut app = app(dir.path(), &url);
+    app.settings.work_percentage = 0.8;
+    app.change_history(|_| {}).unwrap();
+    for msg in [
+        PensumMsg::AddOpen(OWN),
+        PensumMsg::DateChanged("01.07.2024".into()),
+        PensumMsg::PercentageChanged("80".into()),
+    ] {
+        run(&mut app, Message::Pensum(msg)).await;
+    }
+    let text = app.pensum_effect().unwrap().text;
+    assert!(text.ends_with("then edit \"since start\"."), "{text}");
+    run(&mut app, Message::Pensum(PensumMsg::Save)).await;
+    assert!(app.pensum_form(OWN).is_none(), "saved");
+    assert_eq!(app.pensum_follow_up(OWN), None);
+
+    for msg in [
+        PensumMsg::EditOpen(OWN, PensumRow::Start),
+        PensumMsg::PercentageChanged("100".into()),
+        PensumMsg::Save,
+    ] {
+        run(&mut app, Message::Pensum(msg)).await;
+    }
+    for (day, hours) in [
+        (d(2024, 1, 3), 8.2),
+        (d(2024, 6, 28), 8.2),
+        (d(2024, 7, 1), 6.56),
+        (d(2025, 1, 15), 6.56),
+    ] {
+        app.current_date = day;
+        app.recompute_expected_hours();
+        let target = app.cached_expected_hours;
+        assert!((target - hours).abs() < 1e-9, "{day:?}: {target}");
+    }
+    assert_eq!(app.pensum_follow_up(OWN), None, "every booking is right");
+    press(&mut app).await;
+    assert_eq!(sent(&log), []);
+}
+
 // ── Correcting ───────────────────────────────────────────────────────────────
 
 #[tokio::test]
