@@ -20,15 +20,15 @@ The paths per system are in the [README](README.md#where-things-are).
 | Favorites, entry templates with their notes, project budgets | data folder, JSON files | |
 | Team lead mode: names and Harvest user IDs of the members, their pensum, vacation days, first work day, carryover and adjustments with reasons | data folder, `team_settings.json` | entered by the team lead |
 | Projects, clients and tasks you can book on | data folder, `cache/` | |
-| For Harvest administrators: name, e-mail address, weekly capacity and status of the company's Harvest users | data folder, `cache/company_users.json` | loaded when an administrator opens the Settings or Team page, also without team lead mode; renewed after 24 hours at the next such visit |
 | Path of the data folder | settings folder, `bootstrap.json` | |
 | Log: errors and warnings with file paths; no token and no answers from Harvest | log folder, 14 daily files | |
 
 - The files are **not encrypted**. On Linux and macOS the app creates its data files and folders for the user alone (0600 and 0700). On Windows the rights of the folder apply.
 - If the data folder is synced (OneDrive, Dropbox), all of it except the token goes to that service. On Windows the suggested folder lies in OneDrive if there is a folder named exactly `OneDrive`. The folder of a company account has another name and is not suggested.
 - Harvest time entries are held in memory only.
+- In team lead mode a Harvest administrator can pick members from the list of the company's Harvest users. The app loads it once the settings are open and holds it in memory only. An older version kept it with names and e-mail addresses in `cache/company_users.json`; the app deletes this file at the start. Copies may remain in the history of a synced folder.
 - A file that cannot be read is kept beside the new one as `*.json.corrupt`.
-- **Settings → Log out** deletes the token, the account ID, the web address and both caches. The other files stay.
+- **Settings → Log out** deletes the token, the account ID, the web address and the list of projects in `cache/`. The other files stay.
 
 ## What it sends, and to whom
 
