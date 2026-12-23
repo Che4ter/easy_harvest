@@ -869,6 +869,7 @@ async fn the_vacation_page_and_the_settings_show_the_same_hours() {
 }
 
 mod computed_for;
+mod delete_question;
 mod extra_vacation;
 mod folder;
 mod form;

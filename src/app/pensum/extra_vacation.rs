@@ -2,7 +2,7 @@
 //! one.
 
 use super::super::profile::PLAUSIBLE_YEARS;
-use super::form::{PensumEdit, PensumSaveError};
+use super::form::{ListEntry, PensumEdit, PensumSaveError};
 use super::{EasyHarvest, Message, Person, Task, entry_mut, is_same};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::time::Date;
@@ -226,6 +226,7 @@ impl EasyHarvest {
         if !self.can_change_extra_vacation(who) || !self.is_still_in_team_or_warn(who) {
             return Task::none();
         }
+        self.close_delete_question(who, ListEntry::ExtraVacation(id));
         let Some(year) = self.extra_vacation(who).and_then(|list| list.year_of(id)) else {
             return Task::none();
         };

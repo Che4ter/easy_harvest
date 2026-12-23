@@ -1,8 +1,8 @@
 use super::pensum::PensumFormError;
 use super::profile::{parse_first_work_day, parse_percentage, percentage_text};
 use super::{
-    EasyHarvest, HolidayStats, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
-    Person, Task, YearBalance,
+    EasyHarvest, HolidayStats, ListEntry, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore,
+    Page, Person, Task, YearBalance,
 };
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -551,6 +551,7 @@ impl EasyHarvest {
         if !self.is_still_in_team_or_warn(Person::Member(id)) {
             return Task::none();
         }
+        self.close_delete_question(Person::Member(id), ListEntry::Adjustment(adj_id));
         let years = self
             .team_settings
             .member(id)

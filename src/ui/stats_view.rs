@@ -2,12 +2,13 @@ use iced::alignment::Horizontal;
 use iced::widget::{Space, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
+use super::delete_question::delete_button;
 use super::{
     DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_MUTED,
-    TEXT_PRIMARY, balance_color, card_style, field_label, input_style, nav_arrow_btn,
+    TEXT_PRIMARY, balance_color, card_btn_sm, card_style, field_label, input_style, nav_arrow_btn,
     outline_btn_sm, primary_btn, refresh_btn, section_heading, signed,
 };
-use crate::app::{EasyHarvest, Message, OvertimeAdjustmentForm, StatsMsg};
+use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::stats::MonthSummary;
 use easy_harvest_core::time::Date;
@@ -287,7 +288,7 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
     } else {
         let rows: Vec<Element<Message>> = adjustments
             .iter()
-            .map(|adj| adjustment_row(adj, impersonating))
+            .map(|adj| adjustment_row(state, adj))
             .collect();
         content = content.push(column(rows).spacing(4));
     }
@@ -295,11 +296,22 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
     container(content).width(Length::Fill).into()
 }
 
-fn adjustment_row(adj: &OvertimeAdjustment, impersonating: bool) -> Element<'_, Message> {
+fn adjustment_row<'a>(state: &EasyHarvest, adj: &'a OvertimeAdjustment) -> Element<'a, Message> {
     // Format date for display: YYYY-MM-DD → DD.MM.YYYY
     let display_date = Date::parse_iso(&adj.date).map_or_else(|| adj.date.clone(), Date::swiss);
 
     let id = adj.id;
+    let delete = if state.impersonating.is_some() {
+        card_btn_sm("Delete").into()
+    } else {
+        delete_button(
+            state,
+            Person::Own,
+            ListEntry::Adjustment(id),
+            |ask| card_btn_sm("Delete").on_press(ask).into(),
+            Message::Stats(StatsMsg::AdjDelete(id)),
+        )
+    };
     container(
         row![
             text(display_date)
@@ -318,9 +330,7 @@ fn adjustment_row(adj: &OvertimeAdjustment, impersonating: bool) -> Element<'_, 
                 .size(13)
                 .color(TEXT_PRIMARY)
                 .width(Length::Fill),
-            outline_btn_sm("Delete").on_press_maybe(
-                (!impersonating).then_some(Message::Stats(StatsMsg::AdjDelete(id)))
-            ),
+            delete,
         ]
         .spacing(8)
         .align_y(Alignment::Center),

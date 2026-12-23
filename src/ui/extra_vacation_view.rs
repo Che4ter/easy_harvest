@@ -5,12 +5,13 @@ use iced::widget::text::Wrapping;
 use iced::widget::{Column, Space, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
+use super::delete_question::delete_button;
 use super::{
     DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, TEXT_MUTED, TEXT_PRIMARY,
     balance_color, card_btn_sm, card_style, field_label, input_style, outline_btn_sm, primary_btn,
     section_heading, signed,
 };
-use crate::app::{EasyHarvest, ExtraVacationForm, ExtraVacationMsg, Message, Person};
+use crate::app::{EasyHarvest, ExtraVacationForm, ExtraVacationMsg, ListEntry, Message, Person};
 use easy_harvest_core::state::extra_vacation::ExtraVacation;
 
 /// Fits `-100.00 days`.
@@ -48,7 +49,15 @@ pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Messag
             .into()
     } else {
         let rows = entries.iter().map(|entry| {
-            let delete = is_own.then_some(ExtraVacationMsg::Delete(who, entry.id));
+            let delete = is_own.then(|| {
+                delete_button(
+                    state,
+                    who,
+                    ListEntry::ExtraVacation(entry.id),
+                    |ask| card_btn_sm("Delete").on_press(ask).into(),
+                    Message::ExtraVacation(ExtraVacationMsg::Delete(who, entry.id)),
+                )
+            });
             entry_row(entry, delete)
         });
         Column::with_children(rows).spacing(LIST_ROW_SPACING).into()
@@ -58,7 +67,10 @@ pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Messag
         .into()
 }
 
-fn entry_row(entry: &ExtraVacation, delete: Option<ExtraVacationMsg>) -> Element<'_, Message> {
+fn entry_row<'a>(
+    entry: &'a ExtraVacation,
+    delete: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
     let days = text(format!("{} days", signed(entry.days, Decimals::Two)))
         .font(FONT_SEMIBOLD)
         .size(13)
@@ -70,7 +82,6 @@ fn entry_row(entry: &ExtraVacation, delete: Option<ExtraVacationMsg>) -> Element
         .color(TEXT_PRIMARY)
         .wrapping(Wrapping::WordOrGlyph)
         .width(Length::Fill);
-    let delete = delete.map(|msg| card_btn_sm("Delete").on_press(Message::ExtraVacation(msg)));
     container(
         row![days, note, delete]
             .spacing(8)

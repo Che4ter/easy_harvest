@@ -15,9 +15,9 @@ use easy_harvest_core::time::{Date, Weekday, Zone};
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SUCCESS, SURFACE,
     SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, caption, compact_ghost_btn,
-    delete_question, dropdown_container_style, field_label, ghost_btn_lg, list_row_style,
-    month_name, nav_arrow_btn, primary_btn_lg, progress_bar_with_marker, section_heading,
-    suggestion_btn_style, with_alpha,
+    delete_question::delete_question, dropdown_container_style, field_label, ghost_btn_lg,
+    list_row_style, month_name, nav_arrow_btn, primary_btn_lg, progress_bar_with_marker,
+    section_heading, suggestion_btn_style, with_alpha,
 };
 
 /// Border shared by the template chips and the "More" list.

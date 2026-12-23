@@ -77,7 +77,9 @@ pub use midnight::MidnightState;
 pub(crate) use pensum::{
     ExtraVacationForm, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, PensumForm,
 };
-pub use pensum::{ExtraVacationMsg, PensumFormError, PensumMsg, PensumState, Row as PensumRow};
+pub use pensum::{
+    ExtraVacationMsg, ListEntry, PensumFormError, PensumMsg, PensumState, Row as PensumRow,
+};
 pub use pensum_follow_up::{CorrectionStep, Group};
 pub use person::Person;
 pub(crate) use profile::percentage_text;

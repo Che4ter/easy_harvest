@@ -92,7 +92,10 @@ fn nothing_saved_on_their_card_brings_them_back() {
             act(app, PensumMsg::Save);
         }),
         ("delete a change", |app| {
-            act(app, PensumMsg::DeleteAsk(SAM, d(2025, 1, 10)));
+            act(
+                app,
+                PensumMsg::DeleteAsk(SAM, ListEntry::PensumChange(d(2025, 1, 10))),
+            );
             act(app, PensumMsg::Delete(SAM, d(2025, 1, 10)));
         }),
         ("save the first work day", |app| {

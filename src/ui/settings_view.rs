@@ -12,9 +12,9 @@ use super::{
     outline_btn_style, primary_btn, section_heading, signed, suggestion_btn_style,
     toggle_active_style, toggle_inactive_style,
 };
-use super::{data_folder_view, pensum_view, update_channel_view};
+use super::{data_folder_view, delete_question::delete_button, pensum_view, update_channel_view};
 use crate::app::{
-    EasyHarvest, EntryMsg, Message, OvertimeAdjustmentForm, Person, SettingsMsg, TeamMsg,
+    EasyHarvest, EntryMsg, ListEntry, Message, OvertimeAdjustmentForm, Person, SettingsMsg, TeamMsg,
 };
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -1059,7 +1059,7 @@ fn team_member_settings_card<'a>(
         member_carryover_list(state, member),
         row![Space::new().width(Length::Fill), recalc_btn],
         caption(format!("Manual overtime adjustments ({year})")),
-        member_adjustment_list(member, year, id),
+        member_adjustment_list(state, member, year),
         row![Space::new().width(Length::Fill), adj_toggle],
     ]
     .spacing(8);
@@ -1159,7 +1159,12 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
 }
 
 /// Team member card: the manual overtime adjustments of the year, or a hint when there are none.
-fn member_adjustment_list(member: &TeamMember, year: i32, id: i64) -> Element<'_, Message> {
+fn member_adjustment_list<'a>(
+    state: &EasyHarvest,
+    member: &'a TeamMember,
+    year: i32,
+) -> Element<'a, Message> {
+    let id = member.harvest_user_id;
     let adjustments = member.overtime_adjustments.adjustments_for(year);
     let adj_rows: Vec<Element<Message>> = adjustments
         .iter()
@@ -1170,12 +1175,14 @@ fn member_adjustment_list(member: &TeamMember, year: i32, id: i64) -> Element<'_
                     .font(FONT_MEDIUM)
                     .size(12)
                     .color(balance_color(a.hours, Decimals::Two)),
-                text(a.reason.clone())
-                    .font(FONT_REGULAR)
-                    .size(12)
-                    .color(TEXT_MUTED)
-                    .width(Length::Fill),
-                delete_chip_btn(Message::Team(TeamMsg::AdjDelete(id, a.id))),
+                caption(&a.reason).width(Length::Fill),
+                delete_button(
+                    state,
+                    Person::Member(id),
+                    ListEntry::Adjustment(a.id),
+                    delete_chip_btn,
+                    Message::Team(TeamMsg::AdjDelete(id, a.id)),
+                ),
             ]
             .spacing(8)
             .align_y(Alignment::Center)
@@ -1184,11 +1191,7 @@ fn member_adjustment_list(member: &TeamMember, year: i32, id: i64) -> Element<'_
         .collect();
 
     if adj_rows.is_empty() {
-        text("No manual adjustments.")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .into()
+        caption("No manual adjustments.").into()
     } else {
         column(adj_rows).spacing(LIST_ROW_SPACING).into()
     }
@@ -1196,15 +1199,7 @@ fn member_adjustment_list(member: &TeamMember, year: i32, id: i64) -> Element<'_
 
 /// Team member card: the inline add-adjustment form with its error line.
 fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_, Message> {
-    let err: Element<Message> = if let Some(e) = &form.error {
-        text(e.clone())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(DANGER)
-            .into()
-    } else {
-        Space::new().into()
-    };
+    let err = form.error.as_ref().map(|e| caption(e).color(DANGER));
     column![
         row![
             text_input("DD.MM.YYYY", &form.date_input)

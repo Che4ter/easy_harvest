@@ -7,8 +7,8 @@ use adopt::{adopt_missing, constant};
 pub(crate) use extra_vacation::ExtraVacationForm;
 pub use extra_vacation::ExtraVacationMsg;
 use form::PensumEdit;
+pub use form::{ListEntry, PensumFormError, Row};
 pub(crate) use form::{ListedPensum, PensumForm};
-pub use form::{PensumFormError, Row};
 pub(super) use marks::{
     Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input, mark_outdated,
     mark_superseded, old_carryover, typed_years,
@@ -76,8 +76,8 @@ pub enum PensumMsg {
     Save,
     /// Close the form or the question before a deletion.
     Cancel,
-    /// Ask before the change on the date is deleted.
-    DeleteAsk(Person, Date),
+    /// Ask before the entry is deleted.
+    DeleteAsk(Person, ListEntry),
     Delete(Person, Date),
     /// Read the history file again.
     TryAgain,
@@ -353,8 +353,8 @@ impl EasyHarvest {
             }
             PensumMsg::Save => return self.save_pensum_form(),
             PensumMsg::Cancel => self.pensum.edit = None,
-            PensumMsg::DeleteAsk(who, date) => {
-                self.pensum.edit = Some(PensumEdit::DeleteQuestion(who, date));
+            PensumMsg::DeleteAsk(who, entry) => {
+                self.pensum.edit = Some(PensumEdit::DeleteQuestion(who, entry));
             }
             PensumMsg::Delete(who, date) => return self.delete_pensum_change(who, date),
             PensumMsg::TryAgain => {

@@ -4,7 +4,7 @@ use iced::{Rectangle, window};
 
 use crate::app::drawn::drawn_in;
 use crate::app::tests::team_member;
-use crate::app::{EasyHarvest, ExtraVacationMsg, Message, Page, Person};
+use crate::app::{EasyHarvest, ExtraVacationMsg, Message, Page, Person, StatsMsg};
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
 /// The border has another colour than the card around it.
@@ -28,6 +28,15 @@ async fn a_button_on_a_card_has_a_visible_border() {
         .push(budget);
     app.recompute_project_tracking_summaries();
     app.settings.holiday_task_ids = vec![99];
+    for msg in [
+        StatsMsg::ShowAdjForm,
+        StatsMsg::AdjDateChanged(app.now.date().swiss()),
+        StatsMsg::AdjHoursChanged("2".into()),
+        StatsMsg::AdjReasonChanged("cake".into()),
+        StatsMsg::AdjSubmit,
+    ] {
+        drop(app.update(Message::Stats(msg)));
+    }
     app.vacation.year = app.now.date().year();
     for msg in [
         ExtraVacationMsg::Open(Person::Own),
@@ -43,6 +52,7 @@ async fn a_button_on_a_card_has_a_visible_border() {
         (Page::Team, &["Impersonate"][..]),
         (Page::ProjectTracking, &["Edit", "Hide", "Delete"]),
         (Page::Vacation, &["Delete"]),
+        (Page::Stats, &["Delete"]),
     ] {
         app.page = page;
         let (texts, picture) = drawn_in(app.view(window::Id::unique()), 520.0).await;

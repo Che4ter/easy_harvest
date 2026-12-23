@@ -7,12 +7,12 @@ use iced::{Alignment, Element, Length};
 
 use super::{
     DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, TEXT_MUTED, TEXT_PRIMARY, WARNING, badge,
-    caption, compact_ghost_btn, delete_question, field_label, input_style, outline_btn_sm,
-    primary_btn, section_heading,
+    caption, compact_ghost_btn, delete_question::delete_question, field_label, input_style,
+    outline_btn_sm, primary_btn, section_heading,
 };
 use crate::app::{
-    EasyHarvest, Group, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, Message, PensumForm,
-    PensumMsg, PensumRow, Person, SettingsMsg, percentage_text,
+    EasyHarvest, Group, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListEntry, ListedPensum, Message,
+    PensumForm, PensumMsg, PensumRow, Person, SettingsMsg, percentage_text,
 };
 
 // Fixed widths, so the columns line up whatever buttons a row has. Together with a date and the
@@ -73,7 +73,10 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
     let hours_and_edit = row![value(listed.hours, HOURS_WIDTH), edit]
         .spacing(ROW_GAP)
         .align_y(Alignment::Center);
-    let is_deleting = state.is_deleting_pensum(who, listed.row);
+    let is_deleting = match listed.row {
+        PensumRow::Start => false,
+        PensumRow::From(date) => state.is_asking_to_delete(who, ListEntry::PensumChange(date)),
+    };
     let buttons: Element<Message> = match listed.row {
         PensumRow::Start => hours_and_edit.into(),
         PensumRow::From(date) if is_deleting => delete_question(
@@ -84,7 +87,10 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
             .push(
                 compact_ghost_btn("Delete", DANGER)
                     .width(DELETE_WIDTH)
-                    .on_press(Message::Pensum(PensumMsg::DeleteAsk(who, date))),
+                    .on_press(Message::Pensum(PensumMsg::DeleteAsk(
+                        who,
+                        ListEntry::PensumChange(date),
+                    ))),
             )
             .into(),
     };

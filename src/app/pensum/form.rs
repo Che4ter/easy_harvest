@@ -89,12 +89,20 @@ pub(crate) struct ListedPensum {
     pub(crate) mark: Option<RowMark>,
 }
 
+/// An entry of one of the lists of a person that is deleted only after a question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListEntry {
+    PensumChange(Date),
+    ExtraVacation(u64),
+    Adjustment(u64),
+}
+
 /// What is open on a list of one person; one thing at a time.
 #[derive(Debug, Clone)]
 pub(in crate::app) enum PensumEdit {
     Form(PensumForm),
-    /// The question before a change is deleted.
-    DeleteQuestion(Person, Date),
+    /// The question before an entry is deleted.
+    DeleteQuestion(Person, ListEntry),
     /// The form for extra vacation days, on the vacation page and on the member card.
     ExtraVacation(ExtraVacationForm),
 }
@@ -376,12 +384,19 @@ impl EasyHarvest {
         }
     }
 
-    /// Whether the question before `row` of `who` is deleted is open.
-    pub(crate) fn is_deleting_pensum(&self, who: Person, row: Row) -> bool {
+    /// Whether the question before `entry` of `who` is deleted is open.
+    pub(crate) fn is_asking_to_delete(&self, who: Person, entry: ListEntry) -> bool {
         matches!(
             self.pensum.edit,
-            Some(PensumEdit::DeleteQuestion(of, date)) if of == who && Row::From(date) == row
+            Some(PensumEdit::DeleteQuestion(of, asked)) if of == who && asked == entry
         )
+    }
+
+    /// Closes the question before `entry` of `who` is deleted: it is answered.
+    pub(in crate::app) fn close_delete_question(&mut self, who: Person, entry: ListEntry) {
+        if self.is_asking_to_delete(who, entry) {
+            self.pensum.edit = None;
+        }
     }
 
     /// What the open form or the open question does to the days; `None` when nothing is open and
@@ -406,11 +421,11 @@ impl EasyHarvest {
                 form.apply(&mut after, row, percentage);
                 form.unchanged_text(&hours.pensum, row, percentage)
             }
-            PensumEdit::DeleteQuestion(_, date) => {
+            PensumEdit::DeleteQuestion(_, ListEntry::PensumChange(date)) => {
                 after.changes.remove(date);
                 NO_DAY_CHANGES.to_owned()
             }
-            PensumEdit::ExtraVacation(_) => return None,
+            PensumEdit::DeleteQuestion(..) | PensumEdit::ExtraVacation(_) => return None,
         };
         Some(PensumEffect::of(
             &hours,

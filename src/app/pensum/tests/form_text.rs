@@ -287,7 +287,10 @@ fn the_delete_question_says_which_days_change() {
     let dir = old_folder();
     let mut app = started(dir.path());
     plan(&mut app, SAM, d(2024, 9, 1), 60.0);
-    act(&mut app, PensumMsg::DeleteAsk(SAM, d(2024, 9, 1)));
+    act(
+        &mut app,
+        PensumMsg::DeleteAsk(SAM, ListEntry::PensumChange(d(2024, 9, 1))),
+    );
     assert_eq!(
         effect(&app).unwrap(),
         "past: From 1 September 2024 Sam works 4.1 h per day instead of 4.9 h. All other days stay as they are."
