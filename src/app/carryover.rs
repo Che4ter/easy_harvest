@@ -362,7 +362,11 @@ impl EasyHarvest {
 
     fn run_carryover_job(&mut self, who: Person, repeat: Repeat) -> Task<Message> {
         self.carryover_jobs.stop(who);
-        if !self.can_change_carryover() {
+        self.drop_outdated_follow_up(who);
+        // While bookings are corrected a job would read half of them and remove the mark; the end
+        // of the correction starts one.
+        let is_too_early = who == Person::Own && self.is_correcting_bookings();
+        if is_too_early || !self.can_change_carryover() {
             return Task::none();
         }
         self.refresh_when_outdated(who);

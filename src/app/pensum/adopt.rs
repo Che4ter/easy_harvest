@@ -1,7 +1,9 @@
 //! Loading the pensum history and making entries from the fields of older versions.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
+use super::super::pensum_follow_up::FollowUp;
+use super::super::person::Person;
 use super::HISTORY_UNUSABLE;
 use super::form::PensumEdit;
 use super::marks::basis;
@@ -47,6 +49,8 @@ pub struct PensumState {
     pub(super) own_before: Option<PersonPensum>,
     /// What is open on a list of the settings page. Goes with the history it changes.
     pub(in crate::app) edit: Option<PensumEdit>,
+    /// What was found after the last change of each person. Goes with the history that changed.
+    pub(in crate::app) follow_ups: HashMap<Person, FollowUp>,
 }
 
 impl PensumState {
@@ -73,6 +77,7 @@ impl PensumState {
             unsaved: OldFieldsChanged::default(),
             own_before: None,
             edit: None,
+            follow_ups: HashMap::new(),
         }
     }
 

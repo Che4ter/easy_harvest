@@ -256,6 +256,32 @@ fn without_real_settings_the_form_asks_for_the_profile_first() {
 
 // ── The other computer ───────────────────────────────────────────────────────
 
+/// Whether something changes is decided by what holds now, as the text of the form says it.
+#[test]
+fn a_save_writes_what_the_form_shows_although_the_row_changed_while_it_was_open() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    let date = d(2024, 7, 1);
+    plan(&mut app, Person::Own, date, 60.0);
+    for (typed, elsewhere) in [("60", 70.0), ("50", 50.0)] {
+        act(&mut app, PensumMsg::EditOpen(Person::Own, Row::From(date)));
+        act(&mut app, PensumMsg::PercentageChanged(typed.into()));
+        plan(&mut app, Person::Own, date, elsewhere);
+        let is_same = typed == "50";
+        let text = app.pensum_effect().unwrap().text;
+        assert_eq!(text == "No work day changes.", is_same, "{text}");
+        let before = state_of(dir.path());
+        act(&mut app, PensumMsg::Save);
+        assert!(app.pensum_form(Person::Own).is_none());
+        let share = typed.parse::<f64>().unwrap() / 100.0;
+        assert_eq!(
+            changes(dir.path(), Person::Own),
+            [("2024-07-01".into(), share)]
+        );
+        assert_eq!(state_of(dir.path()) == before, is_same, "{typed}");
+    }
+}
+
 #[test]
 fn a_row_changed_or_deleted_on_another_computer_is_saved_by_its_date() {
     let july = d(2024, 7, 1);

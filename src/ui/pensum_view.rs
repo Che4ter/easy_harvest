@@ -47,6 +47,7 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
             outline_btn_sm("+ Pensum change").on_press(Message::Pensum(PensumMsg::AddOpen(who))),
         ),
     };
+    section = section.push(follow_up(state, who));
     if who != Person::Own {
         let whose = caption("Your entries here do not change this person\u{2019}s own app.");
         section = section.push(Element::from(whose));
@@ -209,6 +210,60 @@ fn outside_notice(state: &EasyHarvest, who: Person) -> Option<Element<'_, Messag
     ]
     .spacing(8)
     .align_y(Alignment::Center);
+    Some(notice.into())
+}
+
+/// What to look at after the last change of `who`; nothing when nothing was found.
+fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
+    let found = state.pensum_follow_up(who)?;
+    let line = |content: String, color| {
+        let line = text(content).font(FONT_REGULAR).size(12).color(color);
+        Element::from(line)
+    };
+    let list = |heading: &str, lines: Vec<String>| {
+        (!lines.is_empty()).then(|| {
+            let lines = lines.into_iter().map(|content| line(content, TEXT_PRIMARY));
+            column![line(heading.to_owned(), WARNING)]
+                .extend(lines)
+                .spacing(4)
+        })
+    };
+    let bookings = list(
+        "Vacation that is still booked with the old hours:",
+        found.bookings,
+    );
+    let by_hand = list(
+        "Entered by hand in the years this change affects. Check whether it is still right:",
+        found.by_hand,
+    );
+    let problems = (!found.problems.is_empty()).then(|| {
+        let problems = found.problems.into_iter();
+        Column::with_children(problems.map(|p| line(p, DANGER))).spacing(4)
+    });
+    let buttons = found.running.is_none().then(|| {
+        let again = Message::Pensum(PensumMsg::ReadBookingsAgain(who));
+        row![
+            Space::new().width(Length::Fill),
+            outline_btn_sm("Close").on_press(Message::Pensum(PensumMsg::CloseFollowUp(who))),
+            found
+                .can_try_again
+                .then(|| outline_btn_sm("Try again").on_press(again)),
+            found.correct.map(|label| {
+                primary_btn(label).on_press(Message::Pensum(PensumMsg::CorrectBookings))
+            }),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+    });
+    let notice = column![
+        bookings,
+        problems,
+        found.hint.map(caption),
+        by_hand,
+        found.running.map(caption),
+        buttons,
+    ]
+    .spacing(8);
     Some(notice.into())
 }
 

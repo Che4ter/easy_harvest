@@ -566,7 +566,7 @@ pub fn toggle_inactive_style(radius: f32) -> button::Style {
 // ── Button factories ─────────────────────────────────────────────────────────
 
 /// Regular primary — `FONT_SEMIBOLD` 13, white on accent, padding [8, 18].
-pub fn primary_btn(label: &str) -> button::Button<'_, Message> {
+pub fn primary_btn<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
     button(text(label).font(FONT_SEMIBOLD).size(13).color(Color::WHITE))
         .style(accent_btn_style)
         .padding([8, 18])

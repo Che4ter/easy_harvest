@@ -4,9 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-use crate::holidays::PublicHoliday;
+use crate::holidays::{PublicHoliday, swiss_public_holidays};
+use crate::models::TimeEntry;
 use crate::stats::working_days_in_range;
 use crate::time::Date;
+
+/// Hours that differ by no more than this are the same: Harvest keeps two decimals, and two booked
+/// halves can exceed the full day by this much.
+pub const ROUNDING_HOURS: f64 = 0.02;
 
 /// A share of the full-time hours, above 0 and at most 1 (1 to 100 % on screen).
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize)]
@@ -207,12 +212,66 @@ impl WorkHours {
     }
 }
 
+/// A vacation booking that has the hours of an earlier pensum.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StaleBooking {
+    pub entry_id: i64,
+    pub date: Date,
+    /// The hours in Harvest.
+    pub booked: f64,
+    /// The hours the same part of a day has now.
+    pub correct: f64,
+    pub is_locked: bool,
+}
+
+/// The hours vacation of `booked` hours on `date` should have with `after`: a full day of `before`
+/// becomes a full day, a half day a half day. `None` for any other booking, for a date that
+/// expected no work, and when the hours are right already.
+fn corrected_hours(date: Date, booked: f64, before: &WorkHours, after: &WorkHours) -> Option<f64> {
+    let is_same = |a: f64, b: f64| (a - b).abs() <= ROUNDING_HOURS;
+    let holidays = swiss_public_holidays(date.year());
+    if before.target(date, &holidays) <= 0.0 {
+        return None;
+    }
+    let full_day = [true, false]
+        .into_iter()
+        .find(|&full_day| is_same(before.vacation_hours(date, full_day, &holidays), booked))?;
+    let correct = after.vacation_hours(date, full_day, &holidays);
+    (!is_same(correct, booked)).then_some(correct)
+}
+
+/// The vacation among `entries` that was booked with the hours of `before`, by date.
+///
+/// `task_ids` are the vacation tasks. A running entry is left out: its hours still grow.
+pub fn stale_bookings(
+    entries: &[TimeEntry],
+    task_ids: &[i64],
+    before: &WorkHours,
+    after: &WorkHours,
+) -> Vec<StaleBooking> {
+    let mut stale: Vec<_> = entries
+        .iter()
+        .filter(|entry| task_ids.contains(&entry.task.id) && !entry.is_running)
+        .filter_map(|entry| {
+            let date = Date::parse_iso(&entry.spent_date)?;
+            Some(StaleBooking {
+                entry_id: entry.id,
+                date,
+                booked: entry.hours,
+                correct: corrected_hours(date, entry.hours, before, after)?,
+                is_locked: entry.is_locked,
+            })
+        })
+        .collect();
+    stale.sort_by_key(|booking| (booking.date, booking.entry_id));
+    stale
+}
+
 #[cfg(test)]
 mod tests {
     use serde::{Deserialize, Serialize};
 
     use super::*;
-    use crate::holidays::swiss_public_holidays;
 
     fn date(month: u32, day: u32) -> Date {
         Date::new(2026, month, day).unwrap()
@@ -452,5 +511,108 @@ mod tests {
                 period(Some(date(6, 1)), None, 1.0, 0.6),
             ]
         );
+    }
+
+    const VACATION: i64 = 99;
+
+    fn vacation(id: i64, date: Date, hours: f64) -> TimeEntry {
+        let date = date.iso();
+        serde_json::from_value(serde_json::json!({
+            "id": id, "spent_date": date, "hours": hours, "hours_without_timer": null,
+            "rounded_hours": null, "notes": null, "is_locked": false, "is_running": false,
+            "is_billed": false, "timer_started_at": null,
+            "project": { "id": 10, "name": "P", "code": null },
+            "task": { "id": VACATION, "name": "T" },
+            "client": { "id": 1, "name": "C" },
+            "user": { "id": 1, "name": null },
+            "created_at": "x", "updated_at": "x"
+        }))
+        .unwrap()
+    }
+
+    /// The stale bookings of `entries` as id, booked and correct hours.
+    fn stale(entries: &[TimeEntry], before: &WorkHours, after: &WorkHours) -> Vec<(i64, f64, f64)> {
+        let found = stale_bookings(entries, &[VACATION], before, after);
+        let rounded = |hours: f64| (hours * 1000.0).round() / 1000.0;
+        let found = found.into_iter();
+        found
+            .map(|b| (b.entry_id, b.booked, rounded(b.correct)))
+            .collect()
+    }
+
+    #[test]
+    fn a_full_day_becomes_a_full_day_and_a_half_day_a_half_day() {
+        let (before, after) = (hours(1.0, &[]), hours(1.0, &[(date(8, 4), 0.8)]));
+        let entries = [
+            vacation(1, date(8, 3), 8.2), // the day before the change
+            vacation(2, date(8, 4), 8.2),
+            vacation(3, date(8, 5), 4.1),
+            vacation(4, date(12, 24), 4.1), // half holiday: full and half are the same
+        ];
+        let expected = [(2, 8.2, 6.56), (3, 4.1, 3.28), (4, 4.1, 3.28)];
+        assert_eq!(stale(&entries, &before, &after), expected);
+    }
+
+    #[test]
+    fn hours_that_are_no_part_of_an_old_day_stay() {
+        let (before, after) = (hours(1.0, &[]), hours(0.8, &[]));
+        let entries = [
+            vacation(1, date(8, 3), 3.0),
+            vacation(2, date(8, 3), 8.17),
+            vacation(3, date(8, 3), 8.23),
+            vacation(4, date(8, 3), 6.56), // at the new hours already
+            vacation(5, date(8, 3), 3.28),
+            vacation(6, date(8, 1), 8.2),   // Saturday
+            vacation(7, date(12, 25), 4.1), // holiday
+            vacation(8, date(12, 24), 8.2), // more than the half holiday expects
+        ];
+        assert_eq!(stale(&entries, &before, &after), []);
+    }
+
+    #[test]
+    fn two_decimals_of_harvest_count_as_the_same_hours() {
+        // 5.125 h a day before, which Harvest stores as 5.13 h.
+        let (before, after) = (hours(0.625, &[]), hours(0.8, &[]));
+        let booked = [vacation(1, date(8, 3), 5.13), vacation(2, date(8, 4), 2.56)];
+        let expected = [(1, 5.13, 6.56), (2, 2.56, 3.28)];
+        assert_eq!(stale(&booked, &before, &after), expected);
+        assert_eq!(stale(&booked, &after, &before), []);
+        // Another pensum that gives the same two decimals leaves nothing to correct.
+        let same = hours(0.6255, &[]);
+        assert_eq!(stale(&booked, &before, &same), []);
+    }
+
+    #[test]
+    fn half_as_much_or_twice_as_much_keeps_the_part_of_the_day_booked_before() {
+        let (full, half) = (hours(1.0, &[]), hours(0.5, &[]));
+        let entries = [
+            vacation(1, date(8, 3), 8.2),
+            vacation(2, date(8, 4), 4.1),
+            vacation(3, date(8, 5), 2.05),
+        ];
+        let less = [(1, 8.2, 4.1), (2, 4.1, 2.05)];
+        assert_eq!(stale(&entries, &full, &half), less);
+        let more = [(2, 4.1, 8.2), (3, 2.05, 4.1)];
+        assert_eq!(stale(&entries, &half, &full), more);
+    }
+
+    #[test]
+    fn only_finished_entries_on_vacation_tasks_count_and_locked_ones_say_so() {
+        let (before, after) = (hours(1.0, &[]), hours(0.8, &[]));
+        let mut other_task = vacation(1, date(8, 3), 8.2);
+        other_task.task.id = 1;
+        let mut running = vacation(2, date(8, 3), 8.2);
+        running.is_running = true;
+        let mut locked = vacation(3, date(8, 5), 8.2);
+        locked.is_locked = true;
+        let open = vacation(4, date(8, 4), 8.2);
+        let entries = [other_task, running, locked, open];
+        let found = stale_bookings(&entries, &[VACATION], &before, &after);
+        let found: Vec<_> = found
+            .iter()
+            .map(|b| (b.entry_id, b.date, b.is_locked))
+            .collect();
+        assert_eq!(found, [(4, date(8, 4), false), (3, date(8, 5), true)]);
+        assert!(stale_bookings(&entries, &[], &before, &after).is_empty());
     }
 }

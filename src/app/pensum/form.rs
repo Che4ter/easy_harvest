@@ -332,7 +332,7 @@ impl PensumEffect {
 }
 
 impl EasyHarvest {
-    fn first_work_day(&self, who: Person) -> Option<Date> {
+    pub(in crate::app) fn first_work_day(&self, who: Person) -> Option<Date> {
         let (settings, _) = old_carryover(who, &self.settings, &self.team_settings)?;
         settings.first_work_day
     }
@@ -437,11 +437,13 @@ impl EasyHarvest {
     /// Saves what `form` says. Nothing is written when it changes nothing.
     fn store_pensum_form(&mut self, form: &PensumForm) -> Result<Task<Message>, PensumSaveError> {
         let who = form.who;
-        let checked = form.checked(&self.work_hours(who).pensum, self.first_work_day(who))?;
-        if form.edited == Some(checked) {
+        let before = self.work_hours(who);
+        let (row, percentage) = form.checked(&before.pensum, self.first_work_day(who))?;
+        let mut after = before.pensum.clone();
+        form.apply(&mut after, row, percentage);
+        if after == before.pensum {
             return Ok(Task::none());
         }
-        let (row, percentage) = checked;
         self.change_history(|history| {
             if let Some(person) = entry_mut(history, who) {
                 form.apply(&mut person.pensum, row, percentage);
@@ -450,11 +452,12 @@ impl EasyHarvest {
         if self.person_pensum(who).is_none() {
             return Err(PensumSaveError::NoProfile);
         }
-        Ok(self.follow_changed_pensum(who))
+        Ok(self.follow_changed_pensum(who, before))
     }
 
     /// Deletes the change of `who` on `date`; when that cannot be saved the banner says why.
     pub(super) fn delete_pensum_change(&mut self, who: Person, date: Date) -> Task<Message> {
+        let before = self.work_hours(who);
         let is_deleted = self.change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.pensum.changes.remove(&date);
@@ -464,15 +467,17 @@ impl EasyHarvest {
             return Task::none();
         }
         self.pensum.edit = None;
-        self.follow_changed_pensum(who)
+        self.follow_changed_pensum(who, before)
     }
 
-    /// After a saved change: the old fields and the figures on screen follow, and the
-    /// carryovers it makes wrong are calculated again.
-    fn follow_changed_pensum(&mut self, who: Person) -> Task<Message> {
+    /// After a saved change of `who`, whose hours were `before`: the old fields and the figures on
+    /// screen follow, the carryovers it makes wrong are calculated again, and what else no longer
+    /// fits is looked for.
+    fn follow_changed_pensum(&mut self, who: Person, before: WorkHours) -> Task<Message> {
         self.copy_pensum_to_old_fields();
         self.recompute_expected_hours();
         self.recompute_vacation_summary();
-        self.start_carryover_job(who)
+        let job = self.start_carryover_job(who);
+        Task::batch([job, self.start_follow_up(who, before)])
     }
 }

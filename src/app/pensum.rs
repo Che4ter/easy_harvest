@@ -18,9 +18,9 @@ pub(super) use marks::{
 use super::profile::percentage_text;
 use super::startup::append_banner_once;
 use super::stores::save_store;
-use super::{EasyHarvest, Message, Page, Person, Task, append_banner};
+use super::{Correction, EasyHarvest, Message, Page, Person, Task, append_banner};
 use easy_harvest_core::holidays::YearCarryover;
-use easy_harvest_core::pensum::{Percentage, WorkHours};
+use easy_harvest_core::pensum::{Percentage, StaleBooking, WorkHours};
 use easy_harvest_core::state::pensum_history::{ComputedCarryover, PensumHistory, PersonPensum};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
@@ -80,6 +80,14 @@ pub enum PensumMsg {
     StartNew,
     /// Keep the history although an older version changed the person's pensum.
     IgnoreOutside(Person),
+    /// The vacation with the old hours after a change of the person, with the number of the
+    /// request.
+    BookingsRead(Person, u64, Result<Vec<StaleBooking>, String>),
+    ReadBookingsAgain(Person),
+    /// Give the listed bookings of the signed-in user their new hours in Harvest.
+    CorrectBookings,
+    BookingsCorrected(u64, Correction),
+    CloseFollowUp(Person),
 }
 
 pub(super) fn is_same(a: f64, b: f64) -> bool {
@@ -528,6 +536,15 @@ impl EasyHarvest {
                 return self.show_with_history();
             }
             PensumMsg::IgnoreOutside(who) => self.ignore_outside(who),
+            PensumMsg::BookingsRead(who, number, found) => {
+                self.on_bookings_read(who, number, found);
+            }
+            PensumMsg::ReadBookingsAgain(who) => return self.read_bookings_again(who),
+            PensumMsg::CorrectBookings => return self.correct_bookings(),
+            PensumMsg::BookingsCorrected(number, correction) => {
+                return self.on_bookings_corrected(number, correction);
+            }
+            PensumMsg::CloseFollowUp(who) => self.close_follow_up(who),
         }
         Task::none()
     }

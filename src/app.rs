@@ -56,6 +56,7 @@ mod entry_save;
 mod harvest_stub;
 mod midnight;
 mod pensum;
+mod pensum_follow_up;
 mod person;
 mod profile;
 mod project_tracking;
@@ -88,6 +89,7 @@ pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
 pub use midnight::MidnightState;
 pub(crate) use pensum::{HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, PensumForm};
 pub use pensum::{PensumFormError, PensumMsg, PensumState, Row as PensumRow};
+pub use pensum_follow_up::Correction;
 pub use person::Person;
 pub(crate) use profile::percentage_text;
 pub use project_tracking::{
@@ -340,6 +342,9 @@ pub struct EasyHarvest {
     /// state, so it keeps counting when that state is rebuilt (disconnect,
     /// data folder change) and stale in-flight results can't match.
     pub managed_budgets_gen: u64,
+    /// Generation for the bookings looked for after a pensum change. Here, not on the pensum
+    /// state, for the same reason.
+    follow_up_gen: u64,
     carryover_jobs: carryover::CarryoverJobs,
 
     // Sub-states
@@ -550,6 +555,7 @@ impl EasyHarvest {
             stats_gen: 0,
             project_tracking_gen: 0,
             managed_budgets_gen: 0,
+            follow_up_gen: 0,
             carryover_jobs: carryover::CarryoverJobs::default(),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
@@ -732,6 +738,7 @@ impl EasyHarvest {
             stats_gen: 0,
             project_tracking_gen: 0,
             managed_budgets_gen: 0,
+            follow_up_gen: 0,
             carryover_jobs: carryover::CarryoverJobs::default(),
             settings_form: SettingsFormState::new(today.year()),
             template_form: TemplateFormState::default(),

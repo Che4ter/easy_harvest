@@ -50,7 +50,7 @@ not known, a page load asks for it first, and its arrival loads the open page.
 `start_carryover_job` (`src/app/carryover.rs`) is the one way a carryover is calculated: at
 start, when the year changes while the app runs, after a change of the data folder, after a change
 of the pensum, the first work day or the full-time week, after a carryover was typed or deleted,
-and for "Recalculate All". One job per person reads all years it needs in one task, in order, each
+after vacation bookings were corrected, and for "Recalculate All". One job per person reads all years it needs in one task, in order, each
 continuing from the one before; `years_to_compute` says which. Members are calculated only in team
 lead mode and one after the other, so the 100 requests Harvest allows in 15 seconds last; a 429 is
 waited for by the client.
@@ -74,6 +74,30 @@ the settings thus counts from the current year on; only "Recalculate All" and de
 use it for past years.
 
 Until the answer arrives the old values are shown with "Carryover is being updated".
+
+## After a pensum change
+
+Saving or deleting a change in the pensum list also starts a search for what no longer fits
+(`start_follow_up` in `src/app/pensum_follow_up.rs`). It reads the entries from the first changed
+day, not before the first work day, to the end of next year, one year after the other.
+`stale_bookings` in core finds the vacation that has a full or half day of the old hours. The list
+of the person names it by run of days, together with the manual adjustments and the typed carryovers
+from the first changed year on. It is kept in memory only.
+
+1. "Correct ... bookings in Harvest" exists for the user's own bookings, not while a member is
+   viewed. The message names no person, so nothing can be sent for a member.
+2. Before the first request the earliest past year is marked with `recalculate_from` and a running
+   carryover job is stopped. Until the correction ends no job runs for the user. So the carryover
+   follows also when the correction or the app ends early.
+3. `correct` reads the bookings again and sends those that are still as listed and not locked, one
+   after the other, only with their hours. It stops at the first error, reads once more and shows
+   what is left with the reason.
+4. A booking that was sent is not listed again once it has its new hours: at half or twice the
+   pensum they are a half or a full day of the old one.
+
+What was found belongs to the hours it was read for. A later save, other weekly hours, a change of
+another computer, log out, another data folder and removing the member drop it and stop its
+requests. After an error while reading, the list shows the reason with "Try again".
 
 ## The first message after midnight
 

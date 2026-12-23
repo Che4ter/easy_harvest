@@ -338,6 +338,7 @@ impl EasyHarvest {
         self.team.adjustment_forms.remove(&id);
         self.team.first_work_day_inputs.remove(&id);
         self.close_pensum_edit_of(Person::Member(id));
+        self.pensum.follow_ups.remove(&Person::Member(id));
         self.carryover_jobs.stop(Person::Member(id));
         self.invalidate_project_tracking_entries();
         // Delegate to the real exit path: clearing the flag alone would

@@ -5,7 +5,7 @@ use super::{
     CreateTimeEntry, EasyHarvest, Message, Person, Task, TimeEntry, VacationForm, VacationMsg,
 };
 use easy_harvest_core::holidays::swiss_public_holidays;
-use easy_harvest_core::pensum::WorkHours;
+use easy_harvest_core::pensum::{ROUNDING_HOURS, WorkHours};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestClient;
@@ -13,9 +13,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
 mod tests;
-
-/// Harvest keeps two decimals, so two booked halves can exceed the full day by this much.
-const ROUNDING_HOURS: f64 = 0.02;
 
 /// Why a vacation booking range was rejected. `Display` is the text the form shows.
 #[derive(Debug, thiserror::Error)]
