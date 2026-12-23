@@ -94,11 +94,9 @@ impl EasyHarvest {
             col = col.push(unsubmitted_banner(self));
         }
 
-        let update = if self.is_update_waiting_for_form() {
-            Some(update_strip(
-                UPDATE_WAITS.into(),
-                Some(("Restart now", true)),
-            ))
+        let update = if self.is_update_ready() {
+            let text = ready_text(self.page_with_form().as_ref());
+            Some(update_strip(text, Some(("Restart now", true))))
         } else {
             update_banner(&self.update_state)
         };
@@ -171,6 +169,20 @@ const NAV_COLUMNS: usize = 4;
 const NAV_LINE_WITH_TEAM: f32 = 495.0;
 const NAV_LINE: f32 = 444.0;
 
+/// How the button of `page` and every text about it call it.
+const fn page_name(page: &Page) -> &'static str {
+    match page {
+        Page::Day => "Day",
+        Page::Vacation => "Vacation",
+        Page::Stats => "Overtime",
+        Page::Billable => "Billable",
+        Page::ProjectTracking => "Projects",
+        Page::Bookings => "Bookings",
+        Page::Team => "Team",
+        Page::Settings => "Settings",
+    }
+}
+
 /// The pages, and the settings on the right: on one line where they fit, else in two lines of
 /// equal buttons.
 fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element<'static, Message> {
@@ -178,28 +190,27 @@ fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element
     let bar = iced::widget::responsive(move |space| {
         // The second value: only for the user's own data.
         let mut pages = vec![
-            ("Day", Page::Day, false),
-            ("Vacation", Page::Vacation, false),
-            ("Overtime", Page::Stats, false),
-            ("Billable", Page::Billable, true),
-            ("Projects", Page::ProjectTracking, true),
-            ("Bookings", Page::Bookings, true),
+            (Page::Day, false),
+            (Page::Vacation, false),
+            (Page::Stats, false),
+            (Page::Billable, true),
+            (Page::ProjectTracking, true),
+            (Page::Bookings, true),
         ];
         if team_lead_mode {
-            pages.push(("Team", Page::Team, false));
+            pages.push((Page::Team, false));
         }
-        let button_of = |(label, page, is_own_only): (&'static str, Page, bool),
-                         width: iced::Length| {
+        let button_of = |(page, is_own_only): (Page, bool), width: iced::Length| {
             let disabled = is_own_only && impersonating;
             let style = nav_button_style(page == current, disabled);
-            let label = text(label).font(FONT_MEDIUM).size(13);
+            let label = text(page_name(&page)).font(FONT_MEDIUM).size(13);
             button(container(label).center_x(width))
                 .style(move |_, _| style)
                 .padding(NAV_BUTTON_PADDING)
                 .width(width)
                 .on_press_maybe((!disabled).then_some(Message::Nav(NavMsg::PageChanged(page))))
         };
-        let settings = ("Settings", Page::Settings, false);
+        let settings = (Page::Settings, false);
         let needed = if team_lead_mode {
             NAV_LINE_WITH_TEAM
         } else {
@@ -346,8 +357,16 @@ fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
     )
 }
 
-/// What the banner says while a downloaded version waits for a form.
-const UPDATE_WAITS: &str = "The update is ready. The app restarts when the open form is closed.";
+/// What the banner says while a downloaded version waits: for the form that is open on `page`, or
+/// for the user.
+fn ready_text(page: Option<&Page>) -> String {
+    match page.map(page_name) {
+        Some(page) => format!(
+            "The update is ready. Close the form on {page}, or restart now and lose what is typed."
+        ),
+        None => "The update is ready.".to_owned(),
+    }
+}
 
 /// What the update banner says; `None` without a banner.
 fn update_text(state: &UpdateState) -> Option<String> {

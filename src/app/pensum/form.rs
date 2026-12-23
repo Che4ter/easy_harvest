@@ -5,7 +5,8 @@ use super::super::person::hours_at;
 use super::super::profile::{is_plausible_year, parse_percentage};
 use super::extra_vacation::{ExtraVacationError, ExtraVacationForm};
 use super::{
-    EasyHarvest, HistorySaveError, Message, Person, Task, entry_mut, old_carryover, percentage_text,
+    EasyHarvest, HistorySaveError, Message, Page, Person, Task, entry_mut, old_carryover,
+    percentage_text,
 };
 use crate::ui::month_name;
 use easy_harvest_core::pensum::{ChangedPeriod, Pensum, PensumChange, Percentage, WorkHours};
@@ -530,6 +531,18 @@ impl EasyHarvest {
             input(form);
             form.error = None;
         }
+    }
+
+    /// The page on which such a form is open. Those of members are shown in team lead mode only.
+    pub(in crate::app) fn page_with_pensum_edit(&self) -> Option<Page> {
+        let (who, page) = match self.pensum.edit.as_ref()? {
+            PensumEdit::Form(form) => (form.who, Page::Settings),
+            PensumEdit::ExtraVacation(form) if form.who == Person::Own => {
+                (form.who, Page::Vacation)
+            }
+            PensumEdit::ExtraVacation(form) => (form.who, Page::Settings),
+        };
+        (who == Person::Own || self.settings.team_lead_mode).then_some(page)
     }
 
     /// Closes what is open on a list of `who`, who is not in the team any more. Returns whether
