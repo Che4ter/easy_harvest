@@ -635,7 +635,7 @@ pub fn outline_btn(label: &str) -> button::Button<'_, Message> {
 }
 
 /// Compact outline button — `FONT_MEDIUM` 12, `TEXT_MUTED`, bordered, padding [8, 12].
-pub fn outline_btn_sm(label: &str) -> button::Button<'_, Message> {
+pub fn outline_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
     button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED))
         .style(outline_btn_style)
         .padding([8, 12])

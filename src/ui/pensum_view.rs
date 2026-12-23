@@ -11,7 +11,7 @@ use super::{
     primary_btn, section_heading,
 };
 use crate::app::{
-    EasyHarvest, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, Message, PensumForm,
+    EasyHarvest, Group, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, Message, PensumForm,
     PensumMsg, PensumRow, Person, SettingsMsg, percentage_text,
 };
 
@@ -232,6 +232,16 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
         "Vacation that is still booked with the old hours:",
         found.bookings,
     );
+    let unsure = found.unsure.into_iter().map(|group| {
+        let button = group.correct.map(|(label, group)| {
+            let correct = Message::Pensum(PensumMsg::CorrectBookings(group));
+            let button = outline_btn_sm(label).on_press(correct);
+            row![Space::new().width(Length::Fill), button]
+        });
+        let bookings = list(&group.reason, group.bookings);
+        column![bookings, button].spacing(4).into()
+    });
+    let unsure = (unsure.len() > 0).then(|| Column::with_children(unsure).spacing(12));
     let by_hand = list(
         "Entered by hand in the years this change affects. Check whether it is still right:",
         found.by_hand,
@@ -249,7 +259,8 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
                 .can_try_again
                 .then(|| outline_btn_sm("Try again").on_press(again)),
             found.correct.map(|label| {
-                primary_btn(label).on_press(Message::Pensum(PensumMsg::CorrectBookings))
+                primary_btn(label)
+                    .on_press(Message::Pensum(PensumMsg::CorrectBookings(Group::Sure)))
             }),
         ]
         .spacing(8)
@@ -257,6 +268,7 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
     });
     let notice = column![
         bookings,
+        unsure,
         problems,
         found.hint.map(caption),
         by_hand,

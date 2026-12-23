@@ -2,16 +2,21 @@
 //! which the user can correct in Harvest, and what was entered by hand in the years it affects.
 
 use super::pensum::{entry_mut, mark_from, typed_years};
-use super::person::vacation_text;
-use super::{EasyHarvest, HarvestClient, Message, Page, PensumMsg, Person, Task, UpdateTimeEntry};
-use easy_harvest_core::holidays::{YearCarryover, swiss_public_holidays};
+use super::{
+    EasyHarvest, HarvestClient, Message, Page, PensumMsg, Person, Task, TimeEntry, UpdateTimeEntry,
+};
+use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{ROUNDING_HOURS, StaleBooking, WorkHours, stale_bookings};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::time::Date;
 use std::collections::BTreeMap;
 
+mod listed;
 #[cfg(test)]
 mod tests;
+
+pub use listed::Group;
+use listed::{ListedFollowUp, by_hand_lines, open_bookings};
 
 const NOT_CONNECTED: &str = "Harvest is not connected yet";
 
@@ -24,19 +29,31 @@ enum State {
     Listed(Vec<StaleBooking>),
     /// With the list as it was when the correction started.
     Correcting(Vec<StaleBooking>),
+    /// The hours were changed in another way since. Nothing is shown until the next saved change
+    /// compares with the earlier hours again.
+    Outdated,
 }
 
-/// What is known after one saved change of one person. It is not stored.
+/// The hours a correction sent for a booking.
+#[derive(Debug, Clone, Copy)]
+struct Corrected {
+    hours: f64,
+    /// How many earlier hours there were. With the hours sent the booking has nothing to do with
+    /// those any more, although it can be a full or half day of them again.
+    settled: usize,
+}
+
+/// What is known after the saved changes of one person. It is not stored.
 #[derive(Debug)]
 pub(super) struct FollowUp {
     /// The number of its last request; an answer with another one is dropped.
     number: u64,
-    before: WorkHours,
+    /// The hours before each change since the last list that was finished or closed, newest first.
+    before: Vec<WorkHours>,
     after: WorkHours,
     state: State,
-    /// The bookings a correction was sent for, as they were. Their new hours can be a full or
-    /// half day of the old pensum again, and must not be corrected a second time.
-    sent: Vec<StaleBooking>,
+    /// By entry.
+    corrected: BTreeMap<i64, Corrected>,
     /// Why the last correction stopped.
     stopped: Option<String>,
     /// Dropping it stops the requests.
@@ -46,8 +63,8 @@ pub(super) struct FollowUp {
 /// What a correction did.
 #[derive(Debug, Clone)]
 pub struct Correction {
-    /// The bookings it sent, also one that failed: Harvest may have changed it all the same.
-    sent: Vec<StaleBooking>,
+    /// The entries it sent, also one that failed: Harvest may have changed it all the same.
+    sent: Vec<(i64, Corrected)>,
     stopped: Option<String>,
     /// What Harvest holds after it.
     left: Result<Vec<StaleBooking>, String>,
@@ -61,34 +78,9 @@ struct Reading {
     /// One range per year, in order.
     years: Vec<(Date, Date)>,
     task_ids: Vec<i64>,
-    before: WorkHours,
+    before: Vec<WorkHours>,
     after: WorkHours,
-    sent: Vec<StaleBooking>,
-}
-
-/// What the list of a person shows about their last change.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct ListedFollowUp {
-    pub(crate) bookings: Vec<String>,
-    /// Adjustments and typed carryovers.
-    pub(crate) by_hand: Vec<String>,
-    pub(crate) problems: Vec<String>,
-    /// What runs now; until it ends there is nothing to press.
-    pub(crate) running: Option<&'static str>,
-    pub(crate) can_try_again: bool,
-    /// The button that corrects the bookings.
-    pub(crate) correct: Option<String>,
-    /// Why there is no such button although bookings could be corrected.
-    pub(crate) hint: Option<&'static str>,
-}
-
-/// Neighbouring days with the same text.
-struct Run {
-    first: Date,
-    last: Date,
-    booked: String,
-    correct: String,
-    is_locked: bool,
+    corrected: BTreeMap<i64, Corrected>,
 }
 
 /// From `first` to the end of next year, one range per year.
@@ -99,17 +91,15 @@ fn years_since(first: Date, today: Date) -> Vec<(Date, Date)> {
         .collect()
 }
 
-fn open_bookings(bookings: &[StaleBooking]) -> impl Iterator<Item = &StaleBooking> {
-    bookings.iter().filter(|booking| !booking.is_locked)
-}
-
 impl Reading {
-    /// Whether `booking` has the hours a correction sent for it.
-    fn is_corrected(&self, booking: &StaleBooking) -> bool {
-        self.sent.iter().any(|sent| {
-            sent.entry_id == booking.entry_id
-                && (sent.correct - booking.booked).abs() <= ROUNDING_HOURS
-        })
+    /// The earlier hours `entry` can still have.
+    fn hours_before(&self, entry: &TimeEntry) -> &[WorkHours] {
+        let corrected = self.corrected.get(&entry.id);
+        let settled = corrected
+            .filter(|corrected| (corrected.hours - entry.hours).abs() <= ROUNDING_HOURS)
+            .map_or(0, |corrected| corrected.settled);
+        let newer = self.before.len().saturating_sub(settled);
+        self.before.get(..newer).unwrap_or_default()
     }
 
     /// Reads the years one after the other.
@@ -120,24 +110,25 @@ impl Reading {
                 .list_all_time_entries(user_id, &from.iso(), &to.iso())
                 .await
                 .map_err(|e| super::report(&e))?;
-            let stale = stale_bookings(&entries, &self.task_ids, &self.before, &self.after);
-            found.extend(
-                stale
-                    .into_iter()
-                    .filter(|booking| !self.is_corrected(booking)),
-            );
+            let before = |entry: &TimeEntry| self.hours_before(entry);
+            found.extend(stale_bookings(
+                &entries,
+                &self.task_ids,
+                before,
+                &self.after,
+            ));
         }
         Ok(found)
     }
 }
 
-/// Reads the bookings again, corrects those that are still as `listed`, one after the other up to
+/// Reads the bookings again, corrects those that are still as `pressed`, one after the other up to
 /// the first error, and reads what is left.
 async fn correct(
     client: &HarvestClient,
     user_id: i64,
     mut reading: Reading,
-    listed: &[StaleBooking],
+    pressed: &[StaleBooking],
 ) -> Correction {
     let mut correction = Correction {
         sent: Vec::new(),
@@ -147,15 +138,17 @@ async fn correct(
     let Ok(now) = &correction.left else {
         return correction;
     };
-    for booking in open_bookings(now).filter(|booking| listed.contains(booking)) {
+    for (booking, hours) in open_bookings(now).filter(|(booking, _)| pressed.contains(booking)) {
         let update = UpdateTimeEntry {
             project_id: None,
             task_id: None,
             spent_date: None,
-            hours: Some(booking.correct),
+            hours: Some(hours),
             notes: None,
         };
-        correction.sent.push(booking.clone());
+        let settled = reading.before.len();
+        let corrected = Corrected { hours, settled };
+        correction.sent.push((booking.entry_id, corrected));
         if let Err(e) = client.update_time_entry(booking.entry_id, &update).await {
             let date = booking.date.swiss();
             let cause = super::report(&e);
@@ -164,103 +157,16 @@ async fn correct(
         }
     }
     if !correction.sent.is_empty() {
-        reading.sent.extend(correction.sent.iter().cloned());
+        reading.corrected.extend(correction.sent.iter().copied());
         correction.left = reading.run(client, user_id).await;
     }
+    let is_pressed = |id| pressed.iter().any(|booking| booking.entry_id == id);
+    if let Ok(left) = &correction.left
+        && !open_bookings(left).any(|(booking, _)| is_pressed(booking.entry_id))
+    {
+        correction.stopped = None;
+    }
     correction
-}
-
-/// Both hours with one decimal, or with two when one does not tell them apart.
-fn hours_texts(booked: f64, correct: f64) -> (String, String) {
-    let short = (format!("{booked:.1} h"), format!("{correct:.1} h"));
-    if short.0 == short.1 {
-        (format!("{booked:.2} h"), format!("{correct:.2} h"))
-    } else {
-        short
-    }
-}
-
-impl Run {
-    fn of(booking: &StaleBooking) -> Self {
-        let (booked, correct) = hours_texts(booking.booked, booking.correct);
-        Self {
-            first: booking.date,
-            last: booking.date,
-            booked,
-            correct,
-            is_locked: booking.is_locked,
-        }
-    }
-
-    /// Whether `next` has the same text and no work day lies between the two.
-    fn continues_with(&self, next: &Self, hours: &WorkHours) -> bool {
-        let is_work_day = |day: Date| hours.target(day, &swiss_public_holidays(day.year())) > 0.0;
-        let mut between = std::iter::successors(self.last.add_days(1), |day| day.add_days(1))
-            .take_while(|&day| day < next.first);
-        self.last < next.first
-            && (&self.booked, &self.correct, self.is_locked)
-                == (&next.booked, &next.correct, next.is_locked)
-            && !between.any(is_work_day)
-    }
-}
-
-impl std::fmt::Display for Run {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (booked, correct) = (&self.booked, &self.correct);
-        if self.first == self.last {
-            write!(f, "{}: {booked}, now {correct}", self.first.swiss())?;
-        } else {
-            let (first, last) = (self.first.swiss(), self.last.swiss());
-            write!(f, "{first} to {last}: {booked} per day, now {correct}")?;
-        }
-        if self.is_locked {
-            f.write_str(" (locked in Harvest)")?;
-        }
-        Ok(())
-    }
-}
-
-/// One line per run of days in `bookings`, which are sorted by date. Days off do not end a run.
-fn booking_lines(bookings: &[StaleBooking], hours: &WorkHours) -> Vec<String> {
-    let mut runs: Vec<Run> = Vec::new();
-    for next in bookings.iter().map(Run::of) {
-        match runs.iter_mut().find(|run| run.continues_with(&next, hours)) {
-            Some(run) => run.last = next.last,
-            None => runs.push(next),
-        }
-    }
-    runs.iter().map(ToString::to_string).collect()
-}
-
-/// The adjustments and the typed carryovers from `year` on, with what the user sees elsewhere.
-fn by_hand_lines(
-    year: i32,
-    adjustments: &OvertimeAdjustmentStore,
-    carryover: &BTreeMap<i32, YearCarryover>,
-    hours: &WorkHours,
-) -> Vec<String> {
-    let adjusted = adjustments.years.range(year..).flat_map(|(_, all)| all);
-    let adjusted = adjusted.map(|adjustment| {
-        let date = Date::parse_iso(&adjustment.date);
-        let date = date.map_or_else(|| adjustment.date.clone(), Date::swiss);
-        let (hours, reason) = (adjustment.hours, &adjustment.reason);
-        format!("Adjustment of {date}: {hours:+.2}h ({reason})")
-    });
-    let typed = carryover.range(year..).filter(|(_, c)| c.is_user_defined);
-    let typed = typed.map(|(&into, c)| {
-        let vacation = vacation_text(c.vacation_days(into, hours), into, hours);
-        let (from, overtime) = (into - 1, c.overtime_hours);
-        format!("Carryover {from} \u{2192} {into}: {vacation} vacation, {overtime:+.1}h overtime")
-    });
-    adjusted.chain(typed).collect()
-}
-
-fn correct_label(count: usize) -> Option<String> {
-    match count {
-        0 => None,
-        1 => Some("Correct 1 booking in Harvest".to_owned()),
-        _ => Some(format!("Correct {count} bookings in Harvest")),
-    }
 }
 
 impl FollowUp {
@@ -268,7 +174,12 @@ impl FollowUp {
         matches!(self.state, State::Correcting(_))
     }
 
-    /// The bookings, problems and buttons; without the button that corrects.
+    /// Whether nothing was left to correct, also by hand in Harvest.
+    fn is_finished(&self) -> bool {
+        matches!(&self.state, State::Listed(bookings) if bookings.is_empty())
+    }
+
+    /// The bookings, problems and buttons.
     fn listed(&self) -> ListedFollowUp {
         let mut listed = ListedFollowUp {
             problems: self.stopped.iter().cloned().collect(),
@@ -281,11 +192,13 @@ impl FollowUp {
                 listed.problems.push(problem);
                 listed.can_try_again = true;
             }
-            State::Listed(bookings) => listed.bookings = booking_lines(bookings, &self.after),
+            State::Listed(bookings) => listed.add_bookings(bookings, &self.after),
             State::Correcting(bookings) => {
-                listed.bookings = booking_lines(bookings, &self.after);
+                listed.add_bookings(bookings, &self.after);
+                listed.take_buttons();
                 listed.running = Some("The bookings are being corrected");
             }
+            State::Outdated => {}
         }
         listed
     }
@@ -296,7 +209,9 @@ impl EasyHarvest {
     /// that change: another computer may have changed them too.
     fn follow_up(&self, who: Person) -> Option<&FollowUp> {
         let follow_up = self.pensum.follow_ups.get(&who)?;
-        (follow_up.after == self.work_hours(who)).then_some(follow_up)
+        let is_outdated =
+            matches!(follow_up.state, State::Outdated) || follow_up.after != self.work_hours(who);
+        (!is_outdated).then_some(follow_up)
     }
 
     /// The first year the app has something of `who` for: the one before the first carryover, or
@@ -318,17 +233,20 @@ impl EasyHarvest {
         })
     }
 
-    /// The first day on which `after` gives other hours than `before`; `None` without any.
+    /// The first day on which `after` gives other hours than one of `before`; `None` without any.
     fn first_changed_day(
         &self,
         who: Person,
-        before: &WorkHours,
+        before: &[WorkHours],
         after: &WorkHours,
     ) -> Option<Date> {
         let first_work_day = self.first_work_day(who);
-        let periods = before.pensum.changed_periods(&after.pensum, first_work_day);
-        let first = periods.first()?.from;
-        first.or_else(|| Date::new(self.first_known_year(who), 1, 1))
+        let first_of = |before: &WorkHours| {
+            let periods = before.pensum.changed_periods(&after.pensum, first_work_day);
+            let first = periods.first()?.from;
+            first.or_else(|| Date::new(self.first_known_year(who), 1, 1))
+        };
+        before.iter().filter_map(first_of).min()
     }
 
     /// The adjustments and the old carryover field of `who`.
@@ -356,38 +274,45 @@ impl EasyHarvest {
         ) {
             listed.by_hand = by_hand_lines(first.year(), adjustments, carryover, after);
         }
-        if let State::Listed(bookings) = &follow_up.state {
-            let correct = correct_label(open_bookings(bookings).count());
-            match who {
-                Person::Own if self.impersonating.is_none() => listed.correct = correct,
-                Person::Own => {
-                    listed.hint = correct.map(|_| "Exit the read-only view to correct them.");
-                }
-                Person::Member(_) => {
-                    listed.hint = correct.map(|_| "The app corrects only your own bookings.");
-                }
-            }
+        let hint = match who {
+            Person::Own if self.impersonating.is_none() => None,
+            Person::Own => Some("Exit the read-only view to correct them."),
+            Person::Member(_) => Some("The app corrects only your own bookings."),
+        };
+        if hint.is_some() && listed.take_buttons() {
+            listed.hint = hint;
         }
         (listed != ListedFollowUp::default()).then_some(listed)
     }
 
-    /// After a saved change of `who`, whose hours were `before`: looks for what no longer fits.
+    /// After a saved change of `who`, whose hours were `before`: looks for what no longer fits
+    /// since the last list that was finished or closed.
     pub(super) fn start_follow_up(&mut self, who: Person, before: WorkHours) -> Task<Message> {
         let after = self.work_hours(who);
         if before == after {
             // A change deleted twice: the list of the first time stays.
             return Task::none();
         }
-        self.pensum.follow_ups.remove(&who);
-        if self.first_changed_day(who, &before, &after).is_none() {
+        self.drop_outdated_follow_up(who);
+        let earlier = self.pensum.follow_ups.remove(&who);
+        let (mut hours, corrected) = earlier.map_or_default(|earlier| {
+            let mut hours = earlier.before;
+            if earlier.after != before {
+                // They were changed in another way since.
+                hours.insert(0, earlier.after);
+            }
+            (hours, earlier.corrected)
+        });
+        hours.insert(0, before);
+        if self.first_changed_day(who, &hours, &after).is_none() {
             return Task::none();
         }
         let follow_up = FollowUp {
             number: 0,
-            before,
+            before: hours,
             after,
             state: State::Reading,
-            sent: Vec::new(),
+            corrected,
             stopped: None,
             requests: None,
         };
@@ -395,11 +320,18 @@ impl EasyHarvest {
         self.read_bookings(who)
     }
 
-    /// Forgets what was found for `who` when it belongs to other hours than theirs now, and stops
-    /// a correction with those.
+    /// Drops the list of `who` when it belongs to other hours than theirs now, and stops a
+    /// correction with those. The earlier hours of an unfinished list stay.
     pub(super) fn drop_outdated_follow_up(&mut self, who: Person) {
-        if self.follow_up(who).is_none() {
-            self.pensum.follow_ups.remove(&who);
+        if self.follow_up(who).is_some() {
+            return;
+        }
+        let follow_ups = &mut self.pensum.follow_ups;
+        if follow_ups.get(&who).is_some_and(FollowUp::is_finished) {
+            follow_ups.remove(&who);
+        } else if let Some(follow_up) = follow_ups.get_mut(&who) {
+            follow_up.state = State::Outdated;
+            follow_up.requests = None;
         }
     }
 
@@ -423,7 +355,7 @@ impl EasyHarvest {
             task_ids: task_ids.clone(),
             before: before.clone(),
             after: after.clone(),
-            sent: follow_up.sent.clone(),
+            corrected: follow_up.corrected.clone(),
         })
     }
 
@@ -488,10 +420,23 @@ impl EasyHarvest {
         }
     }
 
-    /// The follow-up of `who` that waits for the answer `number`.
-    fn answered(&mut self, who: Person, number: u64) -> Option<&mut FollowUp> {
-        let follow_up = self.pensum.follow_ups.get_mut(&who)?;
-        (follow_up.number == number).then_some(follow_up)
+    /// Shows `found` for `who`, whose follow-up waits for the answer `number`. When the hours were
+    /// changed in another way since, it was compared with the wrong ones and is not shown.
+    fn show_answer(
+        &mut self,
+        who: Person,
+        number: u64,
+        found: Result<Vec<StaleBooking>, String>,
+    ) -> Option<&mut FollowUp> {
+        let is_outdated = self.follow_up(who).is_none();
+        let follow_ups = &mut self.pensum.follow_ups;
+        let follow_up = follow_ups.get_mut(&who).filter(|f| f.number == number)?;
+        follow_up.state = if is_outdated {
+            State::Outdated
+        } else {
+            found.map_or_else(State::Unread, State::Listed)
+        };
+        Some(follow_up)
     }
 
     pub(super) fn on_bookings_read(
@@ -500,9 +445,7 @@ impl EasyHarvest {
         number: u64,
         found: Result<Vec<StaleBooking>, String>,
     ) {
-        if let Some(follow_up) = self.answered(who, number) {
-            follow_up.state = found.map_or_else(State::Unread, State::Listed);
-        }
+        self.show_answer(who, number, found);
     }
 
     /// Closes the list of `who`. A running correction goes on, and its list stays to show the
@@ -514,8 +457,9 @@ impl EasyHarvest {
         }
     }
 
-    /// Gives the listed bookings of the user, and of nobody else, their new hours in Harvest.
-    pub(super) fn correct_bookings(&mut self) -> Task<Message> {
+    /// Gives the listed bookings of the user in `group`, and those of nobody else, their new hours
+    /// in Harvest.
+    pub(super) fn correct_bookings(&mut self, group: &Group) -> Task<Message> {
         let who = Person::Own;
         if self.impersonating.is_some() {
             return Task::none();
@@ -524,7 +468,10 @@ impl EasyHarvest {
             return Task::none();
         };
         let listed = listed.clone();
-        let Some(first_year) = open_bookings(&listed).map(|b| b.date.year()).min() else {
+        let mut pressed = listed.clone();
+        pressed.retain(|booking| Group::of(booking) == *group);
+        let years = open_bookings(&pressed).map(|(booking, _)| booking.date.year());
+        let Some(first_year) = years.min() else {
             return Task::none();
         };
         let (client, user_id) = match self.own_requests(self.harvest_user_id) {
@@ -555,8 +502,8 @@ impl EasyHarvest {
         }
         self.request(
             who,
-            State::Correcting(listed.clone()),
-            async move { correct(&client, user_id, reading, &listed).await },
+            State::Correcting(listed),
+            async move { correct(&client, user_id, reading, &pressed).await },
             PensumMsg::BookingsCorrected,
         )
     }
@@ -572,16 +519,11 @@ impl EasyHarvest {
         if is_changed {
             self.mark_booked_pages_stale();
         }
-        let Some(follow_up) = self.answered(who, number) else {
+        let Some(follow_up) = self.show_answer(who, number, correction.left) else {
             return Task::none();
         };
-        let is_done = correction
-            .left
-            .as_ref()
-            .is_ok_and(|left| open_bookings(left).next().is_none());
-        follow_up.stopped = correction.stopped.filter(|_| !is_done);
-        follow_up.state = correction.left.map_or_else(State::Unread, State::Listed);
-        follow_up.sent.extend(correction.sent);
+        follow_up.stopped = correction.stopped;
+        follow_up.corrected.extend(correction.sent);
         // No job ran meanwhile.
         let job = self.start_carryover_job(who);
         let shown = if is_changed {

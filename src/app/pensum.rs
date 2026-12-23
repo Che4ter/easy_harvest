@@ -18,7 +18,7 @@ pub(super) use marks::{
 use super::profile::percentage_text;
 use super::startup::append_banner_once;
 use super::stores::save_store;
-use super::{Correction, EasyHarvest, Message, Page, Person, Task, append_banner};
+use super::{Correction, EasyHarvest, Group, Message, Page, Person, Task, append_banner};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Percentage, StaleBooking, WorkHours};
 use easy_harvest_core::state::pensum_history::{ComputedCarryover, PensumHistory, PersonPensum};
@@ -84,8 +84,8 @@ pub enum PensumMsg {
     /// request.
     BookingsRead(Person, u64, Result<Vec<StaleBooking>, String>),
     ReadBookingsAgain(Person),
-    /// Give the listed bookings of the signed-in user their new hours in Harvest.
-    CorrectBookings,
+    /// Give the bookings of a group in the list of the signed-in user their new hours in Harvest.
+    CorrectBookings(Group),
     BookingsCorrected(u64, Correction),
     CloseFollowUp(Person),
 }
@@ -540,7 +540,7 @@ impl EasyHarvest {
                 self.on_bookings_read(who, number, found);
             }
             PensumMsg::ReadBookingsAgain(who) => return self.read_bookings_again(who),
-            PensumMsg::CorrectBookings => return self.correct_bookings(),
+            PensumMsg::CorrectBookings(group) => return self.correct_bookings(&group),
             PensumMsg::BookingsCorrected(number, correction) => {
                 return self.on_bookings_corrected(number, correction);
             }

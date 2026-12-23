@@ -2,8 +2,9 @@ use super::super::harvest_stub::{
     Log, NO_ANSWER, NOBODY, Request, connected, entry_json, entry_list, finish, messages, run, stub,
 };
 use super::super::{Clock, NavMsg, PensumRow, SettingsMsg, TeamMsg, WorkDayMsg};
+use super::listed::{UnsureGroup, booking_lines};
 use super::*;
-use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
+use easy_harvest_core::pensum::{CorrectHours, Pensum, PensumChange, Percentage};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::team::TeamMember;
@@ -14,6 +15,8 @@ use std::sync::{Arc, Mutex};
 const OWN: Person = Person::Own;
 const SAM: Person = Person::Member(9);
 const VACATION: i64 = 99;
+/// The common button.
+const CORRECT: PensumMsg = PensumMsg::CorrectBookings(Group::Sure);
 
 fn d(year: i32, month: u32, day: u32) -> Date {
     Date::new(year, month, day).unwrap()
@@ -137,7 +140,38 @@ async fn changed(app: &mut EasyHarvest, who: Person, date: &str, percent: &str) 
 }
 
 async fn press(app: &mut EasyHarvest) {
-    run(app, Message::Pensum(PensumMsg::CorrectBookings)).await;
+    run(app, Message::Pensum(CORRECT)).await;
+}
+
+/// Presses the button of the unsure group at `index`.
+async fn press_group(app: &mut EasyHarvest, index: usize) {
+    let listed = app.pensum_follow_up(OWN).unwrap();
+    let (_, group) = listed.unsure[index].correct.clone().unwrap();
+    run(app, Message::Pensum(PensumMsg::CorrectBookings(group))).await;
+}
+
+/// The reasons, bookings and buttons of the unsure groups.
+fn unsure(app: &EasyHarvest, who: Person) -> Vec<(String, Vec<String>, Option<String>)> {
+    let groups = app
+        .pensum_follow_up(who)
+        .map_or_default(|listed| listed.unsure);
+    let shown = |group: UnsureGroup| {
+        let button = group.correct.map(|(label, _)| label);
+        (group.reason, group.bookings, button)
+    };
+    groups.into_iter().map(shown).collect()
+}
+
+/// Opens the change on `day`, enters `percent` and saves, with everything that follows.
+async fn edited(app: &mut EasyHarvest, who: Person, day: Date, percent: &str) {
+    for msg in [
+        PensumMsg::EditOpen(who, PensumRow::From(day)),
+        PensumMsg::PercentageChanged(percent.into()),
+        PensumMsg::Save,
+    ] {
+        run(app, Message::Pensum(msg)).await;
+    }
+    assert!(app.pensum_form(who).is_none(), "saved");
 }
 
 fn lines(app: &EasyHarvest, who: Person) -> Vec<String> {
@@ -233,7 +267,7 @@ fn stale(id: i64, date: Date, booked: f64, correct: f64) -> StaleBooking {
         entry_id: id,
         date,
         booked,
-        correct,
+        correct: CorrectHours::Sure(correct),
         is_locked: false,
     }
 }
@@ -359,21 +393,22 @@ async fn editing_and_deleting_a_change_are_followed_too() {
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.07.2024", "80").await;
     assert_eq!(lines(&app, OWN), ["05.08.2024: 8.2 h, now 6.6 h"]);
-    let row = PensumRow::From(d(2024, 7, 1));
-    run(&mut app, Message::Pensum(PensumMsg::EditOpen(OWN, row))).await;
-    let percent = PensumMsg::PercentageChanged("50".into());
-    run(&mut app, Message::Pensum(percent)).await;
-    run(&mut app, Message::Pensum(PensumMsg::Save)).await;
-    assert_eq!(lines(&app, OWN), ["06.08.2024: 6.6 h, now 4.1 h"]);
+    edited(&mut app, OWN, d(2024, 7, 1), "50").await;
+    let half = [
+        "05.08.2024: 8.2 h, now 4.1 h",
+        "06.08.2024: 6.6 h, now 4.1 h",
+    ];
+    assert_eq!(lines(&app, OWN), half);
 
     changed(&mut app, OWN, "01.08.2024", "80").await;
-    assert_eq!(app.pensum_follow_up(OWN), None);
+    assert_eq!(lines(&app, OWN), ["05.08.2024: 8.2 h, now 6.6 h"]);
     let delete = Message::Pensum(PensumMsg::Delete(OWN, d(2024, 8, 1)));
     run(&mut app, delete.clone()).await;
-    let expected = ["06.08.2024: 6.6 h, now 4.1 h"];
-    assert_eq!(lines(&app, OWN), expected);
+    assert_eq!(lines(&app, OWN), half);
+    let searches = app.follow_up_gen;
     run(&mut app, delete).await;
-    assert_eq!(lines(&app, OWN), expected, "a second click changes nothing");
+    assert_eq!(lines(&app, OWN), half, "a second click changes nothing");
+    assert_eq!(app.follow_up_gen, searches, "and reads nothing");
 }
 
 #[tokio::test]
@@ -583,13 +618,13 @@ async fn a_second_press_and_closing_do_nothing_while_it_runs() {
     let (url, log, _) = harvest(&[held(1, "2025-03-03", 8.2)], None);
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.07.2024", "80").await;
-    let first = app.update(Message::Pensum(PensumMsg::CorrectBookings));
+    let first = app.update(Message::Pensum(CORRECT));
     let listed = app.pensum_follow_up(OWN).unwrap();
     assert_eq!(listed.running, Some("The bookings are being corrected"));
     assert_eq!(listed.correct, None);
     assert_eq!(listed.bookings, ["03.03.2025: 8.2 h, now 6.6 h"]);
     for msg in [
-        PensumMsg::CorrectBookings,
+        CORRECT,
         PensumMsg::ReadBookingsAgain(OWN),
         PensumMsg::CloseFollowUp(OWN),
     ] {
@@ -642,6 +677,483 @@ async fn nothing_is_sent_while_a_member_is_viewed() {
     assert_eq!(sent(&log), []);
 }
 
+// ── Bookings that may be right already ───────────────────────────────────────
+
+const HALF_DAY: &str =
+    "4.1 h: half a day before, a full day now. Correct it only if it was meant as half a day.";
+
+#[tokio::test]
+async fn bookings_that_may_be_right_have_their_own_group_and_button() {
+    let dir = tempfile::tempdir().unwrap();
+    let bookings = [
+        held(1, "2025-03-03", 8.2),
+        held(2, "2025-03-04", 4.1),
+        held(3, "2025-03-05", 4.1),
+        Held {
+            locked: true,
+            ..held(4, "2025-03-10", 4.1)
+        },
+    ];
+    let (url, log, _) = harvest(&bookings, None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    let group = |correct| {
+        let reason = "4.1 h: half a day before, a full day now. \
+                      Correct them only if they were meant as half days.";
+        vec![UnsureGroup {
+            reason: reason.into(),
+            bookings: vec![
+                "04.03.2025 to 05.03.2025".into(),
+                "10.03.2025 (locked in Harvest)".into(),
+            ],
+            correct,
+        }]
+    };
+    let key = Group::MaybeRight {
+        was_full_day: false,
+        booked: "4.1 h".into(),
+        correct: "2.0 h".into(),
+    };
+    let button = Some(("Correct 2 bookings to 2.0 h".to_owned(), key));
+    let expected = ListedFollowUp {
+        bookings: vec!["03.03.2025: 8.2 h, now 4.1 h".into()],
+        unsure: group(button.clone()),
+        correct: Some("Correct 1 booking in Harvest".into()),
+        ..ListedFollowUp::default()
+    };
+    assert_eq!(app.pensum_follow_up(OWN), Some(expected));
+
+    // The common button, also pressed twice, leaves them alone and disappears.
+    press(&mut app).await;
+    press(&mut app).await;
+    assert_eq!(sent(&log), [patch(1, 4.1)]);
+    let expected = ListedFollowUp {
+        unsure: group(button),
+        ..ListedFollowUp::default()
+    };
+    assert_eq!(app.pensum_follow_up(OWN), Some(expected));
+
+    press_group(&mut app, 0).await;
+    assert_eq!(sent(&log)[1..], [patch(2, 2.05), patch(3, 2.05)]);
+    let locked = (
+        HALF_DAY.to_owned(),
+        vec!["10.03.2025 (locked in Harvest)".to_owned()],
+        None,
+    );
+    assert_eq!(unsure(&app, OWN), [locked]);
+}
+
+#[tokio::test]
+async fn the_reason_names_the_part_of_the_day_before_and_now() {
+    let full_day =
+        "4.1 h: a full day before, half a day now. Correct it only if it was meant as a full day.";
+    for (start, percent, reason, button, hours) in [
+        (1.0, "50", HALF_DAY, "Correct to 2.0 h", 2.05),
+        (0.5, "100", full_day, "Correct to 8.2 h", 8.2),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, log, _) = harvest(&[held(1, "2025-03-04", 4.1)], None);
+        let mut app = app(dir.path(), &url);
+        app.settings.work_percentage = start;
+        changed(&mut app, OWN, "01.02.2025", percent).await;
+        let one = (
+            reason.to_owned(),
+            vec!["04.03.2025".to_owned()],
+            Some(button.to_owned()),
+        );
+        assert_eq!(unsure(&app, OWN), [one]);
+        let listed = app.pensum_follow_up(OWN).unwrap();
+        assert_eq!((listed.bookings, listed.correct), (vec![], None));
+        press(&mut app).await;
+        assert_eq!(sent(&log), [], "not with the common button");
+        press_group(&mut app, 0).await;
+        assert_eq!(sent(&log), [patch(1, hours)]);
+        assert_eq!(app.pensum_follow_up(OWN), None);
+    }
+}
+
+#[tokio::test]
+async fn a_group_corrects_only_its_own_bookings_as_they_were_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let bookings = [
+        held(1, "2024-08-05", 4.1),
+        held(2, "2024-08-06", 4.1),
+        held(3, "2024-08-07", 4.1),
+        held(4, "2025-03-03", 8.2),
+        held(5, "2025-03-04", 4.1),
+        held(6, "2025-03-05", 4.1),
+    ];
+    let (url, log, entries) = harvest(&bookings, None);
+    let mut app = app(dir.path(), &url);
+    // Half the pensum from July on, then the whole one again from February on.
+    changed(&mut app, OWN, "01.07.2024", "50").await;
+    changed(&mut app, OWN, "01.02.2025", "100").await;
+    let groups = unsure(&app, OWN);
+    let buttons: Vec<_> = groups.iter().map(|(_, _, button)| button.clone()).collect();
+    let expected = ["Correct 3 bookings to 2.0 h", "Correct 2 bookings to 8.2 h"];
+    assert_eq!(buttons, expected.map(|label| Some(label.to_owned())));
+    assert_eq!(lines(&app, OWN), Vec::<String>::new());
+
+    {
+        let mut entries = entries.lock().unwrap();
+        entries[1].locked = true;
+        entries[2].hours = 2.05;
+        entries[5].hours = 3.0;
+    };
+    press_group(&mut app, 1).await;
+    assert_eq!(sent(&log), [patch(5, 8.2)]);
+    // Only 2025 was corrected.
+    assert_eq!(mark(&app), None);
+    let listed = app.pensum_follow_up(OWN).unwrap();
+    assert_eq!(listed.unsure.len(), 1);
+    let left = ["05.08.2024", "06.08.2024 (locked in Harvest)"];
+    assert_eq!(listed.unsure[0].bookings, left);
+
+    let (_, group) = listed.unsure[0].correct.clone().unwrap();
+    let correct = Message::Pensum(PensumMsg::CorrectBookings(group));
+    let correction = app.update(correct.clone());
+    assert_eq!(mark(&app), Some(2024), "before anything is sent");
+    let running = app.pensum_follow_up(OWN).unwrap();
+    assert!(running.running.is_some());
+    assert_eq!(running.unsure[0].bookings, left);
+    assert_eq!(running.unsure[0].correct, None);
+    assert_eq!(app.update(correct).units(), 0, "a second press");
+    finish(&mut app, correction).await;
+    assert_eq!(sent(&log)[1..], [patch(1, 2.05)]);
+    assert_eq!(mark(&app), None);
+}
+
+#[tokio::test]
+async fn a_group_stops_at_the_first_error_and_says_why() {
+    let bookings = [
+        held(1, "2025-03-03", 8.2),
+        held(2, "2025-03-04", 4.1),
+        held(3, "2025-03-05", 4.1),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, _) = harvest(&bookings, Some((2, Fault::Refused)));
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    press_group(&mut app, 0).await;
+    assert_eq!(sent(&log), [patch(2, 2.05)]);
+    let listed = app.pensum_follow_up(OWN).unwrap();
+    let stopped = "The correction stopped at 04.03.2025: API error (422)";
+    assert_eq!(listed.problems, [stopped]);
+    assert_eq!(listed.unsure[0].bookings, ["04.03.2025 to 05.03.2025"]);
+    assert_eq!(listed.bookings.len(), 1);
+}
+
+/// The answer is missing, but the change was made: what the other button is for says nothing.
+#[tokio::test]
+async fn an_error_is_not_shown_when_everything_pressed_was_corrected() {
+    let bookings = [held(1, "2025-03-03", 8.2), held(2, "2025-03-04", 4.1)];
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _, _) = harvest(&bookings, Some((1, Fault::Unanswered)));
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    press(&mut app).await;
+    let listed = app.pensum_follow_up(OWN).unwrap();
+    assert_eq!((listed.bookings, listed.problems), (vec![], vec![]));
+    assert_eq!(listed.unsure.len(), 1);
+}
+
+#[tokio::test]
+async fn a_booking_with_two_possible_results_is_left_to_the_user() {
+    let dir = tempfile::tempdir().unwrap();
+    let bookings = [held(1, "2025-03-04", 4.1), held(2, "2025-03-05", 4.1)];
+    let (url, log, _) = harvest(&bookings, None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    edited(&mut app, OWN, d(2025, 2, 1), "60").await;
+    let reason = "4.1 h: a full day or half a day before, so 4.9 h or 2.5 h now. \
+                  Correct them in Harvest.";
+    let expected = ListedFollowUp {
+        unsure: vec![UnsureGroup {
+            reason: reason.into(),
+            bookings: vec!["04.03.2025 to 05.03.2025".into()],
+            correct: None,
+        }],
+        ..ListedFollowUp::default()
+    };
+    assert_eq!(app.pensum_follow_up(OWN), Some(expected));
+    let group = Group::FullOrHalf {
+        booked: "4.1 h".into(),
+        full_day: "4.9 h".into(),
+        half_day: "2.5 h".into(),
+    };
+    for group in [Group::Sure, group] {
+        run(&mut app, Message::Pensum(PensumMsg::CorrectBookings(group))).await;
+    }
+    assert_eq!(sent(&log), []);
+}
+
+#[tokio::test]
+async fn a_group_has_no_button_for_a_member_or_in_the_read_only_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, _) = harvest(&[held(1, "2025-03-04", 4.1)], None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, SAM, "01.02.2025", "50").await;
+    let sams = app.pensum_follow_up(SAM).unwrap();
+    assert_eq!(sams.unsure[0].bookings, ["04.03.2025"]);
+    assert_eq!(sams.unsure[0].correct, None);
+    let hint = Some("The app corrects only your own bookings.");
+    assert_eq!(sams.hint, hint);
+    let group = Group::MaybeRight {
+        was_full_day: false,
+        booked: "4.1 h".into(),
+        correct: "2.0 h".into(),
+    };
+    let correct = Message::Pensum(PensumMsg::CorrectBookings(group));
+    run(&mut app, correct.clone()).await;
+    assert_eq!(sent(&log), [], "nothing for a member");
+
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    app.impersonating = Some(9);
+    let own = app.pensum_follow_up(OWN).unwrap();
+    assert_eq!(own.unsure[0].correct, None);
+    assert_eq!(own.hint, Some("Exit the read-only view to correct them."));
+    run(&mut app, correct).await;
+    assert_eq!(sent(&log), []);
+}
+
+// ── Several changes ──────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn a_second_change_keeps_what_the_first_one_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let bookings = [held(1, "2025-03-03", 8.2), held(2, "2025-03-10", 6.56)];
+    let (url, log, _) = harvest(&bookings, None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "80").await;
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 8.2 h, now 6.6 h"]);
+    edited(&mut app, OWN, d(2025, 2, 1), "60").await;
+    let both = [
+        "03.03.2025: 8.2 h, now 4.9 h",
+        "10.03.2025: 6.6 h, now 4.9 h",
+    ];
+    assert_eq!(lines(&app, OWN), both);
+    press(&mut app).await;
+    assert_eq!(sent(&log), [patch(1, 4.92), patch(2, 4.92)]);
+    assert_eq!(app.pensum_follow_up(OWN), None);
+}
+
+#[tokio::test]
+async fn back_at_the_first_pensum_only_what_was_booked_meanwhile_is_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _, entries) = harvest(&[held(1, "2025-03-03", 8.2)], None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "80").await;
+    assert_eq!(lines(&app, OWN).len(), 1);
+    let meanwhile = held(2, "2025-03-10", 6.56);
+    entries.lock().unwrap().push(meanwhile);
+    let delete = PensumMsg::Delete(OWN, d(2025, 2, 1));
+    run(&mut app, Message::Pensum(delete)).await;
+    assert_eq!(lines(&app, OWN), ["10.03.2025: 6.6 h, now 8.2 h"]);
+}
+
+#[tokio::test]
+async fn the_search_begins_at_the_earliest_day_of_all_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let bookings = [held(1, "2024-08-05", 8.2), held(2, "2025-03-03", 6.56)];
+    let (url, log, _) = harvest(&bookings, None);
+    let mut app = app(dir.path(), &url);
+    app.overtime_adjustments
+        .adjustments_for_mut(2024)
+        .push(OvertimeAdjustment {
+            id: 1,
+            date: "2024-12-31".into(),
+            hours: 4.0,
+            reason: "Pensum".into(),
+        });
+    changed(&mut app, OWN, "01.07.2024", "80").await;
+    let first = ranges(&log, 1);
+    assert!(first.contains(&("2024-07-01".into(), "2024-12-31".into())));
+    changed(&mut app, OWN, "01.02.2025", "60").await;
+    let reads = ranges(&log, 1);
+    assert_eq!(reads[first.len()..], first, "the same days again");
+    let listed = app.pensum_follow_up(OWN).unwrap();
+    let expected = [
+        "05.08.2024: 8.2 h, now 6.6 h",
+        "03.03.2025: 6.6 h, now 4.9 h",
+    ];
+    assert_eq!(listed.bookings, expected);
+    assert_eq!(listed.by_hand.len(), 1, "of the first change");
+}
+
+/// At half the pensum a full day is as long as half a day before; after the list is finished
+/// or closed that no longer matters.
+#[tokio::test]
+async fn a_finished_or_closed_list_forgets_the_earlier_hours() {
+    for (name, booked, end) in [
+        ("corrected", 8.2, Some(CORRECT)),
+        ("closed", 8.2, Some(PensumMsg::CloseFollowUp(OWN))),
+        ("nothing found", 4.92, None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, _, entries) = harvest(&[held(1, "2025-03-03", booked)], None);
+        let mut app = app(dir.path(), &url);
+        // Named on its own although nothing is left to correct.
+        app.overtime_adjustments
+            .adjustments_for_mut(2025)
+            .push(OvertimeAdjustment {
+                id: 1,
+                date: "2025-01-10".into(),
+                hours: 4.0,
+                reason: "Pensum".into(),
+            });
+        changed(&mut app, OWN, "01.02.2025", "50").await;
+        if let Some(end) = end {
+            run(&mut app, Message::Pensum(end)).await;
+        }
+        assert!(lines(&app, OWN).is_empty(), "{name}");
+        entries.lock().unwrap()[0].hours = 4.1;
+        edited(&mut app, OWN, d(2025, 2, 1), "60").await;
+        let sure = ["03.03.2025: 4.1 h, now 4.9 h"];
+        assert_eq!(lines(&app, OWN), sure, "{name}");
+        assert_eq!(unsure(&app, OWN), [], "{name}");
+    }
+}
+
+/// The first one was corrected to a full day of the second pensum, whatever its hours were in
+/// the first.
+#[tokio::test]
+async fn what_an_unfinished_correction_sent_is_known_after_the_next_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let two = [held(1, "2025-03-03", 8.2), held(2, "2025-03-10", 8.2)];
+    let (url, log, _) = harvest(&two, Some((2, Fault::Refused)));
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    press(&mut app).await;
+    assert_eq!(lines(&app, OWN), ["10.03.2025: 8.2 h, now 4.1 h"]);
+    edited(&mut app, OWN, d(2025, 2, 1), "60").await;
+    let expected = [
+        "03.03.2025: 4.1 h, now 4.9 h",
+        "10.03.2025: 8.2 h, now 4.9 h",
+    ];
+    assert_eq!(lines(&app, OWN), expected);
+    assert_eq!(unsure(&app, OWN), []);
+    press(&mut app).await;
+    assert_eq!(sent(&log)[2..], [patch(1, 4.92), patch(2, 4.92)]);
+    assert_eq!(lines(&app, OWN), expected[1..], "corrected only once");
+}
+
+/// A full day at half the pensum is half a day of the second one, which is not the oldest.
+#[tokio::test]
+async fn a_corrected_booking_has_nothing_to_do_with_any_earlier_hours() {
+    let dir = tempfile::tempdir().unwrap();
+    let bookings = [held(1, "2025-03-03", 6.56), held(2, "2025-03-10", 8.2)];
+    let (url, log, _) = harvest(&bookings, None);
+    let mut app = app(dir.path(), &url);
+    app.settings.work_percentage = 0.8;
+    changed(&mut app, OWN, "01.02.2025", "100").await;
+    assert_eq!(lines(&app, OWN).len(), 1);
+    edited(&mut app, OWN, d(2025, 2, 1), "50").await;
+    press(&mut app).await;
+    assert_eq!(sent(&log), [patch(1, 4.1), patch(2, 4.1)]);
+    assert_eq!(app.pensum_follow_up(OWN), None);
+}
+
+/// A list that is not finished comes back with the next change, whatever took it away. The
+/// second day was booked with the hours that were changed elsewhere.
+#[tokio::test]
+async fn an_unfinished_list_survives_what_only_hides_it() {
+    for (name, _, end) in ENDS
+        .into_iter()
+        .filter(|(name, ..)| ["other weekly hours", "a change of another computer"].contains(name))
+    {
+        let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let bookings = [held(1, "2025-03-03", 8.2), held(2, "2025-06-10", 6.56)];
+        let (url, _, _) = harvest(&bookings, None);
+        let mut app = app(dir.path(), &url);
+        drop(change(&mut app, OWN, "01.02.2025", "80"));
+        let number = app.follow_up_gen;
+        end(&mut app, other.path());
+        // An answer that was on its way must not finish the list.
+        let answer = PensumMsg::BookingsRead(OWN, number, Ok(vec![]));
+        run(&mut app, Message::Pensum(answer)).await;
+        assert_eq!(app.pensum_follow_up(OWN), None, "{name}");
+        edited(&mut app, OWN, d(2025, 2, 1), "60").await;
+        let june = if name == "other weekly hours" {
+            "10.06.2025: 6.6 h, now 4.8 h"
+        } else {
+            "10.06.2025: 6.6 h, now 4.1 h"
+        };
+        let day = 0.6 * app.settings.total_weekly_hours / 5.0;
+        let march = format!("03.03.2025: 8.2 h, now {day:.1} h");
+        assert_eq!(lines(&app, OWN), [march.as_str(), june], "{name}");
+    }
+}
+
+/// The list was read for the hours before the other change, so it finishes nothing.
+#[tokio::test]
+async fn a_correction_that_ends_after_another_change_keeps_the_earlier_hours() {
+    let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let bookings = [held(1, "2025-03-03", 8.2), held(2, "2025-06-10", 6.56)];
+    let (url, log, _) = harvest(&bookings, None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "80").await;
+    let correction = app.update(Message::Pensum(CORRECT));
+    let (_, _, end) = ENDS
+        .into_iter()
+        .find(|(name, ..)| *name == "a change of another computer")
+        .unwrap();
+    end(&mut app, other.path());
+    finish(&mut app, correction).await;
+    assert_eq!(sent(&log), [patch(1, 6.56)]);
+    assert!(!app.is_correcting_bookings());
+    assert_eq!(app.pensum_follow_up(OWN), None);
+    edited(&mut app, OWN, d(2025, 2, 1), "60").await;
+    let expected = [
+        "03.03.2025: 6.6 h, now 4.9 h",
+        "10.06.2025: 6.6 h, now 4.1 h",
+    ];
+    assert_eq!(lines(&app, OWN), expected);
+}
+
+#[tokio::test]
+async fn an_unreadable_list_keeps_the_earlier_hours() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _, _) = harvest(&[held(1, "2025-03-03", 8.2)], None);
+    let mut app = app(dir.path(), &url);
+    let client = app.client.take();
+    changed(&mut app, OWN, "01.02.2025", "80").await;
+    assert!(app.pensum_follow_up(OWN).unwrap().can_try_again);
+    app.client = client;
+    edited(&mut app, OWN, d(2025, 2, 1), "60").await;
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 8.2 h, now 4.9 h"]);
+}
+
+/// The list shows the locked booking still, so it is not finished.
+#[tokio::test]
+async fn a_locked_booking_is_listed_after_the_next_change_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let locked = Held {
+        locked: true,
+        ..held(1, "2025-03-03", 8.2)
+    };
+    let (url, _, _) = harvest(&[locked], None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "80").await;
+    edited(&mut app, OWN, d(2025, 2, 1), "60").await;
+    let expected = ["03.03.2025: 8.2 h, now 4.9 h (locked in Harvest)"];
+    assert_eq!(lines(&app, OWN), expected);
+}
+
+#[tokio::test]
+async fn log_out_another_folder_and_removing_the_member_forget_the_earlier_hours() {
+    for (name, who, end) in ENDS
+        .into_iter()
+        .filter(|(name, ..)| ["log out", "another folder", "removing the member"].contains(name))
+    {
+        let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut app = app(dir.path(), NOBODY);
+        drop(change(&mut app, who, "01.02.2025", "80"));
+        assert!(app.pensum.follow_ups.contains_key(&who));
+        end(&mut app, other.path());
+        assert!(!app.pensum.follow_ups.contains_key(&who), "{name}");
+    }
+}
+
 // ── What follows a correction ────────────────────────────────────────────────
 
 #[tokio::test]
@@ -656,7 +1168,7 @@ async fn the_carryover_is_calculated_again_from_the_corrected_hours() {
     };
     assert!((days(&app) - 23.75).abs() < 1e-9, "{}", days(&app));
 
-    let correction = app.update(Message::Pensum(PensumMsg::CorrectBookings));
+    let correction = app.update(Message::Pensum(CORRECT));
     assert_eq!(mark(&app), Some(2024), "before anything is sent");
     assert_eq!(sent(&log), []);
     // A new job would count the old hours and remove the mark.
@@ -685,7 +1197,7 @@ async fn a_carryover_calculated_before_the_correction_does_not_count() {
     for message in found {
         drop(app.update(message));
     }
-    let correction = app.update(Message::Pensum(PensumMsg::CorrectBookings));
+    let correction = app.update(Message::Pensum(CORRECT));
     assert_eq!(carryover.len(), 1);
     for message in carryover {
         drop(app.update(message));
@@ -727,7 +1239,7 @@ async fn a_correction_in_this_year_marks_no_year() {
     let (url, _, _) = harvest(&[held(1, "2025-03-03", 8.2)], None);
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.02.2025", "80").await;
-    let correction = app.update(Message::Pensum(PensumMsg::CorrectBookings));
+    let correction = app.update(Message::Pensum(CORRECT));
     assert_eq!(mark(&app), None);
     finish(&mut app, correction).await;
     assert_eq!(app.pensum_follow_up(OWN), None);
@@ -739,7 +1251,7 @@ async fn a_correction_ended_by_another_save_leaves_its_years_to_the_job() {
     let (url, log, _) = harvest(&[held(1, "2024-08-05", 8.2)], None);
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.07.2024", "80").await;
-    let correction = app.update(Message::Pensum(PensumMsg::CorrectBookings));
+    let correction = app.update(Message::Pensum(CORRECT));
     let later = change(&mut app, OWN, "01.03.2025", "60");
     assert!(messages(correction).await.is_empty(), "stopped");
     assert_eq!(sent(&log), []);
@@ -762,7 +1274,7 @@ async fn the_pages_with_bookings_are_loaded_again() {
         let mut app = app(dir.path(), &url);
         changed(&mut app, OWN, "01.01.2025", "80").await;
         app.vacation.stale = false;
-        let correction = app.update(Message::Pensum(PensumMsg::CorrectBookings));
+        let correction = app.update(Message::Pensum(CORRECT));
         let before = app.vacation_gen + app.stats_gen + app.entries_gen;
         app.page = page.clone();
         finish(&mut app, correction).await;
@@ -921,7 +1433,7 @@ async fn a_new_year_waits_for_the_correction() {
     let (url, _, _) = harvest(&[held(1, "2025-03-03", 8.2)], None);
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.02.2025", "80").await;
-    let correction = app.update(Message::Pensum(PensumMsg::CorrectBookings));
+    let correction = app.update(Message::Pensum(CORRECT));
     let new_year = d(2026, 1, 1);
     let noon = Time::new(12, 0, 0).unwrap();
     app.clock = Clock::Fixed(Zone::utc().instant(new_year, noon, None).unwrap());

@@ -80,24 +80,41 @@ Until the answer arrives the old values are shown with "Carryover is being updat
 Saving or deleting a change in the pensum list also starts a search for what no longer fits
 (`start_follow_up` in `src/app/pensum_follow_up.rs`). It reads the entries from the first changed
 day, not before the first work day, to the end of next year, one year after the other.
-`stale_bookings` in core finds the vacation that has a full or half day of the old hours. The list
-of the person names it by run of days, together with the manual adjustments and the typed carryovers
+`stale_bookings` in core finds the vacation that has a full or half day of the old hours and says
+what it should have (`CorrectHours`). The list of the person names it by run of days, together with the manual adjustments and the typed carryovers
 from the first changed year on. It is kept in memory only.
 
-1. "Correct ... bookings in Harvest" exists for the user's own bookings, not while a member is
-   viewed. The message names no person, so nothing can be sent for a member.
+A booking is compared with the hours before every change since the last list that was finished
+(nothing left in it) or closed, and the search begins at the earliest day on which one of them
+differs from the hours now. So a second change, for example one that fixes a typo, does not hide
+what the first one found.
+
+Bookings are corrected by group (`Group` in `src/app/pensum_follow_up/listed.rs`):
+
+| Group | Bookings | Button |
+|---|---|---|
+| `Sure` | their hours fit no part of a day now | "Correct ... bookings in Harvest" |
+| `MaybeRight` | as long as the other part of a day now: 4.1 h from 100 to 50 % | one per group, "Correct to 2.0 h"; the reason says when to press it |
+| `FullOrHalf` | a full day of one earlier pensum, half a day of another | none, the user corrects them in Harvest |
+
+A correction goes this way, whichever button started it:
+
+1. The buttons exist for the user's own bookings, not while a member is viewed. The message names
+   the group and no person, so nothing can be sent for a member.
 2. Before the first request the earliest past year is marked with `recalculate_from` and a running
    carryover job is stopped. Until the correction ends no job runs for the user. So the carryover
    follows also when the correction or the app ends early.
-3. `correct` reads the bookings again and sends those that are still as listed and not locked, one
+3. `correct` reads the bookings again and sends those of the group that are still as listed and
+   not locked, one
    after the other, only with their hours. It stops at the first error, reads once more and shows
    what is left with the reason.
-4. A booking that was sent is not listed again once it has its new hours: at half or twice the
-   pensum they are a half or a full day of the old one.
+4. A booking that was sent and has its new hours is no longer compared with the hours before that
+   correction (`Corrected`): at half or twice the pensum it would be a half or a full day of them.
 
 What was found belongs to the hours it was read for. A later save, other weekly hours, a change of
 another computer, log out, another data folder and removing the member drop it and stop its
-requests. After an error while reading, the list shows the reason with "Try again".
+requests. The earlier hours of an unfinished list stay after the first three, for the search after
+the next save. After an error while reading, the list shows the reason with "Try again".
 
 ## The first message after midnight
 

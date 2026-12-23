@@ -219,34 +219,71 @@ pub struct StaleBooking {
     pub date: Date,
     /// The hours in Harvest.
     pub booked: f64,
-    /// The hours the same part of a day has now.
-    pub correct: f64,
+    pub correct: CorrectHours,
     pub is_locked: bool,
 }
 
-/// The hours vacation of `booked` hours on `date` should have with `after`: a full day of `before`
-/// becomes a full day, a half day a half day. `None` for any other booking, for a date that
-/// expected no work, and when the hours are right already.
-fn corrected_hours(date: Date, booked: f64, before: &WorkHours, after: &WorkHours) -> Option<f64> {
-    let is_same = |a: f64, b: f64| (a - b).abs() <= ROUNDING_HOURS;
-    let holidays = swiss_public_holidays(date.year());
-    if before.target(date, &holidays) <= 0.0 {
-        return None;
-    }
-    let full_day = [true, false]
-        .into_iter()
-        .find(|&full_day| is_same(before.vacation_hours(date, full_day, &holidays), booked))?;
-    let correct = after.vacation_hours(date, full_day, &holidays);
-    (!is_same(correct, booked)).then_some(correct)
+/// The hours a booking of earlier hours should have.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CorrectHours {
+    /// The hours the same part of a day has now.
+    Sure(f64),
+    /// The booking is as long as the other part of a day is now, so it may be right already.
+    /// `hours` if it is still the part it was before.
+    MaybeRight { was_full_day: bool, hours: f64 },
+    /// It was a full day with one of the earlier pensums and half a day with another.
+    FullOrHalf { full_day: f64, half_day: f64 },
 }
 
-/// The vacation among `entries` that was booked with the hours of `before`, by date.
+/// The hours vacation of `booked` hours on `date` should have with `after`: what was a full day
+/// with one of `before` becomes a full day, a half day a half day. `None` for any other booking,
+/// for a date that expected no work, and when the hours are right already.
+fn corrected_hours(
+    date: Date,
+    booked: f64,
+    before: &[WorkHours],
+    after: &WorkHours,
+) -> Option<CorrectHours> {
+    let holidays = swiss_public_holidays(date.year());
+    let is_full_day = |hours: &WorkHours| {
+        [true, false].into_iter().find(|&full_day| {
+            (hours.vacation_hours(date, full_day, &holidays) - booked).abs() <= ROUNDING_HOURS
+        })
+    };
+    let now = is_full_day(after);
+    // Weekly hours have no date: where only they differ, the pensum changed nothing.
+    let changed = before.iter().filter(|hours| {
+        hours.pensum.at(date) != after.pensum.at(date) && hours.target(date, &holidays) > 0.0
+    });
+    let parts: Vec<bool> = changed
+        .filter_map(is_full_day)
+        .filter(|&was_full_day| now != Some(was_full_day))
+        .collect();
+    let &was_full_day = parts.first()?;
+    let hours = after.vacation_hours(date, was_full_day, &holidays);
+    Some(if parts.contains(&!was_full_day) {
+        CorrectHours::FullOrHalf {
+            full_day: after.vacation_hours(date, true, &holidays),
+            half_day: after.vacation_hours(date, false, &holidays),
+        }
+    } else if now.is_some() {
+        CorrectHours::MaybeRight {
+            was_full_day,
+            hours,
+        }
+    } else {
+        CorrectHours::Sure(hours)
+    })
+}
+
+/// The vacation among `entries` that was booked with hours of `before`, by date.
 ///
+/// `before` gives the hours before each change since an entry was last right, newest first.
 /// `task_ids` are the vacation tasks. A running entry is left out: its hours still grow.
-pub fn stale_bookings(
+pub fn stale_bookings<'a>(
     entries: &[TimeEntry],
     task_ids: &[i64],
-    before: &WorkHours,
+    before: impl Fn(&TimeEntry) -> &'a [WorkHours],
     after: &WorkHours,
 ) -> Vec<StaleBooking> {
     let mut stale: Vec<_> = entries
@@ -258,7 +295,7 @@ pub fn stale_bookings(
                 entry_id: entry.id,
                 date,
                 booked: entry.hours,
-                correct: corrected_hours(date, entry.hours, before, after)?,
+                correct: corrected_hours(date, entry.hours, before(entry), after)?,
                 is_locked: entry.is_locked,
             })
         })
@@ -271,6 +308,7 @@ pub fn stale_bookings(
 mod tests {
     use serde::{Deserialize, Serialize};
 
+    use super::CorrectHours::{FullOrHalf, MaybeRight, Sure};
     use super::*;
 
     fn date(month: u32, day: u32) -> Date {
@@ -530,13 +568,47 @@ mod tests {
         .unwrap()
     }
 
-    /// The stale bookings of `entries` as id, booked and correct hours.
-    fn stale(entries: &[TimeEntry], before: &WorkHours, after: &WorkHours) -> Vec<(i64, f64, f64)> {
-        let found = stale_bookings(entries, &[VACATION], before, after);
+    /// The stale bookings of `entries` with rounded correct hours, by id.
+    fn found(
+        entries: &[TimeEntry],
+        before: &[WorkHours],
+        after: &WorkHours,
+    ) -> Vec<(i64, CorrectHours)> {
         let rounded = |hours: f64| (hours * 1000.0).round() / 1000.0;
-        let found = found.into_iter();
+        let found = stale_bookings(entries, &[VACATION], |_| before, after).into_iter();
         found
-            .map(|b| (b.entry_id, b.booked, rounded(b.correct)))
+            .map(|booking| {
+                let correct = match booking.correct {
+                    Sure(hours) => Sure(rounded(hours)),
+                    MaybeRight {
+                        was_full_day,
+                        hours,
+                    } => maybe_right(was_full_day, rounded(hours)),
+                    FullOrHalf { full_day, half_day } => FullOrHalf {
+                        full_day: rounded(full_day),
+                        half_day: rounded(half_day),
+                    },
+                };
+                (booking.entry_id, correct)
+            })
+            .collect()
+    }
+
+    fn maybe_right(was_full_day: bool, hours: f64) -> CorrectHours {
+        MaybeRight {
+            was_full_day,
+            hours,
+        }
+    }
+
+    /// [`found`] for one earlier pensum and bookings whose correct hours are certain.
+    fn stale(entries: &[TimeEntry], before: &WorkHours, after: &WorkHours) -> Vec<(i64, f64)> {
+        let found = found(entries, std::slice::from_ref(before), after).into_iter();
+        found
+            .map(|(id, correct)| match correct {
+                Sure(hours) => (id, hours),
+                other => panic!("{id}: {other:?}"),
+            })
             .collect()
     }
 
@@ -549,7 +621,7 @@ mod tests {
             vacation(3, date(8, 5), 4.1),
             vacation(4, date(12, 24), 4.1), // half holiday: full and half are the same
         ];
-        let expected = [(2, 8.2, 6.56), (3, 4.1, 3.28), (4, 4.1, 3.28)];
+        let expected = [(2, 6.56), (3, 3.28), (4, 3.28)];
         assert_eq!(stale(&entries, &before, &after), expected);
     }
 
@@ -574,7 +646,7 @@ mod tests {
         // 5.125 h a day before, which Harvest stores as 5.13 h.
         let (before, after) = (hours(0.625, &[]), hours(0.8, &[]));
         let booked = [vacation(1, date(8, 3), 5.13), vacation(2, date(8, 4), 2.56)];
-        let expected = [(1, 5.13, 6.56), (2, 2.56, 3.28)];
+        let expected = [(1, 6.56), (2, 3.28)];
         assert_eq!(stale(&booked, &before, &after), expected);
         assert_eq!(stale(&booked, &after, &before), []);
         // Another pensum that gives the same two decimals leaves nothing to correct.
@@ -583,17 +655,77 @@ mod tests {
     }
 
     #[test]
-    fn half_as_much_or_twice_as_much_keeps_the_part_of_the_day_booked_before() {
+    fn hours_of_the_other_part_of_a_new_day_may_be_right_already() {
         let (full, half) = (hours(1.0, &[]), hours(0.5, &[]));
         let entries = [
             vacation(1, date(8, 3), 8.2),
             vacation(2, date(8, 4), 4.1),
             vacation(3, date(8, 5), 2.05),
+            vacation(4, date(12, 24), 4.1), // half holiday: half of it is 2.05 h now
         ];
-        let less = [(1, 8.2, 4.1), (2, 4.1, 2.05)];
-        assert_eq!(stale(&entries, &full, &half), less);
-        let more = [(2, 4.1, 8.2), (3, 2.05, 4.1)];
-        assert_eq!(stale(&entries, &half, &full), more);
+        let less = [
+            (1, Sure(4.1)),
+            (2, maybe_right(false, 2.05)),
+            (4, Sure(2.05)),
+        ];
+        assert_eq!(found(&entries, std::slice::from_ref(&full), &half), less);
+        let more = [(2, maybe_right(true, 8.2)), (3, Sure(4.1))];
+        assert_eq!(found(&entries, &[half], &full), more);
+    }
+
+    #[test]
+    fn a_booking_is_compared_with_every_earlier_pensum() {
+        let [full, most, some] = [1.0, 0.8, 0.6].map(|share| hours(share, &[]));
+        let entries = [
+            vacation(1, date(8, 3), 8.2),
+            vacation(2, date(8, 4), 6.56),
+            vacation(3, date(8, 5), 4.1),
+            vacation(4, date(8, 6), 3.28),
+            vacation(5, date(8, 7), 4.92),
+        ];
+        let before = [most, full.clone()];
+        let less = [
+            (1, Sure(4.92)),
+            (2, Sure(4.92)),
+            (3, Sure(2.46)),
+            (4, Sure(2.46)),
+        ];
+        assert_eq!(found(&entries, &before, &some), less);
+        // Back at the first pensum only what was booked meanwhile is wrong.
+        let back = [(2, Sure(8.2)), (4, Sure(4.1))];
+        assert_eq!(found(&entries, &before, &full), back);
+        assert_eq!(found(&entries, &[], &some), []);
+    }
+
+    #[test]
+    fn a_full_day_of_one_earlier_pensum_and_half_a_day_of_another_have_two_results() {
+        let [full, half, some] = [1.0, 0.5, 0.6].map(|share| hours(share, &[]));
+        let entries = [
+            vacation(1, date(8, 3), 4.1),
+            vacation(2, date(12, 24), 4.1), // half holiday: both are 2.46 h now
+        ];
+        let two = FullOrHalf {
+            full_day: 4.92,
+            half_day: 2.46,
+        };
+        let expected = [(1, two), (2, Sure(2.46))];
+        for before in [[half.clone(), full.clone()], [full.clone(), half.clone()]] {
+            assert_eq!(found(&entries, &before, &some), expected);
+        }
+        // Back at one of them there is one other result.
+        let before = [half, full.clone()];
+        let back = [(1, maybe_right(true, 8.2))];
+        assert_eq!(found(&entries, &before, &full), back);
+    }
+
+    #[test]
+    fn other_weekly_hours_alone_make_no_booking_wrong() {
+        let after = WorkHours {
+            weekly: 40.0,
+            ..hours(1.0, &[(date(8, 4), 0.8)])
+        };
+        let entries = [vacation(1, date(8, 3), 8.2), vacation(2, date(8, 4), 8.2)];
+        assert_eq!(stale(&entries, &hours(1.0, &[]), &after), [(2, 6.4)]);
     }
 
     #[test]
@@ -607,12 +739,13 @@ mod tests {
         locked.is_locked = true;
         let open = vacation(4, date(8, 4), 8.2);
         let entries = [other_task, running, locked, open];
-        let found = stale_bookings(&entries, &[VACATION], &before, &after);
+        let before = |_: &TimeEntry| std::slice::from_ref(&before);
+        let found = stale_bookings(&entries, &[VACATION], before, &after);
         let found: Vec<_> = found
             .iter()
             .map(|b| (b.entry_id, b.date, b.is_locked))
             .collect();
         assert_eq!(found, [(4, date(8, 4), false), (3, date(8, 5), true)]);
-        assert!(stale_bookings(&entries, &[], &before, &after).is_empty());
+        assert!(stale_bookings(&entries, &[], before, &after).is_empty());
     }
 }
