@@ -19,6 +19,7 @@ mod setup_view;
 mod start_view;
 pub mod stats_view;
 pub mod team_view;
+mod templates_view;
 mod theme;
 pub mod update_channel_view;
 mod vacation_tasks_view;
