@@ -4,9 +4,8 @@ use super::{EasyHarvest, Message, ProjectAssignment, Task, TimeEntry};
 use std::collections::HashMap;
 use std::path::Path;
 
-use easy_harvest_core::budget_split::{
-    ManagedBudget, PersonSplit, managed_hour_budgets, personal_hour_budgets,
-};
+use super::managed_budgets::ManagedLoad;
+use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit};
 use easy_harvest_core::models::ProjectBudgetReport;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
 use easy_harvest_core::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
@@ -53,14 +52,15 @@ pub struct ProjectTrackingPageState {
     pub entries: Vec<TimeEntry>,
     /// The year whose entries Harvest has given: without one of them, nothing was booked in it.
     pub(super) entries_year: Option<i32>,
+    /// Why the entries could not be loaded.
+    pub entries_failed: Option<String>,
     pub summaries: Vec<BudgetSummary>,
     pub form: Option<BudgetForm>,
     /// Harvest hour budgets of projects the user manages (year-independent).
     pub managed: Vec<ManagedBudget>,
     pub managed_splits: HashMap<i64, SplitState>,
-    pub managed_loading: bool,
-    /// Why the last load of `managed` failed; what it holds may be of a load before.
-    pub managed_failed: Option<String>,
+    /// What came of the last load of `managed`, which may be of a load before.
+    pub managed_load: ManagedLoad,
     pub layout: Tracked<ProjectTrackingLayout>,
     pub show_hidden: bool,
     /// What the search field holds; kept while the app runs, never saved.
@@ -331,57 +331,16 @@ impl EasyHarvest {
             Ok(entries) => {
                 self.project_tracking.entries = entries;
                 self.project_tracking.entries_year = Some(self.project_tracking.year);
+                self.project_tracking.entries_failed = None;
                 self.recompute_project_tracking_summaries();
             }
             Err(e) => {
                 self.project_tracking.stale = true;
+                self.project_tracking.entries_failed = Some(e.clone());
                 self.error_banner = Some(e);
             }
         }
         Task::none()
-    }
-
-    /// Builds the managed and personal hour budgets and starts loading each one's person split.
-    fn on_project_tracking_managed_loaded(
-        &mut self,
-        r#gen: u64,
-        result: Result<Option<ManagedData>, String>,
-    ) -> Task<Message> {
-        if r#gen != self.managed_budgets_gen {
-            return Task::none();
-        }
-        self.project_tracking.managed_loading = false;
-        self.project_tracking.managed_failed = result.as_ref().err().cloned();
-        match result {
-            Ok(Some((assignments, reports))) => {
-                let mut managed = managed_hour_budgets(&assignments, &reports);
-                let managed_ids: Vec<i64> = managed.iter().map(|m| m.project_id).collect();
-                managed.extend(personal_hour_budgets(&assignments, &managed_ids));
-                self.project_tracking.managed_splits = managed
-                    .iter()
-                    .map(|m| (m.project_id, SplitState::Loading))
-                    .collect();
-                self.project_tracking.managed = managed;
-                self.prune_project_tracking_layout();
-                self.load_managed_splits_task()
-            }
-            Ok(None) => {
-                self.project_tracking.managed.clear();
-                self.project_tracking.managed_splits.clear();
-                Task::none()
-            }
-            Err(e) => {
-                // The splits of the load before were given up for this one.
-                for split in self.project_tracking.managed_splits.values_mut() {
-                    if matches!(split, SplitState::Loading) {
-                        *split = SplitState::Failed(e.clone());
-                    }
-                }
-                self.project_tracking.stale = true;
-                self.error_banner = Some(e);
-                Task::none()
-            }
-        }
     }
 
     /// Stores a budget's person split; for a personal budget it also derives spent and remaining hours.
@@ -708,19 +667,6 @@ impl EasyHarvest {
         self.recompute_project_tracking_summaries();
     }
 
-    /// Bumps the managed generation and starts loading managed budgets when a
-    /// client is configured. Manual budgets are irrelevant to this load.
-    pub(super) fn start_managed_budgets_load(&mut self) -> Task<Message> {
-        // A personal budget counts the user's own hours only.
-        if let Err(profile_first) = self.own_requests(self.harvest_user_id) {
-            return profile_first;
-        }
-        self.managed_budgets_gen += 1;
-        self.project_tracking.managed_loading = true;
-        self.project_tracking.managed_failed = None;
-        self.load_managed_budgets_task()
-    }
-
     fn save_budgets(&mut self) -> Result<(), StoreError> {
         save_store(
             &mut self.project_tracking.budgets,
@@ -731,7 +677,7 @@ impl EasyHarvest {
 
     /// Drops layout keys of cards that no longer exist: managed projects plus
     /// manual budgets of every year (so other years keep their order/hidden).
-    fn prune_project_tracking_layout(&mut self) {
+    pub(super) fn prune_project_tracking_layout(&mut self) {
         let pt = &mut self.project_tracking;
         let present: Vec<CardKey> = pt
             .managed

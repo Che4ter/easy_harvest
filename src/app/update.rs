@@ -1,7 +1,7 @@
 use super::account::AccountRequest;
 use super::{
-    AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, Message, Page,
-    Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
+    AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, ManagedLoad,
+    Message, Page, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
 };
 
 // ── Date picker state ───────────────────────────────────────────────────────
@@ -266,7 +266,7 @@ impl EasyHarvest {
                     // Background: budgets, so the entry form can show
                     // what's left on the selected project.
                     if self.project_tracking.managed.is_empty()
-                        && !self.project_tracking.managed_loading
+                        && self.project_tracking.managed_load != ManagedLoad::Loading
                     {
                         self.start_managed_budgets_load()
                     } else {
@@ -280,6 +280,7 @@ impl EasyHarvest {
                 if self.assignments_load == AssignmentsLoad::Waiting {
                     self.assignments_load = AssignmentsLoad::Failed(e.clone());
                 }
+                self.budgets_without_user(&e);
                 self.error_banner = Some(format!("Could not load user profile: {e}"));
                 Task::none()
             }
@@ -454,7 +455,7 @@ impl EasyHarvest {
                 };
                 let managed = if stale
                     || (self.project_tracking.managed.is_empty()
-                        && !self.project_tracking.managed_loading)
+                        && self.project_tracking.managed_load != ManagedLoad::Loading)
                 {
                     self.start_managed_budgets_load()
                 } else {

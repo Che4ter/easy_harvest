@@ -15,15 +15,15 @@ use super::{
     toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{
-    BudgetForm, BudgetSummary, DragState, EasyHarvest, Message, ProjectTrackingMsg, SplitState,
-    managed_card_title, without_full_stop,
+    BudgetForm, BudgetSummary, DragState, EasyHarvest, ManagedLoad, Message, ProjectTrackingMsg,
+    SplitState, managed_card_title, without_full_stop,
 };
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit, Segment};
 
 pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let pt = &state.project_tracking;
     let year = pt.year;
-    let any_loading = state.loading || pt.managed_loading;
+    let any_loading = state.loading || pt.managed_load == ManagedLoad::Loading;
 
     let year_row = row![
         nav_arrow_btn("‹").on_press(Message::ProjectTracking(ProjectTrackingMsg::YearPrev)),
@@ -65,11 +65,8 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         content = content.push(budget_form(state, form));
     }
 
-    if let Some(reason) = &pt.managed_failed {
-        content = content.push(caption(format!(
-            "The budgets of your projects could not be loaded. {} Press Refresh to try again.",
-            sentence(reason)
-        )));
+    if let ManagedLoad::Failed(reason) = &pt.managed_load {
+        content = content.push(caption(not_loaded("The budgets of your projects", reason)));
     }
 
     let (visible, hidden) = state.listed_cards();
@@ -79,13 +76,20 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     if visible.is_empty() && hidden.is_empty() {
         let message = if any_loading {
             "Loading…".to_owned()
-        } else if pt.managed_failed.is_some() && !is_searching {
-            "No manual budgets for this year.".to_owned()
         } else if is_searching {
             format!("No project matches \"{searched}\".")
         } else {
-            "No managed projects with an hour budget and no manual budgets for this year."
-                .to_owned()
+            match pt.managed_load {
+                ManagedLoad::Loaded => {
+                    "No managed projects with an hour budget and no manual budgets for this year."
+                }
+                ManagedLoad::Failed(_) => "No manual budgets for this year.",
+                ManagedLoad::NotLoaded if state.client.is_none() => {
+                    "Connect to Harvest in Settings to see your projects"
+                }
+                ManagedLoad::NotLoaded | ManagedLoad::Loading => "Loading…",
+            }
+            .to_owned()
         };
         content = content.push(text(message).font(FONT_REGULAR).size(13).color(TEXT_MUTED));
     } else if !visible.is_empty() {
@@ -251,7 +255,11 @@ fn card(state: &EasyHarvest, key: CardKey, place: Place) -> Option<Element<'_, M
                 b.id,
                 &b.name,
                 b.budget_hours,
-                state.loading,
+                if state.loading {
+                    Hours::Loading
+                } else {
+                    Hours::Missing(pt.entries_failed.as_deref())
+                },
                 place,
             ))
         }
@@ -388,6 +396,14 @@ fn split_legend<'a>(segments: &[(&'a Segment, Color)], approximate: bool) -> Ele
 }
 
 /// `reason` with one full stop: some of the errors are sentences, some are not.
+/// That `what` could not be loaded, and why.
+fn not_loaded(what: &str, reason: &str) -> String {
+    format!(
+        "{what} could not be loaded. {} Press Refresh to try again.",
+        sentence(reason)
+    )
+}
+
 fn sentence(reason: &str) -> String {
     format!("{}.", without_full_stop(reason))
 }
@@ -438,10 +454,7 @@ fn managed_card<'a>(
             .size(13)
             .color(TEXT_MUTED);
         let note = match split {
-            Some(SplitState::Failed(reason)) => format!(
-                "Your hours could not be loaded. {} Press Refresh to try again.",
-                sentence(reason)
-            ),
+            Some(SplitState::Failed(reason)) => not_loaded("Your hours", reason),
             _ => "Loading your hours…".to_owned(),
         };
         return card_shell(body.push(budget).push(caption(note)), key, place);
@@ -592,30 +605,31 @@ fn budget_card(summary: &BudgetSummary, place: Place) -> Element<'_, Message> {
     card_shell(body, CardKey::Manual(summary.budget.id), place)
 }
 
-fn empty_budget_card(
+/// The hours of a manual budget that are not there.
+enum Hours<'a> {
+    Loading,
+    /// With the reason, if a load has failed.
+    Missing(Option<&'a str>),
+}
+
+fn empty_budget_card<'a>(
     id: u64,
-    name: &str,
+    name: &'a str,
     budget_hours: f64,
-    loading: bool,
+    hours: Hours<'_>,
     place: Place,
-) -> Element<'_, Message> {
-    let status = if loading {
-        "loading…"
-    } else {
-        "press Refresh to load data"
+) -> Element<'a, Message> {
+    let budget = format!("Budget: {}", format_hhmm(budget_hours));
+    let (budget, note) = match hours {
+        Hours::Loading => (format!("{budget} — loading…"), None),
+        Hours::Missing(None) => (format!("{budget} — press Refresh to load data"), None),
+        Hours::Missing(Some(reason)) => (budget, Some(not_loaded("The hours", reason))),
     };
-    card_shell(
-        column![
-            manual_header(id, name, place),
-            text(format!("Budget: {} — {status}", format_hhmm(budget_hours)))
-                .font(FONT_REGULAR)
-                .size(13)
-                .color(TEXT_MUTED),
-        ]
-        .spacing(6),
-        CardKey::Manual(id),
-        place,
-    )
+    let budget = text(budget).font(FONT_REGULAR).size(13).color(TEXT_MUTED);
+    let body = column![manual_header(id, name, place), budget]
+        .push(note.map(caption))
+        .spacing(6);
+    card_shell(body, CardKey::Manual(id), place)
 }
 
 fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, Message> {

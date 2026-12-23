@@ -2591,14 +2591,14 @@ fn failed_layout_save_rolls_back_and_raises_the_banner() {
 fn managed_loaded_403_shows_manual_only() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.project_tracking.managed_loading = true;
+    app.project_tracking.managed_load = ManagedLoad::Loading;
     let r#gen = app.managed_budgets_gen;
 
     drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Ok(None))));
 
     assert!(app.project_tracking.managed.is_empty());
     assert!(app.project_tracking.managed_splits.is_empty());
-    assert!(!app.project_tracking.managed_loading);
+    assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
     assert_eq!(app.error_banner, None);
 }
 
@@ -2648,7 +2648,7 @@ fn managed_loaded_computes_budgets_and_marks_splits_loading() {
         budget_spent: 30.0,
         budget_remaining: Some(70.0),
     };
-    app.project_tracking.managed_loading = true;
+    app.project_tracking.managed_load = ManagedLoad::Loading;
     let r#gen = app.managed_budgets_gen;
 
     drop(
@@ -2658,7 +2658,7 @@ fn managed_loaded_computes_budgets_and_marks_splits_loading() {
         )),
     );
 
-    assert!(!app.project_tracking.managed_loading);
+    assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
     assert_eq!(app.project_tracking.managed.len(), 1);
     assert_eq!(app.project_tracking.managed[0].project_id, 42);
     assert!(matches!(
@@ -2673,11 +2673,11 @@ fn stale_managed_loaded_ignored() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.managed_budgets_gen = 2;
-    app.project_tracking.managed_loading = true;
+    app.project_tracking.managed_load = ManagedLoad::Loading;
 
     drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(1, Err("boom".into()))));
 
-    assert!(app.project_tracking.managed_loading);
+    assert_eq!(app.project_tracking.managed_load, ManagedLoad::Loading);
     assert_eq!(app.error_banner, None);
 }
 
@@ -2698,9 +2698,9 @@ fn managed_gen_survives_projects_state_rebuild() {
     assert_eq!(app.managed_budgets_gen, 3);
 
     app.managed_budgets_gen += 1;
-    app.project_tracking.managed_loading = true;
+    app.project_tracking.managed_load = ManagedLoad::Loading;
     drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(3, Err("stale".into()))));
-    assert!(app.project_tracking.managed_loading);
+    assert_eq!(app.project_tracking.managed_load, ManagedLoad::Loading);
     assert_eq!(app.error_banner, None);
 }
 
@@ -2708,12 +2708,12 @@ fn managed_gen_survives_projects_state_rebuild() {
 fn managed_loaded_error_sets_banner() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.project_tracking.managed_loading = true;
+    app.project_tracking.managed_load = ManagedLoad::Loading;
     let r#gen = app.managed_budgets_gen;
 
     drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Err("boom".into()))));
 
-    assert!(!app.project_tracking.managed_loading);
+    assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
     assert_eq!(app.error_banner.as_deref(), Some("boom"));
 }
 

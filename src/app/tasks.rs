@@ -566,6 +566,7 @@ impl EasyHarvest {
     /// with the current members the next time the Projects page opens.
     pub(super) fn invalidate_project_tracking_entries(&mut self) {
         self.project_tracking.entries_year = None;
+        self.project_tracking.entries_failed = None;
         self.project_tracking.entries.clear();
         self.project_tracking.entries.shrink_to_fit();
         self.project_tracking.summaries.clear();

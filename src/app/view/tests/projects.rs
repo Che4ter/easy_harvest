@@ -2,7 +2,9 @@
 
 use crate::app::drawn::shown;
 use crate::app::harvest_stub::{NOBODY, connected};
-use crate::app::{EasyHarvest, Page, ProjectTrackingMsg, SplitState};
+use crate::app::{
+    CurrentUserInfo, EasyHarvest, Message, NavMsg, Page, ProjectTrackingMsg, SplitState,
+};
 use easy_harvest_core::budget_split::ManagedBudget;
 use easy_harvest_core::models::{ProjectAssignment, ProjectBudgetReport};
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
@@ -128,6 +130,55 @@ async fn budgets_that_failed_to_load_are_not_said_to_be_none() {
     assert!(!says(&shown(&app).await, &told));
 }
 
+/// The app started without a network: nobody knows yet whose budgets to ask for.
+#[tokio::test]
+async fn budgets_are_not_said_to_be_none_when_the_profile_could_not_be_loaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = projects_page(dir.path(), Vec::new());
+    app.harvest_user_id = None;
+    let none = |texts: &[String]| texts.iter().any(|t| t.starts_with("No managed"));
+    let told = format!(
+        "The budgets of your projects could not be loaded. {REASON} Press Refresh to try again."
+    );
+    for ask in [
+        Message::Nav(NavMsg::PageChanged(Page::ProjectTracking)),
+        Message::ProjectTracking(ProjectTrackingMsg::Refresh),
+    ] {
+        drop(app.update(ask));
+        let texts = shown(&app).await;
+        assert!(says(&texts, "Loading…") && !none(&texts), "{texts:?}");
+        drop(app.update(Message::CurrentUserLoaded(Err(REASON.into()))));
+        let texts = shown(&app).await;
+        assert!(says(&texts, &told) && !none(&texts), "{texts:?}");
+    }
+
+    let user = CurrentUserInfo {
+        id: 1,
+        name: "Chell".into(),
+        is_admin: false,
+    };
+    drop(app.update(Message::CurrentUserLoaded(Ok(user))));
+    assert!(!none(&shown(&app).await), "the budgets are on their way");
+    let r#gen = app.managed_budgets_gen;
+    answer(&mut app, ProjectTrackingMsg::ManagedLoaded(r#gen, Ok(None)));
+    let texts = shown(&app).await;
+    assert!(none(&texts) && !says(&texts, &told), "{texts:?}");
+}
+
+#[tokio::test]
+async fn budgets_are_not_said_to_be_none_without_a_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = projects_page(dir.path(), Vec::new());
+    app.client = None;
+    let texts = shown(&app).await;
+    let told = "Connect to Harvest in Settings to see your projects";
+    assert!(says(&texts, told), "{texts:?}");
+    assert!(
+        !texts.iter().any(|t| t.starts_with("No managed")),
+        "{texts:?}"
+    );
+}
+
 /// Refresh gives up the hours that are on their way.
 #[tokio::test]
 async fn hours_do_not_load_for_ever_after_a_failed_refresh() {
@@ -142,6 +193,21 @@ async fn hours_do_not_load_for_ever_after_a_failed_refresh() {
     );
     let texts = shown(&app).await;
     assert!(!says(&texts, "Loading your hours…"), "{texts:?}");
+}
+
+/// Without the profile nobody's entries are asked for.
+#[tokio::test]
+async fn a_manual_budget_says_that_the_profile_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = projects_page(dir.path(), Vec::new());
+    manual_budget(&mut app);
+    app.harvest_user_id = None;
+    drop(app.update(Message::CurrentUserLoaded(Err(REASON.into()))));
+    let told = format!("The hours could not be loaded. {REASON} Press Refresh to try again.");
+    let texts = shown(&app).await;
+    assert!(says(&texts, &told), "{texts:?}");
+    drop(app.update(Message::ProjectTracking(ProjectTrackingMsg::Refresh)));
+    assert!(!says(&shown(&app).await, &told), "it loads again");
 }
 
 /// Another year, and then the entries that do not come.
@@ -159,13 +225,20 @@ async fn a_manual_budget_without_its_entries_shows_no_result() {
         &mut app,
         ProjectTrackingMsg::EntriesLoaded(r#gen, Err(REASON.into())),
     );
-    assert_no_result(&shown(&app).await);
+    // The banner goes with the next page, the reason stays with the card.
+    app.error_banner = None;
+    let texts = shown(&app).await;
+    assert_no_result(&texts);
+    let told = format!("The hours could not be loaded. {REASON} Press Refresh to try again.");
+    assert!(says(&texts, &told), "{texts:?}");
+    assert!(says(&texts, "Budget: 50:00"), "{texts:?}");
 
     answer(
         &mut app,
         ProjectTrackingMsg::EntriesLoaded(r#gen, Ok(Vec::new())),
     );
     let texts = shown(&app).await;
+    assert!(!says(&texts, &told), "{texts:?}");
     assert!(says(&texts, "0:00 of 50:00 used"), "{texts:?}");
     assert!(says(&texts, "0%"), "{texts:?}");
 }

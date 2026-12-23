@@ -45,6 +45,7 @@ mod entry_save;
 #[cfg(test)]
 mod harvest_stub;
 mod leaving;
+mod managed_budgets;
 mod midnight;
 mod pensum;
 mod pensum_follow_up;
@@ -89,6 +90,7 @@ pub(crate) use entries::template_choice_message;
 pub use entries::{EntryForm, EntryMsg};
 pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
 pub use leaving::{Change, LeavingMsg};
+pub use managed_budgets::ManagedLoad;
 pub use midnight::MidnightState;
 pub(crate) use pensum::{ExtraVacationForm, ListedPensum, PensumEffect, PensumForm};
 pub use pensum::{
