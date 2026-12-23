@@ -16,7 +16,8 @@ use easy_harvest_core::state::extra_vacation::ExtraVacation;
 /// Fits `-100.00 days`.
 const DAYS_WIDTH: f32 = 90.0;
 
-/// The days of the shown person in `year`; those of a viewed member cannot be changed.
+/// The days of the shown person in `year`; those of a viewed member cannot be changed. The texts
+/// name the year, because the bookings can push the header of the page out of sight.
 pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
     let who = state.shown_person();
     let is_own = who == Person::Own;
@@ -30,7 +31,7 @@ pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Messag
         }
     });
     let heading = row![
-        section_heading("Extra vacation days"),
+        section_heading(format!("Extra vacation days {year}")),
         Space::new().width(Length::Fill),
         button,
     ]
@@ -40,7 +41,7 @@ pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Messag
         .extra_vacation(who)
         .map_or(&[][..], |list| list.of_year(year));
     let list: Element<Message> = if entries.is_empty() {
-        text("No extra vacation days for this year.")
+        text(format!("No extra vacation days for {year}."))
             .font(FONT_REGULAR)
             .size(13)
             .color(TEXT_MUTED)
@@ -95,7 +96,10 @@ fn form_card(form: &ExtraVacationForm) -> Element<'_, Message> {
     let error = error.map(|e| text(e).font(FONT_REGULAR).size(12).color(DANGER));
     container(
         column![
-            field_label("Days (negative to take away)"),
+            field_label(format!(
+                "Days in {} (negative to take away)",
+                form.year_input
+            )),
             input(
                 "e.g. 5 or -2.5",
                 &form.days_input,

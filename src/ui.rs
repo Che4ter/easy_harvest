@@ -126,7 +126,7 @@ pub fn with_alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }
 }
 
-pub fn field_label(label: &str) -> Element<'_, Message> {
+pub fn field_label<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(label)
         .font(FONT_MEDIUM)
         .size(12)
@@ -658,7 +658,7 @@ pub fn card_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a,
 }
 
 /// Section heading — `FONT_SEMIBOLD` 14, `TEXT_PRIMARY`.
-pub fn section_heading(title: &str) -> Element<'_, Message> {
+pub fn section_heading<'a>(title: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(title)
         .font(FONT_SEMIBOLD)
         .size(14)

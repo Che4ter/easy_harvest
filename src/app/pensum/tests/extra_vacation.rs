@@ -389,9 +389,9 @@ fn count(texts: &[String], wanted: &str) -> usize {
 async fn the_vacation_page_lists_the_days_of_its_year() {
     let dir = old_folder();
     let mut app = page_of(dir.path(), 2025);
-    let empty = "No extra vacation days for this year.";
+    let empty = "No extra vacation days for 2025.";
     let texts = shown(&app).await;
-    for text in ["Extra vacation days", "+ Add days", empty] {
+    for text in ["Extra vacation days 2025", "+ Add days", empty] {
         assert_eq!(count(&texts, text), 1, "{text}: {texts:?}");
     }
 
@@ -409,9 +409,18 @@ async fn the_vacation_page_lists_the_days_of_its_year() {
     }
     assert_eq!((count(&texts, "Delete"), count(&texts, empty)), (2, 0));
 
+    // Far below the header of the page, on the page of another year too.
     app.vacation.year = 2026;
+    drop(act(&mut app, ExtraVacationMsg::Open(Person::Own)));
     let texts = shown(&app).await;
-    assert_eq!((count(&texts, all[1]), count(&texts, empty)), (0, 1));
+    for text in [
+        "Extra vacation days 2026",
+        "Days in 2026 (negative to take away)",
+        "No extra vacation days for 2026.",
+    ] {
+        assert_eq!(count(&texts, text), 1, "{text}: {texts:?}");
+    }
+    assert_eq!(count(&texts, all[1]), 0);
 }
 
 #[tokio::test]
@@ -422,7 +431,7 @@ async fn the_form_is_in_the_section_with_its_error() {
     fill_and_save(&mut app, "101", "cake");
     let texts = shown(&app).await;
     for text in [
-        "Days (negative to take away)",
+        "Days in 2025 (negative to take away)",
         "Note",
         "Enter between -100 and 100 days.",
         "Cancel",
@@ -443,7 +452,11 @@ async fn a_viewed_member_shows_their_days_without_buttons() {
     app.recompute_vacation_summary();
     drop(act(&mut app, ExtraVacationMsg::Open(SAM)));
     let texts = shown(&app).await;
-    for text in ["Extra vacation days", "+2.00 days", "held the portal gun"] {
+    for text in [
+        "Extra vacation days 2025",
+        "+2.00 days",
+        "held the portal gun",
+    ] {
         assert_eq!(count(&texts, text), 1, "{text}: {texts:?}");
     }
     for text in ["+5.00 days", "+ Add days", "Add days", "Cancel", "Delete"] {
