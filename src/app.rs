@@ -74,8 +74,10 @@ pub(crate) use entries::template_choice_message;
 pub use entries::{EntryForm, EntryMsg};
 pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
 pub use midnight::MidnightState;
-pub(crate) use pensum::{HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, PensumForm};
-pub use pensum::{PensumFormError, PensumMsg, PensumState, Row as PensumRow};
+pub(crate) use pensum::{
+    ExtraVacationForm, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE, ListedPensum, PensumForm,
+};
+pub use pensum::{ExtraVacationMsg, PensumFormError, PensumMsg, PensumState, Row as PensumRow};
 pub use pensum_follow_up::{CorrectionStep, Group};
 pub use person::Person;
 pub(crate) use profile::percentage_text;
@@ -172,6 +174,7 @@ pub enum Message {
 
     // Pensum history
     Pensum(PensumMsg),
+    ExtraVacation(ExtraVacationMsg),
 
     /// The carryovers of a person by the year they go into, with the number of the job.
     CarryoverComputed(

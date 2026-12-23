@@ -4,6 +4,8 @@
 pub use adopt::PensumState;
 pub(super) use adopt::old_percentage;
 use adopt::{adopt_missing, constant};
+pub(crate) use extra_vacation::ExtraVacationForm;
+pub use extra_vacation::ExtraVacationMsg;
 use form::PensumEdit;
 pub(crate) use form::{ListedPensum, PensumForm};
 pub use form::{PensumFormError, Row};
@@ -25,6 +27,7 @@ use easy_harvest_core::time::Date;
 use easy_harvest_store::{StoreError, Tracked};
 
 mod adopt;
+mod extra_vacation;
 mod form;
 mod marks;
 mod old_fields;

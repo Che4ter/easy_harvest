@@ -179,7 +179,7 @@ pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>
         history_unusable(HISTORY_UNUSABLE_HERE),
         caption(problem),
         caption(
-            "A new history starts with the current pensum for all days. Changes entered before are lost."
+            "A new history starts with the current pensum for all days. Changes and extra vacation days entered before are lost."
         ),
         row![
             outline_btn_sm("Try again").on_press(Message::Pensum(PensumMsg::TryAgain)),

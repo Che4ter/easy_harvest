@@ -35,6 +35,13 @@ impl ExtraVacationDays {
         self.of_year(year).iter().map(|entry| entry.days).sum()
     }
 
+    /// The year of the entry with this id.
+    pub fn year_of(&self, id: u64) -> Option<i32> {
+        let mut years = self.years.iter();
+        let found = years.find(|(_, entries)| entries.iter().any(|entry| entry.id == id));
+        found.map(|(&year, _)| year)
+    }
+
     pub fn add(&mut self, year: i32, days: f64, note: String) {
         let id = self.next_id;
         self.next_id += 1;
@@ -76,6 +83,8 @@ mod tests {
         assert_eq!(list.total(2027), 3.5);
         assert_eq!(list.total(2025), 0.0);
         assert!(list.of_year(2025).is_empty());
+        assert_eq!((list.year_of(1), list.year_of(2)), (Some(2027), Some(2026)));
+        assert_eq!(list.year_of(3), None);
     }
 
     #[test]

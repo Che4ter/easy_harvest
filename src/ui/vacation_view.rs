@@ -72,10 +72,12 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     scrollable(
         column![
             year_row,
+            super::pensum_view::carryover_note(state, state.shown_person()),
             summary_row(&summary, daily_hours),
             caption(entitlement_text(year, &summary, daily_hours)),
             form_el,
             entries_list(&vac_entries, &hours, today, impersonating),
+            super::extra_vacation_view::year_section(state, year),
         ]
         .spacing(SECTION_GAP)
         .padding(PAGE_PADDING_END),

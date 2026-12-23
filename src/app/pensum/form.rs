@@ -3,6 +3,7 @@
 
 use super::super::person::hours_at;
 use super::super::profile::{is_plausible_year, parse_percentage};
+use super::extra_vacation::{ExtraVacationError, ExtraVacationForm};
 use super::{
     EasyHarvest, HistorySaveError, Message, Person, Task, entry_mut, old_carryover, percentage_text,
 };
@@ -46,9 +47,11 @@ pub enum PensumFormError {
 
 /// Why a form was not saved and stays open. `Display` is the text it shows.
 #[derive(Debug, thiserror::Error)]
-enum PensumSaveError {
+pub(super) enum PensumSaveError {
     #[error(transparent)]
     Input(#[from] PensumFormError),
+    #[error(transparent)]
+    ExtraVacation(#[from] ExtraVacationError),
     #[error("Save failed: {0}")]
     History(#[from] HistorySaveError),
     /// Nothing is known of the person while the settings are defaults.
@@ -86,12 +89,14 @@ pub(crate) struct ListedPensum {
     pub(crate) mark: Option<RowMark>,
 }
 
-/// What is open on the list of one person; one thing at a time.
+/// What is open on a list of one person; one thing at a time.
 #[derive(Debug, Clone)]
 pub(in crate::app) enum PensumEdit {
     Form(PensumForm),
     /// The question before a change is deleted.
     DeleteQuestion(Person, Date),
+    /// The form for extra vacation days, on the vacation page and on the member card.
+    ExtraVacation(ExtraVacationForm),
 }
 
 /// The inputs of a new change or of a row that is edited.
@@ -385,6 +390,7 @@ impl EasyHarvest {
         let who = match self.pensum.edit.as_ref()? {
             PensumEdit::Form(form) => form.who,
             PensumEdit::DeleteQuestion(who, _) => *who,
+            PensumEdit::ExtraVacation(_) => return None,
         };
         let works = match who {
             Person::Own => "you work".to_owned(),
@@ -404,6 +410,7 @@ impl EasyHarvest {
                 after.changes.remove(date);
                 NO_DAY_CHANGES.to_owned()
             }
+            PensumEdit::ExtraVacation(_) => return None,
         };
         Some(PensumEffect::of(
             &hours,
@@ -435,12 +442,13 @@ impl EasyHarvest {
         }
     }
 
-    /// Closes what is open on the list of `who`, who is not in the team any more. Returns whether
+    /// Closes what is open on a list of `who`, who is not in the team any more. Returns whether
     /// something was.
     pub(in crate::app) fn close_pensum_edit_of(&mut self, who: Person) -> bool {
         let closed = self.pensum.edit.take_if(|edit| match edit {
             PensumEdit::Form(form) => form.who == who,
             PensumEdit::DeleteQuestion(of, _) => *of == who,
+            PensumEdit::ExtraVacation(form) => form.who == who,
         });
         closed.is_some()
     }

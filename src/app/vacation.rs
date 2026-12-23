@@ -169,6 +169,7 @@ impl EasyHarvest {
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;
         self.vacation.form = None;
+        self.pensum.edit = None;
         if self.client.is_some() {
             self.loading = true;
             self.vacation_gen += 1;
@@ -185,6 +186,7 @@ impl EasyHarvest {
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;
         self.vacation.form = None;
+        self.pensum.edit = None;
         if self.client.is_some() {
             self.loading = true;
             self.vacation_gen += 1;

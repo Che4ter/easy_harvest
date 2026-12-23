@@ -99,6 +99,7 @@ impl EasyHarvest {
 
             // ── Pensum history ──
             Message::Pensum(msg) => self.update_pensum(msg),
+            Message::ExtraVacation(msg) => self.update_extra_vacation(msg),
             Message::CarryoverComputed(who, number, result) => {
                 self.on_carryover_computed(who, number, result)
             }

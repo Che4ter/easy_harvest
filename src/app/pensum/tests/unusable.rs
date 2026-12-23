@@ -3,17 +3,17 @@
 use super::*;
 
 /// How the history of a folder that had one cannot be used.
-const WAYS: [&str; 3] = ["missing", "damaged", "unreadable"];
+pub(super) const WAYS: [&str; 3] = ["missing", "damaged", "unreadable"];
 
 /// A folder that was used by this version, whose history then went the given way.
-fn folder(way: &str) -> tempfile::TempDir {
+pub(super) fn folder(way: &str) -> tempfile::TempDir {
     let dir = old_folder();
     drop(started(dir.path()));
     break_history(dir.path(), way);
     dir
 }
 
-fn break_history(dir: &Path, way: &str) {
+pub(super) fn break_history(dir: &Path, way: &str) {
     let file = dir.join(HISTORY);
     std::fs::remove_file(&file).unwrap();
     match way {

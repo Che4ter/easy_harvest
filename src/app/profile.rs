@@ -11,8 +11,8 @@ use easy_harvest_core::time::Date;
 /// every whole percentage gives the exact hours back.
 const DECIMALS: i32 = 4;
 
-/// The years a typed first work day or pensum change can be in; anything else is a typing error.
-const PLAUSIBLE_YEARS: std::ops::RangeInclusive<i32> = 1950..=2100;
+/// The years a typed first work day, pensum change or extra vacation day can be in; anything else is a typing error.
+pub(super) const PLAUSIBLE_YEARS: std::ops::RangeInclusive<i32> = 1950..=2100;
 
 /// `v` as a number field shows it: at most four decimals, without trailing zeros.
 pub(super) fn field_text(v: f64) -> String {
