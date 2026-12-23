@@ -1,7 +1,7 @@
 use crate::app::drawn::{click, texts_in};
 use crate::app::harvest_stub::{
-    Log, NO_ANSWER, NOBODY, connected, entry, entry_json, entry_list, entry_msg, no_entries, run,
-    stub,
+    Log, NO_ANSWER, NOBODY, connected, entry, entry_json, entry_list, entry_msg, finish,
+    no_entries, run, stub,
 };
 use crate::app::{
     BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg, Page,
@@ -379,5 +379,73 @@ async fn a_closed_line_about_something_the_user_does_comes_back_each_time() {
             click(&mut app, "\u{d7}").await;
             assert_eq!(app.error_banner, None);
         }
+    }
+}
+
+/// An app with a known user whose day did not load, and how often the day was asked for.
+async fn day_not_loaded(dir: &std::path::Path) -> (EasyHarvest, Log, Arc<AtomicBool>) {
+    let (url, log, is_online) = harvest();
+    let mut app = connected(dir, &url);
+    run(&mut app, Message::Nav(NavMsg::PageChanged(Page::Day))).await;
+    assert_eq!(app.day_note(), Some("Not loaded."));
+    assert_eq!(asked_for_day(&log), 1);
+    (app, log, is_online)
+}
+
+fn asked_for_day(log: &Log) -> usize {
+    let requests = log.all();
+    let of_day = requests.iter().filter(|r| r.path.contains("from="));
+    of_day.count()
+}
+
+/// The window is open on a day while the network is away for hours.
+#[tokio::test]
+async fn a_day_that_did_not_load_recovers_with_the_clock() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, log, is_online) = day_not_loaded(dir.path()).await;
+    let is_of_day = |line: &&str| line.starts_with("Could not load the day: ");
+    assert!(lines(&app).iter().any(is_of_day));
+    for second in [30, 60, 90, 120] {
+        app.clock = at(NOON + second);
+        let task = app.update(Message::WorkDay(WorkDayMsg::Tick));
+        assert_eq!(app.day_note(), Some("Not loaded."), "nothing flashes");
+        finish(&mut app, task).await;
+    }
+    assert_eq!(asked_for_day(&log), 3, "once a minute");
+    assert!(lines(&app).iter().any(is_of_day));
+    is_online.store(true, Ordering::SeqCst);
+    for minute in 3..10 {
+        app.clock = at(NOON + minute * 60);
+        run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    }
+    assert_eq!(asked_for_day(&log), 4, "until it has loaded");
+    assert_eq!((app.entries.len(), app.day_note()), (1, None));
+    assert!(!lines(&app).iter().any(is_of_day));
+}
+
+#[tokio::test]
+async fn the_clock_asks_for_a_day_only_when_it_is_shown_and_missing() {
+    let cases: [(&str, fn(&mut EasyHarvest)); 5] = [
+        ("another page", |app| app.page = Page::Bookings),
+        ("logged out", |app| app.client = None),
+        ("a load that runs", |app| {
+            drop(app.update(Message::Nav(NavMsg::DatePrev)));
+        }),
+        ("a question about an entry", |app| {
+            app.pending_delete = Some(5);
+        }),
+        ("the clock's own load that runs", |app| {
+            app.clock = at(NOON + 60);
+            drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+        }),
+    ];
+    for (name, change) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _, _) = day_not_loaded(dir.path()).await;
+        change(&mut app);
+        let before = app.entries_gen;
+        app.clock = at(NOON + 3600);
+        drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+        assert_eq!(app.entries_gen, before, "{name}");
     }
 }

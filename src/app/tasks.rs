@@ -1,4 +1,4 @@
-use super::account::AccountRequest;
+use super::account::{AccountRequest, DayRequest};
 use super::person::{Person, YearInputs};
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient,
@@ -97,11 +97,12 @@ impl EasyHarvest {
         }
     }
 
-    pub(super) fn load_entries_task(&self) -> Task<Message> {
+    pub(super) fn load_entries_task(&mut self) -> Task<Message> {
         let (client, user_id) = match self.own_requests(self.effective_user_id()) {
             Ok(request) => request,
             Err(profile_first) => return profile_first,
         };
+        self.account_requests.day = DayRequest::Running(self.now_stamp);
         let date = self.current_date.iso();
         let r#gen = self.entries_gen;
         Task::perform(

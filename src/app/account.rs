@@ -50,15 +50,26 @@ pub(super) struct AccountRequests {
     account: u64,
     /// When Harvest was last asked who the user is.
     user_asked_at: Option<Timestamp>,
+    pub(super) day: DayRequest,
     /// The lines of the red banner that the user closed since the last thing they did.
     pub(super) closed_lines: Vec<String>,
     /// The first number after the last change of the data folder that led to another account.
     since_folder_change: u64,
 }
 
-/// Seconds between two questions who the user is: the Wi-Fi is there soon after the start, and an
-/// outage of hours costs Harvest one small request a minute.
-const PROFILE_RETRY_SECS: i64 = 60;
+/// The last request for the entries of the shown day, with the time it was sent.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) enum DayRequest {
+    /// None was sent yet, or it was answered.
+    #[default]
+    Over,
+    Running(Timestamp),
+    Failed(Timestamp),
+}
+
+/// Seconds between two tries of the clock, for the user and for the shown day: the Wi-Fi is there
+/// soon after the start, and an outage of hours costs Harvest one small request a minute.
+pub(super) const RETRY_SECS: i64 = 60;
 
 /// When a failed request may be sent again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,7 +211,7 @@ impl EasyHarvest {
     }
 
     /// Asks again who the user is after a failure, which a start without a network ends in; the
-    /// answer loads the rest. With the clock at most every [`PROFILE_RETRY_SECS`].
+    /// answer loads the rest. With the clock at most every [`RETRY_SECS`].
     pub(super) fn retry_profile(&mut self, retry: Retry) -> Task<Message> {
         let requests = &self.account_requests;
         let is_missing = self.client.is_some() && self.harvest_user_id.is_none();
@@ -208,7 +219,7 @@ impl EasyHarvest {
         let is_due = retry == Retry::Now
             || requests
                 .user_asked_at
-                .is_none_or(|asked| self.now_stamp.seconds_since(asked) >= PROFILE_RETRY_SECS);
+                .is_none_or(|asked| self.now_stamp.seconds_since(asked) >= RETRY_SECS);
         if is_missing && !is_running && is_due && !self.is_setup_open() {
             self.load_profile()
         } else {
@@ -285,6 +296,7 @@ impl EasyHarvest {
             request.abort();
         }
         self.account_requests.is_refresh_awaited = false;
+        self.account_requests.day = DayRequest::Over;
         self.account_requests.account += 1;
         self.forget_unsubmitted_weeks();
         self.harvest_user_id = None;

@@ -1,3 +1,4 @@
+use super::account::{DayRequest, RETRY_SECS};
 use super::entry_save::{CreatedEntry, SaveError, SaveRequest};
 use super::{
     AssignmentsLoad, Date, EasyHarvest, Message, Page, ProjectAssignment, RunningSince, Task,
@@ -286,6 +287,22 @@ impl EasyHarvest {
         }
     }
 
+    /// On the clock tick: asks again for the shown day after a failure, as
+    /// [`Self::retry_profile`] does for the user. "Loading…" does not flash meanwhile, and an
+    /// open question about an entry is not closed.
+    pub(super) fn retry_day(&mut self) -> Task<Message> {
+        let DayRequest::Failed(asked) = self.account_requests.day else {
+            return Task::none();
+        };
+        let is_due = self.now_stamp.seconds_since(asked) >= RETRY_SECS;
+        let is_shown = self.page == Page::Day && self.pending_delete.is_none();
+        if is_due && is_shown && self.client.is_some() && !self.is_setup_open() {
+            self.reload_day()
+        } else {
+            Task::none()
+        }
+    }
+
     fn on_entries_loaded(
         &mut self,
         r#gen: u64,
@@ -295,6 +312,10 @@ impl EasyHarvest {
             return Task::none();
         }
         self.end_loading(&Page::Day);
+        self.account_requests.day = match (&result, self.account_requests.day) {
+            (Err(_), DayRequest::Running(asked)) => DayRequest::Failed(asked),
+            _ => DayRequest::Over,
+        };
         self.day_loaded = result.is_ok().then_some(self.current_date);
         self.pending_delete = None;
         self.note_repeated("Could not load the day", &result);
