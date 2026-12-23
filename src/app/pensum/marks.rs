@@ -142,14 +142,17 @@ impl Basis {
         }
     }
 
-    /// The first year with another typed carryover in `old`, or with none there any more.
+    /// The first year to calculate again because of another typed carryover in `old`. In place of
+    /// one that is gone the result of the year before counts, which the job left out.
     fn first_other_typed(&self, old: &OldCarryover) -> Option<i32> {
         let now: BTreeMap<_, _> = typed_entries(old).collect();
-        let years = self.typed.keys().chain(now.keys().copied());
-        years
-            .filter(|year| self.typed.get(year) != now.get(year).copied())
+        let gone = self.typed.keys().filter(|&year| !now.contains_key(year));
+        let others = now
+            .iter()
+            .filter(|&(year, &entry)| self.typed.get(year) != Some(entry));
+        gone.map(|year| year - 1)
+            .chain(others.map(|(&&year, _)| year))
             .min()
-            .copied()
     }
 }
 

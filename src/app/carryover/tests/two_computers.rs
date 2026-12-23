@@ -181,6 +181,67 @@ async fn a_late_pensum_that_came_in_through_a_save_is_calculated_too() {
     }
 }
 
+/// `here` gives 5 days in 2022 and calculates while the carryover into 2024 is typed. Before its
+/// answer `there` deletes the typed one, does `more` and is closed.
+async fn typed_one_deleted(who: Person, more: impl AsyncFn(&mut EasyHarvest, Task<Message>)) {
+    let dir = tempfile::tempdir().unwrap();
+    let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
+    let typed = YearCarryover {
+        overtime_hours: 9.0,
+        is_user_defined: true,
+        ..Default::default()
+    };
+    for app in [&mut here, &mut there] {
+        match who {
+            Person::Own => app.settings.carryover.insert(2024, typed.clone()),
+            Person::Member(_) => {
+                let sam = &mut app.team_settings.members[0];
+                sam.carryover.insert(2024, typed.clone())
+            }
+        };
+        app.save_settings().unwrap();
+        assert!(app.save_team_or_warn());
+        change(app, who, |person| mark_from(person, Some(2024)));
+        calculate(app, who).await;
+    }
+    give(&mut here, who, 2022, 5.0);
+    let job = here.start_carryover_job(who);
+    let answers = messages(job).await;
+    there.follow_other_computers(there.now.date());
+    let job = there.on_carryover_delete(who, 2024);
+    more(&mut there, job).await;
+    for answer in answers {
+        run(&mut here, answer).await;
+    }
+    let right = [(0.0, 1.0), (5.0, 2.0), (5.0, 3.0), (5.0, 4.0)];
+    assert_carried_into_all(&here, who, right);
+}
+
+#[tokio::test]
+async fn a_typed_carryover_deleted_there_during_a_job_is_calculated() {
+    for who in BOTH {
+        typed_one_deleted(who, async |_, _| {}).await;
+        typed_one_deleted(who, async |there, job| finish(there, job).await).await;
+    }
+}
+
+/// The mark is the same again as when the job began, and so is everything but the typed carryover.
+#[tokio::test]
+async fn the_result_in_place_of_a_typed_carryover_is_not_the_one_of_before() {
+    for who in BOTH {
+        typed_one_deleted(who, async |there, job| {
+            finish(there, job).await;
+            give(there, who, 2022, 1.0);
+            change(there, who, |person| {
+                let id = person.extra_vacation.next_id - 1;
+                assert!(person.extra_vacation.remove(id));
+            });
+            assert_eq!(stored(there, who).recalculate_from, Some(2022));
+        })
+        .await;
+    }
+}
+
 /// 200 hours in `year`, as `there` enters them, with their mark.
 fn adjust(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
     assert!(app.mark_adjusted_year(who, year));
