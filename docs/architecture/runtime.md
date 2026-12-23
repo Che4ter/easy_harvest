@@ -205,8 +205,8 @@ Whoever is logged in and has no start day sees a bar on every page until it is a
   bookings.
 - An older version on another computer can write settings without the start day and the typed
   carryover. `restore_typed` (`pensum/marks.rs`) takes the figure from the history then.
-- `FiguresOf` (`setup/question.rs`) says whose figures the fields may show. It is only in memory;
-  a log out forgets it.
+- `FiguresOf` (`setup/question.rs`) says whose figures the fields may show. It is only in memory.
+  After a log out of the user themselves nobody can tell.
 - "Back", a tab or a start day that another computer has saved end the question. Only "Start"
   writes, through `store_profile` as after a log in.
 - "Count from" beside the text about years without bookings (`empty_years.rs`) opens them for another

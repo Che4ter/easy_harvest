@@ -141,6 +141,24 @@ async fn after_a_log_out_the_page_says_where_the_figures_are_from() {
     }
 }
 
+/// What is known of the person before stays known when a colleague logs out.
+#[tokio::test]
+async fn a_log_out_of_a_colleague_makes_the_figures_not_theirs() {
+    let mut computer = computer_with_bookings();
+    let dir = computer.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+    is_now(&computer, doug());
+    enter_token(&mut app).await;
+    for (user, fields, used) in [(doug(), ["", ""], false), (chell(), FIGURES, true)] {
+        run(&mut app, Message::Settings(SettingsMsg::Disconnect)).await;
+        is_now(&computer, user);
+        connect(&mut app).await;
+        go_to_fields(&mut app).await;
+        assert_fields(&app, fields, says(used, false)).await;
+    }
+}
+
 /// Without a token only the projects in the cache tell who used the app.
 #[tokio::test]
 async fn without_a_token_the_cache_tells_whose_figures_they_are() {

@@ -22,7 +22,7 @@ pub(in crate::app) enum FiguresOf {
 }
 
 /// Who the carryovers belong to, as far as it is known.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::app) struct Owner {
     /// Empty when it is not known.
     account_id: String,
@@ -147,11 +147,6 @@ impl EasyHarvest {
         } else {
             FiguresOf::User
         };
-    }
-
-    /// A log out forgets who it was.
-    pub(in crate::app) fn forget_whose_figures(&mut self) {
-        self.setup.figures_of = FiguresOf::Unknown(Owner::default());
     }
 
     /// What the page says about the two fields.
