@@ -110,7 +110,7 @@ fn retry_wait(retry_after_secs: u64) -> Duration {
 
 /// The largest answer read into memory. A full page holds 2000 entries of about 2 KB each, so
 /// this leaves room for long notes.
-const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_BODY_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The most pages one list call follows: 200,000 items at Harvest's page size, far above one
 /// user's or one project's history. The page count comes from the server.
@@ -118,16 +118,12 @@ const MAX_PAGES: i64 = 100;
 
 /// The JSON body of `resp`, read up to `limit` bytes.
 pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
-    mut resp: reqwest::Response,
-    limit: usize,
+    resp: reqwest::Response,
+    limit: u64,
 ) -> Result<T, HarvestError> {
-    let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await? {
-        if body.len().saturating_add(chunk.len()) > limit {
-            return Err(HarvestError::TooLarge);
-        }
-        body.extend_from_slice(&chunk);
-    }
+    let body = easy_harvest_http::read_up_to(resp, limit)
+        .await?
+        .ok_or(HarvestError::TooLarge)?;
     serde_json::from_slice(&body).map_err(|e| HarvestError::Unreadable {
         line: e.line(),
         column: e.column(),

@@ -84,6 +84,34 @@ impl HttpClient {
     }
 }
 
+/// The body of `response`, or `None` when it is longer than `limit` bytes. It is read in chunks and
+/// never held past the limit, whatever length the server declares.
+///
+/// # Errors
+///
+/// The error of `reqwest` if the body does not arrive.
+pub async fn read_up_to(
+    mut response: reqwest::Response,
+    limit: u64,
+) -> reqwest::Result<Option<Vec<u8>>> {
+    // A declared length past the limit is refused before any byte is read.
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit)
+    {
+        return Ok(None);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        let length = u64::try_from(body.len().saturating_add(chunk.len())).unwrap_or(u64::MAX);
+        if length > limit {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Some(body))
+}
+
 /// `e` without the query of its address, which can name a user or hold a signature.
 #[must_use]
 pub fn without_query(mut e: reqwest::Error) -> reqwest::Error {

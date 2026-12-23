@@ -148,3 +148,24 @@ async fn a_version_that_is_no_release_cannot_be_compared() {
     let result = newer_release(&url, "1.12.0-dev", Channel::Stable).await;
     assert!(matches!(result, Err(UpdateError::Build(_))), "{result:?}");
 }
+
+/// A proxy that opens the connection, or a broken server, can send without end.
+#[tokio::test]
+async fn a_check_stops_reading_an_answer_that_is_too_long() {
+    for channel in [Channel::Stable, Channel::Test] {
+        let url = one_shot_stub(" ".repeat(9 * 1024 * 1024));
+        let error = newer_release(&url, "1.12.0", channel).await.unwrap_err();
+        assert!(matches!(error, UpdateError::AnswerTooLarge), "{error:?}");
+    }
+}
+
+/// Thirty releases, each with the longest notes GitHub takes.
+#[tokio::test]
+async fn the_longest_list_of_releases_is_read() {
+    let notes = "x".repeat(125_000);
+    let long =
+        release("v1.13.0-beta.1", false, true).replacen('{', &format!(r#"{{"body":"{notes}","#), 1);
+    let body = list(&vec![long; 30]);
+    let offered = tag_offered(body, "1.12.0", Channel::Test).await;
+    assert_eq!(offered.as_deref(), Some("v1.13.0-beta.1"));
+}

@@ -4,6 +4,10 @@ use serde_json::Value;
 
 use crate::installer::{UpdateAssets, UpdateError, find_update_assets, http_get};
 
+/// The most bytes read of an answer. The test channel asks for 30 releases, and GitHub takes up to
+/// 125,000 characters of notes for each.
+const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
+
 /// A parsed `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-beta.N` version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Version {
@@ -141,6 +145,7 @@ fn release_version(release: &Value) -> Option<Version> {
 ///
 /// - [`UpdateError::Http`] if the request fails or times out (10 seconds).
 /// - [`UpdateError::Status`] if the status is not a success, for example past GitHub's rate limit.
+/// - [`UpdateError::AnswerTooLarge`] if the answer is longer than 8 MB.
 /// - [`UpdateError::NoJson`] or [`UpdateError::Unexpected`] if the answer is not what the channel reads.
 /// - [`UpdateError::Build`] if `app_version` is not a release version.
 pub async fn newer_release(
@@ -151,7 +156,10 @@ pub async fn newer_release(
     let current = parse_semver(app_version)
         .ok_or(UpdateError::Build("its version is not a release version"))?;
     let answer = http_get(url, 10, app_version, "application/vnd.github+json").await?;
-    let json: Value = serde_json::from_slice(&answer.bytes().await?)?;
+    let body = easy_harvest_http::read_up_to(answer, MAX_ANSWER_BYTES)
+        .await?
+        .ok_or(UpdateError::AnswerTooLarge)?;
+    let json: Value = serde_json::from_slice(&body)?;
     let releases = match channel {
         Channel::Stable => json.get("tag_name").map(|_| std::slice::from_ref(&json)),
         Channel::Test => json.as_array().map(Vec::as_slice),
