@@ -57,11 +57,13 @@ impl EasyHarvest {
                 self.recheck_split();
                 #[cfg(not(target_os = "macos"))]
                 self.sync_tray_phase();
+                let update = self.check_for_update_when_due();
                 if !self.window.visible {
-                    return Task::none();
+                    return update;
                 }
                 // Throttled, so this re-checks every few minutes while visible.
-                self.update_unsubmitted(UnsubmittedMsg::Check { force: false })
+                let unsubmitted = self.update_unsubmitted(UnsubmittedMsg::Check { force: false });
+                Task::batch([update, unsubmitted])
             }
 
             WorkDayMsg::EditStart => {

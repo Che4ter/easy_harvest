@@ -4,6 +4,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 
+use easy_harvest_update::installer::UpdateError;
 use easy_harvest_update::release::{Channel, newer_release};
 
 /// Reads one request head and answers `200` with `body`.
@@ -49,6 +50,7 @@ async fn tag_offered(body: String, running: &str, channel: Channel) -> Option<St
     let url = one_shot_stub(body);
     newer_release(&url, running, channel)
         .await
+        .unwrap()
         .map(|(tag, _)| tag)
 }
 
@@ -69,9 +71,7 @@ async fn test_channel_offers_the_highest_release_stable_or_beta() {
     ]);
     let url = one_shot_stub(body);
     let offered = newer_release(&url, "1.12.0", Channel::Test).await;
-    let Some((tag, assets)) = offered else {
-        panic!("a newer beta exists");
-    };
+    let (tag, assets) = offered.unwrap().expect("a newer beta exists");
     assert_eq!(tag, "v1.13.0-beta.2");
     assert!(assets.is_some());
 }
@@ -122,14 +122,29 @@ async fn a_running_beta_is_offered_its_stable_release() {
     );
 }
 
+/// "No newer version" would hide that nothing is known.
 #[tokio::test]
-async fn test_channel_ignores_a_body_that_is_not_an_array() {
-    let body = r#"{"message":"API rate limit exceeded"}"#.to_owned();
-    assert_eq!(tag_offered(body, "1.12.0", Channel::Test).await, None);
+async fn an_answer_that_is_not_what_the_channel_reads_is_a_failure() {
+    let limited = r#"{"message":"API rate limit exceeded"}"#.to_owned();
+    let a_list = list(&[release("v1.13.0", false, false)]);
+    for (channel, body) in [
+        (Channel::Test, limited.clone()),
+        (Channel::Stable, limited),
+        (Channel::Stable, a_list),
+    ] {
+        let url = one_shot_stub(body.clone());
+        let result = newer_release(&url, "1.12.0", channel).await;
+        let is_unexpected = matches!(result, Err(UpdateError::Unexpected));
+        assert!(is_unexpected, "{channel:?} {body}: {result:?}");
+    }
+    let url = one_shot_stub("<html>Sign in to the network</html>".to_owned());
+    let result = newer_release(&url, "1.12.0", Channel::Stable).await;
+    assert!(matches!(result, Err(UpdateError::NoJson(_))), "{result:?}");
 }
 
 #[tokio::test]
-async fn stable_channel_ignores_an_array_body() {
-    let body = list(&[release("v1.13.0", false, false)]);
-    assert_eq!(tag_offered(body, "1.12.0", Channel::Stable).await, None);
+async fn a_version_that_is_no_release_cannot_be_compared() {
+    let url = one_shot_stub(release("v1.13.0", false, false));
+    let result = newer_release(&url, "1.12.0-dev", Channel::Stable).await;
+    assert!(matches!(result, Err(UpdateError::Build(_))), "{result:?}");
 }

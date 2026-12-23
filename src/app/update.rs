@@ -42,7 +42,8 @@ impl EasyHarvest {
         // Any message can change the settings and the team: a save also takes over what another
         // computer wrote.
         let left = self.leave_removed_member();
-        Task::batch([task, left, self.follow_vacation_scopes()])
+        let vacation = self.follow_vacation_scopes();
+        Task::batch([task, left, vacation, self.follow_update_channel()])
     }
 
     fn update_by_clock(&mut self, message: Message) -> Task<Message> {
@@ -171,7 +172,8 @@ impl EasyHarvest {
             }
 
             Message::UpdateCheckResult(channel, result) => {
-                self.on_update_check_result(channel, result)
+                self.on_update_check_result(channel, result);
+                Task::none()
             }
 
             Message::TestVersionsToggled(on) => self.on_test_versions_toggled(on),

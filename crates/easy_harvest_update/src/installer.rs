@@ -77,7 +77,7 @@ pub fn verify_checksum(bytes: &[u8], expected_hex: &str) -> bool {
 
 // ── Download ──────────────────────────────────────────────────────────────────
 
-/// Why a request to GitHub failed.
+/// Why a release check or a download failed.
 ///
 /// `Display` is what the user is shown, so it names no address. The cause is left out of it too:
 /// the log gets it through `source()`.
@@ -92,7 +92,18 @@ pub enum UpdateError {
     /// The body grows past `limit` bytes, the expected size; the download stops there.
     #[error("the download is larger than the expected {limit} bytes")]
     TooLarge { limit: u64 },
+    /// The answer to a release check is no JSON.
+    #[error("{UNREADABLE}")]
+    NoJson(#[from] serde_json::Error),
+    /// The answer to a release check is neither a release nor a list of releases.
+    #[error("{UNREADABLE}")]
+    Unexpected,
+    /// The app was built with values that allow no check; `0` says which.
+    #[error("This build of the app cannot look for updates: {0}.")]
+    Build(&'static str),
 }
+
+const UNREADABLE: &str = "GitHub sent an answer the app cannot read.";
 
 impl From<reqwest::Error> for UpdateError {
     /// Removes the query of the address: GitHub signs the one a download is redirected to.
@@ -127,15 +138,18 @@ fn download_limit(expected_size: Option<u64>) -> u64 {
     expected_size.map_or(MAX_DOWNLOAD_BYTES, |size| size.min(MAX_DOWNLOAD_BYTES))
 }
 
-async fn http_get(
+/// The answer to a request for `url` that takes `accept`, once its status is a success.
+pub(crate) async fn http_get(
     url: &str,
     timeout_secs: u64,
     app_version: &str,
+    accept: &str,
 ) -> Result<reqwest::Response, UpdateError> {
     let client = crate::http_client(std::time::Duration::from_secs(timeout_secs), url)?;
     let resp = client
         .get(url)
         .header("User-Agent", crate::user_agent(app_version))
+        .header("Accept", accept)
         .send()
         .await?;
     if !resp.status().is_success() {
@@ -164,7 +178,7 @@ pub async fn download_bytes(
     app_version: &str,
 ) -> Result<Vec<u8>, UpdateError> {
     let limit = download_limit(expected_size);
-    let mut resp = http_get(url, 300, app_version).await?;
+    let mut resp = http_get(url, 300, app_version, "*/*").await?;
     // A declared length past the limit is refused before any byte is read.
     if resp.content_length().is_some_and(|length| length > limit) {
         return Err(UpdateError::TooLarge { limit });

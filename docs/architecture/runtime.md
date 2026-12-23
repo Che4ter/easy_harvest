@@ -236,17 +236,24 @@ and names the days that are left. One booking runs at a time, whatever form is o
 
 ## Self-update
 
-1. At startup `check_for_update_task` (`src/app/update_check.rs`) asks the
-   GitHub releases API for a release on the channel of the `update_channel`
-   setting (`easy_harvest_update::release`) and compares its tag with the
-   running version, which the app passes in. On `Stable` it reads the latest
-   release and never offers a pre-release; on `Test` it reads the release list
-   and offers the highest `-beta.N` or stable tag. Errors are ignored; a newer
-   release gives `UpdateState::Available`. Toggling the setting in Settings
-   withdraws an offer or failed install, then starts a new check unless a
-   download or install is running; a result from a channel the setting has since
-   left, or one that arrives during a download or install or before the restart
-   after it, is dropped. To release, push a tag `vX.Y.Z` or `vX.Y.Z-beta.N`: the release
+1. `check_for_update` (`src/app/update_check.rs`) asks the GitHub releases API for a release on
+   the channel of the `update_channel` setting (`easy_harvest_update::release`) and compares its
+   tag with the running version, which the app passes in. On `Stable` it reads the latest release
+   and never offers a pre-release; on `Test` it reads the release list and offers the highest
+   `-beta.N` or stable tag.
+   - It runs at startup, then on the clock tick once 24 hours plus a spread have passed since the
+     last check, also while the window is closed. The spread is chosen at random at each start (0
+     to 60 minutes), so that the computers of a company do not ask at the same moment.
+   - It runs when the channel in the settings changes, by the toggle in Settings or by another
+     computer. A change to `Stable` first withdraws an offer or a failed install.
+   - None of this happens while an update is downloaded or installed or waits for a restart; it is
+     made up for if the update fails.
+   - A newer release gives `UpdateState::Available`, no newer one `Idle`. After a failed check the
+     state stays as it is; the reason goes to the log once and no banner is shown. A result from a
+     channel the setting has since left, or one that arrives while an update is under way, is
+     dropped.
+
+   To release, push a tag `vX.Y.Z` or `vX.Y.Z-beta.N`: the release
    workflow rejects any other tag, writes the tag's version into the workspace
    version and the `Cargo.lock` member entries of its own checkout before it
    tests and builds (`scripts/apply-release-version.sh`), and publishes a `-beta.N` tag as a

@@ -9,6 +9,7 @@ use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::project_budgets::BudgetScope;
+use easy_harvest_core::state::settings::UpdateChannel;
 use easy_harvest_core::stats::PeriodStats;
 
 // ── validate_profile tests ──────────────────────────────────────────────────
@@ -4391,7 +4392,7 @@ fn app_user_agent_line() -> String {
 #[tokio::test]
 async fn release_check_agent_carries_the_app_version() {
     let (url, head) = one_shot_stub(r#"{"tag_name":"v0.0.1","assets":[]}"#);
-    drop(super::update_check::newer_release_at(&url, Channel::Stable).await);
+    drop(super::update_check::check(Ok(url), Channel::Stable).await);
     let head = head
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the stub received no request within 10 s");
@@ -4448,8 +4449,8 @@ async fn update_download_rejects_plain_http() {
 async fn release_check_rejects_plain_http() {
     let url = localhost_stub(r#"{"tag_name":"v999.0.0","assets":[]}"#);
     assert_eq!(
-        super::update_check::newer_release_at(&url, Channel::Stable).await,
-        None
+        super::update_check::check(Ok(url), Channel::Stable).await,
+        UpdateCheck::Failed
     );
 }
 
@@ -4584,6 +4585,14 @@ async fn exact_size_download_passes() {
     }
 }
 
+/// A newer release without a file for this system.
+fn newer(tag: &str) -> UpdateCheck {
+    UpdateCheck::Newer {
+        tag: tag.into(),
+        assets: None,
+    }
+}
+
 // ── Test channel ──────────────────────────────────────────────────────────────
 
 #[test]
@@ -4625,7 +4634,7 @@ fn a_check_result_from_the_old_channel_is_dropped() {
     app.settings.update_channel = UpdateChannel::Test;
     drop(app.update(Message::UpdateCheckResult(
         Channel::Stable,
-        Some(("v1.13.0".into(), None)),
+        newer("v1.13.0"),
     )));
     assert!(matches!(app.update_state, UpdateState::Idle));
 }
@@ -4634,7 +4643,7 @@ fn a_check_result_from_the_old_channel_is_dropped() {
 fn turning_the_setting_off_withdraws_an_offered_beta_at_once_and_drops_a_stale_test_result() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.update_channel = UpdateChannel::Test;
+    drop(app.update(Message::TestVersionsToggled(true)));
     app.update_state = UpdateState::Available {
         tag: "v1.13.0-beta.2".into(),
         assets: None,
@@ -4645,7 +4654,7 @@ fn turning_the_setting_off_withdraws_an_offered_beta_at_once_and_drops_a_stale_t
     // A test-channel check still in flight reports a newer beta: it must not land.
     drop(app.update(Message::UpdateCheckResult(
         Channel::Test,
-        Some(("v1.13.0-beta.3".into(), None)),
+        newer("v1.13.0-beta.3"),
     )));
     assert!(matches!(app.update_state, UpdateState::Idle));
 }
@@ -4654,7 +4663,7 @@ fn turning_the_setting_off_withdraws_an_offered_beta_at_once_and_drops_a_stale_t
 fn turning_the_setting_off_withdraws_a_failed_beta_install() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.update_channel = UpdateChannel::Test;
+    drop(app.update(Message::TestVersionsToggled(true)));
     app.update_state = UpdateState::Failed {
         reason: "boom".into(),
         assets: UpdateAssets {
@@ -4975,7 +4984,10 @@ fn a_new_version_that_did_not_start_asks_for_a_restart() {
         UpdateState::InstalledNeedsManualRestart(reason) if reason == "no such file"
     ));
     // A release check that ends now does not hide the notice.
-    drop(app.update(Message::UpdateCheckResult(Channel::Stable, None)));
+    drop(app.update(Message::UpdateCheckResult(
+        Channel::Stable,
+        UpdateCheck::NoNewer,
+    )));
     assert!(matches!(
         app.update_state,
         UpdateState::InstalledNeedsManualRestart(_)
@@ -4993,7 +5005,7 @@ fn a_check_result_during_a_download_changes_nothing() {
     ] {
         let before = format!("{state:?}");
         app.update_state = state;
-        let newer = Some(("v9.0.0".into(), None));
+        let newer = newer("v9.0.0");
         drop(app.update(Message::UpdateCheckResult(Channel::Stable, newer)));
         assert_eq!(format!("{:?}", app.update_state), before);
     }

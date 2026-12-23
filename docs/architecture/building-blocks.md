@@ -48,7 +48,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `update.rs` | dispatches each message to the file of its area; page changes, the tray and the self-update | `update`, `dispatch_page_load` |
 | `entries.rs`, `work_day.rs`, `settings.rs`, `stats.rs`, `vacation.rs`, `billable.rs`, `project_tracking.rs`, `team.rs`, `unsubmitted_warning.rs` | one area each: its messages and handlers | |
 | `tasks.rs` | startup and background tasks; every request for time entries names a user | `own_requests` |
-| `update_check.rs` | the release check: passes the app's version, repository URL and channel to the update crate, checks again when the setting toggles, drops a result from a channel the setting has left or during an install | |
+| `update_check.rs` | the release check: passes the app's version, repository URL and channel to the update crate at the start, once a day and when the channel of the settings changes; what each result does to the offer | `UpdateState`, `UpdateCheck`, `UpdateSchedule` |
 | `subscription.rs` | timers, window and tray events | maps `TrayEvent` to `Message` |
 | `view.rs` | the window: the navigation and the banners around the open page | |
 | `assignments.rs` | the project assignments, from the cache or from Harvest | |

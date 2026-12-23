@@ -10,7 +10,7 @@ use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::favorites::{Favorites, ProjectOption};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
-use easy_harvest_core::state::settings::{Settings, UpdateChannel};
+use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use easy_harvest_core::state::work_day::WorkPhase;
@@ -94,6 +94,7 @@ pub use stats::{OvertimeAdjustmentForm, StatsMsg};
 pub use team::{TeamMemberForm, TeamMemberStats, TeamMsg, TeamPageState};
 pub use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
 pub use update::{DatePickerState, NavMsg};
+pub use update_check::{UpdateCheck, UpdateSchedule, UpdateState};
 pub use vacation::{VacationForm, VacationMsg, VacationPageState, VacationSummary};
 pub use vacation_booking::VacationBookingError;
 pub use work_day::WorkDayMsg;
@@ -113,36 +114,6 @@ pub enum Page {
     Billable,
     ProjectTracking,
     Team,
-}
-
-// ── Update state ─────────────────────────────────────────────────────────────
-
-#[derive(Debug)]
-pub enum UpdateState {
-    /// No known-newer version (either not checked yet, or check found none).
-    Idle,
-    /// A newer version is available. `assets` is `None` on platforms without
-    /// a self-update binary (macOS) — banner shows the manual link only.
-    Available {
-        tag: String,
-        assets: Option<UpdateAssets>,
-    },
-    Downloading {
-        assets: UpdateAssets,
-    },
-    Installing {
-        assets: UpdateAssets,
-    },
-    /// Download, verification, or install failed before the binary was
-    /// replaced. The "Update now" button stays live to retry.
-    Failed {
-        reason: String,
-        assets: UpdateAssets,
-    },
-    /// The binary was replaced successfully, but relaunching the new
-    /// process failed. No retry — the download is already done and the
-    /// binary is already updated; the user just needs to start it by hand.
-    InstalledNeedsManualRestart(String),
 }
 
 // ── Sub-state structs ────────────────────────────────────────────────────────
@@ -221,9 +192,8 @@ pub enum Message {
     LoadProfile,
     CurrentUserLoaded(Result<CurrentUserInfo, String>),
 
-    // Update check — Some((tag, assets)); assets is None on platforms
-    // without a self-update binary (macOS).
-    UpdateCheckResult(Channel, Option<(String, Option<UpdateAssets>)>),
+    // How the release check on this channel ended.
+    UpdateCheckResult(Channel, UpdateCheck),
     TestVersionsToggled(bool),
     // Open the GitHub releases page in the default browser
     OpenReleases,
@@ -349,6 +319,7 @@ pub struct EasyHarvest {
     pub window_id: Option<window::Id>,
     pub window: WindowState,
     pub update_state: UpdateState,
+    pub update_schedule: UpdateSchedule,
 
     /// Past weeks with unsubmitted time, oldest first (last successful check).
     pub unsubmitted_weeks: Vec<easy_harvest_core::unsubmitted::UnsubmittedWeek>,
@@ -500,6 +471,8 @@ impl EasyHarvest {
         #[cfg(not(target_os = "macos"))]
         let initial_tray_phase = stores.work_day_store.get_or_default(today).phase();
 
+        let update_schedule = UpdateSchedule::new(&settings, now_stamp);
+
         let mut state = Self {
             page: Page::Settings,
             clock: Clock::System,
@@ -553,6 +526,7 @@ impl EasyHarvest {
             team: TeamPageState::new(),
             window_id: None,
             update_state: UpdateState::Idle,
+            update_schedule,
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
@@ -596,9 +570,7 @@ impl EasyHarvest {
         let (win_id, open_task) = window::open(window_settings());
         self.window_id = Some(win_id);
 
-        let update_task = EasyHarvest::check_for_update_task(Channel::from_setting(
-            self.settings.update_channel == UpdateChannel::Test,
-        ));
+        let update_task = self.check_for_update();
         if self.page == Page::Day {
             self.loading = true;
             let user_task = self.load_profile();
@@ -684,6 +656,7 @@ impl EasyHarvest {
         let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
         let clock = Clock::Fixed(now_stamp);
         let zone = clock.zone();
+        let update_schedule = UpdateSchedule::new(&settings, now_stamp);
         let mut state = Self {
             page: Page::Day,
             now: zone.local(now_stamp),
@@ -740,6 +713,7 @@ impl EasyHarvest {
                 visible: false,
             },
             update_state: UpdateState::Idle,
+            update_schedule,
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
