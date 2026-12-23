@@ -26,35 +26,37 @@ pub(super) fn member_card<'a>(
     let recalc_btn =
         outline_btn_sm("↺ Recalculate All").on_press(Message::Team(TeamMsg::CarryoverReset(id)));
 
-    let adj_toggle = if state.team.adjustment_forms.contains_key(&id) {
-        outline_btn_sm("Cancel").on_press(Message::Team(TeamMsg::AdjHideForm(id)))
-    } else {
-        outline_btn_sm("+ Add Adjustment").on_press(Message::Team(TeamMsg::AdjShowForm(id)))
+    let new_adjustment = match state.team.adjustment_forms.get(&id) {
+        Some(form) => member_adjustment_form(form, id),
+        None => at_the_end(
+            outline_btn_sm("+ Add Adjustment").on_press(Message::Team(TeamMsg::AdjShowForm(id))),
+        ),
     };
 
-    let mut body = column![
+    let body = column![
         member_header(member, id),
         pensum_view::pensum_section(state, Person::Member(id)),
         member_first_work_day_row(state, member, id),
         caption("Carryover"),
         pensum_view::carryover_note(state, Person::Member(id)),
         member_carryover_list(state, member),
-        row![Space::new().width(Length::Fill), recalc_btn],
+        at_the_end(recalc_btn),
         caption(format!("Manual overtime adjustments ({year})")),
         member_adjustment_list(state, member, year),
-        row![Space::new().width(Length::Fill), adj_toggle],
+        new_adjustment,
     ]
     .spacing(8);
-
-    if let Some(form) = state.team.adjustment_forms.get(&id) {
-        body = body.push(member_adjustment_form(form, id));
-    }
 
     container(body)
         .style(|_| surface_style())
         .padding(10)
         .width(Length::Fill)
         .into()
+}
+
+/// `buttons` at the right side of the card.
+fn at_the_end<'a>(buttons: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    row![Space::new().width(Length::Fill), buttons.into()].into()
 }
 
 /// The name row with the remove button.
@@ -205,12 +207,18 @@ fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_,
                 .padding([6, 10])
                 .style(input_style)
                 .width(Length::FillPortion(2)),
-            outline_btn_sm("Save").on_press(Message::Team(TeamMsg::AdjSubmit(id))),
         ]
         .spacing(6)
         .align_y(Alignment::Center),
         err,
+        at_the_end(
+            row![
+                outline_btn_sm("Cancel").on_press(Message::Team(TeamMsg::AdjHideForm(id))),
+                outline_btn_sm("Save").on_press(Message::Team(TeamMsg::AdjSubmit(id))),
+            ]
+            .spacing(8)
+        ),
     ]
-    .spacing(4)
+    .spacing(8)
     .into()
 }

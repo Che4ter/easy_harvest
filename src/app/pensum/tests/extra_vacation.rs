@@ -470,6 +470,11 @@ async fn where_the_button_was_that_opens_the_form_is_nothing_to_click() {
             "+ Add Adjustment",
             Message::Stats(StatsMsg::ShowAdjForm),
         ),
+        (
+            Page::Settings,
+            "+ Add Adjustment",
+            Message::Team(TeamMsg::AdjShowForm(9)),
+        ),
     ] {
         let dir = old_folder();
         let mut app = page_of(dir.path(), 2025);
