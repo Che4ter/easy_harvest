@@ -3422,6 +3422,24 @@ mod token_storage {
         assert_eq!(app.old_token_notice, None);
     }
 
+    /// Its copies are the same risk as those of a token that was taken over.
+    #[test]
+    fn an_old_token_file_that_was_only_deleted_is_announced_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        std::fs::write(legacy_file_path(dir.path()), "old-secret").unwrap();
+        let log = crate::logging::capture::capture_log(|| {
+            let store = MemoryStore::with_token("current");
+            app.apply_token_load(easy_harvest_store::token::load(&store, dir.path()));
+        });
+        assert_eq!(log, "");
+        assert_eq!(app.token_notice, None);
+        let notice = app.old_token_notice.clone().unwrap_or_default();
+        assert!(notice.contains("The file has been deleted."), "{notice}");
+        drop(app.update(Message::OldTokenNoticeClosed));
+        assert_eq!(app.old_token_notice, None);
+    }
+
     #[test]
     fn apply_token_load_with_token_builds_client_and_opens_day() {
         let dir = tempfile::tempdir().unwrap();

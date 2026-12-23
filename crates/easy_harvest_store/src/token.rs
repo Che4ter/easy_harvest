@@ -122,8 +122,17 @@ const KEYRING_HINT: &str = "";
 pub struct TokenLoad {
     pub token: Option<ApiToken>,
     pub problems: Vec<TokenStoreError>,
-    /// The token comes from the plaintext file of an older version.
-    pub from_old_file: bool,
+    /// The plaintext file of an older version, if there was one with a token.
+    pub old_file: Option<OldFile>,
+}
+
+/// What came of the token in the plaintext file of an older version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OldFile {
+    /// It is the token in use now.
+    TakenOver,
+    /// The credential store had one already, or the file could not be read.
+    NotUsed,
 }
 
 impl TokenLoad {
@@ -141,23 +150,28 @@ impl TokenLoad {
         )
     }
 
-    /// What the user is told about a token from the plaintext file of an older version. Copies of
-    /// the file may be out of the app's reach, so only a new token helps.
+    /// What the user is told about the plaintext file of an older version. Copies of it may be out
+    /// of the app's reach, so only a new token helps.
     pub fn old_file_notice(&self) -> Option<String> {
-        let is_stored = !self
-            .problems
-            .iter()
-            .any(|problem| matches!(problem, TokenStoreError::NotSaved(_)));
-        self.from_old_file.then(|| {
-            let stored = if is_stored {
-                " It is now in the system's credential store."
-            } else {
-                ""
-            };
-            format!(
-                "Your Harvest token was stored as plain text in the data folder by an older version.{stored} Copies may remain in the sync history of the folder: create a new token in Harvest and delete the old one."
-            )
-        })
+        let has = |is_it: fn(&TokenStoreError) -> bool| self.problems.iter().any(is_it);
+        // What became of the token or the file is left out where it would be false; the problem
+        // has a notice of its own.
+        let (found, outcome) = match self.old_file? {
+            OldFile::TakenOver => (
+                "Your Harvest token was stored as plain text in the data folder by an older version.",
+                (!has(|p| matches!(p, TokenStoreError::NotSaved(_))))
+                    .then_some(" It is now in the system's credential store."),
+            ),
+            OldFile::NotUsed => (
+                "An older version stored a Harvest token as plain text in the data folder.",
+                (!has(|p| matches!(p, TokenStoreError::LegacyFileNotRemoved(..))))
+                    .then_some(" The file has been deleted."),
+            ),
+        };
+        Some(format!(
+            "{found}{} Copies may remain in the sync history of the folder: create a new token in Harvest and delete the old one.",
+            outcome.unwrap_or_default()
+        ))
     }
 }
 
@@ -171,7 +185,14 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
     let mut problems = Vec::new();
     let stored = store.get();
     let legacy = take_legacy_file(data_dir, &mut problems);
-    let from_old_file = stored.is_err() && legacy.is_some();
+    let is_unreadable = problems
+        .iter()
+        .any(|p| matches!(p, TokenStoreError::LegacyFileUnreadable(..)));
+    let old_file = match (&legacy, &stored) {
+        (Some(_), Err(_)) => Some(OldFile::TakenOver),
+        (Some(_), Ok(_)) => Some(OldFile::NotUsed),
+        (None, _) => is_unreadable.then_some(OldFile::NotUsed),
+    };
     let token = match stored {
         Ok(token) => Some(token),
         // The keyring read error is dropped when a legacy token exists: the
@@ -194,7 +215,7 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
     TokenLoad {
         token,
         problems,
-        from_old_file,
+        old_file,
     }
 }
 
@@ -490,8 +511,36 @@ mod tests {
 
         assert_eq!(loaded.token.as_ref().map(ApiToken::expose), Some("current"));
         assert!(loaded.problems.is_empty());
-        assert_eq!(loaded.old_file_notice(), None, "it was not used");
+        assert_eq!(
+            loaded.old_file_notice().as_deref(),
+            Some(
+                "An older version stored a Harvest token as plain text in the data folder. The file has been deleted. Copies may remain in the sync history of the folder: create a new token in Harvest and delete the old one."
+            )
+        );
+        assert_eq!(load(&store, dir.path()).old_file_notice(), None, "once");
         assert!(!legacy_file_path(dir.path()).exists());
+    }
+
+    /// Without the sentence that would be false.
+    #[test]
+    fn an_old_file_that_stays_is_not_called_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder of that name can neither be read nor deleted like a file.
+        std::fs::create_dir(legacy_file_path(dir.path())).unwrap();
+        let loaded = load(&MemoryStore::with_token("current"), dir.path());
+        let notice = loaded.old_file_notice().unwrap();
+        assert!(notice.contains("create a new token"), "{notice}");
+        assert!(!notice.contains("deleted."), "{notice}");
+        assert!(loaded.notice().unwrap().contains("delete it manually"));
+    }
+
+    #[test]
+    fn an_empty_old_file_held_no_token() {
+        let dir = tempfile::tempdir().unwrap();
+        write_legacy(dir.path(), "\n");
+        for store in [MemoryStore::default(), MemoryStore::with_token("current")] {
+            assert_eq!(load(&store, dir.path()).old_file_notice(), None);
+        }
     }
 
     #[test]
@@ -537,6 +586,11 @@ mod tests {
             loaded.problems
         );
         assert!(loaded.notice().unwrap().contains("could not be read"));
+        let old_file = loaded.old_file_notice().unwrap();
+        assert!(
+            old_file.contains("The file has been deleted."),
+            "{old_file}"
+        );
         assert!(
             !legacy_file_path(dir.path()).exists(),
             "legacy file must be deleted anyway"
@@ -558,7 +612,7 @@ mod tests {
         let loaded = TokenLoad {
             token: Some(ApiToken::new("secret-token")),
             problems: Vec::new(),
-            from_old_file: false,
+            old_file: None,
         };
 
         let debug = format!("{loaded:?}");

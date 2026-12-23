@@ -279,7 +279,7 @@ pub struct EasyHarvest {
     /// Shown above `error_banner` and kept across page changes; cleared by a
     /// successful token save or Disconnect.
     pub token_notice: Option<String>,
-    /// The advice after a token was found in a plaintext file; stays until the user closes it.
+    /// The advice after a plaintext file with a token was found; stays until the user closes it.
     pub old_token_notice: Option<String>,
     /// `Some(harvest_user_id)` of the `TeamMember` currently being viewed
     /// read-only via the Team tab's "Impersonate" button; `None` when the
