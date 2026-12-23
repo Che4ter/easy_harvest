@@ -13,7 +13,7 @@ use super::{
     OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, SURFACE_RAISED, TEXT_MUTED,
     TEXT_PRIMARY, badge, caption, card_btn_sm, card_style, field_label, format_hhmm, input_style,
     nav_arrow_btn, outline_btn_sm, primary_btn, progress_bar, refresh_btn, section_heading,
-    stacked_progress_bar, toggle_active_style, toggle_inactive_style,
+    stacked_progress_bar, toggle_active_style, toggle_inactive_style, unseen_badge,
 };
 use crate::app::{
     BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad, Message, Person,
@@ -528,6 +528,12 @@ fn manual_header<'a>(
         DeleteButton::Card,
         Message::ProjectTracking(ProjectTrackingMsg::DeleteBudget(id)),
     );
+    // The question would cut it in the middle; without it the lines of a long name would move.
+    let badge = if deletion.is_asking() {
+        unseen_badge("Manual")
+    } else {
+        badge("Manual")
+    };
     let header = row![
         // Fill width so a long name wraps instead of pushing the buttons out.
         container(
@@ -536,7 +542,7 @@ fn manual_header<'a>(
                     .font(FONT_SEMIBOLD)
                     .size(14)
                     .color(TEXT_PRIMARY),
-                badge("Manual"),
+                badge,
             ]
             .spacing(6)
             .align_y(Alignment::Center)

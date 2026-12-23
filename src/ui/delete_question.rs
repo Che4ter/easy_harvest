@@ -10,13 +10,28 @@ use super::{
 };
 use crate::app::{EasyHarvest, ListEntry, Message, PensumMsg, Person};
 
-/// The answers, after `question` if there is one. `cancel` is at least as wide as the button in
-/// whose place it stands.
+/// [`question_with`] in a row of small buttons.
 pub(super) fn delete_question<'a>(
     question: Option<&'a str>,
     cancel: button::Button<'a, Message>,
     delete: Message,
 ) -> Element<'a, Message> {
+    question_with(DeleteButton::Chip, question, cancel, delete)
+}
+
+/// The answers, after `question` if there is one. `cancel` looks as `look` says and is at least as
+/// wide as the button in whose place it stands.
+pub(super) fn question_with<'a>(
+    look: DeleteButton,
+    question: Option<&'a str>,
+    cancel: button::Button<'a, Message>,
+    delete: Message,
+) -> Element<'a, Message> {
+    // As high as `cancel`, which has more room inside its border.
+    let padding = match look {
+        DeleteButton::Chip => [3, 8],
+        DeleteButton::Card => [8, 12],
+    };
     let question = question.map(|question| {
         let question = text(question).font(FONT_MEDIUM).size(12).color(DANGER);
         row![question, Space::new().width(6)]
@@ -29,7 +44,7 @@ pub(super) fn delete_question<'a>(
         question,
         button(confirm)
             .style(danger_btn_style)
-            .padding([3, 8])
+            .padding(padding)
             .on_press(delete),
         Space::new().width(4),
         cancel,
@@ -74,6 +89,10 @@ impl Deletion {
         }
     }
 
+    pub(super) const fn is_asking(&self) -> bool {
+        self.is_asking
+    }
+
     /// The button that asks. It stands at the end of the row.
     pub(super) fn button(&self) -> Element<'static, Message> {
         let ask = Message::Pensum(PensumMsg::DeleteAsk(self.who, self.entry));
@@ -100,9 +119,9 @@ impl Deletion {
         let cancel = cancel.on_press(Message::Pensum(PensumMsg::DeleteCancel));
         // The question about a member is a text of its own below the name.
         let question = (self.entry != ListEntry::Member).then_some("Delete?");
-        let question = container(delete_question(question, cancel, self.delete))
+        let question = container(question_with(self.button, question, cancel, self.delete))
             .height(Length::Fill)
-            .padding(Padding::ZERO.left(6))
+            .padding(Padding::ZERO.left(14))
             .align_y(Alignment::Center)
             .style(move |_| background.into());
         let covered = row![fade_to(background), opaque(question)];
