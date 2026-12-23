@@ -1,8 +1,6 @@
 //! The pensum history in the app: loading it, taking over the fields of older versions, saving
 //! it, and the messages of its list.
 
-use std::path::Path;
-
 pub use adopt::PensumState;
 pub(super) use adopt::old_percentage;
 use adopt::{adopt_missing, constant};
@@ -120,32 +118,6 @@ pub(super) fn entry_mut(history: &mut PensumHistory, who: Person) -> Option<&mut
     }
 }
 
-/// Removes the entries of `next` that `before` has too and that belong to nobody in the team, in
-/// memory or in its file: another computer wrote them back after the member was removed. A team
-/// file that is missing or cannot be read says nothing about anybody.
-fn drop_strangers(
-    next: &mut PensumHistory,
-    before: &PensumHistory,
-    team: &TeamSettings,
-    data_dir: &Path,
-) {
-    let mut strangers = next.members.clone();
-    strangers.retain(|&id, person| {
-        // One that `change` just made belongs to somebody who is about to be added.
-        team.member(id).is_none() && before.members.get(&id) == Some(person)
-    });
-    if strangers.is_empty() {
-        return;
-    }
-    let mut in_file = Tracked::<TeamSettings>::default();
-    if let Err(e) = in_file.take_over(data_dir) {
-        tracing::warn!(error = %e, "entries without a member stay: the team is not known");
-        return;
-    }
-    next.members
-        .retain(|id, _| !strangers.contains_key(id) || in_file.member(*id).is_some());
-}
-
 impl EasyHarvest {
     /// The person's entry in the history; `None` while it cannot be used or has none.
     pub(super) fn person_pensum(&self, who: Person) -> Option<&PersonPensum> {
@@ -186,8 +158,8 @@ impl EasyHarvest {
     /// The one way the history changes: adds who is missing, applies `change` and saves. A changed
     /// pensum marks the years it affects; the caller starts the calculation. The old
     /// percentages follow at once in memory, except where something else changed them; the
-    /// caller goes on with [`Self::update_old_fields`]. A save also drops the entries of those who
-    /// are not in the team.
+    /// caller goes on with [`Self::update_old_fields`]. The entry of somebody who is not in the
+    /// team stays as it is: the team file with them may still be on its way.
     ///
     /// # Errors
     ///
@@ -232,12 +204,6 @@ impl EasyHarvest {
             }
         }
         if *next != **history {
-            drop_strangers(
-                &mut next,
-                history,
-                &self.team_settings,
-                &self.settings.data_dir,
-            );
             save_store(&mut next, &self.settings.data_dir, &mut self.error_banner)?;
             self.pensum.history = Ok(next);
             self.pensum.in_file = true;
@@ -370,7 +336,9 @@ impl EasyHarvest {
             PensumMsg::Delete(who, date) => return self.delete_pensum_change(who, date),
             PensumMsg::TryAgain => {
                 self.clear_history_banner();
+                let gone = std::mem::take(&mut self.pensum.gone);
                 self.load_history_uncompared();
+                self.remove_entries_of(gone);
                 return self.show_with_history();
             }
             PensumMsg::StartNew => {
@@ -456,13 +424,20 @@ impl EasyHarvest {
         })
     }
 
-    /// Removes the history of a member who is not in the team file any more. An entry left in a
-    /// history that cannot be used or saved is not shown, and adding the member replaces it.
-    pub(super) fn remove_member_pensum(&mut self, id: i64) {
-        if self.has_usable_history() {
-            self.change_history_or_warn(|history| {
-                history.members.remove(&id);
-            });
+    /// Removes the history of members who were in the team and are not in its file any more. While
+    /// the history cannot be used or saved, they are noted for the next time.
+    pub(super) fn remove_entries_of(&mut self, gone: impl IntoIterator<Item = i64>) {
+        self.pensum.gone.extend(gone);
+        let team = &self.team_settings;
+        self.pensum.gone.retain(|&id| team.member(id).is_none());
+        if self.pensum.gone.is_empty() || !self.has_usable_history() {
+            return;
+        }
+        let gone = self.pensum.gone.clone();
+        if self.change_history_or_warn(|history| {
+            history.members.retain(|id, _| !gone.contains(id));
+        }) {
+            self.pensum.gone.clear();
         }
     }
 }

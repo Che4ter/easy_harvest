@@ -78,7 +78,10 @@ The owner chose the visible design (list with dates) on 2026-12-22; approach 2 i
   then offers "Try again" and "Start a new history". `settings.json` gets
   `pensum_history_since`, so that a file not yet synced is noticed as well (v1.13.0 drops the marker; then this one check is missing).
 - Common rules for data files apply: never saved over an unreadable file, re-read before saving. The file is added to the list that is copied when
-  the data folder changes (`migrate.rs`) and to `reload_stores_from`. Deleting a team member deletes the entry.
+  the data folder changes (`migrate.rs`) and to `reload_stores_from`. Deleting a team member deletes the entry,
+  also when another computer deleted them: they were in the team this session knew and are missing in a team file that was really read.
+- **An entry of someone who is not in the team stays**, in the file and in memory, and is used when the member appears in the team file:
+  the history may be synced before the team file. Adding a member by hand starts a new entry.
 
 ## Calculation
 

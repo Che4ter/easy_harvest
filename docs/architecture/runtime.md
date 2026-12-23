@@ -111,10 +111,15 @@ member is gone, their form closes, their requests stop and the banner says that 
 for them. The answer of a carryover job is dropped without a message. Viewing a member who is gone
 ends.
 
-Their entry leaves the pensum history when the member is removed or found gone, because this
-computer may have written it back. An entry of nobody that another computer wrote back goes with
-the next save of the history (`drop_strangers` in `src/app/pensum.rs`), but only when the team file
-can be read and does not have them either.
+Their entry leaves the pensum history (`remove_entries_of` in `src/app/pensum.rs`) in two cases
+only: the member is removed in this app, or they were in the team this session knew and a team file
+that was really read does not have them any more. While the history cannot be read or saved, the
+app remembers them until it is closed and tries again.
+
+An entry of somebody who is not in the team is otherwise left as it is, in the file and in memory:
+the two files are synced one after the other, so the team file with a new member may arrive later
+than their history. The entry is used as soon as they are in the team. Adding a member by hand
+starts a new one.
 
 ## After a pensum change
 

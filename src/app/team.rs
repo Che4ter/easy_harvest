@@ -322,7 +322,7 @@ impl EasyHarvest {
                 .members
                 .retain(|m| m.harvest_user_id != harvest_user_id);
             self.error_banner = Some(format!("Failed to save team roster: {e}"));
-            self.remove_member_pensum(harvest_user_id);
+            self.remove_entries_of([harvest_user_id]);
             return Task::none();
         }
         self.team.add_form = TeamMemberForm::default();
@@ -351,7 +351,7 @@ impl EasyHarvest {
             (self.impersonating == Some(id)).then(|| self.update_team(TeamMsg::ImpersonationExit));
         // The history last: a member who comes back because this failed keeps all changes.
         if self.save_team_or_warn() {
-            self.remove_member_pensum(id);
+            self.remove_entries_of([id]);
         }
         exit.unwrap_or_else(Task::none)
     }

@@ -50,6 +50,9 @@ Chosen: (B). The owner approved the design on 2026-12-22.
   calculated with, so a raise from this year on credits nothing for past years. One taken over from the
   old files holds the number set at that moment, because no file says later which one it was.
   "Recalculate All" uses today's number for all years. This point was added after the approval and is to be confirmed by the owner.
+* **An entry without a member stays.** The history of a new member may be synced before the team file. An
+  entry is removed only when the member is removed in this app, or was in the team this session knew and is
+  gone from a team file that was really read.
 * **A file that cannot be read is not an empty one.** The app then shows no balance and writes nothing, until
   the user chooses "Try again" or "Start a new history".
 

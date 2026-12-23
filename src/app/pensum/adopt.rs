@@ -1,6 +1,6 @@
 //! Loading the pensum history and making entries from the fields of older versions.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::super::pensum_follow_up::{BookedParts, FollowUp};
 use super::super::person::Person;
@@ -50,6 +50,8 @@ pub struct PensumState {
     /// The user's entry from the folder used before, when their settings went along to one
     /// without: taken over in place of an entry made from the old fields.
     pub(super) own_before: Option<PersonPensum>,
+    /// Members who left the team while the app ran and whose entry could not be removed yet.
+    pub(in crate::app) gone: BTreeSet<i64>,
     /// What is open on a list of the settings page. Goes with the history it changes.
     pub(in crate::app) edit: Option<PensumEdit>,
     /// What was found after the last change of each person. Goes with the history that changed.
@@ -82,6 +84,7 @@ impl PensumState {
             settings_known,
             unsaved: OldFieldsChanged::default(),
             own_before: None,
+            gone: BTreeSet::new(),
             edit: None,
             follow_ups: HashMap::new(),
             booked_parts: BookedParts::new(),
