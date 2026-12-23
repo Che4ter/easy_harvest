@@ -4,7 +4,7 @@
 use super::pensum::{is_same, typed_years};
 use super::{EasyHarvest, HarvestClient, Message, Page, PensumMsg, Person, Task};
 use easy_harvest_core::holidays::YearCarryover;
-use easy_harvest_core::pensum::{StaleBooking, WorkHours, stale_bookings};
+use easy_harvest_core::pensum::{StaleBooking, VacationScope, WorkHours, stale_bookings};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::time::Date;
 use std::collections::BTreeMap;
@@ -43,6 +43,8 @@ pub(super) struct FollowUp {
     /// The hours before each change since the last list that was finished or closed, newest first.
     before: Vec<WorkHours>,
     after: WorkHours,
+    /// What counted as vacation when the bookings were read.
+    scope: VacationScope,
     state: State,
     /// Why the last correction stopped.
     stopped: Option<String>,
@@ -57,7 +59,7 @@ struct Reading {
     user_id: Option<i64>,
     /// One range per year, in order.
     years: Vec<(Date, Date)>,
-    task_ids: Vec<i64>,
+    scope: VacationScope,
     before: Vec<WorkHours>,
     after: WorkHours,
     parts: BookedParts,
@@ -82,7 +84,7 @@ impl Reading {
                 .map_err(|e| super::report(&e))?;
             found.extend(stale_bookings(
                 &entries,
-                &self.task_ids,
+                &self.scope,
                 |entry| known_part(&self.parts, entry),
                 &self.before,
                 &self.after,
@@ -230,10 +232,14 @@ impl EasyHarvest {
         if self.first_changed_day(who, &hours, &after).is_none() {
             return Task::none();
         }
+        let Some(scope) = self.vacation_scope(who) else {
+            return Task::none();
+        };
         let follow_up = FollowUp {
             number: 0,
             before: hours,
             after,
+            scope,
             state: State::Reading,
             stopped: None,
             requests: None,
@@ -270,18 +276,30 @@ impl EasyHarvest {
         own.is_some_and(FollowUp::is_correcting)
     }
 
+    /// What counts as vacation of `who` by the settings now, for the list and for each change.
+    fn vacation_scope(&self, who: Person) -> Option<VacationScope> {
+        let task_ids = match who {
+            Person::Own => &self.settings.holiday_task_ids,
+            Person::Member(id) => &self.team_settings.member(id)?.holiday_task_ids,
+        };
+        Some(VacationScope {
+            task_ids: task_ids.clone(),
+            first_work_day: self.first_work_day(who),
+        })
+    }
+
     fn reading(&self, who: Person) -> Option<Reading> {
         let follow_up = self.follow_up(who)?;
         let (before, after) = (&follow_up.before, &follow_up.after);
         let first = self.first_changed_day(who, before, after)?;
-        let (user_id, task_ids) = match who {
-            Person::Own => (self.harvest_user_id, &self.settings.holiday_task_ids),
-            Person::Member(id) => (Some(id), &self.team_settings.member(id)?.holiday_task_ids),
+        let user_id = match who {
+            Person::Own => self.harvest_user_id,
+            Person::Member(id) => Some(id),
         };
         Some(Reading {
             user_id,
             years: years_since(first, self.now.date()),
-            task_ids: task_ids.clone(),
+            scope: follow_up.scope.clone(),
             before: before.clone(),
             after: after.clone(),
             parts: self.pensum.booked_parts.clone(),
@@ -322,7 +340,7 @@ impl EasyHarvest {
             self.set_follow_up_state(who, State::Reading);
         }
         let reading = self.reading(who);
-        let reading = reading.filter(|r| !r.task_ids.is_empty() && !r.years.is_empty());
+        let reading = reading.filter(|r| !r.scope.task_ids.is_empty() && !r.years.is_empty());
         let Some(reading) = reading else {
             return self.show_bookings(who, Ok(Vec::new()));
         };
@@ -337,6 +355,32 @@ impl EasyHarvest {
                 Task::batch([profile_first, shown])
             }
         }
+    }
+
+    /// Reads the lists again for which other tasks or another first work day count now, whoever
+    /// changed that. A correction ends first: it goes by the old list.
+    pub(super) fn follow_vacation_scopes(&mut self) -> Task<Message> {
+        let lists = self.pensum.follow_ups.keys().copied();
+        let changed: Vec<_> = lists
+            .filter_map(|who| {
+                let (read, now) = (&self.follow_up(who)?.scope, self.vacation_scope(who)?);
+                (*read != now).then_some((who, now))
+            })
+            .collect();
+        let tasks = changed.into_iter().map(|(who, scope)| {
+            let Some(follow_up) = self.pensum.follow_ups.get_mut(&who) else {
+                return Task::none();
+            };
+            follow_up.scope = scope;
+            follow_up.stopped = None;
+            follow_up.requests = None;
+            let ended = match std::mem::replace(&mut follow_up.state, State::Reading) {
+                State::Correcting(_) => self.follow_correction(),
+                _ => Task::none(),
+            };
+            Task::batch([ended, self.read_bookings(who)])
+        });
+        Task::batch(tasks.collect::<Vec<_>>())
     }
 
     /// Reads the bookings of `who` again after an error.
@@ -366,8 +410,7 @@ impl EasyHarvest {
     }
 
     /// Shows `found` for `who`. When the hours were changed in another way since, it was compared
-    /// with the wrong ones and is not shown. After a correction it is what that left; then what it
-    /// changed is calculated and loaded again.
+    /// with the wrong ones and is not shown. After a correction it is what that left.
     fn show_bookings(
         &mut self,
         who: Person,
@@ -389,8 +432,12 @@ impl EasyHarvest {
         {
             follow_up.stopped = None;
         }
-        // No job ran meanwhile.
-        let job = self.start_carryover_job(who);
+        self.follow_correction()
+    }
+
+    /// Calculates and loads again what a correction changed. No carryover job ran meanwhile.
+    fn follow_correction(&mut self) -> Task<Message> {
+        let job = self.start_carryover_job(Person::Own);
         Task::batch([job, self.reload_booked_page()])
     }
 

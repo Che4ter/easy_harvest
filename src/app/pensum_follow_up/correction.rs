@@ -10,14 +10,21 @@ use crate::app::{
 };
 use easy_harvest_core::pensum::{CorrectHours, ROUNDING_HOURS, StaleBooking};
 
-/// Which part of a day a booking is, known since a button was pressed for it.
+/// Which part of a day a booking is, known since a button was pressed for it and as long as it has
+/// the hours it had then or got from the app. With other hours someone changed it.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::app) struct BookedPart {
     is_full_day: bool,
-    /// The hours it was listed with.
-    booked: f64,
-    /// The hours it gets.
-    sent: f64,
+    hours: f64,
+    /// The hours of a change whose outcome is not known: the booking has these or still `hours`.
+    sent: Option<f64>,
+}
+
+impl BookedPart {
+    fn is_of(&self, hours: f64) -> bool {
+        let is_same = |known: f64| (known - hours).abs() <= ROUNDING_HOURS;
+        is_same(self.hours) || self.sent.is_some_and(is_same)
+    }
 }
 
 /// The known parts by entry.
@@ -53,13 +60,10 @@ pub struct FailedChange {
     is_unknown: bool,
 }
 
-/// Whether `entry` is a full day, while it has one of the hours it is known with.
+/// Whether `entry` is a full day, where that is known.
 pub(super) fn known_part(parts: &BookedParts, entry: &TimeEntry) -> Option<bool> {
     let part = parts.get(&entry.id)?;
-    [part.booked, part.sent]
-        .iter()
-        .any(|hours| (hours - entry.hours).abs() <= ROUNDING_HOURS)
-        .then_some(part.is_full_day)
+    part.is_of(entry.hours).then_some(part.is_full_day)
 }
 
 /// Whether Harvest still has `booking` as it was listed.
@@ -150,8 +154,8 @@ impl EasyHarvest {
             return Task::none();
         }
         for booking in &pressed {
-            if matches!(booking.correct, CorrectHours::Sure { .. }) {
-                self.remember_part(booking);
+            if let CorrectHours::Sure { was_full_day, .. } = booking.correct {
+                self.remember_part(booking, was_full_day, None);
             }
         }
         self.carryover_jobs.stop(who);
@@ -168,24 +172,32 @@ impl EasyHarvest {
         self.read_next_booking()
     }
 
-    fn remember_part(&mut self, booking: &StaleBooking) {
-        let (CorrectHours::Sure {
-            was_full_day,
-            hours,
-        }
-        | CorrectHours::MaybeRight {
-            was_full_day,
-            hours,
-        }) = booking.correct
-        else {
+    /// Remembers the part of `booking` with the hours it is listed with and those that are `sent`.
+    fn remember_part(&mut self, booking: &StaleBooking, is_full_day: bool, sent: Option<f64>) {
+        let parts = &mut self.pensum.booked_parts;
+        let known = parts.get(&booking.entry_id);
+        if sent.is_none() && known.is_some_and(|part| part.is_of(booking.booked)) {
+            // It may know of a change without an answer.
             return;
-        };
+        }
         let part = BookedPart {
-            is_full_day: was_full_day,
-            booked: booking.booked,
-            sent: hours,
+            is_full_day,
+            hours: booking.booked,
+            sent,
         };
-        self.pensum.booked_parts.insert(booking.entry_id, part);
+        parts.insert(booking.entry_id, part);
+    }
+
+    /// Harvest answered the change of `booking`: only the hours it has now stay known. When a
+    /// booking of an unsure group was refused, the user can still decide otherwise.
+    fn settle_part(&mut self, booking: &StaleBooking, is_changed: bool) {
+        let parts = &mut self.pensum.booked_parts;
+        if !is_changed && matches!(booking.correct, CorrectHours::MaybeRight { .. }) {
+            parts.remove(&booking.entry_id);
+        } else if let Some(part) = parts.get_mut(&booking.entry_id) {
+            let sent = part.sent.take().filter(|_| is_changed);
+            part.hours = sent.unwrap_or(part.hours);
+        }
     }
 
     fn correction(&mut self) -> Option<&mut Correction> {
@@ -226,6 +238,7 @@ impl EasyHarvest {
         }
         // Another computer may have changed the hours: then these are the wrong ones to send.
         let is_current = self.follow_up(Person::Own).is_some();
+        let scope = self.vacation_scope(Person::Own);
         let Some(correction) = self.correction() else {
             return Task::none();
         };
@@ -233,17 +246,20 @@ impl EasyHarvest {
             return Task::none();
         };
         let booking = booking.clone();
+        let is_vacation = scope.is_some_and(|s| s.covers(booking.task_id, booking.date));
         match step {
-            CorrectionStep::Read(Ok(true)) if is_current => {
+            CorrectionStep::Read(Ok(true)) if is_current && is_vacation => {
                 return self.send_hours(&booking, hours);
             }
-            CorrectionStep::Read(Ok(_)) | CorrectionStep::Sent(Ok(())) => correction.done += 1,
+            CorrectionStep::Read(Ok(_)) => correction.done += 1,
             CorrectionStep::Read(Err(cause)) => self.stop_correction(&booking, &cause),
+            CorrectionStep::Sent(Ok(())) => {
+                correction.done += 1;
+                self.settle_part(&booking, true);
+            }
             CorrectionStep::Sent(Err(failed)) => {
-                if !failed.is_unknown && matches!(booking.correct, CorrectHours::MaybeRight { .. })
-                {
-                    // Nothing was changed, so the user can still decide otherwise.
-                    self.pensum.booked_parts.remove(&booking.entry_id);
+                if !failed.is_unknown {
+                    self.settle_part(&booking, false);
                 }
                 self.stop_correction(&booking, &failed.cause);
             }
@@ -252,7 +268,11 @@ impl EasyHarvest {
     }
 
     fn send_hours(&mut self, booking: &StaleBooking, hours: f64) -> Task<Message> {
-        self.remember_part(booking);
+        if let CorrectHours::Sure { was_full_day, .. }
+        | CorrectHours::MaybeRight { was_full_day, .. } = booking.correct
+        {
+            self.remember_part(booking, was_full_day, Some(hours));
+        }
         self.mark_booked_pages_stale();
         let Some(correction) = self.correction() else {
             return Task::none();

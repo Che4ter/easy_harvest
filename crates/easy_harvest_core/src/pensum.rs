@@ -224,6 +224,21 @@ pub struct StaleBooking {
     pub is_locked: bool,
 }
 
+/// Which entries are vacation of a person, by their settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VacationScope {
+    /// The vacation tasks.
+    pub task_ids: Vec<i64>,
+    pub first_work_day: Option<Date>,
+}
+
+impl VacationScope {
+    /// Whether time on the task `task_id` on `date` is vacation.
+    pub fn covers(&self, task_id: i64, date: Date) -> bool {
+        self.task_ids.contains(&task_id) && self.first_work_day.is_none_or(|first| date >= first)
+    }
+}
+
 /// The hours a booking of earlier hours should have.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CorrectHours {
@@ -282,23 +297,26 @@ fn corrected_hours(
     })
 }
 
-/// The vacation among `entries` that was booked with hours of `before`, by date.
+/// The vacation of `scope` among `entries` that was booked with hours of `before`, by date.
 ///
 /// `before` are the hours before each change since the bookings were last right. `is_full_day` says
-/// which part of a day an entry is, where that is known. `task_ids` are the vacation tasks. A
-/// running entry is left out: its hours still grow.
+/// which part of a day an entry is, where that is known. A running entry is left out: its hours
+/// still grow.
 pub fn stale_bookings(
     entries: &[TimeEntry],
-    task_ids: &[i64],
+    scope: &VacationScope,
     is_full_day: impl Fn(&TimeEntry) -> Option<bool>,
     before: &[WorkHours],
     after: &WorkHours,
 ) -> Vec<StaleBooking> {
     let mut stale: Vec<_> = entries
         .iter()
-        .filter(|entry| task_ids.contains(&entry.task.id) && !entry.is_running)
+        .filter(|entry| !entry.is_running)
         .filter_map(|entry| {
             let date = Date::parse_iso(&entry.spent_date)?;
+            if !scope.covers(entry.task.id, date) {
+                return None;
+            }
             Some(StaleBooking {
                 entry_id: entry.id,
                 task_id: entry.task.id,
@@ -562,6 +580,14 @@ mod tests {
 
     const VACATION: i64 = 99;
 
+    /// Vacation on `task_ids`, whatever the first work day is.
+    fn on_tasks(task_ids: &[i64]) -> VacationScope {
+        VacationScope {
+            task_ids: task_ids.to_vec(),
+            first_work_day: None,
+        }
+    }
+
     fn vacation(id: i64, date: Date, hours: f64) -> TimeEntry {
         let date = date.iso();
         serde_json::from_value(serde_json::json!({
@@ -594,7 +620,8 @@ mod tests {
         after: &WorkHours,
     ) -> Vec<(i64, CorrectHours)> {
         let rounded = |hours: f64| (hours * 1000.0).round() / 1000.0;
-        let found = stale_bookings(entries, &[VACATION], |_| known, before, after).into_iter();
+        let found =
+            stale_bookings(entries, &on_tasks(&[VACATION]), |_| known, before, after).into_iter();
         found
             .map(|booking| {
                 let correct = match booking.correct {
@@ -766,6 +793,19 @@ mod tests {
     }
 
     #[test]
+    fn bookings_before_the_first_work_day_do_not_count() {
+        let (before, after) = (hours(1.0, &[]), hours(0.8, &[]));
+        let entries = [3, 4, 5].map(|day| vacation(i64::from(day), date(8, day), 8.2));
+        let scope = VacationScope {
+            first_work_day: Some(date(8, 4)),
+            ..on_tasks(&[VACATION])
+        };
+        let found = stale_bookings(&entries, &scope, |_| None, &[before], &after);
+        let found: Vec<_> = found.iter().map(|b| b.entry_id).collect();
+        assert_eq!(found, [4, 5]);
+    }
+
+    #[test]
     fn only_finished_entries_on_vacation_tasks_count_and_locked_ones_say_so() {
         let (before, after) = (hours(1.0, &[]), hours(0.8, &[]));
         let mut other_task = vacation(1, date(8, 3), 8.2);
@@ -777,12 +817,12 @@ mod tests {
         let open = vacation(4, date(8, 4), 8.2);
         let entries = [other_task, running, locked, open];
         let before = [before];
-        let found = stale_bookings(&entries, &[VACATION], |_| None, &before, &after);
+        let found = stale_bookings(&entries, &on_tasks(&[VACATION]), |_| None, &before, &after);
         let found: Vec<_> = found
             .iter()
             .map(|b| (b.entry_id, b.date, b.is_locked))
             .collect();
         assert_eq!(found, [(4, date(8, 4), false), (3, date(8, 5), true)]);
-        assert!(stale_bookings(&entries, &[], |_| None, &before, &after).is_empty());
+        assert!(stale_bookings(&entries, &on_tasks(&[]), |_| None, &before, &after).is_empty());
     }
 }

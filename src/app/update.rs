@@ -38,6 +38,12 @@ impl EasyHarvest {
     /// Handles `message`. The midnight split runs before it; the day view moves to the new day
     /// only after it, so a click acts on the day the user saw.
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.update_by_clock(message);
+        // Any message can change the settings: a save also takes over what another computer wrote.
+        Task::batch([task, self.follow_vacation_scopes()])
+    }
+
+    fn update_by_clock(&mut self, message: Message) -> Task<Message> {
         let Some(previous) = self.refresh_now() else {
             return self.handle(message);
         };

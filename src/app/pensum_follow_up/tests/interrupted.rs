@@ -242,3 +242,62 @@ async fn an_error_before_the_first_change_stops_with_nothing_sent() {
         .filter(|r| between(r, "from=") == between(r, "to="));
     assert_eq!(days.count(), 1, "the second is not tried");
 }
+
+/// Half a day at 50 % is as long as a full day at 25 %.
+#[tokio::test]
+async fn a_corrected_booking_of_an_unsure_group_stays_what_the_user_said() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _, _) = harvest(&[held(1, "2025-03-03", 4.1)], None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    press_group(&mut app, 0).await;
+    edited(&mut app, OWN, d(2025, 2, 1), "25").await;
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.0 h, now 1.0 h"]);
+}
+
+/// Nobody knows whether a change without an answer was made, or will be.
+#[tokio::test]
+async fn a_change_without_an_answer_is_known_by_the_hours_before_and_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, entries) = harvest(&[held(1, "2025-03-03", 4.1)], None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    let (_, group) = app.pensum_follow_up(OWN).unwrap().unsure[0]
+        .correct
+        .clone()
+        .unwrap();
+    let correction = app.update(Message::Pensum(PensumMsg::CorrectBookings(group)));
+    until_sent(&mut app, correction, &log, 1).await;
+    // Harvest has not made it.
+    entries.lock().unwrap()[0].hours = 4.1;
+    changed(&mut app, OWN, "01.09.2025", "80").await;
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 4.1 h, now 2.0 h"]);
+    // It makes it only now.
+    entries.lock().unwrap()[0].hours = 2.05;
+    press(&mut app).await;
+    edited(&mut app, OWN, d(2025, 2, 1), "25").await;
+    assert_eq!(lines(&app, OWN), ["03.03.2025: 2.0 h, now 1.0 h"]);
+}
+
+/// The second correction ends before it reaches the edited booking.
+#[tokio::test]
+async fn a_booking_edited_by_hand_is_known_again_from_the_next_press_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, entries) = harvest(&full_days(), None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    press(&mut app).await;
+    // Half a day now.
+    entries.lock().unwrap()[1].hours = 2.05;
+    edited(&mut app, OWN, d(2025, 2, 1), "40").await;
+    let correction = app.update(Message::Pensum(CORRECT));
+    until_sent(&mut app, correction, &log, 3).await;
+    assert_eq!(sent(&log)[2..], [patch(1, 3.28)]);
+    // As long as a full day at 25 %.
+    edited(&mut app, OWN, d(2025, 2, 1), "25").await;
+    let listed = [
+        "03.03.2025: 3.3 h, now 2.0 h",
+        "10.03.2025: 2.0 h, now 1.0 h",
+    ];
+    assert_eq!(lines(&app, OWN), listed);
+}

@@ -107,15 +107,25 @@ A correction goes this way, whichever button started it
    carryover job is stopped. Until the correction ends no job runs for the user. So the carryover
    follows also when the correction or the app ends early.
 3. One booking after the other is read again and then gets its new hours, only the hours. It is
-   left alone when its hours, task, date, lock or timer are no longer as listed, or when it is
-   gone. Each request is a step of its own in `update` (`CorrectionStep`). The correction stops at
+   left alone when its hours, task, date, lock or timer are no longer as listed, when it is gone,
+   or when it is no vacation by the settings of that moment. Each request is a step of its own in `update` (`CorrectionStep`). The correction stops at
    the first error, and nothing more is sent after a change of another computer. In the end the
    list is read once more and shows what is left, with the reason.
 4. The app remembers which part of a day each of these bookings is (`BookedPart`), with the hours it
-   was listed with and those it gets. While the booking has one of them it is only compared as that
-   part and never asked for: at half or twice the pensum it would be half or twice the part. For
+   has: those it was listed with, and those it got once Harvest confirmed the change. Both count
+   only while the outcome of a change is unknown. While the booking has these hours it is only
+   compared as that part and never asked for: at half or twice the pensum it would be half or twice
+   the part. With other hours someone changed it in Harvest, and it is compared like any other. For
    `Sure` this starts when the button is pressed. For `MaybeRight` it starts right before the
    change is sent and ends when Harvest refused it, so that the user can still decide otherwise.
+   One case stays open: after a change without an answer the app cannot tell an edit by hand to one
+   of the two hours from its own change.
+
+What counts as vacation is one rule for the list and for each change (`VacationScope` in core): the
+vacation tasks of the person, from the first work day on. After every message `update` compares it
+with the one each list was read with (`follow_vacation_scopes`), because any save can also bring in
+the settings of another computer. When it differs, a running correction ends its requests and the
+list is read again.
 
 What is kept, all in memory, and what ends it:
 
