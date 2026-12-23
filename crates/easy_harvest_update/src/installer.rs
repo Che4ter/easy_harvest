@@ -309,12 +309,15 @@ mod tests {
     #[test]
     fn asset_names_are_those_the_release_workflow_uploads() {
         let workflow = include_str!("../../../.github/workflows/release.yml");
-        let uploaded: Vec<&str> = workflow
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix("asset: "))
-            .collect();
-        assert!(uploaded.contains(&LINUX_ASSET), "{uploaded:?}");
-        assert!(uploaded.contains(&WINDOWS_ASSET), "{uploaded:?}");
+        let uploaded = |platform: &str| {
+            workflow
+                .lines()
+                .map(str::trim)
+                .skip_while(|line| *line != format!("- name: {platform}"))
+                .find_map(|line| line.strip_prefix("asset: "))
+        };
+        assert_eq!(uploaded("Linux x86_64"), Some(LINUX_ASSET));
+        assert_eq!(uploaded("Windows x86_64"), Some(WINDOWS_ASSET));
     }
 
     #[test]

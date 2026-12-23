@@ -546,6 +546,9 @@ fn publish_faults(release: &str, documents: &[String]) -> Vec<String> {
         faults.push("no checksum step or no publish step".to_owned());
         return faults;
     };
+    if body.contains("continue-on-error") {
+        faults.push("a failed step does not stop the release".to_owned());
+    }
     if check > publish {
         faults.push("the checksums are checked after the release".to_owned());
     }
@@ -608,6 +611,10 @@ fn the_release_publishes_exactly_what_its_jobs_made() -> io::Result<()> {
             "          path: dist\n          merge-multiple: true\n",
         ),
         ("          ${LINUX:?}  easy_harvest-linux-x86_64\n", ""),
+        (
+            "      - name: The programs are the ones the build jobs made\n",
+            "      - name: The programs are the ones the build jobs made\n        continue-on-error: true\n",
+        ),
     ] {
         let faulty = release.replacen(from, to, 1);
         assert_ne!(faulty, release, "{from:?} was not found");
