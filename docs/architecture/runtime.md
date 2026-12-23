@@ -83,6 +83,13 @@ right after their file was read, that is at the start, at each look at the folde
 job; a file that cannot be read is not compared. A result without a note counts as calculated with
 what applies when it is first read, and gets its note then.
 
+The files of a synced folder can arrive one after the other, so a note holds only what was read.
+Without `settings.json` or the team file nothing is noted for the people in it. The adjustments
+stay open in the note until their file can be read. Nobody who never entered one has that file;
+when it is still missing a week after the first start with a history (`pensum_history_since`), it
+counts as empty (`AdjustmentsFile`). Until then an adjustment that an older version enters for a
+year this version never calculated cannot be told from a late file and needs "Recalculate All".
+
 Each computed carryover holds the vacation days per year it was calculated with; one taken over
 from the files of an older version holds the number that was set at that moment. `year_inputs`
 (`src/app/person.rs`) uses that number for its year again once the year is past. Another number in

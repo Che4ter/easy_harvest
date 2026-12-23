@@ -36,20 +36,30 @@ pub(in crate::app) struct OtherFiles {
     pub(in crate::app) adjustments: OvertimeAdjustmentStore,
 }
 
+/// What is known of the file with the user's adjustments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) enum AdjustmentsFile {
+    Read,
+    /// It is still missing after so long that there never was one.
+    NeverThere,
+    /// It is missing or cannot be used, maybe because it is still being synced.
+    Unknown,
+}
+
 /// Which of these files were just read. What is in memory of another one may be older than the
 /// results, so they are not compared with it.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::app) struct JustRead {
     pub(in crate::app) settings: bool,
     pub(in crate::app) team: bool,
-    pub(in crate::app) adjustments: bool,
+    pub(in crate::app) adjustments: AdjustmentsFile,
 }
 
 impl JustRead {
     pub(super) const NOTHING: Self = Self {
         settings: false,
         team: false,
-        adjustments: false,
+        adjustments: AdjustmentsFile::Unknown,
     };
 
     fn has_tasks_of(self, who: Person) -> bool {
@@ -59,10 +69,11 @@ impl JustRead {
         }
     }
 
-    fn has_adjustments_of(self, who: Person) -> bool {
+    fn adjustments_of(self, who: Person) -> AdjustmentsFile {
         match who {
             Person::Own => self.adjustments,
-            Person::Member(_) => self.team,
+            Person::Member(_) if self.team => AdjustmentsFile::Read,
+            Person::Member(_) => AdjustmentsFile::Unknown,
         }
     }
 }
@@ -137,7 +148,7 @@ impl Basis {
             pensum: self.pensum.of_year(year),
             // The sum of nothing is -0.
             extra_days: self.extra_vacation.total(year) + 0.0,
-            adjustments: self.adjustments.adjustments_total(year) + 0.0,
+            adjustments: Some(self.adjustments.adjustments_total(year) + 0.0),
             vacation_task_ids: self.vacation_task_ids.clone(),
         }
     }
@@ -209,11 +220,13 @@ pub(super) fn mark_changed_pensum(
     }
 }
 
-/// Whether a year gives the same result with both. A sum depends on the order of its parts.
+/// Whether a year gives the same result with both, as far as it is known. A sum depends on the order
+/// of its parts.
 fn is_same_input(a: &CalculatedWith, b: &CalculatedWith) -> bool {
+    let adjustments = a.adjustments.zip(b.adjustments);
     a.pensum == b.pensum
         && is_same(a.extra_days, b.extra_days)
-        && is_same(a.adjustments, b.adjustments)
+        && adjustments.is_none_or(|(a, b)| is_same(a, b))
         && a.vacation_task_ids == b.vacation_task_ids
 }
 
@@ -256,8 +269,8 @@ fn is_other_input(
     let result = person.carryover.get(&(year + 1));
     let note = result.and_then(|result| result.calculated_with.clone());
     let mut used = note.unwrap_or_else(|| without_note(now.clone()));
-    if !just_read.has_adjustments_of(who) {
-        used.adjustments = now.adjustments;
+    if just_read.adjustments_of(who) != AdjustmentsFile::Read {
+        used.adjustments = None;
     }
     if !just_read.has_tasks_of(who) {
         used.vacation_task_ids.clone_from(&now.vacation_task_ids);
@@ -284,15 +297,34 @@ pub(in crate::app) fn mark_other_input(
     }
 }
 
-/// Adds the note to each result without one, so that a later change is found. Only for a history
-/// that was just read: a result another computer replaced meanwhile would be written back.
-pub(super) fn add_missing_notes(history: &mut PensumHistory, who: Person, files: &OtherFiles) {
-    if let Some(person) = entry_mut(history, who)
-        && let Some(now) = Basis::new(person, who, files)
-    {
-        for (into, result) in &mut person.carryover {
-            let note = || without_note(now.of_year(into - 1));
-            result.calculated_with.get_or_insert_with(note);
+/// Adds the note to each result without one, so that a later change is found, and the adjustments to
+/// a note without them. Only what was read now is noted: a file that comes later would look like a
+/// change. Only for a history that was just read too: a result another computer replaced
+/// meanwhile would be written back.
+pub(super) fn add_missing_notes(
+    history: &mut PensumHistory,
+    who: Person,
+    files: &OtherFiles,
+    just_read: JustRead,
+) {
+    let Some(person) = entry_mut(history, who) else {
+        return;
+    };
+    let Some(now) = Basis::new(person, who, files) else {
+        return;
+    };
+    for (into, result) in &mut person.carryover {
+        let now = now.of_year(into - 1);
+        if result.calculated_with.is_none() && just_read.has_tasks_of(who) {
+            result.calculated_with = Some(CalculatedWith {
+                adjustments: None,
+                ..without_note(now.clone())
+            });
+        }
+        if let Some(note) = &mut result.calculated_with
+            && just_read.adjustments_of(who) != AdjustmentsFile::Unknown
+        {
+            note.adjustments = note.adjustments.or(now.adjustments);
         }
     }
 }
