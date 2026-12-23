@@ -16,7 +16,7 @@ pub(super) use marks::{
 };
 
 use super::profile::percentage_text;
-use super::startup::append_banner_once;
+use super::startup::{append_banner_once, remove_banner_lines};
 use super::stores::save_store;
 use super::{CorrectionStep, EasyHarvest, Group, Message, Page, Person, Task, append_banner};
 use easy_harvest_core::holidays::YearCarryover;
@@ -45,6 +45,9 @@ pub(crate) const HISTORY_UNUSABLE_HERE: &str = history_unusable!();
 /// What is shown in place of a balance while the history cannot be used.
 pub(crate) const HISTORY_UNUSABLE: &str =
     concat!(history_unusable!(), " See Settings \u{2192} Pensum.");
+
+/// How the line begins that says why no new history was started.
+const NOT_STARTED: &str = "No new pensum history was started, because its file cannot be written: ";
 
 /// Differences up to this are rounding: no one enters a pensum, days or hours this finely.
 const TOLERANCE: f64 = 1e-6;
@@ -528,12 +531,12 @@ impl EasyHarvest {
             }
             PensumMsg::Delete(who, date) => return self.delete_pensum_change(who, date),
             PensumMsg::TryAgain => {
-                self.error_banner = None;
+                self.clear_history_banner();
                 self.load_history_uncompared();
                 return self.show_with_history();
             }
             PensumMsg::StartNew => {
-                self.error_banner = None;
+                self.clear_history_banner();
                 self.start_new_history();
                 return self.show_with_history();
             }
@@ -549,6 +552,14 @@ impl EasyHarvest {
             PensumMsg::CloseFollowUp(who) => self.close_follow_up(who),
         }
         Task::none()
+    }
+
+    /// Removes the lines about a history that cannot be used; what the user tries next says it
+    /// again if it is still so.
+    fn clear_history_banner(&mut self) {
+        remove_banner_lines(&mut self.error_banner, |line| {
+            line == HISTORY_UNUSABLE || line.starts_with(NOT_STARTED)
+        });
     }
 
     /// The one place that may replace a history file that cannot be used: the user asked for
@@ -574,10 +585,7 @@ impl EasyHarvest {
         ) {
             append_banner(
                 &mut self.error_banner,
-                format!(
-                    "No new pensum history was started, because its file cannot be written: {}",
-                    super::report(&e)
-                ),
+                format!("{NOT_STARTED}{}", super::report(&e)),
             );
             return;
         }

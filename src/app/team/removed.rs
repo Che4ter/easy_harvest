@@ -80,6 +80,7 @@ impl EasyHarvest {
         self.team.stats.remove(&id);
         self.pensum.follow_ups.remove(&who);
         self.carryover_jobs.stop(who);
+        self.settle_carryover(who);
         self.invalidate_project_tracking_entries();
         let open = [
             self.team.adjustment_forms.remove(&id).is_some(),

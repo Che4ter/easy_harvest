@@ -433,3 +433,28 @@ fn the_wizard_step_that_shows_the_notice_has_no_banner_with_it() {
     app.page = Page::Stats;
     assert!(app.banner_text().unwrap().contains(HISTORY_UNUSABLE));
 }
+
+#[test]
+fn the_ways_out_clear_only_their_own_lines() {
+    let dir = folder("unreadable");
+    let mut app = started(dir.path());
+    app.error_banner = Some(format!("One\n{HISTORY_UNUSABLE}\nTwo"));
+    let lines = |app: &EasyHarvest| -> Vec<String> {
+        let banner = app.error_banner.clone().unwrap_or_default();
+        banner.lines().map(str::to_owned).collect()
+    };
+    for _ in 0..2 {
+        send(&mut app, Message::Pensum(PensumMsg::StartNew));
+        let shown = lines(&app);
+        assert_eq!((shown.len(), &*shown[0], &*shown[1]), (3, "One", "Two"));
+        let start = "No new pensum history was started";
+        assert!(shown[2].starts_with(start), "{shown:?}");
+    }
+    send(&mut app, Message::Pensum(PensumMsg::TryAgain));
+    assert_eq!(lines(&app), ["One", "Two", HISTORY_UNUSABLE]);
+
+    std::fs::remove_dir(dir.path().join(HISTORY)).unwrap();
+    send(&mut app, Message::Pensum(PensumMsg::StartNew));
+    assert!(app.has_usable_history());
+    assert_eq!(lines(&app), ["One", "Two"]);
+}

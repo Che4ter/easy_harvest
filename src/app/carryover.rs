@@ -8,12 +8,12 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use super::pensum::{
-    Basis, entry_mut, is_outdated, is_same, mark_everything, mark_from, mark_outdated,
-    mark_superseded, old_carryover, typed_years,
+    Basis, HistorySaveError, entry_mut, is_outdated, is_same, mark_everything, mark_from,
+    mark_outdated, mark_superseded, old_carryover, typed_years,
 };
 use super::person::YearInputs;
 use super::profile::ProfileSaveError;
-use super::startup::append_banner_once;
+use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
 use super::tasks::load_year;
 use super::{EasyHarvest, HarvestClient, Message, Page, Person, Task};
 use easy_harvest_core::holidays::YearCarryover;
@@ -23,8 +23,16 @@ use easy_harvest_core::time::Date;
 #[cfg(test)]
 mod tests;
 
+/// How the banner for the user ends, after the cause.
+const OWN_CARRYOVER_FAILED: &str =
+    ", so your balance is not complete. It is tried again tomorrow and at the next start.";
+
+fn is_own_failure(line: &str) -> bool {
+    line.ends_with(OWN_CARRYOVER_FAILED)
+}
+
 /// The banner for team members; one line for all of them, since one cause fails them all.
-const TEAM_CARRYOVER_FAILED: &str = "The carryover of some team members could not be calculated, so their balances are not complete. It is tried again tomorrow and at the next start.";
+const TEAM_CARRYOVER_FAILED: &str = "The carryover of some team members could not be updated, so their balances are not complete. It is tried again tomorrow and at the next start.";
 
 /// Whether a job runs again when the history changed on another computer meanwhile. Only once per
 /// answer, so two computers never keep each other busy.
@@ -51,7 +59,7 @@ pub(super) struct CarryoverJobs {
     /// Only goes up, so an answer never matches a later job.
     pub(super) last_number: u64,
     running: HashMap<Person, Job>,
-    /// Whose last job failed; it is tried again on the next day.
+    /// Whose last job failed or could not be saved; it is tried again on the next day.
     failed: HashSet<Person>,
     /// Members are calculated one after the other: Harvest allows 100 requests in 15 seconds, and
     /// a team has many years to load.
@@ -185,16 +193,32 @@ impl EasyHarvest {
             .is_some_and(|job| job.is_correction)
     }
 
-    /// Says that the years of `who` could not be calculated; nothing was stored, so the next day
-    /// and the next start try again.
-    fn warn_carryover_failed(&mut self, who: Person, cause: &str) {
-        let banner = match who {
-            Person::Own => &format!(
-                "{cause}, so your balance is not complete. It is tried again tomorrow and at the next start."
-            ),
-            Person::Member(_) => TEAM_CARRYOVER_FAILED,
-        };
-        append_banner_once(&mut self.error_banner, banner);
+    /// Notes and says that the years of `who` could not be calculated or saved; nothing was stored,
+    /// so the next day and the next start try again.
+    fn carryover_failed(&mut self, who: Person, cause: &str) {
+        self.carryover_jobs.failed.insert(who);
+        let banner = &mut self.error_banner;
+        match who {
+            Person::Own => {
+                let line = format!("{cause}{OWN_CARRYOVER_FAILED}");
+                replace_banner_line(banner, is_own_failure, &line);
+            }
+            Person::Member(_) => append_banner_once(banner, TEAM_CARRYOVER_FAILED),
+        }
+    }
+
+    /// Forgets the last failure of `who` with its line in the banner. The one line of the team
+    /// stays while another member still has a failure.
+    pub(super) fn settle_carryover(&mut self, who: Person) {
+        let failed = &mut self.carryover_jobs.failed;
+        failed.remove(&who);
+        match who {
+            Person::Own => remove_banner_lines(&mut self.error_banner, is_own_failure),
+            Person::Member(_) if failed.iter().all(|who| *who == Person::Own) => {
+                remove_banner_lines(&mut self.error_banner, |line| line == TEAM_CARRYOVER_FAILED);
+            }
+            Person::Member(_) => {}
+        }
     }
 
     /// Once per data folder, before the first job: versions before 1.14 stored a zero for a year
@@ -393,6 +417,7 @@ impl EasyHarvest {
             return if is_correction {
                 self.store_carryovers(who, BTreeMap::new(), &basis, repeat)
             } else {
+                self.settle_carryover(who);
                 Task::none()
             };
         };
@@ -442,8 +467,7 @@ impl EasyHarvest {
         match result {
             Ok(years) => self.store_carryovers(who, years, &job.basis, job.repeat),
             Err(cause) => {
-                self.carryover_jobs.failed.insert(who);
-                self.warn_carryover_failed(who, &cause);
+                self.carryover_failed(who, &cause);
                 Task::none()
             }
         }
@@ -462,7 +486,7 @@ impl EasyHarvest {
             return Task::none();
         }
         let before = self.computed_carryover(who);
-        let saved = self.change_history_or_warn(|history| {
+        let saved = self.change_history(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.extend(years);
                 person.recalculate_from = None;
@@ -470,10 +494,19 @@ impl EasyHarvest {
                 person.computed_for = is_noted.then_some(basis.computed_for);
             }
         });
-        if !saved {
-            return Task::none();
+        match saved {
+            Ok(()) => self.settle_carryover(who),
+            Err(HistorySaveError::Store(e)) => {
+                let cause = super::report(&e);
+                self.carryover_failed(who, &format!("The carryover could not be saved ({cause})"));
+                return Task::none();
+            }
+            // The way out of an unusable history starts the jobs again.
+            Err(HistorySaveError::Unusable) => {
+                self.warn_history_not_saved(saved);
+                return Task::none();
+            }
         }
-        self.carryover_jobs.failed.remove(&who);
         // Saved without a change too: that reads what another computer typed or set meanwhile.
         self.mark_old_fields_unsaved(Person::Own);
         self.mark_old_fields_unsaved(who);

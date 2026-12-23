@@ -53,6 +53,29 @@ pub(crate) fn append_banner_once(slot: &mut Option<String>, line: &str) {
     }
 }
 
+/// Removes the lines of the error banner that `is_over` names; the others stay.
+pub(crate) fn remove_banner_lines(slot: &mut Option<String>, is_over: impl Fn(&str) -> bool) {
+    if let Some(banner) = slot.take() {
+        let left: Vec<_> = banner.lines().filter(|line| !is_over(line)).collect();
+        *slot = (!left.is_empty()).then(|| left.join("\n"));
+    }
+}
+
+/// Puts `line` in the place of the line that `is_old` names, or at the end without one.
+pub(crate) fn replace_banner_line(
+    slot: &mut Option<String>,
+    is_old: impl Fn(&str) -> bool,
+    line: &str,
+) {
+    let lines = slot.iter().flat_map(|banner| banner.lines());
+    let replaced: Vec<_> = lines.map(|l| if is_old(l) { line } else { l }).collect();
+    if replaced.contains(&line) {
+        *slot = Some(replaced.join("\n"));
+    } else {
+        append_banner(slot, line.to_owned());
+    }
+}
+
 /// Append what is said about the `problems` of loads to the error banner, if any.
 pub(crate) fn append_problem_banner(
     slot: &mut Option<String>,
