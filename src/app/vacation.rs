@@ -365,6 +365,10 @@ impl EasyHarvest {
     ) -> Task<Message> {
         self.vacation.booking = false;
         self.mark_booked_pages_stale();
+        // They are all in one year.
+        let booked = result.as_ref().map(|new| new.first());
+        let booked = booked.ok().flatten();
+        let booked = booked.and_then(|e| Date::parse_iso(&e.spent_date));
         match result {
             Ok(_) if self.impersonating.is_some() => {}
             Ok(new_entries) => {
@@ -397,7 +401,7 @@ impl EasyHarvest {
             }
             Err(e) => return self.on_vacation_booking_failed(&e),
         }
-        Task::none()
+        booked.map_or_else(Task::none, |date| self.follow_own_booking(date))
     }
 
     /// Sends the delete request to Harvest.
@@ -409,7 +413,11 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        if !self.booking.start_deletion(id) {
+        let entry = self.vacation.entries.iter().find(|e| e.id == id);
+        let Some(date) = entry.and_then(|e| Date::parse_iso(&e.spent_date)) else {
+            return Task::none();
+        };
+        if !self.booking.start_deletion(id, date) {
             return Task::none();
         }
         self.answer_for_account(Task::perform(
@@ -425,13 +433,13 @@ impl EasyHarvest {
 
     /// Removes the entry and recomputes the vacation summary.
     fn on_vacation_entry_deleted(&mut self, id: i64, result: Result<(), String>) -> Task<Message> {
-        self.booking.end_deletion(id);
+        let date = self.booking.end_deletion(id);
         if self.take_own_answer(result).is_some() {
             self.close_delete_question(Person::Own, ListEntry::Booking(id));
             self.vacation.entries.retain(|e| e.id != id);
             self.recompute_vacation_summary();
         }
-        Task::none()
+        date.map_or_else(Task::none, |date| self.follow_own_booking(date))
     }
 
     /// Counts the year's vacation of the shown person; none while their pensum is not known.

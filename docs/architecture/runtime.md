@@ -61,7 +61,8 @@ not known, a page load asks for it first, and its arrival loads the open page.
 ## Carryover jobs
 
 `start_carryover_job` (`src/app/carryover.rs`) is the one way a carryover is calculated: at
-start, when the year changes while the app runs, after a change of the data folder, after a change
+start, on each new day while the app runs, after an own booking of a past year was made, changed or
+deleted, after a change of the data folder, after a change
 of the pensum, the first work day, the full-time week or the vacation tasks, after a carryover was
 typed or deleted, after an adjustment or an extra vacation day of a past year was added or deleted,
 after vacation bookings were corrected, when another computer left a mark or a year is missing, and
@@ -79,12 +80,18 @@ it is switched on. They are calculated one after the other, so the 100 requests 
    counts only for the job that runs now: a newer job, log out, another data folder and removing
    the member stop the requests and drop the answer. After an error nothing is stored, the mark
    stays and the banner says so. An answer that cannot be saved counts as an error too. The next
-   start tries again, and while the app runs each new day does so once for the persons whose last
-   job failed. The banner has one line for the user and one for the whole team. A new cause
+   start and the next day try again. The jobs of a new day that failed also get a second try after
+   five minutes, because the computer may have just woken up without a network. The banner has one line for the user and one for the whole team. A new cause
    replaces the user's line, and a success removes only these lines.
 4. After the save the files are read again. When anything of what the job used (`Basis`, with the
    extra vacation days) is not what applies now, the years are marked and the job runs once more,
    not a third time.
+
+A new day starts the jobs of everybody as a start does, so what was booked late for last year counts
+although the app stays in the tray for weeks. For an older year only the app's own bookings are
+known: `follow_own_booking` (`src/app/late_booking.rs`) marks their year and starts the user's job.
+A carryover taken over from an older version stays in both cases. After an own booking before it
+the banner says that it does not count and that "Recalculate All" counts it.
 
 Each result also notes what its year was calculated with (`calculated_with`): the pensum of the
 year, the extra vacation days, the sum of the adjustments, the vacation tasks (of a member without
@@ -131,7 +138,7 @@ and the settings:
    read, a balance on screen. A list of bookings with the old hours, or their correction, ends. An
    open form stays and is checked against the new list when it is saved.
 2. A mark or a missing year starts the job of that person, unless one runs or the last one failed
-   today. A mark that is new here starts it in any case. While bookings are corrected the user's
+   today; on a new day everybody's job starts anyway. A mark that is new here starts it in any case. While bookings are corrected the user's
    own mark stays, even when the other computer removed it: it calculated with half of them.
 3. A file is written only when something is left to change, for example the copy of a planned pensum
    that comes into force today.

@@ -21,10 +21,11 @@ use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::{
     CalculatedWith, ComputedCarryover, PensumHistory, PersonPensum,
 };
-use easy_harvest_core::time::Date;
+use easy_harvest_core::time::{Date, Timestamp};
 use easy_harvest_harvest::client::HarvestError;
 use easy_harvest_store::{NotTakenOver, Tracked};
 
+mod new_day;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -69,6 +70,8 @@ pub(super) struct CarryoverJobs {
     running: HashMap<Person, Job>,
     /// Whose last job failed or could not be saved; it is tried again on the next day.
     failed: HashSet<Person>,
+    /// When the jobs of a new day started, until those that failed got their second try.
+    new_day_at: Option<Timestamp>,
     /// Members are calculated one after the other: Harvest allows 100 requests in 15 seconds, and
     /// a team has many years to load.
     team_turn: Arc<Semaphore>,
@@ -80,6 +83,7 @@ impl Default for CarryoverJobs {
             last_number: 0,
             running: HashMap::new(),
             failed: HashSet::new(),
+            new_day_at: None,
             team_turn: Arc::new(Semaphore::new(1)),
         }
     }
@@ -95,6 +99,7 @@ impl CarryoverJobs {
     pub(super) fn stop_all(&mut self) {
         self.running.clear();
         self.failed.clear();
+        self.new_day_at = None;
     }
 
     /// The job this answer belongs to, `None` for one that was stopped or replaced.
@@ -330,6 +335,9 @@ impl EasyHarvest {
         if !self.mark_carryovers(|h, files| mark_everything(h, who, &files.settings, &files.team)) {
             return Task::none();
         }
+        if who == Person::Own {
+            self.forget_not_counted();
+        }
         self.start_carryover_job(who)
     }
 
@@ -482,25 +490,6 @@ impl EasyHarvest {
     pub(super) fn start_carryover_jobs(&mut self) -> Task<Message> {
         self.recheck_zero_carryovers();
         self.start_carryover_jobs_of(|_| true)
-    }
-
-    /// After the date moved forward from `previous`: starts the jobs of everyone when the last year
-    /// became a past one or a late history `arrived`. On any other day those that failed are tried
-    /// again, with those that are due after what `arrived`.
-    pub(super) fn follow_day_with_carryover_jobs(
-        &mut self,
-        previous: Date,
-        arrived: &Arrived,
-    ) -> Task<Message> {
-        if self.harvest_user_id.is_none() {
-            return Task::none();
-        }
-        if self.now.date().year() > previous.year() || arrived.is_first_history {
-            return self.start_carryover_jobs();
-        }
-        let mut wanted = self.carryover_jobs.failed.clone();
-        wanted.extend(self.due_carryover_jobs(arrived));
-        self.start_carryover_jobs_of(|who| wanted.contains(who))
     }
 
     /// Starts the jobs that are due after what `arrived`; after a late history those of a start.

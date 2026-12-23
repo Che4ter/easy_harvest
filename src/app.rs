@@ -44,6 +44,7 @@ mod entries;
 mod entry_save;
 #[cfg(test)]
 mod harvest_stub;
+mod late_booking;
 mod leaving;
 mod managed_budgets;
 mod midnight;

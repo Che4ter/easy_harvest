@@ -421,13 +421,16 @@ impl EasyHarvest {
         } else {
             super::append_banner(&mut self.error_banner, error.banner_text());
         }
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         match error {
-            VacationBookingError::Leftovers { .. } | VacationBookingError::Unchecked { .. } => {
+            VacationBookingError::Leftovers { days, .. }
+            | VacationBookingError::Unchecked { days, .. } => {
+                let left = days.first();
+                let follow = left.map_or_else(Task::none, |day| self.follow_own_booking(*day));
+                if self.impersonating.is_some() {
+                    return follow;
+                }
                 self.vacation_gen += 1;
-                self.load_vacation_task()
+                Task::batch([follow, self.load_vacation_task()])
             }
             VacationBookingError::AlreadyBooked(_) | VacationBookingError::NotBooked(_) => {
                 Task::none()

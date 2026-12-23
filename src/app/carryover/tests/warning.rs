@@ -92,7 +92,7 @@ async fn an_answer_that_was_not_saved_is_asked_for_again_the_next_day() {
         let (url, log) = stub(|_, _| entry_list(&[]));
         let mut app = app(dir.path(), &url, 2024);
         know(&mut app, who, &[]);
-        know(&mut app, other, &[(2025, result(0.0, 0.0))]);
+        know(&mut app, other, &[(2025, adopted(0.0, 0.0))]);
         let task = app.start_carryover_job(who);
         let file = dir.path().join("pensum_history.json");
         let history = std::fs::read(&file).unwrap();

@@ -58,12 +58,13 @@ impl EasyHarvest {
                 #[cfg(not(target_os = "macos"))]
                 self.sync_tray_phase();
                 let update = self.check_for_update_when_due();
+                let carryover = self.try_failed_jobs_again();
                 if !self.window.visible {
-                    return update;
+                    return Task::batch([update, carryover]);
                 }
                 // Throttled, so this re-checks every few minutes while visible.
                 let unsubmitted = self.update_unsubmitted(UnsubmittedMsg::Check { force: false });
-                Task::batch([update, unsubmitted])
+                Task::batch([update, carryover, unsubmitted])
             }
 
             WorkDayMsg::EditStart => {

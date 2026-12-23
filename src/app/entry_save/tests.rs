@@ -298,6 +298,7 @@ fn viewing_a_member_sends_no_change() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
     app.entries = vec![entry(5, TODAY, 1.0, 1, false)];
+    app.vacation.entries = vec![entry(6, TODAY, 8.0, 1, false)];
     let changes = || {
         [
             entry_msg(EntryMsg::Delete(5)),

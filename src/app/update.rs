@@ -84,7 +84,7 @@ impl EasyHarvest {
             Task::none()
         };
         let year = self.follow_new_year(previous, &idle_pages);
-        let jobs = self.follow_day_with_carryover_jobs(previous, &arrived);
+        let jobs = self.start_jobs_of_new_day();
         let balances = self.reload_changed_balances(&arrived);
         Task::batch([task, follow, year, self.reload_stale_page(), jobs, balances])
     }

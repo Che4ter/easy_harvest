@@ -640,7 +640,7 @@ async fn a_new_year_starts_no_job_without_an_account_or_a_usable_history() {
 }
 
 #[test]
-fn a_midnight_within_the_year_starts_no_job() {
+fn a_midnight_within_the_year_starts_the_jobs_too() {
     let dir = old_folder();
     let mut app = started_on(dir.path(), d(2026, 1, 15));
     for who in [Person::Own, SAM] {
@@ -648,7 +648,7 @@ fn a_midnight_within_the_year_starts_no_job() {
     }
     let number = app.carryover_jobs.last_number;
     read_clock_on(&mut app, d(2026, 1, 16));
-    assert_eq!(app.carryover_jobs.last_number, number);
+    assert_eq!(app.carryover_jobs.last_number, number + 2);
 }
 
 #[test]

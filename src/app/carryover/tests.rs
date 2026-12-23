@@ -464,19 +464,22 @@ async fn a_failed_job_is_tried_again_once_on_each_new_day() {
     first.sort_unstable();
     assert_eq!(first, everyone);
 
-    let (nothing, failed): (Vec<_>, _) = (Vec::new(), vec![(1, 2023)]);
+    // Last year is calculated on each new day.
+    let (nothing, failed): (Vec<_>, _) = (Vec::new(), vec![(1, 2023), (9, 2024)]);
     for (day, will_answer, expected) in [
         (15, false, nothing.clone()),
         (16, false, failed.clone()),
         (16, false, nothing.clone()),
-        (18, true, vec![(1, 2023), (1, 2024)]),
-        (19, true, nothing),
+        (18, true, vec![(1, 2023), (1, 2024), (9, 2024)]),
+        (19, true, vec![(1, 2024), (9, 2024)]),
     ] {
         is_offline.store(!will_answer, Ordering::SeqCst);
         let before = log.all().len();
         read_clock(&mut app, day).await;
         run(&mut app, Message::Nav(NavMsg::PageChanged(Page::Day))).await;
-        assert_eq!(years_asked(&log, before), expected, "{day} January");
+        let mut asked = years_asked(&log, before);
+        asked.sort_unstable();
+        assert_eq!(asked, expected, "{day} January");
     }
     assert!(stored(&app, Person::Own).carryover.contains_key(&2025));
 }
@@ -488,18 +491,9 @@ async fn log_out_forgets_a_failed_job() {
     let mut app = app(dir.path(), &url, 2023);
     calculate(&mut app, Person::Own).await;
     assert_eq!(years_asked(&log, 0), [(1, 2023)]);
-    let client = app.client.clone();
+    assert!(app.carryover_jobs.failed.contains(&Person::Own));
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
-    // Someone is signed in again and has all years; their own start does what is needed.
-    let years = [2024, 2025].map(|year| (year, result(0.0, 0.0)));
-    know(&mut app, Person::Own, &years);
-    know(&mut app, SAM, &years);
-    let before = log.all().len();
-    read_clock(&mut app, 16).await;
-    app.client = client;
-    app.harvest_user_id = Some(1);
-    read_clock(&mut app, 17).await;
-    assert_eq!(years_asked(&log, before), []);
+    assert!(app.carryover_jobs.failed.is_empty());
 }
 
 // ── Which answer counts ──────────────────────────────────────────────────────
@@ -1021,6 +1015,7 @@ mod any_order;
 mod chain;
 mod empty_years;
 mod extra_vacation;
+mod late_bookings;
 mod late_files;
 mod tasks_of_the_lead;
 mod two_computers;
