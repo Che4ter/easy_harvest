@@ -82,4 +82,23 @@ pub struct CalculatedWith {
     pub adjustments: Option<f64>,
     /// The tasks whose entries counted as vacation.
     pub vacation_task_ids: BTreeSet<i64>,
+    /// What the year itself started with. `None` for a result of an older version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried: Option<Carried>,
+}
+
+/// What a year starts with, typed or calculated.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Carried {
+    pub vacation_days: f64,
+    pub overtime_hours: f64,
+}
+
+impl From<&ComputedCarryover> for Carried {
+    fn from(computed: &ComputedCarryover) -> Self {
+        Self {
+            vacation_days: computed.vacation_days,
+            overtime_hours: computed.overtime_hours,
+        }
+    }
 }

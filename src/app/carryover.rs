@@ -151,10 +151,11 @@ async fn compute_years(
     today: Date,
 ) -> Result<BTreeMap<i32, ComputedCarryover>, String> {
     let mut computed = BTreeMap::<i32, ComputedCarryover>::new();
-    for (mut inputs, calculated_with) in years {
+    for (mut inputs, mut calculated_with) in years {
         if let Some(before) = computed.get(&inputs.year) {
             inputs.carried = before.into();
         }
+        calculated_with.carried = Some(inputs.carried);
         let next = inputs.year + 1;
         let (balance, holidays) =
             load_year(client, user_id, &inputs, today)

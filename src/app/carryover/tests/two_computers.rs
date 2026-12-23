@@ -50,7 +50,7 @@ pub(super) fn carried(app: &EasyHarvest, who: Person) -> [(f64, f64); 4] {
 }
 
 #[track_caller]
-fn assert_carried_into_all(app: &EasyHarvest, who: Person, expected: [(f64, f64); 4]) {
+pub(super) fn assert_carried_into_all(app: &EasyHarvest, who: Person, expected: [(f64, f64); 4]) {
     let found = carried(app, who);
     let mut pairs = found.iter().zip(&expected);
     let is_right = pairs.all(|(a, b)| is_same(a.0, b.0) && is_same(a.1, b.1));
