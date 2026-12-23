@@ -367,6 +367,15 @@ impl EasyHarvest {
         self.start_carryover_jobs_of(|who| failed.contains(who))
     }
 
+    /// Starts the jobs of the members after team lead mode was switched on: while it is off, nothing
+    /// is calculated for them.
+    pub(super) fn follow_team_lead_mode(&mut self) -> Task<Message> {
+        if !self.settings.team_lead_mode || self.harvest_user_id.is_none() {
+            return Task::none();
+        }
+        self.start_carryover_jobs_of(|who| *who != Person::Own)
+    }
+
     fn start_carryover_jobs_of(&mut self, is_wanted: impl Fn(&Person) -> bool) -> Task<Message> {
         let mut people = vec![Person::Own];
         if self.settings.team_lead_mode {

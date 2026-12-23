@@ -607,6 +607,28 @@ fn members_are_calculated_only_in_team_lead_mode() {
     assert_eq!(app.start_carryover_jobs().units(), 1);
 }
 
+/// While it was off nothing was calculated for them, and the weekly hours changed.
+#[tokio::test]
+async fn switching_team_lead_mode_on_calculates_the_members() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log) = stub(|_, _| entry_list(&[]));
+    let mut app = app(dir.path(), &url, 2023);
+    calculate(&mut app, SAM).await;
+    app.settings.team_lead_mode = false;
+    app.settings.total_weekly_hours = 40.0;
+    let before = log.all().len();
+    let toggle = || Message::Settings(SettingsMsg::TeamLeadModeToggle);
+    run(&mut app, toggle()).await;
+    assert_eq!(years_asked(&log, before), [(9, 2023), (9, 2024)]);
+    let computed_for = stored(&app, SAM).computed_for.unwrap();
+    assert_eq!(computed_for.weekly_hours, 40.0);
+
+    run(&mut app, toggle()).await;
+    assert_eq!(log.all().len(), before + 2, "nothing when it goes off");
+    app.harvest_user_id = None;
+    assert_eq!(app.update(toggle()).units(), 0, "the sign-in starts them");
+}
+
 #[test]
 fn a_note_is_shown_only_while_wrong_years_are_replaced() {
     let dir = tempfile::tempdir().unwrap();
