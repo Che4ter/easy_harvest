@@ -37,7 +37,8 @@ changes (`app::work_day_save`), the read and save of a changed store
    read or is missing although `pensum_history_since` is set, no balance and no
    vacation is calculated and nothing writes its file until it can be read, which each look at
    the folder tries again, or the user chooses "Start a new history" in the settings or the
-   wizard. For a missing file the banner says that the folder is probably still syncing.
+   wizard. For a missing file the banner says that the folder is probably still syncing, and
+   "Start a new history" asks first.
 3. With a token and an account id it builds a `HarvestClient` and opens the day
    page; otherwise it opens settings. It opens the window and starts the
    background tasks (fetching the user, entries, project assignments and the

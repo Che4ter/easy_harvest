@@ -3,7 +3,7 @@
 
 pub use adopt::PensumState;
 pub(super) use adopt::old_percentage;
-use adopt::{adopt_missing, constant};
+use adopt::{HistoryProblem, adopt_missing, constant};
 pub(crate) use extra_vacation::ExtraVacationForm;
 pub use extra_vacation::ExtraVacationMsg;
 pub use form::{ListEntry, PensumFormError, Row};
@@ -162,6 +162,11 @@ impl EasyHarvest {
     /// Why the history cannot be used, for the settings page.
     pub(crate) fn history_problem(&self) -> Option<String> {
         self.pensum.history.as_ref().err().map(ToString::to_string)
+    }
+
+    /// Whether a new history starts only after a question: the missing one may be on its way.
+    pub(crate) fn asks_before_new_history(&self) -> bool {
+        matches!(self.pensum.history, Err(HistoryProblem::Missing))
     }
 
     /// The problems the banner shows. The profile step of the wizard says itself what is wrong
@@ -400,6 +405,7 @@ impl EasyHarvest {
             }
             PensumMsg::StartNew => {
                 self.clear_history_banner();
+                self.close_delete_question(Person::Own, ListEntry::MissingHistory);
                 self.start_new_history();
                 return self.show_with_history();
             }

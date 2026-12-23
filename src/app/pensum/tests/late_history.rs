@@ -1,6 +1,7 @@
 //! `settings.json` is synced before `pensum_history.json`: the app reads the history as soon as it
 //! is there, without a restart.
 
+use super::delete_question::assert_cancel_is_under_the_pointer;
 use super::unusable::{break_history, folder};
 use super::*;
 use crate::app::NavMsg;
@@ -271,5 +272,58 @@ fn a_look_writes_nothing_while_the_history_is_not_there() {
             assert_eq!(state_of(dir.path()), before, "{way}, {name}");
             assert!(app.year_inputs(Person::Own, 2025).is_none(), "{way}");
         }
+    }
+}
+
+/// On a folder that is still syncing it would be written beside the one on its way.
+#[tokio::test]
+async fn a_new_history_in_place_of_a_missing_one_asks_first() {
+    const QUESTION: &str = "The folder may still be syncing. Start a new history anyway?";
+    for wizard_step in [1, 2] {
+        for width in [480.0, 520.0] {
+            let (dir, history, mut app) = started_too_early("missing");
+            app.page = Page::Settings;
+            app.wizard_step = wizard_step;
+            let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingHistory);
+            let button = ("Start a new history", [8.0, 12.0]);
+            let ask = Message::Pensum(ask);
+            let [before, after] =
+                assert_cancel_is_under_the_pointer(&mut app, width, button, ask.clone()).await;
+            let is_asked = |texts: &[(String, _)]| texts.iter().any(|(text, _)| text == QUESTION);
+            assert_eq!([is_asked(&before), is_asked(&after)], [false, true]);
+            let others = ["Try again", "Start a new history"];
+            let stays = |text: &&(String, _)| after.contains(text) || others.contains(&&*text.0);
+            let moved = before.iter().find(|text| !stays(text));
+            assert_eq!(moved, None, "step {wizard_step} at {width}");
+            assert!(!dir.path().join(HISTORY).exists());
+
+            send(&mut app, Message::Pensum(PensumMsg::DeleteCancel));
+            assert!(app.pensum.question.is_none());
+            send(&mut app, ask.clone());
+            send(&mut app, Message::Pensum(PensumMsg::StartNew));
+            assert!(app.pensum.question.is_none());
+            assert!(app.has_usable_history());
+
+            // The question is void once the history is there.
+            remove(dir.path());
+            app = started(dir.path());
+            send(&mut app, ask);
+            assert!(app.pensum.question.is_some());
+            arrive(dir.path(), &history);
+            send(&mut app, Message::TrayToggle);
+            assert!(app.pensum.question.is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_new_history_in_place_of_a_damaged_one_asks_nothing() {
+    for way in ["damaged", "unreadable"] {
+        let (_dir, _, mut app) = started_too_early(way);
+        app.page = Page::Settings;
+        app.wizard_step = 1;
+        assert!(!app.asks_before_new_history(), "{way}");
+        let texts = shown(&app).await;
+        assert!(texts.iter().any(|text| text == "Start a new history"));
     }
 }

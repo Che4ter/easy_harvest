@@ -7,8 +7,8 @@ use iced::{Alignment, Element, Length};
 
 use super::{
     DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, TEXT_MUTED, TEXT_PRIMARY, WARNING, badge,
-    caption, card_btn_sm, compact_ghost_btn, delete_question::delete_question, field_label,
-    input_style, primary_btn, section_heading,
+    caption, card_btn_sm, card_btn_sm_wide, compact_ghost_btn, delete_question::delete_question,
+    field_label, input_style, primary_btn, section_heading,
 };
 use crate::app::{
     EasyHarvest, Group, ListEntry, ListedPensum, Message, PensumEffect, PensumForm, PensumMsg,
@@ -22,6 +22,11 @@ const HOURS_WIDTH: f32 = 64.0;
 const EDIT_WIDTH: f32 = 42.0;
 const DELETE_WIDTH: f32 = 56.0;
 const ROW_GAP: f32 = 6.0;
+// The labels of the ways out of a history that cannot be used.
+const TRY_AGAIN_WIDTH: f32 = 54.0;
+const START_NEW_WIDTH: f32 = 108.0;
+/// Three lines, as in the smallest window.
+const QUESTION_HEIGHT: f32 = 48.0;
 
 /// The pensum of `who`: the list with its form, or why it cannot be shown.
 pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Message> {
@@ -194,20 +199,59 @@ fn history_unusable(notice: &'static str) -> Element<'static, Message> {
 /// Why the history cannot be used and the ways out; nothing while it can.
 pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let problem = state.history_problem()?;
+    let is_asking = state.is_asking_to_delete(Person::Own, ListEntry::MissingHistory);
+    let question = is_asking.then(|| {
+        caption("The folder may still be syncing. Start a new history anyway?").color(DANGER)
+    });
+    let asks_first = state.asks_before_new_history();
     let notice = column![
         history_unusable(state.history_notice_here()?),
         caption(problem),
         caption(
             "A new history starts with the current pensum for all days. Changes and extra vacation days entered before are lost."
         ),
-        row![
-            card_btn_sm("Try again").on_press(Message::Pensum(PensumMsg::TryAgain)),
-            card_btn_sm("Start a new history").on_press(Message::Pensum(PensumMsg::StartNew)),
-        ]
-        .spacing(8),
+        // Beside the buttons and with room for its lines, so that asking moves nothing.
+        row![ways_out(is_asking, asks_first), question]
+            .height(if asks_first {
+                Length::Fixed(QUESTION_HEIGHT)
+            } else {
+                Length::Shrink
+            })
+            .spacing(8)
+            .align_y(Alignment::Center),
     ]
     .spacing(6);
     Some(notice.into())
+}
+
+/// The buttons below the notice, or the answers with "Cancel" in the place of the last one.
+fn ways_out(is_asking: bool, asks_first: bool) -> Element<'static, Message> {
+    const GAP: f32 = 8.0;
+    const PADDING: f32 = 24.0;
+    let start = Message::Pensum(PensumMsg::StartNew);
+    let buttons = if is_asking {
+        let cancel = card_btn_sm_wide("Cancel", START_NEW_WIDTH)
+            .on_press(Message::Pensum(PensumMsg::DeleteCancel));
+        delete_question(None, cancel, start)
+    } else {
+        let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingHistory);
+        let pressed = if asks_first {
+            Message::Pensum(ask)
+        } else {
+            start
+        };
+        row![
+            card_btn_sm_wide("Try again", TRY_AGAIN_WIDTH)
+                .on_press(Message::Pensum(PensumMsg::TryAgain)),
+            card_btn_sm_wide("Start a new history", START_NEW_WIDTH).on_press(pressed),
+        ]
+        .spacing(GAP)
+        .into()
+    };
+    container(buttons)
+        .width(TRY_AGAIN_WIDTH + PADDING + GAP + START_NEW_WIDTH + PADDING)
+        .align_x(Alignment::End)
+        .into()
 }
 
 /// Says that an older version changed the pensum of `who`; nothing when none did.
