@@ -9,6 +9,7 @@ use crate::app::tasks::{balance_end_for_year, year_balance_and_holidays};
 use crate::app::{ExtraVacationMsg, StatsMsg, VacationMsg};
 use easy_harvest_core::models::TimeEntry;
 
+mod back;
 mod later;
 mod whose;
 

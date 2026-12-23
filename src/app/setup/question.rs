@@ -4,7 +4,7 @@
 
 use super::{SetupReason, SetupStep, Since, StartForm};
 use crate::app::carryover_form::BroughtAlong;
-use crate::app::{EasyHarvest, Page, Person};
+use crate::app::{EasyHarvest, Message, Page, Person, Task};
 use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_core::state::pensum_history::{Carried, PersonPensum};
 use easy_harvest_core::time::Date;
@@ -224,12 +224,15 @@ impl EasyHarvest {
         self.setup.opened_on = Some(std::mem::replace(&mut self.page, Page::Settings));
     }
 
-    /// Back to the page the question was opened on, without an answer.
-    pub(super) fn leave_question(&mut self) {
+    /// Back to the page the question was opened on, without an answer. It is loaded as after a click
+    /// on its tab: who the user is or a carryover may have come meanwhile.
+    pub(super) fn leave_question(&mut self) -> Task<Message> {
         self.setup.step = None;
-        if let Some(page) = self.setup.opened_on.take() {
-            self.page = page;
-        }
+        let Some(page) = self.setup.opened_on.take() else {
+            return Task::none();
+        };
+        self.page = page.clone();
+        self.dispatch_page_load(&page)
     }
 
     /// Whether another computer has saved a start day since the pages were opened.
@@ -239,16 +242,18 @@ impl EasyHarvest {
 
     /// After each message: closes the pages when another computer has answered, and forgets the
     /// question once they are left, also for the token of somebody else.
-    pub(super) fn follow_question(&mut self) {
+    pub(super) fn follow_question(&mut self) -> Task<Message> {
+        let mut load = Task::none();
         if !self.is_start_question() {
-            return;
+            return load;
         }
         if self.setup.step.is_some() && self.is_question_answered() {
-            self.leave_question();
+            load = self.leave_question();
         }
         if !self.setup.step.is_some_and(SetupStep::is_after_connection) {
             self.setup.reason = SetupReason::Login;
             self.setup.opened_on = None;
         }
+        load
     }
 }

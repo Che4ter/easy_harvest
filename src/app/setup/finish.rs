@@ -209,8 +209,7 @@ impl EasyHarvest {
     pub(super) fn go_back(&mut self) -> Task<Message> {
         let step = match self.setup.step {
             Some(SetupStep::Start) if self.is_start_question() => {
-                self.leave_question();
-                return Task::none();
+                return self.leave_question();
             }
             Some(SetupStep::Work) if self.is_start_question() => {
                 // Without the values that were typed there.

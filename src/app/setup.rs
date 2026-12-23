@@ -403,10 +403,10 @@ impl EasyHarvest {
         if is_later && self.client.is_none() && !self.connect.connecting && self.window.visible {
             self.setup.step = Some(SetupStep::Connect);
         }
-        self.follow_question();
+        let load = self.follow_question();
         self.follow_known();
         self.preselect_task();
-        self.follow_preview().unwrap_or_else(Task::none)
+        Task::batch([load, self.follow_preview().unwrap_or_else(Task::none)])
     }
 
     /// Goes to the page after the connection. Whoever `is_same_person` or `is_usual_account` has
