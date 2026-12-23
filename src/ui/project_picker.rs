@@ -4,20 +4,20 @@ use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 use super::{
-    FONT_REGULAR, TEXT_MUTED, TEXT_PRIMARY, delete_chip_btn, dropdown_container_style,
+    FONT_REGULAR, TEXT_MUTED, TEXT_PRIMARY, caption, delete_chip_btn, dropdown_container_style,
     raised_container_style, suggestion_btn_style, with_alpha,
 };
-use crate::app::{Message, project_label};
+use crate::app::{Message, Offered, project_label};
 
 /// The widest name of a chip: with its cross it fits into a card in the smallest window.
 const CHIP_TEXT_WIDTH: f32 = 340.0;
 
-/// The `offered` projects as a list to press; `None` without any.
+/// The `offered` projects as a list to press, and whether there are more; `None` without any.
 pub(super) fn suggestions<'a>(
-    offered: &[(i64, &str, &str)],
+    offered: &Offered<'_>,
     choose: fn(i64) -> Message,
 ) -> Option<Element<'a, Message>> {
-    let items = offered.iter().map(|&(id, project, client)| {
+    let items = offered.projects.iter().map(|&(id, project, client)| {
         let label = text(project_label(project, client));
         button(label.font(FONT_REGULAR).size(13).color(TEXT_PRIMARY))
             .style(suggestion_btn_style)
@@ -26,8 +26,12 @@ pub(super) fn suggestions<'a>(
             .on_press(choose(id))
             .into()
     });
-    (!offered.is_empty()).then(|| {
-        container(column(items).spacing(1))
+    let more = offered.has_more.then(|| {
+        let more = caption("More projects match. Type more of the name.");
+        container(more).padding([8, 12]).into()
+    });
+    (!offered.projects.is_empty()).then(|| {
+        container(column(items.chain(more)).spacing(1))
             .style(dropdown_container_style)
             .width(Length::Fill)
             .into()

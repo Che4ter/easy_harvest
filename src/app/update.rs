@@ -234,6 +234,7 @@ impl EasyHarvest {
                 let known = self.harvest_user_id == Some(info.id);
                 self.harvest_user_id = Some(info.id);
                 self.harvest_user_is_admin = info.is_admin;
+                self.bookings.own_name = Some(info.name.clone()).filter(|name| !name.is_empty());
                 if self.connect.connected_as.is_none() {
                     self.connect.connected_as = Some(info.name).filter(|name| !name.is_empty());
                 }

@@ -414,6 +414,31 @@ async fn an_entry_that_is_refused_keeps_the_app_open() {
     }
 }
 
+/// If another change keeps the app open, or the wish is given up, the Bookings page is right.
+#[tokio::test]
+async fn a_change_that_the_exit_waits_for_makes_the_bookings_page_stale() {
+    let dir = tempfile::tempdir().unwrap();
+    let created = CreatedEntry {
+        entry: entry(5, "2025-01-15", 1.0, 1, false),
+        timer_error: None,
+    };
+    let starts: [fn(&mut EasyHarvest) -> Task<Message>; 2] = [book, save];
+    let answers = [
+        booked(Ok(())),
+        entry_msg(EntryMsg::Created(request(), Ok(created))),
+    ];
+    for (start, answer) in starts.into_iter().zip(answers) {
+        let mut app = connected(dir.path(), NOBODY);
+        let _change = start(&mut app);
+        assert!(!exits(app.update(Message::QuitApp)));
+        app.bookings.stale = false;
+        let what = format!("{:?}", app.change_under_way());
+        let answer = of_account(&app, answer).await;
+        assert!(!exits(app.update(answer)), "{what}");
+        assert!(app.bookings.stale, "{what}");
+    }
+}
+
 /// The SHA-256 of `cake`.
 const CAKE: &str = "32cdb619196200050ab0af581a10fb83cfc63b1a20f58d4bafb6313d55a3f0e9";
 

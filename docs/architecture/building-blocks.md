@@ -52,9 +52,11 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `managed_budgets.rs` | loads the hour budgets of the managed projects for the Projects page, which says "none" only after a load that succeeded | `ManagedLoad`, `start_managed_budgets_load` |
 | `entries.rs`, `work_day.rs`, `settings.rs`, `stats.rs`, `vacation.rs`, `billable.rs`, `project_tracking.rs`, `team.rs`, `unsubmitted_warning.rs` | one area each: its messages and handlers | |
 | `project_search.rs` | the search on the Projects page: which cards are listed while something is in its field | `listed_cards` |
-| `bookings.rs` | the Bookings page: its choice, its load and what the filters leave | `BookingsPageState`, `Period`, `BookingsMsg` |
+| `bookings.rs` | the Bookings page: its choice, its loads and what the filters leave | `BookingsPageState`, `Period`, `BookingsMsg` |
+| `bookings/people.rs` | whose bookings the page lists: the user's own at first, the choice, and the sentence when it hides everything | `Whose`, `PersonChoice` |
+| `bookings/access.rs` | which of the chosen projects Harvest may not show whole, and the note about it | `access_notes` |
 | `project_choice.rs` | the projects a user can choose, for the budget form and the Bookings page | `offered_projects` |
-| `budget_form.rs` | the form of a manual budget and its check | `BudgetForm` |
+| `budget_form.rs` | the form of a manual budget, its check and its project rows | `BudgetForm` |
 | `tasks.rs` | startup and background tasks; every request for time entries names a user | `own_requests` |
 | `update_check.rs` | the release check: passes the app's version, repository URL and channel to the update crate at the start, once a day (an hour after a check that failed) and when the channel of the settings changes; what each result does to the offer; nothing is asked while the file `updates-off` lies beside the program | `UpdateState`, `UpdateCheck`, `UpdateSchedule` |
 | `subscription.rs` | timers, window and tray events | maps `TrayEvent` to `Message` |
@@ -64,7 +66,6 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `running_timer.rs` | a Harvest timer running since an earlier day (shown by `ui::running_notice` on today's day view) | `RunningSince` |
 | `booked_hours.rs` | the live hours of a running timer, the deletions Harvest has not answered yet, the answers that come while a member is shown, and the pages to reload after a booking | `take_own_answer` |
 | `vacation_booking.rs` | booking a vacation range, all days or none | `days_to_book` |
-| `budget_form.rs` | the project rows of the budget form | |
 | `work_day_edit.rs` | the work-day edit mode; it compares whole minutes and keeps the UTC offset of a day recorded in another time zone | `WorkDayEditState`, `EditField`, `apply_edit` |
 | `work_day_save.rs` | the change of one work day. The month file is read fresh, the change is applied to what it holds, and the view changes only after the save. A transition that no longer fits a day another computer changed, and an edit of such a day, save nothing and show that day | |
 | `midnight.rs` | the midnight split: at startup, on each clock read that moves the date forward (pending while an edit is open on a date it would write) and before a work-day transition. After a split it looks on each tick whether the sync brought a real end for the split day, keeps it and removes the unchanged continuation | `MidnightState`, `recheck_split` |

@@ -278,11 +278,19 @@ when opened. The Bookings page also does so while it is open.
 ## The Bookings page
 
 It asks Harvest for the entries of each chosen project between the two dates, three projects at a
-time, without a user ID: Harvest then gives a manager or an administrator everybody's entries and
-anyone else their own. One message brings all answers (`BookingsMsg::Loaded`), so a project that
-failed is named beside the bookings of the others. A new choice stops the load that is running, and
-an answer with an older number is dropped. Person, text and "Only without a note" filter what is in
-memory (`easy_harvest_core::bookings::list`). The page has its own `Load` in place of the `loading`
+time, without a user ID: Harvest then gives a manager or an administrator everybody's entries, and
+anyone else their own and those of the people assigned to them. The page says so when the user
+neither manages a project nor is an administrator (`access_notes`).
+
+An added project loads only itself and a removed one asks nothing; the rest stays on the page.
+"Refresh", another period and a stale page load all, and so does opening the page while an own timer
+is in the list, because its hours go on. One message brings the answers of one load
+(`BookingsMsg::Loaded`), so a project that failed is named beside the bookings of the others. A load
+whose projects are all gone is stopped, and an answer to a load that is not in the list of requests
+any more is dropped.
+
+Person, text and "Only without a note" filter what is in memory (`easy_harvest_core::bookings::list`).
+At first the user's own bookings are listed. The page has its own `Load` in place of the `loading`
 flag of the app. Nothing of it is written to disk or to the log; log out and another account forget
 the bookings and the choice.
 

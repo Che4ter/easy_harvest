@@ -72,7 +72,7 @@ impl EasyHarvest {
                     .await
                     .map(|u| CurrentUserInfo {
                         id: u.id,
-                        is_admin: u.is_admin,
+                        is_admin: u.is_administrator(),
                         name: super::connect::full_name(&u),
                     })
                     .map_err(|e| super::report(&e))
