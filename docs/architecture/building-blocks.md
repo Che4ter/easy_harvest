@@ -30,7 +30,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 |---|---|---|
 | `main.rs` | claims to be the only running copy, calls `app::run()` | `main` |
 | `lib.rs` | declares `app`, `instance`, `logging` and `ui` | |
-| `instance` | one running copy per user and computer: an operating-system lock on `instance.lock` beside the log folder, released with the process; a start waits 8 s for it, longer than an update watches the new version. Without the lock the app starts all the same and logs the reason | `claim`, `Instance` |
+| `instance` | one running copy per user and computer: an operating-system lock on `instance.lock` beside the log folder, released with the process; a start waits 8 s for it, longer than an update watches the new version. Without the lock the app starts all the same and logs the reason. On Linux a second start shows the window of the running copy, over the socket `instance.sock` in the same folder | `claim`, `Instance`, `second_starts`, `show_running_copy` |
 | `app` | the iced application; `app.rs` holds the state, `run()` (`iced::daemon`), the files below it are in the next table | `EasyHarvest`, `Message`, `Page`, `UpdateState`, `run` |
 | `ui` | view functions from `app` state, one file per page (`day_view`, `stats_view`, `settings_view`, `vacation_view`, `billable_view`, `project_tracking_view`, `bookings_view`, `team_view`, `update_channel_view`: the settings section for the update channel, or the note that IT manages updates, `data_folder_view`: the one for the data folder, `connect_view`: the way to the token and its field, for the wizard and the settings, `pensum_view`: the pensum list with its form in the settings and on the member card, the wizard's pensum row, the notices about the pensum history, what to look at after a change, and the note about a carryover that is not up to date, `member_card_view`: the card of a team member in the settings, `carryover_view`: the user's carryover card with its form, `extra_vacation_view`: the extra vacation days on the vacation page and on the member card, `running_notice`: the notice for a Harvest timer running since an earlier day, `delete_question`: the question before an entry is deleted and the button that asks it, "Cancel" in the place of that button, `search_field`: the field that filters a list, with its cross, `project_picker`: the list to choose projects from and the chosen ones, in the budget form and on the Bookings page, `day_check`: the entries of the day below a form whose request was not confirmed), shared helpers in `ui.rs`, `amount`: the one place that says how a balance is shown (sign, colour, half a unit of the last decimal as 0), fonts and palette in `theme` (re-exported from `ui`) | `format_hhmm`, `parse_hours`, `month_abbr` |
 | `logging` | log folder, file subscriber, the switch that turns logging off, and why there is no log (`Logging::problem`, shown in the settings) | `log_dir`, `Logging`, `Switchable`, `Gated` |
@@ -39,7 +39,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `clock.rs` | the clock: system, fixed, or fixed in a zone | `Clock`, `system_now` (the one clock read) |
+| `clock.rs` | the clock: system, fixed, or fixed in a zone. Linux without `TZ` and `/etc/localtime` is in UTC; a zone that is set and cannot be read is unknown | `Clock`, `system_now` (the one clock read) |
 | `report.rs` | turns an error into the text for the user and the line for the log. The text of a failed request names no address and no user; the log also gets the causes, and the address without its query | `report`, `full_text` |
 | `startup.rs` | reads every store before the first frame and collects the banner of their problems | |
 | `stores.rs` | the save of a store from a page and the reload of all stores | `save_store` |
@@ -48,7 +48,8 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `connect.rs` | connects with a token in the wizard and the settings: finds the account, asks when there are several or when it cannot be found, tries the token and saves both. A changed field, or leaving the page, makes an answer on its way void | `ConnectForm`, `ConnectMsg`, `Hosts`, `ask_for_account` |
 | `account.rs` | the client for the stored token, with the reason in the notice when it cannot be built; log out and the change to another account or person: forgets what the account could see, in memory and in `cache/`, stops its requests or ignores their answers, and only ever raises the request numbers. What the user entered stays | `set_up_client`, `forget_account`, `AccountRequest` |
 | `update.rs` | dispatches each message to the file of its area; page changes, the tray and the self-update | `update`, `dispatch_page_load` |
-| `leaving.rs` | quitting and installing an update wait for a change of several requests in Harvest, at most 60 seconds | `quit`, `before_leaving`, `leave_when_done` |
+| `leaving.rs` | quitting and installing an update wait for a change of several requests in Harvest: 60 seconds after its last step, at most 5 minutes | `quit`, `before_leaving`, `leave_when_done` |
+| `managed_budgets.rs` | loads the hour budgets of the managed projects for the Projects page, which says "none" only after a load that succeeded | `ManagedLoad`, `start_managed_budgets_load` |
 | `entries.rs`, `work_day.rs`, `settings.rs`, `stats.rs`, `vacation.rs`, `billable.rs`, `project_tracking.rs`, `team.rs`, `unsubmitted_warning.rs` | one area each: its messages and handlers | |
 | `project_search.rs` | the search on the Projects page: which cards are listed while something is in its field | `listed_cards` |
 | `bookings.rs` | the Bookings page: its choice, its load and what the filters leave | `BookingsPageState`, `Period`, `BookingsMsg` |
@@ -130,7 +131,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `tray` | system tray icon and menu, its end, and on Wayland whether the desktop shows tray icons; compiled everywhere except macOS | `Tray`, `TrayEvent`, `TrayAction`, `TrayError` |
+| `tray` | system tray icon and menu, its end, and on Wayland whether the desktop shows tray icons; compiled everywhere except macOS. The watch for that is tested against a D-Bus server in the test (`tray/host_tests.rs`); that it runs on Wayland only is checked by hand | `Tray`, `TrayEvent`, `TrayAction`, `TrayError` |
 | `autostart` | per-platform autostart entry, refused when the program file is gone, and the freedesktop icon install | `AutostartError`, `enable`, `disable`, `is_enabled` |
 
 ### `easy_harvest_update` (depends on http)

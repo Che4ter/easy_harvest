@@ -27,7 +27,7 @@ The API token is stored in the credential store of the system (GNOME Keyring, KW
 | Windows | Full support, system tray icon in the taskbar notification area |
 | macOS 12 or newer, Apple Silicon only | Supported — no system tray (closing the window exits the app), no launch at startup, updates are installed by hand |
 
-On GNOME Wayland, tray icons require the [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/) shell extension. Without it, closing the window quits the app.
+On GNOME Wayland, tray icons require the [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/) shell extension. Without it, closing the window quits the app. If the icon goes away while the window is hidden, start the app again: the window comes back.
 
 ## Install
 

@@ -13,7 +13,9 @@ changes (`app::work_day_save`), the read and save of a changed store
 ## Startup
 
 1. `main` claims to be the only running copy (`instance::claim`): a second one
-   shows a message and ends. Then it calls `app::run()`, which starts
+   ends. On Linux it asks the running copy to show its window first, by a
+   connection to the socket `instance.sock` beside the lock file; elsewhere, or
+   when nobody listens, it shows a message. Then it calls `app::run()`, which starts
    `iced::daemon`. If the lock file cannot be used, the app starts without that
    guard and hands the reason to `EasyHarvest::new`, which starts the log first
    and then notes it there; the icon is installed after that too. If the log
@@ -48,9 +50,10 @@ changes (`app::work_day_save`), the read and save of a changed store
    update check). Once the user is known, the carryover jobs start
    (next section).
 
-The zone of the system is read with every message. Without one the app counts in UTC, which would
-put work times and the change of day off by hours: a notice says so as long as it is the case, and
-the log has a line each time it begins.
+The zone of the system is read with every message. When it is set but cannot be read, the app counts
+in UTC, which can put work times and the change of day off by hours: a notice says so as long as it
+is the case, and the log has a line each time it begins. Linux with neither `TZ` nor
+`/etc/localtime` runs in UTC, so nothing is wrong there (`system_zone` in `src/app/clock.rs`).
 
 Time-entry requests always name a user: Harvest answers one without a user id with
 everybody's entries. `own_requests` (`src/app/tasks.rs`) is the one guard. While the profile is
@@ -303,15 +306,23 @@ booked in part without a word. `src/app/leaving.rs` therefore holds the end back
 
 1. `before_leaving` notes the change and appends the message that it is through. It does not depend
    on the account, because a booking goes on after a log out. A correction is no single task, so
-   its state is asked instead (`is_correcting`).
-2. `quit` ends the app at once when nothing is under way. Otherwise the window, opened again if
-   only the tray icon was left, says for example "Booking your vacation. The app closes when it is
+   its state is asked instead (`is_correcting_bookings`).
+2. `quit` ends the app at once when nothing is under way. Otherwise the window comes to the
+   front, opened again if only the tray icon was left, and says for example "Booking your vacation. The app closes when it is
    done." Closing the window hides it as before while there is a tray icon.
 3. After every message `leave_when_done` looks whether the last change is through and then ends the
-   app. If the change failed, the app stays open, because its error would close with the window.
-4. After 60 seconds the app ends in any case. The log then says that the last answer is missing and
-   that the change may be there in part. Nothing about it is stored: the next start reads from
-   Harvest what is really booked.
+   app. If the change failed, the app stays open, because its error would close with the window, and
+   the banner says why, with the days that are still booked: the form or the list with the error can
+   be on another page.
+4. When 60 seconds pass without a step, the app ends all the same, and after 5 minutes in any case.
+   A step is a day that is booked or taken back, or an answer to a correction (`Steps`). The log then
+   says that the last answer is missing and that the change may be there in part. Nothing about it is
+   stored: the next start reads from Harvest what is really booked.
+
+An answer for an account that is no longer in use is dropped, except that of a vacation booking or
+an entry that failed: it can have left something in Harvest. The banner tells it, with a sentence
+that it is about the account before when another one is connected already, and the app stays open
+(`on_answer_of_left_account`).
 
 A downloaded update waits in the same way; after a failed change it is offered again. While an
 update is being installed no such change starts. Changes of one request (a deletion, a timer) are
@@ -326,7 +337,8 @@ not start, or its thread has ended) opens a hidden window again, and closing it 
 On Wayland the tray thread also watches the name `org.kde.StatusNotifierWatcher` on the session bus:
 GNOME has nobody there without its extension, so no icon is shown. Then closing the window ends the
 app too, until the name appears (`TrayHidden`, `TrayReady`). A window that is hidden already stays
-so, because GNOME takes the icons away on its lock screen as well. On X11 this is not looked at: the
+so, because GNOME takes the icons away on its lock screen as well. If they do not come back, a second
+start of the app shows the window (see Startup). On X11 this is not looked at: the
 indicator library has an older kind of icon there, and the app cannot tell whether it is shown.
 
 ## Self-update
