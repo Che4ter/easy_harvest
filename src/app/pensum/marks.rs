@@ -40,12 +40,13 @@ pub(in crate::app) struct OtherFiles {
 }
 
 /// What is known of the file with the user's adjustments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::app) enum AdjustmentsFile {
     Read,
     /// It is still missing after so long that there never was one.
     NeverThere,
     /// It is missing or cannot be used, maybe because it is still being synced.
+    #[default]
     Unknown,
 }
 

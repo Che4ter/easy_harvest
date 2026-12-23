@@ -14,6 +14,7 @@ use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_store::token::{self, TokenLoad};
 
 use super::account::AccountRequest;
+use super::pensum::AdjustmentsFile;
 use super::startup::StartupStores;
 use super::{
     AssignmentsLoad, BootstrapConfig, EasyHarvest, EntryMsg, Message, MidnightState, Page,
@@ -99,6 +100,8 @@ pub(crate) struct SetupState {
     /// What will count as left from before the start day: typed on page 4, or earlier in the
     /// settings.
     brought_along: Option<Carried>,
+    /// What is known of the file with the adjustments of the overtime.
+    adjustments: AdjustmentsFile,
     /// The number of the last request for the balance; the answer of an earlier one is not used.
     preview_gen: u64,
     /// What that request is for; `None` when there is none.

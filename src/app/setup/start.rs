@@ -154,7 +154,14 @@ impl EasyHarvest {
     /// Goes to the last page when the answers are right.
     pub(super) fn leave_start_page(&mut self) {
         match self.setup.start.validate(self.now.date()) {
-            Ok(_) => self.setup.step = Some(SetupStep::Check),
+            Ok(_) => {
+                self.setup.step = Some(SetupStep::Check);
+                if !self.is_setup_open() {
+                    // In the setup they come with each look into the folder. Synchronous in
+                    // `update`: named exception to RSUI-08, as every load of a changed store.
+                    self.setup.adjustments = self.take_over_own_adjustments();
+                }
+            }
             Err(e) => {
                 let field = e.field();
                 self.setup.start.error = field.map(|field| (field, e.to_string()));

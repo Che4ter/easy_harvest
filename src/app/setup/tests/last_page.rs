@@ -1,0 +1,134 @@
+//! What changes while the last page is open, and when its button waits.
+
+use super::people::{assert_figures, on_the_pages};
+use super::second_computer::{HISTORY, SETTINGS, arrive, first_computer};
+use super::*;
+
+const ADJUSTMENTS: &str = "overtime_adjustments.json";
+const UNUSUAL: &str = "That is unusual. Check the start day, the hours and the pensum.";
+
+fn tick() -> Message {
+    Message::WorkDay(WorkDayMsg::Tick)
+}
+
+/// `hours` of overtime are paid out in cake on 1 October 2026.
+fn write_adjustment(dir: &Path, hours: f64) {
+    let text = format!(
+        r#"{{"next_id":1,"years":{{"2026":[{{"id":0,"date":"2026-10-01","hours":{hours:?},"reason":"Paid in cake"}}]}}}}"#
+    );
+    std::fs::write(dir.join(ADJUSTMENTS), text).unwrap();
+}
+
+fn overtime(app: &EasyHarvest) -> f64 {
+    match &app.setup.preview {
+        Preview::Known(balance) => balance.overtime,
+        other => panic!("no balance: {other:?}"),
+    }
+}
+
+#[track_caller]
+fn assert_overtime(app: &EasyHarvest, expected: f64) {
+    let found = overtime(app);
+    assert!((found - expected).abs() < 1e-6, "{found}, not {expected}");
+}
+
+/// The last page of somebody who sets up `dir` anew. It has a pensum history of 60 %, and an
+/// adjustment of `hours`. All of 2026 is booked exactly.
+async fn anew(computer: &Computer, dir: &Path, hours_off: f64) -> EasyHarvest {
+    let first = first_computer().await;
+    arrive(&first, dir, &[HISTORY]);
+    write_adjustment(dir, hours_off);
+    let part = hours(41.0, 60.0);
+    computer.book(booked(&part, d(2026, 1, 1), d(2026, 12, 23), 0));
+    let default = computer.root.path().join("default");
+    let mut app = computer.start(&default, false).await;
+    choose_anew(&mut app, dir).await;
+    connect(&mut app).await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    say_before(&mut app, "0", "0").await;
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    app
+}
+
+/// The adjustments come with the looks into the folder. On a dead drive a read after every message
+/// would stop the window.
+#[tokio::test]
+async fn the_adjustments_are_read_with_the_folder_only() {
+    let computer = Computer::new();
+    let dir = computer.root.path().join("Portal");
+    let mut app = anew(&computer, &dir, -4.0).await;
+    assert_overtime(&app, -4.0);
+    write_adjustment(&dir, -6.0);
+    // Nothing of page 3 happens here.
+    send(&mut app, SetupMsg::FitsMe).await;
+    assert_overtime(&app, -4.0);
+    run(&mut app, tick()).await;
+    assert_overtime(&app, -6.0);
+}
+
+/// Files have arrived just before the button: the new balance is shown before it counts.
+#[tokio::test]
+async fn start_does_not_save_a_balance_nobody_has_seen() {
+    let computer = Computer::new();
+    let dir = computer.root.path().join("Portal");
+    let mut app = anew(&computer, &dir, -4.0).await;
+    write_adjustment(&dir, -6.0);
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    assert!(!files(&dir).contains_key(SETTINGS));
+    assert_overtime(&app, -6.0);
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
+    assert_figures(on_the_pages(&mut app).await, -6.0, 25.0);
+}
+
+#[tokio::test]
+async fn adjustments_of_a_folder_chosen_before_do_not_count() {
+    let computer = Computer::new();
+    let dir = computer.root.path().join("Portal");
+    let mut app = anew(&computer, &dir, -4.0).await;
+    for _ in 0..3 {
+        send(&mut app, SetupMsg::Back).await;
+    }
+    let other = computer.root.path().join("Aperture");
+    choose(&mut app, &other).await;
+    for msg in [SetupMsg::Change, SetupMsg::PensumChanged("60".into())] {
+        send(&mut app, msg).await;
+    }
+    send(&mut app, SetupMsg::FitsMe).await;
+    say_before(&mut app, "0", "0").await;
+    assert_overtime(&app, 0.0);
+    send(&mut app, SetupMsg::Finish).await;
+    assert_figures(on_the_pages(&mut app).await, 0.0, 25.0);
+}
+
+/// The page can stay open over night. Then yesterday is another day.
+#[tokio::test]
+async fn a_new_day_asks_for_the_balance_again() {
+    let computer = Computer::new();
+    let mut app = computer.at_work(&computer.root.path().join("Portal")).await;
+    let full = hours(41.0, 100.0);
+    computer.book(booked(&full, d(2026, 1, 1), d(2026, 12, 22), 0));
+    send(&mut app, SetupMsg::FitsMe).await;
+    say_before(&mut app, "0", "0").await;
+    assert_overtime(&app, 0.0);
+    app.clock = Clock::Fixed(d(2026, 12, 24).at_noon());
+    run(&mut app, tick()).await;
+    // The 23rd was not booked.
+    assert_overtime(&app, -8.2);
+}
+
+/// What another computer has saved is not asked about again.
+#[tokio::test]
+async fn a_second_computer_is_not_warned() {
+    let first = first_computer().await;
+    let computer = Computer::new();
+    let default = computer.root.path().join("default");
+    let mut app = computer.start(&default, false).await;
+    choose(&mut app, first.path()).await;
+    connect(&mut app).await;
+    assert!(overtime(&app) < -1000.0, "{}", overtime(&app));
+    let texts = page(&app).await;
+    assert!(texts.iter().any(|text| text.starts_with("By yesterday")));
+    assert!(!has(&texts, UNUSUAL), "{texts:?}");
+}

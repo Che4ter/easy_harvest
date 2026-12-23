@@ -8,11 +8,9 @@ use crate::app::person::YearInputs;
 use crate::app::tasks::load_year;
 use crate::app::{EasyHarvest, Message, Person, SetupMsg, Task, without_full_stop};
 use crate::ui::{Decimals, is_negative, signed};
-use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::CalculatedWith;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
-use easy_harvest_store::Tracked;
 
 /// So many hours more or less than what was brought along are hardly earned within a year. A start
 /// day that is wrong by a month is 170 h at 100 %.
@@ -150,11 +148,7 @@ impl EasyHarvest {
         } else {
             Some(self.confirmed_profile().ok()?)
         };
-        if self.is_setup_open() {
-            // Those of a folder that was chosen before do not count.
-            self.overtime_adjustments = Tracked::<OvertimeAdjustmentStore>::default();
-        }
-        let adjustments = self.take_over_own_adjustments();
+        let adjustments = self.setup.adjustments;
         let today = self.now.date();
         let tried = self.try_out(|app| {
             let mut brought_along = None;

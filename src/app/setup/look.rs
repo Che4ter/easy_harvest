@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::app::carryover::FoundAdjustments;
 use crate::app::pensum::FoundHistory;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::{NotTakenOver, migrate, settings as settings_file};
@@ -59,6 +60,7 @@ impl Place {
             state,
             settings,
             history: FoundHistory::read(&self.dir),
+            adjustments: FoundAdjustments::read(&self.dir),
             dir: self.dir,
         }
     }
@@ -71,6 +73,7 @@ pub struct Look {
     pub(super) state: FolderState,
     pub(super) settings: Option<Settings>,
     pub(super) history: FoundHistory,
+    pub(super) adjustments: FoundAdjustments,
 }
 
 impl Look {
@@ -80,6 +83,7 @@ impl Look {
             state: FolderState::Unreadable(why.to_string()),
             settings: None,
             history: FoundHistory::missing(),
+            adjustments: FoundAdjustments::missing(),
             dir,
         }
     }

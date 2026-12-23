@@ -3,6 +3,7 @@
 //! pensum history; the settings and the team get a copy.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use tokio::sync::Semaphore;
@@ -16,12 +17,13 @@ use super::person::YearInputs;
 use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
 use super::tasks::load_year;
 use super::{EasyHarvest, HarvestClient, ListEntry, Message, Page, Person, Task};
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::{
     CalculatedWith, ComputedCarryover, PensumHistory, PersonPensum,
 };
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestError;
-use easy_harvest_store::NotTakenOver;
+use easy_harvest_store::{NotTakenOver, Tracked};
 
 #[cfg(test)]
 pub(super) mod tests;
@@ -215,6 +217,41 @@ pub(super) fn remove_adopted_zeros(person: &mut PersonPensum, first_work_day: Op
     });
 }
 
+/// The user's adjustments as a look into a folder finds them; the error says why there are none.
+#[derive(Debug, Clone)]
+pub(super) struct FoundAdjustments(Result<Tracked<OvertimeAdjustmentStore>, NoAdjustments>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NoAdjustments {
+    Missing,
+    /// The file is there, but cannot be used now.
+    Unusable,
+}
+
+impl FoundAdjustments {
+    /// Reads those in `data_dir`, without writing anything.
+    pub(super) fn read(data_dir: &Path) -> Self {
+        let mut found = Tracked::<OvertimeAdjustmentStore>::default();
+        let read = found.take_over(data_dir).map_err(|e| NoAdjustments::of(&e));
+        Self(read.map(|()| found))
+    }
+
+    pub(super) const fn missing() -> Self {
+        Self(Err(NoAdjustments::Missing))
+    }
+}
+
+impl NoAdjustments {
+    fn of(e: &NotTakenOver) -> Self {
+        tracing::debug!(error = %e, "the adjustments were not taken over");
+        if matches!(e, NotTakenOver::Missing) {
+            Self::Missing
+        } else {
+            Self::Unusable
+        }
+    }
+}
+
 impl EasyHarvest {
     /// Whether years of `who` that are known to be wrong are being calculated.
     pub(crate) fn is_carryover_updating(&self, who: Person) -> bool {
@@ -327,16 +364,28 @@ impl EasyHarvest {
     /// is no file, which looks as if it were still being synced: after a week it never was there.
     pub(super) fn take_over_own_adjustments(&mut self) -> AdjustmentsFile {
         let data_dir = &self.settings.data_dir;
-        let Err(e) = self.overtime_adjustments.take_over(data_dir) else {
-            return AdjustmentsFile::Read;
-        };
-        tracing::debug!(error = %e, "the adjustments were not taken over");
+        let read = self.overtime_adjustments.take_over(data_dir);
+        self.adjustments_file(read.map_err(|e| NoAdjustments::of(&e)))
+    }
+
+    /// Uses the adjustments a look has `found` in the place of those in memory.
+    pub(super) fn use_adjustments(&mut self, found: FoundAdjustments) -> AdjustmentsFile {
+        let read = found.0.map(|found| self.overtime_adjustments = found);
+        if read.is_err() {
+            self.overtime_adjustments = Tracked::default();
+        }
+        self.adjustments_file(read)
+    }
+
+    fn adjustments_file(&self, read: Result<(), NoAdjustments>) -> AdjustmentsFile {
         let since = self.settings.pensum_history_since;
         let days = since.map_or(0, |since| since.days_until(self.now.date()));
-        if matches!(e, NotTakenOver::Missing) && days >= DAYS_FOR_ADJUSTMENTS {
-            AdjustmentsFile::NeverThere
-        } else {
-            AdjustmentsFile::Unknown
+        match read {
+            Ok(()) => AdjustmentsFile::Read,
+            Err(NoAdjustments::Missing) if days >= DAYS_FOR_ADJUSTMENTS => {
+                AdjustmentsFile::NeverThere
+            }
+            Err(NoAdjustments::Missing | NoAdjustments::Unusable) => AdjustmentsFile::Unknown,
         }
     }
 
