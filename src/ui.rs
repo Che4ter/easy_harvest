@@ -1,3 +1,4 @@
+mod amount;
 pub mod billable_view;
 pub mod data_folder_view;
 mod day_check;
@@ -17,6 +18,8 @@ pub use theme::{
     SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
 
+pub(crate) use amount::{Decimals, signed, unsigned};
+use amount::{balance_color, is_nothing};
 use iced::widget::{Space, button, column, container, row, stack, text, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 

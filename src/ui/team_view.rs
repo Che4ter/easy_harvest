@@ -2,8 +2,9 @@ use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
 use super::{
-    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_PRIMARY,
-    WARNING, caption, card_style, outline_btn_sm, section_heading, stat_chip,
+    DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_PRIMARY,
+    WARNING, balance_color, caption, card_style, outline_btn_sm, section_heading, signed,
+    stat_chip, unsigned,
 };
 use crate::app::{EasyHarvest, Message, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
@@ -89,17 +90,13 @@ fn member_card<'a>(
                 let balance = s.year_balance.as_ref();
                 let holidays = s.holiday_stats.as_ref();
                 let total_balance = balance.map_or(0.0, |b| b.total_balance);
-                let ot_color = if total_balance >= 0.0 {
-                    SUCCESS
-                } else {
-                    DANGER
-                };
+                let days_remaining = holidays.map_or(0.0, |h| h.days_remaining);
                 row![
                     stat_chip(
                         "Overtime",
-                        format!("{total_balance:+.1}h"),
+                        format!("{}h", signed(total_balance, Decimals::One)),
                         String::new(),
-                        ot_color,
+                        balance_color(total_balance, Decimals::One),
                     ),
                     stat_chip(
                         "Vacation taken",
@@ -109,7 +106,7 @@ fn member_card<'a>(
                     ),
                     stat_chip(
                         "Vacation remaining",
-                        format!("{:.1}d", holidays.map_or(0.0, |h| h.days_remaining)),
+                        format!("{}d", unsigned(days_remaining, Decimals::One)),
                         String::new(),
                         TEXT_PRIMARY,
                     ),

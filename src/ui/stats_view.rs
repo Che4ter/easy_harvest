@@ -3,9 +3,9 @@ use iced::widget::{Space, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_MUTED,
-    TEXT_PRIMARY, card_style, field_label, input_style, nav_arrow_btn, outline_btn_sm, primary_btn,
-    refresh_btn, section_heading,
+    DANGER, Decimals, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_MUTED,
+    TEXT_PRIMARY, balance_color, card_style, field_label, input_style, nav_arrow_btn,
+    outline_btn_sm, primary_btn, refresh_btn, section_heading, signed,
 };
 use crate::app::{EasyHarvest, Message, OvertimeAdjustmentForm, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -79,16 +79,6 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
 fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
     if let Some(bal) = &state.year_balance {
-        let balance = bal.total_balance;
-        let balance_color = if balance >= 0.0 { SUCCESS } else { DANGER };
-        let balance_sign = if balance >= 0.0 { "+" } else { "" };
-        let period_sign = if bal.period.balance_hours >= 0.0 {
-            "+"
-        } else {
-            ""
-        };
-        let carry_sign = if bal.carryover_hours >= 0.0 { "+" } else { "" };
-
         let mut rows = vec![
             stat_row_owned(
                 "Hours booked",
@@ -100,45 +90,23 @@ fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
                 format!("{:.2}h", bal.period.expected_hours),
                 TEXT_MUTED,
             ),
-            stat_row_owned(
-                "Period balance",
-                format!("{period_sign}{:.2}h", bal.period.balance_hours),
-                if bal.period.balance_hours >= 0.0 {
-                    SUCCESS
-                } else {
-                    DANGER
-                },
-            ),
+            balance_row("Period balance", bal.period.balance_hours),
             divider(),
             stat_row_owned(
                 "Carryover from last year",
-                format!("{carry_sign}{:.2}h", bal.carryover_hours),
+                hours_text(bal.carryover_hours),
                 TEXT_MUTED,
             ),
         ];
 
         if bal.manual_adjustments_hours != 0.0 {
-            let adj_sign = if bal.manual_adjustments_hours >= 0.0 {
-                "+"
-            } else {
-                ""
-            };
-            rows.push(stat_row_owned(
+            rows.push(balance_row(
                 "Manual adjustments",
-                format!("{adj_sign}{:.2}h", bal.manual_adjustments_hours),
-                if bal.manual_adjustments_hours >= 0.0 {
-                    SUCCESS
-                } else {
-                    DANGER
-                },
+                bal.manual_adjustments_hours,
             ));
         }
 
-        rows.push(stat_row_owned(
-            "Total balance",
-            format!("{balance_sign}{balance:.2}h"),
-            balance_color,
-        ));
+        rows.push(balance_row("Total balance", bal.total_balance));
 
         stat_card(format!("{year} Overtime Balance"), rows)
     } else {
@@ -237,15 +205,6 @@ fn breakdown_header<'a>() -> Element<'a, Message> {
 
 /// Builds one month row of the monthly breakdown table.
 fn breakdown_row<'a>(m: &MonthSummary, running: f64) -> Element<'a, Message> {
-    let delta_color = if m.balance_hours >= 0.0 {
-        SUCCESS
-    } else {
-        DANGER
-    };
-    let delta_sign = if m.balance_hours >= 0.0 { "+" } else { "" };
-    let status_color = if running >= 0.0 { SUCCESS } else { DANGER };
-    let status_sign = if running >= 0.0 { "+" } else { "" };
-
     row![
         text(super::month_abbr(m.month))
             .font(FONT_SEMIBOLD)
@@ -264,16 +223,16 @@ fn breakdown_row<'a>(m: &MonthSummary, running: f64) -> Element<'a, Message> {
             .color(TEXT_MUTED)
             .width(Length::Fill)
             .align_x(Horizontal::Right),
-        text(format!("{delta_sign}{:.2}h", m.balance_hours))
+        text(hours_text(m.balance_hours))
             .font(FONT_REGULAR)
             .size(13)
-            .color(delta_color)
+            .color(balance_color(m.balance_hours, Decimals::Two))
             .width(72)
             .align_x(Horizontal::Right),
-        text(format!("{status_sign}{running:.2}h"))
+        text(hours_text(running))
             .font(FONT_SEMIBOLD)
             .size(13)
-            .color(status_color)
+            .color(balance_color(running, Decimals::Two))
             .width(80)
             .align_x(Horizontal::Right),
     ]
@@ -337,9 +296,6 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
 }
 
 fn adjustment_row(adj: &OvertimeAdjustment, impersonating: bool) -> Element<'_, Message> {
-    let sign = if adj.hours >= 0.0 { "+" } else { "" };
-    let color = if adj.hours >= 0.0 { SUCCESS } else { DANGER };
-
     // Format date for display: YYYY-MM-DD → DD.MM.YYYY
     let display_date = Date::parse_iso(&adj.date).map_or_else(|| adj.date.clone(), Date::swiss);
 
@@ -351,10 +307,10 @@ fn adjustment_row(adj: &OvertimeAdjustment, impersonating: bool) -> Element<'_, 
                 .size(13)
                 .color(TEXT_MUTED)
                 .width(90),
-            text(format!("{sign}{:.2}h", adj.hours))
+            text(hours_text(adj.hours))
                 .font(FONT_SEMIBOLD)
                 .size(13)
-                .color(color)
+                .color(balance_color(adj.hours, Decimals::Two))
                 .width(80)
                 .align_x(Horizontal::Right),
             text(adj.reason.clone())
@@ -443,6 +399,16 @@ fn empty_card<'a>(title: &'a str, hint: &'a str) -> Element<'a, Message> {
     .padding(12)
     .width(Length::Fill)
     .into()
+}
+
+/// Hours that count for or against the user, as this page shows them.
+fn hours_text(hours: f64) -> String {
+    format!("{}h", signed(hours, Decimals::Two))
+}
+
+fn balance_row(label: &'static str, hours: f64) -> Element<'static, Message> {
+    let color = balance_color(hours, Decimals::Two);
+    stat_row_owned(label, hours_text(hours), color)
 }
 
 fn stat_row_owned(

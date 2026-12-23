@@ -3,6 +3,7 @@
 
 use super::{BTreeMap, Date, OvertimeAdjustmentStore, StaleBooking, WorkHours};
 use crate::app::person::vacation_text;
+use crate::ui::{Decimals, signed};
 use easy_harvest_core::holidays::{YearCarryover, swiss_public_holidays};
 use easy_harvest_core::pensum::CorrectHours;
 
@@ -232,13 +233,16 @@ pub(super) fn by_hand_lines(
         let date = Date::parse_iso(&adjustment.date);
         let date = date.map_or_else(|| adjustment.date.clone(), Date::swiss);
         let (hours, reason) = (adjustment.hours, &adjustment.reason);
-        format!("Adjustment of {date}: {hours:+.2}h ({reason})")
+        format!(
+            "Adjustment of {date}: {}h ({reason})",
+            signed(hours, Decimals::Two)
+        )
     });
     let typed = carryover.range(year..).filter(|(_, c)| c.is_user_defined);
     let typed = typed.map(|(&into, c)| {
         let vacation = vacation_text(c.vacation_days(into, hours), into, hours);
-        let (from, overtime) = (into - 1, c.overtime_hours);
-        format!("Carryover {from} \u{2192} {into}: {vacation} vacation, {overtime:+.1}h overtime")
+        let (from, overtime) = (into - 1, signed(c.overtime_hours, Decimals::One));
+        format!("Carryover {from} \u{2192} {into}: {vacation} vacation, {overtime}h overtime")
     });
     adjusted.chain(typed).collect()
 }

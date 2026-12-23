@@ -6,11 +6,12 @@ use iced::widget::{Row, Space, button, column, container, row, scrollable, text,
 use iced::{Alignment, Element, Length};
 
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
-    SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, caption, card_style,
-    card_style_bordered, delete_chip_btn, dropdown_container_style, field_label, input_style,
-    month_abbr, nav_arrow_btn, outline_btn, outline_btn_sm, outline_btn_style, primary_btn,
-    section_heading, suggestion_btn_style, toggle_active_style, toggle_inactive_style,
+    ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
+    PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, balance_color,
+    caption, card_style, card_style_bordered, delete_chip_btn, dropdown_container_style,
+    field_label, input_style, month_abbr, nav_arrow_btn, outline_btn, outline_btn_sm,
+    outline_btn_style, primary_btn, section_heading, signed, suggestion_btn_style,
+    toggle_active_style, toggle_inactive_style,
 };
 use super::{data_folder_view, pensum_view, update_channel_view};
 use crate::app::{
@@ -435,12 +436,6 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
             .style(|_| super::accent_chip_style(0.12, 0.30))
             .padding([4, 10]);
 
-            let ot_color = if c.overtime_hours >= 0.0 {
-                SUCCESS
-            } else {
-                DANGER
-            };
-
             let values = row![
                 caption("Vacation"),
                 Space::new().width(4).height(4),
@@ -459,10 +454,10 @@ fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
                 Space::new().width(16).height(16),
                 caption("Overtime"),
                 Space::new().width(4).height(4),
-                text(format!("{:+.1}h", c.overtime_hours))
+                text(format!("{}h", signed(c.overtime_hours, Decimals::One)))
                     .font(FONT_SEMIBOLD)
                     .size(12)
-                    .color(ot_color),
+                    .color(balance_color(c.overtime_hours, Decimals::One)),
             ]
             .align_y(Alignment::Center);
 
@@ -1156,14 +1151,10 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
                         .font(FONT_MEDIUM)
                         .size(12)
                         .color(TEXT_PRIMARY),
-                    text(format!("{:+.1}h OT", c.overtime_hours))
+                    text(format!("{}h OT", signed(c.overtime_hours, Decimals::One)))
                         .font(FONT_MEDIUM)
                         .size(12)
-                        .color(if c.overtime_hours >= 0.0 {
-                            SUCCESS
-                        } else {
-                            DANGER
-                        }),
+                        .color(balance_color(c.overtime_hours, Decimals::One)),
                     Space::new().width(Length::Fill),
                     delete_chip_btn(Message::Team(TeamMsg::CarryoverDelete(id, year))),
                 ]
@@ -1189,10 +1180,10 @@ fn member_adjustment_list(member: &TeamMember, year: i32, id: i64) -> Element<'_
         .map(|a| {
             row![
                 caption(a.date.clone()),
-                text(format!("{:+.1}h", a.hours))
+                text(format!("{}h", signed(a.hours, Decimals::Two)))
                     .font(FONT_MEDIUM)
                     .size(12)
-                    .color(if a.hours >= 0.0 { SUCCESS } else { DANGER }),
+                    .color(balance_color(a.hours, Decimals::Two)),
                 text(a.reason.clone())
                     .font(FONT_REGULAR)
                     .size(12)

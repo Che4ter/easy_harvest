@@ -3,10 +3,10 @@ use iced::widget::{Row, Space, button, column, container, row, scrollable, text,
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
-    SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, delete_chip_btn, input_style,
-    list_row_style, month_abbr, nav_arrow_btn, primary_btn, refresh_btn, stat_chip,
-    toggle_active_style, toggle_inactive_style,
+    ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
+    PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, delete_chip_btn,
+    input_style, is_nothing, list_row_style, month_abbr, nav_arrow_btn, primary_btn, refresh_btn,
+    stat_chip, toggle_active_style, toggle_inactive_style, unsigned,
 };
 use crate::app::{EasyHarvest, Message, VacationForm, VacationMsg};
 use easy_harvest_core::models::TimeEntry;
@@ -179,8 +179,11 @@ fn summary_row(
         Space::new().width(8).height(8),
         stat_chip(
             "Remaining",
-            format!("{days_remaining:.2}"),
-            format!("({:.2}h)", days_remaining * daily_hours),
+            unsigned(days_remaining, Decimals::Two),
+            format!(
+                "({}h)",
+                unsigned(days_remaining * daily_hours, Decimals::Two)
+            ),
             rem_color
         ),
     ]
@@ -193,7 +196,7 @@ fn entitlement_caption(
     carryover_days: f64,
     daily_hours: f64,
 ) -> Element<'static, Message> {
-    let caption_text = if carryover_days == 0.0 {
+    let caption_text = if is_nothing(carryover_days, Decimals::Two) {
         format!(
             "{:.2} days total entitlement  ({:.2}h)",
             total_days,
