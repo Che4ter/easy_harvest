@@ -387,7 +387,9 @@ async fn a_save_that_fails_halfway_leaves_nothing_behind() {
     drop(app.save_setup());
     assert_eq!(app.setup.step, Some(SetupStep::Check));
     let error = app.setup.error.clone().unwrap_or_default();
-    assert!(error.starts_with("Save failed: "), "{error}");
+    let is_told = error.starts_with("Could not save in this folder: ")
+        && error.ends_with(". Check the folder, then press \"Start\" again.");
+    assert!(is_told, "{error}");
     assert!(files(&dir).is_empty(), "{:?}", files(&dir));
     // Another answer is not mixed with the one that was not saved.
     assert!(app.settings.carryover.is_empty());

@@ -3,7 +3,46 @@
 use super::look::Anew;
 use super::{Preview, SetupReason, SetupStep};
 use crate::app::profile::ProfileSaveError;
-use crate::app::{EasyHarvest, Message, PensumState, Person, Task, ValidatedProfile, report};
+use crate::app::{
+    EasyHarvest, Message, PensumState, Person, Task, ValidatedProfile, report, without_full_stop,
+};
+use easy_harvest_store::StoreError;
+
+/// Why nothing could be saved in the folder, and what to do. `step` is the page with the button.
+fn not_saved_text(e: &StoreError, step: Option<SetupStep>) -> String {
+    let reason = plain_reason(e);
+    let button = if step == Some(SetupStep::Check) {
+        "\"Start\""
+    } else {
+        "the button"
+    };
+    format!(
+        "Could not save in this folder: {}. Check the folder, then press {button} again.",
+        without_full_stop(&reason)
+    )
+}
+
+/// The reason in plain words, or as the system names it.
+fn plain_reason(e: &StoreError) -> String {
+    use std::io::ErrorKind::{
+        NotFound, PermissionDenied, QuotaExceeded, ReadOnlyFilesystem, StorageFull,
+    };
+    let (StoreError::Read { source, .. } | StoreError::Write { source, .. }) = e else {
+        return match e {
+            StoreError::FolderMissing { .. } => GONE.to_owned(),
+            _ => e.to_string(),
+        };
+    };
+    match source.kind() {
+        PermissionDenied | ReadOnlyFilesystem => "you may not write there".to_owned(),
+        StorageFull | QuotaExceeded => "the disk is full".to_owned(),
+        NotFound => GONE.to_owned(),
+        _ => source.to_string(),
+    }
+}
+
+/// Said of a folder that is gone when something is saved there.
+const GONE: &str = "it is not there any more";
 
 impl EasyHarvest {
     /// Looks into the data folder just before a button goes on or saves, so that nothing comes
@@ -40,7 +79,8 @@ impl EasyHarvest {
         };
         let is_setup = self.is_setup_open();
         if is_setup && let Err(e) = self.keep_found_history() {
-            self.setup.error = Some(format!("Save failed: {}", report(&e)));
+            report(&e);
+            self.setup.error = Some(not_saved_text(&e, self.setup.step));
             return Task::none();
         }
         let before = self.settings.clone();
@@ -61,7 +101,10 @@ impl EasyHarvest {
                 }
                 self.pensum.set_settings_known(!is_setup);
                 self.setup.step = step;
-                self.setup.error = Some(format!("Save failed: {e}"));
+                self.setup.error = Some(match e.in_folder() {
+                    Some(e) => not_saved_text(e, step),
+                    None => format!("Save failed: {e}"),
+                });
                 return Task::none();
             }
         };
@@ -153,5 +196,40 @@ impl EasyHarvest {
         self.setup.error = None;
         self.setup.start.error = None;
         Task::none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn why_nothing_was_saved_is_said_in_plain_words() {
+        use std::io::{Error, ErrorKind};
+        let file = std::path::PathBuf::from("/portal/settings.json");
+        let write = |source| StoreError::Write {
+            path: file.clone(),
+            source,
+        };
+        let of = |kind: ErrorKind| write(kind.into());
+        let folder = StoreError::FolderMissing { path: file.clone() };
+        for (e, reason) in [
+            (of(ErrorKind::PermissionDenied), "you may not write there"),
+            (of(ErrorKind::ReadOnlyFilesystem), "you may not write there"),
+            (of(ErrorKind::StorageFull), "the disk is full"),
+            (of(ErrorKind::QuotaExceeded), "the disk is full"),
+            (of(ErrorKind::NotFound), "it is not there any more"),
+            (folder, "it is not there any more"),
+            (write(Error::other("The turret fell.")), "The turret fell"),
+        ] {
+            let text = not_saved_text(&e, Some(SetupStep::Check));
+            let whole = format!(
+                "Could not save in this folder: {reason}. Check the folder, then press \"Start\" again."
+            );
+            assert_eq!(text, whole);
+        }
+        // Page 3 has a button with another name.
+        let text = not_saved_text(&of(ErrorKind::StorageFull), Some(SetupStep::Work));
+        assert!(text.ends_with("then press the button again."), "{text}");
     }
 }

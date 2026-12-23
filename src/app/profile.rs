@@ -10,7 +10,7 @@ use easy_harvest_core::state::pensum_history::{PensumHistory, TypedVacation};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::time::Date;
-use easy_harvest_store::Tracked;
+use easy_harvest_store::{StoreError, Tracked};
 
 /// The years a typed first work day, pensum change or extra vacation day can be in; anything else
 /// is a typing error.
@@ -98,6 +98,18 @@ pub(super) enum ProfileSaveError {
     History(#[from] HistorySaveError),
     #[error(transparent)]
     Settings(#[from] SettingsSaveError),
+}
+
+impl ProfileSaveError {
+    /// What went wrong in the data folder; `None` when nothing was tried there.
+    pub(super) const fn in_folder(&self) -> Option<&StoreError> {
+        match self {
+            Self::History(HistorySaveError::Store(e))
+            | Self::Settings(SettingsSaveError::Store(e)) => Some(e),
+            Self::History(HistorySaveError::Unusable(_))
+            | Self::Settings(SettingsSaveError::Blocked) => None,
+        }
+    }
 }
 
 /// The saved profile in the inputs of its form.

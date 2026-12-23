@@ -112,7 +112,10 @@ async fn without_a_copy_the_history_stays_as_it_is() {
     connect(&mut app).await;
     finish_from(&mut app, "01.01.2026").await;
     let error = app.setup.error.clone().unwrap_or_default();
-    assert!(error.starts_with("Save failed: "), "{error}");
+    assert!(
+        error.starts_with("Could not save in this folder: "),
+        "{error}"
+    );
     assert_eq!(app.setup.step, Some(SetupStep::Check));
     assert_eq!(files(&dir), before);
 }
