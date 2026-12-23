@@ -9,7 +9,7 @@ A desktop app for quickly booking and reviewing time entries in [Harvest](https:
 - **Vacation** — log vacation entries in bulk across a date range (weekends and public holidays skipped automatically, half holidays booked as half a day)
 - **Stats** — year-to-date balance, overtime, holiday days used and remaining; manual overtime adjustments
 - **Billable overview** — per-project billable breakdown for the year, filterable by month
-- **Project budgets** — define hour budgets across one or more projects and track usage with a live progress bar
+- **Project budgets** — define hour budgets across one or more projects and track usage with a live progress bar; a search finds a project, its client or a budget
 - **Entry templates** — save project+task+notes combinations for entries you book often (e.g. "Travel Luzern-Olten")
 - **Team** — for team leads: overtime and vacation of the members, see [Team lead mode](#team-lead-mode)
 - **Settings** — work profile (weekly hours, vacation days), the pensum with its changes by date, carryover values, Swiss public holidays, data folder, and launch at startup (Linux and Windows)

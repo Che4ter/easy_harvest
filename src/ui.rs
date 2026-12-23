@@ -11,6 +11,7 @@ mod member_card_view;
 mod pensum_view;
 pub mod project_tracking_view;
 mod running_notice;
+mod search_field;
 pub mod settings_view;
 pub mod stats_view;
 pub mod team_view;

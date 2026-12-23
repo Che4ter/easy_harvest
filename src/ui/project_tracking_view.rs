@@ -5,6 +5,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Color, Element, Length};
 
+use super::search_field::search_field;
 use super::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
@@ -15,7 +16,7 @@ use super::{
 };
 use crate::app::{
     BudgetForm, BudgetSummary, DragState, EasyHarvest, Message, ProjectTrackingMsg, SplitState,
-    managed_card_title, visible_and_hidden_cards,
+    managed_card_title,
 };
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit, Segment};
 
@@ -42,36 +43,40 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     ]
     .align_y(Alignment::Center);
 
-    let add_btn_row: Element<Message> = row![
-        Space::new().width(Length::Fill),
-        if pt.form.is_some() {
-            Element::from(
-                outline_btn_sm("Cancel")
-                    .on_press(Message::ProjectTracking(ProjectTrackingMsg::HideForm)),
-            )
-        } else {
-            Element::from(
-                outline_btn_sm("+ Add manual budget")
-                    .on_press(Message::ProjectTracking(ProjectTrackingMsg::ShowForm)),
-            )
-        },
+    let form_btn = if pt.form.is_some() {
+        outline_btn_sm("Cancel").on_press(Message::ProjectTracking(ProjectTrackingMsg::HideForm))
+    } else {
+        outline_btn_sm("+ Add manual budget")
+            .on_press(Message::ProjectTracking(ProjectTrackingMsg::ShowForm))
+    };
+    let search_row = row![
+        search_field("Search project or client…", &pt.search, |text| {
+            Message::ProjectTracking(ProjectTrackingMsg::SearchChanged(text))
+        }),
+        form_btn,
     ]
-    .into();
+    .spacing(8)
+    .align_y(Alignment::Center);
 
-    let mut content = column![year_row, add_btn_row].spacing(SECTION_GAP);
+    let mut content = column![year_row, search_row].spacing(SECTION_GAP);
 
     // Add/edit form
     if let Some(form) = &pt.form {
         content = content.push(budget_form(state, form));
     }
 
-    let (visible, hidden) = visible_and_hidden_cards(pt);
+    let (visible, hidden) = state.listed_cards();
+    let searched = pt.search.trim();
+    let is_searching = !searched.is_empty();
 
     if visible.is_empty() && hidden.is_empty() {
         let message = if any_loading {
-            "Loading…"
+            "Loading…".to_owned()
+        } else if is_searching {
+            format!("No project matches \"{searched}\".")
         } else {
             "No managed projects with an hour budget and no manual budgets for this year."
+                .to_owned()
         };
         content = content.push(text(message).font(FONT_REGULAR).size(13).color(TEXT_MUTED));
     } else if !visible.is_empty() {
@@ -79,22 +84,14 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     }
 
     if !hidden.is_empty() {
-        content = content.push(
-            outline_btn_sm_owned(format!(
-                "{} Hidden ({})",
-                if pt.show_hidden { "▼" } else { "▶" },
-                hidden.len()
-            ))
-            .on_press(Message::ProjectTracking(
-                ProjectTrackingMsg::ToggleShowHidden,
-            )),
-        );
+        let is_open = is_searching || pt.show_hidden;
+        content = content.push(hidden_heading(hidden.len(), is_searching, is_open));
         // Hidden cards collapse at the end; expanded they show in full (so old
         // budgets can still be checked), with Unhide instead of Hide.
-        if pt.show_hidden {
+        if is_open {
             let cards: Vec<Element<Message>> = hidden
                 .iter()
-                .filter_map(|&key| card(state, key, true))
+                .filter_map(|&key| card(state, key, Place::Hidden))
                 .collect();
             content = content.push(column(cards).spacing(LIST_ROW_SPACING));
         }
@@ -111,6 +108,20 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
     .into()
 }
 
+/// Above the hidden cards: the button that folds them, or only a title while something is searched
+/// for, because those that match are always shown then.
+fn hidden_heading(count: usize, is_searching: bool, is_open: bool) -> Element<'static, Message> {
+    if is_searching {
+        return field_label(format!("Hidden ({count})"));
+    }
+    let arrow = if is_open { "▼" } else { "▶" };
+    outline_btn_sm_owned(format!("{arrow} Hidden ({count})"))
+        .on_press(Message::ProjectTracking(
+            ProjectTrackingMsg::ToggleShowHidden,
+        ))
+        .into()
+}
+
 /// `outline_btn_sm` with an owned label (the label borrows otherwise).
 fn outline_btn_sm_owned<'a>(label: String) -> button::Button<'a, Message> {
     button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED))
@@ -118,15 +129,30 @@ fn outline_btn_sm_owned<'a>(label: String) -> button::Button<'a, Message> {
         .padding([8, 12])
 }
 
+/// Where a card stands, which decides what can be done with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Among all visible cards, where it can be dragged.
+    InOrder,
+    /// Among those that match the search.
+    Found,
+    Hidden,
+}
+
 /// Visible cards with drag-and-drop reordering. Each card is preceded by an
 /// insertion slot (always present, so the layout doesn't shift mid-drag); a
 /// taller trailing slot is added while dragging to drop after the last card.
 fn card_list<'a>(state: &'a EasyHarvest, visible: &[CardKey]) -> Element<'a, Message> {
     let drag = state.project_tracking.drag;
+    let place = if state.project_tracking.search.is_empty() {
+        Place::InOrder
+    } else {
+        Place::Found
+    };
     let msg = |m| Message::ProjectTracking(m);
     let mut list = column![].width(Length::Fill);
     for (i, &key) in visible.iter().enumerate() {
-        let Some(card) = card(state, key, false) else {
+        let Some(card) = card(state, key, place) else {
             continue;
         };
         let card: Element<Message> = if drag.is_some_and(|d| d.from == key) {
@@ -196,16 +222,16 @@ fn dimmed_overlay() -> Element<'static, Message> {
         .into()
 }
 
-fn card(state: &EasyHarvest, key: CardKey, hidden: bool) -> Option<Element<'_, Message>> {
+fn card(state: &EasyHarvest, key: CardKey, place: Place) -> Option<Element<'_, Message>> {
     let pt = &state.project_tracking;
     match key {
         CardKey::Harvest(pid) => {
             let m = pt.managed.iter().find(|m| m.project_id == pid)?;
-            Some(managed_card(m, pt.managed_splits.get(&pid), hidden))
+            Some(managed_card(m, pt.managed_splits.get(&pid), place))
         }
         CardKey::Manual(id) => {
             if let Some(summary) = pt.summaries.iter().find(|s| s.budget.id == id) {
-                return Some(budget_card(summary, hidden));
+                return Some(budget_card(summary, place));
             }
             let b = pt
                 .budgets
@@ -217,23 +243,20 @@ fn card(state: &EasyHarvest, key: CardKey, hidden: bool) -> Option<Element<'_, M
                 &b.name,
                 b.budget_hours,
                 state.loading,
-                hidden,
+                place,
             ))
         }
     }
 }
 
-/// Shared card container with the drag handle at the left. Only the handle
+/// Shared card container with the drag handle at the left, if it can be moved. Only the handle
 /// starts a drag, so the card's buttons keep working normally.
 fn card_shell(
     body: iced::widget::Column<'_, Message>,
     key: CardKey,
-    hidden: bool,
+    place: Place,
 ) -> Element<'_, Message> {
-    // Hidden cards can't be reordered, so they get no drag handle.
-    let content: Element<Message> = if hidden {
-        body.width(Length::Fill).into()
-    } else {
+    let content: Element<Message> = if place == Place::InOrder {
         // Three rows of two dots.
         let dots = text("••\n••\n••")
             .font(FONT_REGULAR)
@@ -247,6 +270,8 @@ fn card_shell(
             .spacing(10)
             .align_y(Alignment::Center)
             .into()
+    } else {
+        body.width(Length::Fill).into()
     };
     container(content)
         .style(card_style)
@@ -281,8 +306,8 @@ fn remaining_label(remaining_hours: f64) -> Element<'static, Message> {
 }
 
 /// "Hide" on visible cards, "Unhide" on cards in the hidden list.
-fn visibility_btn<'a>(key: CardKey, hidden: bool) -> button::Button<'a, Message> {
-    if hidden {
+fn visibility_btn<'a>(key: CardKey, place: Place) -> button::Button<'a, Message> {
+    if place == Place::Hidden {
         card_btn_sm("Unhide").on_press(Message::ProjectTracking(ProjectTrackingMsg::UnhideCard(
             key,
         )))
@@ -356,7 +381,7 @@ fn split_legend<'a>(segments: &[(&'a Segment, Color)], approximate: bool) -> Ele
 fn managed_card<'a>(
     m: &'a ManagedBudget,
     split: Option<&'a SplitState>,
-    hidden: bool,
+    place: Place,
 ) -> Element<'a, Message> {
     let key = CardKey::Harvest(m.project_id);
     let pct = if m.budget_hours > 0.0 {
@@ -386,7 +411,7 @@ fn managed_card<'a>(
     if m.is_monthly {
         title = title.push(caption("this month"));
     }
-    let header = row![title, visibility_btn(key, hidden)]
+    let header = row![title, visibility_btn(key, place)]
         .spacing(6)
         .align_y(Alignment::Center);
 
@@ -438,10 +463,10 @@ fn managed_card<'a>(
         .align_y(Alignment::Center),
     );
 
-    card_shell(body, key, hidden)
+    card_shell(body, key, place)
 }
 
-fn manual_header(id: u64, name: &str, hidden: bool) -> iced::widget::Row<'_, Message> {
+fn manual_header(id: u64, name: &str, place: Place) -> iced::widget::Row<'_, Message> {
     row![
         // Fill width so a long name wraps instead of pushing the buttons out.
         container(
@@ -458,7 +483,7 @@ fn manual_header(id: u64, name: &str, hidden: bool) -> iced::widget::Row<'_, Mes
         )
         .width(Length::Fill),
         card_btn_sm("Edit").on_press(Message::ProjectTracking(ProjectTrackingMsg::EditBudget(id))),
-        visibility_btn(CardKey::Manual(id), hidden),
+        visibility_btn(CardKey::Manual(id), place),
         card_btn_sm("Delete").on_press(Message::ProjectTracking(ProjectTrackingMsg::DeleteBudget(
             id
         ))),
@@ -482,7 +507,7 @@ fn manual_split_segments(summary: &BudgetSummary) -> Vec<(&Segment, Color)> {
     }
 }
 
-fn budget_card(summary: &BudgetSummary, hidden: bool) -> Element<'_, Message> {
+fn budget_card(summary: &BudgetSummary, place: Place) -> Element<'_, Message> {
     let pct = summary.pct_used;
     let bar_color = usage_color(pct);
 
@@ -497,7 +522,7 @@ fn budget_card(summary: &BudgetSummary, hidden: bool) -> Element<'_, Message> {
     };
 
     let mut body = column![
-        manual_header(summary.budget.id, &summary.budget.name, hidden),
+        manual_header(summary.budget.id, &summary.budget.name, place),
         bar
     ]
     .spacing(8);
@@ -529,7 +554,7 @@ fn budget_card(summary: &BudgetSummary, hidden: bool) -> Element<'_, Message> {
         .align_y(Alignment::Center),
     );
 
-    card_shell(body, CardKey::Manual(summary.budget.id), hidden)
+    card_shell(body, CardKey::Manual(summary.budget.id), place)
 }
 
 fn empty_budget_card(
@@ -537,7 +562,7 @@ fn empty_budget_card(
     name: &str,
     budget_hours: f64,
     loading: bool,
-    hidden: bool,
+    place: Place,
 ) -> Element<'_, Message> {
     let status = if loading {
         "loading…"
@@ -546,7 +571,7 @@ fn empty_budget_card(
     };
     card_shell(
         column![
-            manual_header(id, name, hidden),
+            manual_header(id, name, place),
             text(format!("Budget: {} — {status}", format_hhmm(budget_hours)))
                 .font(FONT_REGULAR)
                 .size(13)
@@ -554,7 +579,7 @@ fn empty_budget_card(
         ]
         .spacing(6),
         CardKey::Manual(id),
-        hidden,
+        place,
     )
 }
 
