@@ -275,3 +275,30 @@ async fn a_save_that_fails_leaves_the_page_open() {
     send(&mut app, SetupMsg::FitsMe).await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
 }
+
+/// The connection worked, but the first question after it did not.
+#[tokio::test]
+async fn a_user_who_loads_the_second_time_leaves_no_banner() {
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    let (url, _) = stub(move |request, _| match request.path.as_str() {
+        "/accounts" => accounts(&[SCIENCE]),
+        "/users/me" => match asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+            1 => (503, String::new()),
+            _ => chell(),
+        },
+        _ => tasks(&[(7, "Vacation")]),
+    });
+    let computer = Computer {
+        url,
+        ..Computer::new()
+    };
+    let mut app = computer.at_work(&computer.root.path().join("Portal")).await;
+    let banner = app.error_banner.clone().unwrap_or_default();
+    assert!(
+        banner.starts_with("Could not load user profile: "),
+        "{banner}"
+    );
+    send(&mut app, SetupMsg::LoadTasks).await;
+    assert_eq!(app.setup.task, TaskChoice::Task(7));
+    assert_eq!(app.error_banner, None);
+}
