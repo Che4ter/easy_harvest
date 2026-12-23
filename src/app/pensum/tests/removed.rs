@@ -2,6 +2,7 @@
 
 use super::form::{act, fill};
 use super::*;
+use crate::app::NavMsg;
 
 const GONE: &str = "Sam was removed on another computer, so nothing was changed for them.";
 
@@ -177,4 +178,89 @@ fn viewing_them_ends() {
     assert_eq!(here.impersonating, None);
     assert_eq!(here.page, Page::Stats);
     assert_eq!(here.error_banner.as_deref(), Some("Something else"));
+}
+
+/// Whether Sam has an entry in the history file.
+fn is_in_history(dir: &Path) -> bool {
+    json(dir, HISTORY)["members"].get("9").is_some()
+}
+
+/// The reviewer's sequence: two saves here before the team is read again write Sam back.
+#[test]
+fn an_entry_written_back_goes_as_soon_as_they_are_found_gone() {
+    let (dir, mut here, mut there) = two_computers();
+    remove_sam(&mut there);
+    assert!(!is_in_history(dir.path()));
+    plan(&mut here, Person::Own, d(2025, 2, 1), 70.0);
+    plan(&mut here, Person::Own, d(2025, 3, 1), 60.0);
+    read_clock_on(&mut here, d(2025, 1, 16));
+    assert_gone(dir.path(), &here, "midnight");
+    assert_eq!(here.error_banner, None);
+}
+
+/// Sam's entry is written back by a computer that is closed then.
+#[test]
+fn an_entry_of_nobody_goes_with_the_next_save() {
+    for is_open in [true, false] {
+        let (dir, mut here, mut there) = two_computers();
+        let entry = json(dir.path(), HISTORY)["members"]["9"].clone();
+        remove_sam(&mut there);
+        send(&mut here, Message::Nav(NavMsg::PageChanged(Page::Stats)));
+        edit(dir.path(), HISTORY, |history| {
+            history["members"]["9"] = entry;
+        });
+        if is_open {
+            send(&mut here, Message::Nav(NavMsg::PageChanged(Page::Stats)));
+        } else {
+            here = started(dir.path());
+        }
+        assert!(is_in_history(dir.path()), "nothing else is saved");
+        plan(&mut here, Person::Own, d(2025, 2, 1), 70.0);
+        assert_gone(dir.path(), &here, "save");
+        let changes = &json(dir.path(), HISTORY)["own"]["changes"];
+        assert_eq!(changes["2025-02-01"]["percentage"], 0.7);
+    }
+}
+
+/// The team file is missing, damaged or only half synced: nobody was removed.
+#[test]
+fn a_team_file_that_cannot_be_read_removes_nobody() {
+    for damage in [None, Some("{ \"members\": ["), Some("")] {
+        for is_restarted in [false, true] {
+            let (dir, mut here, _) = two_computers();
+            let file = dir.path().join("team_settings.json");
+            match damage {
+                Some(text) => std::fs::write(&file, text).unwrap(),
+                None => std::fs::remove_file(&file).unwrap(),
+            }
+            if is_restarted {
+                here = started(dir.path());
+                assert!(here.team_settings.members.is_empty());
+            }
+            read_clock_on(&mut here, d(2025, 1, 16));
+            for month in [2, 3] {
+                plan(&mut here, Person::Own, d(2025, month, 1), 70.0);
+                let sam = &json(dir.path(), HISTORY)["members"]["9"];
+                let share = &sam["changes"]["2025-01-10"]["percentage"];
+                assert_eq!(*share, 0.6, "{damage:?} {is_restarted}");
+            }
+        }
+    }
+}
+
+/// A half synced history file is not written over because somebody is gone.
+#[test]
+fn a_history_that_cannot_be_read_waits() {
+    let (dir, mut here, mut there) = two_computers();
+    remove_sam(&mut there);
+    let file = dir.path().join(HISTORY);
+    let synced = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, half_of(&synced)).unwrap();
+    read_clock_on(&mut here, d(2025, 1, 16));
+    assert!(here.team_settings.members.is_empty());
+    let left = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(left, half_of(&synced));
+    std::fs::write(&file, synced).unwrap();
+    plan(&mut here, Person::Own, d(2025, 2, 1), 70.0);
+    assert_gone(dir.path(), &here, "later");
 }

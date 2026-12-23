@@ -67,11 +67,19 @@ impl EasyHarvest {
             .collect()
     }
 
-    /// Lets go of everyone in `before` who is not in the team any more.
+    /// Lets go of everyone in `before` who is not in the team any more, also in the history: this
+    /// computer may have written their entry back. When its file cannot be used now, a later save
+    /// does that.
     fn forget_removed_members(&mut self, before: Vec<(i64, String)>) {
         for (id, name) in before {
-            if self.team_settings.member(id).is_none() && self.forget_member(id) {
+            if self.team_settings.member(id).is_some() {
+                continue;
+            }
+            if self.forget_member(id) {
                 self.warn_member_removed(&name);
+            }
+            if self.take_over_history().is_ok() {
+                self.remove_member_pensum(id);
             }
         }
     }

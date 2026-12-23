@@ -30,14 +30,15 @@ fn a_removed_member_leaves_the_history_and_starts_fresh_when_added_again() {
     assert!(entry.carryover.is_empty());
 }
 
-/// The other computer still lists the member at midnight and writes their entry back.
+/// The other computer still lists the member and writes their entry back with its second save.
 #[test]
 fn a_member_added_again_starts_fresh_also_after_another_computer_wrote_them_back() {
     let dir = old_folder();
     let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
     send(&mut here, Message::Team(TeamMsg::RemoveMember(9)));
-    drop(set_in_force(&mut there, Person::Own, "60"));
-    read_clock_on(&mut there, d(2025, 1, 16));
+    for percent in ["60", "70"] {
+        drop(set_in_force(&mut there, Person::Own, percent));
+    }
     let back = &json(dir.path(), HISTORY)["members"]["9"];
     assert_eq!(back["initial"], 0.5);
 
