@@ -2318,7 +2318,7 @@ fn vacation_year_next_still_works_while_impersonating() {
 use super::unsubmitted_warning::CHECK_INTERVAL;
 use easy_harvest_core::unsubmitted::UnsubmittedWeek;
 
-fn one_week() -> Vec<UnsubmittedWeek> {
+pub(super) fn one_week() -> Vec<UnsubmittedWeek> {
     vec![UnsubmittedWeek {
         monday: easy_harvest_core::time::Date::new(2026, 7, 6).unwrap(),
         through: easy_harvest_core::time::Date::new(2026, 7, 12).unwrap(),
@@ -2438,7 +2438,7 @@ fn save_web_address_normalizes_and_clears() {
 }
 
 #[test]
-fn reset_unsubmitted_forgets_previous_account() {
+fn the_weeks_and_the_web_address_of_an_account_are_forgotten() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
     app.unsubmitted_weeks = one_week();
@@ -2447,7 +2447,8 @@ fn reset_unsubmitted_forgets_previous_account() {
     app.settings.harvest_web_address = Some("https://acme.harvestapp.com".into());
     app.settings_form.web_address_input = "https://acme.harvestapp.com".into();
 
-    app.reset_unsubmitted();
+    app.forget_unsubmitted_weeks();
+    app.forget_web_address();
 
     assert!(app.unsubmitted_weeks.is_empty());
     assert!(app.unsubmitted_checked_at.is_none());
@@ -5108,9 +5109,10 @@ fn leaving_the_wizard_loads_the_day_page() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = on_the_profile_step(dir.path());
         assert_eq!(app.entries_gen, 0);
+        let assignments = app.assignments_gen;
         drop(app.update(Message::Settings(msg)));
         assert_eq!(app.page, Page::Day);
-        assert_eq!((app.entries_gen, app.assignments_gen), (1, 1));
+        assert_eq!((app.entries_gen, app.assignments_gen), (1, assignments + 1));
     }
 }
 

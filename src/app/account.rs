@@ -1,13 +1,24 @@
-//! Leaving one Harvest account, so that nothing of it reaches the next one.
+//! Leaving one Harvest account, by a log out or for another one, so that nothing of it reaches the next one.
 
 use super::{
     BillablePageState, EasyHarvest, Message, Page, ProjectTrackingPageState, Task, TeamPageState,
     TemplateFormState, VacationPageState, append_problem_banner, startup,
 };
+use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{cache, token};
+use iced::task::Handle;
+use std::collections::HashMap;
 
 #[cfg(test)]
 mod tests;
+
+/// The requests for the account in use.
+#[derive(Debug, Default)]
+pub(super) struct AccountRequests {
+    pub(super) running: HashMap<AccountRequest, Handle>,
+    /// The number of the account; every other one gets a higher one.
+    account: u64,
+}
 
 /// Requests whose answer carries no request number; one of each kind runs at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,10 +31,12 @@ pub(super) enum AccountRequest {
     Directory,
     /// Weeks that are not submitted.
     Unsubmitted,
+    /// The projects and tasks; the request also writes them to `cache/`.
+    Assignments,
 }
 
 impl EasyHarvest {
-    /// `task`, stopped when the user logs out: its answer would be taken for the next account's.
+    /// `task`, stopped when the user logs out or changes the account: its answer would be taken for the next account's.
     /// It replaces an earlier request of its kind.
     pub(super) fn for_account(
         &mut self,
@@ -31,10 +44,29 @@ impl EasyHarvest {
         task: Task<Message>,
     ) -> Task<Message> {
         let (task, handle) = task.abortable();
-        if let Some(earlier) = self.account_requests.insert(kind, handle) {
+        if let Some(earlier) = self.account_requests.running.insert(kind, handle) {
             earlier.abort();
         }
         task
+    }
+
+    /// Stops the request of this kind, if one runs.
+    pub(super) fn stop_for_account(&mut self, kind: AccountRequest) {
+        if let Some(request) = self.account_requests.running.remove(&kind) {
+            request.abort();
+        }
+    }
+
+    /// `task`, whose answer counts only as long as the account is in use. For what changes
+    /// something in Harvest: it is not stopped halfway.
+    pub(super) fn answer_for_account(&self, task: Task<Message>) -> Task<Message> {
+        let account = self.account_requests.account;
+        task.map(move |answer| Message::OfAccount(account, Box::new(answer)))
+    }
+
+    /// Whether `account` is the number of the account in use.
+    pub(super) fn is_account_in_use(&self, account: u64) -> bool {
+        self.account_requests.account == account
     }
 
     /// Asks Harvest who the token belongs to; every such request goes through here.
@@ -44,20 +76,28 @@ impl EasyHarvest {
     }
 
     /// Clears the token and all per-account state, then returns to the setup wizard.
-    ///
-    /// The request numbers only go up: an answer for the old account that is still on its way
-    /// must not match the first request of the next one.
     pub(super) fn on_settings_disconnect(&mut self) -> Task<Message> {
-        for (_, request) in self.account_requests.drain() {
-            request.abort();
-        }
         // Clear token from the credential store and any legacy file.
         let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
         self.settings.account_id = String::new();
         self.connect = self.connect.after_logout();
-        self.reset_unsubmitted();
+        self.forget_web_address();
         self.error_banner = None;
         self.save_settings_or_warn();
+        self.client = None;
+        self.forget_account();
+        // A failed removal stays in the token notice; the banner keeps a save error.
+        self.token_notice = clear_result.err().map(|e| super::report(&e));
+        // Determine wizard step: skip data-folder step if bootstrap exists.
+        self.wizard_step = startup::first_wizard_step();
+        self.page = Page::Settings;
+        Task::none()
+    }
+
+    /// Forgets what the account or its user could see, in memory and in `cache/`, before somebody
+    /// else uses the app. What the user entered stays: the work days, the pensum, the team, the
+    /// budgets, the templates and the favorites.
+    pub(super) fn forget_account(&mut self) {
         if let Err(e) = cache::clear(&self.settings.data_dir) {
             super::append_banner(
                 &mut self.error_banner,
@@ -65,7 +105,21 @@ impl EasyHarvest {
             );
         }
         easy_harvest_store::leftovers::remove_company_users(&self.settings.data_dir);
-        self.client = None;
+        let problems = self.forget_loaded();
+        append_problem_banner(&mut self.error_banner, problems);
+    }
+
+    /// The part of [`Self::forget_account`] in memory; returns the problems of the budgets,
+    /// which are read again.
+    ///
+    /// The request numbers only go up: an answer for the old account that is still on its way
+    /// must not match the first request of the next one.
+    pub(super) fn forget_loaded(&mut self) -> Vec<LoadProblem> {
+        for (_, request) in self.account_requests.running.drain() {
+            request.abort();
+        }
+        self.account_requests.account += 1;
+        self.forget_unsubmitted_weeks();
         self.harvest_user_id = None;
         self.harvest_user_is_admin = false;
         self.impersonating = None;
@@ -90,9 +144,6 @@ impl EasyHarvest {
         self.pensum.edit = None;
         self.pensum.follow_ups.clear();
         self.pensum.booked_parts.clear();
-        // A failed removal stays in the token notice; the banner keeps a save error.
-        append_problem_banner(&mut self.error_banner, problems);
-        self.token_notice = clear_result.err().map(|e| super::report(&e));
         self.loading = false;
         self.entries_gen += 1;
         self.assignments_gen += 1;
@@ -106,9 +157,6 @@ impl EasyHarvest {
             last_card_request: self.team.last_card_request,
             ..TeamPageState::new()
         };
-        // Determine wizard step: skip data-folder step if bootstrap exists.
-        self.wizard_step = startup::first_wizard_step();
-        self.page = Page::Settings;
-        Task::none()
+        problems
     }
 }

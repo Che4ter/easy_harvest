@@ -334,10 +334,10 @@ impl EasyHarvest {
                 // An empty text clears the note; a missing field would keep it.
                 notes: Some(notes),
             };
-            Task::perform(
+            self.answer_for_account(Task::perform(
                 async move { Ok(client.update_time_entry(edit_id, &update).await?) },
                 move |result| Message::Entry(Box::new(EntryMsg::Updated(request, result))),
-            )
+            ))
         } else {
             let create = CreateTimeEntry {
                 project_id: opt.project_id,
@@ -346,9 +346,10 @@ impl EasyHarvest {
                 hours,
                 notes: (!notes.is_empty()).then_some(notes),
             };
-            Task::perform(create_entry(client, create, start_timer), move |result| {
-                Message::Entry(Box::new(EntryMsg::Created(request, result)))
-            })
+            self.answer_for_account(Task::perform(
+                create_entry(client, create, start_timer),
+                move |result| Message::Entry(Box::new(EntryMsg::Created(request, result))),
+            ))
         }
     }
 }

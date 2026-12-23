@@ -141,7 +141,7 @@ fn switching_team_lead_mode_off_stops_the_request() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = admin(dir.path(), crate::app::harvest_stub::NOBODY, true);
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
-    let request = app.account_requests[&AccountRequest::Directory].clone();
+    let request = app.account_requests.running[&AccountRequest::Directory].clone();
     assert!(!request.is_aborted());
     drop(app.update(Message::Settings(SettingsMsg::TeamLeadModeToggle)));
     assert!(request.is_aborted());

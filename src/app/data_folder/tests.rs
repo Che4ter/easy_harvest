@@ -468,6 +468,27 @@ fn an_old_token_file_in_the_new_folder_is_announced_until_the_notice_is_closed()
     }
 }
 
+/// The settings of the other folder can name another account.
+#[test]
+fn what_the_account_before_showed_is_forgotten_with_the_folder() {
+    let Folders {
+        _root,
+        old,
+        new,
+        pointer,
+    } = folders();
+    let mut app = crate::app::harvest_stub::connected(&old, "http://127.0.0.1:9");
+    app.settings.account_id = "1".into();
+    app.credentials = Box::new(token::fake::MemoryStore::with_token("t"));
+    app.unsubmitted_weeks = crate::app::tests::one_week();
+    std::fs::create_dir_all(&new).unwrap();
+    settings_file::save(&settings(&new, "2", 40.0)).unwrap();
+    app.settings_form.data_dir_input = new.display().to_string();
+    drop(app.change_data_folder(&pointer).unwrap());
+    assert_eq!(app.settings.account_id, "2");
+    assert!(app.unsubmitted_weeks.is_empty() && app.assignments.is_empty());
+}
+
 /// The answer belongs to the folder in which the user pressed "Connect".
 #[test]
 fn a_connection_on_its_way_ends_with_the_change_of_the_folder() {

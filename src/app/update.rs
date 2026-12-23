@@ -87,6 +87,9 @@ impl EasyHarvest {
             // ── Settings ──
             Message::Settings(msg) => self.update_settings(msg),
             Message::Connect(msg) => self.update_connect(msg),
+            Message::OfAccount(account, answer) if self.is_account_in_use(account) => {
+                self.handle(*answer)
+            }
 
             // ── Vacation ──
             Message::Vacation(msg) => self.update_vacation(msg),
@@ -137,7 +140,8 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            Message::TrayMenuRefreshed => Task::none(),
+            // The answer is for an account that is no longer in use.
+            Message::TrayMenuRefreshed | Message::OfAccount(..) => Task::none(),
 
             Message::TrayUnavailable => self.on_tray_unavailable(),
 
@@ -221,8 +225,19 @@ impl EasyHarvest {
                 // both the startup load (initial page is always Day)
                 // and any page the user navigated to while this fetch
                 // was still in flight (see the PageChanged deferral).
+                // A page that has nothing to load, like the settings, does not end the wait.
+                self.loading = false;
                 let company = self.load_company_task();
+                // The day page loads them itself; the settings list the tasks too.
+                let has_assignments = self.assignments_load == AssignmentsLoad::Loaded;
+                let assignments = if self.page == Page::Day || has_assignments {
+                    Task::none()
+                } else {
+                    self.assignments_gen += 1;
+                    self.load_assignments_task()
+                };
                 Task::batch([
+                    assignments,
                     self.dispatch_page_load(&self.page.clone()),
                     self.start_carryover_jobs(),
                     self.update_unsubmitted(UnsubmittedMsg::Check { force: true }),

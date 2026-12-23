@@ -359,10 +359,10 @@ impl EasyHarvest {
             allow_double: std::mem::take(&mut form.allow_double),
         };
         self.vacation.booking = true;
-        Task::perform(
+        self.answer_for_account(Task::perform(
             async move { book_all_or_undo(&client, &booking).await },
             |result| Message::Vacation(VacationMsg::EntriesCreated(result)),
-        )
+        ))
     }
 
     /// Shows a failed booking in the form that sent it, else in the banner. The list is loaded

@@ -56,9 +56,7 @@ impl EasyHarvest {
     }
 
     fn forget_directory(&mut self) {
-        if let Some(request) = self.account_requests.remove(&AccountRequest::Directory) {
-            request.abort();
-        }
+        self.stop_for_account(AccountRequest::Directory);
         self.team.directory = None;
         self.team.directory_loading = false;
         self.team.directory_error = None;

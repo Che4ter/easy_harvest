@@ -1,8 +1,10 @@
 use super::*;
 use crate::app::drawn::shown;
-use crate::app::harvest_stub::{Log, NO_ANSWER, Request, messages, stub};
+use crate::app::harvest_stub::{Log, NO_ANSWER, Request, messages, run, stub};
 use crate::app::{NavMsg, Page, SettingsMsg};
 use easy_harvest_store::token::fake::MemoryStore;
+
+mod change;
 
 const TOKEN: &str = "GLaDOS-1";
 const NOT_FOUND: &str =
@@ -13,6 +15,7 @@ const QUESTION: &str = "Which account do you use for work?";
 /// The message that Harvest accepted the token of `app` for the account `id`.
 pub(in crate::app) fn accepted(app: &EasyHarvest, id: i64) -> Message {
     let connected = Connected {
+        user_id: 7,
         user_name: "Chell Johnson".into(),
         account: HarvestAccount {
             id,
@@ -45,11 +48,20 @@ fn chell() -> Reply {
 const SCIENCE: (i64, &str, &str) = (10254, "Aperture Science", "harvest");
 const MESA: (i64, &str, &str) = (10255, "Black Mesa", "harvest");
 
+/// The answer to a page load of somebody who has booked nothing.
+fn nothing() -> Reply {
+    let lists =
+        r#"{"time_entries":[],"project_assignments":[],"results":[],"users":[],"total_pages":1}"#;
+    (200, lists.into())
+}
+
 /// An app in the wizard with the token in its field. Harvest answers the two questions with
 /// `accounts` and `user`.
 struct Case {
     app: EasyHarvest,
     log: Log,
+    /// How many requests came before the app was connected and loaded its pages.
+    questions: usize,
     store: MemoryStore,
     _dir: tempfile::TempDir,
 }
@@ -60,7 +72,7 @@ impl Case {
         let (url, log) = stub(move |request: &Request, _| match request.path.as_str() {
             "/accounts" => accounts.clone(),
             "/users/me" => user.clone(),
-            other => panic!("nobody asks for {other} here"),
+            _ => nothing(),
         });
         let store = MemoryStore::default();
         let mut app = EasyHarvest::test_instance(dir.path());
@@ -70,6 +82,7 @@ impl Case {
         let mut case = Self {
             app,
             log,
+            questions: 0,
             store,
             _dir: dir,
         };
@@ -87,28 +100,33 @@ impl Case {
         drop(self.app.update(Message::Connect(id)));
     }
 
-    /// Sends `msg` and goes on until the question is answered. What the app loads after that is
-    /// not started.
+    /// Sends `msg` and everything that follows from it, to the end.
     async fn send(&mut self, msg: ConnectMsg) {
-        let mut next = Some(Message::Connect(msg));
-        while let Some(message) = next.take() {
-            let is_last = matches!(message, Message::Connect(ConnectMsg::Checked(..)));
-            let task = self.app.update(message);
-            if !is_last {
-                next = messages(task).await.pop();
+        let mut waiting = vec![Message::Connect(msg)];
+        while let Some(message) = waiting.pop() {
+            if matches!(message, Message::Connect(_)) {
+                self.questions = self.log.all().len();
             }
+            waiting.extend(messages(self.app.update(message)).await);
         }
-        assert!(!self.app.connect.connecting);
+        assert!(!self.app.connect.connecting && !self.app.loading);
+    }
+
+    async fn open(&mut self, page: Page) {
+        run(&mut self.app, Message::Nav(NavMsg::PageChanged(page))).await;
     }
 
     async fn submit(&mut self) {
         self.send(ConnectMsg::Submit).await;
     }
 
-    /// The paths Harvest was asked for since the last call.
+    /// The paths Harvest was asked for to connect, without the first `before` ones.
     fn asked(&self, before: usize) -> Vec<String> {
         let all = self.log.all();
-        all[before..].iter().map(|r| r.path.clone()).collect()
+        all[before..self.questions]
+            .iter()
+            .map(|r| r.path.clone())
+            .collect()
     }
 
     fn error(&self) -> &str {
@@ -471,6 +489,7 @@ fn in_the_settings(accounts: Reply) -> Case {
     let mut case = Case::new(accounts, chell());
     case.app.settings.account_id = "10255".into();
     case.app.connect = ConnectForm::new("10255");
+    case.app.harvest_user_id = Some(7);
     case.app.client =
         HarvestClient::for_stub(&ApiToken::new("old"), "10255", "http://127.0.0.1:9").ok();
     case.type_token(TOKEN);
@@ -495,13 +514,8 @@ async fn a_new_token_keeps_the_account_in_use() {
 #[tokio::test]
 async fn a_token_of_another_account_changes_the_account() {
     let mut case = in_the_settings(accounts(&[SCIENCE]));
-    case.app.harvest_user_id = Some(3);
     case.submit().await;
     case.assert_connected("10254", "Chell Johnson, Aperture Science");
-    assert_eq!(
-        case.app.harvest_user_id, None,
-        "the user is asked for again"
-    );
     assert_eq!(case.app.wizard_step, 2, "the profile may be another one");
 }
 

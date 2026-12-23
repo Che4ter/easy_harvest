@@ -1,3 +1,4 @@
+use super::account::AccountRequest;
 use super::person::{Person, YearInputs};
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HISTORY_UNUSABLE,
@@ -112,22 +113,22 @@ impl EasyHarvest {
         )
     }
 
-    pub(super) fn load_assignments_task(&self) -> Task<Message> {
+    pub(super) fn load_assignments_task(&mut self) -> Task<Message> {
         self.load_assignments_task_inner(false)
     }
 
-    pub(super) fn force_load_assignments_task(&self) -> Task<Message> {
+    pub(super) fn force_load_assignments_task(&mut self) -> Task<Message> {
         self.load_assignments_task_inner(true)
     }
 
-    fn load_assignments_task_inner(&self, force: bool) -> Task<Message> {
+    fn load_assignments_task_inner(&mut self, force: bool) -> Task<Message> {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
         let data_dir = self.settings.data_dir.clone();
         let assignments_gen = self.assignments_gen;
         let now = self.now_stamp;
-        Task::perform(
+        let task = Task::perform(
             super::assignments::from_cache_or_api(client, data_dir, now, force),
             // pass the generation counter so stale responses are discarded.
             move |result| {
@@ -136,7 +137,8 @@ impl EasyHarvest {
                     result,
                 )))
             },
-        )
+        );
+        self.for_account(AccountRequest::Assignments, task)
     }
 
     pub(super) fn load_stats_task(&self) -> Task<Message> {
@@ -217,7 +219,7 @@ impl EasyHarvest {
             return Task::none();
         };
         let today = self.now.date().iso();
-        Task::perform(
+        self.answer_for_account(Task::perform(
             async move {
                 let entries = client
                     .list_all_time_entries(user_id, "2000-01-01", &today)
@@ -231,7 +233,7 @@ impl EasyHarvest {
             move |result: Result<Option<Date>, String>| {
                 Message::Team(TeamMsg::FirstWorkDayDetected(user_id, result))
             },
-        )
+        ))
     }
 
     pub(super) fn load_vacation_task(&self) -> Task<Message> {

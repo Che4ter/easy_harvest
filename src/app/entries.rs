@@ -362,7 +362,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        Task::perform(
+        self.answer_for_account(Task::perform(
             async move {
                 client
                     .delete_time_entry(id)
@@ -371,7 +371,7 @@ impl EasyHarvest {
                     .map_err(|e| super::report(&e))
             },
             |result| Message::Entry(Box::new(EntryMsg::Deleted(result))),
-        )
+        ))
     }
 
     /// Removes the entry from the list and its hours from the budget bookings.
@@ -399,7 +399,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        Task::perform(
+        self.answer_for_account(Task::perform(
             async move {
                 client
                     .restart_timer(id)
@@ -407,7 +407,7 @@ impl EasyHarvest {
                     .map_err(|e| super::report(&e))
             },
             |result| Message::Entry(Box::new(EntryMsg::TimerStarted(result))),
-        )
+        ))
     }
 
     /// Asks Harvest to stop the entry's timer.
@@ -418,10 +418,10 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        Task::perform(
+        self.answer_for_account(Task::perform(
             async move { client.stop_timer(id).await.map_err(|e| super::report(&e)) },
             |result| Message::Entry(Box::new(EntryMsg::TimerStopped(result))),
-        )
+        ))
     }
 
     /// Stores the started entry as the only running one; ignores responses for another date.

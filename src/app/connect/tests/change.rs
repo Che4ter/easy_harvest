@@ -1,0 +1,271 @@
+//! A new token of the same person changes nothing they see; another account or another person
+//! starts afresh.
+
+use super::*;
+use crate::app::harvest_stub::{assignment, entry, entry_json, entry_list, entry_msg, finish};
+use crate::app::tests::team_member;
+use crate::app::{EntryMsg, VacationMsg};
+use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const PAGES: [Page; 7] = [
+    Page::Day,
+    Page::Vacation,
+    Page::Stats,
+    Page::Billable,
+    Page::ProjectTracking,
+    Page::Team,
+    Page::Settings,
+];
+
+/// User 7 uses the account 10255, and types a token of `user` for the same account.
+fn renewed_by(user: i64) -> Case {
+    let mut case = in_the_settings(accounts(&[SCIENCE, MESA]));
+    let me = chell().1.replace(r#""id":7"#, &format!(r#""id":{user}"#));
+    let (url, log) = stub(move |request: &Request, _| match request.path.as_str() {
+        "/accounts" => accounts(&[SCIENCE, MESA]),
+        "/users/me" => (200, me.clone()),
+        path if path.starts_with("/time_entries") => {
+            entry_list(&[entry_json(1, "2025-01-10", 8.0, 1, false)])
+        }
+        _ => nothing(),
+    });
+    case.app.hosts = Hosts::Stub(url.clone());
+    case.app.client = HarvestClient::for_stub(&ApiToken::new("old"), "10255", &url).ok();
+    case.app.settings.holiday_task_ids = vec![1];
+    case.log = log;
+    case
+}
+
+/// Some pages keep what they loaded; they once waited for an answer nobody had asked for.
+#[tokio::test]
+async fn after_a_new_token_every_page_loads_to_the_end() {
+    for page in PAGES {
+        let mut case = renewed_by(7);
+        case.open(page.clone()).await;
+        case.open(Page::Settings).await;
+        case.submit().await;
+        let before = case.log.all().len();
+        case.open(page.clone()).await;
+        assert!(!case.app.loading, "{page:?}");
+        let texts = shown(&case.app).await;
+        let waits = |t: &String| t.starts_with("Loading");
+        assert!(!texts.iter().any(waits), "{page:?}: {texts:?}");
+        if matches!(page, Page::Vacation | Page::Billable) {
+            assert!(case.log.all().len() > before, "{page:?} is read again");
+        }
+    }
+}
+
+/// Everybody in a company has the same account, so only the user tells who it is.
+#[tokio::test]
+async fn the_profile_is_asked_unless_the_same_person_connects_again() {
+    for (known, new, step) in [
+        (Some(7), 7, 1),
+        (Some(7), 8, 2),
+        // Nobody knows who used the app: an expired token, or no network since the start.
+        (None, 7, 2),
+    ] {
+        let mut case = renewed_by(new);
+        case.app.harvest_user_id = known;
+        case.app.settings.harvest_web_address = Some("https://aperture.example".into());
+        case.app.entries = vec![entry(1, "2025-01-15", 8.0, 1, false)];
+        case.submit().await;
+        case.assert_connected("10255", "Chell Johnson, Black Mesa");
+        assert_eq!(case.app.wizard_step, step, "{known:?} {new}");
+        assert_eq!(case.app.entries.is_empty(), step == 2, "{known:?} {new}");
+        assert_eq!(case.app.harvest_user_id, Some(new));
+        // It is still the same company.
+        let address = case.app.settings.harvest_web_address.as_deref();
+        assert_eq!(address, Some("https://aperture.example"));
+    }
+}
+
+/// A Harvest with two accounts. User 3 of the old one has bookings, projects, a budget and
+/// colleagues, all with "Old" in the name; user 7 of the new one has nothing. `is_new` says whose
+/// token it is, for the requests that name no user.
+fn two_accounts(is_new: Arc<AtomicBool>) -> (String, Log) {
+    stub(move |request: &Request, _| {
+        let is_old = !is_new.load(Ordering::SeqCst);
+        let path = request.path.as_str();
+        let value = |name: &str| path.split(['?', '&']).find_map(|p| p.strip_prefix(name));
+        let list = |name: &str, item: &str| {
+            let item = if is_old { item } else { "" };
+            (200, format!(r#"{{"{name}":[{item}],"total_pages":1}}"#))
+        };
+        match path.split('?').next().unwrap() {
+            "/accounts" => accounts(&[SCIENCE]),
+            "/users/me" => {
+                let id = if is_old { 3 } else { 7 };
+                let id = format!(r#""id":{id},"is_admin":true"#);
+                (200, chell().1.replace(r#""id":7"#, &id))
+            }
+            "/time_entries" => {
+                let date = value("from=").unwrap_or("2025-01-15");
+                let booked = entry_json(1, date, 7.25, 1, false)
+                    .replace("Alpha", "Old Aperture")
+                    .replace("old note", "Old note");
+                let has_booked = is_old || value("user_id=") == Some("3");
+                entry_list(&if has_booked { vec![booked] } else { Vec::new() })
+            }
+            "/users/me/project_assignments" => list(
+                "project_assignments",
+                r#"{"id":10,"project":{"id":10,"name":"Old Aperture","code":null},"client":{"id":1,"name":"Old Client"},"is_active":true,"is_project_manager":true,"task_assignments":[{"id":10,"task":{"id":1,"name":"Old Vacation"},"is_active":true,"billable":false}]}"#,
+            ),
+            "/reports/project_budget" => list(
+                "results",
+                r#"{"project_id":10,"project_name":"Old Aperture","client_name":"Old Client","budget_is_monthly":false,"budget_by":"project","is_active":true,"budget":400.0,"budget_spent":312.0,"budget_remaining":88.0}"#,
+            ),
+            "/users" => list(
+                "users",
+                r#"{"id":9,"first_name":"Old","last_name":"Colleague","email":"old@aperture.example","weekly_capacity":0,"is_admin":false,"is_active":true}"#,
+            ),
+            _ => nothing(),
+        }
+    })
+}
+
+/// Somebody who leads a team in the old account and has opened every page.
+async fn in_the_old_account() -> (Case, Arc<AtomicBool>) {
+    let is_new = Arc::new(AtomicBool::new(false));
+    let mut case = in_the_settings(accounts(&[]));
+    let (url, log) = two_accounts(Arc::clone(&is_new));
+    let app = &mut case.app;
+    app.client = HarvestClient::for_stub(&ApiToken::new("old"), "10255", &url).ok();
+    app.hosts = Hosts::Stub(url);
+    app.harvest_user_id = None;
+    app.settings.holiday_task_ids = vec![1];
+    app.settings.team_lead_mode = true;
+    app.settings.harvest_web_address = Some("https://old.example".into());
+    app.settings_form.web_address_input = "https://old.example".into();
+    app.team_settings.members.push(team_member(42, "Wheatley"));
+    // Typed by the user, so it stays; the hours booked on it do not.
+    let budget = ProjectBudget {
+        id: 1,
+        name: "Portal device".into(),
+        budget_hours: 100.0,
+        project_ids: vec![10],
+        task_ids: Vec::new(),
+        scope: BudgetScope::Me,
+    };
+    let budgets = &mut app.project_tracking.budgets;
+    budgets.budgets_for_mut(2025).push(budget);
+    let dir = app.settings.data_dir.clone();
+    budgets.save(&dir).unwrap();
+    case.log = log;
+    for page in PAGES {
+        case.open(page).await;
+    }
+    (case, is_new)
+}
+
+/// What of `texts` comes from the old account: names, hours and addresses, and the balance of the
+/// member with the one booking.
+fn old_texts(texts: &[String]) -> Vec<&String> {
+    let known = ["Old", "7.2", "7:15", "old.example", "-74.7h"];
+    let is_old = |t: &&String| known.iter().any(|k| t.contains(k));
+    texts.iter().filter(is_old).collect()
+}
+
+#[tokio::test]
+async fn nothing_of_the_old_account_is_shown_saved_or_asked_for_after_a_change() {
+    let (mut case, is_new) = in_the_old_account().await;
+    for page in PAGES {
+        case.open(page.clone()).await;
+        let texts = shown(&case.app).await;
+        assert!(!old_texts(&texts).is_empty(), "{page:?}: {texts:?}");
+    }
+    assert!(case.app.team.directory.is_some());
+    let data_dir = case.app.settings.data_dir.clone();
+    let cache = data_dir.join("cache").join("project_assignments.json");
+    assert!(cache.exists());
+
+    is_new.store(true, Ordering::SeqCst);
+    let before = case.log.all().len();
+    let connected = accepted(&case.app, 10254);
+    let mut task = case.app.update(connected);
+    assert!(!cache.exists());
+    assert_eq!(case.app.settings.harvest_web_address, None);
+    // Each page before its answers and after them.
+    for page in PAGES {
+        finish(&mut case.app, task).await;
+        task = case
+            .app
+            .update(Message::Nav(NavMsg::PageChanged(page.clone())));
+        let texts = shown(&case.app).await;
+        assert!(old_texts(&texts).is_empty(), "{page:?}: {texts:?}");
+        finish(&mut case.app, task).await;
+        let texts = shown(&case.app).await;
+        assert!(old_texts(&texts).is_empty(), "{page:?}: {texts:?}");
+        task = Task::none();
+    }
+    let asked = case.log.all().split_off(before);
+    let of_old = asked.iter().filter(|r| r.path.contains("user_id=3&"));
+    assert_eq!(of_old.count(), 0);
+    let cached = std::fs::read_to_string(&cache).unwrap();
+    assert!(!cached.contains("Old"), "{cached}");
+    // What the user entered stays, as after a log out.
+    assert_eq!(case.app.team_settings.members.len(), 1);
+    assert_eq!(case.app.settings.holiday_task_ids, [1]);
+    let budgets = &case.app.project_tracking.budgets;
+    assert_eq!(budgets.budgets_for(2025).len(), 1);
+}
+
+/// Requests of the old account that were sent before the change, or before a log out, and are
+/// answered after it.
+#[tokio::test]
+async fn an_answer_to_the_old_account_changes_nothing_in_the_new_one() {
+    for is_logout in [false, true] {
+        let (mut case, _) = in_the_old_account().await;
+        case.open(Page::Day).await;
+        let (url, _) = stub(|request: &Request, _| {
+            let created = entry_json(77, "2025-01-15", 7.25, 1, false);
+            match request.method.as_str() {
+                "DELETE" => (404, String::new()),
+                "PATCH" => (200, entry_json(1, "2025-01-15", 7.25, 1, true)),
+                "POST" => (200, created),
+                _ if request.path.contains("user_id=43") => entry_list(&[created]),
+                _ => nothing(),
+            }
+        });
+        let app = &mut case.app;
+        app.client = HarvestClient::for_stub(&ApiToken::new("old"), "10255", &url).ok();
+        app.assignments = vec![assignment(10, "Old Aperture", 1)];
+        app.recompute_project_options();
+        app.team_settings.members.push(team_member(43, "GLaDOS"));
+        let mut late = Vec::new();
+        for start in [
+            entry_msg(EntryMsg::SyncAssignments),
+            entry_msg(EntryMsg::Delete(5)),
+            entry_msg(EntryMsg::TimerStart(1)),
+            entry_msg(EntryMsg::TimerStop(1)),
+            Message::Vacation(VacationMsg::DeleteEntry(5)),
+            entry_msg(EntryMsg::ShowForm),
+            entry_msg(EntryMsg::ProjectSelected(0)),
+            entry_msg(EntryMsg::HoursChanged("7:15".into())),
+            entry_msg(EntryMsg::Submit),
+        ] {
+            late.push(app.update(start));
+        }
+        late.push(app.detect_member_first_work_day_task(43));
+
+        drop(app.update(if is_logout {
+            Message::Settings(SettingsMsg::Disconnect)
+        } else {
+            accepted(app, 10254)
+        }));
+        app.entries = vec![entry(1, "2025-01-15", 2.0, 1, false)];
+        for task in late {
+            finish(app, task).await;
+        }
+        assert_eq!(app.error_banner, None, "log out: {is_logout}");
+        assert_eq!(app.entries.len(), 1, "log out: {is_logout}");
+        assert!(!app.entries[0].is_running, "log out: {is_logout}");
+        let member = app.team_settings.member(43).unwrap();
+        assert_eq!(member.first_work_day, None, "log out: {is_logout}");
+        let cache = app.settings.data_dir.join("cache");
+        let cache = cache.join("project_assignments.json");
+        assert!(!cache.exists(), "log out: {is_logout}");
+    }
+}

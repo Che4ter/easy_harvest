@@ -79,10 +79,10 @@ fn logout_stops_a_profile_request_of_a_page_load() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = signed_in(dir.path());
     send(&mut app, Message::LoadProfile);
-    let first = app.account_requests[&AccountRequest::User].clone();
+    let first = app.account_requests.running[&AccountRequest::User].clone();
     send(&mut app, Message::LoadProfile);
     assert!(first.is_aborted(), "only the newest one answers");
-    let second = app.account_requests[&AccountRequest::User].clone();
+    let second = app.account_requests.running[&AccountRequest::User].clone();
     send(&mut app, Message::Settings(SettingsMsg::Disconnect));
     assert!(second.is_aborted());
 }
@@ -92,7 +92,7 @@ fn logout_stops_requests_and_forgets_what_the_account_could_see() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = signed_in(dir.path());
     send(&mut app, user(1, true));
-    let request = app.account_requests[&AccountRequest::Company].clone();
+    let request = app.account_requests.running[&AccountRequest::Company].clone();
     assert!(!request.is_aborted());
     app.impersonating = Some(99);
     app.month_summaries = Some(Vec::new());

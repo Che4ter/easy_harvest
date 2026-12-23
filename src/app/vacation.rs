@@ -409,7 +409,7 @@ impl EasyHarvest {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        Task::perform(
+        self.answer_for_account(Task::perform(
             async move {
                 client
                     .delete_time_entry(id)
@@ -418,7 +418,7 @@ impl EasyHarvest {
                     .map_err(|e| super::report(&e))
             },
             |result| Message::Vacation(VacationMsg::EntryDeleted(result)),
-        )
+        ))
     }
 
     /// Removes the entry and recomputes the vacation summary.

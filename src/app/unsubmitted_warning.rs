@@ -29,13 +29,15 @@ pub enum UnsubmittedMsg {
 }
 
 impl EasyHarvest {
-    /// Forget everything tied to the signed-in account, including the web
-    /// address, so a different company gets its own banner and link.
-    /// Caller persists settings.
-    pub(super) fn reset_unsubmitted(&mut self) {
+    /// Forgets the weeks of the signed-in user.
+    pub(super) fn forget_unsubmitted_weeks(&mut self) {
         self.unsubmitted_weeks.clear();
         self.unsubmitted_checked_at = None;
         self.unsubmitted_dismissed = false;
+    }
+
+    /// Forgets the web address, so a different company gets its own link. Caller persists settings.
+    pub(super) fn forget_web_address(&mut self) {
         self.settings.harvest_web_address = None;
         self.settings_form.web_address_input.clear();
         self.settings_form.web_address_error = None;

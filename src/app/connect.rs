@@ -97,6 +97,7 @@ impl ConnectForm {
 /// A user and an account that Harvest accepted.
 #[derive(Clone)]
 pub struct Connected {
+    user_id: i64,
     user_name: String,
     /// Without a name when the ID was typed.
     account: HarvestAccount,
@@ -183,6 +184,7 @@ async fn check(
     let client = hosts.harvest(&token, &account.id.to_string())?;
     let user = client.get_current_user().await?;
     Ok(Connected {
+        user_id: user.id,
         user_name: full_name(&user),
         account,
     })
@@ -363,7 +365,7 @@ impl EasyHarvest {
         })
     }
 
-    /// Saves what Harvest accepted. The profile step follows, unless only the token is new.
+    /// Saves what Harvest accepted. The profile step follows, unless the same person connects again.
     fn on_connect_checked(
         &mut self,
         request: u64,
@@ -377,10 +379,9 @@ impl EasyHarvest {
             Ok(connected) => connected,
             Err(text) => return self.connect_error(text),
         };
-        let is_new_token_only =
-            self.client.is_some() && self.settings.account_id == connected.account.id.to_string();
+        let is_same_person = self.is_same_person(&connected);
         let task = self.finish_connect(connected);
-        if !is_new_token_only && self.connect.error.is_none() {
+        if !is_same_person && self.connect.error.is_none() {
             self.wizard_step = 2;
             self.fill_profile_form();
             self.settings_form.profile_error = None;
@@ -388,9 +389,21 @@ impl EasyHarvest {
         task
     }
 
-    /// Saves the token and the account and starts loading the user.
+    /// Whether the user of the app connects again. The account alone does not tell it: everybody in
+    /// a company has the same. Without a known user it counts as somebody else.
+    fn is_same_person(&self, connected: &Connected) -> bool {
+        self.client.is_some()
+            && self.settings.account_id == connected.account.id.to_string()
+            && self.harvest_user_id == Some(connected.user_id)
+    }
+
+    /// Saves the token and the account and starts loading the user. For another person or account
+    /// the app forgets what it has loaded.
     pub(super) fn finish_connect(&mut self, connected: Connected) -> Task<Message> {
-        let Connected { user_name, account } = connected;
+        let is_same_person = self.is_same_person(&connected);
+        let Connected {
+            user_name, account, ..
+        } = connected;
         let token = self.connect.token_input.trimmed();
         let account_id = account.id.to_string();
         let client = match self.hosts.harvest(&token, &account_id) {
@@ -402,8 +415,17 @@ impl EasyHarvest {
         self.token_notice = token::save(&*self.credentials, &token, &self.settings.data_dir)
             .err()
             .map(|e| report(&e));
-        self.settings.account_id.clone_from(&account_id);
+        let earlier = std::mem::replace(&mut self.settings.account_id, account_id.clone());
+        if !earlier.is_empty() && earlier != account_id {
+            self.forget_web_address();
+        }
         self.save_settings_or_warn();
+        if is_same_person {
+            // What failed with the old token is read again.
+            self.mark_booked_pages_stale();
+        } else {
+            self.forget_account();
+        }
         let names = [user_name, account.name];
         let names: Vec<_> = names.into_iter().filter(|n| !n.is_empty()).collect();
         self.connect.connected_as = (!names.is_empty()).then(|| names.join(", "));

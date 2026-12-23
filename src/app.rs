@@ -207,6 +207,8 @@ pub enum Message {
     /// A load needs the user id first.
     LoadProfile,
     CurrentUserLoaded(Result<CurrentUserInfo, String>),
+    /// An answer for the account with this number.
+    OfAccount(u64, Box<Message>),
 
     // How the release check on this channel ended.
     UpdateCheckResult(Channel, UpdateCheck),
@@ -272,8 +274,8 @@ pub struct EasyHarvest {
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
     pub harvest_user_id: Option<i64>,
-    /// Requests to stop when the user logs out.
-    account_requests: std::collections::HashMap<account::AccountRequest, iced::task::Handle>,
+    /// Requests to stop when the user logs out or changes the account.
+    account_requests: account::AccountRequests,
     /// Whether the authenticated account has Harvest Administrator access.
     /// Resolved from `/v2/users/me` on each connect; not persisted, since it
     /// depends on the live token rather than a saved preference.
@@ -527,7 +529,7 @@ impl EasyHarvest {
             client: None,
             credentials,
             harvest_user_id: None,
-            account_requests: std::collections::HashMap::new(),
+            account_requests: account::AccountRequests::default(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
             assignments_load: AssignmentsLoad::Waiting,
@@ -716,7 +718,7 @@ impl EasyHarvest {
             client: None,
             credentials: Box::new(easy_harvest_store::token::fake::MemoryStore::default()),
             harvest_user_id: None,
-            account_requests: std::collections::HashMap::new(),
+            account_requests: account::AccountRequests::default(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
             assignments_load: AssignmentsLoad::Waiting,
