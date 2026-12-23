@@ -163,6 +163,7 @@ impl EasyHarvest {
             Message::WindowSizeRestore(id, size) => window::resize(id, size),
 
             Message::WindowCloseRequested(id) => {
+                self.connect.start_over();
                 if self.window.tray_available {
                     // Close the window but keep the process alive (tray stays).
                     self.window_id = None;
@@ -448,6 +449,7 @@ impl EasyHarvest {
         // ensure the date-picker popup is always dismissed when the
         // user navigates to a new page — it is not visible on other pages.
         self.date_picker.open = false;
+        self.connect.start_over();
         // dismiss work-day editor on page change
         self.work_day_edit = WorkDayEditState::default();
         // If the user navigates away while the profile wizard is open, dismiss it.

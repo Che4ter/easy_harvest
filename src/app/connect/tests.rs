@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::drawn::shown;
 use crate::app::harvest_stub::{Log, NO_ANSWER, Request, messages, stub};
-use crate::app::{Page, SettingsMsg};
+use crate::app::{NavMsg, Page, SettingsMsg};
 use easy_harvest_store::token::fake::MemoryStore;
 
 const TOKEN: &str = "GLaDOS-1";
@@ -360,15 +360,21 @@ async fn a_second_submit_does_not_ask_again() {
     drop(first);
 }
 
-/// The answer to an old token must not connect with the new one.
+/// The answer to an old token must not connect with the new one, and nobody is connected who has
+/// left the page: after "Back" that would write into the folder they are about to change.
 #[tokio::test]
 async fn a_late_answer_changes_nothing() {
     for change in [
         Message::Connect(ConnectMsg::TokenChanged(ApiToken::new("GLaDOS-2"))),
         Message::Connect(ConnectMsg::AccountChanged("3".into())),
         Message::Settings(SettingsMsg::Disconnect),
+        // Every way out of the page.
+        Message::Settings(SettingsMsg::WizardBack),
+        Message::Nav(NavMsg::PageChanged(Page::Day)),
+        Message::WindowCloseRequested(iced::window::Id::unique()),
     ] {
         let mut case = Case::new(accounts(&[SCIENCE, MESA]), chell());
+        case.app.window.tray_available = true;
         let lookup = case.app.update(Message::Connect(ConnectMsg::Submit));
         drop(case.app.update(change.clone()));
         for late in messages(lookup).await {
@@ -381,11 +387,13 @@ async fn a_late_answer_changes_nothing() {
         case.submit().await;
         let check = case.app.update(Message::Connect(ConnectMsg::Choose(10254)));
         drop(case.app.update(change.clone()));
+        let step = case.app.wizard_step;
         for late in messages(check).await {
             drop(case.app.update(late));
         }
         assert_eq!(case.store.stored(), None, "{change:?}");
         assert!(case.app.client.is_none());
+        assert_eq!(case.app.wizard_step, step, "{change:?}");
     }
 }
 

@@ -450,6 +450,7 @@ impl EasyHarvest {
             self.wizard_step = 1;
             return self.open_day_page();
         }
+        self.connect.start_over();
         self.wizard_step = 0;
         self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
         Task::none()

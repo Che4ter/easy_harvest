@@ -72,8 +72,9 @@ impl ConnectForm {
         }
     }
 
-    /// Drops what came of the last try, and its answer if it is still on its way.
-    fn start_over(&mut self) {
+    /// Drops what came of the last try, and its answer if it is still on its way. Also for whoever
+    /// leaves the page: nobody is connected behind their back.
+    pub(super) fn start_over(&mut self) {
         self.request += 1;
         self.connecting = false;
         self.choices.clear();
