@@ -76,14 +76,15 @@ it is switched on. They are calculated one after the other, so the 100 requests 
    not a third time.
 
 Each result also notes what its year was calculated with (`calculated_with`): the pensum of the
-year, the extra vacation days, the sum of the adjustments, the vacation tasks and what the year
-itself started with (`carried`), so that each year builds on the one that stands before it, also
-when two computers wrote them. When something else applies to a past year now, `mark_other_input` marks it, however the change came in: also
-when an older version made it, or when a mark got lost on the way. Every change of the history
-compares the pensum and the extra days, which are in the same file. The others are compared only
-right after their file was read, that is at the start, at each look at the folder and for each
-job; a file that cannot be read is not compared. A result without a note counts as calculated with
-what applies when it is first read, and gets its note then.
+year, the extra vacation days, the sum of the adjustments, the vacation tasks (of a member without
+own ones those of the team lead) and what the year itself started with (`carried`), so that each
+year builds on the one that stands before it, also when two computers wrote them. When something
+else applies to a past year now, `mark_other_input` marks it, however the change came in: also when
+an older version made it, or when a mark got lost on the way. Every change of the history compares
+the pensum and the extra days, which are in the same file. The others are compared only right after
+their file was read, that is at the start, at each look at the folder and for each job; a file that
+cannot be read is not compared. A result without a note counts as calculated with what applies when
+it is first read, and gets its note then.
 
 The files of a synced folder can arrive one after the other, so a note holds only what was read.
 Without `settings.json` or the team file nothing is noted for the people in it. The adjustments

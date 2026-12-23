@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::super::person::vacation_tasks;
 use super::{Person, entry_mut, is_same};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Difference, Pensum, WorkHours};
@@ -64,10 +65,11 @@ impl JustRead {
         adjustments: AdjustmentsFile::Unknown,
     };
 
+    /// A member without own tasks has those in the settings.
     fn has_tasks_of(self, who: Person) -> bool {
         match who {
             Person::Own => self.settings,
-            Person::Member(_) => self.team,
+            Person::Member(_) => self.settings && self.team,
         }
     }
 
@@ -132,13 +134,11 @@ impl Basis {
         files: &OtherFiles,
     ) -> Option<Self> {
         let (computed_for, old) = old_carryover(who, &files.settings, &files.team)?;
-        let (adjustments, tasks) = match who {
-            Person::Own => (&files.adjustments, &files.settings.holiday_task_ids),
-            Person::Member(id) => {
-                let member = files.team.member(id)?;
-                (&member.overtime_adjustments, &member.holiday_task_ids)
-            }
+        let adjustments = match who {
+            Person::Own => &files.adjustments,
+            Person::Member(id) => &files.team.member(id)?.overtime_adjustments,
         };
+        let tasks = vacation_tasks(who, &files.settings, &files.team)?;
         let hours = WorkHours {
             weekly: computed_for.weekly_hours,
             pensum: person.pensum.clone(),

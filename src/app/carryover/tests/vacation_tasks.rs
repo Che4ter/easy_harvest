@@ -5,8 +5,8 @@ use super::two_computers::push_adjustment;
 use super::*;
 
 /// 25 days are booked on `VACATION` each year; with the wrong task all of them are left.
-const NONE_TAKEN: [f64; 4] = [25.0, 50.0, 75.0, 100.0];
-const OTHER: i64 = 7;
+pub(super) const NONE_TAKEN: [f64; 4] = [25.0, 50.0, 75.0, 100.0];
+pub(super) const OTHER: i64 = 7;
 
 /// `who` has only `tasks` as vacation tasks, also in the file.
 pub(super) fn set_tasks(app: &mut EasyHarvest, dir: &Path, who: Person, tasks: &[i64]) {
@@ -23,7 +23,7 @@ pub(super) fn set_tasks(app: &mut EasyHarvest, dir: &Path, who: Person, tasks: &
     }
 }
 
-async fn calculated(dir: &Path, tasks: &[i64]) -> EasyHarvest {
+pub(super) async fn calculated(dir: &Path, tasks: &[i64]) -> EasyHarvest {
     let full_time = Pensum::constant(pct(100.0));
     let (url, _) =
         stub(move |request, _| entry_list(&worked(&full_time, asked(request).1, 1.0, 25)));
@@ -36,7 +36,7 @@ async fn calculated(dir: &Path, tasks: &[i64]) -> EasyHarvest {
 }
 
 /// A second app on the folder of `app`.
-fn another(app: &EasyHarvest) -> EasyHarvest {
+pub(super) fn another(app: &EasyHarvest) -> EasyHarvest {
     let mut other = EasyHarvest::test_instance(&app.settings.data_dir);
     other.client = app.client.clone();
     other.harvest_user_id = app.harvest_user_id;
@@ -47,7 +47,7 @@ fn another(app: &EasyHarvest) -> EasyHarvest {
 }
 
 #[track_caller]
-fn assert_left(app: &EasyHarvest, who: Person, expected: [f64; 4]) {
+pub(super) fn assert_left(app: &EasyHarvest, who: Person, expected: [f64; 4]) {
     let found = [2022, 2023, 2024, 2025]
         .map(|year| app.year_inputs(who, year).unwrap().carried.vacation_days);
     let mut pairs = found.iter().zip(&expected);
@@ -55,7 +55,7 @@ fn assert_left(app: &EasyHarvest, who: Person, expected: [f64; 4]) {
     assert_eq!(stored(app, who).recalculate_from, None, "{who:?}");
 }
 
-fn toggle(app: &mut EasyHarvest, task: i64) -> Task<Message> {
+pub(super) fn toggle(app: &mut EasyHarvest, task: i64) -> Task<Message> {
     app.update(Message::Settings(SettingsMsg::HolidayTaskToggle(task)))
 }
 

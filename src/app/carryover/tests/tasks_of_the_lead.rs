@@ -1,7 +1,9 @@
 //! A member without vacation tasks of their own: those of the team lead count for them.
 
 use super::extra_vacation::known_by_an_older_version;
-use super::vacation_tasks::set_tasks;
+use super::vacation_tasks::{
+    NONE_TAKEN, OTHER, another, assert_left, calculated, set_tasks, toggle,
+};
 use super::*;
 use crate::app::drawn::shown;
 use crate::app::harvest_stub::client;
@@ -90,4 +92,110 @@ async fn another_task_of_the_lead_starts_the_jobs_of_those_who_use_it() {
             .collect();
         assert_eq!(running, expected, "{own_tasks:?} {is_lead}");
     }
+}
+
+const ALL_TAKEN: [f64; 4] = [0.0; 4];
+
+/// Both have no task at first.
+#[tokio::test]
+async fn past_years_follow_when_the_lead_changes_the_task_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = calculated(dir.path(), &[]).await;
+    for expected in [ALL_TAKEN, NONE_TAKEN, ALL_TAKEN] {
+        let jobs = toggle(&mut app, VACATION);
+        finish(&mut app, jobs).await;
+        for who in BOTH {
+            assert_left(&app, who, expected);
+        }
+    }
+}
+
+#[tokio::test]
+async fn past_years_follow_when_the_lead_changes_the_task_on_another_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut here = calculated(dir.path(), &[]).await;
+    let mut there = another(&here);
+    for (tasks, expected) in [(&[VACATION][..], ALL_TAKEN), (&[OTHER][..], NONE_TAKEN)] {
+        set_tasks(&mut there, dir.path(), Person::Own, tasks);
+        let look = here.follow_other_computers_on_page();
+        finish(&mut here, look).await;
+        // The other one takes over what was calculated here.
+        let number = there.carryover_jobs.last_number;
+        let look = there.follow_other_computers_on_page();
+        finish(&mut there, look).await;
+        assert_eq!(there.carryover_jobs.last_number, number, "{tasks:?}");
+        for who in BOTH {
+            assert_left(&here, who, expected);
+            assert_left(&there, who, expected);
+        }
+    }
+}
+
+/// The results of the other computer are here before the task they were calculated with.
+#[tokio::test]
+async fn results_stay_while_the_settings_of_the_lead_are_still_syncing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut here = calculated(dir.path(), &[]).await;
+    let mut there = another(&here);
+    let jobs = toggle(&mut there, VACATION);
+    finish(&mut there, jobs).await;
+    let path = dir.path().join("settings.json");
+    let synced = std::fs::read(&path).unwrap();
+    let number = here.carryover_jobs.last_number;
+    for bytes in [&synced[..synced.len() / 2], &synced[..]] {
+        std::fs::write(&path, bytes).unwrap();
+        let look = here.follow_other_computers_on_page();
+        finish(&mut here, look).await;
+        assert_eq!(here.carryover_jobs.last_number, number);
+        for who in BOTH {
+            assert_left(&here, who, ALL_TAKEN);
+        }
+    }
+}
+
+#[tokio::test]
+async fn past_years_follow_when_the_member_gets_own_tasks_and_loses_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut here = calculated(dir.path(), &[VACATION]).await;
+    let mut there = another(&here);
+    for (tasks, expected) in [
+        (&[][..], ALL_TAKEN),
+        (&[OTHER][..], NONE_TAKEN),
+        (&[][..], ALL_TAKEN),
+    ] {
+        set_tasks(&mut there, dir.path(), SAM, tasks);
+        let look = here.follow_other_computers_on_page();
+        finish(&mut here, look).await;
+        assert_left(&here, SAM, expected);
+        assert_left(&here, Person::Own, ALL_TAKEN);
+    }
+}
+
+/// As a real start does it: with every file read and all jobs run.
+#[tokio::test]
+async fn figures_of_an_older_version_stay_bit_for_bit_until_the_lead_changes_the_task() {
+    let url = late_files::harvest();
+    let dir = late_files::old_folder_without_tasks_of_sam(&url);
+    let kept = |year: i32| (6.56_f64 * 3.0, f64::from(year - 2000));
+    let mut last = None;
+    for start in ["first", "second"] {
+        let app = late_files::started(dir.path(), &url, d(2025, 1, 15)).await;
+        for year in 2022..=2025 {
+            let carried = &old_field(&app, SAM)[&year];
+            let found = (carried.holiday_hours, carried.overtime_hours);
+            let expected = kept(year);
+            assert_eq!(found.0.to_bits(), expected.0.to_bits(), "{start} {year}");
+            assert_eq!(found.1.to_bits(), expected.1.to_bits(), "{start} {year}");
+        }
+        assert_eq!(stored(&app, SAM).recalculate_from, None, "{start}");
+        assert!(app.carryover_jobs.last_number <= 2, "{start}");
+        last = Some(app);
+    }
+
+    let mut app = last.unwrap();
+    let before = left(&app);
+    let jobs = toggle(&mut app, VACATION);
+    finish(&mut app, jobs).await;
+    assert_ne!(left(&app), before);
+    assert!(stored(&app, SAM).carryover.values().all(|r| !r.adopted));
 }

@@ -11,7 +11,7 @@ const ADJUSTMENTS: &str = "overtime_adjustments.json";
 const HISTORY: &str = "pensum_history.json";
 
 /// The app as a real start on `date` leaves it, with its jobs done.
-async fn started(dir: &Path, url: &str, date: Date) -> EasyHarvest {
+pub(super) async fn started(dir: &Path, url: &str, date: Date) -> EasyHarvest {
     let bootstrap = BootstrapConfig {
         data_dir: dir.to_path_buf(),
     };
@@ -41,7 +41,7 @@ async fn look(app: &mut EasyHarvest) {
 }
 
 /// 100 % until 2022 and 80 % since, with one hour too much each year.
-fn harvest() -> String {
+pub(super) fn harvest() -> String {
     let mut pensum = Pensum::constant(pct(100.0));
     let percentage = pct(80.0);
     let change = PensumChange { percentage };
@@ -51,7 +51,7 @@ fn harvest() -> String {
 
 /// A folder of v1.13.0: everyone since 2021, 80 % now, the balance kept by hand with adjustments
 /// of 200 hours in 2021. What this version would calculate from it is something else.
-fn old_folder(url: &str) -> tempfile::TempDir {
+pub(super) fn old_folder(url: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path(), url, 2021);
     let years = 2022..=2025;
@@ -71,6 +71,15 @@ fn old_folder(url: &str) -> tempfile::TempDir {
     }
     easy_harvest_store::settings::save(&app.settings).unwrap();
     assert!(!dir.path().join(HISTORY).exists());
+    dir
+}
+
+/// [`old_folder`] in which Sam has no vacation tasks, so those of the user count.
+pub(super) fn old_folder_without_tasks_of_sam(url: &str) -> tempfile::TempDir {
+    let dir = old_folder(url);
+    let mut team = easy_harvest_store::team::load(dir.path()).0;
+    team.member_mut(9).unwrap().holiday_task_ids.clear();
+    team.save(dir.path()).unwrap();
     dir
 }
 
@@ -162,20 +171,22 @@ async fn figures_of_v1_13_0_stay_in_whatever_order_its_files_arrive() {
     in_every_order(folder, &[SETTINGS, TEAM, ADJUSTMENTS], 3, &url).await;
 }
 
+/// Everything in `dir` calculated by this version.
+async fn calculated(dir: tempfile::TempDir, url: &str) -> (tempfile::TempDir, Figures) {
+    let mut app = started(dir.path(), url, d(2025, 1, 14)).await;
+    for who in BOTH {
+        let reset = app.on_carryover_reset(who);
+        finish(&mut app, reset).await;
+    }
+    let calculated = figures(&app);
+    assert!(calculated[0][0].1 > 20_000, "{calculated:?}");
+    (dir, calculated)
+}
+
 #[tokio::test]
 async fn figures_of_this_version_stay_in_whatever_order_its_files_arrive() {
     let url = harvest();
-    let folder = async || {
-        let dir = old_folder(&url);
-        let mut app = started(dir.path(), &url, d(2025, 1, 14)).await;
-        for who in BOTH {
-            let reset = app.on_carryover_reset(who);
-            finish(&mut app, reset).await;
-        }
-        let calculated = figures(&app);
-        assert!(calculated[0][0].1 > 20_000, "{calculated:?}");
-        (dir, calculated)
-    };
+    let folder = async || calculated(old_folder(&url), &url).await;
     let files = [SETTINGS, TEAM, ADJUSTMENTS, HISTORY];
     Box::pin(in_every_order(folder, &files, 1, &url)).await;
 }
