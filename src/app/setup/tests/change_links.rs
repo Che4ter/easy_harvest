@@ -50,7 +50,10 @@ async fn every_line_with_values_has_its_link_at_the_same_edge() {
         for (link, line) in links.iter().zip([HOURS, vacation, START]) {
             assert_eq!(edge(link), edge(&other), "{line}");
             assert_eq!(link.height, other.height, "{line}");
-            let line = places(&app, width, line).await[0];
+            let view = app.view(iced::window::Id::unique());
+            let drawn = draw(view, iced::Size::new(width, 1600.0)).await;
+            // The room of the line, which a longer text fills.
+            let line = drawn.around(line)[0];
             assert!(line.y < link.center_y() && link.center_y() < line.y + line.height);
             assert!(link.x - line.x - line.width >= BETWEEN, "{line:?} {link:?}");
         }
