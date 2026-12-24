@@ -231,23 +231,22 @@ pub(crate) fn workspace(root: &Path) -> io::Result<Vec<Source>> {
                 reader.read(&file, &src, false)?;
             }
         }
+        reader.targets(&src.join("bin"), false)?;
         rust_files(&src, &mut on_disk)?;
-        let tests = package.join("tests");
-        for target in entries(&tests)? {
-            if target.extension().is_some_and(|ext| ext == "rs") {
-                reader.read(&target, &tests, true)?;
-            } else if target.join("main.rs").is_file() {
-                reader.read(&target.join("main.rs"), &target, true)?;
-            }
+        // What users do not get is read as tests are.
+        for name in ["tests", "examples", "benches"] {
+            let dir = package.join(name);
+            reader.targets(&dir, true)?;
+            rust_files(&dir, &mut on_disk)?;
         }
-        rust_files(&tests, &mut on_disk)?;
     }
     for file in on_disk {
         let path = reader.name(&file);
         // Shared by several test targets.
         if !path.contains("tests/common/") && !reader.sources.iter().any(|s| s.path == path) {
             return Err(io::Error::other(format!(
-                "{path} belongs to no module: declare it with `mod`, or delete it"
+                "{path} is no target and no `mod` leads to it: add the `mod`, or delete the file; \
+                 a `mod` inside of a macro is not seen here, so write it outside"
             )));
         }
     }
@@ -263,6 +262,18 @@ impl Reader<'_> {
     fn name(&self, file: &Path) -> String {
         let below = file.strip_prefix(self.root).unwrap_or(file);
         below.to_string_lossy().replace('\\', "/")
+    }
+
+    /// Reads each file and each folder with a `main.rs` in `dir`, as cargo finds its targets.
+    fn targets(&mut self, dir: &Path, is_test: bool) -> io::Result<()> {
+        for target in entries(dir)? {
+            if target.extension().is_some_and(|ext| ext == "rs") {
+                self.read(&target, dir, is_test)?;
+            } else if target.join("main.rs").is_file() {
+                self.read(&target.join("main.rs"), &target, is_test)?;
+            }
+        }
+        Ok(())
     }
 
     /// Reads `file`, whose modules lie in `dir`, and them.

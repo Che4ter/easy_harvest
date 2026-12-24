@@ -283,6 +283,10 @@ fn a_new_crate_and_a_new_module_are_found_and_a_lost_file_is_told() {
     write("src/page/part.rs", "");
     write("src/helper.rs", "mod deep;");
     write("src/helper/deep.rs", "");
+    write("src/bin/tool.rs", "");
+    write("src/bin/big/main.rs", "mod part;");
+    write("src/bin/big/part.rs", "");
+    write("examples/show.rs", "");
     write("crates/new/src/lib.rs", "");
     write("tests/it.rs", "");
     let read = source::workspace(dir.path()).unwrap();
@@ -295,7 +299,11 @@ fn a_new_crate_and_a_new_module_are_found_and_a_lost_file_is_told() {
             ("src/page/part.rs", false),
             ("src/helper.rs", true),
             ("src/helper/deep.rs", true),
+            ("src/bin/big/main.rs", false),
+            ("src/bin/big/part.rs", false),
+            ("src/bin/tool.rs", false),
             ("tests/it.rs", true),
+            ("examples/show.rs", true),
             ("crates/new/src/lib.rs", false),
         ]
     );
