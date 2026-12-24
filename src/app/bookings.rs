@@ -16,7 +16,7 @@ mod people;
 #[cfg(test)]
 mod tests;
 
-pub use people::{PersonChoice, Whose};
+pub(crate) use people::{PersonChoice, Whose};
 
 /// The bookings shown at first, and how many more with each "Show more": a long list makes every
 /// key slow.
@@ -30,7 +30,7 @@ const FIRST_YEAR: i32 = 1000;
 
 /// The days the bookings are from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Period {
+pub(crate) enum Period {
     #[default]
     ThisMonth,
     LastMonth,
@@ -41,7 +41,7 @@ pub enum Period {
 
 /// Why there is no first and last day. `Display` is the text the page shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum PeriodError {
+pub(crate) enum PeriodError {
     #[error("Enter both dates as DD.MM.YYYY.")]
     Date,
     #[error("The first date is after the last one.")]
@@ -50,13 +50,13 @@ pub enum PeriodError {
 
 /// Projects that could not be loaded for the same reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Failed {
+pub(crate) struct Failed {
     pub projects: Vec<String>,
     pub reason: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Load {
+pub(crate) enum Load {
     /// Nothing is chosen, or the user is not known yet.
     NotLoaded,
     Loading,
@@ -78,7 +78,7 @@ struct Request {
 }
 
 #[derive(Clone, Default)]
-pub struct BookingsPageState {
+pub(crate) struct BookingsPageState {
     /// The chosen projects: `(id, project, client)`.
     pub projects: Vec<(i64, String, String)>,
     pub project_query: String,
@@ -131,7 +131,7 @@ impl BookingsPageState {
     ///
     /// - [`PeriodError::Date`] if a typed date is missing or cannot be read.
     /// - [`PeriodError::Order`] if the first date is after the last one.
-    pub fn days(&self, today: Date) -> Result<(Date, Date), PeriodError> {
+    pub(crate) fn days(&self, today: Date) -> Result<(Date, Date), PeriodError> {
         let month = |start: Date| Some((start, Date::month_end(start.year(), start.month())?));
         let days = match self.period {
             Period::ThisMonth => today.shift_month(0).and_then(month),
@@ -146,7 +146,7 @@ impl BookingsPageState {
         Ok((first, last))
     }
 
-    pub fn load(&self) -> Load {
+    pub(crate) fn load(&self) -> Load {
         let mut projects = self.projects.iter();
         if !self.requests.is_empty() {
             Load::Loading
@@ -165,12 +165,12 @@ impl BookingsPageState {
     }
 
     /// Whether the bookings of any project are there.
-    pub fn has_any_loaded(&self) -> bool {
+    pub(crate) fn has_any_loaded(&self) -> bool {
         self.answered.values().any(Option::is_none)
     }
 
     /// The names of the projects that have not answered yet.
-    pub fn loading_names(&self) -> Vec<&str> {
+    pub(crate) fn loading_names(&self) -> Vec<&str> {
         let projects = self.projects.iter();
         let waiting = projects.filter(|(id, ..)| !self.answered.contains_key(id));
         waiting
@@ -179,7 +179,7 @@ impl BookingsPageState {
     }
 
     /// The projects that could not be loaded, each reason once.
-    pub fn failed(&self) -> Vec<Failed> {
+    pub(crate) fn failed(&self) -> Vec<Failed> {
         let mut failed: Vec<Failed> = Vec::new();
         for (id, project, _) in &self.projects {
             let Some(Some(reason)) = self.answered.get(id) else {
@@ -248,7 +248,7 @@ fn typed_date(input: &str) -> Option<Date> {
 }
 
 #[derive(Debug, Clone)]
-pub enum BookingsMsg {
+pub(crate) enum BookingsMsg {
     ProjectQueryChanged(String),
     ProjectChosen(i64),
     ProjectRemoved(i64),

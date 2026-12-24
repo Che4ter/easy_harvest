@@ -8,7 +8,7 @@ use easy_harvest_core::time::{Time, UtcOffset};
 // ── Work Day messages ───────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub enum WorkDayMsg {
+pub(crate) enum WorkDayMsg {
     Start,
     StartBreak,
     EndBreak,

@@ -13,7 +13,7 @@ mod tests;
 
 /// An active user of the company, with what the search finds and shows.
 #[derive(Clone, PartialEq, Eq)]
-pub struct DirectoryUser {
+pub(crate) struct DirectoryUser {
     pub id: i64,
     pub name: String,
     pub email: String,

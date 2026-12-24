@@ -7,13 +7,13 @@ use super::{
 // ── Date picker state ───────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub struct DatePickerState {
+pub(crate) struct DatePickerState {
     pub open: bool,
     pub month: Date,
 }
 
 impl DatePickerState {
-    pub fn new(month: Date) -> Self {
+    pub(crate) fn new(month: Date) -> Self {
         Self { open: false, month }
     }
 }
@@ -21,7 +21,7 @@ impl DatePickerState {
 // ── NavMsg ───────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub enum NavMsg {
+pub(crate) enum NavMsg {
     PageChanged(Page),
     DatePrev,
     DateNext,
@@ -140,12 +140,6 @@ impl EasyHarvest {
             Message::CurrentUserLoaded(result) => self.on_current_user_loaded(result),
 
             // ── Small inline arms ──
-            #[expect(
-                clippy::match_same_arms,
-                reason = "unrelated messages that happen to share a body; merging them hides the dispatch"
-            )]
-            Message::FontLoaded(_) => Task::none(),
-
             Message::TabPressed { shift } => {
                 if shift {
                     iced::widget::operation::focus_previous()

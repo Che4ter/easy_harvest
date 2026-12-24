@@ -3,8 +3,7 @@ use super::{EasyHarvest, Message, Task, TimeEntry};
 // ── Billable state ──────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub struct BillableSummary {
-    pub total_hours: f64,
+pub(crate) struct BillableSummary {
     pub billable_hours: f64,
     pub non_billable_hours: f64,
     pub billable_pct: f64,
@@ -12,7 +11,7 @@ pub struct BillableSummary {
 }
 
 #[derive(Debug, Clone)]
-pub struct BillablePageState {
+pub(crate) struct BillablePageState {
     pub entries: Vec<TimeEntry>,
     pub year: i32,
     /// None = full year view; Some(m) = single month 1–12
@@ -23,7 +22,7 @@ pub struct BillablePageState {
 }
 
 impl BillablePageState {
-    pub fn new(year: i32) -> Self {
+    pub(crate) fn new(year: i32) -> Self {
         Self {
             entries: Vec::new(),
             year,
@@ -43,7 +42,7 @@ impl Default for BillablePageState {
 // ── Billable messages ───────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub enum BillableMsg {
+pub(crate) enum BillableMsg {
     YearPrev,
     YearNext,
     Refresh,

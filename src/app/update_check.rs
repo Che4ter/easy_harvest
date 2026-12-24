@@ -14,7 +14,7 @@ use easy_harvest_update::release::{
 mod tests;
 
 #[derive(Debug)]
-pub enum UpdateState {
+pub(crate) enum UpdateState {
     /// No known-newer version (either not checked yet, or check found none).
     Idle,
     /// A newer version is available. `assets` is `None` on platforms without
@@ -84,7 +84,7 @@ impl UpdateState {
 
 /// How a release check ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UpdateCheck {
+pub(crate) enum UpdateCheck {
     /// GitHub has no newer version.
     NoNewer,
     /// A newer version; `assets` as in [`UpdateState::Available`].
@@ -113,7 +113,7 @@ const MAX_SPREAD_SECS: u64 = 60 * 60;
 
 /// When the last release check started and on which channel.
 #[derive(Debug)]
-pub struct UpdateSchedule {
+pub(crate) struct UpdateSchedule {
     /// `None` if the system does not name the program file. Then nothing is checked: nobody could
     /// say whether updates are switched off or an update can be installed.
     installation: Option<Installation>,

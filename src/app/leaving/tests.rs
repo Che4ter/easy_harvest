@@ -1,9 +1,11 @@
+use super::super::entry_save::{CreatedEntry, SaveRequest};
 use super::super::harvest_stub::{
     NOBODY, client, connected, entry, entry_json, entry_msg, messages, no_entries, stub,
 };
+use super::super::vacation_booking::VacationBookingError;
 use super::super::{
-    CreatedEntry, EntryMsg, ExtraVacationMsg, NavMsg, Person, ProjectTrackingMsg, SaveError,
-    SaveRequest, SettingsMsg, StatsMsg, TeamMsg, VacationBookingError, VacationMsg, WorkDayMsg,
+    EntryMsg, ExtraVacationMsg, NavMsg, Person, ProjectTrackingMsg, SaveError, SettingsMsg,
+    StatsMsg, TeamMsg, VacationMsg, WorkDayMsg,
 };
 use super::*;
 use crate::app::drawn::{click, double_click, shown};

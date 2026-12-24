@@ -40,7 +40,7 @@ fn message(msg: BookingsMsg) -> Message {
     Message::Bookings(msg)
 }
 
-pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
+pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let page = &state.bookings;
     let mut content = column![project_field(state)].spacing(SECTION_GAP);
     if let Some(offered) = offered_projects(state) {

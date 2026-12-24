@@ -62,7 +62,7 @@ pub(super) const UPDATE_RUNS: &str =
 
 /// A change in Harvest that takes more than one request, or that a form waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Change {
+pub(crate) enum Change {
     /// A vacation: one entry per day, all or none.
     Vacation,
     /// An entry from the form, with the start of its timer.
@@ -72,7 +72,7 @@ pub enum Change {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum LeavingMsg {
+pub(crate) enum LeavingMsg {
     /// Harvest has answered the last request of the change.
     Finished(Change),
     /// The time of this wish to quit is over.

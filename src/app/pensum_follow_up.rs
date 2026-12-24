@@ -16,9 +16,9 @@ mod listed;
 mod tests;
 
 pub(super) use correction::BookedParts;
-pub use correction::CorrectionStep;
+pub(crate) use correction::CorrectionStep;
 use correction::{Correction, known_part};
-pub use listed::Group;
+pub(crate) use listed::Group;
 use listed::{ListedFollowUp, by_hand_lines};
 
 const NOT_CONNECTED: &str = "Harvest is not connected yet";

@@ -125,7 +125,7 @@ impl ConnectForm {
 
 /// A user and an account that Harvest accepted.
 #[derive(Clone)]
-pub struct Connected {
+pub(crate) struct Connected {
     user_id: i64,
     user_name: String,
     /// Without a name when the ID was typed.
@@ -152,7 +152,7 @@ impl std::fmt::Debug for Connected {
 
 /// Result of resolving `/v2/users/me` — just the fields the app acts on.
 #[derive(Clone)]
-pub struct CurrentUserInfo {
+pub(crate) struct CurrentUserInfo {
     pub id: i64,
     pub is_admin: bool,
     pub name: String,
@@ -175,7 +175,7 @@ pub(super) fn full_name(user: &User) -> String {
 }
 
 #[derive(Debug, Clone)]
-pub enum ConnectMsg {
+pub(crate) enum ConnectMsg {
     TokenChanged(ApiToken),
     AccountChanged(String),
     Submit,

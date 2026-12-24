@@ -17,7 +17,7 @@ use easy_harvest_store::{project_budgets as budget_file, project_tracking_layout
 // ── Page state ──────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub struct BudgetSummary {
+pub(crate) struct BudgetSummary {
     pub budget: ProjectBudget,
     pub used_hours: f64,
     pub remaining_hours: f64,
@@ -27,7 +27,7 @@ pub struct BudgetSummary {
 
 /// Per-person split of a managed budget card, loaded separately from totals.
 #[derive(Debug, Clone)]
-pub enum SplitState {
+pub(crate) enum SplitState {
     Loading,
     Ready(PersonSplit),
     /// Why it could not be loaded.
@@ -40,13 +40,13 @@ pub enum SplitState {
 /// it); `over` is the insertion slot in the visible ordered card list
 /// (0..=len), `None` while outside the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DragState {
+pub(crate) struct DragState {
     pub from: CardKey,
     pub over: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct ProjectTrackingPageState {
+pub(crate) struct ProjectTrackingPageState {
     pub budgets: Tracked<ProjectBudgetStore>,
     pub year: i32,
     pub entries: Vec<TimeEntry>,
@@ -72,7 +72,7 @@ pub struct ProjectTrackingPageState {
 
 impl ProjectTrackingPageState {
     /// The second value holds what was wrong with the budgets and layout files.
-    pub fn new(data_dir: &Path, year: i32, today: Date) -> (Self, Vec<LoadProblem>) {
+    pub(crate) fn new(data_dir: &Path, year: i32, today: Date) -> (Self, Vec<LoadProblem>) {
         let (budgets, backup) = budget_file::load(data_dir, today);
         let (layout, layout_backup) = layout_file::load(data_dir);
         let state = Self {
@@ -146,7 +146,7 @@ pub(crate) fn full_list_move(
 pub(crate) type ManagedData = (Vec<ProjectAssignment>, Vec<ProjectBudgetReport>);
 
 #[derive(Debug, Clone)]
-pub enum ProjectTrackingMsg {
+pub(crate) enum ProjectTrackingMsg {
     Refresh,
     YearPrev,
     YearNext,

@@ -18,7 +18,7 @@ pub(super) const SETTINGS_UNREADABLE: &str = "Settings file could not be read: c
 
 /// Whether a settings save may write `settings.json` this session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingsWrites {
+pub(crate) enum SettingsWrites {
     /// The file was read, missing (first run) or corrupt (backed up).
     Allowed,
     /// The file could not be read at startup: the app runs on defaults and

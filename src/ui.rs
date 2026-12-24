@@ -1,31 +1,31 @@
 mod amount;
-pub mod billable_view;
-pub mod bookings_view;
+pub(crate) mod billable_view;
+pub(crate) mod bookings_view;
 mod carryover_view;
 mod connect_view;
-pub mod data_folder_view;
+pub(crate) mod data_folder_view;
 mod day_check;
-pub mod day_view;
+pub(crate) mod day_view;
 mod delete_question;
 mod extra_vacation_view;
 mod member_card_view;
 mod pensum_view;
 mod project_picker;
-pub mod project_tracking_view;
+pub(crate) mod project_tracking_view;
 mod running_notice;
 mod search_field;
-pub mod settings_view;
+pub(crate) mod settings_view;
 mod setup_view;
 mod start_view;
-pub mod stats_view;
-pub mod team_view;
+pub(crate) mod stats_view;
+pub(crate) mod team_view;
 mod templates_view;
 mod theme;
-pub mod update_channel_view;
+pub(crate) mod update_channel_view;
 mod vacation_tasks_view;
-pub mod vacation_view;
+pub(crate) mod vacation_view;
 
-pub use theme::{
+pub(crate) use theme::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, SUCCESS, SURFACE,
     SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
@@ -41,7 +41,7 @@ use crate::app::Message;
 
 /// Page padding with 0 on the bottom: for pages whose last element is not a card/row
 /// that could touch the window edge (otherwise use `PAGE_PADDING_END`).
-pub const PAGE_PADDING: Padding = Padding {
+pub(crate) const PAGE_PADDING: Padding = Padding {
     top: 12.0,
     right: 12.0,
     bottom: 0.0,
@@ -49,21 +49,21 @@ pub const PAGE_PADDING: Padding = Padding {
 };
 /// Page padding for a page whose content ends the scroll area: the bottom
 /// keeps the last block off the window edge.
-pub const PAGE_PADDING_END: Padding = Padding {
+pub(crate) const PAGE_PADDING_END: Padding = Padding {
     bottom: 12.0,
     ..PAGE_PADDING
 };
 /// Standard section gap between major content blocks.
-pub const SECTION_GAP: f32 = 12.0;
+pub(crate) const SECTION_GAP: f32 = 12.0;
 /// Standard gap between list rows.
-pub const LIST_ROW_SPACING: f32 = 4.0;
+pub(crate) const LIST_ROW_SPACING: f32 = 4.0;
 /// Spacing between a field label and its input in paired `column![label, input]` patterns.
-pub const FORM_FIELD_GAP: f32 = 4.0;
+pub(crate) const FORM_FIELD_GAP: f32 = 4.0;
 
 // ── Date helpers ─────────────────────────────────────────────────────────────
 
 /// Format decimal hours as `h:mm` (e.g. 6.6 → "6:36", -0.25 → "-0:15").
-pub fn fmt_hm(hours: f64) -> String {
+pub(crate) fn fmt_hm(hours: f64) -> String {
     let sign = if hours < 0.0 { "-" } else { "" };
     let total_mins = easy_harvest_core::state::work_day::hours_to_minutes(hours.abs());
     let h = total_mins / 60;
@@ -71,7 +71,7 @@ pub fn fmt_hm(hours: f64) -> String {
     format!("{sign}{h}:{m:02}")
 }
 
-pub fn month_name(m: u32) -> &'static str {
+pub(crate) fn month_name(m: u32) -> &'static str {
     match m {
         1 => "January",
         2 => "February",
@@ -109,13 +109,13 @@ pub fn month_abbr(m: u32) -> &'static str {
 
 /// Convert decimal hours to "H:MM" string (e.g. 2.5 → "2:30").
 /// Always non-negative; delegates to `fmt_hm` which handles the arithmetic.
-pub fn format_hhmm(hours: f64) -> String {
+pub(crate) fn format_hhmm(hours: f64) -> String {
     fmt_hm(hours)
 }
 
 /// Parse a time string that is either "H:MM" or a decimal number.
 /// Returns `None` if the value is ≤ 0, not finite or unparseable.
-pub fn parse_hours(s: &str) -> Option<f64> {
+pub(crate) fn parse_hours(s: &str) -> Option<f64> {
     let s = s.trim().replace(',', ".");
     if let Some((h, m)) = s.split_once(':') {
         let h: f64 = h.parse().ok()?;
@@ -133,11 +133,11 @@ pub fn parse_hours(s: &str) -> Option<f64> {
 // ── Shared style functions ────────────────────────────────────────────────────
 
 /// Return `c` with its alpha channel replaced by `a`.
-pub fn with_alpha(c: Color, a: f32) -> Color {
+pub(crate) fn with_alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }
 }
 
-pub fn field_label<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+pub(crate) fn field_label<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(label)
         .font(FONT_MEDIUM)
         .size(12)
@@ -145,7 +145,7 @@ pub fn field_label<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Messag
         .into()
 }
 
-pub fn caption<'a>(content: impl std::fmt::Display) -> iced::widget::Text<'a> {
+pub(crate) fn caption<'a>(content: impl std::fmt::Display) -> iced::widget::Text<'a> {
     text(content.to_string())
         .font(FONT_REGULAR)
         .size(12)
@@ -153,7 +153,7 @@ pub fn caption<'a>(content: impl std::fmt::Display) -> iced::widget::Text<'a> {
 }
 
 /// Standard `SURFACE_RAISED` container background with the given corner radius.
-pub fn raised_container_style(radius: f32) -> container::Style {
+pub(crate) fn raised_container_style(radius: f32) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
         border: Border {
@@ -164,7 +164,7 @@ pub fn raised_container_style(radius: f32) -> container::Style {
     }
 }
 
-pub fn input_style(theme: &iced::Theme, status: text_input::Status) -> text_input::Style {
+pub(crate) fn input_style(theme: &iced::Theme, status: text_input::Status) -> text_input::Style {
     let palette = theme.extended_palette();
     let base = text_input::default(theme, status);
     text_input::Style {
@@ -185,7 +185,7 @@ pub fn input_style(theme: &iced::Theme, status: text_input::Status) -> text_inpu
     }
 }
 
-pub fn accent_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+pub(crate) fn accent_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     let alpha = match status {
         button::Status::Hovered => 0.85,
         button::Status::Pressed => 0.7,
@@ -204,7 +204,7 @@ pub fn accent_btn_style(_: &iced::Theme, status: button::Status) -> button::Styl
 
 // ── Shared widgets ────────────────────────────────────────────────────────────
 
-pub fn ghost_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+pub(crate) fn ghost_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     button::Style {
         background: Some(iced::Background::Color(match status {
             button::Status::Hovered => Color {
@@ -225,7 +225,7 @@ pub fn ghost_btn_style(_: &iced::Theme, status: button::Status) -> button::Style
 }
 
 /// Completely transparent button — no border, no bg, no padding side-effects.
-pub fn plain_btn_style(_: &iced::Theme, _: button::Status) -> button::Style {
+pub(crate) fn plain_btn_style(_: &iced::Theme, _: button::Status) -> button::Style {
     button::Style {
         background: None,
         ..Default::default()
@@ -260,7 +260,7 @@ fn permille(fraction: f64) -> u16 {
 /// `pct` — fill fraction in `[0.0, 1.0]`.
 /// `bar_color` — colour of the filled segment.
 /// `height` — track height in logical pixels.
-pub fn progress_bar(pct: f64, bar_color: Color, height: u16) -> Element<'static, Message> {
+pub(crate) fn progress_bar(pct: f64, bar_color: Color, height: u16) -> Element<'static, Message> {
     let fill_portions = permille(pct);
     let empty_portions = 1000u16.saturating_sub(fill_portions);
     let radius = (f32::from(height) / 2.0).into();
@@ -314,7 +314,7 @@ pub fn progress_bar(pct: f64, bar_color: Color, height: u16) -> Element<'static,
 
 /// Per-person segment colours of stacked budget bars, in segment order.
 /// Chosen to read on the dark surfaces and stay distinct from `DANGER`.
-pub const SPLIT_PALETTE: [Color; 4] = [
+pub(crate) const SPLIT_PALETTE: [Color; 4] = [
     Color {
         r: 0.376,
         g: 0.647,
@@ -342,7 +342,7 @@ pub const SPLIT_PALETTE: [Color; 4] = [
 ];
 
 /// Colour of the aggregated "Others" segment — muted grey.
-pub const OTHERS_COLOR: Color = Color {
+pub(crate) const OTHERS_COLOR: Color = Color {
     r: 0.420,
     g: 0.447,
     b: 0.525,
@@ -354,7 +354,10 @@ pub const OTHERS_COLOR: Color = Color {
 /// `segments` — `(fraction of the whole bar, colour)`; fractions are clamped
 /// so they sum to at most 1. The remaining track uses the same empty style as
 /// [`progress_bar`].
-pub fn stacked_progress_bar(segments: &[(f64, Color)], height: u16) -> Element<'static, Message> {
+pub(crate) fn stacked_progress_bar(
+    segments: &[(f64, Color)],
+    height: u16,
+) -> Element<'static, Message> {
     let r = f32::from(height) / 2.0;
     let mut used: u16 = 0;
     let mut parts: Vec<(u16, Color)> = Vec::with_capacity(segments.len());
@@ -410,12 +413,12 @@ pub fn stacked_progress_bar(segments: &[(f64, Color)], height: u16) -> Element<'
 }
 
 /// Small muted outline chip, e.g. "Manual" next to a card title.
-pub fn badge<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+pub(crate) fn badge<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     badge_in(label, TEXT_MUTED)
 }
 
 /// [`badge`] that takes its place without being seen.
-pub fn unseen_badge<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+pub(crate) fn unseen_badge<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     badge_in(label, Color::TRANSPARENT)
 }
 
@@ -437,7 +440,7 @@ fn badge_in<'a>(label: impl text::IntoFragment<'a>, color: Color) -> Element<'a,
 /// a secondary threshold (e.g. the daily expected-hours target on a booking bar).
 ///
 /// The tick is rendered as a 2 px white overlay using a `stack`.
-pub fn progress_bar_with_marker(
+pub(crate) fn progress_bar_with_marker(
     pct: f64,
     bar_color: Color,
     marker_pct: f64,
@@ -483,10 +486,10 @@ pub fn progress_bar_with_marker(
 }
 
 /// The height a row keeps free for [`delete_chip_btn`], also when it has none.
-pub const DELETE_CHIP_HEIGHT: f32 = 21.0;
+pub(crate) const DELETE_CHIP_HEIGHT: f32 = 21.0;
 
 /// Small "×" delete button with DANGER hover.
-pub fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
+pub(crate) fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
     button(text("×").font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
         .style(|_, status| button::Style {
             background: Some(iced::Background::Color(match status {
@@ -508,7 +511,7 @@ pub fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
         .into()
 }
 
-pub fn suggestion_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+pub(crate) fn suggestion_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     let bg = match status {
         button::Status::Hovered => SURFACE_HOVER,
         _ => Color::TRANSPARENT,
@@ -526,7 +529,7 @@ pub fn suggestion_btn_style(_: &iced::Theme, status: button::Status) -> button::
 
 // ── Shared button styles ─────────────────────────────────────────────────────
 
-pub fn outline_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+pub(crate) fn outline_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     let hovered = matches!(status, button::Status::Hovered);
     button::Style {
         background: Some(iced::Background::Color(if hovered {
@@ -549,7 +552,7 @@ pub fn outline_btn_style(_: &iced::Theme, status: button::Status) -> button::Sty
     }
 }
 
-pub fn danger_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+pub(crate) fn danger_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     let alpha = match status {
         button::Status::Hovered => 0.85,
         button::Status::Pressed => 0.7,
@@ -566,7 +569,7 @@ pub fn danger_btn_style(_: &iced::Theme, status: button::Status) -> button::Styl
     }
 }
 
-pub fn toggle_active_style(radius: f32) -> button::Style {
+pub(crate) fn toggle_active_style(radius: f32) -> button::Style {
     button::Style {
         background: Some(iced::Background::Color(ACCENT)),
         text_color: Color::WHITE,
@@ -578,7 +581,7 @@ pub fn toggle_active_style(radius: f32) -> button::Style {
     }
 }
 
-pub fn toggle_inactive_style(radius: f32) -> button::Style {
+pub(crate) fn toggle_inactive_style(radius: f32) -> button::Style {
     button::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
         text_color: TEXT_MUTED,
@@ -593,68 +596,70 @@ pub fn toggle_inactive_style(radius: f32) -> button::Style {
 // ── Button factories ─────────────────────────────────────────────────────────
 
 /// Regular primary — `FONT_SEMIBOLD` 13, white on accent, padding [8, 18].
-pub fn primary_btn<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
+pub(crate) fn primary_btn<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
     button(text(label).font(FONT_SEMIBOLD).size(13).color(Color::WHITE))
         .style(accent_btn_style)
         .padding([8, 18])
 }
 
 /// Large primary — `FONT_SEMIBOLD` 14, white on accent, padding [10, 20].
-pub fn primary_btn_lg(label: &str) -> button::Button<'_, Message> {
+pub(crate) fn primary_btn_lg(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_SEMIBOLD).size(14).color(Color::WHITE))
         .style(accent_btn_style)
         .padding([10, 20])
 }
 
 /// Compact ghost — `FONT_MEDIUM` 12, custom color, transparent bg, padding [3, 8].
-pub fn compact_ghost_btn(label: &str, color: Color) -> button::Button<'_, Message> {
+pub(crate) fn compact_ghost_btn(label: &str, color: Color) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(12).color(color))
         .style(ghost_btn_style)
         .padding([3, 8])
 }
 
 /// Large ghost — `FONT_MEDIUM` 14, `TEXT_MUTED`, padding [10, 16].
-pub fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
+pub(crate) fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(14).color(TEXT_MUTED))
         .style(ghost_btn_style)
         .padding([10, 16])
 }
 
 /// Navigation arrow — `FONT_MEDIUM` 14, `TEXT_MUTED`, ghost bg, padding [4, 10].
-pub fn nav_arrow_btn(glyph: &str) -> button::Button<'_, Message> {
+pub(crate) fn nav_arrow_btn(glyph: &str) -> button::Button<'_, Message> {
     button(text(glyph).font(FONT_MEDIUM).size(14).color(TEXT_MUTED))
         .style(ghost_btn_style)
         .padding([4, 10])
 }
 
 /// Refresh button — `FONT_MEDIUM` 13, `TEXT_MUTED`, ghost bg, padding [4, 10].
-pub fn refresh_btn(label: &str) -> button::Button<'_, Message> {
+pub(crate) fn refresh_btn(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
         .style(ghost_btn_style)
         .padding([4, 10])
 }
 
 /// Outline button — `FONT_MEDIUM` 13, `TEXT_MUTED`, bordered, padding [9, 16].
-pub fn outline_btn(label: &str) -> button::Button<'_, Message> {
+pub(crate) fn outline_btn(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
         .style(outline_btn_style)
         .padding([9, 16])
 }
 
 /// Compact outline button — `FONT_MEDIUM` 12, `TEXT_MUTED`, bordered, padding [8, 12].
-pub fn outline_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
+pub(crate) fn outline_btn_sm<'a>(
+    label: impl text::IntoFragment<'a>,
+) -> button::Button<'a, Message> {
     button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED))
         .style(outline_btn_style)
         .padding([8, 12])
 }
 
 /// [`outline_btn_sm`] with a border that is visible on a card.
-pub fn card_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
+pub(crate) fn card_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
     on_card(outline_btn_sm(label))
 }
 
 /// [`card_btn_sm`] with a label of `width`, for a button that takes the place of another one.
-pub fn card_btn_sm_wide(label: &str, width: f32) -> button::Button<'_, Message> {
+pub(crate) fn card_btn_sm_wide(label: &str, width: f32) -> button::Button<'_, Message> {
     let label = text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED);
     on_card(button(label.width(width).align_x(Alignment::Center)).padding([8, 12]))
 }
@@ -668,7 +673,7 @@ fn on_card(button: button::Button<'_, Message>) -> button::Button<'_, Message> {
 }
 
 /// Section heading — `FONT_SEMIBOLD` 14, `TEXT_PRIMARY`.
-pub fn section_heading<'a>(title: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+pub(crate) fn section_heading<'a>(title: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(title)
         .font(FONT_SEMIBOLD)
         .size(14)
@@ -677,7 +682,7 @@ pub fn section_heading<'a>(title: impl text::IntoFragment<'a>) -> Element<'a, Me
 }
 
 /// Suggestion dropdown container style — SURFACE bg, 8px radius, 1px border.
-pub fn dropdown_container_style(_: &iced::Theme) -> container::Style {
+pub(crate) fn dropdown_container_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE)),
         border: Border {
@@ -698,7 +703,7 @@ pub fn dropdown_container_style(_: &iced::Theme) -> container::Style {
 ///
 /// Nothing has a shadow: without a graphics card it is drawn wrongly
 /// (`tests/software_renderer.rs`).
-pub fn card_style(_: &iced::Theme) -> container::Style {
+pub(crate) fn card_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
         border: Border {
@@ -710,7 +715,7 @@ pub fn card_style(_: &iced::Theme) -> container::Style {
 }
 
 /// Card style with an additional coloured border — used for highlighted form cards.
-pub fn card_style_bordered(border_color: Color) -> container::Style {
+pub(crate) fn card_style_bordered(border_color: Color) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
         border: Border {
@@ -723,7 +728,7 @@ pub fn card_style_bordered(border_color: Color) -> container::Style {
 }
 
 /// Accent-tinted chip container — ACCENT background and border at the given opacity levels.
-pub fn accent_chip_style(bg_alpha: f32, border_alpha: f32) -> container::Style {
+pub(crate) fn accent_chip_style(bg_alpha: f32, border_alpha: f32) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(with_alpha(ACCENT, bg_alpha))),
         border: Border {
@@ -737,7 +742,7 @@ pub fn accent_chip_style(bg_alpha: f32, border_alpha: f32) -> container::Style {
 
 /// Flat `SURFACE` strip with a subtle `SURFACE_RAISED` border — used for day-view
 /// progress/work-day panels.
-pub fn strip_style(_: &iced::Theme) -> container::Style {
+pub(crate) fn strip_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE)),
         border: Border {
@@ -750,7 +755,7 @@ pub fn strip_style(_: &iced::Theme) -> container::Style {
 }
 
 /// List row container style — `SURFACE_RAISED` bg, 8px radius.
-pub fn list_row_style(_: &iced::Theme) -> container::Style {
+pub(crate) fn list_row_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE_RAISED)),
         border: Border {
@@ -764,7 +769,7 @@ pub fn list_row_style(_: &iced::Theme) -> container::Style {
 // ── Shared widget builders ───────────────────────────────────────────────────
 
 /// A compact stats chip with a coloured value, subtitle, and muted label.
-pub fn stat_chip(
+pub(crate) fn stat_chip(
     label: &str,
     value: String,
     subtitle: String,

@@ -40,7 +40,7 @@ pub(crate) enum Preview {
 
 /// What the overtime and the vacation page will show, up to yesterday.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Balance {
+pub(crate) struct Balance {
     pub overtime: f64,
     /// What the pages show without the change, for somebody who uses the app already.
     pub until_now: Option<UntilNow>,
@@ -62,7 +62,7 @@ fn hours_text(hours: f64) -> String {
 
 /// The figures a new start day replaces.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct UntilNow {
+pub(crate) struct UntilNow {
     pub overtime: f64,
     pub days_left: f64,
 }

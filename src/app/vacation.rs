@@ -8,7 +8,7 @@ use easy_harvest_core::time::Date;
 // ── Vacation form ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub struct VacationForm {
+pub(crate) struct VacationForm {
     pub from_input: String,
     pub to_input: String,
     /// true = full day, false = half day
@@ -22,7 +22,7 @@ pub struct VacationForm {
 }
 
 impl VacationForm {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             from_input: String::new(),
             to_input: String::new(),
@@ -63,7 +63,7 @@ impl Default for VacationForm {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct VacationSummary {
+pub(crate) struct VacationSummary {
     pub used_days: f64,
     /// The hours of the used days as they are booked.
     pub used_hours: f64,
@@ -77,7 +77,7 @@ pub struct VacationSummary {
 }
 
 #[derive(Debug, Clone)]
-pub struct VacationPageState {
+pub(crate) struct VacationPageState {
     pub entries: Vec<TimeEntry>,
     /// Whether `entries` are the last answer; without entries the page says which it is.
     pub is_loaded: bool,
@@ -91,7 +91,7 @@ pub struct VacationPageState {
 }
 
 impl VacationPageState {
-    pub fn new(year: i32) -> Self {
+    pub(crate) fn new(year: i32) -> Self {
         Self {
             entries: Vec::new(),
             is_loaded: false,
@@ -113,7 +113,7 @@ impl Default for VacationPageState {
 // ── Vacation messages ────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub enum VacationMsg {
+pub(crate) enum VacationMsg {
     Refresh,
     YearPrev,
     YearNext,

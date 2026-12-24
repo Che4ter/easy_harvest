@@ -1,12 +1,12 @@
 //! The pensum history in the app: loading it, taking over the fields of older versions, saving
 //! it, and the messages of its list.
 
-pub use adopt::PensumState;
+pub(crate) use adopt::PensumState;
 pub(super) use adopt::{FoundHistory, old_percentage};
 use adopt::{HistoryProblem, adopt_missing, constant};
 pub(crate) use extra_vacation::ExtraVacationForm;
-pub use extra_vacation::ExtraVacationMsg;
-pub use form::{ListEntry, PensumFormError, Row};
+pub(crate) use extra_vacation::ExtraVacationMsg;
+pub(crate) use form::{ListEntry, PensumFormError, Row};
 pub(crate) use form::{ListedPensum, PensumEffect, PensumForm};
 pub(super) use marks::{
     AdjustmentsFile, Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input,
@@ -85,7 +85,7 @@ pub(super) enum HistorySaveError {
 
 /// Messages of the pensum list, its form and the notices.
 #[derive(Debug, Clone)]
-pub enum PensumMsg {
+pub(crate) enum PensumMsg {
     /// Open the form for a new change.
     AddOpen(Person),
     /// Open the form for a row of the list.

@@ -15,7 +15,7 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
+pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year_row = year_selector(state);
     let month_row = month_selector(state.billable.month);
 

@@ -10,7 +10,7 @@ mod tests;
 
 /// The notices above the page that the user can close.
 #[derive(Debug, Clone, Copy)]
-pub enum Notice {
+pub(crate) enum Notice {
     /// The advice about an old plaintext file with a token.
     OldToken,
     /// The lines of the red banner.

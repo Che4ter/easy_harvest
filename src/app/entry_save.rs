@@ -14,7 +14,7 @@ mod tests;
 
 /// Which request a result belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SaveRequest {
+pub(crate) struct SaveRequest {
     /// The number in [`EntryForm::request`](super::EntryForm::request) of the form that sent it.
     pub number: u64,
     /// The date the entry was booked on.
@@ -23,14 +23,14 @@ pub struct SaveRequest {
 
 /// A created entry. Its timer may still have failed to start.
 #[derive(Debug, Clone)]
-pub struct CreatedEntry {
+pub(crate) struct CreatedEntry {
     pub entry: TimeEntry,
     pub timer_error: Option<SaveError>,
 }
 
 /// Why a change in Harvest failed, as text for the user.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum SaveError {
+pub(crate) enum SaveError {
     /// Nothing was changed.
     #[error("{0}")]
     Refused(String),

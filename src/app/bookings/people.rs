@@ -9,7 +9,7 @@ const UNNAMED: &str = "Unnamed person";
 
 /// Whose bookings are listed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Whose {
+pub(crate) enum Whose {
     Everyone,
     #[default]
     You,
@@ -30,7 +30,7 @@ impl Whose {
 
 /// One line of the list to choose from.
 #[derive(Clone, PartialEq, Eq)]
-pub struct PersonChoice {
+pub(crate) struct PersonChoice {
     pub whose: Whose,
     /// The name; for the user "You" with the name.
     pub label: String,
@@ -53,7 +53,7 @@ impl std::fmt::Display for PersonChoice {
 
 impl BookingsPageState {
     /// The name of somebody else with a booking.
-    pub fn name_of(&self, user_id: i64) -> &str {
+    pub(crate) fn name_of(&self, user_id: i64) -> &str {
         let whose = Whose::Other(user_id);
         let known = self.people.iter().find(|choice| choice.whose == whose);
         known.map_or(UNNAMED, |choice| &choice.label)
@@ -69,7 +69,7 @@ impl BookingsPageState {
     }
 
     /// What to say when no booking came at all.
-    pub fn nothing_text(&self) -> String {
+    pub(crate) fn nothing_text(&self) -> String {
         let none = "bookings in this period.";
         let who = self.who_has();
         who.map_or_else(|| format!("No {none}"), |who| format!("{who} no {none}"))

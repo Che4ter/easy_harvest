@@ -6,7 +6,7 @@ use easy_harvest_core::time::Date;
 
 /// A Harvest timer that has been running since an earlier day.
 #[derive(Debug, Clone, PartialEq)]
-pub struct RunningSince {
+pub(crate) struct RunningSince {
     pub date: Date,
     pub project: String,
     pub task: String,

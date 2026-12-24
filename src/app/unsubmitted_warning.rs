@@ -10,12 +10,12 @@ use easy_harvest_core::unsubmitted::{
 
 /// Minimum gap between non-forced checks (window re-opened from the tray).
 /// Widget id of the Settings web-address field, focused by the banner button.
-pub const WEB_ADDRESS_INPUT_ID: &str = "web_address_input";
+pub(crate) const WEB_ADDRESS_INPUT_ID: &str = "web_address_input";
 
 pub(super) const CHECK_INTERVAL: Duration = Duration::from_mins(5);
 
 #[derive(Debug, Clone)]
-pub enum UnsubmittedMsg {
+pub(crate) enum UnsubmittedMsg {
     /// Run the check unless throttled; `force` bypasses the throttle.
     Check {
         force: bool,
@@ -43,7 +43,7 @@ impl EasyHarvest {
         self.settings_form.web_address_error = None;
     }
 
-    pub fn show_unsubmitted_banner(&self) -> bool {
+    pub(crate) fn show_unsubmitted_banner(&self) -> bool {
         !self.unsubmitted_dismissed && !self.unsubmitted_weeks.is_empty()
     }
 

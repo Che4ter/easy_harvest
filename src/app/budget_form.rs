@@ -5,7 +5,7 @@ use super::EasyHarvest;
 use easy_harvest_core::state::project_budgets::BudgetScope;
 
 #[derive(Debug, Clone, Default)]
-pub struct BudgetForm {
+pub(crate) struct BudgetForm {
     pub name_input: String,
     pub budget_hours_input: String,
     pub project_query: String,
@@ -17,7 +17,7 @@ pub struct BudgetForm {
 }
 
 #[derive(Debug)]
-pub struct ValidatedBudget {
+pub(crate) struct ValidatedBudget {
     pub name: String,
     pub budget_hours: f64,
     pub project_ids: Vec<i64>,
@@ -27,7 +27,7 @@ pub struct ValidatedBudget {
 
 /// Why a budget form was rejected. `Display` is the text the form shows.
 #[derive(Debug, thiserror::Error)]
-pub enum BudgetError {
+pub(crate) enum BudgetError {
     #[error("Name is required.")]
     Name,
     #[error("Enter a valid positive number for budget hours.")]
@@ -42,7 +42,7 @@ impl BudgetForm {
     /// # Errors
     ///
     /// - A message if the name is empty, the budget hours are not a positive finite number (a comma is accepted as decimal separator), or no project is selected.
-    pub fn validate(&self) -> Result<ValidatedBudget, BudgetError> {
+    pub(crate) fn validate(&self) -> Result<ValidatedBudget, BudgetError> {
         let name = self.name_input.trim().to_string();
         if name.is_empty() {
             return Err(BudgetError::Name);

@@ -3,8 +3,9 @@
 use iced::{Rectangle, window};
 
 use crate::app::drawn::texts_in;
+use crate::app::team::TeamMemberStats;
 use crate::app::tests::{team_member, zero_balance, zero_holiday_stats};
-use crate::app::{EasyHarvest, Page, TeamMemberStats, window_settings};
+use crate::app::{EasyHarvest, Page, window_settings};
 
 /// A team lead looks at Aperture Science: a name and the overtime of each member.
 pub(super) fn team_page(dir: &std::path::Path, members: &[(&str, f64)]) -> EasyHarvest {

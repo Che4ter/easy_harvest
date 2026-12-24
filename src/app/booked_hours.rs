@@ -12,7 +12,7 @@ mod tests;
 
 /// Booking state of the day page.
 #[derive(Debug, Clone)]
-pub struct BookingState {
+pub(crate) struct BookingState {
     /// The number of the last create or update request; only ever increased.
     pub last_request: u64,
     /// When the hours of the running entry were last read from Harvest.
@@ -23,7 +23,7 @@ pub struct BookingState {
 
 impl BookingState {
     #[must_use]
-    pub fn new(now: Timestamp) -> Self {
+    pub(crate) fn new(now: Timestamp) -> Self {
         Self {
             last_request: 0,
             hours_read_at: now,

@@ -1,5 +1,6 @@
 use super::*;
-use crate::app::{VacationBookingError, VacationMsg};
+use crate::app::VacationMsg;
+use crate::app::vacation_booking::VacationBookingError;
 use easy_harvest_core::state::templates::{EntryTemplate, Templates};
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::{Tracked, token};

@@ -3,41 +3,46 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 /// Where the app reads the current instant from (ADR-0005): the system clock,
-/// or a fixed instant for tests. A plain enum, not a trait object.
+/// or a fixed instant in tests. A plain enum, not a trait object.
 #[derive(Debug, Clone)]
-pub enum Clock {
+pub(crate) enum Clock {
     /// The system clock and the system time zone.
     System,
     /// A fixed instant, read at UTC+0.
+    #[cfg(test)]
     Fixed(Timestamp),
     /// A fixed instant in a given zone, for tests that need daylight saving or a non-UTC offset.
+    #[cfg(test)]
     FixedIn(Timestamp, Zone),
 }
 
 impl Clock {
     /// The current instant on this clock.
     #[must_use]
-    pub fn now(&self) -> Timestamp {
+    pub(crate) fn now(&self) -> Timestamp {
         match self {
             Self::System => system_now(),
+            #[cfg(test)]
             Self::Fixed(instant) | Self::FixedIn(instant, _) => *instant,
         }
     }
 
-    /// The clock's time zone: the system zone, UTC for a fixed clock, or the
-    /// zone a [`Clock::FixedIn`] carries.
+    /// The clock's time zone: the system zone, and in tests UTC for
+    /// a fixed clock, or the zone it carries.
     #[must_use]
-    pub fn zone(&self) -> Zone {
+    pub(crate) fn zone(&self) -> Zone {
         match self {
             Self::System => system_zone(),
+            #[cfg(test)]
             Self::Fixed(_) => Zone::utc(),
+            #[cfg(test)]
             Self::FixedIn(_, zone) => zone.clone(),
         }
     }
 
     /// One consistent read: the instant, the zone, and the instant's wall-clock time in that zone.
     #[must_use]
-    pub fn read(&self) -> (Timestamp, Zone, LocalDateTime) {
+    pub(crate) fn read(&self) -> (Timestamp, Zone, LocalDateTime) {
         let instant = self.now();
         let zone = self.zone();
         let local = zone.local(instant);

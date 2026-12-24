@@ -378,7 +378,6 @@ impl EasyHarvest {
         projects.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
 
         self.billable.summary = Some(BillableSummary {
-            total_hours,
             billable_hours,
             non_billable_hours,
             billable_pct,

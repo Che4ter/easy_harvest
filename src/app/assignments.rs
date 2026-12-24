@@ -12,7 +12,7 @@ mod tests;
 
 /// What came of asking Harvest for the project assignments.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum AssignmentsLoad {
+pub(crate) enum AssignmentsLoad {
     /// There is no answer yet.
     #[default]
     Waiting,

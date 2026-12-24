@@ -17,7 +17,7 @@ mod tests;
 
 /// The signed-in user or a team member by Harvest user id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Person {
+pub(crate) enum Person {
     Own,
     Member(i64),
 }

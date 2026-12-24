@@ -14,7 +14,7 @@ use easy_harvest_core::time::Date;
 
 /// A row of the list: what holds before the first change, or from a date on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Row {
+pub(crate) enum Row {
     Start,
     From(Date),
 }
@@ -30,7 +30,7 @@ impl std::fmt::Display for Row {
 
 /// Why the form was not saved. `Display` is the text it shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum PensumFormError {
+pub(crate) enum PensumFormError {
     #[error("Invalid date \u{2014} use DD.MM.YYYY")]
     Date,
     #[error("Write the year with four digits, for example 01.07.2026")]
@@ -92,7 +92,7 @@ pub(crate) struct ListedPensum {
 
 /// An entry of one of the lists of a person that is deleted only after a question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ListEntry {
+pub(crate) enum ListEntry {
     PensumChange(Date),
     ExtraVacation(u64),
     Adjustment(u64),

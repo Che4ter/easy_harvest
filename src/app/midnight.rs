@@ -20,7 +20,7 @@ mod tests;
 /// When the app last read the clock, and whether a split is waiting for an
 /// edit to close.
 #[derive(Debug, Clone)]
-pub struct MidnightState {
+pub(crate) struct MidnightState {
     /// The local date of the last clock read.
     last_seen: Date,
     /// The date moved forward but the split has not run yet.
@@ -33,7 +33,7 @@ pub struct MidnightState {
 impl MidnightState {
     /// The state at `today`, with nothing pending.
     #[must_use]
-    pub fn new(today: Date) -> Self {
+    pub(crate) fn new(today: Date) -> Self {
         Self {
             last_seen: today,
             pending: false,
@@ -43,7 +43,7 @@ impl MidnightState {
 
     /// The state after a startup at `today` whose split wrote `split_days`.
     #[must_use]
-    pub fn after_startup(today: Date, split_days: Vec<WorkDay>) -> Self {
+    pub(crate) fn after_startup(today: Date, split_days: Vec<WorkDay>) -> Self {
         Self {
             split_days,
             ..Self::new(today)

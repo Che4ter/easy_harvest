@@ -1,4 +1,5 @@
 use super::banner::Notice;
+use super::entry_save::{CreatedEntry, SaveRequest};
 use super::project_tracking::visible_and_hidden_cards;
 use super::tasks::{
     compute_budget_summaries, dedup_entries_by_id, load_project_cache, on_blocking_pool,
@@ -1272,7 +1273,7 @@ fn remove_member_clears_stats_and_forms() {
     app.team_settings.members.push(team_member(7, "Bye"));
     app.team
         .stats
-        .insert(7, crate::app::TeamMemberStats::default());
+        .insert(7, crate::app::team::TeamMemberStats::default());
     app.team
         .adjustment_forms
         .insert(7, crate::app::OvertimeAdjustmentForm::default());

@@ -16,7 +16,7 @@ const MIDNIGHT_INPUT: &str = "24:00";
 
 /// One time field of the edit form with the stored value it was opened with.
 #[derive(Debug, Clone, Default)]
-pub struct EditField {
+pub(crate) struct EditField {
     pub input: String,
     /// The text first shown; the field is unchanged while `input` equals it.
     shown: String,
@@ -26,7 +26,7 @@ pub struct EditField {
 
 /// Which side of a span a field sets: only an end may be 24:00.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FieldKind {
+pub(crate) enum FieldKind {
     Start,
     End,
 }
@@ -34,7 +34,7 @@ pub enum FieldKind {
 impl EditField {
     /// A field showing a stored value (`HH:MM`, `24:00`), or empty.
     #[must_use]
-    pub fn opened(origin: Option<Stamp<DayEnd>>) -> Self {
+    pub(crate) fn opened(origin: Option<Stamp<DayEnd>>) -> Self {
         let shown = origin.map_or_else(String::new, |o| o.value.hh_mm());
         Self {
             input: shown.clone(),
@@ -43,9 +43,10 @@ impl EditField {
         }
     }
 
-    /// A field with typed text and no stored value: a new break, or a test.
+    /// A field with typed text and no stored value.
+    #[cfg(test)]
     #[must_use]
-    pub fn typed(text: &str) -> Self {
+    pub(crate) fn typed(text: &str) -> Self {
         Self {
             input: text.to_owned(),
             ..Self::default()
@@ -54,7 +55,7 @@ impl EditField {
 
     /// The input still reads as first shown.
     #[must_use]
-    pub fn is_unchanged(&self) -> bool {
+    pub(crate) fn is_unchanged(&self) -> bool {
         self.input == self.shown
     }
 
@@ -66,7 +67,7 @@ impl EditField {
     /// # Errors
     /// [`EditError::InvalidTimes`] (labelled by `kind`) for text that is not
     /// a time, [`EditError::SkippedByDst`] for a time a switch skips.
-    pub fn resolve(
+    pub(crate) fn resolve(
         &self,
         kind: FieldKind,
         date: Date,
@@ -126,7 +127,7 @@ impl EditField {
 
 /// The two fields of one break.
 #[derive(Debug, Clone, Default)]
-pub struct BreakFields {
+pub(crate) struct BreakFields {
     pub start: EditField,
     pub end: EditField,
     /// What a later version of the app noted for the stored break.
@@ -135,7 +136,7 @@ pub struct BreakFields {
 
 /// The work-day edit form.
 #[derive(Debug, Clone, Default)]
-pub struct WorkDayEditState {
+pub(crate) struct WorkDayEditState {
     pub edit_mode: bool,
     pub start: EditField,
     pub end: EditField,
@@ -145,7 +146,7 @@ pub struct WorkDayEditState {
 impl WorkDayEditState {
     /// The form opened on `day`, each field carrying its stored value.
     #[must_use]
-    pub fn open(day: &WorkDay) -> Self {
+    pub(crate) fn open(day: &WorkDay) -> Self {
         Self {
             edit_mode: true,
             start: EditField::opened(day.start_stamp().map(start_as_end)),
@@ -194,7 +195,7 @@ fn start_as_end(stamp: Stamp<Time>) -> Stamp<DayEnd> {
 
 /// Why an edit cannot be saved; `Display` is the banner text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EditError {
+pub(crate) enum EditError {
     InvalidTimes(Vec<&'static str>),
     EndNotAfterStart,
     InvalidBreaks,

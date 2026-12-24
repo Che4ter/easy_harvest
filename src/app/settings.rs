@@ -16,7 +16,7 @@ enum TemplateMove {
 
 /// Which "Saved" confirmations the settings page currently shows.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct SavedNotices {
+pub(crate) struct SavedNotices {
     /// The profile section was saved.
     pub profile: bool,
     /// The data folder was saved.
@@ -24,7 +24,7 @@ pub struct SavedNotices {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct SettingsFormState {
+pub(crate) struct SettingsFormState {
     /// The full-time week.
     pub weekly_hours_input: String,
     pub holidays_input: String,
@@ -58,7 +58,7 @@ const HOURS_A_WEEK: f64 = 168.0;
 
 /// Why the profile inputs were rejected. `Display` is the text the form shows.
 #[derive(Debug, thiserror::Error)]
-pub enum ProfileError {
+pub(crate) enum ProfileError {
     #[error("Invalid weekly hours (must be 1\u{2013}168)")]
     WeeklyHours,
     #[error("Invalid vacation days")]
@@ -80,7 +80,7 @@ fn parse_weekly_hours(text: &str) -> Option<f64> {
 }
 
 impl SettingsFormState {
-    pub fn new(year: i32) -> Self {
+    pub(crate) fn new(year: i32) -> Self {
         Self {
             holiday_view_year: year,
             cached_holidays: swiss_public_holidays(year),
@@ -93,7 +93,7 @@ impl SettingsFormState {
     /// # Errors
     ///
     /// - A message if the weekly hours are not a number above 0 up to 168, the holiday days are not a whole number up to 365, or the first work day is not empty and not a `DD.MM.YYYY` date in a plausible year.
-    pub fn validate_profile(&self) -> Result<ValidatedProfile, ProfileError> {
+    pub(crate) fn validate_profile(&self) -> Result<ValidatedProfile, ProfileError> {
         let weekly_hours =
             parse_weekly_hours(&self.weekly_hours_input).ok_or(ProfileError::WeeklyHours)?;
         let holidays: u32 = self
@@ -115,7 +115,7 @@ impl SettingsFormState {
 }
 
 #[derive(Debug)]
-pub struct ValidatedProfile {
+pub(crate) struct ValidatedProfile {
     pub weekly_hours: f64,
     /// Where the history of someone without one starts; any other pensum is changed in its list.
     pub first_pensum: Option<Percentage>,
@@ -128,7 +128,7 @@ pub struct ValidatedProfile {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct TemplateFormState {
+pub(crate) struct TemplateFormState {
     pub open: bool,
     pub label: String,
     pub project_query: String,
@@ -142,7 +142,7 @@ pub struct TemplateFormState {
 // ── Settings messages ───────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub enum SettingsMsg {
+pub(crate) enum SettingsMsg {
     Disconnect,
     WeeklyHoursChanged(String),
     HolidaysChanged(String),
@@ -152,7 +152,6 @@ pub enum SettingsMsg {
     CarryoverHolidayChanged(String),
     CarryoverOvertimeChanged(String),
     CarryoverSave,
-    CarryoverConfirmOverwrite,
     /// Fills the form with a typed one.
     CarryoverEdit(i32),
     CarryoverDelete(i32),
@@ -219,13 +218,6 @@ impl EasyHarvest {
             }
 
             SettingsMsg::CarryoverSave => self.on_carryover_save(),
-
-            SettingsMsg::CarryoverConfirmOverwrite => {
-                // Alias: re-dispatch CarryoverSave with the confirm flag already set.
-                // The confirm flag was already set by the first CarryoverSave attempt,
-                // so this message is only here for potential future explicit confirm buttons.
-                Task::done(Message::Settings(SettingsMsg::CarryoverSave))
-            }
 
             SettingsMsg::CarryoverEdit(year) => self.on_carryover_edit(year),
 

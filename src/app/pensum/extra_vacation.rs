@@ -12,7 +12,7 @@ const MOST_DAYS: f64 = 100.0;
 
 /// Messages of the list of extra vacation days and its form.
 #[derive(Debug, Clone)]
-pub enum ExtraVacationMsg {
+pub(crate) enum ExtraVacationMsg {
     /// Open the form: for the year of the vacation page, for a member for this year.
     Open(Person),
     Cancel,

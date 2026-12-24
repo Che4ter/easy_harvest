@@ -10,7 +10,7 @@ use easy_harvest_core::state::pensum_history::Carried;
 
 /// Bookings that one button corrects.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Group {
+pub(crate) enum Group {
     /// All whose new hours are certain.
     Sure,
     /// Those that may be right already, with the same booked and correct hours.

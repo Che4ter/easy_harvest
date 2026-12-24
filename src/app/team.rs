@@ -18,7 +18,7 @@ use directory::DirectoryUser;
 // ── Sub-state ────────────────────────────────────────────────────────────────
 
 #[derive(Clone)]
-pub struct TeamMemberForm {
+pub(crate) struct TeamMemberForm {
     pub name_input: String,
     pub id_input: String,
     /// The pensum the member's history starts with.
@@ -45,7 +45,7 @@ impl Default for TeamMemberForm {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct TeamMemberStats {
+pub(crate) struct TeamMemberStats {
     /// The number of the newest request; an earlier one may answer later.
     request: u64,
     pub year_balance: Option<YearBalance>,
@@ -55,7 +55,7 @@ pub struct TeamMemberStats {
 }
 
 #[derive(Default)]
-pub struct TeamPageState {
+pub(crate) struct TeamPageState {
     pub add_form: TeamMemberForm,
     pub stats: HashMap<i64, TeamMemberStats>,
     pub adjustment_forms: HashMap<i64, OvertimeAdjustmentForm>,
@@ -83,7 +83,7 @@ impl std::fmt::Debug for TeamPageState {
 }
 
 impl TeamPageState {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 }
@@ -91,7 +91,7 @@ impl TeamPageState {
 // ── Messages ─────────────────────────────────────────────────────────────────
 
 #[derive(Clone)]
-pub enum TeamMsg {
+pub(crate) enum TeamMsg {
     /// Re-fetch current-year stats for every roster member.
     Refresh,
     /// With the number of the request.

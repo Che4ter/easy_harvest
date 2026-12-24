@@ -14,7 +14,7 @@ use easy_harvest_core::time::Date;
 
 /// When somebody started at the company.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Since {
+pub(crate) enum Since {
     /// Not answered yet.
     #[default]
     Open,

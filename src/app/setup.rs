@@ -26,10 +26,10 @@ use preview::PreviewInputs;
 
 pub(crate) use look::FolderState;
 pub(super) use look::unfinished;
-pub use preview::Balance;
+pub(crate) use preview::Balance;
 pub(crate) use preview::Preview;
 pub(super) use question::FiguresOf;
-pub use start::Since;
+pub(crate) use start::Since;
 pub(crate) use start::{StartField, StartForm};
 pub(crate) use work::{VacationTask, Work};
 
@@ -45,7 +45,7 @@ mod work;
 
 /// A page of the setup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SetupStep {
+pub(crate) enum SetupStep {
     /// Where the data is stored.
     Folder,
     /// The token.
@@ -81,7 +81,7 @@ pub(crate) enum SetupReason {
 
 /// The task somebody books vacation on.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum TaskChoice {
+pub(crate) enum TaskChoice {
     /// Not answered yet.
     #[default]
     Open,
@@ -174,7 +174,7 @@ pub(super) struct SetupStart {
 }
 
 #[derive(Debug, Clone)]
-pub enum SetupMsg {
+pub(crate) enum SetupMsg {
     /// The orange button.
     Next,
     /// The settings of the folder are gone for good.

@@ -10,7 +10,7 @@ use easy_harvest_core::state::settings::UpdateChannel;
 use crate::app::{EasyHarvest, Message, UpdateState};
 
 /// The "Receive test versions" toggle with its caption, or a note while updates are switched off.
-pub fn section(state: &EasyHarvest) -> Element<'_, Message> {
+pub(crate) fn section(state: &EasyHarvest) -> Element<'_, Message> {
     let content = if matches!(state.update_state, UpdateState::SwitchedOff) {
         text("Updates are managed by your IT.")
             .font(FONT_REGULAR)

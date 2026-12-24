@@ -160,7 +160,7 @@ pub(super) struct VacationBooking {
 
 /// Why a range was not booked. The form asks again only for days already booked.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum VacationBookingError {
+pub(crate) enum VacationBookingError {
     #[error(
         "Vacation is already booked on {}. Press \"Book anyway\" to add it a second time.",
         swiss_list(.0)

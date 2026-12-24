@@ -46,7 +46,7 @@ pub(super) struct Correction {
 
 /// What Harvest answered to one step of a correction.
 #[derive(Debug, Clone)]
-pub enum CorrectionStep {
+pub(crate) enum CorrectionStep {
     /// Whether the next booking is still as it was listed.
     Read(Result<bool, String>),
     /// The change of the booking.
@@ -55,7 +55,7 @@ pub enum CorrectionStep {
 
 /// Why the change of a booking failed.
 #[derive(Debug, Clone)]
-pub struct FailedChange {
+pub(crate) struct FailedChange {
     cause: String,
     /// Harvest may have changed it all the same.
     is_unknown: bool,

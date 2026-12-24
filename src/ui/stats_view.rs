@@ -13,7 +13,7 @@ use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::stats::MonthSummary;
 use easy_harvest_core::time::Date;
 
-pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
+pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.overtime_year;
 
     let content: Element<Message> = if state.loading {

@@ -21,7 +21,7 @@ use crate::app::{
 };
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit, Segment};
 
-pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
+pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let pt = &state.project_tracking;
     let year = pt.year;
     let any_loading = state.loading || pt.managed_load == ManagedLoad::Loading;

@@ -1,8 +1,9 @@
+use crate::app::entry_save::{CreatedEntry, SaveRequest};
 use crate::app::harvest_stub::{NOBODY, connected, entry, entry_msg};
 use crate::app::tests::team_member;
 use crate::app::{
-    BillableMsg, Clock, CreatedEntry, EasyHarvest, EntryMsg, Message, NavMsg, Page,
-    ProjectTrackingMsg, SaveError, SaveRequest, SettingsMsg, VacationMsg, WorkDayMsg,
+    BillableMsg, Clock, EasyHarvest, EntryMsg, Message, NavMsg, Page, ProjectTrackingMsg,
+    SaveError, SettingsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};

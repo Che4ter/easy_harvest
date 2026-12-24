@@ -6,7 +6,7 @@ use easy_harvest_core::budget_split::{managed_hour_budgets, personal_hour_budget
 
 /// What came of asking Harvest for the budgets.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum ManagedLoad {
+pub(crate) enum ManagedLoad {
     /// Nothing was asked for, or the user is not known yet.
     #[default]
     NotLoaded,

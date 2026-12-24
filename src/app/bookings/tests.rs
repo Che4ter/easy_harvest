@@ -1,11 +1,11 @@
 use super::super::drawn::{drawn_on, shown, texts_in};
+use super::super::entry_save::{CreatedEntry, SaveRequest};
 use super::super::harvest_stub::{
     Log, NOBODY, Request, assignment, connected, entry_list, finish, messages, run, stub,
 };
 use super::super::tests::team_member;
 use super::super::{
-    Clock, CreatedEntry, EntryMsg, NavMsg, ProjectTrackingMsg, SaveError, SaveRequest, SettingsMsg,
-    VacationMsg, WorkDayMsg,
+    Clock, EntryMsg, NavMsg, ProjectTrackingMsg, SaveError, SettingsMsg, VacationMsg, WorkDayMsg,
 };
 use super::*;
 use easy_harvest_core::budget_split::ManagedBudget;

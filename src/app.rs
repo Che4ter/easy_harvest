@@ -1,5 +1,5 @@
 use iced::widget::{button, container, row, text};
-use iced::{self, Color, Element, Subscription, Task, Theme, font, keyboard, window};
+use iced::{self, Color, Element, Subscription, Task, Theme, keyboard, window};
 
 use crate::ui::{
     ACCENT, BACKGROUND, DANGER, SUCCESS, TEXT_PRIMARY, billable_view, bookings_view, day_view,
@@ -68,7 +68,8 @@ mod stats;
 mod stores;
 mod subscription;
 
-pub use clock::{Clock, system_now};
+pub(crate) use clock::Clock;
+pub use clock::system_now;
 mod tasks;
 mod team;
 mod unsubmitted_warning;
@@ -83,59 +84,54 @@ mod work_day;
 mod work_day_edit;
 mod work_day_save;
 
-pub use assignments::AssignmentsLoad;
-pub use billable::{BillableMsg, BillablePageState, BillableSummary};
-pub use booked_hours::BookingState;
-pub use bookings::{
-    BookingsMsg, BookingsPageState, Load, Period, PeriodError, PersonChoice, Whose,
-};
-pub use budget_form::BudgetForm;
+pub(crate) use assignments::AssignmentsLoad;
+pub(crate) use billable::{BillableMsg, BillablePageState, BillableSummary};
+pub(crate) use booked_hours::BookingState;
+pub(crate) use bookings::{BookingsMsg, BookingsPageState, Load, Period, PersonChoice, Whose};
+pub(crate) use budget_form::BudgetForm;
 use connect::Hosts;
 pub(crate) use connect::{ConnectForm, TOKEN_INPUT_ID};
-pub use connect::{ConnectMsg, CurrentUserInfo};
+pub(crate) use connect::{ConnectMsg, CurrentUserInfo};
 pub(crate) use entries::template_choice_message;
-pub use entries::{EntryForm, EntryMsg};
-pub use entry_save::{CreatedEntry, SaveError, SaveRequest};
-pub use leaving::{Change, LeavingMsg};
-pub use managed_budgets::ManagedLoad;
-pub use midnight::MidnightState;
+pub(crate) use entries::{EntryForm, EntryMsg};
+pub(crate) use entry_save::SaveError;
+pub(crate) use leaving::{Change, LeavingMsg};
+pub(crate) use managed_budgets::ManagedLoad;
+pub(crate) use midnight::MidnightState;
 pub(crate) use pensum::{ExtraVacationForm, ListedPensum, PensumEffect, PensumForm};
-pub use pensum::{
-    ExtraVacationMsg, ListEntry, PensumFormError, PensumMsg, PensumState, Row as PensumRow,
-};
-pub use pensum_follow_up::{CorrectionStep, Group};
-pub use person::Person;
+pub(crate) use pensum::{ExtraVacationMsg, ListEntry, PensumMsg, PensumState, Row as PensumRow};
+pub(crate) use pensum_follow_up::{CorrectionStep, Group};
+pub(crate) use person::Person;
 pub(crate) use profile::percentage_text;
 pub(crate) use project_choice::{Offered, project_label, project_name};
-pub use project_tracking::{
+pub(crate) use project_tracking::{
     BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };
 pub(crate) use project_tracking::{budget_preview, managed_card_title};
 pub(crate) use report::{full_text, report, without_full_stop};
-pub use running_timer::RunningSince;
-pub use settings::SettingsMsg;
-pub use settings::{SavedNotices, SettingsFormState, TemplateFormState, ValidatedProfile};
-pub use settings_save::SettingsWrites;
-pub use setup::SetupMsg;
+pub(crate) use running_timer::RunningSince;
+pub(crate) use settings::SettingsMsg;
+pub(crate) use settings::{SettingsFormState, TemplateFormState, ValidatedProfile};
+pub(crate) use settings_save::SettingsWrites;
+pub(crate) use setup::SetupMsg;
 use setup::SetupState;
-pub use setup::{Balance, Since, TaskChoice};
 pub(crate) use setup::{FolderState, Preview, SetupStep, StartField, VacationTask, Work};
+pub(crate) use setup::{Since, TaskChoice};
 #[cfg(test)]
 use startup::StartupStores;
 pub(crate) use startup::{append_banner, append_problem_banner};
 use startup::{
     initial_settings_form, join_notices, load_credentials, load_start, load_startup_stores,
 };
-pub use stats::{OvertimeAdjustmentForm, StatsMsg};
-pub use team::{TeamMemberForm, TeamMemberStats, TeamMsg, TeamPageState};
-pub use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
-pub use update::{DatePickerState, NavMsg};
-pub use update_check::{UpdateCheck, UpdateSchedule, UpdateState};
-pub use vacation::{VacationForm, VacationMsg, VacationPageState, VacationSummary};
-pub use vacation_booking::VacationBookingError;
+pub(crate) use stats::{OvertimeAdjustmentForm, StatsMsg};
+pub(crate) use team::{TeamMsg, TeamPageState};
+pub(crate) use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
+pub(crate) use update::{DatePickerState, NavMsg};
+pub(crate) use update_check::{UpdateCheck, UpdateSchedule, UpdateState};
+pub(crate) use vacation::{VacationForm, VacationMsg, VacationPageState, VacationSummary};
 pub(crate) use vacation_task::{SETTINGS_PAGE_ID, VACATION_TASK_SEARCH_ID};
-pub use work_day::WorkDayMsg;
-pub use work_day_edit::WorkDayEditState;
+pub(crate) use work_day::WorkDayMsg;
+pub(crate) use work_day_edit::WorkDayEditState;
 
 #[cfg(test)]
 mod tests;
@@ -143,7 +139,7 @@ mod tests;
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Page {
+pub(crate) enum Page {
     Settings,
     Day,
     Stats,
@@ -157,10 +153,7 @@ pub enum Page {
 // ── Message ───────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub enum Message {
-    // Font loading
-    FontLoaded(Result<(), font::Error>),
-
+pub(crate) enum Message {
     // Navigation / Date picker
     Nav(NavMsg),
 
@@ -258,7 +251,7 @@ pub enum Message {
 
 /// Whether the main window is shown and whether a tray icon can bring it back.
 #[derive(Debug, Clone, Copy)]
-pub struct WindowState {
+pub(crate) struct WindowState {
     /// The tray icon exists, so closing the window hides it instead of quitting.
     pub tray_available: bool,
     /// The window is on screen; the clock tick runs faster while it is.
@@ -288,7 +281,7 @@ impl WindowState {
     }
 }
 
-pub struct EasyHarvest {
+pub(crate) struct EasyHarvest {
     pub page: Page,
     /// Source of the current time; `now` and `now_stamp` are refreshed from it
     /// at the top of every `update`.
@@ -677,7 +670,9 @@ impl EasyHarvest {
     /// `None` both when not impersonating and when `self.impersonating`
     /// points at an id no longer present in the roster (defensive; the
     /// Team tab only ever dispatches `ImpersonationStart` with a live id).
-    pub fn impersonated_member(&self) -> Option<&easy_harvest_core::state::team::TeamMember> {
+    pub(crate) fn impersonated_member(
+        &self,
+    ) -> Option<&easy_harvest_core::state::team::TeamMember> {
         self.impersonating
             .and_then(|id| self.team_settings.member(id))
     }

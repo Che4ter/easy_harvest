@@ -22,7 +22,7 @@ paths:
 ## Crates and modules
 
 - **RSDESIGN-09** `main.rs` only wires up platform setup and the app's run function. *(review: does main.rs hold logic?)*
-- **RSDESIGN-10** `lib.rs` exports `pub` only what `main.rs` and `tests/` use; everything else is `pub(crate)`. *(check: unreachable_pub)*
+- **RSDESIGN-10** `lib.rs` exports `pub` only what `main.rs` and `tests/` use; everything else is `pub(crate)`. *(check: tests/structure, `open-modules`, without which unreachable_pub sees nothing; unreachable_pub)*
 - **RSDESIGN-11** A stateful type with an invariant keeps its fields private behind methods; plain data types may keep `pub` fields. *(review: can a caller break the invariant by writing a field?)*
 - **RSDESIGN-12** Public function signatures take and return plain types, not `Rc`, `Arc` or `Box`, unless shared ownership is the point. *(review: does the wrapper leak an ownership choice?)*
 - **RSDESIGN-13** A crate that reads `env!("CARGO_PKG_VERSION")` inherits `version.workspace = true` or gets the value from the app crate. *(test: `user_agent_carries_app_version` in `tests/harvest_user_agent.rs`)*

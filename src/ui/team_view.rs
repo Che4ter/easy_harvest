@@ -9,7 +9,7 @@ use super::{
 use crate::app::{EasyHarvest, Message, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
 
-pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
+pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.now.date().year();
 
     if state.team_settings.members.is_empty() {

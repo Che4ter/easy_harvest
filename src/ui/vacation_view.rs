@@ -23,7 +23,7 @@ const PLANNED_COLOR: Color = Color {
     a: 1.0,
 };
 
-pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
+pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.vacation.year;
 
     let impersonating = state.impersonating.is_some();

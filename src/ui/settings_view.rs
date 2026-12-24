@@ -16,7 +16,7 @@ use crate::app::{
     AssignmentsLoad, EasyHarvest, EntryMsg, Message, Person, SETTINGS_PAGE_ID, SettingsMsg, TeamMsg,
 };
 
-pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
+pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     if let Some(step) = state.setup_step() {
         return setup_view::view(state, step);
     }

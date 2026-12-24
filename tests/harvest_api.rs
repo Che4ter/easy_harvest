@@ -18,7 +18,7 @@ use easy_harvest_store::token;
 
 /// Today's date on the local wall clock (live tests need the real day).
 fn today() -> Date {
-    easy_harvest::app::system_now().to_local().date()
+    easy_harvest::system_now().to_local().date()
 }
 
 /// 8 hours a day.
@@ -768,7 +768,7 @@ async fn test_month_summaries_match_ytd_total() {
     for (month, m) in (1_u32..).zip(months.iter()) {
         println!(
             "  {:>3}: booked={:.2}h  expected={:.2}h  delta={:+.2}h",
-            easy_harvest::ui::month_abbr(month),
+            easy_harvest::month_abbr(month),
             m.total_hours,
             m.expected_hours,
             m.balance_hours

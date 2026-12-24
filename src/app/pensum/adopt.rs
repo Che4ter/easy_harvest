@@ -96,7 +96,7 @@ impl FoundHistory {
 
 /// The pensum history and what is known about the files around it.
 #[derive(Debug)]
-pub struct PensumState {
+pub(crate) struct PensumState {
     /// In place of a history that cannot be used there is only the reason, so no save can write
     /// it. Changed and saved only by `EasyHarvest::change_history`.
     pub(super) history: Result<Tracked<PensumHistory>, HistoryProblem>,

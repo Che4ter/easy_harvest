@@ -68,7 +68,7 @@ impl Place {
 
 /// What a look into a folder has found.
 #[derive(Clone)]
-pub struct Look {
+pub(crate) struct Look {
     pub(super) dir: PathBuf,
     pub(super) state: FolderState,
     pub(super) settings: Option<Settings>,

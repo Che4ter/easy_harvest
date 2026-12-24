@@ -19,27 +19,28 @@ use tracing_subscriber::{Layer, fmt, registry};
 
 /// Daily log files kept: two weeks cover the time between a problem and its
 /// bug report, and the files stay small because the app logs little.
-pub const LOG_FILES_KEPT: usize = 14;
+pub(crate) const LOG_FILES_KEPT: usize = 14;
 
 /// The notice `error_banner` shows when the log folder is inside the data folder.
-pub const LOGGING_OFF_NOTICE: &str = "Logging is off: the log folder is inside the data folder.";
+pub(crate) const LOGGING_OFF_NOTICE: &str =
+    "Logging is off: the log folder is inside the data folder.";
 
 /// The operating system families that keep their logs in different places.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Os {
+pub(crate) enum Os {
     Linux,
     Windows,
-    MacOs,
+    Mac,
 }
 
 impl Os {
     /// The family this binary was built for.
     #[must_use]
-    pub const fn current() -> Self {
+    pub(crate) const fn current() -> Self {
         if cfg!(target_os = "windows") {
             Self::Windows
         } else if cfg!(target_os = "macos") {
-            Self::MacOs
+            Self::Mac
         } else {
             Self::Linux
         }
@@ -53,7 +54,7 @@ impl Os {
 /// roaming one), macOS the cache directory (it has no state directory, and its
 /// local data directory is the parent of the default data directory).
 #[must_use]
-pub fn log_dir_for(
+pub(crate) fn log_dir_for(
     os: Os,
     state_dir: Option<PathBuf>,
     data_local_dir: Option<PathBuf>,
@@ -62,14 +63,14 @@ pub fn log_dir_for(
     let base = match os {
         Os::Linux => state_dir,
         Os::Windows => data_local_dir,
-        Os::MacOs => cache_dir,
+        Os::Mac => cache_dir,
     }?;
     Some(base.join("easy_harvest").join("logs"))
 }
 
 /// The log directory of this machine.
 #[must_use]
-pub fn log_dir() -> Option<PathBuf> {
+pub(crate) fn log_dir() -> Option<PathBuf> {
     log_dir_for(
         Os::current(),
         dirs::state_dir(),
@@ -84,7 +85,7 @@ pub fn log_dir() -> Option<PathBuf> {
 /// not exist yet (the log folder on first run) is resolved through its nearest
 /// existing ancestor. On Windows the comparison ignores case.
 #[must_use]
-pub fn is_inside(log_dir: &Path, data_dir: &Path) -> bool {
+pub(crate) fn is_inside(log_dir: &Path, data_dir: &Path) -> bool {
     fn resolved(path: &Path) -> PathBuf {
         let mut rest = Vec::new();
         let mut head = path;
@@ -114,7 +115,7 @@ pub fn is_inside(log_dir: &Path, data_dir: &Path) -> bool {
 
 /// A writer factory that drops everything once its switch is turned off.
 #[derive(Debug, Clone)]
-pub struct Switchable<M> {
+pub(crate) struct Switchable<M> {
     inner: M,
     on: Arc<AtomicBool>,
 }
@@ -122,14 +123,14 @@ pub struct Switchable<M> {
 impl<M> Switchable<M> {
     /// Wraps `inner`; writes go through while `on` holds `true`.
     #[must_use]
-    pub const fn new(inner: M, on: Arc<AtomicBool>) -> Self {
+    pub(crate) const fn new(inner: M, on: Arc<AtomicBool>) -> Self {
         Self { inner, on }
     }
 }
 
 /// The writer [`Switchable`] hands out.
 #[derive(Debug)]
-pub enum Gated<W> {
+pub(crate) enum Gated<W> {
     On(W),
     Off,
 }
@@ -164,7 +165,7 @@ impl<'a, M: MakeWriter<'a>> MakeWriter<'a> for Switchable<M> {
 
 /// The running log setup: where the file is and whether it is still written.
 #[derive(Debug)]
-pub struct Logging {
+pub(crate) struct Logging {
     dir: Option<PathBuf>,
     on: Arc<AtomicBool>,
     /// The log folder is inside the data folder: the notice is due.
@@ -191,7 +192,7 @@ impl Logging {
     /// (the data folder from the bootstrap config) or cannot be written. Never
     /// panics: without a file the app runs without a log.
     #[must_use]
-    pub fn start(data_dir: &Path) -> Self {
+    pub(crate) fn start(data_dir: &Path) -> Self {
         Self::start_in(log_dir(), data_dir)
     }
 
@@ -218,7 +219,7 @@ impl Logging {
 
     /// The line for the settings page when no log could be started.
     #[must_use]
-    pub fn problem(&self) -> Option<String> {
+    pub(crate) fn problem(&self) -> Option<String> {
         let reason = self.failed.as_ref()?;
         let place = self
             .dir
@@ -234,7 +235,7 @@ impl Logging {
     /// Checks the log directory against the data folder the settings name and
     /// switches the log off if it lies inside. Returns the notice to show when
     /// the log is off for that reason (now or at the first check).
-    pub fn check_data_dir(&mut self, data_dir: &Path) -> Option<&'static str> {
+    pub(crate) fn check_data_dir(&mut self, data_dir: &Path) -> Option<&'static str> {
         if self.dir.as_deref().is_some_and(|d| is_inside(d, data_dir)) {
             self.inside_data_dir = true;
             self.on.store(false, Ordering::Relaxed);
@@ -376,7 +377,7 @@ mod tests {
             p!("/local/easy_harvest/logs")
         );
         assert_eq!(
-            log_dir_for(Os::MacOs, state, local, cache),
+            log_dir_for(Os::Mac, state, local, cache),
             p!("/cache/easy_harvest/logs")
         );
     }
@@ -384,7 +385,7 @@ mod tests {
     #[test]
     fn log_dir_is_none_when_the_needed_directory_is_unknown() {
         // Only the directory of the OS counts: macOS has no state directory.
-        assert_eq!(log_dir_for(Os::MacOs, None, p!("/l"), None), None);
+        assert_eq!(log_dir_for(Os::Mac, None, p!("/l"), None), None);
         assert_eq!(log_dir_for(Os::Linux, None, p!("/l"), p!("/c")), None);
         assert_eq!(log_dir_for(Os::Windows, p!("/s"), None, p!("/c")), None);
     }

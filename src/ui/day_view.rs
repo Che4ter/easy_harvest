@@ -29,7 +29,7 @@ fn template_chip_border() -> iced::Border {
     }
 }
 
-pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
+pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let header = date_header(state);
     let body: Element<Message> = if state.entry_form.is_some() {
         entry_form_view(state)

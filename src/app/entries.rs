@@ -8,7 +8,7 @@ use super::{
 // ── Entry form ──────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub struct EntryForm {
+pub(crate) struct EntryForm {
     /// None = create new; Some(id) = editing existing
     pub editing_id: Option<i64>,
     pub project_query: String,
@@ -36,7 +36,7 @@ pub struct EntryForm {
 }
 
 impl EntryForm {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             editing_id: None,
             project_query: String::new(),
@@ -54,7 +54,7 @@ impl EntryForm {
     }
 
     /// The form for `entry`, which stands at `hours` now.
-    pub fn for_entry(
+    pub(crate) fn for_entry(
         entry: &TimeEntry,
         hours: f64,
         options: &[easy_harvest_core::state::favorites::ProjectOption],
@@ -112,7 +112,7 @@ pub(super) fn entry_hours(input: &str, start_timer: bool) -> Result<Option<f64>,
 // ── Entries / Timer ──────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub enum EntryMsg {
+pub(crate) enum EntryMsg {
     Loaded(u64, Result<Vec<TimeEntry>, String>),
     /// The running-timer lookup for today's view.
     RunningLoaded(u64, Result<Option<RunningSince>, String>),

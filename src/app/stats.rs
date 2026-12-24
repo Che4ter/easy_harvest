@@ -5,7 +5,7 @@ use easy_harvest_core::time::Date;
 // ── Overtime adjustment form ────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Default)]
-pub struct OvertimeAdjustmentForm {
+pub(crate) struct OvertimeAdjustmentForm {
     pub date_input: String,
     pub hours_input: String,
     pub reason_input: String,
@@ -13,7 +13,7 @@ pub struct OvertimeAdjustmentForm {
 }
 
 #[derive(Debug)]
-pub struct ValidatedAdjustment {
+pub(crate) struct ValidatedAdjustment {
     pub date: Date,
     pub hours: f64,
     pub reason: String,
@@ -21,7 +21,7 @@ pub struct ValidatedAdjustment {
 
 /// Why an overtime adjustment form was rejected. `Display` is the text the form shows.
 #[derive(Debug, thiserror::Error)]
-pub enum AdjustmentError {
+pub(crate) enum AdjustmentError {
     #[error("Enter a valid date (DD.MM.YYYY).")]
     Date,
     #[error("Date must be in year {expected_year}.")]
@@ -38,7 +38,10 @@ impl OvertimeAdjustmentForm {
     /// # Errors
     ///
     /// - A message if the date is not `DD.MM.YYYY` or `YYYY-MM-DD`, if it lies outside `expected_year`, if the hours are not a finite number other than zero, or if the reason is empty.
-    pub fn validate(&self, expected_year: i32) -> Result<ValidatedAdjustment, AdjustmentError> {
+    pub(crate) fn validate(
+        &self,
+        expected_year: i32,
+    ) -> Result<ValidatedAdjustment, AdjustmentError> {
         let date = Date::parse_swiss(self.date_input.trim())
             .or_else(|| Date::parse_iso(self.date_input.trim()))
             .ok_or(AdjustmentError::Date)?;
@@ -67,7 +70,7 @@ impl OvertimeAdjustmentForm {
 // ── Stats messages ──────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub enum StatsMsg {
+pub(crate) enum StatsMsg {
     Refresh,
     YearPrev,
     YearNext,
