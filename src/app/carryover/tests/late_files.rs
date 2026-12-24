@@ -1,7 +1,7 @@
 //! The files of a folder that is still syncing arrive one after the other, and the app starts or
 //! looks in between. Nothing about the past changed, so every figure stays.
 
-use super::two_computers::push_adjustment;
+use super::two_computers::{push_adjustment, reduce};
 use super::*;
 use crate::app::{BootstrapConfig, MidnightState, load_startup_stores};
 
@@ -301,4 +301,48 @@ async fn a_late_history_calculates_last_year_again_as_a_start_does() {
         let start = started(dir.path(), &url, d(2025, 1, 15)).await;
         assert_eq!(carried(&late), carried(&start), "{name}");
     }
+}
+
+/// After another pensum the fields v1.13.0 reads hold what this version calculated.
+async fn assert_old_fields_follow(dir: &Path, url: &str) {
+    let mut app = started(dir, url, d(2025, 1, 30)).await;
+    change(&mut app, Person::Own, |own| reduce(own, 2023));
+    calculate(&mut app, Person::Own).await;
+    let into_2025 = stored(&app, Person::Own).carryover[&2025].overtime_hours;
+    assert!(into_2025 > 700.0, "{into_2025}");
+    let old = old_field(&app, Person::Own)[&2025].overtime_hours;
+    assert!(is_same(old, into_2025), "{old} instead of {into_2025}");
+}
+
+/// Everything is calculated with 200 hours of an adjustment, and its file does not come back.
+#[tokio::test]
+async fn older_versions_get_new_figures_also_when_the_adjustments_are_gone_for_good() {
+    let url = super::two_computers::harvest();
+    let dir = tempfile::tempdir().unwrap();
+    let mut before = app(dir.path(), &url, 2021);
+    push_adjustment(&mut before, dir.path(), Person::Own, 2021);
+    calculate(&mut before, Person::Own).await;
+    before.settings.pensum_history_since = Some(d(2025, 1, 1));
+    assert!(before.save_team_or_warn() && before.save_settings_or_warn());
+    std::fs::remove_file(dir.path().join(ADJUSTMENTS)).unwrap();
+    assert_old_fields_follow(dir.path(), &url).await;
+}
+
+/// The user's entry goes into another folder, and the file with the adjustments does not.
+#[tokio::test]
+async fn older_versions_get_new_figures_in_a_folder_that_never_had_adjustments() {
+    let url = super::two_computers::harvest();
+    let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut app = app(from.path(), &url, 2021);
+    push_adjustment(&mut app, from.path(), Person::Own, 2021);
+    calculate(&mut app, Person::Own).await;
+    app.settings.pensum_history_since = Some(d(2025, 1, 1));
+    assert!(app.save_team_or_warn() && app.save_settings_or_warn());
+    app.settings.data_dir = to.path().to_path_buf();
+    app.reload_history_for_kept_settings();
+    let jobs = app.start_carryover_jobs();
+    finish(&mut app, jobs).await;
+    assert!(!to.path().join(ADJUSTMENTS).exists());
+    assert!(app.save_team_or_warn() && app.save_settings_or_warn());
+    assert_old_fields_follow(to.path(), &url).await;
 }

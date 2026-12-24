@@ -53,11 +53,17 @@ impl JustRead {
         adjustments: AdjustmentsFile::Unknown,
     };
 
-    pub(super) const EVERYTHING: Self = Self {
-        settings: true,
-        team: true,
-        adjustments: AdjustmentsFile::Read,
-    };
+    /// As if every file that may still come had been read. One that never was there stays so.
+    fn or_in_memory(self) -> Self {
+        Self {
+            settings: true,
+            team: true,
+            adjustments: match self.adjustments {
+                AdjustmentsFile::Unknown => AdjustmentsFile::Read,
+                known => known,
+            },
+        }
+    }
 
     /// A member without own tasks has those in the settings.
     fn has_tasks_of(self, who: Person) -> bool {
@@ -327,7 +333,7 @@ impl EasyHarvest {
     /// Whether a result of `who` is wrong when everything in memory counts, also what could not be
     /// read lately.
     pub(super) fn is_outdated_in_memory(&self, who: Person) -> bool {
-        let inputs = self.inputs_with(who, JustRead::EVERYTHING);
+        let inputs = self.inputs_with(who, self.pensum.read.or_in_memory());
         let this_year = self.now.date().year();
         inputs.is_some_and(|inputs| inputs.outdated_from(this_year).is_some())
     }
