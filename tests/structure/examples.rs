@@ -150,22 +150,17 @@ fn a_function_of_81_lines_counts_without_its_comments() {
 }
 
 #[test]
-fn a_line_over_800_counts_in_the_code_or_in_the_tests() {
+fn each_50_lines_over_800_count_in_the_code_or_in_the_tests() {
     let lines = |n| "// a line\n".repeat(n);
     let file = |code, tests| {
         let tests = lines(tests);
         format!("{}#[cfg(test)]\nmod tests {{\n{tests}}}\n", lines(code))
     };
-    for (code, tests, over) in [
-        (800, 797, 0),
-        (801, 797, 1),
-        (800, 799, 2),
-        (900, 1000, 203),
-    ] {
-        let found = count("lines-over-800", "src/x.rs", &file(code, tests));
+    for (code, tests, over) in [(800, 797, 0), (801, 797, 1), (800, 847, 1), (850, 848, 2)] {
+        let found = count("long-files", "src/x.rs", &file(code, tests));
         assert_eq!(found, over, "{code} {tests}");
     }
-    let found = places("lines-over-800", &[("tests/it.rs", &lines(802))]);
+    let found = places("long-files", &[("tests/it.rs", &lines(851))]);
     assert_eq!(found, ["tests/it.rs", "tests/it.rs"]);
 }
 

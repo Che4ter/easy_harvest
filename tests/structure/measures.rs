@@ -83,8 +83,8 @@ pub(crate) const LIMITS: [Measure; 17] = [
         instead: "Give each part a function of its own. At 0 (then the tests too): `too-many-lines-threshold = 80` in both clippy.toml, and this line goes.",
     },
     Measure {
-        name: "lines-over-800",
-        counts: lines_over_800,
+        name: "long-files",
+        counts: long_files,
         instead: "Split the file, or its tests, by topic (RSDESIGN-15).",
     },
     Measure {
@@ -440,8 +440,13 @@ fn long_functions(all: &[Facts<'_>]) -> Vec<Place> {
     functions(all, |function| function.lines > LONGEST_FUNCTION)
 }
 
-fn lines_over_800(all: &[Facts<'_>]) -> Vec<Place> {
-    let over = |f: &Facts<'_>| f.source.lines.saturating_sub(LONGEST_FILE);
+/// One for each 50 lines over the limit that a file has begun: a changed test in a long file may
+/// need a line more, a new one belongs elsewhere.
+fn long_files(all: &[Facts<'_>]) -> Vec<Place> {
+    let over = |f: &Facts<'_>| {
+        let lines = f.source.lines.saturating_sub(LONGEST_FILE);
+        lines.div_ceil(50)
+    };
     let places = all.iter().map(|f| vec![f.source.path.clone(); over(f)]);
     places.flatten().collect()
 }

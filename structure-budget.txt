@@ -14,7 +14,7 @@ bool-structs 7 1
 bool-functions 9 0
 many-arguments 9 0
 long-functions 9 0
-lines-over-800 6282 0
+long-files 131 0
 dates-as-text 16 0
 system-branches 41 10
 unused-public 41 0
