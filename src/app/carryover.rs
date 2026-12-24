@@ -10,8 +10,8 @@ use tokio::sync::Semaphore;
 
 use super::pensum::{
     AdjustmentsFile, Arrived, Basis, HistorySaveError, JustRead, OtherFiles, entry_mut, is_same,
-    mark_everything, mark_from, mark_other_input, mark_outdated, mark_superseded, old_carryover,
-    typed_years, typed_years_of,
+    mark_everything, mark_from, mark_other_input, mark_outdated, mark_superseded, mark_years_of,
+    old_carryover, typed_years, typed_years_of,
 };
 use super::person::YearInputs;
 use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
@@ -350,11 +350,7 @@ impl EasyHarvest {
     /// that could not be saved, and the banner says why.
     pub(super) fn mark_adjusted_year(&mut self, who: Person, year: i32) -> bool {
         year >= self.now.date().year()
-            || self.change_history_or_warn(|history| {
-                if let Some(person) = entry_mut(history, who) {
-                    mark_from(person, Some(year));
-                }
-            })
+            || self.change_history_or_warn(|history| mark_years_of(history, who, Some(year)))
     }
 
     /// After that change was saved: calculates the years after a past one again and sends
@@ -590,14 +586,19 @@ impl EasyHarvest {
         self.drop_outdated_follow_up(who);
         // While bookings are corrected a job would read half of them and remove the mark; the end
         // of the correction starts one.
-        let is_too_early = who == Person::Own && self.is_correcting_bookings();
+        let is_own = who == Person::Own;
+        let is_too_early = is_own && self.is_correcting_bookings();
         if is_too_early || !self.can_change_carryover() {
             return Task::none();
         }
         let just_read = self.take_over_files_of(who);
         let today = self.now.date();
-        if !self.mark_carryovers(|h, files| mark_before_job(h, who, files, just_read, today.year()))
-        {
+        let corrected_since = self.pensum.corrected_since.take_if(|_| is_own);
+        let is_marked = self.mark_carryovers(|h, files| {
+            mark_years_of(h, who, corrected_since);
+            mark_before_job(h, who, files, just_read, today.year());
+        });
+        if !is_marked {
             return Task::none();
         }
         let Some((inputs, basis)) = self.years_to_calculate(who) else {

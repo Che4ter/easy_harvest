@@ -124,6 +124,9 @@ pub(crate) struct PensumState {
     pub(in crate::app) follow_ups: HashMap<Person, FollowUp>,
     /// Which part of a day the bookings are that the user had corrected. Not stored.
     pub(in crate::app) booked_parts: BookedParts,
+    /// The first past year with bookings that a correction changes, until a job counts them: a job
+    /// of another computer may have counted half of them. Not stored.
+    pub(in crate::app) corrected_since: Option<i32>,
 }
 
 impl PensumState {
@@ -158,6 +161,7 @@ impl PensumState {
             question: None,
             follow_ups: HashMap::new(),
             booked_parts: BookedParts::new(),
+            corrected_since: None,
         }
     }
 

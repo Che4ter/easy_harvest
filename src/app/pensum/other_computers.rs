@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use super::super::startup::{append_banner_once, remove_banner_lines};
 use super::super::{Message, Task};
-use super::marks::{JustRead, add_missing_notes, mark_from, mark_other_input, mark_outdated};
-use super::{EasyHarvest, Person, entry, entry_mut, everyone};
+use super::marks::{JustRead, add_missing_notes, mark_other_input, mark_outdated, mark_years_of};
+use super::{EasyHarvest, Person, entry, everyone};
 use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_store::NotTakenOver;
 
@@ -59,11 +59,6 @@ impl EasyHarvest {
         let shown = self.shown_pensum();
         let before = self.history_now();
         let copies = self.old_fields_with_our_pensum();
-        // The other computer calculates with bookings that are half corrected, and removes it.
-        let own_mark = self.person_pensum(Person::Own).and_then(|own| {
-            let mark = own.recalculate_from;
-            mark.filter(|_| self.is_correcting_bookings())
-        });
         let known: BTreeSet<_> = self.member_ids().collect();
         let mut just_read = JustRead {
             settings: false,
@@ -85,11 +80,10 @@ impl EasyHarvest {
             }
         }
         let files = self.other_files();
+        let corrected_since = self.pensum.corrected_since;
         let (is_known, year) = (self.pensum.settings_known, self.now.date().year());
         self.bring_pensum_up_to_date(|history| {
-            if let Some(own) = entry_mut(history, Person::Own) {
-                mark_from(own, own_mark);
-            }
+            mark_years_of(history, Person::Own, corrected_since);
             for who in everyone(history).into_iter().filter(|_| is_known) {
                 // As at a start with this history.
                 if late.is_some() && just_read.settings {

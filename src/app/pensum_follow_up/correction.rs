@@ -4,7 +4,7 @@
 
 use super::listed::{Group, open_bookings};
 use super::{BTreeMap, NOT_CONNECTED, State};
-use crate::app::pensum::{entry_mut, mark_from};
+use crate::app::pensum::mark_years_of;
 use crate::app::startup::append_banner_once;
 use crate::app::{
     EasyHarvest, HarvestClient, Message, PensumMsg, Person, Task, TimeEntry, UpdateTimeEntry,
@@ -150,14 +150,10 @@ impl EasyHarvest {
         // Marked before anything is sent: when the correction ends early, however that happens,
         // the carryovers built on these years are calculated again all the same.
         let past = Some(first_year).filter(|&year| year < self.now.date().year());
-        let is_marked = self.change_history_or_warn(|history| {
-            if let Some(own) = entry_mut(history, who) {
-                mark_from(own, past);
-            }
-        });
-        if !is_marked {
+        if !self.change_history_or_warn(|history| mark_years_of(history, who, past)) {
             return Task::none();
         }
+        self.pensum.corrected_since = past;
         for booking in &pressed {
             if let CorrectHours::Sure { was_full_day, .. } = booking.correct {
                 self.remember_part(booking, was_full_day, None);

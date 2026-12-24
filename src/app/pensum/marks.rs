@@ -236,6 +236,13 @@ pub(in crate::app) fn mark_from(person: &mut PersonPensum, year: Option<i32>) {
     person.recalculate_from = year.into_iter().chain(person.recalculate_from).min();
 }
 
+/// [`mark_from`] for `who`, if the history has them.
+pub(in crate::app) fn mark_years_of(history: &mut PensumHistory, who: Person, year: Option<i32>) {
+    if let Some(person) = entry_mut(history, who) {
+        mark_from(person, year);
+    }
+}
+
 /// Marks every year from the first known carryover on; the first work year is known too, because
 /// nothing is carried into it.
 fn mark_all_years(person: &mut PersonPensum, first_work_day: Option<Date>, old: &OldCarryover) {
