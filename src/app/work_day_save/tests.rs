@@ -1,13 +1,9 @@
 use super::*;
-use crate::app::{Message, WorkDayMsg};
+use crate::app::{Clock, Message, WorkDayMsg};
 use easy_harvest_core::state::work_day::{DayEnd, WorkDay};
-use easy_harvest_core::time::{Time, UtcOffset};
-// Only the tray test below needs them; it does not run on macOS.
-#[cfg(not(target_os = "macos"))]
-use {crate::app::Clock, easy_harvest_core::time::Timestamp};
+use easy_harvest_core::time::{Time, Timestamp, UtcOffset};
 
 /// 2025-01-15 12:00 UTC, the test instance's clock.
-#[cfg(not(target_os = "macos"))]
 const JAN15_1200: i64 = 1_736_942_400;
 
 fn d(day: u32) -> Date {
@@ -162,7 +158,6 @@ fn an_unreadable_month_file_keeps_its_bytes() {
 
 /// Start in the window and end in the tray, then the other way round: each
 /// transition keeps the day another machine wrote in between.
-#[cfg(not(target_os = "macos"))]
 #[test]
 fn transitions_keep_another_machines_day() {
     use easy_harvest_platform::tray::TrayAction;

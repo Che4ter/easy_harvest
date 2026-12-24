@@ -109,7 +109,6 @@ impl EasyHarvest {
 
     fn on_tick(&mut self) -> Task<Message> {
         self.recheck_split();
-        #[cfg(not(target_os = "macos"))]
         self.sync_tray_phase();
         let update = self.check_for_update_when_due();
         let carryover = self.try_failed_jobs_again();
@@ -195,7 +194,6 @@ impl EasyHarvest {
                 );
             }
         }
-        #[cfg(not(target_os = "macos"))]
         self.sync_tray_phase();
     }
 
@@ -227,7 +225,6 @@ impl EasyHarvest {
                 "Nothing was saved: this work day was changed on another computer. Its times are shown now; correct them and save again.".to_owned(),
             );
         }
-        #[cfg(not(target_os = "macos"))]
         self.sync_tray_phase();
         Task::none()
     }

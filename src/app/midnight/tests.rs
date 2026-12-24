@@ -385,17 +385,16 @@ fn tray_transition_while_pending_discards_the_edit_then_ends_today() {
 }
 
 #[test]
-#[cfg(not(target_os = "macos"))]
 fn tray_phase_follows_the_split() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = started_jan14(dir.path());
     app.clock = at_utc(d(2025, 1, 14), 23, 30);
     send(&mut app, WorkDayMsg::StartBreak);
-    *app.tray_phase.lock().unwrap() = Some(WorkPhase::NotStarted);
+    app.tray.as_ref().unwrap().show(Some(WorkPhase::NotStarted));
     app.clock = fixed(JAN15_0030);
     // Any message reads the clock; this one does not sync the tray itself.
     drop(app.update(Message::TabPressed { shift: false }));
-    assert_eq!(*app.tray_phase.lock().unwrap(), Some(WorkPhase::OnBreak));
+    assert_eq!(app.tray.as_ref().unwrap().phase(), Some(WorkPhase::OnBreak));
 }
 
 #[test]
@@ -694,7 +693,6 @@ fn started_after_gap(dir: &Path, open: Date, today: Date) -> EasyHarvest {
     app.midnight = MidnightState::after_startup(today, stores.split_days);
     app.work_day_store = stores.work_day_store;
     (app.now_stamp, app.zone, app.now) = app.clock.read();
-    #[cfg(not(target_os = "macos"))]
     app.sync_tray_phase();
     app
 }
@@ -706,8 +704,7 @@ fn startup_across_months_keeps_the_split_days(open: Date, today: Date) {
     let mut app = started_after_gap(dir.path(), open, today);
     let day = app.work_day_store.get(today).unwrap();
     assert_eq!(day.start_time, Some(t(0, 0)));
-    #[cfg(not(target_os = "macos"))]
-    assert_eq!(*app.tray_phase.lock().unwrap(), Some(WorkPhase::Working));
+    assert_eq!(app.tray.as_ref().unwrap().phase(), Some(WorkPhase::Working));
     send(&mut app, WorkDayMsg::End);
 
     let store = disk(dir.path(), today);

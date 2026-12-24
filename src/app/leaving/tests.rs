@@ -5,7 +5,7 @@ use super::super::harvest_stub::{
 use super::super::vacation_booking::VacationBookingError;
 use super::super::{
     EntryMsg, ExtraVacationMsg, NavMsg, Person, ProjectTrackingMsg, SaveError, SettingsMsg,
-    StatsMsg, TeamMsg, VacationMsg, WorkDayMsg,
+    StatsMsg, TeamMsg, VacationMsg, WindowState, WorkDayMsg,
 };
 use super::*;
 use crate::app::drawn::{click, double_click, shown};
@@ -396,6 +396,32 @@ async fn a_hidden_tray_or_none_ends_the_app_with_its_window() {
     assert!(!exits(app.update(Message::WindowCloseRequested(id))));
     drop(app.update(Message::TrayUnavailable));
     assert!(app.window_id.is_some(), "nobody could open it again");
+}
+
+/// Whether the window that `task` opens closes without asking the app.
+fn closes_by_itself(task: Task<Message>) -> bool {
+    let mut actions = iced_runtime::task::into_stream(task).unwrap();
+    while let Some(Some(action)) = actions.next().now_or_never() {
+        if let Action::Window(Window::Open(_, settings, _)) = action {
+            return settings.exit_on_close_request;
+        }
+    }
+    panic!("no window was opened")
+}
+
+#[tokio::test]
+async fn only_with_a_tray_the_app_is_asked_before_its_window_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    assert!(!closes_by_itself(app.open_window_and_start_load()));
+    app.window_id = None;
+    assert!(!closes_by_itself(app.open_window_if_closed()));
+
+    app.tray = None;
+    assert!(!WindowState::at_start(false).tray_available);
+    assert!(closes_by_itself(app.open_window_and_start_load()));
+    app.window_id = None;
+    assert!(closes_by_itself(app.open_window_if_closed()));
 }
 
 fn request() -> SaveRequest {

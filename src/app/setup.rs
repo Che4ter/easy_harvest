@@ -303,7 +303,6 @@ impl EasyHarvest {
         }
         self.apply_token_load(loaded);
         self.open_setup(start);
-        #[cfg(not(target_os = "macos"))]
         self.sync_tray_phase();
     }
 
@@ -482,7 +481,6 @@ impl EasyHarvest {
         }
         self.recompute_expected_hours();
         self.page = Page::Day;
-        #[cfg(not(target_os = "macos"))]
         self.sync_tray_phase();
         if self.harvest_user_id.is_some() {
             self.load_for_user()

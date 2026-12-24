@@ -12,12 +12,10 @@ use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::templates::{TemplateChoice, Templates};
-#[cfg(not(target_os = "macos"))]
-use easy_harvest_core::state::work_day::WorkPhase;
 use easy_harvest_core::stats::YearBalance;
 use easy_harvest_core::time::{Date, LocalDateTime, Timestamp, Zone};
 use easy_harvest_harvest::client::HarvestClient;
-use easy_harvest_platform::autostart;
+use easy_harvest_platform::{autostart, tray};
 use easy_harvest_store::bootstrap::{BootstrapConfig, company_folder};
 use easy_harvest_store::persistence::WorkDayStore;
 use easy_harvest_store::{Seen, Tracked};
@@ -124,6 +122,7 @@ use startup::{
     initial_settings_form, join_notices, load_credentials, load_start, load_startup_stores,
 };
 pub(crate) use stats::{OvertimeAdjustmentForm, StatsMsg};
+use subscription::TrayLink;
 pub(crate) use team::{TeamMsg, TeamPageState};
 pub(crate) use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
 pub(crate) use update::{DatePickerState, NavMsg};
@@ -271,10 +270,10 @@ fn runs_on_wayland() -> bool {
 }
 
 impl WindowState {
-    /// Assumes that the tray works on Linux and Windows, until its subscription says otherwise.
-    fn at_start() -> Self {
+    /// Assumes that the tray works where there is one, until its subscription says otherwise.
+    fn at_start(has_tray: bool) -> Self {
         Self {
-            tray_available: cfg!(not(target_os = "macos")),
+            tray_available: has_tray,
             visible: true,
             can_come_to_front: !runs_on_wayland(),
         }
@@ -406,11 +405,8 @@ pub(crate) struct EasyHarvest {
     pub cached_project_options: Vec<ProjectOption>,
     pub cached_expected_hours: f64,
 
-    // Tray phase — shared with the tray thread so the context menu is phase-aware
-    #[cfg(not(target_os = "macos"))]
-    pub tray_phase: std::sync::Arc<std::sync::Mutex<Option<WorkPhase>>>,
-    #[cfg(not(target_os = "macos"))]
-    pub tray_update_notify: std::sync::Arc<tokio::sync::Notify>,
+    /// `None` on a system without a tray.
+    pub tray: Option<TrayLink>,
 }
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
@@ -444,9 +440,6 @@ fn window_settings() -> window::Settings {
         min_size: Some(iced::Size::new(480.0, 480.0)),
         resizable: true,
         decorations: true,
-        // Intercept close on Linux/Windows so the tray can keep the process
-        // (and tray icon) alive when the window is closed.
-        exit_on_close_request: cfg!(target_os = "macos"),
         icon: window_icon(),
         ..Default::default()
     }
@@ -595,7 +588,7 @@ impl EasyHarvest {
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
-            window: WindowState::at_start(),
+            window: WindowState::at_start(tray::EXISTS),
             setup: SetupState::new(pointer, company_folder()),
             overtime_year: today.year(),
             overtime_adjustments: stores.overtime_adjustments,
@@ -604,10 +597,7 @@ impl EasyHarvest {
             template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
-            #[cfg(not(target_os = "macos"))]
-            tray_phase: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            #[cfg(not(target_os = "macos"))]
-            tray_update_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
+            tray: tray::EXISTS.then(TrayLink::default),
         };
 
         state.begin(start, loaded_token);
@@ -625,7 +615,7 @@ impl EasyHarvest {
         // Open the initial window.  With `iced::daemon` windows must be opened
         // manually; the daemon does not create one automatically.
         self.recompute_expected_hours();
-        let (win_id, open_task) = window::open(window_settings());
+        let (win_id, open_task) = self.open_window();
         self.window_id = Some(win_id);
 
         let update_task = self.check_for_update();
@@ -785,10 +775,7 @@ impl EasyHarvest {
             template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
-            #[cfg(not(target_os = "macos"))]
-            tray_phase: std::sync::Arc::new(std::sync::Mutex::new(Some(WorkPhase::default()))),
-            #[cfg(not(target_os = "macos"))]
-            tray_update_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
+            tray: Some(TrayLink::default()),
         };
         state.recompute_expected_hours();
         state

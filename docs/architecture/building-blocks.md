@@ -9,7 +9,7 @@ easy_harvest (root package: main.rs, lib.rs)
   logging    log folder and file subscriber
      |-> easy_harvest_harvest   Harvest API client           -> core, http
      |-> easy_harvest_store     JSON load/save, token storage -> core
-     |-> easy_harvest_platform  tray, autostart              -> core (not on macOS)
+     |-> easy_harvest_platform  tray, autostart              -> core
      |-> easy_harvest_update    release check, installer     -> http
      |-> easy_harvest_http      what the requests to Harvest and GitHub share
      |-> easy_harvest_core      time, secret, models, holidays, pensum, stats, unsubmitted,
@@ -134,11 +134,11 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `bootstrap`, `migrate`, `files` | data-folder location; whether a folder holds data, and the copy of the data files into one that does not; the one list of the data files | `BootstrapConfig`, `holds_data`, `was_used`, `is_used_otherwise`, `create_writable`, `Copied` |
 | `token` | API token in the OS keyring; takes over and deletes the plaintext file `harvest_token` of an older version | `CredentialStore`, `TokenStoreError`; `token::fake::MemoryStore` behind feature `test-utils` |
 
-### `easy_harvest_platform` (depends on core, except on macOS)
+### `easy_harvest_platform` (depends on core)
 
 | Module | Role | Key types and functions |
 |---|---|---|
-| `tray` | system tray icon and menu, its end, and on Wayland whether the desktop shows tray icons; compiled everywhere except macOS. The watch for that is tested against a D-Bus server in the test (`tray/host_tests.rs`); that it runs on Wayland only is checked by hand | `Tray`, `TrayEvent`, `TrayAction`, `TrayError` |
+| `tray` | system tray icon and menu, its end, and on Wayland whether the desktop shows tray icons. macOS has none (`EXISTS`, `tray/none.rs`). The watch for the desktop is tested against a D-Bus server in the test (`tray/icon/host_tests.rs`); that it runs on Wayland only is checked by hand | `Tray`, `EXISTS`, `TrayEvent`, `TrayAction`, `TrayError` |
 | `autostart` | per-platform autostart entry, refused when the program file is gone, and the freedesktop icon install | `AutostartError`, `enable`, `disable`, `is_enabled` |
 
 ### `easy_harvest_update` (depends on http)

@@ -678,14 +678,16 @@ async fn there_are_no_other_pages_during_the_setup() {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 #[tokio::test]
 async fn the_tray_offers_no_work_day_during_the_setup() {
     use easy_harvest_core::state::work_day::WorkPhase;
     let computer = Computer::new();
     let mut app = computer.at_work(&computer.root.path().join("Portal")).await;
     app.sync_tray_phase();
-    assert_eq!(*app.tray_phase.lock().unwrap(), None);
+    assert_eq!(app.tray.as_ref().unwrap().phase(), None);
     finish_from(&mut app, "01.07.2026").await;
-    assert_eq!(*app.tray_phase.lock().unwrap(), Some(WorkPhase::NotStarted));
+    assert_eq!(
+        app.tray.as_ref().unwrap().phase(),
+        Some(WorkPhase::NotStarted)
+    );
 }

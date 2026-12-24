@@ -341,7 +341,6 @@ impl EasyHarvest {
             if let Some(banner) = banner {
                 append_banner(&mut self.error_banner, banner);
             }
-            #[cfg(not(target_os = "macos"))]
             self.sync_tray_phase();
         }
         moved_forward.then_some(previous)
@@ -519,7 +518,6 @@ impl EasyHarvest {
                 date.swiss()
             ),
         );
-        #[cfg(not(target_os = "macos"))]
         self.sync_tray_phase();
     }
 }

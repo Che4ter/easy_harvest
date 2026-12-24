@@ -221,6 +221,14 @@ on no internal crate. harvest, store, platform and update still do not depend on
 dependency set of the updater does not grow: `easy_harvest_http` names only crates that reqwest
 brings in anyway.
 
+## Amendment 2 (2026-12-24): a tray interface on every system
+
+The root crate is closed now, so the compiler finds what nobody uses. On macOS that would be the
+messages of the tray, because conditions in many places of the app left the tray out there. Now
+`tray` has the same interface on every system: on macOS `EXISTS` is false and `Tray::start` fails.
+The app asks `EXISTS` when it starts and holds no tray then. So the platform crate depends on core and tokio on macOS too; tray-icon
+and GTK stay out there. This replaces the neutral consequence about macOS above.
+
 ## More Information
 
 Related: [ADR-0004](0004-error-handling.md) (error types per layer, `secret`),

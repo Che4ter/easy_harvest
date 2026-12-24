@@ -4812,14 +4812,14 @@ fn transition_on_the_shown_month_updates_the_store_and_the_file() {
 /// While the view shows another month, every transition (breaks included)
 /// lands in today's month file and the tray follows it.
 #[test]
-#[cfg(not(target_os = "macos"))]
 fn tray_phase_follows_transitions_while_the_view_shows_another_month() {
+    use easy_harvest_core::state::work_day::WorkPhase;
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     let today = app.now.date();
     app.current_date = Date::new(2024, 12, 10).unwrap();
     app.maybe_reload_work_day_store();
-    let phase = |app: &EasyHarvest| app.tray_phase.lock().unwrap().unwrap();
+    let phase = |app: &EasyHarvest| app.tray.as_ref().unwrap().phase().unwrap();
 
     drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
     assert_eq!(phase(&app), WorkPhase::Working);

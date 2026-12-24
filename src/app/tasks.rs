@@ -310,10 +310,12 @@ impl EasyHarvest {
     }
 
     /// Update the tray's phase so the context menu shows the correct actions.
-    #[cfg(not(target_os = "macos"))]
     pub(super) fn sync_tray_phase(&self) {
+        let Some(tray) = &self.tray else {
+            return;
+        };
         if self.is_setup_open() {
-            self.show_in_tray(None);
+            tray.show(None);
             return;
         }
         let today = self.now.date();
@@ -331,16 +333,7 @@ impl EasyHarvest {
                 .0
                 .get_or_default(today)
         };
-        self.show_in_tray(Some(day.phase()));
-    }
-
-    /// Without a phase the tray menu has no work day.
-    #[cfg(not(target_os = "macos"))]
-    fn show_in_tray(&self, phase: Option<easy_harvest_core::state::work_day::WorkPhase>) {
-        if let Ok(mut lock) = self.tray_phase.lock() {
-            *lock = phase;
-        }
-        self.tray_update_notify.notify_one();
+        tray.show(Some(day.phase()));
     }
 
     pub(super) fn recompute_billable_summary(&mut self) {
