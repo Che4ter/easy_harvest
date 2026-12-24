@@ -87,23 +87,26 @@ const fn already_running_text(reach: &Reach) -> &'static str {
             "Easy Harvest is already running. Open it from its icon in the notification area. If you cannot see its window, end the process easy_harvest and start it again."
         }
         Reach::Window => {
-            "Easy Harvest is already running. Its window is open, perhaps minimized or behind another window."
+            "Easy Harvest is already running. Its window is open, perhaps hidden, minimized or behind another window."
         }
     }
 }
 
-/// Tells the user that the app runs already.
-pub fn show_already_running() {
-    let reach = if !tray::EXISTS {
+const fn reach(has_tray: bool) -> Reach {
+    if !has_tray {
         Reach::Window
     } else if cfg!(target_os = "linux") {
         Reach::IconOfLinux
     } else {
         Reach::Icon
-    };
+    }
+}
+
+/// Tells the user that the app runs already.
+pub fn show_already_running() {
     rfd::MessageDialog::new()
         .set_title("Easy Harvest")
-        .set_description(already_running_text(&reach))
+        .set_description(already_running_text(&reach(tray::EXISTS)))
         .show();
 }
 
@@ -122,7 +125,21 @@ mod tests {
     fn a_second_start_names_no_icon_on_a_system_without_a_tray() {
         assert_eq!(
             already_running_text(&Reach::Window),
-            "Easy Harvest is already running. Its window is open, perhaps minimized or behind another window."
+            "Easy Harvest is already running. Its window is open, perhaps hidden, minimized or behind another window."
+        );
+    }
+
+    #[test]
+    fn a_second_start_takes_its_text_from_whether_there_is_a_tray() {
+        let without = already_running_text(&reach(false));
+        assert!(
+            without.ends_with("perhaps hidden, minimized or behind another window."),
+            "{without}"
+        );
+        let with = already_running_text(&reach(true));
+        assert!(
+            with.contains("from its icon in the notification area"),
+            "{with}"
         );
     }
 
