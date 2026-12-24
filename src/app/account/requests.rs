@@ -124,6 +124,11 @@ impl ReadRequests {
         self.running.get(&kind).map(|request| request.number)
     }
 
+    #[cfg(test)]
+    pub(in crate::app) fn is_idle(&self) -> bool {
+        self.running.is_empty()
+    }
+
     /// How many requests were sent so far.
     #[cfg(test)]
     pub(in crate::app) fn sent(&self) -> u64 {

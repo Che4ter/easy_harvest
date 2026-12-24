@@ -4,6 +4,8 @@ use super::*;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
 use easy_harvest_core::state::cache::test_data::owner as cache_owner;
 
+mod late;
+
 fn signed_in(dir: &std::path::Path) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
     // Nothing listens there, and no test runs the tasks.
