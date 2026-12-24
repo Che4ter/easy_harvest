@@ -15,9 +15,9 @@ paths:
 - **RS-08** Use a concrete type until a second implementation exists; for a test double prefer an enum variant, then a narrow trait, and `dyn Trait` last. *(review: is there a second implementation that justifies the trait or generic?)*
 - **RS-09** Paths are `PathBuf` or `&Path`, never `String`. *(review: does a field or parameter hold a path as a string?)*
 - **RS-10** A newtype with an invariant has a fallible constructor (`TryFrom` or `new -> Result`) and no infallible `From`. *(review: can the newtype be built without its check?)*
-- **RS-11** Use an enum instead of a `bool` parameter when the meaning is not obvious at the call site. *(review: does a call site pass a bare `true` or `false`? `clippy::fn_params_excessive_bools` fires only above 3 bools)*
+- **RS-11** Use an enum instead of a `bool` parameter when the meaning is not obvious at the call site. *(check: tests/structure, `bool-functions`: more than one `bool`; `clippy::fn_params_excessive_bools` fires only above 3. Review: does a call site pass a bare `true` or `false`?)*
 - **RS-12** No `Manager`, `Service` or `Factory` in type names. *(review: does the type name say what it holds or does?)*
 - **RS-13** A timeout, retry count, limit or threshold is a named `const` whose comment says why the value was chosen. *(review: is there an unexplained number in production code?)*
 - **RS-14** Logic that needs the current date or time takes it as a parameter; only `update`, `Task` futures and subscriptions read the clock. *(check: clippy::disallowed_methods on the clock reads)*
 - **RS-15** Split a long function by step instead of adding `#[expect(clippy::too_many_lines)]`. *(check: clippy::too_many_lines)*
-- **RS-16** Dates, times and durations are the date/time crate's types or `std::time` types, never `String`. *(review: does a field or parameter hold a date or time as a string?)*
+- **RS-16** Dates, times and durations are the date/time crate's types or `std::time` types, never `String`. *(check: tests/structure, `dates-as-text`, by the name of the field or parameter; review: does one with another name hold a date or time as a string?)*

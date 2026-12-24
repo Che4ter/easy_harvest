@@ -162,6 +162,7 @@ Each is an absence rule with its check.
 | No persisted-format change | `crates/easy_harvest_store/tests/persisted_format.rs` |
 | No API token in `Debug` or `Display` output | `secret` unit tests |
 | No file with more than 800 lines of code or of tests beyond its budget | `tests/file_size.rs` |
+| The structure does not get worse: 18 counts, from the fields of the root state to the sizes in the pages, only ever go down | `tests/structure`, `structure-budget.txt` (count now and target) |
 | No shadow in the user interface: without a graphics card iced draws it again over the whole card with every partial redraw, so cards turn black | `tests/software_renderer.rs` |
 | No dependency from a library crate to the root package; core and http depend on no internal crate; none between harvest, store, platform and update | cargo: a crate names only the crates its `Cargo.toml` lists, and no cycle; core's list by `scripts/check-core-deps.sh`; a new edge in another member's `Cargo.toml` by review (RSDESIGN-02). Inside the root package `app` and `ui` may name each other |
 | No runtime, I/O, GUI or OS crate in core's dependencies; no tempfile in its dev-dependencies | `scripts/check-core-deps.sh` (`cargo tree -p easy_harvest_core`, host and Windows target; gate and CI) |
@@ -192,6 +193,6 @@ sets of them, for a rebuild that must not change what is seen.
 `tests/prune_prereleases.rs`, `tests/apply_release_version.rs` and `tests/prepare_release.rs` run `scripts/prune-prereleases.sh` (which betas a stable release deletes), `scripts/apply-release-version.sh` (the release tag becomes the built version) and `scripts/prepare-release.sh` (the notes, and whether the release becomes "Latest");
 `tests/harvest_api.rs` runs against the live API (ignored by default);
 `tests/harvest_user_agent.rs` checks that the Harvest client sends the app version;
-`tests/workflows.rs`, `tests/expect_budget.rs`, `tests/file_size.rs` and
+`tests/workflows.rs`, `tests/expect_budget.rs`, `tests/file_size.rs`, `tests/structure` and
 `tests/software_renderer.rs` check the source tree, the workflows and the budgets;
 `tests/rule_paths.rs` checks that the rules on errors and security load for every crate with I/O.

@@ -374,3 +374,9 @@ Win32 `GetMessageW`) and is woken for commands, the tray subscription awaits a t
 without a timed wake-up, and the project cache file I/O inside the assignments task runs
 through `spawn_blocking`. Then `std::thread::sleep` is banned crate-wide; the Harvest client's
 `Retry-After` wait is a `tokio::time::sleep` and stays.
+
+`structure`, thresholds (2026-12-24): `excessive-nesting-threshold = 6`, the deepest block of
+that day, switches `clippy::excessive_nesting` on in both `clippy.toml`. Lower limits for lines,
+arguments and `bool`s break today's code, so they are counted by `tests/structure` against
+`structure-budget.txt`, by clippy's own rules, and become `clippy.toml` settings when the count
+is 0. The amendment above kept the defaults for lines and arguments; this replaces that sentence.

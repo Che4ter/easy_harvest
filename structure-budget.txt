@@ -1,0 +1,21 @@
+# How far the structure is from where it shall be: `<name> <now> <target>`, see tests/structure.
+# `now` is exact and only ever lowered; the target is where the rebuild leads.
+# Every place: cargo test --test structure -- --ignored --nocapture every_place
+root-fields 73 12
+root-functions 605 120
+whole-app-in-views 114 0
+ui-in-logic 9 0
+open-modules 4 0
+own-counters 22 2
+errors-as-text 7 0
+state-set-by-tests 1068 150
+bool-structs 7 1
+bool-functions 9 0
+many-arguments 9 0
+long-functions 9 0
+dates-as-text 16 0
+system-branches 41 10
+unused-public 41 0
+sizes-in-pages 720 25
+looks-in-pages 246 5
+empty-spaces 50 0
