@@ -28,6 +28,12 @@ pub(crate) enum AccountRequest {
     Billable,
     /// The entries for the manual budgets of the Projects page.
     Projects,
+    /// The year of the Overtime page.
+    Overtime,
+    /// The entries of the Vacation page.
+    Vacation,
+    /// The current year of the team member with this ID, for their card.
+    Member(i64),
 }
 
 /// What the page says while a request runs.
@@ -174,7 +180,11 @@ impl EasyHarvest {
     /// Whose entries a request of `kind` is about; `None` while that is not known.
     fn user_of(&self, kind: AccountRequest) -> Option<i64> {
         match kind {
-            AccountRequest::Day | AccountRequest::RunningTimer => self.effective_user_id(),
+            AccountRequest::Day
+            | AccountRequest::RunningTimer
+            | AccountRequest::Overtime
+            | AccountRequest::Vacation => self.effective_user_id(),
+            AccountRequest::Member(id) => Some(id),
             _ => self.harvest_user_id,
         }
     }
@@ -203,9 +213,10 @@ impl EasyHarvest {
             Page::Day => Some(AccountRequest::Day),
             Page::Billable => Some(AccountRequest::Billable),
             Page::ProjectTracking => Some(AccountRequest::Projects),
-            // The other pages still share one mark.
-            _ if self.loading => return true,
-            _ => None,
+            Page::Stats => Some(AccountRequest::Overtime),
+            Page::Vacation => Some(AccountRequest::Vacation),
+            // Each member card, and each load of bookings, says so itself.
+            Page::Team | Page::Bookings | Page::Settings => None,
         };
         let mut kinds = [Some(AccountRequest::User), own].into_iter().flatten();
         kinds.any(|kind| self.account_requests.reads.is_shown(kind))

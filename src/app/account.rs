@@ -304,15 +304,9 @@ impl EasyHarvest {
         self.pensum.close_lists();
         self.pensum.follow_ups.clear();
         self.pensum.booked_parts.clear();
-        self.loading = false;
-        self.vacation_gen += 1;
-        self.stats_gen += 1;
         self.managed_budgets_gen += 1;
         self.carryover_jobs.stop_all();
-        self.team = TeamPageState {
-            last_card_request: self.team.last_card_request,
-            ..TeamPageState::new()
-        };
+        self.team = TeamPageState::new();
         problems
     }
 }

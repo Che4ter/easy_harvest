@@ -4,7 +4,7 @@
 use super::delete_question::assert_cancel_is_under_the_pointer;
 use super::unusable::{break_history, folder};
 use super::*;
-use crate::app::NavMsg;
+use crate::app::{AccountRequest, NavMsg};
 
 /// How the history is not there yet when the app starts.
 const WAYS: [&str; 4] = ["missing", "half", "damaged", "unreadable"];
@@ -348,5 +348,5 @@ fn a_member_who_arrives_after_the_history_gets_a_card() {
     assert!(app.team.stats.is_empty());
     std::fs::write(dir.path().join("team_settings.json"), team).unwrap();
     send(&mut app, Message::TrayToggle);
-    assert!(app.team.stats[&9].loading);
+    assert!(app.is_running(AccountRequest::Member(9)));
 }

@@ -327,7 +327,6 @@ pub(crate) struct EasyHarvest {
     pub work_day_store: WorkDayStore,
     pub year_balance: Option<YearBalance>,
     pub month_summaries: Option<Vec<easy_harvest_core::stats::MonthSummary>>,
-    pub loading: bool,
     pub error_banner: Option<String>,
     /// Token storage problem (e.g. the token is only held for this session).
     /// Shown above `error_banner` and kept across page changes; cleared by a
@@ -343,8 +342,6 @@ pub(crate) struct EasyHarvest {
     // Generation counters — prevent stale async results from overwriting fresh data
     /// A Harvest timer running since an earlier day, shown on today's view.
     pub running_since: Option<RunningSince>,
-    pub vacation_gen: u64,
-    pub stats_gen: u64,
     /// Generation for managed project budget loads. Lives here, not on the Projects page
     /// state, so it keeps counting when that state is rebuilt (disconnect,
     /// data folder change) and stale in-flight results can't match.
@@ -556,13 +553,10 @@ impl EasyHarvest {
             work_day_store: stores.work_day_store,
             year_balance: None,
             month_summaries: None,
-            loading: false,
             token_notice: None,
             old_token_notice: None,
             impersonating: None,
             running_since: None,
-            vacation_gen: 0,
-            stats_gen: 0,
             managed_budgets_gen: 0,
             follow_up_gen: 0,
             carryover_jobs: carryover::CarryoverJobs::default(),
@@ -659,14 +653,8 @@ impl EasyHarvest {
             .and_then(|id| self.team_settings.member(id))
     }
 
-    /// Whose Harvest data a user-scoped fetch targets: the impersonated
-    /// member when impersonating, otherwise the signed-in user. Used by
-    /// `load_day` and `load_vacation_task` in `tasks.rs` (Stats
-    /// resolves this independently via `impersonated_member()`, since it
-    /// needs the whole `TeamMember`, not just the id). Lives here (next to
-    /// `impersonated_member`) and is unit-tested directly — its call sites
-    /// sit behind a `client.is_none()` early return that no unit test can
-    /// get past.
+    /// Whose Harvest data the Day, Overtime and Vacation pages show: the impersonated
+    /// member's when impersonating, otherwise the signed-in user's.
     fn effective_user_id(&self) -> Option<i64> {
         self.impersonating.or(self.harvest_user_id)
     }
@@ -722,14 +710,11 @@ impl EasyHarvest {
             work_day_store,
             year_balance: None,
             month_summaries: None,
-            loading: false,
             error_banner: None,
             token_notice: None,
             old_token_notice: None,
             impersonating: None,
             running_since: None,
-            vacation_gen: 0,
-            stats_gen: 0,
             managed_budgets_gen: 0,
             follow_up_gen: 0,
             carryover_jobs: carryover::CarryoverJobs::default(),

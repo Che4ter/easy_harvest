@@ -1,5 +1,5 @@
 use super::startup::append_banner_once;
-use super::{EasyHarvest, ListEntry, Message, Page, Person, Task, YearBalance};
+use super::{AccountRequest, EasyHarvest, ListEntry, Message, Person, Task, YearBalance};
 use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
@@ -74,10 +74,7 @@ pub(crate) enum StatsMsg {
     Refresh,
     YearPrev,
     YearNext,
-    Loaded(
-        u64,
-        Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), String>,
-    ),
+    Loaded(Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), String>),
     // Adjustment form
     ShowAdjForm,
     HideAdjForm,
@@ -97,7 +94,7 @@ impl EasyHarvest {
 
             StatsMsg::YearNext => self.step_overtime_year(1),
 
-            StatsMsg::Loaded(r#gen, result) => self.on_stats_loaded(r#gen, result),
+            StatsMsg::Loaded(result) => self.on_stats_loaded(result),
 
             // ── Adjustment form ─────────────────────────────────────────────
             StatsMsg::ShowAdjForm => self.on_stats_show_adj_form(),
@@ -118,11 +115,9 @@ impl EasyHarvest {
 
     /// Clears the cached statistics and reloads them.
     pub(super) fn on_stats_refresh(&mut self) -> Task<Message> {
-        self.loading = self.client.is_some();
         self.year_balance = None;
         self.month_summaries = None;
-        self.stats_gen += 1;
-        self.load_stats_task()
+        self.load_stats()
     }
 
     /// Shows `year`, with nothing of the year before. The caller loads its statistics.
@@ -131,31 +126,21 @@ impl EasyHarvest {
         self.year_balance = None;
         self.month_summaries = None;
         self.overtime_adj_form = None;
-        self.stats_gen += 1;
+        self.account_requests.reads.stop(AccountRequest::Overtime);
     }
 
     /// Moves the page by `years` and loads the statistics of that year.
     fn step_overtime_year(&mut self, years: i32) -> Task<Message> {
         self.show_overtime_year(self.overtime_year + years);
         self.pensum.close_lists();
-        if self.client.is_some() {
-            self.loading = true;
-            self.load_stats_task()
-        } else {
-            Task::none()
-        }
+        self.load_stats()
     }
 
     /// Shows the loaded statistics.
     fn on_stats_loaded(
         &mut self,
-        r#gen: u64,
         result: Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), String>,
     ) -> Task<Message> {
-        if r#gen != self.stats_gen {
-            return Task::none();
-        }
-        self.end_loading(&Page::Stats);
         // The banner has the notice about the history already, or gets it as it is elsewhere.
         if let (Err(e), Some(notice)) = (&result, self.history_notice())
             && e == notice

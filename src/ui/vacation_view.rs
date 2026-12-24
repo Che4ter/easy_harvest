@@ -10,7 +10,7 @@ use super::{
     refresh_btn, stat_chip, toggle_active_style, toggle_inactive_style, unsigned,
 };
 use crate::app::{
-    EasyHarvest, ListEntry, Message, Person, VacationForm, VacationMsg, VacationSummary,
+    EasyHarvest, ListEntry, Message, Page, Person, VacationForm, VacationMsg, VacationSummary,
 };
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::pensum::WorkHours;
@@ -47,7 +47,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         return year_row_notice(year_row, notice, None);
     }
 
-    if state.loading {
+    if state.is_loading(&Page::Vacation) {
         return year_row_notice(year_row, "Loading…", None);
     }
 
@@ -122,7 +122,7 @@ fn year_nav_row(state: &EasyHarvest, can_book: bool) -> Row<'_, Message> {
         nav_arrow_btn("›").on_press(Message::Vacation(VacationMsg::YearNext)),
         Space::new().width(Length::Fill),
         add,
-        refresh_btn("↻  Refresh").on_press_maybe(if state.loading {
+        refresh_btn("↻  Refresh").on_press_maybe(if state.is_loading(&Page::Vacation) {
             None
         } else {
             Some(Message::Vacation(VacationMsg::Refresh))

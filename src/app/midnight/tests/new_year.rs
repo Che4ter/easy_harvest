@@ -1,10 +1,11 @@
 //! The pages of a year when the year turns while the app runs.
 
 use super::*;
-use crate::app::ListEntry;
-use crate::app::harvest_stub::{NOBODY, client, entry, entry_list, finish, stub};
+use crate::app::account::Wait;
+use crate::app::harvest_stub::{NOBODY, answer_to, client, entry, entry_list, finish, stub};
 use crate::app::{
-    BillableMsg, ExtraVacationMsg, PensumMsg, Person, ProjectTrackingMsg, StatsMsg, VacationMsg,
+    AccountRequest, BillableMsg, ExtraVacationMsg, ListEntry, PensumMsg, Person,
+    ProjectTrackingMsg, StatsMsg, VacationMsg,
 };
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
@@ -128,12 +129,13 @@ async fn the_open_page_loads_the_new_year() {
 fn entries_of_last_year_that_arrive_late_are_dropped() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = on_dec31(dir.path(), Page::Day);
-    let asked = app.vacation_gen;
+    drop(app.load_vacation(Wait::Quiet));
+    let late = Ok(vec![entry(1, "2025-12-30", 8.0, 99, false)]);
+    let late = Message::Vacation(VacationMsg::EntriesLoaded(late));
+    let late = answer_to(&app, AccountRequest::Vacation, late);
     app.clock = at_utc(d(2026, 1, 1), 0, 1);
     tick(&mut app);
-    let late = Ok(vec![entry(1, "2025-12-30", 8.0, 99, false)]);
-    let late = VacationMsg::EntriesLoaded(asked, late);
-    act(&mut app, Message::Vacation(late));
+    act(&mut app, late);
     assert!(app.vacation.entries.is_empty());
 }
 

@@ -669,7 +669,7 @@ fn viewing_a_member_never_mixes_the_two_histories() {
     app.impersonating = Some(9);
     app.overtime_year = 2024;
     app.settings.carryover.remove(&2025);
-    let loaded = StatsMsg::Loaded(app.stats_gen, Ok((year_result(), Vec::new())));
+    let loaded = StatsMsg::Loaded(Ok((year_result(), Vec::new())));
     send(&mut app, Message::Stats(loaded));
     drop(set_in_force(&mut app, SAM, "60"));
     assert_eq!(app.person_pensum(Person::Own).cloned(), own);

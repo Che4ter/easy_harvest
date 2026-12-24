@@ -256,7 +256,6 @@ impl EasyHarvest {
                 self.load_for_user()
             }
             Err(e) => {
-                self.loading = false;
                 // The assignments are asked for only once the user is known.
                 if self.assignments_load == AssignmentsLoad::Waiting {
                     self.assignments_load = AssignmentsLoad::Failed(e.clone());
@@ -274,8 +273,6 @@ impl EasyHarvest {
         // both the startup load (initial page is always Day)
         // and any page the user navigated to while this fetch
         // was still in flight (see the PageChanged deferral).
-        // A page that has nothing to load, like the settings, does not end the wait.
-        self.loading = false;
         let company = self.load_company();
         // The day page loads them itself; the settings list the tasks too.
         let has_assignments = self.assignments_load == AssignmentsLoad::Loaded;
@@ -436,37 +433,19 @@ impl EasyHarvest {
 
     // ── Navigation / Date ────────────────────────────────────────────────────
 
-    /// After an answer for `page`: ends "Loading…", unless the open page waits for its own answer.
-    /// Viewing a member loads three pages at once.
-    pub(super) fn end_loading(&mut self, page: &Page) {
-        let has_own_answer = matches!(self.page, Page::Stats | Page::Vacation);
-        if self.page == *page || !has_own_answer {
-            self.loading = false;
-        }
-    }
-
-    /// Fire the background load task appropriate for `page`, bumping that
-    /// page's generation counter so stale in-flight responses are discarded.
-    /// Without a known user the load asks for the profile instead (see
-    /// `own_requests`), which dispatches this again.
+    /// Loads what `page` shows. Without a known user the load asks for the profile instead (see
+    /// `for_user`), which dispatches this again.
     pub(super) fn dispatch_page_load(&mut self, page: &Page) -> Task<Message> {
         match page {
             Page::Day => Task::batch([self.load_day(Wait::Shown), self.load_assignments_task()]),
-            Page::Stats => {
-                self.loading = self.client.is_some();
-                self.stats_gen += 1;
-                self.load_stats_task()
-            }
+            Page::Stats => self.load_stats(),
             Page::Settings => Task::none(),
             Page::Vacation => {
                 let reload = self.vacation.entries.is_empty() || self.vacation.stale;
                 if reload && self.client.is_some() {
                     self.vacation.stale = false;
-                    self.loading = true;
-                    self.vacation_gen += 1;
-                    self.load_vacation_task()
+                    self.load_vacation(Wait::Shown)
                 } else {
-                    self.loading = false;
                     // The vacation tasks or the pensum may have changed.
                     if self.vacation.summary.is_some() {
                         self.recompute_vacation_summary();
@@ -501,14 +480,7 @@ impl EasyHarvest {
                 Task::batch([manual, managed])
             }
             Page::Bookings => self.open_bookings(),
-            Page::Team => {
-                // Team page tracks loading per-member (`TeamMemberStats::loading`),
-                // not via the global `self.loading` flag, so we don't set it here —
-                // nothing would ever clear it (`MemberStatsLoaded` only clears the
-                // per-member flag), and doing so would leave a stuck global spinner
-                // whenever this arm runs after a deferred `CurrentUserLoaded`.
-                self.update_team(TeamMsg::Refresh)
-            }
+            Page::Team => self.update_team(TeamMsg::Refresh),
         }
     }
 
@@ -556,7 +528,6 @@ impl EasyHarvest {
             // the current user's. Defer: CurrentUserLoaded's Ok arm
             // re-dispatches the load for whatever page is active once
             // the id is known.
-            self.loading = true;
             self.load_profile(Wait::Shown)
         } else {
             self.dispatch_page_load(&page)

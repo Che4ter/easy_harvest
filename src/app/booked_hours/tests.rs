@@ -1,5 +1,5 @@
 use crate::app::entry_save::{CreatedEntry, SaveRequest};
-use crate::app::harvest_stub::{NOBODY, connected, entry, entry_msg};
+use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry, entry_msg};
 use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, BillableMsg, Clock, EasyHarvest, EntryMsg, Message, NavMsg, Page,
@@ -78,7 +78,7 @@ fn with_loaded_pages(dir: &std::path::Path) -> EasyHarvest {
         });
     let day = || Ok(vec![entry(1, "2025-01-10", 8.2, 1, false)]);
     for message in [
-        Message::Vacation(VacationMsg::EntriesLoaded(app.vacation_gen, day())),
+        Message::Vacation(VacationMsg::EntriesLoaded(day())),
         Message::Billable(BillableMsg::EntriesLoaded(day())),
         Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(day())),
     ] {
@@ -93,9 +93,10 @@ fn page_loads(app: &mut EasyHarvest) -> [Option<u64>; 3] {
     for page in [Page::Vacation, Page::Billable, Page::ProjectTracking] {
         drop(app.update(Message::Nav(NavMsg::PageChanged(page))));
     }
-    let count = |number| Some(number).filter(|number| *number > 0);
     [
-        count(app.vacation_gen),
+        app.account_requests
+            .reads
+            .number_of(AccountRequest::Vacation),
         app.account_requests
             .reads
             .number_of(AccountRequest::Billable),
@@ -148,7 +149,7 @@ fn a_new_day_reloads_the_open_page() {
     app.page = Page::Vacation;
     app.clock = at(NOON + 24 * 3600);
     tick(&mut app);
-    assert_eq!(app.vacation_gen, 1);
+    assert!(app.is_running(AccountRequest::Vacation));
     assert!(app.billable.stale && app.project_tracking.stale);
 }
 
@@ -159,8 +160,9 @@ fn a_failed_reload_is_tried_again() {
     app.mark_booked_pages_stale();
     assert!(page_loads(&mut app)[0].is_some());
     let first = page_loads(&mut app)[0];
-    let failed = VacationMsg::EntriesLoaded(app.vacation_gen, Err("offline".into()));
-    drop(app.update(Message::Vacation(failed)));
+    let failed = Message::Vacation(VacationMsg::EntriesLoaded(Err("offline".into())));
+    let failed = answer_to(&app, AccountRequest::Vacation, failed);
+    drop(app.update(failed));
     assert!(page_loads(&mut app)[0] > first);
 }
 

@@ -1347,10 +1347,10 @@ async fn the_pages_with_bookings_are_loaded_again() {
         changed(&mut app, OWN, "01.01.2025", "80").await;
         app.vacation.stale = false;
         let correction = app.update(Message::Pensum(CORRECT));
-        let before = app.vacation_gen + app.stats_gen + app.account_requests.reads.sent();
+        let before = app.account_requests.reads.sent();
         app.page = page.clone();
         finish(&mut app, correction).await;
-        let after = app.vacation_gen + app.stats_gen + app.account_requests.reads.sent();
+        let after = app.account_requests.reads.sent();
         assert_eq!(after - before, reads, "{page:?}");
         assert_eq!(app.vacation.stale, page != Page::Vacation, "{page:?}");
         assert_eq!(sent(&log).len(), 1);

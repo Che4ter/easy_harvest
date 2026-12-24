@@ -48,11 +48,8 @@ impl Default for TeamMemberForm {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TeamMemberStats {
-    /// The number of the newest request; an earlier one may answer later.
-    request: u64,
     pub year_balance: Option<YearBalance>,
     pub holiday_stats: Option<HolidayStats>,
-    pub loading: bool,
     pub error: Option<String>,
 }
 
@@ -62,8 +59,6 @@ pub(crate) struct TeamPageState {
     pub stats: HashMap<i64, TeamMemberStats>,
     pub adjustment_forms: HashMap<i64, OvertimeAdjustmentForm>,
     pub first_work_day_inputs: HashMap<i64, String>,
-    /// The number of the last request for a member's card. Only goes up.
-    pub last_card_request: u64,
 
     /// The company's users; `None` until they are loaded.
     pub directory: Option<Vec<DirectoryUser>>,
@@ -76,9 +71,7 @@ pub(crate) struct TeamPageState {
 /// Leaves out the list of the users and what is typed.
 impl std::fmt::Debug for TeamPageState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TeamPageState")
-            .field("last_card_request", &self.last_card_request)
-            .finish_non_exhaustive()
+        f.debug_struct("TeamPageState").finish_non_exhaustive()
     }
 }
 
@@ -94,8 +87,7 @@ impl TeamPageState {
 pub(crate) enum TeamMsg {
     /// Re-fetch current-year stats for every roster member.
     Refresh,
-    /// With the number of the request.
-    MemberStatsLoaded(u64, i64, Result<(YearBalance, HolidayStats), String>),
+    MemberStatsLoaded(i64, Result<(YearBalance, HolidayStats), String>),
 
     NameChanged(String),
     HarvestIdChanged(String),
@@ -103,9 +95,7 @@ pub(crate) enum TeamMsg {
     AddMember,
     RemoveMember(i64),
     /// Start read-only impersonation of a roster member. Navigates to the
-    /// Day page and bumps `stats_gen`/`vacation_gen` so any
-    /// in-flight fetch for the team lead's own identity is discarded when
-    /// it resolves.
+    /// Day page and loads their data in the place of the lead's own.
     ImpersonationStart(i64),
     /// Exit impersonation and return to the team lead's own data. Does not
     /// force navigation — the lead stays on whatever page they were
@@ -160,8 +150,8 @@ impl EasyHarvest {
         match msg {
             TeamMsg::Refresh => self.on_team_refresh(),
 
-            TeamMsg::MemberStatsLoaded(request, user_id, result) => {
-                self.on_team_member_stats_loaded(request, user_id, result)
+            TeamMsg::MemberStatsLoaded(user_id, result) => {
+                self.on_team_member_stats_loaded(user_id, result)
             }
 
             TeamMsg::NameChanged(v) => {
@@ -260,31 +250,16 @@ impl EasyHarvest {
         }
         let members = self.team_settings.members.iter();
         let ids: Vec<_> = members.map(|m| m.harvest_user_id).collect();
-        let cards = ids.into_iter().map(|id| self.load_member_card(id));
+        let cards = ids.into_iter().map(|id| self.load_team_member_stats(id));
         Task::batch(cards.collect::<Vec<_>>())
-    }
-
-    /// Loads the card of member `id`; an earlier request for it does not count any more.
-    pub(super) fn load_member_card(&mut self, id: i64) -> Task<Message> {
-        self.team.last_card_request += 1;
-        let request = self.team.last_card_request;
-        let card = self.team.stats.entry(id).or_default();
-        card.loading = true;
-        card.request = request;
-        self.load_team_member_stats_task(id, request)
     }
 
     fn on_team_member_stats_loaded(
         &mut self,
-        request: u64,
         user_id: i64,
         result: Result<(YearBalance, HolidayStats), String>,
     ) -> Task<Message> {
-        let card = self.team.stats.get_mut(&user_id);
-        let Some(entry) = card.filter(|card| card.request == request) else {
-            return Task::none();
-        };
-        entry.loading = false;
+        let entry = self.team.stats.entry(user_id).or_default();
         match result {
             Ok((balance, holidays)) => {
                 entry.year_balance = Some(balance);
@@ -403,13 +378,10 @@ impl EasyHarvest {
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;
-        self.stats_gen += 1;
-        self.vacation_gen += 1;
-        self.loading = self.client.is_some();
         Task::batch([
             self.load_day(Wait::Shown),
-            self.load_stats_task(),
-            self.load_vacation_task(),
+            self.load_stats(),
+            self.load_vacation(Wait::Shown),
         ])
     }
 

@@ -548,7 +548,6 @@ impl EasyHarvest {
         self.connect.needs_account_id = false;
         self.connect.choices.clear();
         self.client = Some(client);
-        self.loading = true;
         // Load the user ID first; once resolved, CurrentUserLoaded will dispatch the page loads,
         // so every request is filtered to the current user.
         self.harvest_user_id = None;

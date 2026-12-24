@@ -16,7 +16,7 @@ use super::{
     toggle_active_style, toggle_inactive_style, with_alpha,
 };
 use crate::app::{
-    AssignmentsLoad, BookingsMsg, BookingsPageState, EasyHarvest, Load, ManagedLoad, Message,
+    AssignmentsLoad, BookingsMsg, BookingsPageState, EasyHarvest, Load, ManagedLoad, Message, Page,
     Period, PersonChoice, Whose, project_name,
 };
 use easy_harvest_core::bookings::{Booking, Day};
@@ -204,7 +204,7 @@ fn found<'a>(
     let page = &state.bookings;
     let load = page.load();
     if load == Load::NotLoaded {
-        return content.push(if state.loading {
+        return content.push(if state.is_loading(&Page::Bookings) {
             caption("Loading…").into()
         } else {
             // Without it nothing says which bookings are the user's own.

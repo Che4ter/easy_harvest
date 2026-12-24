@@ -29,7 +29,8 @@ pub(super) fn day(app: &EasyHarvest, entries: Entries) -> Message {
 }
 
 pub(super) fn vacation(app: &EasyHarvest, entries: Entries) -> Message {
-    Message::Vacation(VacationMsg::EntriesLoaded(app.vacation_gen, entries))
+    let answer = Message::Vacation(VacationMsg::EntriesLoaded(entries));
+    answer_to(app, AccountRequest::Vacation, answer)
 }
 
 pub(super) fn billable(app: &EasyHarvest, entries: Entries) -> Message {
@@ -42,8 +43,8 @@ pub(super) fn overtime(app: &EasyHarvest) -> Message {
     let inputs = app.year_inputs(who, 2025).unwrap();
     let (balance, _) =
         crate::app::tasks::year_balance_and_holidays(&[], 2025, app.now.date(), &inputs);
-    let answer = Ok((balance, Vec::new()));
-    Message::Stats(StatsMsg::Loaded(app.stats_gen, answer))
+    let answer = Message::Stats(StatsMsg::Loaded(Ok((balance, Vec::new()))));
+    answer_to(app, AccountRequest::Overtime, answer)
 }
 
 fn says(texts: &[String], wanted: &str) -> bool {
@@ -86,8 +87,9 @@ async fn a_failed_load_does_not_look_empty() {
 async fn an_overtime_year_that_did_not_load_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = opened(dir.path(), &Page::Stats);
-    let failed = StatsMsg::Loaded(app.stats_gen, Err("The lift is stuck.".into()));
-    drop(app.update(Message::Stats(failed)));
+    let failed = Message::Stats(StatsMsg::Loaded(Err("The lift is stuck.".into())));
+    let failed = answer_to(&app, AccountRequest::Overtime, failed);
+    drop(app.update(failed));
     let texts = shown(&app).await;
     assert!(says(&texts, "Not loaded."), "{texts:?}");
     let loaded = overtime(&app);

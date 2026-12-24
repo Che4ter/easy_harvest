@@ -1328,36 +1328,43 @@ fn first_work_day_detected_err_sets_error_banner() {
 #[test]
 fn member_stats_loaded_ignores_an_earlier_request_and_an_unknown_member() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
+    let mut app = connected(dir.path(), NOBODY);
     app.team_settings.members.push(team_member(1, "Alex"));
-    for _ in 0..2 {
-        drop(app.load_member_card(1));
+    let failed = |app: &EasyHarvest, id| {
+        let failed = TeamMsg::MemberStatsLoaded(id, Err("should be ignored".into()));
+        answer_to(app, AccountRequest::Member(id), Message::Team(failed))
+    };
+    app.team_settings.members.push(team_member(2, "Gone"));
+    for id in [1, 2] {
+        drop(app.load_team_member_stats(id));
     }
-    let earlier = app.team.last_card_request - 1;
-    for (request, id) in [(earlier, 1), (earlier + 1, 2)] {
-        let ignored = Err("should be ignored".into());
-        drop(app.update_team(TeamMsg::MemberStatsLoaded(request, id, ignored)));
+    let ignored = [1, 2].map(|id| failed(&app, id));
+    drop(app.load_team_member_stats(1));
+    drop(app.update_team(TeamMsg::RemoveMember(2)));
+    for answer in ignored {
+        drop(app.update(answer));
     }
-    assert!(app.team.stats[&1].loading);
-    assert_eq!(app.team.stats[&1].error, None);
-    assert!(!app.team.stats.contains_key(&2));
+    assert!(app.is_running(AccountRequest::Member(1)));
+    assert!(!app.is_running(AccountRequest::Member(2)));
+    assert!(app.team.stats.is_empty());
 }
 
 #[test]
 fn member_stats_loaded_stores_the_result_of_the_newest_request() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    drop(app.load_member_card(1));
-    let request = app.team.last_card_request;
-    let failed = TeamMsg::MemberStatsLoaded(request, 1, Err("boom".into()));
-    drop(app.update_team(failed));
+    let mut app = connected(dir.path(), NOBODY);
+    app.team_settings.members.push(team_member(1, "Alex"));
+    drop(app.load_team_member_stats(1));
+    let failed = TeamMsg::MemberStatsLoaded(1, Err("boom".into()));
+    let failed = answer_to(&app, AccountRequest::Member(1), Message::Team(failed));
+    drop(app.update(failed));
     let s = app.team.stats.get(&1).expect("entry must be created");
     assert_eq!(s.error.as_deref(), Some("boom"));
-    assert!(!s.loading);
+    assert!(!app.is_running(AccountRequest::Member(1)));
 }
 
 #[test]
-fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
+fn impersonation_start_sets_id_navigates_to_day_and_loads_their_pages() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
     app.team_settings.members.push(team_member(9, "Sam"));
@@ -1377,16 +1384,14 @@ fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
     let before = own.map(|kind| number(&app, kind));
     assert!(before.iter().all(Option::is_some), "{before:?}");
     app.page = Page::Stats;
-    let before_stats = app.stats_gen;
-    let before_vacation = app.vacation_gen;
 
     drop(app.update_team(TeamMsg::ImpersonationStart(9)));
 
     assert_eq!(app.impersonating, Some(9));
     assert_eq!(app.page, Page::Day);
-    assert!(app.is_running(AccountRequest::Day));
-    assert_eq!(app.stats_gen, before_stats + 1);
-    assert_eq!(app.vacation_gen, before_vacation + 1);
+    for page in [Page::Day, Page::Stats, Page::Vacation] {
+        assert!(app.is_loading(&page), "{page:?}");
+    }
     let after = own.map(|kind| number(&app, kind));
     assert_eq!(
         after, before,
@@ -1413,22 +1418,20 @@ fn impersonation_start_clears_open_forms_and_pending_delete() {
 }
 
 #[test]
-fn impersonation_exit_clears_id_keeps_page_and_bumps_gens() {
+fn impersonation_exit_clears_id_keeps_page_and_loads_the_own_pages() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
     app.team_settings.members.push(team_member(9, "Sam"));
     app.impersonating = Some(9);
     app.page = Page::Stats;
-    let before_stats = app.stats_gen;
-    let before_vacation = app.vacation_gen;
 
     drop(app.update_team(TeamMsg::ImpersonationExit));
 
     assert_eq!(app.impersonating, None);
     assert_eq!(app.page, Page::Stats, "exit must not force navigation");
-    assert!(app.is_running(AccountRequest::Day));
-    assert_eq!(app.stats_gen, before_stats + 1);
-    assert_eq!(app.vacation_gen, before_vacation + 1);
+    for page in [Page::Day, Page::Stats, Page::Vacation] {
+        assert!(app.is_loading(&page), "{page:?}");
+    }
 }
 
 #[test]
@@ -1485,9 +1488,6 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     app.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
     app.vacation.form = Some(VacationForm::new());
 
-    let before_stats = app.stats_gen;
-    let before_vacation = app.vacation_gen;
-
     drop(app.update_team(TeamMsg::RemoveMember(9)));
 
     assert_eq!(app.impersonating, None);
@@ -1505,9 +1505,9 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     assert!(app.pending_delete.is_none());
     assert!(app.overtime_adj_form.is_none());
     assert!(app.vacation.form.is_none());
-    assert!(app.is_running(AccountRequest::Day));
-    assert_eq!(app.stats_gen, before_stats + 1);
-    assert_eq!(app.vacation_gen, before_vacation + 1);
+    for page in [Page::Day, Page::Stats, Page::Vacation] {
+        assert!(app.is_loading(&page), "{page:?}");
+    }
 }
 
 // `ImpersonationExit` clears `error_banner`, so the delegation must happen
@@ -1973,11 +1973,10 @@ fn dispatch_page_load_team_does_not_panic_without_client() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(1, "X"));
     // client is None in test_instance, so TeamMsg::Refresh must no-op entirely
-    // rather than marking members as loading — otherwise the cards would be
-    // stuck on "Loading…" forever with no fetch task ever able to clear the
-    // flag. That no-op (and not panicking) is the observable effect we pin here.
+    // rather than leave the cards on "Loading…" for ever. That no-op (and not
+    // panicking) is the observable effect we pin here.
     drop(app.dispatch_page_load(&Page::Team));
-    assert!(!app.team.stats.get(&1).is_some_and(|s| s.loading));
+    assert!(!app.is_running(AccountRequest::Member(1)));
 }
 
 #[test]

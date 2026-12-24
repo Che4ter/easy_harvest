@@ -69,12 +69,12 @@ async fn the_statistics_page_ends_loading_with_the_reason() {
     let mut app = started(dir.path());
     app.error_banner = None;
     app.page = Page::Stats;
-    app.loading = true;
-    let task = app.load_stats_task();
+    let task = app.load_stats();
+    assert!(app.is_loading(&Page::Stats));
     for message in super::super::super::harvest_stub::messages(task).await {
         send(&mut app, message);
     }
-    assert!(!app.loading);
+    assert!(!app.is_loading(&Page::Stats));
     assert_eq!(app.error_banner.as_deref(), Some(HISTORY_MISSING));
 }
 
@@ -134,7 +134,7 @@ fn saving_actions() -> Vec<Action> {
         ("receive the statistics of a past year", |app| {
             app.settings.carryover.remove(&2025);
             app.overtime_year = 2024;
-            let loaded = StatsMsg::Loaded(app.stats_gen, Ok((year_result(), Vec::new())));
+            let loaded = StatsMsg::Loaded(Ok((year_result(), Vec::new())));
             send(app, Message::Stats(loaded));
         }),
         ("save a member", |app| {

@@ -6,11 +6,11 @@ use super::projects::{budget, manual_budget, projects_page};
 use super::team::team_page;
 use super::*;
 use crate::app::gallery::{folder, save, save_after};
-use crate::app::harvest_stub::entry_msg;
+use crate::app::harvest_stub::{answer_to, entry_msg};
 use crate::app::tests::zero_balance;
 use crate::app::{
-    BillableMsg, EntryMsg, ExtraVacationMsg, PensumMsg, Person, ProjectTrackingMsg, SettingsMsg,
-    StatsMsg, VacationMsg, WorkDayMsg,
+    AccountRequest, BillableMsg, EntryMsg, ExtraVacationMsg, PensumMsg, Person, ProjectTrackingMsg,
+    SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::budget_split::{PersonSplit, Segment};
 use easy_harvest_core::state::project_tracking_layout::CardKey;
@@ -168,8 +168,9 @@ async fn gallery_overtime() {
         balance_hours: total_hours - expected_hours,
     });
     let answer = Ok((zero_balance(), months.into()));
-    let loaded = StatsMsg::Loaded(app.stats_gen, answer);
-    save_after(&mut app, "overtime", [Message::Stats(loaded)]).await;
+    let loaded = Message::Stats(StatsMsg::Loaded(answer));
+    let loaded = answer_to(&app, AccountRequest::Overtime, loaded);
+    save_after(&mut app, "overtime", [loaded]).await;
     let form = [StatsMsg::ShowAdjForm];
     save_after(&mut app, "overtime-form", form.map(Message::Stats)).await;
     let wrong = [

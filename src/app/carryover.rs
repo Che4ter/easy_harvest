@@ -721,7 +721,7 @@ impl EasyHarvest {
     fn reload_shown_balance(&mut self, who: Person) -> Task<Message> {
         match (&self.page, who) {
             (Page::Stats, _) if self.shown_person() == who => self.on_stats_refresh(),
-            (Page::Team, Person::Member(id)) => self.load_member_card(id),
+            (Page::Team, Person::Member(id)) => self.load_team_member_stats(id),
             _ => Task::none(),
         }
     }

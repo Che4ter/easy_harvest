@@ -1,6 +1,7 @@
+use super::account::Wait;
 use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
 use super::{
-    EasyHarvest, ListEntry, Message, Page, Person, SaveError, Task, TimeEntry,
+    AccountRequest, EasyHarvest, ListEntry, Message, Person, SaveError, Task, TimeEntry,
     VACATION_TASK_SEARCH_ID,
 };
 use easy_harvest_core::time::Date;
@@ -117,7 +118,7 @@ pub(crate) enum VacationMsg {
     Refresh,
     YearPrev,
     YearNext,
-    EntriesLoaded(u64, Result<Vec<TimeEntry>, String>),
+    EntriesLoaded(Result<Vec<TimeEntry>, String>),
     /// Go to the settings, where the vacation task is chosen.
     ChooseTask,
     ShowForm,
@@ -143,9 +144,7 @@ impl EasyHarvest {
 
             VacationMsg::Refresh => self.on_vacation_refresh(),
 
-            VacationMsg::EntriesLoaded(r#gen, result) => {
-                self.on_vacation_entries_loaded(r#gen, result)
-            }
+            VacationMsg::EntriesLoaded(result) => self.on_vacation_entries_loaded(result),
 
             VacationMsg::ChooseTask => self.open_settings_at(VACATION_TASK_SEARCH_ID),
 
@@ -180,19 +179,14 @@ impl EasyHarvest {
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;
         self.vacation.form = None;
-        self.vacation_gen += 1;
+        self.account_requests.reads.stop(AccountRequest::Vacation);
     }
 
     /// Moves the page by `years` and loads the entries of that year.
     fn step_vacation_year(&mut self, years: i32) -> Task<Message> {
         self.show_vacation_year(self.vacation.year + years);
         self.pensum.close_lists();
-        if self.client.is_some() {
-            self.loading = true;
-            self.load_vacation_task()
-        } else {
-            Task::none()
-        }
+        self.load_vacation(Wait::Shown)
     }
 
     /// Clears the vacation entries and reloads them.
@@ -200,24 +194,13 @@ impl EasyHarvest {
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;
-        if self.client.is_some() {
-            self.loading = true;
-            self.vacation_gen += 1;
-            self.load_vacation_task()
-        } else {
-            Task::none()
-        }
+        self.load_vacation(Wait::Shown)
     }
 
     fn on_vacation_entries_loaded(
         &mut self,
-        r#gen: u64,
         result: Result<Vec<TimeEntry>, String>,
     ) -> Task<Message> {
-        if r#gen != self.vacation_gen {
-            return Task::none();
-        }
-        self.end_loading(&Page::Vacation);
         self.vacation.is_loaded = result.is_ok();
         self.note_outcome("Could not load the vacation", &result);
         match result {

@@ -4,6 +4,7 @@
 use super::super::startup::append_banner_once;
 use super::super::stores::save_store;
 use super::{EasyHarvest, Message, Person, Task};
+use crate::app::AccountRequest;
 use easy_harvest_store::StoreError;
 
 impl EasyHarvest {
@@ -92,6 +93,7 @@ impl EasyHarvest {
     pub(super) fn forget_member(&mut self, id: i64) -> bool {
         let who = Person::Member(id);
         self.team.stats.remove(&id);
+        self.account_requests.reads.stop(AccountRequest::Member(id));
         self.pensum.follow_ups.remove(&who);
         self.carryover_jobs.stop(who);
         self.settle_carryover(who);

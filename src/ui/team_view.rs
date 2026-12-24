@@ -6,7 +6,7 @@ use super::{
     WARNING, balance_color, caption, card_btn_sm, card_style, outline_btn_sm, section_heading,
     signed, unsigned,
 };
-use crate::app::{EasyHarvest, Message, Person, TeamMsg};
+use crate::app::{AccountRequest, EasyHarvest, Message, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -88,8 +88,10 @@ fn member_card<'a>(
     .align_y(Alignment::Center);
 
     let body: Element<Message> = match member_stats {
+        _ if state.is_running(AccountRequest::Member(member.harvest_user_id)) => {
+            caption("Loading…").into()
+        }
         None => caption("Not loaded yet — press Refresh.").into(),
-        Some(s) if s.loading => caption("Loading…").into(),
         Some(s) => {
             if let Some(err) = &s.error {
                 text(err.clone())

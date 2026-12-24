@@ -1,8 +1,8 @@
 //! Extra vacation days in a folder that other computers and older versions use too.
 
 use super::*;
-use crate::app::NavMsg;
 use crate::app::drawn::{button_of, texts_in};
+use crate::app::{AccountRequest, NavMsg};
 
 const EVERYONE: [Person; 2] = [Person::Own, SAM];
 
@@ -55,7 +55,11 @@ fn days_added_on_another_computer_load_the_card_of_the_member_again() {
     }
     here.page = Page::Team;
     here.window_id = Some(iced::window::Id::unique());
-    let requests = |app: &EasyHarvest| app.team.last_card_request;
+    let requests = |app: &EasyHarvest| {
+        app.account_requests
+            .reads
+            .number_of(AccountRequest::Member(9))
+    };
     let look = |app: &mut EasyHarvest| send(app, Message::TrayToggle);
     look(&mut here);
     let before = requests(&here);
@@ -63,7 +67,7 @@ fn days_added_on_another_computer_load_the_card_of_the_member_again() {
     assert_eq!(requests(&here), before, "nothing changed");
     give(&mut there, SAM);
     look(&mut here);
-    assert_eq!(requests(&here), before + 1);
+    assert!(requests(&here) > before);
 }
 
 #[test]

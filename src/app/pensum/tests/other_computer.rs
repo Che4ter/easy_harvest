@@ -2,7 +2,7 @@
 
 use super::form::{act, fill};
 use super::*;
-use crate::app::{NavMsg, VacationForm};
+use crate::app::{AccountRequest, NavMsg, VacationForm};
 
 const LOST: &str = "The file pensum_history.json cannot be read right now, so pensum changes of another computer do not arrive. The app goes on with what it knows and tries again when you open a page.";
 
@@ -214,9 +214,8 @@ fn the_balance_on_screen_follows() {
         let (_dir, mut here, mut there) = two_computers();
         enter(&mut there, "10.01.2025", "60");
         here.page = Page::Stats;
-        let before = here.stats_gen;
         follow(&mut here);
-        let is_reloaded = here.stats_gen > before;
+        let is_reloaded = here.is_running(AccountRequest::Overtime);
         // An opened page loads itself.
         assert_eq!(is_reloaded, here.page == Page::Stats, "{moment}");
     }

@@ -4,8 +4,8 @@
 use super::form::{act, fill};
 use super::*;
 use crate::app::drawn::{Drawn, Picture, double_click, draw, drawn_on, place, room_on_the_right};
-use crate::app::harvest_stub::{Request, run};
-use crate::app::{EntryMsg, NavMsg, ProjectTrackingMsg};
+use crate::app::harvest_stub::{Request, answer_to, run};
+use crate::app::{AccountRequest, EntryMsg, NavMsg, ProjectTrackingMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::state::templates::EntryTemplate;
@@ -459,8 +459,9 @@ async fn a_row_keeps_its_hours_when_the_day_comes_meanwhile() {
     assert!(shown(&app).await.iter().any(|text| text == "Delete?"));
     read_clock_on(&mut app, d(2025, 1, 16));
     let entries = app.vacation.entries.clone();
-    let answer = VacationMsg::EntriesLoaded(app.vacation_gen, Ok(entries));
-    send(&mut app, Message::Vacation(answer));
+    let answer = Message::Vacation(VacationMsg::EntriesLoaded(Ok(entries)));
+    let answer = answer_to(&app, AccountRequest::Vacation, answer);
+    send(&mut app, answer);
     let texts = shown(&app).await;
     assert!(texts.iter().any(|text| text == HOURS), "{texts:?}");
     assert!(!texts.iter().any(|text| text == "Delete?"), "{texts:?}");

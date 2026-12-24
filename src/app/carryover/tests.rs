@@ -5,7 +5,7 @@ use super::super::harvest_stub::{
 use super::super::pensum::Inputs;
 use super::super::pensum::tests::set_in_force;
 use super::super::tasks::balance_end_for_year;
-use super::super::{Clock, NavMsg, SettingsMsg, StatsMsg, TeamMsg, WorkDayMsg};
+use super::super::{AccountRequest, Clock, NavMsg, SettingsMsg, StatsMsg, TeamMsg, WorkDayMsg};
 use super::*;
 use easy_harvest_core::holidays::{YearCarryover, swiss_public_holidays};
 use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage, WorkHours};
@@ -719,7 +719,7 @@ async fn an_earlier_card_request_does_not_bring_the_old_balance_back() {
     }
     for (id, carried) in [(9, 500.0), (10, 0.0)] {
         let card = &app.team.stats[&id];
-        assert!(!card.loading, "{id}");
+        assert!(!app.is_running(AccountRequest::Member(id)), "{id}");
         let balance = card.year_balance.as_ref().unwrap();
         assert_eq!(balance.carryover_hours, carried, "{id}");
     }

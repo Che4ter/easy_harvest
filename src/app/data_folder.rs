@@ -353,16 +353,15 @@ impl EasyHarvest {
         self.account_requests
             .reads
             .stop(AccountRequest::Assignments);
-        self.vacation_gen += 1;
+        self.account_requests.reads.stop(AccountRequest::Vacation);
         self.account_requests.reads.stop(AccountRequest::Billable);
-        self.stats_gen += 1;
+        self.account_requests.reads.stop(AccountRequest::Overtime);
         self.account_requests.reads.stop(AccountRequest::Projects);
         self.managed_budgets_gen += 1;
         self.carryover_jobs.stop_all();
         if self.client.is_none() {
             return Task::none();
         }
-        self.loading = true;
         if self.harvest_user_id.is_none() {
             return self.load_profile(Wait::Shown);
         }

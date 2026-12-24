@@ -8,15 +8,16 @@ use super::{
     TEXT_MUTED, TEXT_PRIMARY, balance_color, card_btn_sm, card_style, field_label, input_style,
     nav_arrow_btn, outline_btn_sm, primary_btn, refresh_btn, section_heading, signed, unsigned,
 };
-use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, StatsMsg};
+use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Page, Person, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::stats::MonthSummary;
 use easy_harvest_core::time::Date;
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.overtime_year;
+    let is_loading = state.is_loading(&Page::Stats);
 
-    let content: Element<Message> = if state.loading {
+    let content: Element<Message> = if is_loading {
         container(
             text("Loading overtime…")
                 .font(FONT_REGULAR)
@@ -59,7 +60,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     ]
     .align_y(Alignment::Center);
 
-    let refresh_label = if state.loading {
+    let refresh_label = if is_loading {
         "Syncing…"
     } else {
         "↻  Refresh"
@@ -67,7 +68,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let heading = row![
         year_nav,
         Space::new().width(Length::Fill),
-        refresh_btn(refresh_label).on_press_maybe(if state.loading {
+        refresh_btn(refresh_label).on_press_maybe(if is_loading {
             None
         } else {
             Some(Message::Stats(StatsMsg::Refresh))

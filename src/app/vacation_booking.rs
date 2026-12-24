@@ -1,6 +1,7 @@
 //! Booking a vacation range in Harvest: one entry per day, all or none. The range is read before
 //! and, after an error, again, so double days and days left behind are named.
 
+use super::account::Wait;
 use super::{
     Change, CreateTimeEntry, EasyHarvest, Message, Page, Person, Task, TimeEntry, VacationForm,
     VacationMsg,
@@ -432,8 +433,7 @@ impl EasyHarvest {
                 if self.impersonating.is_some() {
                     return follow;
                 }
-                self.vacation_gen += 1;
-                Task::batch([follow, self.load_vacation_task()])
+                Task::batch([follow, self.load_vacation(Wait::Quiet)])
             }
             VacationBookingError::AlreadyBooked(_) | VacationBookingError::NotBooked(_) => {
                 Task::none()

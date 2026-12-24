@@ -34,9 +34,9 @@ const CAUSES: [Cause; 11] = [
         let answer = r.map(|()| Vec::new());
         entry_msg(EntryMsg::AssignmentsLoaded(answer))
     }),
-    ("Could not load the vacation: ", |app, r| {
+    ("Could not load the vacation: ", |_, r| {
         let answer = r.map(|()| Vec::new());
-        Message::Vacation(VacationMsg::EntriesLoaded(app.vacation_gen, answer))
+        Message::Vacation(VacationMsg::EntriesLoaded(answer))
     }),
     ("Could not load the billable hours: ", |_, r| {
         let answer = r.map(|()| Vec::new());
@@ -47,7 +47,7 @@ const CAUSES: [Cause; 11] = [
         let (balance, _) =
             crate::app::tasks::year_balance_and_holidays(&[], 2025, app.now.date(), &inputs);
         let answer = r.map(|()| (balance, Vec::new()));
-        Message::Stats(StatsMsg::Loaded(app.stats_gen, answer))
+        Message::Stats(StatsMsg::Loaded(answer))
     }),
     (
         "Could not load the hours of your manual budgets: ",
@@ -205,7 +205,7 @@ fn the_overtime_page_does_not_repeat_the_notice_about_the_history() {
     let mut app = connected(dir.path(), NOBODY);
     let notice = app.history_notice().unwrap();
     for _ in 0..2 {
-        let answer = StatsMsg::Loaded(app.stats_gen, Err(notice.to_owned()));
+        let answer = StatsMsg::Loaded(Err(notice.to_owned()));
         drop(app.update(Message::Stats(answer)));
         assert_eq!(app.error_banner.as_deref(), Some(notice));
     }

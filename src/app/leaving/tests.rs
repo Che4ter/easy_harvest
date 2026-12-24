@@ -265,7 +265,7 @@ async fn a_deletion_that_fails_for_an_account_that_was_left_lets_the_app_end() {
 #[tokio::test]
 async fn other_answers_of_an_account_that_was_left_are_dropped() {
     let dir = tempfile::tempdir().unwrap();
-    let failed = Message::Vacation(VacationMsg::EntriesLoaded(0, Err("no answer".into())));
+    let failed = Message::Vacation(VacationMsg::EntriesLoaded(Err("no answer".into())));
     for answer in [booked(Ok(())), failed] {
         let (mut app, _booking) = booking(dir.path(), NOBODY);
         let answer = of_account(&app, answer).await;

@@ -146,28 +146,29 @@ impl EasyHarvest {
         )
     }
 
-    /// Loads the bookings of `year` of `who` and hands them to `calculate`, with what the year
+    /// Loads the bookings of the year of `inputs` and hands them to `calculate`, with what the year
     /// is calculated from.
-    fn load_year_task<T: Send + 'static>(
-        &self,
-        who: Person,
-        year: i32,
+    fn load_year_of<T: Send + 'static>(
+        &mut self,
+        kind: AccountRequest,
+        inputs: Option<YearInputs>,
         calculate: impl FnOnce(&[TimeEntry], &YearInputs) -> T + Send + 'static,
         to_message: impl FnOnce(Result<T, String>) -> Message + Send + 'static,
     ) -> Task<Message> {
-        let Some(inputs) = self.year_inputs(who, year) else {
-            // A member who is gone is not shown any more.
-            return self.history_notice().map_or_else(Task::none, |notice| {
-                Task::done(to_message(Err(notice.to_owned())))
-            });
+        let Some(inputs) = inputs else {
+            let Some(notice) = self.history_notice() else {
+                // A member who is gone is not shown any more.
+                self.account_requests.reads.stop(kind);
+                return Task::none();
+            };
+            let missing = std::future::ready(Err(notice.to_owned()));
+            return self.for_account(kind, Wait::Shown, missing, to_message);
         };
-        let (client, user_id) = match self.own_requests(inputs.user_id) {
-            Ok(request) => request,
-            Err(profile_first) => return profile_first,
-        };
-        Task::perform(
-            async move {
-                load_bookings(&client, user_id, year)
+        self.for_user(
+            kind,
+            Wait::Shown,
+            move |client, user_id| async move {
+                load_bookings(&client, user_id, inputs.year)
                     .await
                     .map(|entries| calculate(&entries, &inputs))
                     .map_err(|e| super::report(&e))
@@ -176,13 +177,13 @@ impl EasyHarvest {
         )
     }
 
-    pub(super) fn load_stats_task(&self) -> Task<Message> {
+    /// Loads the shown year of the Overtime page.
+    pub(super) fn load_stats(&mut self) -> Task<Message> {
         let year = self.overtime_year;
         let balance_end = balance_end_for_year(year, self.now.date());
-        let r#gen = self.stats_gen;
-        self.load_year_task(
-            self.shown_person(),
-            year,
+        self.load_year_of(
+            AccountRequest::Overtime,
+            self.year_inputs(self.shown_person(), year),
             move |entries, inputs| {
                 let balance = year_balance(entries, year, balance_end, inputs);
                 let months = month_summaries_ytd(
@@ -195,18 +196,18 @@ impl EasyHarvest {
                 );
                 (balance, months)
             },
-            move |result| Message::Stats(StatsMsg::Loaded(r#gen, result)),
+            |result| Message::Stats(StatsMsg::Loaded(result)),
         )
     }
 
-    /// The current year of a team member, for their card on the team page.
-    pub(super) fn load_team_member_stats_task(&self, id: i64, request: u64) -> Task<Message> {
+    /// Loads the current year of a team member, for their card on the team page.
+    pub(super) fn load_team_member_stats(&mut self, id: i64) -> Task<Message> {
         let today = self.now.date();
-        self.load_year_task(
-            Person::Member(id),
-            today.year(),
+        self.load_year_of(
+            AccountRequest::Member(id),
+            self.year_inputs(Person::Member(id), today.year()),
             move |entries, inputs| calculate_year(entries, inputs, today),
-            move |result| Message::Team(TeamMsg::MemberStatsLoaded(request, id, result)),
+            move |result| Message::Team(TeamMsg::MemberStatsLoaded(id, result)),
         )
     }
 
@@ -236,20 +237,18 @@ impl EasyHarvest {
         ))
     }
 
-    pub(super) fn load_vacation_task(&self) -> Task<Message> {
-        let (client, user_id) = match self.own_requests(self.effective_user_id()) {
-            Ok(request) => request,
-            Err(profile_first) => return profile_first,
-        };
+    /// Loads the entries of the shown year of the Vacation page.
+    pub(super) fn load_vacation(&mut self, wait: Wait) -> Task<Message> {
         let year = self.vacation.year;
-        let r#gen = self.vacation_gen;
-        Task::perform(
-            async move {
+        self.for_user(
+            AccountRequest::Vacation,
+            wait,
+            move |client, user_id| async move {
                 load_bookings(&client, user_id, year)
                     .await
                     .map_err(|e| super::report(&e))
             },
-            move |result| Message::Vacation(VacationMsg::EntriesLoaded(r#gen, result)),
+            |result| Message::Vacation(VacationMsg::EntriesLoaded(result)),
         )
     }
 

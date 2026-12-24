@@ -1,6 +1,7 @@
 //! The Bookings page: what is booked on the chosen projects, by everybody whose bookings Harvest
 //! gives the user. It only reads. The bookings and the names in them stay in memory.
 
+use super::account::Wait;
 use super::project_choice::project_name;
 use super::{AssignmentsLoad, EasyHarvest, HarvestClient, Message, Page, Task};
 use easy_harvest_core::bookings::{self, Booking, Filter, Listing};
@@ -413,14 +414,13 @@ impl EasyHarvest {
             return Task::none();
         }
         // The requests name no user, but which bookings are the user's own must be known.
-        let client = match self.own_requests(self.harvest_user_id) {
-            Ok((client, _)) => client,
-            Err(profile_first) => {
-                // Its answer ends the wait and loads the open page.
-                self.loading = self.client.is_some();
-                return profile_first;
-            }
+        let Some(client) = self.client.clone() else {
+            return Task::none();
         };
+        if self.harvest_user_id.is_none() {
+            // Its answer loads the open page.
+            return self.load_profile(Wait::Shown);
+        }
         let (from, to) = (first.iso(), last.iso());
         self.bookings.number += 1;
         let number = self.bookings.number;
