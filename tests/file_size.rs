@@ -1,10 +1,11 @@
 //! Ratchet on file size.
 //!
-//! A non-test source file stays under 800 lines (RSDESIGN-15). Test code does not count: a
-//! `#[cfg(test)]` item (normally `mod tests { ... }`) is skipped, and files named `tests.rs`
-//! are skipped entirely. Files already over the limit are listed in `file-size-budget.txt`
-//! (`<path> <max lines>`, sorted). A file over its budget fails the test; so does a budget
-//! above the file's current size, so the budget only ever goes down.
+//! The code of a file stays under 800 lines (RSDESIGN-15), and so do its tests: what counts is
+//! the longer of the two, the lines outside and the lines inside of `#[cfg(test)]` items
+//! (normally `mod tests { ... }`). A file that is all tests counts whole. Files already over the
+//! limit are listed in `file-size-budget.txt` (`<path> <max lines>`, sorted). A file over its
+//! budget fails the test; so does a budget above the file's current size, so the budget only
+//! ever goes down.
 //!
 //! The counter is deliberately simple: it blanks comments, string literals and char literals,
 //! then follows braces. It does not parse Rust. Limits:
@@ -131,6 +132,12 @@ fn is_char_literal(chars: &[char], i: usize) -> bool {
     )
 }
 
+/// The longer part of `src`: the code, or its tests.
+fn size_of(src: &str) -> usize {
+    let code = count_non_test_lines(src);
+    code.max(src.lines().count() - code)
+}
+
 /// Lines of `src` outside `#[cfg(test)]` items. The attribute line, any further attributes,
 /// and the item up to its `;` or closing `}` are all skipped.
 fn count_non_test_lines(src: &str) -> usize {
@@ -177,22 +184,18 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for path in entries {
         if path.is_dir() {
             rust_files(&path, out);
-        } else if path.extension().is_some_and(|ext| ext == "rs")
-            && path.file_name().is_some_and(|name| name != "tests.rs")
-        {
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
             out.push(path);
         }
     }
 }
 
-/// Non-test sources: every `.rs` under `src/` and under each `crates/*/src/`, except
-/// `tests.rs`. A crate's `tests/` and `benches/` are test code, like the root's, and are not
-/// walked.
+/// Every `.rs` under `src/`, `tests/` and `benches/` of the root and of each crate.
 fn budget_sources(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let source_dirs = common::package_dirs(root)
         .into_iter()
-        .map(|p| p.join("src"));
+        .flat_map(|p| ["src", "tests", "benches"].map(|dir| p.join(dir)));
     for dir in source_dirs {
         if dir.is_dir() {
             rust_files(&dir, &mut files);
@@ -237,7 +240,7 @@ fn parse_budget(text: &str) -> BTreeMap<String, usize> {
     budget
 }
 
-/// Compares measured sizes (`path -> non-test lines`) with the budget.
+/// Compares measured sizes (`path -> lines`) with the budget.
 fn violations(sizes: &BTreeMap<String, usize>, budget: &BTreeMap<String, usize>) -> Vec<String> {
     let mut problems = Vec::new();
     let all: BTreeSet<&String> = sizes.keys().chain(budget.keys()).collect();
@@ -361,19 +364,15 @@ fn other_cfg_attributes_still_count() {
 }
 
 #[test]
-fn sources_skip_files_named_tests_rs() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("src/app")).unwrap();
-    fs::write(dir.path().join("src/app/mod.rs"), "").unwrap();
-    fs::write(dir.path().join("src/app/tests.rs"), "").unwrap();
-    assert_eq!(
-        budget_sources(dir.path()),
-        vec![dir.path().join("src/app/mod.rs")]
-    );
+fn the_longer_part_of_a_file_is_its_size() {
+    let tests = "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\n    fn u() {}\n}\n";
+    assert_eq!(size_of(tests), 5);
+    let code = "fn a() {}\nfn b() {}\nfn c() {}\n#[cfg(test)]\nmod tests;\n";
+    assert_eq!(size_of(code), 3);
 }
 
 #[test]
-fn sources_walk_crates_but_not_their_tests_and_benches() {
+fn sources_are_the_code_and_the_tests_of_every_package() {
     let dir = tempfile::tempdir().unwrap();
     for sub in [
         "src",
@@ -399,6 +398,9 @@ fn sources_walk_crates_but_not_their_tests_and_benches() {
             dir.path().join("src/lib.rs"),
             dir.path().join("crates/a/src/deep/x.rs"),
             dir.path().join("crates/a/src/lib.rs"),
+            dir.path().join("crates/a/src/tests.rs"),
+            dir.path().join("crates/a/tests/it.rs"),
+            dir.path().join("crates/a/benches/b.rs"),
         ]
     );
 }
@@ -498,7 +500,7 @@ fn file_size_budget_holds() {
             .expect("under manifest dir")
             .to_string_lossy()
             .replace('\\', "/");
-        sizes.insert(rel, count_non_test_lines(&src));
+        sizes.insert(rel, size_of(&src));
     }
     let budget_text =
         fs::read_to_string(root.join("file-size-budget.txt")).expect("read file-size-budget.txt");

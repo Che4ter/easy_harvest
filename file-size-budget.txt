@@ -1,2 +1,12 @@
-# Non-test lines per file over 800 (RSDESIGN-15); only ever lowered. See tests/file_size.rs.
+# Lines of the longer part of a file, its code or its tests, over 800 (RSDESIGN-15); only ever
+# lowered. See tests/file_size.rs.
+crates/easy_harvest_store/tests/persisted_format.rs 901
+src/app/bookings/tests.rs 827
+src/app/carryover/tests.rs 1026
+src/app/midnight/tests.rs 1016
+src/app/pensum/tests.rs 883
+src/app/pensum_follow_up/tests.rs 1532
+src/app/tests.rs 5160
 src/ui/day_view.rs 1295
+tests/harvest_api.rs 840
+tests/workflows.rs 802
