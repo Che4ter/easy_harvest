@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::drawn::{button_of, texts_in};
+use crate::app::harvest_stub::numbers_of;
 use crate::app::{AccountRequest, NavMsg};
 
 const EVERYONE: [Person; 2] = [Person::Own, SAM];
@@ -55,11 +56,7 @@ fn days_added_on_another_computer_load_the_card_of_the_member_again() {
     }
     here.page = Page::Team;
     here.window_id = Some(iced::window::Id::unique());
-    let requests = |app: &EasyHarvest| {
-        app.account_requests
-            .reads
-            .number_of(AccountRequest::Member(9))
-    };
+    let requests = |app: &EasyHarvest| numbers_of(app, [AccountRequest::Member(9)]);
     let look = |app: &mut EasyHarvest| send(app, Message::TrayToggle);
     look(&mut here);
     let before = requests(&here);

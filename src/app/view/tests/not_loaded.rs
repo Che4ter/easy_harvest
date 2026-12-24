@@ -75,6 +75,8 @@ async fn a_failed_load_does_not_look_empty() {
         let is_empty = says(&texts, empty) || texts.iter().any(|t| t.contains("entitlement"));
         assert!(!is_empty, "{page:?}: {texts:?}");
 
+        // The page loads again when it is opened again.
+        drop(app.update(Message::Nav(NavMsg::PageChanged(page.clone()))));
         let loaded = answer(&app, Ok(Vec::new()));
         drop(app.update(loaded));
         let texts = shown(&app).await;
@@ -92,6 +94,7 @@ async fn an_overtime_year_that_did_not_load_says_so() {
     drop(app.update(failed));
     let texts = shown(&app).await;
     assert!(says(&texts, "Not loaded."), "{texts:?}");
+    drop(app.update(Message::Stats(StatsMsg::Refresh)));
     let loaded = overtime(&app);
     drop(app.update(loaded));
     let texts = shown(&app).await;

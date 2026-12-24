@@ -345,7 +345,7 @@ fn a_member_who_arrives_after_the_history_gets_a_card() {
     let mut app = started(dir.path());
     app.page = Page::Team;
     send(&mut app, Message::TrayToggle);
-    assert!(app.team.stats.is_empty());
+    assert!(!app.is_running(AccountRequest::Member(9)));
     std::fs::write(dir.path().join("team_settings.json"), team).unwrap();
     send(&mut app, Message::TrayToggle);
     assert!(app.is_running(AccountRequest::Member(9)));

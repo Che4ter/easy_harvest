@@ -46,9 +46,9 @@ async fn gallery_day() {
     save(&app, "day-loading").await;
     let failed = not_loaded::day(&app, Err(STUCK.into()));
     save_after(&mut app, "day-not-loaded", [failed]).await;
-    let none = not_loaded::day(&app, Ok(Vec::new()));
+    let none = entry_msg(EntryMsg::Loaded(Ok(Vec::new())));
     save_after(&mut app, "day-empty", [none]).await;
-    let two = not_loaded::day(&app, Ok(two_entries()));
+    let two = entry_msg(EntryMsg::Loaded(Ok(two_entries())));
     save_after(&mut app, "day", [two]).await;
 
     let day = |msg| Message::WorkDay(msg);

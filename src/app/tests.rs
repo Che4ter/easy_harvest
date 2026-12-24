@@ -1,6 +1,7 @@
+use super::account::Wait;
 use super::banner::Notice;
 use super::entry_save::{CreatedEntry, SaveRequest};
-use super::harvest_stub::{NOBODY, answer_to, assignment, connected, entry_msg};
+use super::harvest_stub::{NOBODY, answer_to, assignment, connected, entry_msg, numbers_of};
 use super::project_tracking::visible_and_hidden_cards;
 use super::tasks::{
     compute_budget_summaries, dedup_entries_by_id, load_project_cache, on_blocking_pool,
@@ -1363,12 +1364,29 @@ fn member_stats_loaded_stores_the_result_of_the_newest_request() {
     assert!(!app.is_running(AccountRequest::Member(1)));
 }
 
+/// The requests for the pages that show a member too.
+const OF_PERSON: [AccountRequest; 3] = [
+    AccountRequest::Day,
+    AccountRequest::Overtime,
+    AccountRequest::Vacation,
+];
+
+/// After `change` the answers for the person shown before count for nothing any more.
+fn assert_asks_again(app: &mut EasyHarvest, change: TeamMsg) {
+    let first = [app.load_day(Wait::Shown), app.load_stats()];
+    drop((first, app.load_vacation(Wait::Shown)));
+    let before = numbers_of(app, OF_PERSON);
+    drop(app.update_team(change));
+    let after = numbers_of(app, OF_PERSON);
+    let is_new = before.iter().zip(&after).all(|(old, new)| new > old);
+    assert!(is_new, "{before:?} {after:?}");
+}
+
 #[test]
 fn impersonation_start_sets_id_navigates_to_day_and_loads_their_pages() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
     app.team_settings.members.push(team_member(9, "Sam"));
-    let number = |app: &EasyHarvest, kind| app.account_requests.reads.number_of(kind);
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Billable))));
     let budgets = app.project_tracking.budgets.budgets_for_mut(2025);
     budgets.push(ProjectBudget {
@@ -1380,23 +1398,22 @@ fn impersonation_start_sets_id_navigates_to_day_and_loads_their_pages() {
         scope: BudgetScope::Me,
     });
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::ProjectTracking))));
-    let own = [AccountRequest::Billable, AccountRequest::Projects];
-    let before = own.map(|kind| number(&app, kind));
+    drop(app.load_assignments_task());
+    let own = [
+        AccountRequest::Assignments,
+        AccountRequest::Billable,
+        AccountRequest::Projects,
+    ];
+    let before = numbers_of(&app, own);
     assert!(before.iter().all(Option::is_some), "{before:?}");
     app.page = Page::Stats;
 
-    drop(app.update_team(TeamMsg::ImpersonationStart(9)));
+    assert_asks_again(&mut app, TeamMsg::ImpersonationStart(9));
 
     assert_eq!(app.impersonating, Some(9));
     assert_eq!(app.page, Page::Day);
-    for page in [Page::Day, Page::Stats, Page::Vacation] {
-        assert!(app.is_loading(&page), "{page:?}");
-    }
-    let after = own.map(|kind| number(&app, kind));
-    assert_eq!(
-        after, before,
-        "the lead's own pages still get their answers"
-    );
+    let told = "what the lead asked for still gets its answer";
+    assert_eq!(numbers_of(&app, own), before, "{told}");
 }
 
 #[test]
@@ -1425,13 +1442,10 @@ fn impersonation_exit_clears_id_keeps_page_and_loads_the_own_pages() {
     app.impersonating = Some(9);
     app.page = Page::Stats;
 
-    drop(app.update_team(TeamMsg::ImpersonationExit));
+    assert_asks_again(&mut app, TeamMsg::ImpersonationExit);
 
     assert_eq!(app.impersonating, None);
     assert_eq!(app.page, Page::Stats, "exit must not force navigation");
-    for page in [Page::Day, Page::Stats, Page::Vacation] {
-        assert!(app.is_loading(&page), "{page:?}");
-    }
 }
 
 #[test]
@@ -1488,7 +1502,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     app.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
     app.vacation.form = Some(VacationForm::new());
 
-    drop(app.update_team(TeamMsg::RemoveMember(9)));
+    assert_asks_again(&mut app, TeamMsg::RemoveMember(9));
 
     assert_eq!(app.impersonating, None);
     assert!(app.team_settings.member(9).is_none());
@@ -1505,9 +1519,6 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     assert!(app.pending_delete.is_none());
     assert!(app.overtime_adj_form.is_none());
     assert!(app.vacation.form.is_none());
-    for page in [Page::Day, Page::Stats, Page::Vacation] {
-        assert!(app.is_loading(&page), "{page:?}");
-    }
 }
 
 // `ImpersonationExit` clears `error_banner`, so the delegation must happen
@@ -2758,11 +2769,14 @@ fn year_switch_keeps_managed_data() {
     let mut app = connected(dir.path(), NOBODY);
     app.project_tracking.managed = vec![managed_budget(42)];
     drop(app.start_managed_budgets_load());
+    let before = numbers_of(&app, [AccountRequest::Budgets]);
+    assert!(before[0].is_some());
 
     drop(app.update_project_tracking(ProjectTrackingMsg::YearPrev));
 
     assert_eq!(app.project_tracking.managed.len(), 1);
-    assert!(app.is_running(AccountRequest::Budgets));
+    let after = numbers_of(&app, [AccountRequest::Budgets]);
+    assert_eq!(after, before, "they are not asked for again");
 }
 
 /// App with three managed cards, displayed as Project 1, Project 2, Project 3.
@@ -4990,11 +5004,13 @@ fn after_a_log_in(dir: &std::path::Path) -> EasyHarvest {
 fn confirming_the_values_loads_the_day_page() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = after_a_log_in(dir.path());
-    assert!(!app.is_running(AccountRequest::Day));
+    let both = [AccountRequest::Assignments, AccountRequest::Day];
+    let before = numbers_of(&app, both);
+    assert!(before[0].is_some() && before[1].is_none(), "{before:?}");
     drop(app.update(Message::Setup(SetupMsg::FitsMe)));
     assert_eq!(app.page, Page::Day);
-    assert!(app.is_running(AccountRequest::Day));
-    assert!(app.is_running(AccountRequest::Assignments));
+    let after = numbers_of(&app, both);
+    assert!(after[0] > before[0] && after[1].is_some(), "{after:?}");
 }
 
 #[test]

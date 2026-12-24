@@ -214,6 +214,7 @@ fn the_balance_on_screen_follows() {
         let (_dir, mut here, mut there) = two_computers();
         enter(&mut there, "10.01.2025", "60");
         here.page = Page::Stats;
+        assert!(!here.is_running(AccountRequest::Overtime), "{moment}");
         follow(&mut here);
         let is_reloaded = here.is_running(AccountRequest::Overtime);
         // An opened page loads itself.

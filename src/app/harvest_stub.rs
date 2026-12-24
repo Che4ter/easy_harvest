@@ -229,13 +229,21 @@ pub(super) fn carryover_answer(
     Message::CarryoverComputed(who, app.carryover_jobs.last_number, Ok(years))
 }
 
-/// `answer` as it comes back from Harvest: to the request of `kind` that runs. While none does it
-/// comes as it is, to fill a page.
+/// `answer` as it comes back from Harvest: to the request of `kind` that runs. One must run; a test
+/// that only fills a page sends the message as it is.
 pub(super) fn answer_to(app: &EasyHarvest, kind: AccountRequest, answer: Message) -> Message {
-    match app.account_requests.reads.number_of(kind) {
-        Some(number) => Message::Answer(kind, number, Box::new(answer)),
-        None => answer,
-    }
+    let number = app.account_requests.reads.number_of(kind);
+    let number = number.unwrap_or_else(|| panic!("no request of the kind {kind:?} runs"));
+    Message::Answer(kind, number, Box::new(answer))
+}
+
+/// The numbers of the requests of these kinds that run. One that is asked for again has a higher
+/// number.
+pub(super) fn numbers_of<const N: usize>(
+    app: &EasyHarvest,
+    kinds: [AccountRequest; N],
+) -> [Option<u64>; N] {
+    kinds.map(|kind| app.account_requests.reads.number_of(kind))
 }
 
 /// The user and the year a request for time entries asks for.

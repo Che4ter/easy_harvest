@@ -1,5 +1,5 @@
 use crate::app::entry_save::{CreatedEntry, SaveRequest};
-use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry, entry_msg};
+use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry, entry_msg, numbers_of};
 use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, BillableMsg, Clock, EasyHarvest, EntryMsg, Message, NavMsg, Page,
@@ -93,17 +93,12 @@ fn page_loads(app: &mut EasyHarvest) -> [Option<u64>; 3] {
     for page in [Page::Vacation, Page::Billable, Page::ProjectTracking] {
         drop(app.update(Message::Nav(NavMsg::PageChanged(page))));
     }
-    [
-        app.account_requests
-            .reads
-            .number_of(AccountRequest::Vacation),
-        app.account_requests
-            .reads
-            .number_of(AccountRequest::Billable),
-        app.account_requests
-            .reads
-            .number_of(AccountRequest::Projects),
-    ]
+    let kinds = [
+        AccountRequest::Vacation,
+        AccountRequest::Billable,
+        AccountRequest::Projects,
+    ];
+    numbers_of(app, kinds)
 }
 
 #[test]
@@ -148,6 +143,7 @@ fn a_new_day_reloads_the_open_page() {
     let mut app = with_loaded_pages(dir.path());
     app.page = Page::Vacation;
     app.clock = at(NOON + 24 * 3600);
+    assert!(!app.is_running(AccountRequest::Vacation));
     tick(&mut app);
     assert!(app.is_running(AccountRequest::Vacation));
     assert!(app.billable.stale && app.project_tracking.stale);
