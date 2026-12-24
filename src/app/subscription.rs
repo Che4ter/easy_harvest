@@ -71,15 +71,14 @@ impl EasyHarvest {
             Subscription::none()
         };
 
-        let with_tray = match &self.tray {
-            Some(link) => Subscription::batch([
-                window::close_requests().map(Message::WindowCloseRequested),
-                iced::advanced::subscription::from_recipe(TrayRecipe(link.clone())),
-            ]),
+        let close = window::close_requests().map(Message::WindowCloseRequested);
+
+        let tray = match &self.tray {
+            Some(link) => iced::advanced::subscription::from_recipe(TrayRecipe(link.clone())),
             None => Subscription::none(),
         };
 
-        Subscription::batch([tick, tab, rescaled, drawn, drag, enter, with_tray])
+        Subscription::batch([tick, tab, rescaled, drawn, drag, enter, close, tray])
     }
 }
 
@@ -339,19 +338,17 @@ mod tests {
     }
 
     #[test]
-    fn a_system_without_a_tray_starts_none_and_hears_of_no_closed_window() {
+    fn a_system_without_a_tray_starts_none_and_still_hears_of_a_closed_window() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
         let link = app.tray.clone().unwrap();
-        let of_the_tray = listens_to(Subscription::batch([
-            window::close_requests().map(Message::WindowCloseRequested),
-            from_recipe(TrayRecipe(link)),
-        ]));
+        let tray = listens_to(from_recipe(TrayRecipe(link)));
+        let closed = listens_to(window::close_requests().map(Message::WindowCloseRequested));
         let with_tray = listens_to(app.subscription());
-        assert_eq!(of_the_tray.len(), 2);
-        assert!(of_the_tray.is_subset(&with_tray));
+        assert!(tray.is_subset(&with_tray));
+        assert!(closed.is_subset(&with_tray));
 
         app.tray = None;
-        assert_eq!(listens_to(app.subscription()), &with_tray - &of_the_tray);
+        assert_eq!(listens_to(app.subscription()), &with_tray - &tray);
     }
 }

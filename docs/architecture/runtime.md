@@ -423,13 +423,14 @@ before, or from before the change of the data folder if that brought the other a
 
 A downloaded update waits in the same way; after a failed change it is offered again. While an
 update is being installed no such change starts. Changes of one request (a deletion, a timer) are
-not waited for: they are either made or not, and the next start shows which. On macOS the system
-closes the window without asking the app, and a log out of the operating system does not wait on
-any system.
+not waited for: they are either made or not, and the next start shows which. A log out of the
+operating system does not wait on any system, nor does Quit (Cmd+Q) in the app menu of macOS: the
+system ends the app there without asking it.
 
 ## When the tray icon is not there
 
-Closing the window hides it only while something can bring it back. `TrayUnavailable` (the tray did
+Closing the window hides it only while something can bring it back. On macOS there is no tray, so
+closing the window always quits, as `quit` does above. `TrayUnavailable` (the tray did
 not start, or its thread has ended) opens a hidden window again, and closing it then ends the app.
 On Wayland the tray thread also watches the name `org.kde.StatusNotifierWatcher` on the session bus:
 GNOME has nobody there without its extension, so no icon is shown. Then closing the window ends the

@@ -279,21 +279,12 @@ impl EasyHarvest {
         }
     }
 
-    /// With a tray the app is asked before the window closes, because its icon can stay. Without one
-    /// iced closes the window and the app hears nothing of it.
-    pub(super) fn open_window(&self) -> (window::Id, Task<window::Id>) {
-        window::open(window::Settings {
-            exit_on_close_request: self.tray.is_none(),
-            ..window_settings()
-        })
-    }
-
     /// Opens the window if only the tray icon is left.
     pub(super) fn open_window_if_closed(&mut self) -> Task<Message> {
         if self.window_id.is_some() {
             return Task::none();
         }
-        let (id, open) = self.open_window();
+        let (id, open) = window::open(window_settings());
         self.window_id = Some(id);
         self.window.visible = true;
         open.map(|id| Message::WindowIdReceived(Some(id)))

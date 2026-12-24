@@ -410,18 +410,41 @@ fn closes_by_itself(task: Task<Message>) -> bool {
 }
 
 #[tokio::test]
-async fn only_with_a_tray_the_app_is_asked_before_its_window_closes() {
+async fn the_app_is_asked_before_its_window_closes() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
-    assert!(!closes_by_itself(app.open_window_and_start_load()));
-    app.window_id = None;
-    assert!(!closes_by_itself(app.open_window_if_closed()));
+    for tray in [app.tray.clone(), None] {
+        app.tray = tray;
+        assert!(!closes_by_itself(app.open_window_and_start_load()));
+        app.window_id = None;
+        assert!(!closes_by_itself(app.open_window_if_closed()));
+    }
+}
 
-    app.tray = None;
-    assert!(!WindowState::at_start(false).tray_available);
-    assert!(closes_by_itself(app.open_window_and_start_load()));
-    app.window_id = None;
-    assert!(closes_by_itself(app.open_window_if_closed()));
+/// As on macOS, where only the start of the program could bring the window back.
+#[tokio::test]
+async fn without_a_tray_closing_the_window_quits_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let close = || Message::WindowCloseRequested(window::Id::unique());
+    let without_tray = |app: &mut EasyHarvest| {
+        app.tray = None;
+        app.window = WindowState::at_start(false);
+    };
+    let mut app = connected(dir.path(), NOBODY);
+    without_tray(&mut app);
+    assert!(exits(app.update(close())));
+
+    let (mut app, _booking) = booking(dir.path(), NOBODY);
+    without_tray(&mut app);
+    download(&mut app);
+    for press in ["first", "second"] {
+        assert!(!exits(app.update(close())), "{press}");
+        assert!(app.window_id.is_some(), "{press}");
+        assert_eq!(app.leaving_notice().as_deref(), Some(NOTICE), "{press}");
+    }
+    assert!(!exits(app.update(booked(Ok(())))));
+    assert!(exits(app.update(finished(Change::Vacation))));
+    assert!(!app.is_installing(), "the user wanted to quit");
 }
 
 fn request() -> SaveRequest {

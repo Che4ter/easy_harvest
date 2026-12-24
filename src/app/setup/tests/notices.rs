@@ -78,12 +78,15 @@ async fn quitting_waits_for_a_change_while_the_setup_is_open() {
     for (step, _) in pages {
         app.setup.step = Some(step);
         app.window.tray_available = false;
-        let _change = app.before_leaving(Change::Entry, Task::none());
-        assert!(!exits(app.update(Message::QuitApp)), "{step:?}");
-        assert_shown(&app, WAITS).await;
-        let end = Message::Leaving(LeavingMsg::Finished(Change::Entry));
-        assert!(exits(app.update(end)), "{step:?}");
-        *app.leaving = Leaving::default();
+        let close = Message::WindowCloseRequested(iced::window::Id::unique());
+        for quit in [Message::QuitApp, close] {
+            let _change = app.before_leaving(Change::Entry, Task::none());
+            assert!(!exits(app.update(quit)), "{step:?}");
+            assert_shown(&app, WAITS).await;
+            let end = Message::Leaving(LeavingMsg::Finished(Change::Entry));
+            assert!(exits(app.update(end)), "{step:?}");
+            *app.leaving = Leaving::default();
+        }
     }
 }
 

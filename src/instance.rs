@@ -8,6 +8,8 @@ use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use easy_harvest_platform::tray;
+
 /// How long a start waits for the lock. After an update the replaced version watches the new one
 /// for three seconds before it quits (`installer::START_WATCH`), so this is clearly longer.
 const WAIT: Duration = Duration::from_secs(8);
@@ -66,25 +68,42 @@ fn claim_in(dir: &Path, wait: Duration) -> Instance {
     }
 }
 
-/// A Linux desktop can stop showing the icon while the window is hidden, for example when a GNOME
-/// extension is switched off.
-fn already_running_text(is_linux: bool) -> String {
-    let mut text = String::from(
-        "Easy Harvest is already running. Open it from its icon in the notification area.",
-    );
-    if is_linux {
-        text.push_str(
-            " If you cannot see its window, end the process easy_harvest and start it again.",
-        );
+/// Where the user finds the copy that runs.
+enum Reach {
+    Icon,
+    /// A Linux desktop can stop showing the icon while the window is hidden, for example when a
+    /// GNOME extension is switched off.
+    IconOfLinux,
+    /// Without a tray the window is always open, because closing it ends the app.
+    Window,
+}
+
+const fn already_running_text(reach: &Reach) -> &'static str {
+    match reach {
+        Reach::Icon => {
+            "Easy Harvest is already running. Open it from its icon in the notification area."
+        }
+        Reach::IconOfLinux => {
+            "Easy Harvest is already running. Open it from its icon in the notification area. If you cannot see its window, end the process easy_harvest and start it again."
+        }
+        Reach::Window => {
+            "Easy Harvest is already running. Its window is open, perhaps minimized or behind another window."
+        }
     }
-    text
 }
 
 /// Tells the user that the app runs already.
 pub fn show_already_running() {
+    let reach = if !tray::EXISTS {
+        Reach::Window
+    } else if cfg!(target_os = "linux") {
+        Reach::IconOfLinux
+    } else {
+        Reach::Icon
+    };
     rfd::MessageDialog::new()
         .set_title("Easy Harvest")
-        .set_description(already_running_text(cfg!(target_os = "linux")))
+        .set_description(already_running_text(&reach))
         .show();
 }
 
@@ -95,8 +114,16 @@ mod tests {
     #[test]
     fn a_second_start_says_what_to_do_without_an_icon_on_linux() {
         let help = "If you cannot see its window, end the process easy_harvest and start it again.";
-        assert!(already_running_text(true).ends_with(help));
-        assert!(!already_running_text(false).contains(help));
+        assert!(already_running_text(&Reach::IconOfLinux).ends_with(help));
+        assert!(!already_running_text(&Reach::Icon).contains(help));
+    }
+
+    #[test]
+    fn a_second_start_names_no_icon_on_a_system_without_a_tray() {
+        assert_eq!(
+            already_running_text(&Reach::Window),
+            "Easy Harvest is already running. Its window is open, perhaps minimized or behind another window."
+        );
     }
 
     #[test]

@@ -440,6 +440,8 @@ fn window_settings() -> window::Settings {
         min_size: Some(iced::Size::new(480.0, 480.0)),
         resizable: true,
         decorations: true,
+        // The app decides: iced would close the window, but a daemon goes on without one.
+        exit_on_close_request: false,
         icon: window_icon(),
         ..Default::default()
     }
@@ -615,7 +617,7 @@ impl EasyHarvest {
         // Open the initial window.  With `iced::daemon` windows must be opened
         // manually; the daemon does not create one automatically.
         self.recompute_expected_hours();
-        let (win_id, open_task) = self.open_window();
+        let (win_id, open_task) = window::open(window_settings());
         self.window_id = Some(win_id);
 
         let update_task = self.check_for_update();
