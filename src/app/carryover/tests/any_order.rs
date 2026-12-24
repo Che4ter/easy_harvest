@@ -261,7 +261,7 @@ async fn one_step(
 /// rule for two computers in the merge, the look at the folder before a typed carryover is saved, or
 /// the one after a deletion for what the other computer typed. Another first work day alone has no such
 /// seed.
-const CHAMBERS: [u64; 4] = [32, 268, 352, 595];
+const CHAMBERS: [u64; 4] = [19, 32, 290, 595];
 
 /// Whatever the order, both computers end with what a calculation from scratch gives, and keep it when
 /// the start day is lost. The numbers of the test chambers are the seeds.
