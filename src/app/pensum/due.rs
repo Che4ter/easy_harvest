@@ -277,7 +277,9 @@ impl<'a> Inputs<'a> {
         let tasks = then.vacation_task_ids.as_ref();
         let has_other_settings = tasks.is_some_and(|then| *then != self.vacation_task_ids)
             || then.computed_for.is_some_and(|then| {
-                then.first_work_day != current.first_work_day
+                // One that is lost is no reason: nobody entered anything.
+                let has_start = current.first_work_day.is_some();
+                (has_start && then.first_work_day != current.first_work_day)
                     || !is_same(then.weekly_hours, current.weekly_hours)
             });
         let adjustments = self.adjustments.adjustments_total(year);

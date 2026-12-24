@@ -2,7 +2,7 @@
 //! someone who began in July would be half a year without work.
 
 use super::any_order::edit_file;
-use super::late_files::started;
+use super::late_files::{figures, look, old_folder, started};
 use super::two_computers::{adjust, carried, reduce, two_computers};
 use super::typed_days::save_in_form;
 use super::*;
@@ -28,11 +28,16 @@ fn harvest() -> String {
 
 /// v1.13.0 had read the files before the start day was entered here, and saves them.
 pub(super) fn lose_the_start_day(dir: &Path) {
+    write_start_day(dir, None);
+}
+
+/// Another program writes `day` as the start day of everyone.
+fn write_start_day(dir: &Path, day: Option<&str>) {
     edit_file(dir, "settings.json", |settings| {
-        settings["first_work_day"] = serde_json::Value::Null;
+        settings["first_work_day"] = day.into();
     });
     edit_file(dir, "team_settings.json", |team| {
-        team["members"][0]["first_work_day"] = serde_json::Value::Null;
+        team["members"][0]["first_work_day"] = day.into();
     });
 }
 
@@ -68,11 +73,6 @@ fn assert_figures(app: &EasyHarvest, who: Person, expected: [(f64, f64); 4]) {
     let is_right = pairs.all(|(a, b)| is_near(a.0, b.0) && is_near(a.1, b.1));
     assert!(is_right, "{who:?}: {found:?} instead of {expected:?}");
     assert_eq!(app.carryover_note(who), None, "{who:?}");
-}
-
-async fn look(app: &mut EasyHarvest) {
-    let look = app.follow_other_computers_on_page();
-    finish(app, look).await;
 }
 
 #[tokio::test]
@@ -360,5 +360,42 @@ async fn other_figures_before_a_lost_start_day_stay() {
         let [into_2022, into_2023, ..] = carried(&app, Person::Own);
         assert!(is_same(into_2022.1, 1.0), "{taken_over}: {into_2022:?}");
         assert!(is_same(into_2023.1, 2.0), "{taken_over}: {into_2023:?}");
+    }
+}
+
+/// What v1.13.0 had calculated or its user had corrected stays without the start day, and also when
+/// the same one is entered again.
+#[tokio::test]
+async fn figures_taken_over_stay_when_the_start_day_is_lost_and_comes_back() {
+    let url = super::late_files::harvest();
+    for (start, typed) in [
+        ("2021-01-01", "1.1.2021"),
+        ("2021-07-01", "1.7.2021"),
+        ("2022-07-01", "1.7.2022"),
+    ] {
+        for is_lead in [true, false] {
+            let dir = old_folder(&url);
+            write_start_day(dir.path(), Some(start));
+            let mut app = started(dir.path(), &url, d(2025, 1, 2)).await;
+            let before = figures(&app);
+            for (day, text) in [(None, ""), (Some(start), typed)] {
+                if is_lead {
+                    app.team.first_work_day_inputs.insert(9, text.to_owned());
+                    run(&mut app, Message::Team(TeamMsg::FirstWorkDaySave(9))).await;
+                } else {
+                    write_start_day(dir.path(), day);
+                    look(&mut app).await;
+                }
+                assert_eq!(
+                    app.team_settings.members[0].first_work_day.is_some(),
+                    day.is_some()
+                );
+                let what = format!("{start}, lead: {is_lead}, now {day:?}");
+                assert_eq!(figures(&app), before, "{what}");
+                app = started(dir.path(), &url, d(2025, 1, 3)).await;
+                look(&mut app).await;
+                assert_eq!(figures(&app), before, "{what}, after a restart");
+            }
+        }
     }
 }

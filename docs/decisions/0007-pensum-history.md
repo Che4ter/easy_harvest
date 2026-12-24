@@ -146,6 +146,8 @@ that was calculated here follows, and a typed carryover before it counts again.
 that began with it would now be calculated from 1 January, and the months before the person came would count as
 missed work. So nothing calculates it, not even "Recalculate All", which did before. It stays as it is until a
 start day is known again; the years after it build on it. A figure typed for that year stays the same way.
+The loss itself is no reason to calculate any year: notes are compared with the start day only while there is one,
+so figures taken over stay, also when the same day is entered again.
 The result of the start year notes a new start day as soon as it is known, before a job has used it. What a
 computer that never saw the day calculated into the start year or an earlier one is removed, and its result
 of the start year does not replace the right one when both are saved.
@@ -154,4 +156,6 @@ of the start year does not replace the right one when both are saved.
 a history while the data folder is there. Then no adjustment counts, also none that a computer still has in
 memory: otherwise two computers would replace each other's results again and again. Results that noted other
 adjustments are calculated again, and once more should the file come back. A year that leads to a figure taken
-over from an older version is left as it is, because nothing would bring that figure back.
+over from an older version is left as it is, because nothing would bring that figure back. This does not hold
+when the file was missing from the first start on: after the week the notes say "no adjustments", and a file that
+comes later with some has those years calculated, which also replaces figures taken over.
