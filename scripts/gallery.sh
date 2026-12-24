@@ -6,11 +6,22 @@
 #   gallery.sh compare <before> <after>  fails when a page is missing or any pixel or place differs;
 #                                        with ImageMagick it writes <after>/different/<page>.png
 #
+# No difference means that the look is the same, not the behaviour. The pictures do not show:
+#   what a click or Enter does, and which message a button sends;
+#   the focus: cursor, focused field, where Tab or a page puts it; the pointer on a field, or on a
+#   button without a text in its middle;
+#   scrolling, and what a window of real height shows (the pages are drawn 6,000 px high);
+#   open lists, the bar for weeks not submitted, a timer of an earlier day, a running download.
+# A change of these needs a test of its own.
+#
 # Compare only folders written on one computer: the fonts of the system fill in for missing signs.
+# One run at a time: the pages show the names of folders, so these are the same in every run.
 set -euo pipefail
 
+FOLDERS=/tmp/easy-harvest-gallery
+
 usage() {
-    sed -n '4,7s/^# \{0,3\}//p' "$0" >&2
+    sed -n '4,15s/^# \{0,1\}//p' "$0" >&2
     exit 2
 }
 
@@ -20,8 +31,13 @@ write() {
     local target
     target=$(cd "$1" && pwd)
     cd "$(dirname "$0")/.."
+    mkdir "$FOLDERS" || {
+        echo "Another run is drawing. If there is none, delete $FOLDERS and start again." >&2
+        exit 1
+    }
+    trap 'rm -rf "$FOLDERS"' EXIT
     # Drawing without optimization takes ten times as long; the libraries are built for it once.
-    EASY_HARVEST_GALLERY=$target cargo test --locked --config 'profile.dev.package."*".opt-level=2' \
+    TMPDIR=$FOLDERS EASY_HARVEST_GALLERY=$target cargo test --locked --config 'profile.dev.package."*".opt-level=2' \
         --lib gallery_ -- --ignored
     [ -n "$(ls -A "$target")" ] || { echo "no picture was written" >&2; exit 1; }
 }

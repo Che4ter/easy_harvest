@@ -1,5 +1,5 @@
 //! Pictures of the pages for a comparison before and after a rebuild, with the place of every
-//! part. `scripts/gallery.sh` writes and compares them.
+//! part. `scripts/gallery.sh` writes and compares them, and says what they do not show.
 //!
 //! What is on a picture must not change from run to run: the clock of the app stands still, and a
 //! folder has the same name every time ([`folder`]).
@@ -26,14 +26,14 @@ const MARGIN: f32 = 60.0;
 /// Where the pictures go.
 const TARGET: &str = "EASY_HARVEST_GALLERY";
 
-/// A new folder that is called the same in every run, because pages show it.
+/// A new folder that is called the same in every run, because pages show it. The script gives each
+/// run a `TMPDIR` that is empty and also called the same.
 pub(super) fn folder(name: &str) -> tempfile::TempDir {
-    let prefix = format!("easy-harvest-gallery-{name}");
     let folder = tempfile::Builder::new()
-        .prefix(&prefix)
+        .prefix(name)
         .rand_bytes(0)
         .tempdir();
-    folder.unwrap_or_else(|e| panic!("{prefix} of an earlier run is still there? {e}"))
+    folder.unwrap_or_else(|e| panic!("start it with scripts/gallery.sh: {name}: {e}"))
 }
 
 /// Every part of a page in the order of drawing.

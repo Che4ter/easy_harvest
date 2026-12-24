@@ -184,7 +184,9 @@ startup, any other by choosing it.
 Unit tests sit beside the code (`src/app/tests.rs` is the largest); `src/app/harvest_stub.rs`
 is their local stand-in for Harvest, which records the requests a handler sends.
 The tests `gallery_*` draw every page: `scripts/gallery.sh` writes the pictures and compares two
-sets of them, for a rebuild that must not change what is seen.
+sets of them, for a rebuild that must not change what is seen. No difference says that the look is
+the same, not the behaviour: focus, Enter, what a button sends, scrolling and open lists are on no
+picture (the full list: `scripts/gallery.sh` without arguments), so they need tests of their own.
 `crates/easy_harvest_store/tests/persisted_format.rs` holds the persisted files byte for byte;
 `crates/easy_harvest_harvest/tests/stub_server.rs` runs the client against a local stub server;
 `crates/easy_harvest_update/tests/no_env.rs` checks that the update crate reads no `env!`;
