@@ -35,11 +35,11 @@ pub(super) fn edit_file(dir: &Path, file: &str, edit: impl FnOnce(&mut serde_jso
 }
 
 /// Takes the adjustments of `who` away, or enters 200 hours when there are none.
-fn toggle_adjustment(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32, is_marked: bool) {
+fn toggle_adjustment(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32, in_the_app: bool) {
     let mut years = adjustments(app, who).years.clone().into_iter();
     let entered = years.find(|(_, list)| !list.is_empty());
     let year = entered.as_ref().map_or(year, |(year, _)| *year);
-    if is_marked {
+    if in_the_app {
         assert!(app.stale_adjusted_year(who, year));
     }
     if entered.is_none() {
@@ -124,8 +124,8 @@ fn toggle_first_work_day(app: &mut EasyHarvest, who: Person) -> Task<Message> {
     }
 }
 
-/// One change, job, look or answer on one of the two computers, or a change that arrives in a file
-/// without a mark.
+/// One change, job, look or answer on one of the two computers, or a change that only
+/// arrives in its file.
 async fn one_step(
     dice: &mut Dice,
     dir: &Path,
@@ -222,10 +222,10 @@ async fn one_step(
     format!("{at} {who:?} {step} {year}")
 }
 
-/// Seeds that each end wrong, or never settle, without one of the checks in `pensum/due.rs`, the
-/// look at the folder before a typed carryover is saved, or the one after a deletion for what the
-/// other computer typed.
-const CHAMBERS: [u64; 7] = [6, 54, 120, 432, 742, 1310, 1456];
+/// Seeds that each end wrong, or never settle, without one of the comparisons in `pensum/due.rs`, a
+/// rule for two computers in the merge, the look at the folder before a typed carryover is saved, or
+/// the one after a deletion for what the other computer typed.
+const CHAMBERS: [u64; 5] = [3, 84, 89, 478, 1310];
 
 /// Whatever the order, both computers end with what a calculation from scratch gives. The numbers
 /// of the test chambers are the seeds.

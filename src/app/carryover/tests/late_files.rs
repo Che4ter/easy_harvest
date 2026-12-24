@@ -230,7 +230,7 @@ async fn an_adjustment_is_found_after_a_week_without_its_file() {
         drop(started(dir.path(), &url, d(2025, 1, 15)).await);
         let mut app = started(dir.path(), &url, d(2025, 1, day)).await;
         assert_eq!(figures(&app)[0][1], (300, 2300), "{day} January");
-        // v1.13.0 sets no mark.
+        // As v1.13.0 enters it.
         let mut there = EasyHarvest::test_instance(dir.path());
         push_adjustment(&mut there, dir.path(), Person::Own, 2022);
         look(&mut app).await;

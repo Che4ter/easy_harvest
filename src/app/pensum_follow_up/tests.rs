@@ -1297,7 +1297,7 @@ async fn a_member_who_is_added_again_starts_without_a_list() {
 }
 
 #[tokio::test]
-async fn a_correction_in_this_year_marks_no_year() {
+async fn a_correction_in_this_year_outdates_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let (url, _, _) = harvest(&[held(1, "2025-03-03", 8.2)], None);
     let mut app = app(dir.path(), &url);

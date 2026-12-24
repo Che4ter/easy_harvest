@@ -68,7 +68,7 @@ async fn a_typed_carryover_wins_until_it_is_deleted() {
 }
 
 #[tokio::test]
-async fn days_of_this_year_or_a_later_one_set_no_mark() {
+async fn days_of_this_year_or_a_later_one_outdate_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path(), NOBODY, 2021);
     for who in BOTH {
@@ -160,7 +160,7 @@ async fn the_first_days_of_somebody_are_carried_over_too() {
 }
 
 #[test]
-fn the_first_pensum_change_of_somebody_marks_its_year() {
+fn the_first_pensum_change_of_somebody_outdates_its_year() {
     for who in BOTH {
         let dir = tempfile::tempdir().unwrap();
         let mut app = known_by_an_older_version(dir.path(), NOBODY);

@@ -266,11 +266,17 @@ async fn a_pensum_changed_in_a_missing_year_replaces_the_figure_taken_over_after
         let sam = &mut app.team_settings.members[0].carryover;
         sam.retain(|&year, _| year == 2025);
         change(&mut app, who, |_| {});
-        change(&mut app, who, |person| reduce(person, 2022));
+        // Full time again from 2023 on, so the note of the figure is right for its own year.
+        change(&mut app, who, |person| {
+            reduce(person, 2022);
+            let percentage = pct(100.0);
+            let back = PensumChange { percentage };
+            person.pensum.changes.insert(d(2023, 1, 1), back);
+        });
         calculate(&mut app, who).await;
         let [first, .., last] = hours(&app, who);
         assert!(is_same(first, 1.0), "{who:?}: {first}");
-        assert!(last > 900.0, "{who:?}: {last}");
+        assert!((150.0..250.0).contains(&last), "{who:?}: {last}");
     }
 }
 

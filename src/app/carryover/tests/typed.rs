@@ -34,7 +34,7 @@ fn delete(app: &mut EasyHarvest, who: Person, year: i32) -> Task<Message> {
     })
 }
 
-/// The overtime carried into 2021 to 2025, and no mark.
+/// The overtime carried into 2021 to 2025, and nothing is outdated.
 #[track_caller]
 pub(super) fn assert_years(app: &EasyHarvest, who: Person, hours: [f64; 5]) {
     let found = [2021, 2022, 2023, 2024, 2025]

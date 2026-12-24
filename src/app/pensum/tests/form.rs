@@ -49,7 +49,7 @@ fn mark(app: &EasyHarvest, who: Person) -> Option<i32> {
 // ── Saving ───────────────────────────────────────────────────────────────────
 
 #[test]
-fn a_new_change_is_saved_marked_and_calculated() {
+fn a_new_change_is_saved_and_calculated() {
     for who in [Person::Own, SAM] {
         let dir = old_folder();
         let mut app = started(dir.path());
@@ -156,7 +156,7 @@ fn a_change_is_deleted_after_a_question() {
 }
 
 #[test]
-fn nothing_changed_closes_the_form_without_a_write_a_mark_or_a_job() {
+fn nothing_changed_closes_the_form_without_a_write_or_a_job() {
     let dir = old_folder();
     let mut app = started(dir.path());
     app.change_history(|history| {

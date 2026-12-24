@@ -111,7 +111,7 @@ async fn a_pensum_changed_and_taken_back_during_a_job_leaves_the_overtime() {
     }
 }
 
-/// They were entered before New Year, without a mark, and synced after the job of the new year.
+/// They were entered before New Year and synced after the job of the new year.
 #[tokio::test]
 async fn days_of_last_year_that_arrive_late_are_carried_over_at_the_next_look() {
     let dir = tempfile::tempdir().unwrap();
@@ -242,7 +242,7 @@ async fn the_result_in_place_of_a_typed_carryover_is_not_the_one_of_before() {
     }
 }
 
-/// 200 hours in `year`, as `there` enters them, with their mark.
+/// 200 hours in `year`, as `there` enters them in the app.
 pub(super) fn adjust(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
     assert!(app.stale_adjusted_year(who, year));
     push_adjustment(app, dir, who, year);
@@ -290,9 +290,9 @@ async fn an_adjustment_entered_there_during_a_job_is_calculated_too() {
     }
 }
 
-/// v1.13.0 sets no mark, and one that is entered before New Year needs none.
+/// v1.13.0 makes no result stale, and one that is entered before New Year needs none.
 #[tokio::test]
-async fn an_adjustment_that_arrives_without_a_mark_is_calculated_at_the_next_look() {
+async fn an_adjustment_that_only_arrives_in_its_file_is_calculated_at_the_next_look() {
     for who in BOTH {
         let dir = tempfile::tempdir().unwrap();
         let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
@@ -309,7 +309,7 @@ async fn an_adjustment_that_arrives_without_a_mark_is_calculated_at_the_next_loo
 }
 
 #[tokio::test]
-async fn an_adjustment_that_arrives_without_a_mark_is_found_at_the_start() {
+async fn an_adjustment_that_only_arrives_in_its_file_is_found_at_the_start() {
     for who in BOTH {
         let dir = tempfile::tempdir().unwrap();
         let [_, mut there] = two_computers(dir.path(), &harvest()).await;

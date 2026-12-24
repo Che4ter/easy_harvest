@@ -543,7 +543,7 @@ async fn before_a_typed_figure_nothing_is_said_also_when_only_the_history_has_it
         assert_eq!(years_asked(&log, before), [(1, 2024)], "one job");
         check(&app, &years_asked(&log, before), "an older year");
 
-        // Nothing calculates the year before it, so another pensum there leaves no mark behind.
+        // Nothing calculates the year before it, so another pensum there outdates nothing.
         change(&mut app, Person::Own, |own| {
             own.pensum = reduced_in_july(80.0);
         });

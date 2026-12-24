@@ -282,9 +282,29 @@ async fn the_years_after_typed_days_are_calculated_once_on_each_change() {
     }
 }
 
+/// The results of the other computer are here before the entry they were calculated with.
+#[tokio::test]
+async fn results_after_typed_days_stay_while_the_settings_are_still_syncing() {
+    let dir = tempfile::tempdir().unwrap();
+    let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
+    let job = there.save_typed_carryover(&typed(2023, 3.0)).unwrap();
+    finish(&mut there, job).await;
+    let path = dir.path().join("settings.json");
+    let synced = std::fs::read(&path).unwrap();
+    let number = here.carryover_jobs.last_number;
+    for bytes in [&synced[..synced.len() / 2], &*synced] {
+        std::fs::write(&path, bytes).unwrap();
+        let look = here.follow_other_computers_on_page();
+        finish(&mut here, look).await;
+        assert_eq!(here.carryover_jobs.last_number, number);
+        let results = |app| stored(app, Person::Own).carryover;
+        assert_eq!(results(&here), results(&there));
+    }
+}
+
 /// The other computer has the new days and closes before it calculates the years after them.
 #[tokio::test]
-async fn other_days_without_a_mark_are_found_once() {
+async fn other_days_that_were_not_calculated_there_are_found_once() {
     let dir = tempfile::tempdir().unwrap();
     let [mut here, _] = two_computers(dir.path(), &harvest()).await;
     let job = here.save_typed_carryover(&typed(2023, 3.0)).unwrap();
