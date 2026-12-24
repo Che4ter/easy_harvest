@@ -4,17 +4,17 @@
 pub(crate) use adopt::PensumState;
 pub(super) use adopt::{FoundHistory, old_percentage};
 use adopt::{HistoryProblem, adopt_missing, constant};
+#[cfg(test)]
+pub(super) use due::Inputs;
+pub(super) use due::{
+    AdjustmentsFile, JustRead, OtherFiles, old_carryover, remove_before_start, stale_from,
+    stale_years_of, start_over, typed_years, typed_years_of,
+};
+use due::{complete_notes, follow_changed_pensum, restore_typed};
 pub(crate) use extra_vacation::ExtraVacationForm;
 pub(crate) use extra_vacation::ExtraVacationMsg;
 pub(crate) use form::{ListEntry, PensumFormError, Row};
 pub(crate) use form::{ListedPensum, PensumEffect, PensumForm};
-#[cfg(test)]
-pub(super) use marks::Inputs;
-pub(super) use marks::{
-    AdjustmentsFile, JustRead, OtherFiles, old_carryover, remove_before_start, stale_from,
-    stale_years_of, start_over, typed_years, typed_years_of,
-};
-use marks::{complete_notes, follow_changed_pensum, restore_typed};
 use old_fields::{changed_outside, old_share};
 pub(super) use other_computers::Arrived;
 
@@ -30,9 +30,9 @@ use easy_harvest_core::time::Date;
 use easy_harvest_store::{StoreError, Tracked};
 
 mod adopt;
+mod due;
 mod extra_vacation;
 mod form;
-mod marks;
 mod old_fields;
 mod other_computers;
 #[cfg(test)]

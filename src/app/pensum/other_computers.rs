@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use super::super::startup::{append_banner_once, remove_banner_lines};
 use super::super::{Message, Task};
-use super::marks::{JustRead, complete_notes, remove_before_start, stale_years_of};
+use super::due::{JustRead, complete_notes, remove_before_start, stale_years_of};
 use super::{EasyHarvest, Person, entry, everyone};
 use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_store::NotTakenOver;

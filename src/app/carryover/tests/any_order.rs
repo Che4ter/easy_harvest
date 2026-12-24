@@ -222,7 +222,7 @@ async fn one_step(
     format!("{at} {who:?} {step} {year}")
 }
 
-/// Seeds that each end wrong, or never settle, without one of the checks in `pensum/marks.rs`, the
+/// Seeds that each end wrong, or never settle, without one of the checks in `pensum/due.rs`, the
 /// look at the folder before a typed carryover is saved, or the one after a deletion for what the
 /// other computer typed.
 const CHAMBERS: [u64; 7] = [6, 54, 120, 432, 742, 1310, 1456];
