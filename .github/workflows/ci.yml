@@ -133,6 +133,12 @@ jobs:
           CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: cargo check without the tests
+        # As in the job `linux`; code for this system alone is compiled only here.
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo check --workspace --locked
+
       - name: cargo test
         run: cargo test --workspace --locked --no-fail-fast
 
@@ -233,3 +239,9 @@ jobs:
         env:
           CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: cargo check without the tests
+        # As in the job `linux`; code for this system alone is compiled only here.
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo check --workspace --locked
