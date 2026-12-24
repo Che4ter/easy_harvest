@@ -82,17 +82,24 @@ async fn the_first_adjustment_soon_after_the_first_start_changes_what_was_taken_
     }
 }
 
+/// Everyone without a first work day, with 500 hours carried into each year since 2022, as `known`.
+fn without_a_start_day(dir: &Path, known: &ComputedCarryover) -> EasyHarvest {
+    let mut app = app(dir, &harvest(), 2021);
+    app.settings.first_work_day = None;
+    app.team_settings.members[0].first_work_day = None;
+    app.team_settings.save(dir).unwrap();
+    let years = [2022, 2023, 2024, 2025].map(|year| (year, known.clone()));
+    for who in BOTH {
+        know(&mut app, who, &years);
+    }
+    app
+}
+
 /// Nobody knows what the first known year began with.
 #[tokio::test]
 async fn another_week_without_a_start_day_leaves_the_first_known_figure() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = app(dir.path(), &harvest(), 2021);
-    app.settings.first_work_day = None;
-    app.team_settings.members[0].first_work_day = None;
-    let known = [2022, 2023, 2024, 2025].map(|year| (year, adopted(0.0, 500.0)));
-    for who in BOTH {
-        know(&mut app, who, &known);
-    }
+    let mut app = without_a_start_day(dir.path(), &adopted(0.0, 500.0));
     let job = shorten_the_week(&mut app);
     finish(&mut app, job).await;
     for who in BOTH {
@@ -100,6 +107,32 @@ async fn another_week_without_a_start_day_leaves_the_first_known_figure() {
         assert!(is_same(first, 500.0), "{who:?}: {first}");
         assert!(second > 540.0, "{who:?}: {second}");
         assert_eq!(app.carryover_note(who), None, "{who:?}");
+    }
+}
+
+/// Harvest may not have the bookings behind a figure that was taken over.
+#[tokio::test]
+async fn a_change_taken_back_before_its_job_leaves_what_was_taken_over() {
+    let tasks = |app: &mut EasyHarvest| {
+        app.update(Message::Settings(SettingsMsg::HolidayTaskToggle(VACATION)))
+    };
+    let weekly_hours = |app: &mut EasyHarvest| {
+        let is_changed = is_same(app.settings.total_weekly_hours, 40.0);
+        app.fill_profile_form();
+        app.settings_form.weekly_hours_input = if is_changed { "41" } else { "40" }.into();
+        app.update(Message::Settings(SettingsMsg::SaveProfile))
+    };
+    let edits: [fn(&mut EasyHarvest) -> Task<Message>; 2] = [tasks, weekly_hours];
+    for edit in edits {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = without_a_start_day(dir.path(), &adopted(0.0, 500.0));
+        drop(edit(&mut app));
+        assert!(app.is_carryover_updating(Person::Own));
+        let back = edit(&mut app);
+        finish(&mut app, back).await;
+        for who in BOTH {
+            assert_hours(&app, who, [500.0; 4]);
+        }
     }
 }
 

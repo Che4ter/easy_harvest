@@ -65,6 +65,7 @@ async fn choosing_the_task_calculates_the_past_years_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = calculated(dir.path(), &[]).await;
     set_tasks(&mut app, dir.path(), SAM, &[OTHER]);
+    calculate(&mut app, SAM).await;
     assert_left(&app, Person::Own, NONE_TAKEN);
     let job = toggle(&mut app, VACATION);
     assert!(app.is_carryover_updating(Person::Own));
@@ -95,7 +96,7 @@ async fn choosing_the_task_leaves_a_typed_carryover_alone() {
     assert_left(&app, Person::Own, [0.0, 0.0, 1.0, 1.0]);
 }
 
-/// The other computer has v1.13.0, or was closed before it set the mark.
+/// The other computer has v1.13.0, or was closed before its job.
 #[tokio::test]
 async fn tasks_changed_on_another_computer_are_found_at_the_next_look() {
     for who in BOTH {
@@ -137,7 +138,7 @@ async fn tasks_changed_there_during_a_job_are_counted() {
         let mut here = calculated(dir.path(), &[]).await;
         let mut there = another(&here);
         change(&mut here, who, |person| {
-            person.recalculate_from = Some(2021);
+            stale_from(person, Some(2021));
         });
         let job = here.start_carryover_job(who);
         let answers = messages(job).await;
@@ -149,9 +150,9 @@ async fn tasks_changed_there_during_a_job_are_counted() {
     }
 }
 
-/// The mark arrives with the history; the settings are only read for the job.
+/// The settings are only read for the job.
 #[tokio::test]
-async fn a_job_for_the_mark_of_another_computer_counts_its_tasks() {
+async fn a_job_counts_the_tasks_of_another_computer() {
     let dir = tempfile::tempdir().unwrap();
     let mut here = calculated(dir.path(), &[]).await;
     let mut there = another(&here);

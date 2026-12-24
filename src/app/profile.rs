@@ -1,16 +1,14 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
-use super::pensum::{HistorySaveError, entry_mut, mark_outdated, stale_from};
+use super::pensum::{HistorySaveError, OtherFiles, entry_mut, remove_before_start, stale_from};
 use super::person::hours_at;
 use super::settings::ProfileError;
 use super::settings_save::{SettingsSaveError, SettingsWrites};
 use super::{EasyHarvest, Message, Person, Task, ValidatedProfile};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::pensum_history::{PensumHistory, TypedVacation};
-use easy_harvest_core::state::settings::Settings;
-use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::time::Date;
-use easy_harvest_store::{StoreError, Tracked};
+use easy_harvest_store::StoreError;
 
 /// The years a typed first work day, pensum change or extra vacation day can be in; anything else
 /// is a typing error.
@@ -171,9 +169,6 @@ pub(super) struct ProfileChange {
     first_pensum: Option<Percentage>,
     /// The typed days of a year, and whether they or its hours are others than before.
     typed: Option<(i32, TypedVacation, bool)>,
-    settings: Settings,
-    team: Tracked<TeamSettings>,
-    this_year: i32,
 }
 
 impl ProfileChange {
@@ -181,7 +176,7 @@ impl ProfileChange {
         !self.affected.is_empty() || self.is_first || self.typed.is_some()
     }
 
-    pub(super) fn apply(&self, history: &mut PensumHistory) {
+    pub(super) fn apply(&self, history: &mut PensumHistory, files: OtherFiles<'_>) {
         if let (true, Some(start), Some(own)) = (
             self.is_first,
             self.first_pensum,
@@ -195,9 +190,7 @@ impl ProfileChange {
             own.typed_vacation.insert(*year, *vacation);
             stale_from(own, is_change.then_some(*year));
         }
-        for &who in &self.affected {
-            mark_outdated(history, who, &self.settings, &self.team, self.this_year);
-        }
+        remove_before_start(history, Person::Own, files);
     }
 }
 
@@ -254,7 +247,8 @@ impl EasyHarvest {
         let change = self.enter_profile(profile);
         let was_known = self.pensum.set_settings_known(true);
         if change.needs_history() {
-            let saved = self.change_history(|history| change.apply(history));
+            let saved =
+                self.change_history_with_files(|history, files| change.apply(history, files));
             if let Err(e) = saved {
                 self.settings = before;
                 self.pensum.set_settings_known(was_known);
@@ -322,9 +316,6 @@ impl EasyHarvest {
             is_first,
             first_pensum: profile.first_pensum,
             typed,
-            settings: self.settings.clone(),
-            team: self.team_settings.clone(),
-            this_year: self.now.date().year(),
         }
     }
 
@@ -382,6 +373,7 @@ mod tests {
     use super::*;
     use crate::app::tests::team_member;
     use crate::app::{Clock, SettingsMsg, TeamMsg};
+    use easy_harvest_core::state::pensum_history::ComputedCarryover;
     use easy_harvest_core::time::Timestamp;
 
     #[test]
@@ -530,7 +522,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
         app.fill_profile_form();
-        for (days, mark) in [(3.0, Some(2025)), (3.0, None), (4.0, Some(2025))] {
+        let result = ComputedCarryover {
+            vacation_days: 1.0,
+            overtime_hours: 1.0,
+            adopted: true,
+            vacation_days_per_year: None,
+            stale: false,
+            calculated_with: None,
+        };
+        for (days, is_stale) in [(3.0, true), (3.0, false), (4.0, true)] {
             let mut profile = app.settings_form.validate_profile().unwrap();
             profile.brought_along = Some(crate::app::carryover_form::BroughtAlong {
                 year: 2025,
@@ -538,11 +538,13 @@ mod tests {
                 vacation_days: days,
             });
             let change = app.enter_profile(&profile);
-            app.change_history(|history| {
-                change.apply(history);
+            app.change_history_with_files(|history, files| {
                 let own = entry_mut(history, Person::Own).unwrap();
-                assert_eq!(own.recalculate_from, mark, "{days}");
-                own.recalculate_from = None;
+                own.carryover = [2025, 2026].map(|into| (into, result.clone())).into();
+                change.apply(history, files);
+                let own = entry_mut(history, Person::Own).unwrap();
+                let stale = own.carryover.values().map(|result| result.stale);
+                assert_eq!(stale.collect::<Vec<_>>(), [false, is_stale], "{days}");
             })
             .unwrap();
         }

@@ -518,7 +518,7 @@ impl EasyHarvest {
             return Task::none();
         }
         let adj_year = validated.date.year();
-        if !self.mark_adjusted_year(Person::Member(id), adj_year) {
+        if !self.stale_adjusted_year(Person::Member(id), adj_year) {
             return Task::none();
         }
         if let Some(member) = self.team_settings.member_mut(id) {
@@ -573,7 +573,7 @@ impl EasyHarvest {
             // Another computer deleted it.
             return Task::done(Message::Team(TeamMsg::Refresh));
         };
-        if !self.mark_adjusted_year(Person::Member(id), year) {
+        if !self.stale_adjusted_year(Person::Member(id), year) {
             return Task::none();
         }
         if let Some(member) = self.team_settings.member_mut(id) {

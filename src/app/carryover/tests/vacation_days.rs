@@ -132,7 +132,10 @@ async fn for_a_typed_result_todays_number_counts() {
     };
     app.settings.carryover.insert(2023, typed.clone());
     app.team_settings.members[0].carryover.insert(2023, typed);
+    app.save_settings().unwrap();
+    app.team_settings.save(dir.path()).unwrap();
     for who in BOTH {
+        calculate(&mut app, who).await;
         assert_days(&app, who, [0.0; 4], [25, 27, 25, 25, 27]);
     }
 }

@@ -2,7 +2,7 @@
 //! what the pensum history says, and a pensum that an older version wrote there is noticed. All of
 //! this can go once no older version is in use.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::{EasyHarvest, Person, is_same, old_percentage};
 use easy_harvest_core::holidays::YearCarryover;
@@ -57,18 +57,12 @@ pub(super) fn old_share<'a>(
 /// zero of the first work year. Any other entry was calculated by an older version with today's
 /// pensum and goes. An entry that already means the same stays as it is. Returns whether
 /// anything changed.
-///
-/// Nothing changes while the computed ones wait to be calculated again: an older version may
-/// have corrected the field.
 fn copy_carryover(
     person: &PersonPensum,
     weekly: f64,
     first_work_day: Option<Date>,
     old: &mut BTreeMap<i32, YearCarryover>,
 ) -> bool {
-    if person.recalculate_from.is_some() {
-        return false;
-    }
     let hours = WorkHours {
         weekly,
         pensum: person.pensum.clone(),
@@ -144,6 +138,14 @@ impl EasyHarvest {
     /// and notes since when the history has a file. Returns which files have to be saved for
     /// this and for the percentages.
     pub(in crate::app) fn update_old_fields(&mut self) -> OldFieldsChanged {
+        // Those whose results wait to be calculated again: an older version may have corrected the
+        // field.
+        let members = self.team_settings.members.iter();
+        let waiting: HashSet<_> = members
+            .map(|member| Person::Member(member.harvest_user_id))
+            .chain([Person::Own])
+            .filter(|&who| self.is_outdated_in_memory(who))
+            .collect();
         let Ok(history) = &self.pensum.history else {
             return OldFieldsChanged::default();
         };
@@ -155,7 +157,9 @@ impl EasyHarvest {
             settings.pensum_history_since = Some(self.now.date());
             unsaved.settings |= is_known;
         }
-        if let Some(own) = &history.own {
+        if let Some(own) = &history.own
+            && !waiting.contains(&Person::Own)
+        {
             let start = settings.first_work_day;
             let is_changed = copy_carryover(own, weekly, start, &mut settings.carryover);
             unsaved.settings |= is_changed && is_known;
@@ -163,7 +167,10 @@ impl EasyHarvest {
         // Without the real full-time week the hours of a member's days are not known.
         let members = self.team_settings.members.iter_mut().filter(|_| is_known);
         for member in members {
-            if let Some(person) = history.members.get(&member.harvest_user_id) {
+            let id = member.harvest_user_id;
+            if let Some(person) = history.members.get(&id)
+                && !waiting.contains(&Person::Member(id))
+            {
                 let start = member.first_work_day;
                 unsaved.team |= copy_carryover(person, weekly, start, &mut member.carryover);
             }
@@ -207,6 +214,6 @@ impl EasyHarvest {
                 self.save_team_or_warn();
             }
         }
-        self.bring_pensum_up_to_date(|_| {});
+        self.bring_pensum_up_to_date(|_, _| {});
     }
 }

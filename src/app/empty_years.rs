@@ -26,8 +26,8 @@ const LEAST_MISSING_WEEKS: f64 = 4.0;
 /// what they left.
 ///
 /// They end at the first year with bookings, so a year off later is not among them, and at one
-/// without a result or with one that is marked to be calculated again. A year in which nothing is
-/// expected is skipped: neither is it among them, nor does it end them.
+/// without a result or at `outdated_from`, the first one with a wrong result. A year in which
+/// nothing is expected is skipped: neither is it among them, nor does it end them.
 ///
 /// Nobody knows which pensum an older version calculated a result with, or whether an adjustment
 /// was there already, because it kept its results when these changed. Such a year is empty only
@@ -36,6 +36,7 @@ const LEAST_MISSING_WEEKS: f64 = 4.0;
 /// adjustment, do not get to know about their empty years.
 fn empty_years(
     person: &PersonPensum,
+    outdated_from: Option<i32>,
     typed: &BTreeSet<i32>,
     first_work_day: Date,
     hours: &WorkHours,
@@ -48,10 +49,10 @@ fn empty_years(
         weekly: hours.weekly,
         pensum: Pensum::constant(Percentage::FULL),
     };
-    let is_marked = |year| person.recalculate_from.is_some_and(|mark| mark <= year);
+    let is_outdated = |year| outdated_from.is_some_and(|first| first <= year);
     let (mut before, mut all_missing) = (0.0, 0.0);
     let mut empty = None;
-    for year in (first..).take_while(|&year| !is_marked(year)) {
+    for year in (first..).take_while(|&year| !is_outdated(year)) {
         let (Some(result), Some((start, end))) =
             (person.carryover.get(&(year + 1)), Date::year_bounds(year))
         else {
@@ -97,6 +98,7 @@ impl EasyHarvest {
         let person = self.person_pensum(who)?;
         empty_years(
             person,
+            self.outdated_from(who),
             &typed_years(old),
             first_work_day,
             &self.work_hours(who),

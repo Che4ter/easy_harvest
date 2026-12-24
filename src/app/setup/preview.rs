@@ -7,8 +7,8 @@ use iced::futures::SinkExt as _;
 
 use super::start::{short, vacation_days_text};
 use super::{FiguresOf, SetupReason, SetupStep};
-use crate::app::carryover::{YearNotLoaded, compute_years, mark_before_job, remove_adopted_zeros};
-use crate::app::pensum::{JustRead, entry_mut};
+use crate::app::carryover::{YearNotLoaded, compute_years, remove_adopted_zeros};
+use crate::app::pensum::{JustRead, entry_mut, remove_before_start};
 use crate::app::person::YearInputs;
 use crate::app::tasks::{calculate_year, load_bookings};
 use crate::app::{EasyHarvest, Message, Person, SetupMsg, Task, without_full_stop};
@@ -229,23 +229,22 @@ impl EasyHarvest {
             let mut brought_along = None;
             if let Some(profile) = &profile {
                 let change = app.enter_profile(profile);
-                app.change_history_in_memory(|history| change.apply(history));
+                app.change_history_in_memory(|history, files| change.apply(history, files));
                 let first = profile.first_work_day.map(Date::year);
                 brought_along = first.and_then(|year| app.typed_before(year));
             }
-            let files = app.other_files();
-            app.change_history_in_memory(|history| {
+            app.pensum.read = JustRead {
+                settings: true,
+                team: false,
+                adjustments,
+            };
+            app.change_history_in_memory(|history, files| {
                 if files.settings.zero_carryovers_checked.is_none()
                     && let Some(own) = entry_mut(history, Person::Own)
                 {
                     remove_adopted_zeros(own, files.settings.first_work_day);
                 }
-                let just_read = JustRead {
-                    settings: true,
-                    team: false,
-                    adjustments,
-                };
-                mark_before_job(history, Person::Own, &files, just_read, today.year());
+                remove_before_start(history, Person::Own, files);
             });
             Some((brought_along, app.current_inputs(today, until_now)))
         });
@@ -256,7 +255,7 @@ impl EasyHarvest {
 
     /// What the pages are calculated from now, to compare with `until_now`.
     fn current_inputs(&self, today: Date, until_now: Option<YearInputs>) -> Option<PreviewInputs> {
-        let (past, _) = self.years_to_calculate(Person::Own)?;
+        let past = self.years_to_calculate(Person::Own)?;
         let this_year = self.year_inputs(Person::Own, today.year())?;
         let until = today.add_days(-1)?;
         Some(PreviewInputs::new(past, this_year, until_now, until))

@@ -241,7 +241,7 @@ impl EasyHarvest {
         };
 
         let year = self.overtime_year;
-        if !self.mark_adjusted_year(Person::Own, year) {
+        if !self.stale_adjusted_year(Person::Own, year) {
             return Task::none();
         }
         let id = self.overtime_adjustments.next_id;
@@ -281,7 +281,7 @@ impl EasyHarvest {
         }
         self.close_delete_question(Person::Own, ListEntry::Adjustment(id));
         let year = self.overtime_year;
-        if !self.mark_adjusted_year(Person::Own, year) {
+        if !self.stale_adjusted_year(Person::Own, year) {
             return Task::none();
         }
         // Stash the item before removing it so we can roll back on save failure.

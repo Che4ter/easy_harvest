@@ -32,9 +32,6 @@ pub struct PersonPensum {
     /// The computed carryover by the year it is carried into.
     #[serde(default)]
     pub carryover: BTreeMap<i32, ComputedCarryover>,
-    /// The first year to calculate again after a change, `None` when nothing is pending.
-    #[serde(default)]
-    pub recalculate_from: Option<i32>,
     /// Days given once; left out of the file until the first entry.
     #[serde(default, skip_serializing_if = "ExtraVacationDays::is_unused")]
     pub extra_vacation: ExtraVacationDays,
@@ -131,7 +128,7 @@ pub struct CalculatedWith {
 }
 
 /// What a year starts with, typed or calculated.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Carried {
     pub vacation_days: f64,
     pub overtime_hours: f64,
@@ -173,7 +170,6 @@ mod tests {
             pensum: Pensum::constant(Percentage::FULL),
             mirrored: Percentage::FULL,
             carryover: BTreeMap::new(),
-            recalculate_from: None,
             extra_vacation: ExtraVacationDays::default(),
             typed_vacation: BTreeMap::from([(2026, typed)]),
         };

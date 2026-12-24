@@ -311,9 +311,9 @@ fn past_days() -> [Held; 3] {
     ]
 }
 
-/// The other computer calculated with the bookings as they were half way, and removed the mark.
+/// The other computer calculated with the bookings as they were half way.
 #[tokio::test]
-async fn a_correction_keeps_its_mark_when_another_computer_removed_it() {
+async fn a_correction_keeps_its_years_stale_when_another_computer_calculated_them() {
     let dir = tempfile::tempdir().unwrap();
     let (url, log, _) = harvest(&past_days(), None);
     let mut app = app(dir.path(), &url);
@@ -322,7 +322,7 @@ async fn a_correction_keeps_its_mark_when_another_computer_removed_it() {
     assert_eq!(mark(&app), Some(2024));
     until_sent(&mut app, correction, &log, 1).await;
     change_on_another_computer(&app, |own| {
-        own.as_object_mut().unwrap().remove("recalculate_from");
+        own["carryover"]["2025"]["stale"] = false.into();
     });
     drop(app.update(Message::TrayToggle));
     assert_eq!(mark(&app), Some(2024));

@@ -1,11 +1,11 @@
 //! What other computers wrote into the history file, taken over while the app runs: on each new
 //! day, when a page is opened and when the window is shown from the tray.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use super::super::startup::{append_banner_once, remove_banner_lines};
 use super::super::{Message, Task};
-use super::marks::{JustRead, add_missing_notes, mark_other_input, mark_outdated, stale_years_of};
+use super::marks::{JustRead, complete_notes, remove_before_start, stale_years_of};
 use super::{EasyHarvest, Person, entry, everyone};
 use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_store::NotTakenOver;
@@ -18,8 +18,8 @@ const NOT_READ: &str = "The file pensum_history.json cannot be read right now, s
 pub(in crate::app) struct Arrived {
     /// Whose pensum, carryovers or extra vacation days are others now.
     pub(in crate::app) changed: Vec<Person>,
-    /// Whose years have another mark.
-    pub(in crate::app) marked: Vec<Person>,
+    /// Whose years are outdated from another one on.
+    pub(in crate::app) outdated: Vec<Person>,
     /// Who is in the team file now and was not before.
     pub(in crate::app) joined: Vec<Person>,
     /// The history could not be used before: what a start does with it is still to be done.
@@ -40,10 +40,6 @@ impl Arrived {
             }) {
                 arrived.changed.push(who);
             }
-            let mark = now.recalculate_from;
-            if mark.is_some() && mark != then.and_then(|then| then.recalculate_from) {
-                arrived.marked.push(who);
-            }
         }
         arrived
     }
@@ -51,13 +47,15 @@ impl Arrived {
 
 impl EasyHarvest {
     /// Takes over the history file and the files its results are calculated from, and lets
-    /// everything follow that is kept in memory. A history file that is missing or cannot be used is told once and changes nothing: it
-    /// may be on its way. One that could not be used so far is used from now on when it is there.
+    /// everything follow that is kept in memory. A history file that is missing or cannot be used is
+    /// told once and changes nothing: it may be on its way. One that could not be used so far is
+    /// used from now on when it is there.
     ///
     /// Synchronous in `update`: named exception to RSUI-08, as every load of a changed store.
     pub(in crate::app) fn follow_other_computers(&mut self) -> Arrived {
         let shown = self.shown_pensum();
         let before = self.history_now();
+        let outdated_before = self.outdated_people();
         let copies = self.old_fields_with_our_pensum();
         let known: BTreeSet<_> = self.member_ids().collect();
         let mut just_read = JustRead {
@@ -79,23 +77,22 @@ impl EasyHarvest {
                 self.copy_percentage(who);
             }
         }
-        let files = self.other_files();
+        self.pensum.read = just_read;
         let corrected_since = self.pensum.corrected_since;
-        let (is_known, year) = (self.pensum.settings_known, self.now.date().year());
-        self.bring_pensum_up_to_date(|history| {
+        let is_known = self.pensum.settings_known;
+        self.bring_pensum_up_to_date(|history, files| {
             stale_years_of(history, Person::Own, corrected_since);
             for who in everyone(history).into_iter().filter(|_| is_known) {
-                // As at a start with this history.
-                if late.is_some() && just_read.settings {
-                    mark_outdated(history, who, &files.settings, &files.team, year);
-                }
-                add_missing_notes(history, who, &files, just_read);
-                mark_other_input(history, who, &files, just_read, year);
+                remove_before_start(history, who, files);
+                complete_notes(history, who, files);
             }
         });
+        let mut outdated = self.outdated_people();
+        outdated.retain(|who, from| outdated_before.get(who) != Some(from));
         let joined = self.member_ids().filter(|id| !known.contains(id));
         let arrived = Arrived {
             joined: joined.map(Person::Member).collect(),
+            outdated: outdated.into_keys().collect(),
             is_first_history: late.is_some(),
             ..Arrived::between(&before, &self.history_now())
         };
@@ -119,6 +116,14 @@ impl EasyHarvest {
         let arrived = self.follow_other_computers();
         let jobs = self.start_due_carryover_jobs(&arrived);
         Task::batch([jobs, self.reload_changed_balances(&arrived)])
+    }
+
+    /// Everyone with a wrong result, and the first past year that led to one.
+    fn outdated_people(&self) -> HashMap<Person, i32> {
+        let people = self.member_ids().map(Person::Member).chain([Person::Own]);
+        people
+            .filter_map(|who| Some((who, self.outdated_from(who)?)))
+            .collect()
     }
 
     fn member_ids(&self) -> impl Iterator<Item = i64> {

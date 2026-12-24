@@ -40,7 +40,7 @@ fn toggle_adjustment(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32, 
     let entered = years.find(|(_, list)| !list.is_empty());
     let year = entered.as_ref().map_or(year, |(year, _)| *year);
     if is_marked {
-        assert!(app.mark_adjusted_year(who, year));
+        assert!(app.stale_adjusted_year(who, year));
     }
     if entered.is_none() {
         return push_adjustment(app, dir, who, year);

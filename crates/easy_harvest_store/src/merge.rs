@@ -96,7 +96,6 @@ fn merge_fields(
         *found = match key.as_str() {
             "next_id" => found.as_u64().max(after.as_u64()).into(),
             "use_count" => added_uses(before, after, found),
-            "recalculate_from" => earliest_mark(before, after, found),
             // One result: the fields belong together. A field only a newer version knows goes too,
             // because it belonged to the replaced result.
             _ if ["is_user_defined", "vacation_days"]
@@ -180,85 +179,29 @@ fn added_uses(before: Option<&Value>, after: &Value, theirs: &Value) -> Value {
         .into()
 }
 
-/// What `seen` counts as when both sides are one person's entry in the pensum history; `None`
-/// for any other object. Only such an entry has the fields `initial` and `mirrored`.
+/// What counts as seen of one person's entry in the pensum history that was made from the old fields
+/// before the file was here: what the file has, so it stays. `None` for any other object; only such
+/// an entry has the fields `initial` and `mirrored`.
 fn seen_of_person(
     seen: &Map<String, Value>,
     mine: &Map<String, Value>,
     theirs: &Map<String, Value>,
 ) -> Option<Map<String, Value>> {
-    let is_person = |entry: &Map<String, Value>| {
-        ["initial", "mirrored"]
-            .iter()
-            .all(|f| entry.contains_key(*f))
-    };
-    if !is_person(mine) || !is_person(theirs) {
+    let fields = ["initial", "mirrored"];
+    let is_person = |entry: &Map<String, Value>| fields.iter().all(|f| entry.contains_key(*f));
+    if !seen.is_empty() || !is_person(mine) || !is_person(theirs) {
         return None;
     }
-    let mut seen = seen.clone();
-    if seen.is_empty() {
-        // Taken over from the old fields before the file was here. What the file has counts as
-        // seen, so it stays.
-        for field in ["initial", "mirrored"] {
-            seen.insert(field.to_owned(), mine.get(field)?.clone());
-        }
-        let years = |entry: &Map<String, Value>| entry.get("carryover")?.as_object().cloned();
-        if let (Some(mut known), Some(found)) = (years(mine), years(theirs)) {
-            known.retain(|year, _| found.contains_key(year));
-            seen.insert("carryover".to_owned(), known.into());
-        }
-    } else if mine.get("recalculate_from").is_some_and(Value::is_i64)
-        && ["initial", "changes", "extra_vacation", "typed_vacation"]
-            .iter()
-            .any(|field| seen.get(*field) != mine.get(*field))
-    {
-        // The changed pensum or list needs the mark, so it counts as set now: another computer
-        // may have cleared it after a calculation without this change.
-        seen.shift_remove("recalculate_from");
+    let mut seen = Map::new();
+    for field in fields {
+        seen.insert(field.to_owned(), mine.get(field)?.clone());
     }
-    forget_marked_results(&mut seen, mine, theirs);
+    let years = |entry: &Map<String, Value>| entry.get("carryover")?.as_object().cloned();
+    if let (Some(mut known), Some(found)) = (years(mine), years(theirs)) {
+        known.retain(|year, _| found.contains_key(year));
+        seen.insert("carryover".to_owned(), known.into());
+    }
     Some(seen)
-}
-
-/// When this save clears the mark in the file, the results it came with count as set now, also
-/// those that are as this session saw them: another computer may have written others meanwhile,
-/// and without the mark nobody would replace them. A result that is gone there stays gone: it was
-/// deleted, and a missing one is calculated.
-fn forget_marked_results(
-    seen: &mut Map<String, Value>,
-    mine: &Map<String, Value>,
-    theirs: &Map<String, Value>,
-) {
-    let mark = |entry: &Map<String, Value>| entry.get("recalculate_from").and_then(Value::as_i64);
-    let Some(from) = mark(seen).filter(|_| mark(mine).is_none() && mark(theirs) == mark(seen))
-    else {
-        return;
-    };
-    let results = |entry: &Map<String, Value>| entry.get("carryover")?.as_object().cloned();
-    let known = seen.get_mut("carryover").and_then(Value::as_object_mut);
-    if let (Some(mine), Some(theirs), Some(known)) = (results(mine), results(theirs), known) {
-        // The result of a year stands under the next one.
-        let is_marked = |year: &str| year.parse::<i64>().is_ok_and(|year| year > from);
-        let is_in_both = |year: &str| mine.contains_key(year) && theirs.contains_key(year);
-        for (year, result) in known {
-            if is_marked(year) && is_in_both(year) {
-                // Whether it was to be calculated again is still known.
-                let stale = result.get("stale").cloned();
-                let known = stale.map(|stale| ("stale".to_owned(), stale));
-                *result = Value::Object(known.into_iter().collect());
-            }
-        }
-    }
-}
-
-/// The first year to calculate again: the earlier one of both computers. Clearing it here
-/// removes only the mark seen here, not another one set there meanwhile.
-fn earliest_mark(before: Option<&Value>, after: &Value, theirs: &Value) -> Value {
-    match (after.as_i64(), theirs.as_i64()) {
-        (Some(mine), Some(theirs)) => mine.min(theirs).into(),
-        (None, Some(_)) if before != Some(theirs) => theirs.clone(),
-        _ => after.clone(),
-    }
 }
 
 /// The records of a store with running ids (`next_id` and `years`).

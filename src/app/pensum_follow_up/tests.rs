@@ -1229,12 +1229,12 @@ async fn the_carryover_is_calculated_again_from_the_corrected_hours() {
     let correction = app.update(Message::Pensum(CORRECT));
     assert_eq!(mark(&app), Some(2024), "before anything is sent");
     assert_eq!(sent(&log), []);
-    // A new job would count the old hours and remove the mark.
+    // A new job would count the old hours and store them.
     assert_eq!(app.start_carryover_job(OWN).units(), 0);
     assert_eq!(mark(&app), Some(2024));
     let (stored, _) = easy_harvest_store::pensum_history::load(dir.path());
-    let stored = stored.own.as_ref().unwrap().recalculate_from;
-    assert_eq!(stored, Some(2024), "also after a restart");
+    let stored = &stored.own.as_ref().unwrap().carryover[&2025];
+    assert!(stored.stale, "also after a restart");
 
     finish(&mut app, correction).await;
     assert_eq!(mark(&app), None);
@@ -1260,8 +1260,13 @@ async fn a_carryover_calculated_before_the_correction_does_not_count() {
     for message in carryover {
         drop(app.update(message));
     }
-    assert_eq!(mark(&app), Some(2024));
+    let is_known = |app: &EasyHarvest| {
+        let person = app.person_pensum(OWN).unwrap();
+        person.carryover.contains_key(&2025)
+    };
+    assert!(!is_known(&app));
     finish(&mut app, correction).await;
+    assert!(is_known(&app));
     assert_eq!(mark(&app), None);
 }
 

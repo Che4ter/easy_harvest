@@ -36,7 +36,7 @@ fn planned() -> (tempfile::TempDir, Vec<u8>) {
     let mut app = started(dir.path());
     for (who, percent) in [(Person::Own, 60.0), (SAM, 40.0)] {
         plan(&mut app, who, d(2025, 1, 10), percent);
-        // No past year is affected, so this only removes the mark.
+        // No past year is affected.
         assert_eq!(app.start_carryover_job(who).units(), 0);
     }
     let history = read(dir.path(), HISTORY);
@@ -127,9 +127,9 @@ fn a_change_by_an_older_version_is_told_with_the_late_history() {
     }
 }
 
-/// An older version changed it before this one started, so a start with the history marks it too.
+/// An older version changed it before this one started, so a start with the history finds it too.
 #[test]
-fn another_first_work_day_marks_the_late_history() {
+fn another_first_work_day_outdates_the_late_history() {
     let (dir, history) = planned();
     break_history(dir.path(), "missing");
     let older = |json: &mut serde_json::Value| json["first_work_day"] = "2023-04-01".into();
@@ -137,9 +137,8 @@ fn another_first_work_day_marks_the_late_history() {
     let mut app = started(dir.path());
     arrive(dir.path(), &history);
     app.follow_other_computers();
-    let mark = |who| outdated_from(&app, who);
-    assert_eq!(mark(Person::Own), Some(2023));
-    assert_eq!(mark(SAM), None);
+    assert_eq!(outdated_from(&app, Person::Own), Some(2024));
+    assert_eq!(outdated_from(&app, SAM), None);
 }
 
 #[test]

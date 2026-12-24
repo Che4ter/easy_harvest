@@ -164,7 +164,7 @@ fn an_old_field_that_is_not_synced_yet_is_no_change_by_an_older_version() {
 
 /// The other computer changed the past and was closed before its job ended.
 #[test]
-fn a_mark_starts_the_job() {
+fn an_outdated_year_starts_the_job() {
     for (moment, follow) in MOMENTS {
         let (_dir, mut here, mut there) = two_computers();
         enter(&mut there, "01.07.2024", "60");
@@ -188,10 +188,14 @@ fn a_missing_year_starts_the_job() {
     }
 }
 
-/// Opening a page after a failure must not ask Harvest again and again; a new mark is new.
+/// Opening a page after a failure must not ask Harvest again and again; another year is new.
 #[test]
-fn a_failed_job_waits_for_the_next_day_unless_another_mark_arrives() {
-    let (_dir, mut here, mut there) = two_computers();
+fn a_failed_job_waits_for_the_next_day_unless_an_earlier_year_is_outdated() {
+    let dir = old_folder();
+    edit(dir.path(), "settings.json", |settings| {
+        settings["carryover"]["2024"]["is_user_defined"] = false.into();
+    });
+    let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
     enter(&mut there, "01.07.2024", "60");
     open(&mut here, Page::Vacation);
     let number = here.carryover_jobs.last_number;
@@ -235,7 +239,7 @@ fn a_change_that_came_in_through_a_save_follows_too() {
     }
 }
 
-/// The mark for a changed adjustment is saved, which reads the change and counts no vacation.
+/// That the years after a changed adjustment are stale is saved, which reads the change and counts no vacation.
 #[test]
 fn the_vacation_follows_a_change_that_came_in_through_a_save() {
     for (moment, follow) in MOMENTS {
@@ -244,7 +248,7 @@ fn the_vacation_follows_a_change_that_came_in_through_a_save() {
         here.recompute_vacation_summary();
         let used = |app: &EasyHarvest| app.vacation.summary.as_ref().unwrap().used_days;
         enter(&mut there, "10.01.2025", "60");
-        assert!(here.mark_adjusted_year(Person::Own, 2024));
+        assert!(here.stale_adjusted_year(Person::Own, 2024));
         assert_eq!(here.pensum_today(Person::Own).share(), 0.6, "{moment}");
         assert!((used(&here) - 0.75).abs() < 1e-9, "{moment}: not yet");
         follow(&mut here);

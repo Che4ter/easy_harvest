@@ -465,6 +465,7 @@ async fn before_a_typed_carryover_and_in_this_year_nothing_is_calculated() {
     };
     app.settings.carryover.insert(2025, typed);
     app.save_settings_or_warn();
+    calculate(&mut app, Person::Own).await;
     let before = log.all().len();
     for date in [d(OLD.0, OLD.1, OLD.2), d(2023, 5, 2), d(2026, 1, 5)] {
         book(&mut app, date, "4").await;

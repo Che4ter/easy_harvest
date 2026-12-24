@@ -70,7 +70,7 @@ async fn changed_and_taken_back(
 ) {
     let dir = tempfile::tempdir().unwrap();
     let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
-    assert!(here.mark_adjusted_year(who, 2022));
+    assert!(here.stale_adjusted_year(who, 2022));
     let job = here.start_carryover_job(who);
     let answers = messages(job).await;
 
@@ -225,7 +225,7 @@ async fn a_typed_carryover_deleted_there_during_a_job_is_calculated() {
     }
 }
 
-/// The mark is the same again as when the job began, and so is everything but the typed carryover.
+/// A day given and taken back leaves everything but the typed carryover as when the job began.
 #[tokio::test]
 async fn the_result_in_place_of_a_typed_carryover_is_not_the_one_of_before() {
     for who in BOTH {
@@ -236,7 +236,7 @@ async fn the_result_in_place_of_a_typed_carryover_is_not_the_one_of_before() {
                 let id = person.extra_vacation.next_id - 1;
                 assert!(person.extra_vacation.remove(id));
             });
-            assert_eq!(outdated_from(there, who), Some(2022));
+            assert_eq!(outdated_from(there, who), None);
         })
         .await;
     }
@@ -244,7 +244,7 @@ async fn the_result_in_place_of_a_typed_carryover_is_not_the_one_of_before() {
 
 /// 200 hours in `year`, as `there` enters them, with their mark.
 pub(super) fn adjust(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
-    assert!(app.mark_adjusted_year(who, year));
+    assert!(app.stale_adjusted_year(who, year));
     push_adjustment(app, dir, who, year);
 }
 
@@ -275,7 +275,7 @@ async fn an_adjustment_entered_there_during_a_job_is_calculated_too() {
         for is_finished in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
-            assert!(here.mark_adjusted_year(who, 2022));
+            assert!(here.stale_adjusted_year(who, 2022));
             let job = here.start_carryover_job(who);
             let answers = messages(job).await;
             adjust(&mut there, dir.path(), who, 2022);
@@ -403,7 +403,7 @@ async fn days_of_this_year_that_arrive_during_a_job_start_no_other_one() {
     let dir = tempfile::tempdir().unwrap();
     let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
     for who in BOTH {
-        assert!(here.mark_adjusted_year(who, 2022));
+        assert!(here.stale_adjusted_year(who, 2022));
         let job = here.start_carryover_job(who);
         let number = here.carryover_jobs.last_number;
         let answers = messages(job).await;

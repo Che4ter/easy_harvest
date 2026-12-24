@@ -81,13 +81,13 @@ async fn days_of_this_year_or_a_later_one_set_no_mark() {
     }
 }
 
-/// The job was asked for without the days, and its answer clears the mark, which is the same.
+/// The job was asked for without the days.
 #[tokio::test]
 async fn days_another_computer_adds_during_a_job_are_calculated_too() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = all_days_taken(dir.path()).await;
     for who in BOTH {
-        change(&mut app, who, |person| person.recalculate_from = Some(2022));
+        change(&mut app, who, |person| stale_from(person, Some(2022)));
         let job = app.start_carryover_job(who);
         let number = app.carryover_jobs.last_number;
         let answers = messages(job).await;
@@ -95,7 +95,6 @@ async fn days_another_computer_adds_during_a_job_are_calculated_too() {
         let mut there = easy_harvest_store::pensum_history::load(dir.path()).0;
         let person = entry_mut(&mut there, who).unwrap();
         person.extra_vacation.add(2022, 5.0, "gift".into());
-        assert_eq!(person.recalculate_from, Some(2022));
         there.save(dir.path()).unwrap();
 
         for answer in answers {

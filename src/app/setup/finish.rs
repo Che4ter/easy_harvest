@@ -133,7 +133,7 @@ impl EasyHarvest {
         self.pensum = PensumState::before_setup();
         let ours = self.try_out(|app| {
             let change = app.enter_profile(profile);
-            app.change_history_in_memory(|history| change.apply(history));
+            app.change_history_in_memory(|history, files| change.apply(history, files));
             Some(app.history_now())
         });
         let dir = &self.settings.data_dir;

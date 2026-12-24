@@ -38,16 +38,14 @@
           }
         }
       }
-    },
-    "recalculate_from": null
+    }
   },
   "members": {
     "4001": {
       "initial": 0.6,
       "changes": {},
       "mirrored": 0.6,
-      "carryover": {},
-      "recalculate_from": 2025
+      "carryover": {}
     }
   }
 }

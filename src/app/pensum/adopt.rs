@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::super::pensum_follow_up::{BookedParts, FollowUp};
 use super::super::person::Person;
 use super::form::{ListEntry, PensumEdit};
-use super::marks::basis;
+use super::marks::{JustRead, basis};
 use super::old_fields::OldFieldsChanged;
 use super::{HISTORY_MISSING, HISTORY_MISSING_HERE, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE};
 use easy_harvest_core::holidays::YearCarryover;
@@ -127,6 +127,8 @@ pub(crate) struct PensumState {
     /// The first past year with bookings that a correction changes, until a job counts them: a job
     /// of another computer may have counted half of them. Not stored.
     pub(in crate::app) corrected_since: Option<i32>,
+    /// The files that were read together with the history or since.
+    pub(in crate::app) read: JustRead,
 }
 
 impl PensumState {
@@ -162,6 +164,7 @@ impl PensumState {
             follow_ups: HashMap::new(),
             booked_parts: BookedParts::new(),
             corrected_since: None,
+            read: JustRead::NOTHING,
         }
     }
 
@@ -248,7 +251,6 @@ pub(super) fn constant(percentage: Percentage) -> PersonPensum {
         pensum: Pensum::constant(percentage),
         mirrored: percentage,
         carryover: BTreeMap::new(),
-        recalculate_from: None,
         extra_vacation: ExtraVacationDays::default(),
         typed_vacation: BTreeMap::new(),
     }

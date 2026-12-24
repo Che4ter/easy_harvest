@@ -147,7 +147,7 @@ impl EasyHarvest {
                 return profile_first;
             }
         };
-        // Marked before anything is sent: when the correction ends early, however that happens,
+        // Stale before anything is sent: when the correction ends early, however that happens,
         // the carryovers built on these years are calculated again all the same.
         let past = Some(first_year).filter(|&year| year < self.now.date().year());
         if !self.change_history_or_warn(|history| stale_years_of(history, who, past)) {

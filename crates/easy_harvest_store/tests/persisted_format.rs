@@ -253,11 +253,10 @@ const PENSUM_HISTORY: &str = r#"{
         "extra_days": 0.0,
         "computed_for": { "first_work_day": "2024-04-01", "weekly_hours": 41.0 }
       } }
-    },
-    "recalculate_from": null
+    }
   },
   "members": {
-    "4001": { "initial": 0.6, "changes": {}, "mirrored": 0.6, "carryover": {}, "recalculate_from": 2025 }
+    "4001": { "initial": 0.6, "changes": {}, "mirrored": 0.6, "carryover": {} }
   }
 }"#;
 

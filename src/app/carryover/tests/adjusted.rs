@@ -35,7 +35,7 @@ async fn adjusted_in_2022(dir: &Path) -> EasyHarvest {
     app.overtime_adjustments.save(dir).unwrap();
     app.team_settings.save(dir).unwrap();
     for who in BOTH {
-        change(&mut app, who, |person| person.recalculate_from = Some(2022));
+        change(&mut app, who, |person| stale_from(person, Some(2022)));
         calculate(&mut app, who).await;
         assert_years(&app, who, [1.0, 2.0, 203.0, 204.0, 205.0]);
     }
@@ -96,7 +96,7 @@ async fn one_of_this_year_starts_nothing() {
     assert_eq!(outdated_from(&app, Person::Own), None);
 }
 
-/// Without a mark nobody would calculate the years again, so nothing is changed.
+/// Without a stale result nobody would calculate the years again, so nothing is changed.
 #[tokio::test]
 async fn without_a_history_that_can_be_saved_it_stays() {
     for who in BOTH {
@@ -124,7 +124,7 @@ async fn a_job_counts_the_adjustments_of_another_computer() {
         let sam = team.member_mut(9).unwrap();
         sam.overtime_adjustments.adjustments_for_mut(2022).clear();
         team.save(dir.path()).unwrap();
-        change(&mut app, who, |person| person.recalculate_from = Some(2022));
+        change(&mut app, who, |person| stale_from(person, Some(2022)));
         calculate(&mut app, who).await;
         assert_years(&app, who, [1.0, 2.0, 3.0, 4.0, 5.0]);
     }

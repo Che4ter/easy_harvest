@@ -572,7 +572,6 @@ fn a_midnight_without_a_change_writes_no_file() {
     let dir = old_folder();
     let mut app = started(dir.path());
     plan(&mut app, Person::Own, d(2025, 6, 1), 50.0);
-    // No past year has its mark, so that is settled at once.
     drop(app.start_carryover_job(Person::Own));
     let before = state_of(dir.path());
     for day in 16..=20 {

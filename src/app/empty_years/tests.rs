@@ -56,7 +56,6 @@ fn person(carryover: BTreeMap<i32, ComputedCarryover>) -> PersonPensum {
         pensum: Pensum::constant(Percentage::FULL),
         mirrored: Percentage::FULL,
         carryover,
-        recalculate_from: None,
         extra_vacation: ExtraVacationDays::default(),
         typed_vacation: BTreeMap::new(),
     }
@@ -65,7 +64,7 @@ fn person(carryover: BTreeMap<i32, ComputedCarryover>) -> PersonPensum {
 /// Of someone since 1 January 2022, with typed carryovers into the years `typed`.
 fn found(person: &PersonPensum, typed: &[i32]) -> Option<RangeInclusive<i32>> {
     let typed = typed.iter().copied().collect();
-    empty_years(person, &typed, d(2022, 1, 1), &full_time())
+    empty_years(person, None, &typed, d(2022, 1, 1), &full_time())
 }
 
 /// Nothing is booked in 2022 and 2023, and exactly what is expected in 2024.
@@ -114,16 +113,22 @@ fn a_typed_carryover_settles_the_years_before_it() {
 }
 
 #[test]
-fn it_ends_at_a_marked_and_a_missing_year() {
+fn it_ends_at_an_outdated_and_a_missing_year() {
     let two_empty = person(results(TWO_EMPTY));
-    for (mark, expected) in [
+    for (outdated, expected) in [
         (2022, None),
         (2023, Some(2022..=2022)),
         (2024, Some(2022..=2023)),
     ] {
-        let mut marked = two_empty.clone();
-        marked.recalculate_from = Some(mark);
-        assert_eq!(found(&marked, &[]), expected, "{mark}");
+        let from = Some(outdated);
+        let found = empty_years(
+            &two_empty,
+            from,
+            &BTreeSet::new(),
+            d(2022, 1, 1),
+            &full_time(),
+        );
+        assert_eq!(found, expected, "{outdated}");
     }
     let mut missing = two_empty;
     missing.carryover.remove(&2024);
@@ -147,7 +152,7 @@ fn a_part_of_a_year_and_a_changed_pensum_are_compared_with_their_own_hours() {
     for (booked, is_empty) in [(0.0, true), (0.049, true), (0.051, false)] {
         let after = -expected * (1.0 - booked);
         let person = person(results([(after, 0.0), (after, 0.0), (after, 0.0)]));
-        let found = empty_years(&person, &BTreeSet::new(), first, &hours);
+        let found = empty_years(&person, None, &BTreeSet::new(), first, &hours);
         assert_eq!(found, is_empty.then_some(2022..=2022), "{booked}");
     }
 }
@@ -164,7 +169,7 @@ fn a_part_time_year_booked_in_full_is_never_empty_after_an_older_version() {
         }
         let mut hours = full_time();
         hours.pensum = Pensum::constant(Percentage::new(share).unwrap());
-        empty_years(&person, &BTreeSet::new(), d(2022, 1, 1), &hours)
+        empty_years(&person, None, &BTreeSet::new(), d(2022, 1, 1), &hours)
     };
     for share in [0.8, 0.5, 0.2] {
         assert_eq!(
@@ -184,7 +189,13 @@ fn a_part_time_year_booked_in_full_is_never_empty_after_an_older_version() {
         result.adopted = true;
     }
     assert_eq!(
-        empty_years(&balanced, &BTreeSet::new(), d(2022, 1, 1), &full_time()),
+        empty_years(
+            &balanced,
+            None,
+            &BTreeSet::new(),
+            d(2022, 1, 1),
+            &full_time()
+        ),
         None
     );
     assert_eq!(found(0.96, 1.0), Some(2022..=2023));
@@ -197,6 +208,7 @@ fn a_few_missing_days_are_not_worth_a_word() {
     let empty = |first: Date, years: [(f64, f64); 3]| {
         empty_years(
             &person(results(years)),
+            None,
             &BTreeSet::new(),
             first,
             &full_time(),
@@ -216,7 +228,13 @@ fn a_year_without_expected_hours_is_skipped() {
     let saturday = d(2022, 12, 31);
     let empty = |years: [(f64, f64); 3], typed: &[i32]| {
         let typed = typed.iter().copied().collect();
-        empty_years(&person(results(years)), &typed, saturday, &full_time())
+        empty_years(
+            &person(results(years)),
+            None,
+            &typed,
+            saturday,
+            &full_time(),
+        )
     };
     let one = [(0.0, 0.0), (-2045.9, 0.0), (-2045.9, 0.0)];
     assert_eq!(empty(one, &[]), Some(2023..=2023));

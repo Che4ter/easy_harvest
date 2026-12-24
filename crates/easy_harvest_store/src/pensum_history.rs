@@ -109,7 +109,6 @@ mod tests {
             pensum: Pensum::constant(Percentage::FULL),
             mirrored: Percentage::FULL,
             carryover: BTreeMap::new(),
-            recalculate_from: None,
             extra_vacation: ExtraVacationDays::default(),
             typed_vacation: BTreeMap::new(),
         }
@@ -571,7 +570,6 @@ mod tests {
         let (mut a, mut b) = (load(dir.path()).0, load(dir.path()).0);
         a.own = Some(full_time());
         change(a.own.as_mut().unwrap(), 7, 0.8);
-        a.own.as_mut().unwrap().recalculate_from = Some(2026);
         a.save(dir.path()).unwrap();
         b.own = Some(full_time());
         b.save(dir.path()).unwrap();
@@ -602,137 +600,26 @@ mod tests {
         );
     }
 
-    /// The mark in the file after this session has seen `seen`, edited the user's entry and set
-    /// the mark `mine`, and saves while the file holds `theirs`.
-    fn mark_left(
-        edit: fn(&mut PersonPensum),
-        seen: Option<i32>,
-        mine: Option<i32>,
-        theirs: Option<i32>,
-    ) -> Option<i32> {
-        let dir = folder();
-        // Written directly: how the other session got there does not matter here.
-        let write_mark = |mark: Option<i32>| {
-            let mut file = json_in(dir.path());
-            file["own"]["recalculate_from"] = json!(mark);
-            write(dir.path(), &file.to_string());
-        };
-        write_mark(seen);
-        let mut history = loaded(dir.path());
-        write_mark(theirs);
-        let own = history.own.as_mut().unwrap();
-        edit(own);
-        own.recalculate_from = mine;
-        history.save(dir.path()).unwrap();
-        loaded(dir.path()).own.as_ref().unwrap().recalculate_from
-    }
-
-    #[test]
-    fn a_different_mark_of_another_session_is_kept() {
-        for (seen, mine, theirs, left) in [
-            (None, Some(2025), Some(2024), Some(2024)),
-            (None, Some(2024), Some(2025), Some(2024)),
-            (Some(2025), Some(2024), None, Some(2024)),
-            (Some(2025), None, Some(2025), None),
-            (Some(2025), None, Some(2024), Some(2024)),
-            (Some(2025), None, Some(2026), Some(2026)),
-            (Some(2025), None, None, None),
-            (Some(2025), Some(2025), None, None),
-        ] {
-            let mark = mark_left(|_| {}, seen, mine, theirs);
-            assert_eq!(mark, left, "{seen:?} {mine:?} {theirs:?}");
-        }
-    }
-
-    /// The other session's calculation does not know the change made here.
-    #[test]
-    fn a_changed_pensum_keeps_the_mark_another_session_cleared() {
-        let edits: [fn(&mut PersonPensum); 4] = [
-            |own| change(own, 3, 0.8),
-            |own| own.pensum.initial = pct(0.9),
-            |own| own.extra_vacation.add(2025, 5.0, "gift".into()),
-            |own| {
-                let typed = TypedVacation {
-                    vacation_days: 3.0,
-                    holiday_hours: 15.12,
-                    overtime_hours: None,
-                };
-                own.typed_vacation.insert(2025, typed);
-            },
-        ];
-        for edit in edits {
-            for (seen, mine, theirs, left) in [
-                (Some(2025), Some(2025), None, Some(2025)),
-                (Some(2024), Some(2024), None, Some(2024)),
-                (Some(2025), Some(2025), Some(2024), Some(2024)),
-                (Some(2025), Some(2025), Some(2026), Some(2025)),
-                (Some(2025), None, Some(2025), None),
-            ] {
-                let mark = mark_left(edit, seen, mine, theirs);
-                assert_eq!(mark, left, "{seen:?} {mine:?} {theirs:?}");
-            }
-        }
-    }
-
-    /// The carryover into 2025 and 2026 in the file, after a session that saw 1 day in both and
-    /// the mark 2025 saves `results` without the mark, while the file holds 6 days in both and
-    /// the mark `theirs`.
-    fn days_left(results: &[(i32, f64)], theirs: Option<i32>) -> Vec<(i32, f64)> {
-        let dir = folder();
-        let set = |history: &mut PensumHistory, results: &[(i32, f64)], mark| {
-            let own = history.own.as_mut().unwrap();
-            let results = results.iter();
-            own.carryover = results
-                .map(|&(year, days)| (year, computed(days, 0.0)))
-                .collect();
-            own.recalculate_from = mark;
-        };
-        let mut before = loaded(dir.path());
-        set(&mut before, &[(2025, 1.0), (2026, 1.0)], Some(2025));
-        before.save(dir.path()).unwrap();
-        let mut mine = loaded(dir.path());
-        let mut there = PensumHistory::clone(&before);
-        set(&mut there, &[(2025, 6.0), (2026, 6.0)], theirs);
-        write(dir.path(), &serde_json::to_string(&there).unwrap());
-        set(&mut mine, results, None);
-        mine.save(dir.path()).unwrap();
-        let file = loaded(dir.path());
-        let years = file.own.as_ref().unwrap().carryover.iter();
-        years.map(|(&y, c)| (y, c.vacation_days)).collect()
-    }
-
-    /// The mark says that the results in the file are wrong; without it they count.
-    #[test]
-    fn whoever_clears_the_mark_also_writes_the_results() {
-        let same = [(2025, 1.0), (2026, 1.0)];
-        assert_eq!(days_left(&same, Some(2025)), [(2025, 6.0), (2026, 1.0)]);
-        // Another session calculated them already, or marked other years.
-        for theirs in [None, Some(2024), Some(2026)] {
-            let left = days_left(&same, theirs);
-            assert_eq!(left, [(2025, 6.0), (2026, 6.0)], "{theirs:?}");
-        }
-        // Somebody who left and is added again starts without results.
-        assert_eq!(days_left(&[], Some(2025)), []);
-    }
-
-    /// The answer left that year out, because its result was typed when the job began.
+    /// The job here left that year out, because its result was typed when it began.
     #[test]
     fn a_result_deleted_there_is_not_written_back() {
+        let stale = ComputedCarryover {
+            stale: true,
+            ..computed(1.0, 0.0)
+        };
         let dir = folder();
         let mut a = loaded(dir.path());
-        let own = a.own.as_mut().unwrap();
-        own.recalculate_from = Some(2024);
-        own.carryover = BTreeMap::from([(2025, computed(1.0, 0.0)), (2026, computed(1.0, 0.0))]);
+        a.own.as_mut().unwrap().carryover = BTreeMap::from([(2025, stale.clone()), (2026, stale)]);
         a.save(dir.path()).unwrap();
         let mut b = loaded(dir.path());
 
         a.own.as_mut().unwrap().carryover.remove(&2025);
         a.save(dir.path()).unwrap();
-        b.own.as_mut().unwrap().recalculate_from = None;
+        let years = &mut b.own.as_mut().unwrap().carryover;
+        years.insert(2026, computed(1.0, 0.0));
         b.save(dir.path()).unwrap();
         let own = loaded(dir.path()).own.clone().unwrap();
         assert_eq!(own.carryover, BTreeMap::from([(2026, computed(1.0, 0.0))]));
-        assert_eq!(own.recalculate_from, None);
     }
 
     /// The carryover into 2026 in the file, after a session that saw `seen` saves `mine` while the
@@ -747,11 +634,8 @@ mod tests {
             stale,
             ..computed(days, 0.0)
         };
-        // A job saves its result and takes the mark back together.
-        let mark = (seen.1 && !mine.1).then_some(2025);
-        let of = |known: Option<(f64, bool)>, mark| {
+        let of = |known: Option<(f64, bool)>| {
             let mut person = full_time();
-            person.recalculate_from = mark;
             let results = known.map(|known| (2026, result(known)));
             person.carryover.extend(results);
             PensumHistory {
@@ -762,10 +646,10 @@ mod tests {
         let write_history = |history: &PensumHistory| {
             write(dir.path(), &serde_json::to_string(history).unwrap());
         };
-        write_history(&of(Some(seen), mark));
+        write_history(&of(Some(seen)));
         let mut history = loaded(dir.path());
-        write_history(&of(theirs, mark));
-        *history = of(Some(mine), None);
+        write_history(&of(theirs));
+        *history = of(Some(mine));
         history.save(dir.path()).unwrap();
         let file = loaded(dir.path());
         let left = file.own.as_ref().unwrap().carryover.get(&2026);
@@ -779,6 +663,7 @@ mod tests {
             // Calculated here.
             (stale(1.0), right(2.0), Some(stale(1.0)), Some(right(2.0))),
             (stale(1.0), right(1.0), Some(stale(1.0)), Some(right(1.0))),
+            (stale(1.0), right(1.0), Some(stale(6.0)), Some(right(1.0))),
             (stale(1.0), right(2.0), Some(right(3.0)), Some(right(2.0))),
             // Something happened there while it was calculated here.
             (right(1.0), right(2.0), Some(stale(1.0)), Some(stale(2.0))),
@@ -813,12 +698,10 @@ mod tests {
         mine.mirrored = pct(0.8);
         mine.carryover = BTreeMap::from([(2025, adopted(1.5)), (2026, adopted(3.75))]);
         change(&mut mine, 10, 0.6);
-        mine.recalculate_from = Some(2025);
 
         let mut expected = real.clone();
         expected.carryover.insert(2025, adopted(1.5));
         change(&mut expected, 10, 0.6);
-        expected.recalculate_from = Some(2025);
 
         let of = |person: PersonPensum| PensumHistory {
             own: Some(person.clone()),

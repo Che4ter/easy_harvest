@@ -8,11 +8,13 @@ pub(crate) use extra_vacation::ExtraVacationForm;
 pub(crate) use extra_vacation::ExtraVacationMsg;
 pub(crate) use form::{ListEntry, PensumFormError, Row};
 pub(crate) use form::{ListedPensum, PensumEffect, PensumForm};
+#[cfg(test)]
+pub(super) use marks::Inputs;
 pub(super) use marks::{
-    AdjustmentsFile, Basis, JustRead, OtherFiles, mark_everything, mark_other_input, mark_outdated,
-    mark_superseded, old_carryover, stale_from, stale_years_of, typed_years, typed_years_of,
+    AdjustmentsFile, JustRead, OtherFiles, old_carryover, remove_before_start, stale_from,
+    stale_years_of, start_over, typed_years, typed_years_of,
 };
-use marks::{add_missing_notes, mark_changed_pensum, restore_typed};
+use marks::{complete_notes, follow_changed_pensum, restore_typed};
 use old_fields::{changed_outside, old_share};
 pub(super) use other_computers::Arrived;
 
@@ -192,12 +194,11 @@ impl EasyHarvest {
         self.work_hours(who).pensum.at(self.now.date())
     }
 
-    /// The one way the history changes: adds who is missing, applies `change` and saves. A changed
-    /// pensum and results that were calculated with something else mark the years they affect;
-    /// the caller starts the calculation. The old percentages follow at once in memory, except
-    /// where something else changed them; the caller goes on with [`Self::update_old_fields`]. The
-    /// entry of somebody who is not in the team stays as it is: the team file with them may still
-    /// be on its way.
+    /// The one way the history changes: adds who is missing, applies `change` and saves. Results
+    /// after a year with another pensum are stale then; the caller starts the calculation. The old
+    /// percentages follow at once in memory, except where something else changed them; the caller
+    /// goes on with [`Self::update_old_fields`]. The entry of somebody who is not in the team stays
+    /// as it is: the team file with them may still be on its way.
     ///
     /// # Errors
     ///
@@ -208,6 +209,18 @@ impl EasyHarvest {
     pub(super) fn change_history(
         &mut self,
         change: impl FnOnce(&mut PensumHistory),
+    ) -> Result<(), HistorySaveError> {
+        self.change_history_with_files(|history, _| change(history))
+    }
+
+    /// [`Self::change_history`] with a `change` that needs the other files as they are in memory.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::change_history`].
+    pub(super) fn change_history_with_files(
+        &mut self,
+        change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>),
     ) -> Result<(), HistorySaveError> {
         let (mut next, followers) = self.changed_history(change)?;
         let history = self.pensum.history.as_ref();
@@ -225,7 +238,7 @@ impl EasyHarvest {
     /// The history as [`Self::change_history`] saves it, and whose old percentage follows it.
     fn changed_history(
         &mut self,
-        change: impl FnOnce(&mut PensumHistory),
+        change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>),
     ) -> Result<(Tracked<PensumHistory>, Vec<Person>), HistorySaveError> {
         let history = match &self.pensum.history {
             Ok(history) => history,
@@ -239,22 +252,18 @@ impl EasyHarvest {
             adopt_missing(&mut next, own_before, &self.settings, &self.team_settings);
         }
         let adopted = next.clone();
-        let files = self.other_files();
-        change(&mut next);
+        change(&mut next, self.other_files());
         let mut followers = Vec::new();
         for who in everyone(&next) {
             if is_known {
-                restore_typed(&mut next, who, &files);
+                restore_typed(&mut next, who, self.other_files());
             }
             if let (Some(before), Some(person), Some((current, old))) = (
                 entry(&adopted, who),
                 entry_mut(&mut next, who),
                 old_carryover(who, &self.settings, &self.team_settings),
             ) {
-                mark_changed_pensum(person, &before.pensum, current.first_work_day, old);
-            }
-            if is_known {
-                mark_other_input(&mut next, who, &files, JustRead::NOTHING, today.year());
+                follow_changed_pensum(person, &before.pensum, current.first_work_day, old);
             }
             let share = old_share(who, &mut self.settings, &mut self.team_settings);
             let (Some(share), Some(person)) = (share, entry_mut(&mut next, who)) else {
@@ -278,7 +287,9 @@ impl EasyHarvest {
         let history = self.pensum.history.as_ref().ok()?.clone();
         let settings = self.settings.clone();
         let was_known = self.pensum.set_settings_known(true);
+        let was_read = self.pensum.read;
         let result = read(self);
+        self.pensum.read = was_read;
         self.pensum.set_settings_known(was_known);
         self.settings = settings;
         self.pensum.history = Ok(history);
@@ -286,7 +297,10 @@ impl EasyHarvest {
     }
 
     /// [`Self::change_history`] without a save, for [`Self::try_out`].
-    pub(super) fn change_history_in_memory(&mut self, change: impl FnOnce(&mut PensumHistory)) {
+    pub(super) fn change_history_in_memory(
+        &mut self,
+        change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>),
+    ) {
         if let Ok((next, _)) = self.changed_history(change) {
             self.pensum.history = Ok(next);
         }
@@ -302,28 +316,13 @@ impl EasyHarvest {
         self.warn_history_not_saved(saved)
     }
 
-    pub(super) fn other_files(&self) -> OtherFiles {
+    pub(super) fn other_files(&self) -> OtherFiles<'_> {
         OtherFiles {
-            settings: self.settings.clone(),
-            team: (*self.team_settings).clone(),
-            adjustments: (*self.overtime_adjustments).clone(),
+            settings: &self.settings,
+            team: &self.team_settings,
+            adjustments: &self.overtime_adjustments,
+            read: self.pensum.read,
         }
-    }
-
-    /// Changes the marks with `mark`, which gets the other files as they are in memory. Returns
-    /// `false` when that could not be saved.
-    pub(super) fn mark_carryovers(
-        &mut self,
-        mark: impl FnOnce(&mut PensumHistory, &OtherFiles),
-    ) -> bool {
-        // Defaults in place of unknown settings say nothing about the carryovers.
-        let is_known = self.pensum.settings_known;
-        let files = self.other_files();
-        self.change_history_or_warn(|history| {
-            if is_known {
-                mark(history, &files);
-            }
-        })
     }
 
     /// Adds an error to the error banner; returns whether there was none.
@@ -341,8 +340,12 @@ impl EasyHarvest {
     /// each load and each new day. Writes no file when nothing changed.
     ///
     /// Synchronous in `update`: named exception to RSUI-08, as every save of a changed store.
-    fn bring_pensum_up_to_date(&mut self, change: impl FnOnce(&mut PensumHistory)) {
-        if self.has_usable_history() && self.change_history_or_warn(change) {
+    fn bring_pensum_up_to_date(&mut self, change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>)) {
+        if !self.has_usable_history() {
+            return;
+        }
+        let saved = self.change_history_with_files(change);
+        if self.warn_history_not_saved(saved) {
             self.copy_pensum_to_old_fields();
         }
     }
@@ -357,7 +360,7 @@ impl EasyHarvest {
     /// those were read earlier and may be older.
     pub(super) fn load_history_uncompared(&mut self) {
         self.pensum = PensumState::load(&self.settings, self.pensum.settings_known);
-        self.use_loaded_history(|_| {});
+        self.use_loaded_history(|_, _| {});
     }
 
     /// Reads the history from a folder that had no settings and got the current ones. Its own
@@ -387,31 +390,28 @@ impl EasyHarvest {
         }
     }
 
-    /// Uses the history loaded together with the settings and the team: marks the carryovers that
-    /// were calculated with others, because an older version or another computer changed them.
+    /// Uses the history loaded together with the settings and the team.
     ///
-    /// Only for settings and a team that were just read: older ones in memory would mark what
-    /// another computer has already calculated again.
+    /// Only for settings and a team that were just read: with older ones in memory the results of
+    /// another computer would look outdated.
     pub(super) fn start_with_loaded_history(&mut self) {
-        let just_read = JustRead {
+        self.pensum.read = JustRead {
             settings: true,
             team: true,
             // Read once more, because that says how the file was found.
             adjustments: self.take_over_own_adjustments(),
         };
-        let files = self.other_files();
-        let (is_known, year) = (self.pensum.settings_known, self.now.date().year());
-        self.use_loaded_history(|history| {
+        let is_known = self.pensum.settings_known;
+        self.use_loaded_history(|history, files| {
             for who in everyone(history).into_iter().filter(|_| is_known) {
-                mark_outdated(history, who, &files.settings, &files.team, year);
-                add_missing_notes(history, who, &files, just_read);
-                mark_other_input(history, who, &files, just_read, year);
+                remove_before_start(history, who, files);
+                complete_notes(history, who, files);
             }
         });
     }
 
     /// Uses the history just loaded with `change`, or says that it cannot be used.
-    fn use_loaded_history(&mut self, change: impl FnOnce(&mut PensumHistory)) {
+    fn use_loaded_history(&mut self, change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>)) {
         if let Some(banner) = self.pensum.banner() {
             append_banner_once(&mut self.error_banner, banner);
         }
@@ -506,7 +506,7 @@ impl EasyHarvest {
         }
         self.pensum.history = Ok(history);
         self.pensum.in_file = true;
-        self.use_loaded_history(|_| {});
+        self.use_loaded_history(|_, _| {});
     }
 
     /// Shows the figures again after the history was loaded, and starts the calculations that

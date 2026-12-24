@@ -285,7 +285,7 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         let dir = old_folder();
         let mut app = started(dir.path());
         plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
-        // No past year is affected, so this only removes the mark.
+        // No past year is affected.
         assert_eq!(app.start_carryover_job(Person::Own).units(), 0);
         let history = read(dir.path(), HISTORY);
         let file = dir.path().join(HISTORY);

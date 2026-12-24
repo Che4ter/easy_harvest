@@ -2,6 +2,7 @@ use super::super::harvest_stub::{
     Log, NOBODY, asked, carryover_answer, connected, entry_json, entry_list, finish, messages, run,
     stub,
 };
+use super::super::pensum::Inputs;
 use super::super::pensum::tests::set_in_force;
 use super::super::tasks::balance_end_for_year;
 use super::super::{Clock, NavMsg, SettingsMsg, StatsMsg, TeamMsg, WorkDayMsg};
@@ -10,6 +11,7 @@ use easy_harvest_core::holidays::{YearCarryover, swiss_public_holidays};
 use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage, WorkHours};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
+use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::{Time, Zone};
 use std::path::Path;
@@ -44,12 +46,17 @@ pub(in crate::app) fn note(
     who: Person,
     years: &mut BTreeMap<i32, ComputedCarryover>,
 ) {
-    if let Some(job) = app.carryover_jobs.running.get(&who) {
+    if app.carryover_jobs.running.contains_key(&who) {
+        let Some(inputs) = app.carryover_inputs(who) else {
+            return;
+        };
+        let answered = years.clone();
         for (into, result) in years {
-            // The figures are invented, so none is built on the one before.
+            let note = inputs.of_year(into - 1);
+            let before = answered.get(&(into - 1)).map(Carried::from);
             result.calculated_with = Some(CalculatedWith {
-                carried: None,
-                ..job.basis.of_year(into - 1)
+                carried: before.or(note.carried),
+                ..note
             });
         }
     }
@@ -130,15 +137,15 @@ fn change(app: &mut EasyHarvest, who: Person, edit: impl FnOnce(&mut PersonPensu
 
 /// `who` has the computed `years`, noted as calculated with the current settings.
 fn know(app: &mut EasyHarvest, who: Person, years: &[(i32, ComputedCarryover)]) {
-    let files = app.other_files();
-    change(app, who, |person| {
-        let basis = Basis::new(person, who, &files).unwrap();
+    app.change_history_with_files(|history, files| {
+        let person = entry_mut(history, who).unwrap();
+        let inputs = Inputs::new(who, person, files).unwrap();
         let noted = |(into, result): &(i32, ComputedCarryover)| {
             let note = CalculatedWith {
                 extra_days: 0.0,
                 adjustments: None,
                 carried: None,
-                ..basis.of_year(into - 1)
+                ..inputs.of_year(into - 1)
             };
             let calculated_with = result.calculated_with.clone().or(Some(note));
             (
@@ -149,8 +156,10 @@ fn know(app: &mut EasyHarvest, who: Person, years: &[(i32, ComputedCarryover)]) 
                 },
             )
         };
-        person.carryover = years.iter().map(noted).collect();
-    });
+        let known = years.iter().map(noted).collect();
+        person.carryover = known;
+    })
+    .unwrap();
 }
 
 async fn calculate(app: &mut EasyHarvest, who: Person) {
@@ -164,7 +173,7 @@ fn stored(app: &EasyHarvest, who: Person) -> PersonPensum {
 
 /// The first past year of `who` whose result is known to be wrong.
 pub(in crate::app) fn outdated_from(app: &EasyHarvest, who: Person) -> Option<i32> {
-    app.person_pensum(who).unwrap().recalculate_from
+    app.outdated_from(who)
 }
 
 fn old_field(app: &EasyHarvest, who: Person) -> BTreeMap<i32, YearCarryover> {
@@ -226,6 +235,8 @@ async fn ten_carried_days_stay_ten_after_a_change_on_1_january() {
             let change = PensumChange { percentage };
             person.pensum.changes.insert(d(2025, 1, 1), change);
         });
+        // As after each save of a pensum.
+        app.copy_pensum_to_old_fields();
         calculate(&mut app, who).await;
         assert_carried(&app, who, 2025, 10.0, 4.0);
         assert_eq!(outdated_from(&app, who), None, "settled");
@@ -315,7 +326,7 @@ async fn a_members_carryover_is_stored_with_their_own_pensum() {
 // ── Failures ─────────────────────────────────────────────────────────────────
 
 #[tokio::test]
-async fn a_failed_year_stores_nothing_of_any_year_and_keeps_the_mark() {
+async fn a_failed_year_stores_nothing_of_any_year_and_all_stay_due() {
     let dir = tempfile::tempdir().unwrap();
     let (url, log) = stub(|request, _| match asked(request).1 {
         2023 => (500, String::new()),
@@ -328,16 +339,15 @@ async fn a_failed_year_stores_nothing_of_any_year_and_keeps_the_mark() {
         app.copy_pensum_to_old_fields();
         change(&mut app, who, |person| person.pensum.initial = pct(80.0));
         let before = (stored(&app, who), format!("{:?}", old_field(&app, who)));
-        assert_eq!(before.0.recalculate_from, Some(2022));
+        assert_eq!(outdated_from(&app, who), Some(2022));
         calculate(&mut app, who).await;
         let after = (stored(&app, who), format!("{:?}", old_field(&app, who)));
         assert_eq!(after, before, "{who:?}");
+        assert_eq!(outdated_from(&app, who), Some(2022));
         assert!(!app.is_carryover_updating(who));
     }
     let asked: Vec<_> = log.all().iter().map(|r| asked(r).1).collect();
     assert_eq!(asked, [2022, 2023, 2022, 2023], "2024 is not asked for");
-    let file = easy_harvest_store::pensum_history::load(dir.path()).0;
-    assert_eq!(file.own.as_ref().unwrap().recalculate_from, Some(2022));
 }
 
 #[tokio::test]
@@ -621,7 +631,7 @@ fn a_note_is_shown_only_while_wrong_years_are_replaced() {
 
 /// The banner says why, and is gone with the next page.
 #[test]
-fn after_a_failed_job_a_note_stays_as_long_as_the_mark() {
+fn after_a_failed_job_a_note_stays_as_long_as_a_result_is_wrong() {
     const OLD: Option<&str> = Some("Carryover is not up to date");
     const RUNS: Option<&str> = Some("Carryover is being updated");
     let dir = tempfile::tempdir().unwrap();
@@ -631,7 +641,7 @@ fn after_a_failed_job_a_note_stays_as_long_as_the_mark() {
     }
     for who in BOTH {
         assert_eq!(app.carryover_note(who), None);
-        change(&mut app, who, |person| person.recalculate_from = Some(2024));
+        change(&mut app, who, |person| stale_from(person, Some(2024)));
         assert_eq!(app.carryover_note(who), OLD);
         drop(app.start_carryover_job(who));
         assert_eq!(app.carryover_note(who), RUNS);
@@ -750,9 +760,9 @@ async fn recalculating_all_replaces_every_computed_year_and_keeps_typed_ones() {
     }
 }
 
-/// Someone without any computed year can have a mark too, from a changed pensum.
+/// A changed pensum lets nothing be calculated for someone without any computed year.
 #[tokio::test]
-async fn a_mark_without_a_computed_year_is_settled() {
+async fn without_a_computed_year_nothing_is_due() {
     let dir = tempfile::tempdir().unwrap();
     let (url, log) = stub(|_, _| entry_list(&[]));
     let mut app = app(dir.path(), &url, 2024);
@@ -761,7 +771,7 @@ async fn a_mark_without_a_computed_year_is_settled() {
         change(&mut app, who, |person| {
             person.pensum = reduced_in_july(100.0);
         });
-        change(&mut app, who, |person| person.recalculate_from = Some(2024));
+        assert_eq!(outdated_from(&app, who), None, "{who:?}");
         calculate(&mut app, who).await;
         assert_eq!(outdated_from(&app, who), None, "{who:?}");
     }

@@ -46,21 +46,21 @@ fn correct_first_work_day(app: &mut EasyHarvest) {
 #[test]
 fn the_first_start_notes_what_the_carryovers_belong_to() {
     let dir = old_folder();
-    drop(started(dir.path()));
+    let app = started(dir.path());
     let history = json(dir.path(), HISTORY);
     assert_eq!(noted(&history["own"]), current("2023-03-01", 41.0));
     let sam = &history["members"]["9"];
     assert_eq!(noted(sam), current("2024-07-01", 41.0));
-    assert_eq!(sam["recalculate_from"], serde_json::Value::Null);
+    assert_eq!(outdated_from(&app, SAM), None);
 }
 
 #[test]
 fn a_first_work_day_corrected_by_an_older_version_is_not_undone() {
     let dir = corrected_folder();
     let corrected = json(dir.path(), "settings.json")["carryover"].clone();
-    drop(started(dir.path()));
+    let app = started(dir.path());
     let own = json(dir.path(), HISTORY)["own"].clone();
-    assert_eq!(own["recalculate_from"], 2023);
+    assert_eq!(outdated_from(&app, Person::Own), Some(2024));
     assert_eq!(
         noted(&own),
         current("2023-03-01", 41.0),
@@ -80,13 +80,13 @@ fn a_correction_by_an_older_version_is_noticed_when_the_folder_is_taken_over() {
     let mut app = started(old.path());
     folder::go(&mut app, new.path());
     let own = &json(new.path(), HISTORY)["own"];
-    assert_eq!(own["recalculate_from"], 2023);
+    assert_eq!(outdated_from(&app, Person::Own), Some(2024));
     assert_eq!(noted(own), current("2023-03-01", 41.0));
     assert!(app.is_carryover_updating(Person::Own));
 }
 
 #[test]
-fn other_weekly_hours_mark_the_user_and_the_members() {
+fn other_weekly_hours_outdate_the_user_and_the_members() {
     let dir = old_folder();
     drop(started(dir.path()));
     edit(dir.path(), "settings.json", |settings| {
@@ -96,41 +96,37 @@ fn other_weekly_hours_mark_the_user_and_the_members() {
         team["members"][0]["carryover"]["2025"] = serde_json::json!({ "holiday_hours": 1.0, "overtime_hours": 9.0, "is_user_defined": false });
     });
     let team = read(dir.path(), "team_settings.json");
-    drop(started(dir.path()));
-    let history = json(dir.path(), HISTORY);
-    assert_eq!(history["own"]["recalculate_from"], 2023);
-    assert_eq!(history["members"]["9"]["recalculate_from"], 2024);
+    let app = started(dir.path());
+    assert_eq!(outdated_from(&app, Person::Own), Some(2024));
+    assert_eq!(outdated_from(&app, SAM), Some(2024));
     assert_eq!(read(dir.path(), "team_settings.json"), team);
 }
 
-/// The first year that can be calculated again starts with a typed value or with nothing.
+/// The first year that can be calculated again starts with the typed value, also when the first
+/// work day is earlier.
 #[test]
-fn the_mark_reaches_back_to_the_first_known_carryover() {
-    let marked = |first_work_day: serde_json::Value, earlier: serde_json::Value| {
+fn other_weekly_hours_reach_back_to_a_typed_carryover() {
+    for first_work_day in [serde_json::Value::Null, "2023-03-01".into()] {
         let dir = old_folder();
         edit(dir.path(), "settings.json", |settings| {
-            settings["first_work_day"] = first_work_day;
+            settings["first_work_day"] = first_work_day.clone();
         });
         drop(started(dir.path()));
         edit(dir.path(), HISTORY, |history| {
-            let own = &mut history["own"];
-            own["carryover"].as_object_mut().unwrap().remove("2023");
-            own["recalculate_from"] = earlier;
+            let results = history["own"]["carryover"].as_object_mut().unwrap();
+            results.remove("2023");
         });
         edit(dir.path(), "settings.json", |settings| {
             settings["total_weekly_hours"] = 42.0.into();
         });
-        drop(started(dir.path()));
-        json(dir.path(), HISTORY)["own"]["recalculate_from"].clone()
-    };
-    let none = serde_json::Value::Null;
-    assert_eq!(marked(none.clone(), none.clone()), 2024, "typed");
-    assert_eq!(marked("2023-03-01".into(), none.clone()), 2023, "nothing");
-    assert_eq!(marked(none, 2022.into()), 2022, "an earlier mark stays");
+        let app = started(dir.path());
+        let outdated = outdated_from(&app, Person::Own);
+        assert_eq!(outdated, Some(2024), "{first_work_day}");
+    }
 }
 
 #[test]
-fn a_file_without_the_note_gets_the_current_values_and_no_mark() {
+fn a_file_without_the_note_gets_the_current_values_and_stays() {
     let dir = old_folder();
     drop(started(dir.path()));
     edit(dir.path(), HISTORY, |history| {
@@ -140,10 +136,10 @@ fn a_file_without_the_note_gets_the_current_values_and_no_mark() {
             assert!(note.remove("computed_for").is_some());
         }
     });
-    drop(started(dir.path()));
+    let app = started(dir.path());
     let own = &json(dir.path(), HISTORY)["own"];
     assert_eq!(noted(own), current("2023-03-01", 41.0));
-    assert_eq!(own["recalculate_from"], serde_json::Value::Null);
+    assert_eq!(outdated_from(&app, Person::Own), None);
 }
 
 /// The old values and the current settings do not fit together, so no single year is added.
@@ -157,28 +153,28 @@ fn a_correction_by_an_older_version_calculates_all_years_together() {
     let answer = carryover_answer(&app, Person::Own, years);
     assert_eq!(app.update(answer).units(), 0, "no endless loop");
     let own = &json(dir.path(), HISTORY)["own"];
-    assert_eq!(own["recalculate_from"], serde_json::Value::Null);
+    assert_eq!(outdated_from(&app, Person::Own), None);
     assert_eq!(noted(own), current("2024-06-01", 41.0));
     let years = own["carryover"].as_object().unwrap();
     assert_eq!(years.keys().collect::<Vec<_>>(), ["2025", "2026"]);
 }
 
 #[test]
-fn recalculating_all_settles_the_mark() {
+fn recalculating_all_leaves_nothing_outdated() {
     let dir = corrected_folder();
     let mut app = started(dir.path());
     let task = app.update_settings(SettingsMsg::CarryoverReset);
     assert_eq!(task.units(), 1);
     calculate(&mut app, Person::Own, &[2025]);
     let own = &json(dir.path(), HISTORY)["own"];
-    assert_eq!(own["recalculate_from"], serde_json::Value::Null);
+    assert_eq!(outdated_from(&app, Person::Own), None);
     assert_eq!(noted(own), current("2024-06-01", 41.0));
     let old = json(dir.path(), "settings.json");
     assert_eq!(old["carryover"]["2025"]["overtime_hours"], 10.0);
 }
 
 #[test]
-fn a_first_work_day_changed_here_needs_no_mark() {
+fn after_a_first_work_day_changed_here_nothing_is_outdated() {
     let dir = old_folder();
     let mut app = started(dir.path());
     correct_first_work_day(&mut app);
@@ -227,7 +223,7 @@ fn a_first_work_day_changed_by_this_version_on_another_computer_changes_nothing_
 }
 
 #[test]
-fn adding_a_member_with_old_settings_marks_nobody() {
+fn adding_a_member_with_old_settings_outdates_nobody() {
     let dir = old_folder();
     let [mut here, mut there] = two_computers(dir.path(), d(2025, 1, 15));
     correct_first_work_day(&mut there);
@@ -244,7 +240,7 @@ fn adding_a_member_with_old_settings_marks_nobody() {
 /// The other computer calculates the same values again, so this app has no reason to save, and
 /// with that to read, its settings. Midnight and a job compare, so they read them first.
 #[test]
-fn midnight_after_a_member_was_saved_with_old_settings_marks_nobody() {
+fn midnight_after_a_member_was_saved_with_old_settings_outdates_nobody() {
     let midnight: fn(&mut EasyHarvest) = |app| read_clock_on(app, d(2025, 1, 16));
     let job: fn(&mut EasyHarvest) = |app| {
         assert_eq!(app.start_carryover_job(Person::Own).units(), 0);
@@ -262,13 +258,12 @@ fn midnight_after_a_member_was_saved_with_old_settings_marks_nobody() {
             .change_history(|history| {
                 let own = history.own.as_mut().unwrap();
                 own.carryover = years;
-                own.recalculate_from = None;
             })
             .unwrap();
         there.copy_pensum_to_old_fields();
         let calculated = json(dir.path(), HISTORY)["own"].clone();
 
-        assert!(here.mark_adjusted_year(SAM, 2024));
+        assert!(here.stale_adjusted_year(SAM, 2024));
         assert_eq!(here.settings.first_work_day, Some(d(2023, 3, 1)));
         compare(&mut here);
         assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
@@ -343,12 +338,12 @@ async fn an_app_with_old_settings_calculates_with_those_of_another_computer() {
         };
         let corrected = Some(d(2024, 6, 1));
         // This save takes over the values of `who`, but not what they were calculated with.
-        assert!(here.mark_adjusted_year(somebody_else, 2024));
+        assert!(here.stale_adjusted_year(somebody_else, 2024));
         assert_ne!(first_work_day(&here), corrected, "{who:?}");
         let job = here.start_carryover_job(who);
         assert_eq!(first_work_day(&here), corrected, "{who:?}");
-        let mark = outdated_from(&here, who);
-        assert_eq!(mark, None, "{who:?}: they are right already");
+        let outdated = outdated_from(&here, who);
+        assert_eq!(outdated, None, "{who:?}: they are right already");
         finish(&mut here, job).await;
         assert_settled(dir.path(), &url, who).await;
     }
@@ -365,12 +360,11 @@ fn one_hour_a_year() -> (String, Log) {
     })
 }
 
-/// No mark of `who` is left, and the carryovers are the ones a calculation from scratch gives.
+/// Nothing of `who` is outdated, and the carryovers are the ones a calculation from scratch gives.
 async fn assert_settled(dir: &Path, url: &str, who: Person) {
     let mut app = started_on(dir, d(2026, 1, 15));
     app.client = Some(client(url));
-    let mark = outdated_from(&app, who);
-    assert_eq!(mark, None, "{who:?}");
+    assert_eq!(outdated_from(&app, who), None, "{who:?}");
     let carried = |app: &EasyHarvest| {
         [2025, 2026].map(|year| {
             let carried = app.year_inputs(who, year).unwrap().carried;
@@ -392,7 +386,7 @@ type Edit = fn(&mut EasyHarvest);
 
 /// Both have their jobs on the way when something changes on one or both of them.
 #[tokio::test]
-async fn two_computers_settle_and_never_mark_each_other_in_turn() {
+async fn two_computers_settle_and_never_calculate_in_turn() {
     let nothing: Edit = |_| {};
     let first_work_day: Edit = correct_first_work_day;
     let weekly_hours: Edit = |app| {
@@ -480,11 +474,10 @@ async fn an_answer_is_repeated_at_most_once() {
     plan(&mut there, Person::Own, d(2024, 8, 1), 70.0);
     let answer = carryover_answer(&here, Person::Own, years);
     assert_eq!(here.update(answer).units(), 0, "left for the next start");
-    let own = &json(dir.path(), HISTORY)["own"];
-    assert_eq!(own["recalculate_from"], 2024);
+    assert_eq!(outdated_from(&here, Person::Own), Some(2024));
 }
 
-/// v1.13.0 sets no mark, and the calculation gave the same values as before.
+/// The calculation gave the same values as before.
 #[test]
 fn a_value_typed_on_another_computer_during_the_job_is_noticed() {
     let dir = old_folder();

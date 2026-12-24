@@ -42,12 +42,13 @@ impl EasyHarvest {
         if year >= this_year || is_before_start || typed.contains(&(year + 1)) {
             return Task::none();
         }
-        let is_marked = |year| person.recalculate_from.is_some_and(|mark| mark <= year);
+        let outdated_from = self.outdated_from(who);
+        let is_outdated = |year| outdated_from.is_some_and(|first| first <= year);
         let taken_over = person
             .carryover
             .range(year + 1..=this_year)
             .find(|(into, result)| {
-                result.adopted && !typed.contains(into) && !is_marked(**into - 1)
+                result.adopted && !typed.contains(into) && !is_outdated(**into - 1)
             });
         if let Some((into, _)) = taken_over {
             let first_known = person.carryover.keys().chain(&typed).min();
