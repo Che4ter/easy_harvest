@@ -27,6 +27,7 @@ use facts::Facts;
 use measures::{LIMITS, Place, REPORTED};
 
 const BUDGET: &str = "structure-budget.txt";
+const PLACES: &str = "cargo test --test structure -- --ignored --nocapture every_place";
 /// So many places are listed one by one, more only per file.
 const LISTED: usize = 30;
 
@@ -100,7 +101,10 @@ fn listed(places: &[Place]) -> String {
         .iter()
         .map(|(file, n)| format!("{file}: {n}"))
         .collect();
-    format!("    {}\n", lines.join("\n    "))
+    format!(
+        "    {}\n    These are all. The new ones: compare the output of `{PLACES}` here and on main.\n",
+        lines.join("\n    ")
+    )
 }
 
 fn root() -> &'static Path {

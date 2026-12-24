@@ -2,6 +2,7 @@
 # `now` is exact and only ever lowered; the target is where the rebuild leads.
 # Every place: cargo test --test structure -- --ignored --nocapture every_place
 root-fields 73 12
+second-names-of-the-root 0 0
 whole-app-in-views 114 0
 ui-in-logic 9 0
 open-modules 4 0

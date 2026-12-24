@@ -30,11 +30,16 @@ pub(crate) struct Measure {
 }
 
 /// These fail above and below their line.
-pub(crate) const LIMITS: [Measure; 15] = [
+pub(crate) const LIMITS: [Measure; 16] = [
     Measure {
         name: "root-fields",
         counts: root_fields,
         instead: "A field of one page belongs in the state of that page (RSUI-05).",
+    },
+    Measure {
+        name: "second-names-of-the-root",
+        counts: second_names_of_the_root,
+        instead: "Write `EasyHarvest`: the other counts look for this name.",
     },
     Measure {
         name: "whole-app-in-views",
@@ -89,7 +94,7 @@ pub(crate) const LIMITS: [Measure; 15] = [
     Measure {
         name: "unused-public",
         counts: unused_public,
-        instead: "No other package names it: `pub(crate)`, or behind `test-utils`, or away with it.",
+        instead: "No other package names it outside of tests: `pub(crate)`, or away with it; what a test of another package needs stands behind `test-utils`.",
     },
     Measure {
         name: "sizes-in-pages",
@@ -99,7 +104,7 @@ pub(crate) const LIMITS: [Measure; 15] = [
     Measure {
         name: "looks-in-pages",
         counts: looks_in_pages,
-        instead: "Take the button, field or card from `ui.rs`; a new one for every page goes into `ui/kit.rs`.",
+        instead: "Take a button, field or card that `src/ui.rs` has. A new one for every page goes into `src/ui/kit.rs` (create it if it is not there), where it does not count.",
     },
     Measure {
         name: "empty-spaces",
@@ -203,6 +208,23 @@ fn root_functions(all: &[Facts<'_>]) -> Vec<Place> {
     found
 }
 
+/// `use … EasyHarvest as X`, and a `type` that names it.
+fn second_names_of_the_root(all: &[Facts<'_>]) -> Vec<Place> {
+    let mut found = Vec::new();
+    for facts in of_app(all) {
+        let (mut in_import, mut in_alias) = (false, false);
+        let words = &facts.source.words;
+        for (word, next) in words.iter().zip(words.iter().skip(1)) {
+            in_import = (in_import || word.is("use")) && !word.is(";");
+            in_alias = (in_alias || word.is("type")) && !word.is(";");
+            if word.is(ROOT) && (in_alias || (in_import && next.is("as"))) {
+                found.push(at(facts, word.at.line));
+            }
+        }
+    }
+    found
+}
+
 fn whole_app_in_views(all: &[Facts<'_>]) -> Vec<Place> {
     let mut found = Vec::new();
     for facts in of_app(all).filter(|f| is_in(&f.source.path, "src/ui")) {
@@ -224,12 +246,25 @@ fn ui_in_logic(all: &[Facts<'_>]) -> Vec<Place> {
         .filter(|f| is_in(&f.source.path, "src/app"))
         .filter(|f| !is_in(&f.source.path, "src/app/view"))
         .flat_map(|facts| {
-            words(facts, |rest| {
-                starts_with(rest, &["crate", ":", ":", "ui"])
-                    || starts_with(rest, &["super", ":", ":", "ui"])
+            words(facts, |rest| match rest {
+                [root, a, b, after @ ..] if root.is("crate") || root.is("super") => {
+                    a.is(":") && b.is(":") && (starts_with(after, &["ui"]) || is_ui_in(after))
+                }
+                _ => false,
             })
         })
         .collect()
+}
+
+/// Whether `words` begin with a group of imports that has one from `ui`.
+fn is_ui_in(words: &[Word]) -> bool {
+    let group = inside(words);
+    let after_comma = group.windows(2);
+    words.first().is_some_and(|word| word.is("{"))
+        && (starts_with(group, &["ui"])
+            || after_comma
+                .into_iter()
+                .any(|pair| starts_with(pair, &[",", "ui"])))
 }
 
 /// The modules of the root package that are open to the outside, and what opens one as a whole.
@@ -400,6 +435,7 @@ fn long_functions(all: &[Facts<'_>]) -> Vec<Place> {
 }
 
 fn dates_as_text(all: &[Facts<'_>]) -> Vec<Place> {
+    // Every `from` and `to` that is a text is a date so far.
     let is_date = |name: &str| {
         ["date", "from", "to"].contains(&name) || name.ends_with("_date") || name.ends_with("_at")
     };
@@ -513,6 +549,10 @@ fn looks_in_pages(all: &[Facts<'_>]) -> Vec<Place> {
     for facts in of_app(all).filter(|f| !is_kit(&f.source.path)) {
         found.extend(words(facts, |rest| starts_with(rest, &[".", "style", "("])));
         let words = &facts.source.words;
+        found.extend(self::words(facts, |rest| {
+            starts_with(rest, &["Button", ":", ":", "new"])
+                || starts_with(rest, &["TextInput", ":", ":", "new"])
+        }));
         for (before, pair) in words.iter().zip(words.windows(2).skip(1)) {
             if let [name, open] = pair
                 && (name.is("button") || name.is("text_input"))

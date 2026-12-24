@@ -54,12 +54,25 @@ fn a_view_counts_when_it_names_the_app() {
 }
 
 #[test]
+fn a_second_name_of_the_app_counts() {
+    let second = "use super::{EasyHarvest as App, Message}; pub(crate) type Root = EasyHarvest;
+        type Step<'a> = Box<dyn Fn(&'a mut EasyHarvest)>;";
+    assert_eq!(count("second-names-of-the-root", "src/app/x.rs", second), 3);
+    let own = "pub use app::EasyHarvest; use iced::Task as Job; type Page = TeamPage;
+        impl EasyHarvest {} fn a() { <EasyHarvest as Default>::default() }
+        #[cfg(test)] type Case = fn(&mut EasyHarvest);";
+    assert_eq!(count("second-names-of-the-root", "src/app/x.rs", own), 0);
+}
+
+#[test]
 fn logic_that_uses_the_views_counts() {
     let uses = "use crate::ui::signed; fn a() { crate::ui::signed(1.0) }";
     assert_eq!(count("ui-in-logic", "src/app/x.rs", uses), 2);
     assert_eq!(count("ui-in-logic", "src/app.rs", uses), 2);
     assert_eq!(count("ui-in-logic", "src/app/view.rs", uses), 0);
-    let other = "use crate::app::ui_text; mod tests { }";
+    let grouped = "use crate::{ui::signed, app::Page}; use super::{Page, ui};";
+    assert_eq!(count("ui-in-logic", "src/app/x.rs", grouped), 2);
+    let other = "use crate::app::ui_text; use crate::{app::Page, ui_text}; mod tests { }";
     assert_eq!(count("ui-in-logic", "src/app/x.rs", other), 0);
 }
 
@@ -184,6 +197,8 @@ fn a_size_chosen_in_a_page_counts() {
 fn a_look_made_in_a_page_counts() {
     let looks = "fn v() { container(row![button(text(a)), text_input(h, v)]).style(|_| own()) }";
     assert_eq!(count("looks-in-pages", "src/ui/new_page.rs", looks), 3);
+    let built = "fn v() { row![Button::new(text(a)), TextInput::new(h, v)] }";
+    assert_eq!(count("looks-in-pages", "src/ui/new_page.rs", built), 2);
     let kit = "fn v() { card(control(a, Look::Primary, Height::Regular)) } fn button(a: u8) {}";
     assert_eq!(count("looks-in-pages", "src/ui/new_page.rs", kit), 0);
 }
