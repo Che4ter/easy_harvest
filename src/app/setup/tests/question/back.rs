@@ -11,7 +11,7 @@ fn is_loaded(app: &EasyHarvest) -> bool {
         Page::Vacation => app.vacation.summary.is_some(),
         _ => false,
     };
-    is_there && !app.loading
+    is_there && !app.is_loading(&app.page)
 }
 
 /// The app right after the start with `page` open and the question over it: Harvest says who the

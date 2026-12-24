@@ -1,11 +1,12 @@
 //! What a page says while it has no answer of Harvest.
 
+use super::projects::manual_budget;
 use crate::app::drawn::shown;
-use crate::app::harvest_stub::{NOBODY, connected, entry_msg};
+use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry_msg};
 use crate::app::tests::team_member;
 use crate::app::{
-    BillableMsg, EasyHarvest, EntryMsg, Message, NavMsg, Page, Person, StatsMsg, TeamMsg,
-    TimeEntry, VacationMsg,
+    AccountRequest, BillableMsg, EasyHarvest, EntryMsg, Message, NavMsg, Page, Person, StatsMsg,
+    TeamMsg, TimeEntry, VacationMsg,
 };
 
 type Entries = Result<Vec<TimeEntry>, String>;
@@ -20,7 +21,11 @@ const PAGES: [Case; 3] = [
 ];
 
 pub(super) fn day(app: &EasyHarvest, entries: Entries) -> Message {
-    entry_msg(EntryMsg::Loaded(app.entries_gen, entries))
+    answer_to(
+        app,
+        AccountRequest::Day,
+        entry_msg(EntryMsg::Loaded(entries)),
+    )
 }
 
 pub(super) fn vacation(app: &EasyHarvest, entries: Entries) -> Message {
@@ -100,6 +105,7 @@ async fn a_page_without_a_user_does_not_look_empty() {
         app.harvest_user_id = None;
         drop(app.update(Message::Nav(NavMsg::PageChanged(page.clone()))));
         let failed = Message::CurrentUserLoaded(Err("The lift is stuck.".into()));
+        let failed = answer_to(&app, AccountRequest::User, failed);
         drop(app.update(failed));
         let texts = shown(&app).await;
         assert!(says(&texts, "Not loaded."), "{page:?}: {texts:?}");
@@ -167,4 +173,44 @@ async fn a_page_with_entries_does_not_wait_for_the_page_before() {
     }
     let texts = shown(&app).await;
     assert!(!says(&texts, "Loading\u{2026}"), "{texts:?}");
+}
+
+/// The page whose answer comes while another one is open and waits.
+type Late = (Message, fn(&EasyHarvest, Entries) -> Message);
+
+/// What each of `pages` shows after `late` has answered, and did not show while it was loading.
+async fn shown_too_early(late: Late, pages: [Page; 4]) -> Vec<(Page, Vec<String>)> {
+    let mut wrong = Vec::new();
+    for page in pages {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        manual_budget(&mut app);
+        app.settings.holiday_task_ids = vec![1];
+        drop(app.update(late.0.clone()));
+        drop(app.update(Message::Nav(NavMsg::PageChanged(page.clone()))));
+        let before = shown(&app).await;
+        let is_loading = before.iter().any(|text| text.contains("oading"));
+        assert!(is_loading, "{page:?}: {before:?}");
+        let answer = late.1(&app, Ok(Vec::new()));
+        drop(app.update(answer));
+        let after = shown(&app).await;
+        if after != before {
+            let new = after.into_iter().filter(|text| !before.contains(text));
+            wrong.push((page, new.collect()));
+        }
+    }
+    wrong
+}
+
+/// The day is asked for, another page is opened, and the day answers first.
+#[tokio::test]
+async fn the_answer_of_the_day_does_not_end_the_wait_of_another_page() {
+    let pages = [
+        Page::Billable,
+        Page::ProjectTracking,
+        Page::Stats,
+        Page::Vacation,
+    ];
+    let wrong = shown_too_early((Message::Nav(NavMsg::DatePrev), day), pages).await;
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

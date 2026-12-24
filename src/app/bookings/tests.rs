@@ -468,7 +468,7 @@ async fn a_click_on_an_own_booking_opens_its_day() {
         let before = paths(&log).len();
         act(&mut app, BookingsMsg::DayOpened(d(6, opened))).await;
         assert_eq!((&app.page, app.current_date), (&Page::Day, d(6, opened)));
-        assert!(!app.loading);
+        assert!(!app.is_loading(&Page::Day));
         let asked = paths(&log).split_off(before);
         let day = format!("from=2026-06-{opened}&to=2026-06-{opened}");
         let days: Vec<_> = asked.iter().filter(|path| path.contains(&day)).collect();
@@ -539,7 +539,7 @@ async fn a_project_that_fails_is_named_and_the_others_are_shown() {
     for private in ["127.0.0.1", "project_id", "busy"] {
         assert!(!failure.contains(private), "{failure}");
     }
-    assert!(!app.loading && app.error_banner.is_none());
+    assert!(!app.is_loading(&Page::Bookings) && app.error_banner.is_none());
 
     // It is asked for again with the button.
     while !app.bookings.failed().is_empty() {
@@ -662,7 +662,7 @@ async fn an_unknown_user_is_asked_for_first() {
     app.harvest_user_id = None;
     act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
     assert_eq!(paths(&log), ["/users/me"]);
-    assert!(!app.loading && app.error_banner.is_some());
+    assert!(!app.is_loading(&Page::Bookings) && app.error_banner.is_some());
     assert_eq!(app.bookings.load(), Load::NotLoaded);
 }
 

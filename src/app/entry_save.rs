@@ -1,6 +1,7 @@
 //! Saving the entry form: the create and update requests, and what their results do. A request
 //! whose outcome is unknown is told apart from a refused one, so nobody books twice unaware.
 
+use super::account::Wait;
 use super::entries::entry_hours;
 use super::{
     Change, CreateTimeEntry, EasyHarvest, EntryMsg, Message, Task, TimeEntry, UpdateTimeEntry,
@@ -255,8 +256,7 @@ impl EasyHarvest {
     /// Asks Harvest for the shown day again; the list stays until the answer arrives.
     pub(super) fn reload_day(&mut self) -> Task<Message> {
         self.say_closed_lines_again();
-        self.entries_gen += 1;
-        self.load_entries_task()
+        self.load_day(Wait::Quiet)
     }
 
     /// The project and task chosen in the form.

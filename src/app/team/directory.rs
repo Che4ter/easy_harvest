@@ -4,7 +4,7 @@
 //! is loaded only in team lead mode and once the settings are open, and never written to a file.
 
 use super::TeamMsg;
-use crate::app::account::AccountRequest;
+use crate::app::account::{AccountRequest, Wait};
 use crate::app::{EasyHarvest, Message, Page, Task, report};
 use easy_harvest_core::models::User;
 
@@ -79,6 +79,7 @@ impl EasyHarvest {
         self.team.directory_error = None;
         self.for_account(
             AccountRequest::Directory,
+            Wait::Quiet,
             async move {
                 let users = client.list_all_users().await.map_err(|e| report(&e))?;
                 Ok(users.into_iter().filter_map(DirectoryUser::new).collect())

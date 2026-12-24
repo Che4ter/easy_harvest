@@ -393,7 +393,7 @@ async fn the_profile_loads_the_page_that_waited_for_it() {
     let wanted = "/time_entries?user_id=1&from=2025-01-14&to=2025-01-14&page=1";
     let paths: Vec<String> = log.all().into_iter().map(|r| r.path).collect();
     assert!(paths.iter().any(|p| p == wanted), "{paths:?}");
-    assert!(!app.loading);
+    assert!(!app.is_loading(&Page::Day));
 }
 
 #[test]
@@ -401,9 +401,10 @@ fn a_page_without_a_connection_is_not_loading() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     for page in [Page::Day, Page::Stats] {
-        drop(app.update(Message::Nav(NavMsg::PageChanged(page))));
-        assert!(!app.loading);
+        let open = Message::Nav(NavMsg::PageChanged(page.clone()));
+        drop(app.update(open));
+        assert!(!app.is_loading(&page), "{page:?}");
     }
     drop(app.update(Message::Nav(NavMsg::DatePrev)));
-    assert!(!app.loading);
+    assert!(!app.is_loading(&Page::Day));
 }

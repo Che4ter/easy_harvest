@@ -1,4 +1,4 @@
-use super::account::{DayRequest, RETRY_SECS};
+use super::account::{AccountRequest, RETRY_SECS};
 use super::entry_save::{CreatedEntry, SaveError, SaveRequest};
 use super::{
     AssignmentsLoad, Date, EasyHarvest, Message, Page, ProjectAssignment, RunningSince, Task,
@@ -113,9 +113,9 @@ pub(super) fn entry_hours(input: &str, start_timer: bool) -> Result<Option<f64>,
 
 #[derive(Debug, Clone)]
 pub(crate) enum EntryMsg {
-    Loaded(u64, Result<Vec<TimeEntry>, String>),
+    Loaded(Result<Vec<TimeEntry>, String>),
     /// The running-timer lookup for today's view.
-    RunningLoaded(u64, Result<Option<RunningSince>, String>),
+    RunningLoaded(Result<Option<RunningSince>, String>),
     AssignmentsLoaded(Result<Vec<ProjectAssignment>, String>),
     SyncAssignments,
     ShowForm,
@@ -160,9 +160,9 @@ impl EasyHarvest {
 
     pub(super) fn update_entries(&mut self, msg: EntryMsg) -> Task<Message> {
         match msg {
-            EntryMsg::Loaded(r#gen, result) => self.on_entries_loaded(r#gen, result),
+            EntryMsg::Loaded(result) => self.on_entries_loaded(result),
 
-            EntryMsg::RunningLoaded(r#gen, result) => self.on_running_loaded(r#gen, result),
+            EntryMsg::RunningLoaded(result) => self.on_running_loaded(result),
             EntryMsg::AssignmentsLoaded(result) => self.on_assignments_loaded(result),
 
             EntryMsg::SyncAssignments => self.on_sync_assignments(),
@@ -284,7 +284,7 @@ impl EasyHarvest {
     /// What the day page says in the place of its entries while Harvest has not told them.
     pub(crate) fn day_note(&self) -> Option<&'static str> {
         let is_missing = self.client.is_some() && self.day_loaded != Some(self.current_date);
-        if self.loading {
+        if self.is_loading(&Page::Day) {
             Some("Loading\u{2026}")
         } else {
             (self.entries.is_empty() && is_missing).then_some("Not loaded.")
@@ -295,10 +295,11 @@ impl EasyHarvest {
     /// [`Self::retry_profile`] does for the user. "Loading…" does not flash meanwhile, and an
     /// open question about an entry is not closed.
     pub(super) fn retry_day(&mut self) -> Task<Message> {
-        let DayRequest::Failed(asked) = self.account_requests.day else {
-            return Task::none();
-        };
-        let is_due = self.now_stamp.seconds_since(asked) >= RETRY_SECS;
+        let is_due = !self.is_running(AccountRequest::Day)
+            && self
+                .account_requests
+                .day_asked_at
+                .is_some_and(|asked| self.now_stamp.seconds_since(asked) >= RETRY_SECS);
         let is_shown = self.page == Page::Day && self.pending_delete.is_none();
         if is_due && is_shown && self.client.is_some() && !self.is_setup_open() {
             self.reload_day()
@@ -307,19 +308,10 @@ impl EasyHarvest {
         }
     }
 
-    fn on_entries_loaded(
-        &mut self,
-        r#gen: u64,
-        result: Result<Vec<TimeEntry>, String>,
-    ) -> Task<Message> {
-        if r#gen != self.entries_gen {
-            return Task::none();
+    fn on_entries_loaded(&mut self, result: Result<Vec<TimeEntry>, String>) -> Task<Message> {
+        if result.is_ok() {
+            self.account_requests.day_asked_at = None;
         }
-        self.end_loading(&Page::Day);
-        self.account_requests.day = match (&result, self.account_requests.day) {
-            (Err(_), DayRequest::Running(asked)) => DayRequest::Failed(asked),
-            _ => DayRequest::Over,
-        };
         self.day_loaded = result.is_ok().then_some(self.current_date);
         self.pending_delete = None;
         self.note_repeated("Could not load the day", &result);

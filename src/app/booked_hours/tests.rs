@@ -22,8 +22,7 @@ fn tick(app: &mut EasyHarvest) {
 }
 
 fn loaded(app: &mut EasyHarvest, entries: Vec<TimeEntry>) {
-    let msg = EntryMsg::Loaded(app.entries_gen, Ok(entries));
-    drop(app.update(entry_msg(msg)));
+    drop(app.update(entry_msg(EntryMsg::Loaded(Ok(entries)))));
 }
 
 #[test]

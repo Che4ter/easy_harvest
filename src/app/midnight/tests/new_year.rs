@@ -108,9 +108,9 @@ async fn the_open_page_loads_the_new_year() {
         app.recompute_vacation_summary();
         app.clock = at_utc(d(2026, 1, 1), 0, 1);
         let task = app.update(Message::WorkDay(WorkDayMsg::Tick));
-        assert!(app.loading, "{page:?}");
+        assert!(app.is_loading(&page), "{page:?}");
         finish(&mut app, task).await;
-        assert!(!app.loading, "{page:?}");
+        assert!(!app.is_loading(&page), "{page:?}");
         assert!(app.vacation.entries.is_empty(), "{page:?}");
         let requests = log.all();
         let is_asked = requests.iter().any(|r| r.path.contains("from=2026-01-01"));
@@ -359,15 +359,15 @@ fn a_page_that_was_loading_in_the_background_does_not_leave_loading_on() {
             let budgets = app.project_tracking.budgets.budgets_for_mut(2025);
             budgets.push(budget());
             act(&mut app, Message::Nav(NavMsg::PageChanged(page.clone())));
-            assert!(app.loading, "{page:?}");
+            assert!(app.is_loading(&page), "{page:?}");
             act(&mut app, Message::Nav(NavMsg::PageChanged(next)));
-            assert!(app.loading, "{page:?}");
+            assert!(app.is_loading(&page), "{page:?}");
             app.clock = at_utc(d(2026, 1, 1), 0, 1);
             tick(&mut app);
-            assert!(!app.loading, "{page:?}");
+            assert!(!app.is_loading(&page), "{page:?}");
             let open = NavMsg::PageChanged(Page::ProjectTracking);
             act(&mut app, Message::Nav(open));
-            assert!(!app.loading, "{page:?}");
+            assert!(!app.is_loading(&Page::ProjectTracking), "{page:?}");
         }
     }
 }
@@ -384,6 +384,6 @@ fn the_day_and_the_overtime_page_go_on_loading() {
         app.pending_delete = Some(1);
         app.clock = at_utc(d(2026, 1, 1), 0, 1);
         tick(&mut app);
-        assert!(app.loading, "{page:?}");
+        assert!(app.is_loading(&page), "{page:?}");
     }
 }

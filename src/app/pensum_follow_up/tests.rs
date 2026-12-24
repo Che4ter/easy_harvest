@@ -1335,10 +1335,11 @@ async fn a_correction_ended_by_another_save_leaves_its_years_to_the_job() {
 #[tokio::test]
 async fn the_pages_with_bookings_are_loaded_again() {
     for (page, reads) in [
-        (Page::Settings, false),
-        (Page::Vacation, true),
-        (Page::Stats, true),
-        (Page::Day, true),
+        (Page::Settings, 0),
+        (Page::Vacation, 1),
+        (Page::Stats, 1),
+        // Its entries, and a timer that still runs since an earlier day.
+        (Page::Day, 2),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let (url, log, _) = harvest(&[held(1, "2025-01-15", 8.2)], None);
@@ -1346,11 +1347,11 @@ async fn the_pages_with_bookings_are_loaded_again() {
         changed(&mut app, OWN, "01.01.2025", "80").await;
         app.vacation.stale = false;
         let correction = app.update(Message::Pensum(CORRECT));
-        let before = app.vacation_gen + app.stats_gen + app.entries_gen;
+        let before = app.vacation_gen + app.stats_gen + app.account_requests.reads.sent();
         app.page = page.clone();
         finish(&mut app, correction).await;
-        let after = app.vacation_gen + app.stats_gen + app.entries_gen;
-        assert_eq!(after - before, u64::from(reads), "{page:?}");
+        let after = app.vacation_gen + app.stats_gen + app.account_requests.reads.sent();
+        assert_eq!(after - before, reads, "{page:?}");
         assert_eq!(app.vacation.stale, page != Page::Vacation, "{page:?}");
         assert_eq!(sent(&log).len(), 1);
     }

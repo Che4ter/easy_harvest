@@ -54,7 +54,7 @@ async fn after_a_new_token_every_page_loads_to_the_end() {
         case.submit().await;
         let before = case.log.all().len();
         case.open(page.clone()).await;
-        assert!(!case.app.loading, "{page:?}");
+        assert!(!case.app.is_loading(&page), "{page:?}");
         let texts = shown(&case.app).await;
         let waits = |t: &String| t.starts_with("Loading");
         assert!(!texts.iter().any(waits), "{page:?}: {texts:?}");

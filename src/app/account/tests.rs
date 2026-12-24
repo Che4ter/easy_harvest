@@ -61,16 +61,15 @@ fn an_answer_for_the_old_account_is_dropped_after_logout() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = signed_in(dir.path());
     send(&mut app, user(1, true));
-    let old = app.entries_gen;
+    let answer = EntryMsg::Loaded(Ok(vec![entry(1)]));
+    let old = answer_to(&app, AccountRequest::Day, Message::Entry(Box::new(answer)));
     send(&mut app, Message::Settings(SettingsMsg::Disconnect));
-    assert!(app.entries_gen > old);
+    assert!(!app.is_running(AccountRequest::Day));
     app.client = signed_in(dir.path()).client;
     app.page = Page::Day;
     send(&mut app, user(2, false));
-    send(
-        &mut app,
-        Message::Entry(Box::new(EntryMsg::Loaded(old, Ok(vec![entry(1)])))),
-    );
+    assert!(app.is_running(AccountRequest::Day));
+    send(&mut app, old);
     assert!(app.entries.is_empty());
 }
 

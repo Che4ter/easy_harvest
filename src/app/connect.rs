@@ -11,6 +11,7 @@ use easy_harvest_harvest::accounts::{AccountsClient, HarvestAccount, TokenAccoun
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
 use easy_harvest_store::token;
 
+use super::account::Wait;
 use super::tasks::load_project_cache;
 use super::{EasyHarvest, Message, Task, report, without_full_stop};
 
@@ -551,6 +552,6 @@ impl EasyHarvest {
         // Load the user ID first; once resolved, CurrentUserLoaded will dispatch the page loads,
         // so every request is filtered to the current user.
         self.harvest_user_id = None;
-        self.load_profile()
+        self.load_profile(Wait::Shown)
     }
 }

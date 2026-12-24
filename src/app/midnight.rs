@@ -407,9 +407,9 @@ impl EasyHarvest {
         }
         let mut moved = self.idle_pages_of(previous.year());
         moved.retain(|page| idle.contains(page));
-        // The answer that would end "Loading…" may be one that is dropped now. The day and the
-        // overtime page load whenever they are opened, so theirs is still to come.
-        let has_own_answer = matches!(self.page, Page::Day | Page::Stats);
+        // The answer that would end "Loading…" may be one that is dropped now. The overtime page
+        // loads whenever it is opened, so its own is still to come.
+        let has_own_answer = self.page == Page::Stats;
         if !moved.is_empty() && !has_own_answer && self.harvest_user_id.is_some() {
             self.loading = false;
         }

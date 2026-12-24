@@ -18,6 +18,7 @@ mod requests;
 mod tests;
 
 pub(crate) use requests::AccountRequest;
+pub(super) use requests::Wait;
 
 /// What `answer` says about a change in Harvest that failed; `None` for every other answer.
 fn failed_change(answer: &Message) -> Option<String> {
@@ -66,21 +67,12 @@ pub(super) struct AccountRequests {
     account: u64,
     /// When Harvest was last asked who the user is.
     user_asked_at: Option<Timestamp>,
-    pub(super) day: DayRequest,
+    /// When the shown day was asked for, until it is there: a failure is tried again.
+    pub(super) day_asked_at: Option<Timestamp>,
     /// The lines of the red banner that the user closed since the last thing they did.
     pub(super) closed_lines: Vec<String>,
     /// The first number after the last change of the data folder that led to another account.
     since_folder_change: u64,
-}
-
-/// The last request for the entries of the shown day, with the time it was sent.
-#[derive(Debug, Clone, Copy, Default)]
-pub(super) enum DayRequest {
-    /// None was sent yet, or it was answered.
-    #[default]
-    Over,
-    Running(Timestamp),
-    Failed(Timestamp),
 }
 
 /// Seconds between two tries of the clock, for the user and for the shown day: the Wi-Fi is there
@@ -186,10 +178,10 @@ impl EasyHarvest {
     }
 
     /// Asks Harvest who the token belongs to; every such request goes through here.
-    pub(super) fn load_profile(&mut self) -> Task<Message> {
+    pub(super) fn load_profile(&mut self, wait: Wait) -> Task<Message> {
         self.say_closed_lines_again();
         self.account_requests.user_asked_at = Some(self.now_stamp);
-        self.load_current_user()
+        self.load_current_user(wait)
     }
 
     /// Asks again who the user is after a failure, which a start without a network ends in; the
@@ -203,7 +195,7 @@ impl EasyHarvest {
                 .user_asked_at
                 .is_none_or(|asked| self.now_stamp.seconds_since(asked) >= RETRY_SECS);
         if is_missing && !is_running && is_due && !self.is_setup_open() {
-            self.load_profile()
+            self.load_profile(Wait::Quiet)
         } else {
             Task::none()
         }
@@ -276,7 +268,7 @@ impl EasyHarvest {
     pub(super) fn forget_loaded(&mut self) -> Vec<LoadProblem> {
         self.account_requests.reads.stop_all();
         self.account_requests.is_refresh_awaited = false;
-        self.account_requests.day = DayRequest::Over;
+        self.account_requests.day_asked_at = None;
         self.account_requests.account += 1;
         self.forget_unsubmitted_weeks();
         self.harvest_user_id = None;
@@ -313,7 +305,6 @@ impl EasyHarvest {
         self.pensum.follow_ups.clear();
         self.pensum.booked_parts.clear();
         self.loading = false;
-        self.entries_gen += 1;
         self.vacation_gen += 1;
         self.billable_gen += 1;
         self.stats_gen += 1;

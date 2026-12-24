@@ -341,7 +341,6 @@ pub(crate) struct EasyHarvest {
     pub impersonating: Option<i64>,
 
     // Generation counters — prevent stale async results from overwriting fresh data
-    pub entries_gen: u64,
     /// A Harvest timer running since an earlier day, shown on today's view.
     pub running_since: Option<RunningSince>,
     pub vacation_gen: u64,
@@ -565,7 +564,6 @@ impl EasyHarvest {
             token_notice: None,
             old_token_notice: None,
             impersonating: None,
-            entries_gen: 0,
             running_since: None,
             vacation_gen: 0,
             billable_gen: 0,
@@ -623,8 +621,7 @@ impl EasyHarvest {
 
         let update_task = self.check_for_update();
         if self.page == Page::Day {
-            self.loading = true;
-            let user_task = self.load_profile();
+            let user_task = self.load_profile(account::Wait::Shown);
             Task::batch([
                 user_task,
                 open_task.map(|id| Message::WindowIdReceived(Some(id))),
@@ -670,7 +667,7 @@ impl EasyHarvest {
 
     /// Whose Harvest data a user-scoped fetch targets: the impersonated
     /// member when impersonating, otherwise the signed-in user. Used by
-    /// `load_entries_task` and `load_vacation_task` in `tasks.rs` (Stats
+    /// `load_day` and `load_vacation_task` in `tasks.rs` (Stats
     /// resolves this independently via `impersonated_member()`, since it
     /// needs the whole `TeamMember`, not just the id). Lives here (next to
     /// `impersonated_member`) and is unit-tested directly — its call sites
@@ -736,7 +733,6 @@ impl EasyHarvest {
             token_notice: None,
             old_token_notice: None,
             impersonating: None,
-            entries_gen: 0,
             running_since: None,
             vacation_gen: 0,
             billable_gen: 0,

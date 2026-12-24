@@ -5,6 +5,7 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use super::account::Wait;
 use super::settings_save::SettingsWrites;
 use super::setup::FiguresOf;
 use super::{AccountRequest, EasyHarvest, Message, SettingsMsg, Task};
@@ -345,7 +346,10 @@ impl EasyHarvest {
     /// Discards the answers still on their way, loads the entries again and calculates the
     /// carryovers of the new folder.
     fn reload_after_folder_change(&mut self) -> Task<Message> {
-        self.entries_gen += 1;
+        self.account_requests.reads.stop(AccountRequest::Day);
+        self.account_requests
+            .reads
+            .stop(AccountRequest::RunningTimer);
         self.account_requests
             .reads
             .stop(AccountRequest::Assignments);
@@ -360,10 +364,10 @@ impl EasyHarvest {
         }
         self.loading = true;
         if self.harvest_user_id.is_none() {
-            return self.load_profile();
+            return self.load_profile(Wait::Shown);
         }
         Task::batch([
-            self.load_entries_task(),
+            self.load_day(Wait::Shown),
             self.load_assignments_task(),
             self.start_carryover_jobs(),
         ])

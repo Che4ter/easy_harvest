@@ -1367,10 +1367,9 @@ fn member_stats_loaded_stores_the_result_of_the_newest_request() {
 #[test]
 fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
+    let mut app = connected(dir.path(), NOBODY);
     app.team_settings.members.push(team_member(9, "Sam"));
     app.page = Page::Stats;
-    let before_entries = app.entries_gen;
     let before_stats = app.stats_gen;
     let before_vacation = app.vacation_gen;
     let before_billable = app.billable_gen;
@@ -1380,7 +1379,7 @@ fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
 
     assert_eq!(app.impersonating, Some(9));
     assert_eq!(app.page, Page::Day);
-    assert_eq!(app.entries_gen, before_entries + 1);
+    assert!(app.is_running(AccountRequest::Day));
     assert_eq!(app.stats_gen, before_stats + 1);
     assert_eq!(app.vacation_gen, before_vacation + 1);
     assert_eq!(
@@ -1414,11 +1413,10 @@ fn impersonation_start_clears_open_forms_and_pending_delete() {
 #[test]
 fn impersonation_exit_clears_id_keeps_page_and_bumps_gens() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
+    let mut app = connected(dir.path(), NOBODY);
     app.team_settings.members.push(team_member(9, "Sam"));
     app.impersonating = Some(9);
     app.page = Page::Stats;
-    let before_entries = app.entries_gen;
     let before_stats = app.stats_gen;
     let before_vacation = app.vacation_gen;
 
@@ -1426,7 +1424,7 @@ fn impersonation_exit_clears_id_keeps_page_and_bumps_gens() {
 
     assert_eq!(app.impersonating, None);
     assert_eq!(app.page, Page::Stats, "exit must not force navigation");
-    assert_eq!(app.entries_gen, before_entries + 1);
+    assert!(app.is_running(AccountRequest::Day));
     assert_eq!(app.stats_gen, before_stats + 1);
     assert_eq!(app.vacation_gen, before_vacation + 1);
 }
@@ -1464,7 +1462,7 @@ fn remove_member_leaves_other_impersonation_untouched() {
 #[test]
 fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
+    let mut app = connected(dir.path(), NOBODY);
     app.team_settings.members.push(team_member(9, "Sam"));
     app.impersonating = Some(9);
 
@@ -1485,7 +1483,6 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     app.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
     app.vacation.form = Some(VacationForm::new());
 
-    let before_entries = app.entries_gen;
     let before_stats = app.stats_gen;
     let before_vacation = app.vacation_gen;
 
@@ -1506,7 +1503,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     assert!(app.pending_delete.is_none());
     assert!(app.overtime_adj_form.is_none());
     assert!(app.vacation.form.is_none());
-    assert_eq!(app.entries_gen, before_entries + 1);
+    assert!(app.is_running(AccountRequest::Day));
     assert_eq!(app.stats_gen, before_stats + 1);
     assert_eq!(app.vacation_gen, before_vacation + 1);
 }
@@ -4193,16 +4190,16 @@ fn system_clock_reads_the_system_zone() {
 #[test]
 fn view_follows_midnight_when_showing_today() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
+    let mut app = connected(dir.path(), NOBODY);
     let jan14 = Date::new(2025, 1, 14).unwrap();
     app.clock = clock_at(BEFORE_MIDNIGHT);
     app.current_date = jan14;
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
-    let generation = app.entries_gen;
+    assert!(!app.is_running(AccountRequest::Day));
     app.clock = clock_at(BEFORE_MIDNIGHT + 2);
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
     assert_eq!(app.current_date, jan14.add_days(1).unwrap());
-    assert_eq!(app.entries_gen, generation + 1);
+    assert!(app.is_running(AccountRequest::Day));
 }
 
 #[test]
@@ -5018,10 +5015,10 @@ fn after_a_log_in(dir: &std::path::Path) -> EasyHarvest {
 fn confirming_the_values_loads_the_day_page() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = after_a_log_in(dir.path());
-    assert_eq!(app.entries_gen, 0);
+    assert!(!app.is_running(AccountRequest::Day));
     drop(app.update(Message::Setup(SetupMsg::FitsMe)));
     assert_eq!(app.page, Page::Day);
-    assert_eq!(app.entries_gen, 1);
+    assert!(app.is_running(AccountRequest::Day));
     assert!(app.is_running(AccountRequest::Assignments));
 }
 

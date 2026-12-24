@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::account::AccountRequest;
+use super::account::{AccountRequest, Wait};
 use super::settings_save::SettingsSaveError;
 use super::{EasyHarvest, Message, Task};
 use easy_harvest_core::unsubmitted::{
@@ -71,6 +71,7 @@ impl EasyHarvest {
                 let to = submission_cutoff(today).iso();
                 self.for_account(
                     AccountRequest::Unsubmitted,
+                    Wait::Quiet,
                     async move {
                         client
                             .list_unsubmitted_time_entries(user_id, &to)
@@ -138,6 +139,7 @@ impl EasyHarvest {
         };
         self.for_account(
             AccountRequest::Company,
+            Wait::Quiet,
             async move {
                 client
                     .get_company()

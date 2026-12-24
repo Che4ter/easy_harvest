@@ -123,7 +123,7 @@ impl Case {
             }
             waiting.extend(messages(self.app.update(message)).await);
         }
-        assert!(!self.app.connect.connecting && !self.app.loading);
+        assert!(!self.app.connect.connecting && !self.app.is_loading(&self.app.page));
     }
 
     /// The settings in their file.

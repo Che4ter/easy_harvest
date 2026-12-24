@@ -1,4 +1,4 @@
-use super::account::Retry;
+use super::account::{Retry, Wait};
 use super::{
     AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, ManagedLoad,
     Message, Page, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
@@ -137,7 +137,7 @@ impl EasyHarvest {
             Message::Stats(msg) => self.update_stats(msg),
 
             // ── Current user ──
-            Message::LoadProfile => self.load_profile(),
+            Message::LoadProfile => self.load_profile(Wait::Quiet),
             Message::CurrentUserLoaded(result) => self.on_current_user_loaded(result),
 
             // ── Small inline arms ──
@@ -439,7 +439,7 @@ impl EasyHarvest {
     /// After an answer for `page`: ends "Loading…", unless the open page waits for its own answer.
     /// Viewing a member loads three pages at once.
     pub(super) fn end_loading(&mut self, page: &Page) {
-        let has_own_answer = matches!(self.page, Page::Day | Page::Stats | Page::Vacation);
+        let has_own_answer = matches!(self.page, Page::Stats | Page::Vacation);
         if self.page == *page || !has_own_answer {
             self.loading = false;
         }
@@ -451,11 +451,7 @@ impl EasyHarvest {
     /// `own_requests`), which dispatches this again.
     pub(super) fn dispatch_page_load(&mut self, page: &Page) -> Task<Message> {
         match page {
-            Page::Day => {
-                self.loading = self.client.is_some();
-                self.entries_gen += 1;
-                Task::batch([self.load_entries_task(), self.load_assignments_task()])
-            }
+            Page::Day => Task::batch([self.load_day(Wait::Shown), self.load_assignments_task()]),
             Page::Stats => {
                 self.loading = self.client.is_some();
                 self.stats_gen += 1;
@@ -569,7 +565,7 @@ impl EasyHarvest {
             // re-dispatches the load for whatever page is active once
             // the id is known.
             self.loading = true;
-            self.load_profile()
+            self.load_profile(Wait::Shown)
         } else {
             self.dispatch_page_load(&page)
         };
@@ -577,45 +573,30 @@ impl EasyHarvest {
         Task::batch([task, jobs])
     }
 
+    /// Shows `date`, with nothing of the day before, and loads it.
+    fn show_day(&mut self, date: Date) -> Task<Message> {
+        self.current_date = date;
+        self.maybe_reload_work_day_store();
+        self.recompute_expected_hours();
+        self.entries.clear();
+        self.entry_form = None;
+        self.work_day_edit = WorkDayEditState::default();
+        self.load_day(Wait::Shown)
+    }
+
     pub(super) fn update_navigation(&mut self, msg: NavMsg) -> Task<Message> {
         match msg {
             NavMsg::PageChanged(page) => self.on_page_changed(page),
 
             NavMsg::DatePrev => {
-                self.current_date = self.current_date.add_days(-1).unwrap_or(self.current_date);
-                self.maybe_reload_work_day_store();
-                self.recompute_expected_hours();
-                self.entries.clear();
-                self.entry_form = None;
-                self.work_day_edit = WorkDayEditState::default();
-                self.loading = self.client.is_some();
-                self.entries_gen += 1;
-                self.load_entries_task()
+                self.show_day(self.current_date.add_days(-1).unwrap_or(self.current_date))
             }
 
             NavMsg::DateNext => {
-                self.current_date = self.current_date.add_days(1).unwrap_or(self.current_date);
-                self.maybe_reload_work_day_store();
-                self.recompute_expected_hours();
-                self.entries.clear();
-                self.entry_form = None;
-                self.work_day_edit = WorkDayEditState::default();
-                self.loading = self.client.is_some();
-                self.entries_gen += 1;
-                self.load_entries_task()
+                self.show_day(self.current_date.add_days(1).unwrap_or(self.current_date))
             }
 
-            NavMsg::DateToday => {
-                self.current_date = self.now.date();
-                self.maybe_reload_work_day_store();
-                self.recompute_expected_hours();
-                self.entries.clear();
-                self.entry_form = None;
-                self.work_day_edit = WorkDayEditState::default();
-                self.loading = self.client.is_some();
-                self.entries_gen += 1;
-                self.load_entries_task()
-            }
+            NavMsg::DateToday => self.show_day(self.now.date()),
 
             NavMsg::DatePickerToggle => {
                 self.date_picker.open = !self.date_picker.open;
@@ -641,15 +622,7 @@ impl EasyHarvest {
 
             NavMsg::DatePickerSelect(date) => {
                 self.date_picker.open = false;
-                self.current_date = date;
-                self.maybe_reload_work_day_store();
-                self.recompute_expected_hours();
-                self.entries.clear();
-                self.entry_form = None;
-                self.work_day_edit = WorkDayEditState::default();
-                self.loading = self.client.is_some();
-                self.entries_gen += 1;
-                self.load_entries_task()
+                self.show_day(date)
             }
         }
     }

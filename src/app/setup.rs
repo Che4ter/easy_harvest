@@ -14,6 +14,7 @@ use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
 use easy_harvest_store::token::{self, TokenLoad};
 
+use super::account::Wait;
 use super::pensum::AdjustmentsFile;
 use super::startup::StartupStores;
 use super::{
@@ -484,7 +485,7 @@ impl EasyHarvest {
         if self.harvest_user_id.is_some() {
             self.load_for_user()
         } else {
-            self.load_profile()
+            self.load_profile(Wait::Quiet)
         }
     }
 
@@ -526,7 +527,7 @@ impl EasyHarvest {
     fn load_tasks_again(&mut self) -> Task<Message> {
         self.assignments_load = AssignmentsLoad::Waiting;
         if self.harvest_user_id.is_none() {
-            return self.load_profile();
+            return self.load_profile(Wait::Quiet);
         }
         self.load_assignments_task()
     }

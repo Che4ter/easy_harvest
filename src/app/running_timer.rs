@@ -1,5 +1,6 @@
 //! A Harvest timer left running since an earlier day: lookup and state.
 
+use super::account::{AccountRequest, Wait};
 use super::{EasyHarvest, EntryMsg, Message, Task};
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::time::Date;
@@ -24,33 +25,27 @@ pub(crate) fn running_since(entry: &TimeEntry, today: Date) -> Option<RunningSin
 
 impl EasyHarvest {
     /// Looks up the user's running Harvest timer; a failed lookup is logged only.
-    pub(super) fn load_running_entry_task(&self) -> Task<Message> {
-        let (Some(client), Some(user_id)) = (self.client.clone(), self.effective_user_id()) else {
-            return Task::none();
-        };
+    pub(super) fn load_running_entry_task(&mut self) -> Task<Message> {
         let today = self.now.date();
-        let r#gen = self.entries_gen;
-        Task::perform(
-            async move {
+        self.for_user(
+            AccountRequest::RunningTimer,
+            Wait::Quiet,
+            move |client, user_id| async move {
                 client
                     .running_entry(user_id)
                     .await
                     .map(|entry| entry.and_then(|e| running_since(&e, today)))
                     .map_err(|e| super::report(&e))
             },
-            move |result| Message::Entry(Box::new(EntryMsg::RunningLoaded(r#gen, result))),
+            |result| Message::Entry(Box::new(EntryMsg::RunningLoaded(result))),
         )
     }
 
     /// Keeps the notice for a current lookup; a failed one clears it, with no banner.
     pub(super) fn on_running_loaded(
         &mut self,
-        r#gen: u64,
         result: Result<Option<RunningSince>, String>,
     ) -> Task<Message> {
-        if r#gen != self.entries_gen {
-            return Task::none();
-        }
         self.running_since = result.unwrap_or(None);
         Task::none()
     }
@@ -59,6 +54,7 @@ impl EasyHarvest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::harvest_stub::{NOBODY, answer_to, connected};
     use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 
     fn d(y: i32, m: u32, day: u32) -> Date {
@@ -129,11 +125,9 @@ mod tests {
             task: "T".into(),
         };
         app.running_since = Some(since.clone());
-        let loaded = |app: &EasyHarvest| {
-            Message::Entry(Box::new(EntryMsg::Loaded(app.entries_gen, Ok(Vec::new()))))
-        };
+        let loaded = || Message::Entry(Box::new(EntryMsg::Loaded(Ok(Vec::new()))));
 
-        let task = app.update(loaded(&app));
+        let task = app.update(loaded());
         assert!(task.units() > 0, "today's entries look up the timer");
         assert_eq!(
             app.running_since,
@@ -142,28 +136,38 @@ mod tests {
         );
 
         app.current_date = app.now.date().add_days(-1).unwrap();
-        drop(app.update(loaded(&app)));
+        drop(app.update(loaded()));
         assert_eq!(app.running_since, None, "another date shows no notice");
     }
 
     #[test]
     fn stale_or_failed_running_results_show_no_notice() {
         let dir = tempfile::tempdir().unwrap();
-        let mut app = EasyHarvest::test_instance(dir.path());
-        app.entries_gen = 3;
+        let mut app = connected(dir.path(), NOBODY);
         let since = RunningSince {
             date: d(2025, 1, 14),
             project: "P".into(),
             task: "T".into(),
         };
+        let entry = |msg| Message::Entry(Box::new(msg));
+        let found = |app: &EasyHarvest, result| {
+            let answer = entry(EntryMsg::RunningLoaded(result));
+            answer_to(app, AccountRequest::RunningTimer, answer)
+        };
+        drop(app.update(entry(EntryMsg::Loaded(Ok(Vec::new())))));
+        let late = found(&app, Ok(Some(since.clone())));
+        drop(app.reload_day());
+        drop(app.update(late));
+        assert_eq!(app.running_since, None, "the day is asked for again");
 
-        drop(app.on_running_loaded(2, Ok(Some(since.clone()))));
-        assert_eq!(app.running_since, None, "a stale result is dropped");
-
-        drop(app.on_running_loaded(3, Ok(Some(since.clone()))));
+        drop(app.update(entry(EntryMsg::Loaded(Ok(Vec::new())))));
+        let own = found(&app, Ok(Some(since.clone())));
+        drop(app.update(own));
         assert_eq!(app.running_since, Some(since));
 
-        drop(app.on_running_loaded(3, Err("x".into())));
+        drop(app.update(entry(EntryMsg::Loaded(Ok(Vec::new())))));
+        let failed = found(&app, Err("x".into()));
+        drop(app.update(failed));
         assert_eq!(app.running_since, None);
         assert_eq!(app.error_banner, None, "a failed lookup shows no banner");
     }

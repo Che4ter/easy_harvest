@@ -1,3 +1,4 @@
+use super::account::Wait;
 use super::pensum::PensumFormError;
 use super::profile::{parse_percentage, parse_start_day, percentage_text};
 use super::{
@@ -102,7 +103,7 @@ pub(crate) enum TeamMsg {
     AddMember,
     RemoveMember(i64),
     /// Start read-only impersonation of a roster member. Navigates to the
-    /// Day page and bumps `entries_gen`/`stats_gen`/`vacation_gen` so any
+    /// Day page and bumps `stats_gen`/`vacation_gen` so any
     /// in-flight fetch for the team lead's own identity is discarded when
     /// it resolves. Deliberately does not bump `assignments_gen`,
     /// `billable_gen`, or `project_tracking_gen` — see Global Constraints.
@@ -403,12 +404,11 @@ impl EasyHarvest {
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;
-        self.entries_gen += 1;
         self.stats_gen += 1;
         self.vacation_gen += 1;
         self.loading = true;
         Task::batch([
-            self.load_entries_task(),
+            self.load_day(Wait::Shown),
             self.load_stats_task(),
             self.load_vacation_task(),
         ])

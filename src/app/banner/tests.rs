@@ -4,8 +4,8 @@ use crate::app::harvest_stub::{
     no_entries, run, stub,
 };
 use crate::app::{
-    BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg, Page,
-    ProjectTrackingMsg, SaveError, StatsMsg, VacationMsg, WorkDayMsg,
+    AccountRequest, BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg,
+    Page, ProjectTrackingMsg, SaveError, StatsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
 use std::sync::Arc;
@@ -27,8 +27,8 @@ const CAUSES: [Cause; 11] = [
             name: "Chell".into(),
         }))
     }),
-    ("Could not load the day: ", |app, r| {
-        entry_msg(EntryMsg::Loaded(app.entries_gen, r.map(|()| Vec::new())))
+    ("Could not load the day: ", |_, r| {
+        entry_msg(EntryMsg::Loaded(r.map(|()| Vec::new())))
     }),
     ("Could not load your projects and tasks: ", |_, r| {
         let answer = r.map(|()| Vec::new());
@@ -444,9 +444,10 @@ async fn the_clock_asks_for_a_day_only_when_it_is_shown_and_missing() {
         let dir = tempfile::tempdir().unwrap();
         let (mut app, _, _) = day_not_loaded(dir.path()).await;
         change(&mut app);
-        let before = app.entries_gen;
+        let number = |app: &EasyHarvest| app.account_requests.reads.number_of(AccountRequest::Day);
+        let before = number(&app);
         app.clock = at(NOON + 3600);
         drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
-        assert_eq!(app.entries_gen, before, "{name}");
+        assert_eq!(number(&app), before, "{name}");
     }
 }

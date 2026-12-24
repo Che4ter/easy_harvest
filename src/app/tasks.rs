@@ -1,4 +1,4 @@
-use super::account::{AccountRequest, DayRequest};
+use super::account::{AccountRequest, Wait};
 use super::person::{Person, YearInputs};
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient, Message,
@@ -62,12 +62,13 @@ impl EasyHarvest {
     /// Fetch the current user's Harvest ID and store it in `harvest_user_id`.
     /// This must be resolved before any time-entry listing task so that
     /// manager-role accounts do not receive other users' entries.
-    pub(super) fn load_current_user(&mut self) -> Task<Message> {
+    pub(super) fn load_current_user(&mut self, wait: Wait) -> Task<Message> {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
         self.for_account(
             AccountRequest::User,
+            wait,
             async move {
                 client
                     .get_current_user()
@@ -97,23 +98,28 @@ impl EasyHarvest {
         }
     }
 
-    pub(super) fn load_entries_task(&mut self) -> Task<Message> {
-        let (client, user_id) = match self.own_requests(self.effective_user_id()) {
-            Ok(request) => request,
-            Err(profile_first) => return profile_first,
-        };
-        self.account_requests.day = DayRequest::Running(self.now_stamp);
+    /// Loads the entries of the shown day.
+    pub(super) fn load_day(&mut self, wait: Wait) -> Task<Message> {
+        // It is looked for again after the answer.
+        self.account_requests
+            .reads
+            .stop(AccountRequest::RunningTimer);
         let date = self.current_date.iso();
-        let r#gen = self.entries_gen;
-        Task::perform(
-            async move {
+        let task = self.for_user(
+            AccountRequest::Day,
+            wait,
+            move |client, user_id| async move {
                 client
                     .list_all_time_entries(user_id, &date, &date)
                     .await
                     .map_err(|e| super::report(&e))
             },
-            move |result| Message::Entry(Box::new(EntryMsg::Loaded(r#gen, result))),
-        )
+            |result| Message::Entry(Box::new(EntryMsg::Loaded(result))),
+        );
+        if self.is_running(AccountRequest::Day) {
+            self.account_requests.day_asked_at = Some(self.now_stamp);
+        }
+        task
     }
 
     /// The request replaces the one that runs, so after a refresh by hand it may not take the
@@ -134,6 +140,7 @@ impl EasyHarvest {
         });
         self.for_account(
             AccountRequest::Assignments,
+            Wait::Quiet,
             super::assignments::from_cache_or_api(client, data_dir, owner, now, force),
             |result| Message::Entry(Box::new(EntryMsg::AssignmentsLoaded(result))),
         )
