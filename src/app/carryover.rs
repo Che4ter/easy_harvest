@@ -333,7 +333,7 @@ impl EasyHarvest {
     }
 
     /// Takes over the user's adjustments that another computer changed. Without an adjustment there
-    /// is no file, which looks as if it were still being synced: after a week it never was there.
+    /// is no file, which looks as if it were still being synced: after a week there is none.
     pub(super) fn take_over_own_adjustments(&mut self) -> AdjustmentsFile {
         let data_dir = &self.settings.data_dir;
         let read = self.overtime_adjustments.take_over(data_dir);
@@ -354,8 +354,11 @@ impl EasyHarvest {
         let days = since.map_or(0, |since| since.days_until(self.now.date()));
         match read {
             Ok(()) => AdjustmentsFile::Read,
-            Err(NoAdjustments::Missing) if days >= DAYS_FOR_ADJUSTMENTS => {
-                AdjustmentsFile::NeverThere
+            // Without the folder, nothing says what is in it.
+            Err(NoAdjustments::Missing)
+                if days >= DAYS_FOR_ADJUSTMENTS && self.settings.data_dir.is_dir() =>
+            {
+                AdjustmentsFile::Gone
             }
             Err(NoAdjustments::Missing | NoAdjustments::Unusable) => AdjustmentsFile::Unknown,
         }
@@ -608,8 +611,11 @@ impl EasyHarvest {
     ) -> Option<Vec<(YearInputs, CalculatedWith)>> {
         let inputs = self.carryover_inputs(who)?;
         let years = inputs.years_to_compute(self.now.date().year()).into_iter();
-        let of_years =
-            years.filter_map(|year| Some((self.year_inputs(who, year)?, inputs.of_year(year))));
+        let of_years = years.filter_map(|year| {
+            let (mut from, noted) = (self.year_inputs(who, year)?, inputs.of_year(year));
+            from.adjustments = noted.adjustments.unwrap_or(from.adjustments);
+            Some((from, noted))
+        });
         Some(of_years.collect())
     }
 

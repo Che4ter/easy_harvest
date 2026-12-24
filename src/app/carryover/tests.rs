@@ -973,6 +973,7 @@ mod any_order;
 mod chain;
 mod empty_years;
 mod extra_vacation;
+mod gone_adjustments;
 mod late_bookings;
 mod late_files;
 mod reasons;

@@ -7,7 +7,7 @@ use crate::app::{BootstrapConfig, MidnightState, load_startup_stores};
 
 const SETTINGS: &str = "settings.json";
 const TEAM: &str = "team_settings.json";
-const ADJUSTMENTS: &str = "overtime_adjustments.json";
+pub(super) const ADJUSTMENTS: &str = "overtime_adjustments.json";
 const HISTORY: &str = "pensum_history.json";
 
 /// The app as a real start on `date` leaves it, with its jobs done.
@@ -35,7 +35,7 @@ pub(super) async fn started(dir: &Path, url: &str, date: Date) -> EasyHarvest {
     app
 }
 
-async fn look(app: &mut EasyHarvest) {
+pub(super) async fn look(app: &mut EasyHarvest) {
     let look = app.follow_other_computers_on_page();
     finish(app, look).await;
 }
@@ -83,10 +83,10 @@ pub(super) fn old_folder_without_tasks_of_sam(url: &str) -> tempfile::TempDir {
     dir
 }
 
-type Figures = [[(i64, i64); 4]; 2];
+pub(super) type Figures = [[(i64, i64); 4]; 2];
 
 /// Days and hours carried into 2022 to 2025, in hundredths.
-fn figures(app: &EasyHarvest) -> Figures {
+pub(super) fn figures(app: &EasyHarvest) -> Figures {
     let hundredths = |value: f64| format!("{:.0}", value * 100.0).parse().unwrap();
     BOTH.map(|who| {
         [2022, 2023, 2024, 2025].map(|year| {
@@ -183,15 +183,21 @@ async fn figures_of_v1_13_0_stay_for_a_member_without_own_tasks() {
     in_every_order(folder, &[SETTINGS, TEAM, ADJUSTMENTS], 4, &url).await;
 }
 
+/// Has everything calculated by this version.
+pub(super) async fn calculate_all(app: &mut EasyHarvest) -> Figures {
+    for who in BOTH {
+        let reset = app.on_carryover_reset(who);
+        finish(app, reset).await;
+    }
+    let calculated = figures(app);
+    assert!(calculated[0][0].1 > 20_000, "{calculated:?}");
+    calculated
+}
+
 /// Everything in `dir` calculated by this version.
 async fn calculated(dir: tempfile::TempDir, url: &str) -> (tempfile::TempDir, Figures) {
     let mut app = started(dir.path(), url, d(2025, 1, 14)).await;
-    for who in BOTH {
-        let reset = app.on_carryover_reset(who);
-        finish(&mut app, reset).await;
-    }
-    let calculated = figures(&app);
-    assert!(calculated[0][0].1 > 20_000, "{calculated:?}");
+    let calculated = calculate_all(&mut app).await;
     (dir, calculated)
 }
 
@@ -309,7 +315,8 @@ async fn assert_old_fields_follow(dir: &Path, url: &str) {
     change(&mut app, Person::Own, |own| reduce(own, 2023));
     calculate(&mut app, Person::Own).await;
     let into_2025 = stored(&app, Person::Own).carryover[&2025].overtime_hours;
-    assert!(into_2025 > 700.0, "{into_2025}");
+    // Calculated anew, and without the 200 hours, whose file is gone.
+    assert_eq!((into_2025 * 100.0).round(), 61_818.0);
     let old = old_field(&app, Person::Own)[&2025].overtime_hours;
     assert!(is_same(old, into_2025), "{old} instead of {into_2025}");
 }

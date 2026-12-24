@@ -30,8 +30,8 @@ pub(in crate::app) struct OtherFiles<'a> {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::app) enum AdjustmentsFile {
     Read,
-    /// It is still missing after so long that there never was one.
-    NeverThere,
+    /// It is still missing after so long that there is none, or none any more: nothing in it counts.
+    Gone,
     /// It is missing or cannot be used, maybe because it is still being synced.
     #[default]
     Unknown,
@@ -53,7 +53,7 @@ impl JustRead {
         adjustments: AdjustmentsFile::Unknown,
     };
 
-    /// As if every file that may still come had been read. One that never was there stays so.
+    /// As if every file that may still come had been read. One that is gone stays so.
     fn or_in_memory(self) -> Self {
         Self {
             settings: true,
@@ -147,6 +147,12 @@ fn kept_years(person: &PersonPensum, first_work_day: Option<Date>) -> impl Itera
         .map(|(&year, _)| year)
 }
 
+/// What counts without a file with adjustments.
+static NO_ADJUSTMENTS: OvertimeAdjustmentStore = OvertimeAdjustmentStore {
+    next_id: 0,
+    years: BTreeMap::new(),
+};
+
 /// What the carryovers of a person are calculated from.
 #[derive(Debug)]
 pub(in crate::app) struct Inputs<'a> {
@@ -170,6 +176,9 @@ impl<'a> Inputs<'a> {
     ) -> Option<Self> {
         let (computed_for, old) = old_carryover(who, files.settings, files.team)?;
         let adjustments = match who {
+            // Each computer may still have others in memory, and would replace the results of the
+            // other one again and again.
+            Person::Own if files.read.adjustments == AdjustmentsFile::Gone => &NO_ADJUSTMENTS,
             Person::Own => files.adjustments,
             Person::Member(id) => &files.team.member(id)?.overtime_adjustments,
         };
@@ -284,8 +293,19 @@ impl<'a> Inputs<'a> {
         then.pensum != self.person.pensum.of_year(year)
             || !is_same(then.extra_days, extra_days)
             || (read.has_tasks_of(who) && (has_other_settings || has_other_tasks))
-            || (read.adjustments_of(who) == AdjustmentsFile::Read && has_other_adjustments)
+            || (has_other_adjustments && self.compares_adjustments(year))
             || (read.has_typed_of(who) && is_built_on_other)
+    }
+
+    /// Whether other adjustments in `year` have it calculated again. Should a file that is gone come
+    /// back after all, nothing would bring back a figure that was taken over.
+    fn compares_adjustments(&self, year: i32) -> bool {
+        let mut later = self.person.carryover.range(year + 1..);
+        match self.read.adjustments_of(self.who) {
+            AdjustmentsFile::Read => true,
+            AdjustmentsFile::Gone => !later.any(|(_, result)| result.adopted),
+            AdjustmentsFile::Unknown => false,
+        }
     }
 
     /// Whether the result of `year` is where the calculation begins without a first work day, and
