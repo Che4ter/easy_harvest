@@ -1369,10 +1369,13 @@ fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
     app.team_settings.members.push(team_member(9, "Sam"));
+    let number = |app: &EasyHarvest, kind| app.account_requests.reads.number_of(kind);
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Billable))));
+    let billable = number(&app, AccountRequest::Billable);
+    assert!(billable.is_some());
     app.page = Page::Stats;
     let before_stats = app.stats_gen;
     let before_vacation = app.vacation_gen;
-    let before_billable = app.billable_gen;
     let before_project_tracking = app.project_tracking_gen;
 
     drop(app.update_team(TeamMsg::ImpersonationStart(9)));
@@ -1382,10 +1385,8 @@ fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
     assert!(app.is_running(AccountRequest::Day));
     assert_eq!(app.stats_gen, before_stats + 1);
     assert_eq!(app.vacation_gen, before_vacation + 1);
-    assert_eq!(
-        app.billable_gen, before_billable,
-        "billable_gen must not be bumped"
-    );
+    let after = number(&app, AccountRequest::Billable);
+    assert_eq!(after, billable, "the lead's own page still gets its answer");
     assert_eq!(
         app.project_tracking_gen, before_project_tracking,
         "project_tracking_gen must not be bumped"
@@ -1583,10 +1584,9 @@ fn impersonated_member_looks_up_by_id() {
 #[test]
 fn page_changed_to_billable_no_ops_while_impersonating() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
+    let mut app = connected(dir.path(), NOBODY);
     app.impersonating = Some(9);
     app.page = Page::Day;
-    let before_gen = app.billable_gen;
 
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Billable))));
 
@@ -1595,7 +1595,7 @@ fn page_changed_to_billable_no_ops_while_impersonating() {
         Page::Day,
         "navigation to Billable must be rejected while impersonating"
     );
-    assert_eq!(app.billable_gen, before_gen);
+    assert!(!app.is_running(AccountRequest::Billable));
 }
 
 #[test]

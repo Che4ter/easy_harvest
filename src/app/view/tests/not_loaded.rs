@@ -33,7 +33,8 @@ pub(super) fn vacation(app: &EasyHarvest, entries: Entries) -> Message {
 }
 
 pub(super) fn billable(app: &EasyHarvest, entries: Entries) -> Message {
-    Message::Billable(BillableMsg::EntriesLoaded(app.billable_gen, entries))
+    let answer = Message::Billable(BillableMsg::EntriesLoaded(entries));
+    answer_to(app, AccountRequest::Billable, answer)
 }
 
 pub(super) fn overtime(app: &EasyHarvest) -> Message {
@@ -212,5 +213,19 @@ async fn the_answer_of_the_day_does_not_end_the_wait_of_another_page() {
         Page::Vacation,
     ];
     let wrong = shown_too_early((Message::Nav(NavMsg::DatePrev), day), pages).await;
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// The other way: Billable is asked for and left again before it answers.
+#[tokio::test]
+async fn the_answer_of_billable_does_not_end_the_wait_of_another_page() {
+    let pages = [
+        Page::Day,
+        Page::ProjectTracking,
+        Page::Stats,
+        Page::Vacation,
+    ];
+    let open = Message::Nav(NavMsg::PageChanged(Page::Billable));
+    let wrong = shown_too_early((open, billable), pages).await;
     assert!(wrong.is_empty(), "{wrong:?}");
 }

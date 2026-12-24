@@ -38,9 +38,9 @@ const CAUSES: [Cause; 11] = [
         let answer = r.map(|()| Vec::new());
         Message::Vacation(VacationMsg::EntriesLoaded(app.vacation_gen, answer))
     }),
-    ("Could not load the billable hours: ", |app, r| {
+    ("Could not load the billable hours: ", |_, r| {
         let answer = r.map(|()| Vec::new());
-        Message::Billable(BillableMsg::EntriesLoaded(app.billable_gen, answer))
+        Message::Billable(BillableMsg::EntriesLoaded(answer))
     }),
     ("Could not load the overtime: ", |app, r| {
         let inputs = app.year_inputs(crate::app::Person::Own, 2025).unwrap();

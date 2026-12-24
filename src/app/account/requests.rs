@@ -24,6 +24,8 @@ pub(crate) enum AccountRequest {
     Day,
     /// A timer that runs since an earlier day, looked for after the entries of today.
     RunningTimer,
+    /// The entries of the Billable page.
+    Billable,
 }
 
 /// What the page says while a request runs.
@@ -197,6 +199,7 @@ impl EasyHarvest {
     pub(crate) fn is_loading(&self, page: &Page) -> bool {
         let own = match page {
             Page::Day => Some(AccountRequest::Day),
+            Page::Billable => Some(AccountRequest::Billable),
             // The other pages still share one mark.
             _ if self.loading => return true,
             _ => None,

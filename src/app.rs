@@ -344,7 +344,6 @@ pub(crate) struct EasyHarvest {
     /// A Harvest timer running since an earlier day, shown on today's view.
     pub running_since: Option<RunningSince>,
     pub vacation_gen: u64,
-    pub billable_gen: u64,
     pub stats_gen: u64,
     pub project_tracking_gen: u64,
     /// Generation for managed project budget loads; separate from
@@ -566,7 +565,6 @@ impl EasyHarvest {
             impersonating: None,
             running_since: None,
             vacation_gen: 0,
-            billable_gen: 0,
             stats_gen: 0,
             project_tracking_gen: 0,
             managed_budgets_gen: 0,
@@ -735,7 +733,6 @@ impl EasyHarvest {
             impersonating: None,
             running_since: None,
             vacation_gen: 0,
-            billable_gen: 0,
             stats_gen: 0,
             project_tracking_gen: 0,
             managed_budgets_gen: 0,

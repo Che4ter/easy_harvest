@@ -1,4 +1,4 @@
-use super::{EasyHarvest, Message, Task, TimeEntry};
+use super::{AccountRequest, EasyHarvest, Message, Task, TimeEntry};
 
 // ── Billable state ──────────────────────────────────────────────────────────
 
@@ -46,7 +46,7 @@ pub(crate) enum BillableMsg {
     YearPrev,
     YearNext,
     Refresh,
-    EntriesLoaded(u64, Result<Vec<TimeEntry>, String>),
+    EntriesLoaded(Result<Vec<TimeEntry>, String>),
     MonthSelected(u32),
     MonthClear,
 }
@@ -57,30 +57,19 @@ impl EasyHarvest {
         self.billable.year = year;
         self.billable.month = None;
         self.drop_billable_entries();
-        self.billable_gen += 1;
     }
 
+    /// Drops the entries shown, and those on their way.
     fn drop_billable_entries(&mut self) {
+        self.account_requests.reads.stop(AccountRequest::Billable);
         self.billable.entries.clear();
         self.billable.entries.shrink_to_fit();
         self.billable.summary = None;
     }
 
-    /// Loads the entries of the shown year and month, when connected.
-    fn load_billable(&mut self) -> Task<Message> {
-        if self.client.is_none() {
-            return Task::none();
-        }
-        self.loading = true;
-        self.load_billable_task()
-    }
-
     /// Drops the entries shown and loads those of the shown year and month.
     fn reload_billable(&mut self) -> Task<Message> {
         self.drop_billable_entries();
-        if self.client.is_some() {
-            self.billable_gen += 1;
-        }
         self.load_billable()
     }
 
@@ -97,11 +86,7 @@ impl EasyHarvest {
 
             BillableMsg::Refresh => self.reload_billable(),
 
-            BillableMsg::EntriesLoaded(r#gen, result) => {
-                if r#gen != self.billable_gen {
-                    return Task::none();
-                }
-                self.loading = false;
+            BillableMsg::EntriesLoaded(result) => {
                 self.note_outcome("Could not load the billable hours", &result);
                 match result {
                     Ok(entries) => {

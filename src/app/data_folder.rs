@@ -354,7 +354,7 @@ impl EasyHarvest {
             .reads
             .stop(AccountRequest::Assignments);
         self.vacation_gen += 1;
-        self.billable_gen += 1;
+        self.account_requests.reads.stop(AccountRequest::Billable);
         self.stats_gen += 1;
         self.project_tracking_gen += 1;
         self.managed_budgets_gen += 1;

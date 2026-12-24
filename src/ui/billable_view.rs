@@ -8,7 +8,7 @@ use super::{
     nav_arrow_btn, progress_bar, refresh_btn, stat_chip, toggle_active_style,
     toggle_inactive_style,
 };
-use crate::app::{BillableMsg, BillableSummary, EasyHarvest, Message};
+use crate::app::{BillableMsg, BillableSummary, EasyHarvest, Message, Page};
 
 /// Month abbreviations for the month selector.
 const MONTHS: [&str; 12] = [
@@ -19,7 +19,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year_row = year_selector(state);
     let month_row = month_selector(state.billable.month);
 
-    if state.loading {
+    if state.is_loading(&Page::Billable) {
         return message_page(year_row, month_row, "Loading…");
     }
 
@@ -76,7 +76,7 @@ fn year_selector(state: &EasyHarvest) -> Element<'_, Message> {
         Space::new().width(10).height(10),
         nav_arrow_btn("›").on_press(Message::Billable(BillableMsg::YearNext)),
         Space::new().width(Length::Fill),
-        refresh_btn("↻  Refresh").on_press_maybe(if state.loading {
+        refresh_btn("↻  Refresh").on_press_maybe(if state.is_loading(&Page::Billable) {
             None
         } else {
             Some(Message::Billable(BillableMsg::Refresh))

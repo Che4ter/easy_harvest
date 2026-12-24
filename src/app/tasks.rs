@@ -253,11 +253,8 @@ impl EasyHarvest {
         )
     }
 
-    pub(super) fn load_billable_task(&self) -> Task<Message> {
-        let (client, user_id) = match self.own_requests(self.harvest_user_id) {
-            Ok(request) => request,
-            Err(profile_first) => return profile_first,
-        };
+    /// Loads the entries of the shown year and month of the Billable page.
+    pub(super) fn load_billable(&mut self) -> Task<Message> {
         let year = self.billable.year;
         let (from, to) = match self.billable.month {
             None => year_range(year),
@@ -271,15 +268,16 @@ impl EasyHarvest {
                 (first.iso(), last.iso())
             }
         };
-        let r#gen = self.billable_gen;
-        Task::perform(
-            async move {
+        self.for_user(
+            AccountRequest::Billable,
+            Wait::Shown,
+            move |client, user_id| async move {
                 client
                     .list_all_time_entries(user_id, &from, &to)
                     .await
                     .map_err(|e| super::report(&e))
             },
-            move |result| Message::Billable(BillableMsg::EntriesLoaded(r#gen, result)),
+            |result| Message::Billable(BillableMsg::EntriesLoaded(result)),
         )
     }
 

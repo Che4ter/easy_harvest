@@ -478,9 +478,7 @@ impl EasyHarvest {
                 let reload = self.billable.entries.is_empty() || self.billable.stale;
                 if reload && self.client.is_some() {
                     self.billable.stale = false;
-                    self.loading = true;
-                    self.billable_gen += 1;
-                    self.load_billable_task()
+                    self.load_billable()
                 } else {
                     Task::none()
                 }

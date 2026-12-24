@@ -2,8 +2,8 @@ use crate::app::entry_save::{CreatedEntry, SaveRequest};
 use crate::app::harvest_stub::{NOBODY, connected, entry, entry_msg};
 use crate::app::tests::team_member;
 use crate::app::{
-    BillableMsg, Clock, EasyHarvest, EntryMsg, Message, NavMsg, Page, ProjectTrackingMsg,
-    SaveError, SettingsMsg, VacationMsg, WorkDayMsg,
+    AccountRequest, BillableMsg, Clock, EasyHarvest, EntryMsg, Message, NavMsg, Page,
+    ProjectTrackingMsg, SaveError, SettingsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
@@ -79,7 +79,7 @@ fn with_loaded_pages(dir: &std::path::Path) -> EasyHarvest {
     let day = || Ok(vec![entry(1, "2025-01-10", 8.2, 1, false)]);
     for message in [
         Message::Vacation(VacationMsg::EntriesLoaded(app.vacation_gen, day())),
-        Message::Billable(BillableMsg::EntriesLoaded(app.billable_gen, day())),
+        Message::Billable(BillableMsg::EntriesLoaded(day())),
         Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(
             app.project_tracking_gen,
             day(),
@@ -90,20 +90,28 @@ fn with_loaded_pages(dir: &std::path::Path) -> EasyHarvest {
     app
 }
 
-/// The request numbers of the three pages: a page that loads again has a higher one.
-fn page_loads(app: &mut EasyHarvest) -> [u64; 3] {
+/// The requests of the three pages, which nobody answers: a page that loads again has one with a
+/// higher number.
+fn page_loads(app: &mut EasyHarvest) -> [Option<u64>; 3] {
     for page in [Page::Vacation, Page::Billable, Page::ProjectTracking] {
         drop(app.update(Message::Nav(NavMsg::PageChanged(page))));
     }
-    [app.vacation_gen, app.billable_gen, app.project_tracking_gen]
+    let count = |number| Some(number).filter(|number| *number > 0);
+    [
+        count(app.vacation_gen),
+        app.account_requests
+            .reads
+            .number_of(AccountRequest::Billable),
+        count(app.project_tracking_gen),
+    ]
 }
 
 #[test]
 fn a_booking_makes_the_other_pages_load_again_once() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = with_loaded_pages(dir.path());
-    let before = page_loads(&mut app);
-    assert_eq!(before, [0; 3], "nothing was booked yet");
+    let mut before = page_loads(&mut app);
+    assert_eq!(before, [None; 3], "nothing was booked yet");
 
     let request = SaveRequest {
         number: 1,
@@ -123,11 +131,14 @@ fn a_booking_makes_the_other_pages_load_again_once() {
         EntryMsg::TimerStopped(Ok(saved())),
         EntryMsg::Deleted(2, Ok(())),
     ];
-    for (n, change) in (1..).zip(changes) {
+    for change in changes {
         let name = format!("{change:?}");
         drop(app.update(entry_msg(change)));
-        assert_eq!(page_loads(&mut app), [n; 3], "{name}");
-        assert_eq!(page_loads(&mut app), [n; 3], "{name}: only once");
+        let after = page_loads(&mut app);
+        let is_new = before.iter().zip(&after).all(|(old, new)| new > old);
+        assert!(is_new, "{name}: {before:?} {after:?}");
+        assert_eq!(page_loads(&mut app), after, "{name}: only once");
+        before = after;
     }
 }
 
@@ -147,10 +158,11 @@ fn a_failed_reload_is_tried_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = with_loaded_pages(dir.path());
     app.mark_booked_pages_stale();
-    assert_eq!(page_loads(&mut app)[0], 1);
+    assert!(page_loads(&mut app)[0].is_some());
+    let first = page_loads(&mut app)[0];
     let failed = VacationMsg::EntriesLoaded(app.vacation_gen, Err("offline".into()));
     drop(app.update(Message::Vacation(failed)));
-    assert_eq!(page_loads(&mut app)[0], 2);
+    assert!(page_loads(&mut app)[0] > first);
 }
 
 #[test]
