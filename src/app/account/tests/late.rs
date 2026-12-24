@@ -41,6 +41,7 @@ fn steps() -> Vec<Message> {
         Message::WorkDay(WorkDayMsg::Tick),
         Message::LoadProfile,
         entry_msg(EntryMsg::SyncAssignments),
+        Message::Settings(SettingsMsg::TeamLeadModeToggle),
         Message::Settings(SettingsMsg::Disconnect),
     ]);
     steps

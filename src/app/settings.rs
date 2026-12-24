@@ -506,7 +506,7 @@ impl EasyHarvest {
     fn on_settings_team_lead_mode_toggle(&mut self) -> Task<Message> {
         self.settings.team_lead_mode = !self.settings.team_lead_mode;
         self.save_settings_or_warn();
-        self.invalidate_project_tracking_entries();
+        self.drop_entries_of_old_team();
         self.follow_team_lead_mode()
     }
 }

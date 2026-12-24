@@ -319,7 +319,7 @@ impl EasyHarvest {
             return Task::none();
         }
         self.team.add_form = TeamMemberForm::default();
-        self.invalidate_project_tracking_entries();
+        self.drop_entries_of_old_team();
         Task::batch(vec![
             Task::done(Message::Team(TeamMsg::Refresh)),
             self.detect_member_first_work_day(harvest_user_id),

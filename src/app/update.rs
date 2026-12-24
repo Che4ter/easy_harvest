@@ -52,9 +52,10 @@ impl EasyHarvest {
         let directory = self.follow_directory();
         let update = self.follow_update_channel();
         let bookings = self.follow_stale_bookings();
+        let projects = self.follow_changed_team();
         let leave = self.leave_when_done();
         Task::batch([
-            task, setup, left, vacation, directory, update, bookings, leave,
+            task, setup, left, vacation, directory, update, bookings, projects, leave,
         ])
     }
 

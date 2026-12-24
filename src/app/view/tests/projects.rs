@@ -1,13 +1,15 @@
 //! What the Projects page says about hours that are not known.
 
 use crate::app::drawn::{click, shown};
-use crate::app::harvest_stub::{NOBODY, answer_to, connected};
+use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry, numbers_of};
 use crate::app::project_tracking::ManagedData;
+use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, CurrentUserInfo, EasyHarvest, Message, NavMsg, Page, ProjectTrackingMsg,
+    SettingsMsg, TeamMsg,
 };
 use easy_harvest_core::budget_split::ManagedBudget;
-use easy_harvest_core::models::{ProjectAssignment, ProjectBudgetReport};
+use easy_harvest_core::models::{ProjectAssignment, ProjectBudgetReport, TimeEntry};
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
 const REASON: &str = "The server did not answer in time.";
@@ -268,4 +270,92 @@ async fn a_year_without_a_budget_does_not_wait_for_the_year_before() {
     // The answer of the year before counts for nothing.
     drop(app.update(late));
     assert_eq!(app.error_banner, None);
+}
+
+/// The page of a team lead, open, with a budget that counts Wheatley's hours too.
+fn page_with_a_team(dir: &std::path::Path) -> EasyHarvest {
+    let mut app = projects_page(dir, Vec::new());
+    app.settings.team_lead_mode = true;
+    app.team_settings.members = vec![team_member(9, "Wheatley")];
+    app.save_team_or_warn();
+    manual_budget(&mut app);
+    let year = app.project_tracking.year;
+    app.project_tracking.budgets.budgets_for_mut(year)[0].scope = BudgetScope::MeAndTeam;
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::ProjectTracking))));
+    budgets_answer(&mut app, Ok(None));
+    app
+}
+
+/// The answer to the request for the entries that runs.
+fn entries_answer(app: &EasyHarvest, entries: Result<Vec<TimeEntry>, String>) -> Message {
+    let entries = ProjectTrackingMsg::EntriesLoaded(entries);
+    answer_to(
+        app,
+        AccountRequest::Projects,
+        Message::ProjectTracking(entries),
+    )
+}
+
+fn hours_of_the_team() -> Vec<TimeEntry> {
+    vec![entry(1, "2025-01-10", 8.0, 1, false)]
+}
+
+#[tokio::test]
+async fn hours_of_the_team_before_a_change_count_for_nothing() {
+    for change in [
+        Message::Settings(SettingsMsg::TeamLeadModeToggle),
+        Message::Team(TeamMsg::AddMember),
+        Message::Team(TeamMsg::RemoveMember(9)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = page_with_a_team(dir.path());
+        let late = entries_answer(&app, Ok(hours_of_the_team()));
+        drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
+        app.team.add_form.name_input = "GLaDOS".into();
+        app.team.add_form.id_input = "10".into();
+        drop(app.update(change.clone()));
+        drop(app.update(late));
+        assert!(app.project_tracking.entries.is_empty(), "{change:?}");
+
+        drop(app.update(Message::Nav(NavMsg::PageChanged(Page::ProjectTracking))));
+        let texts = shown(&app).await;
+        let is_loading = says(&texts, "Budget: 50:00 — loading…");
+        assert!(is_loading, "{change:?}: {texts:?}");
+        let own = entries_answer(&app, Ok(Vec::new()));
+        drop(app.update(own));
+        let texts = shown(&app).await;
+        assert!(says(&texts, "0:00 of 50:00 used"), "{change:?}: {texts:?}");
+    }
+}
+
+/// Another computer removes the member while the page is open here and loads, or has loaded.
+#[tokio::test]
+async fn the_open_page_loads_again_when_the_team_changes_elsewhere() {
+    for is_loaded in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = page_with_a_team(dir.path());
+        let first = entries_answer(&app, Ok(hours_of_the_team()));
+        if is_loaded {
+            drop(app.update(first.clone()));
+            let texts = shown(&app).await;
+            assert!(says(&texts, "8:00 of 50:00 used"), "{texts:?}");
+        }
+        let mut there = EasyHarvest::test_instance(dir.path());
+        drop(there.update(Message::Team(TeamMsg::RemoveMember(9))));
+        drop(app.update(Message::TrayToggle));
+        assert!(app.team_settings.members.is_empty());
+        drop(app.update(first));
+        let texts = shown(&app).await;
+        let is_loading = says(&texts, "Budget: 50:00 — loading…");
+        assert!(is_loading, "{is_loaded}: {texts:?}");
+
+        // A failure is told, and not every message asks again.
+        let failed = entries_answer(&app, Err(REASON.into()));
+        drop(app.update(failed));
+        drop(app.update(Message::TrayToggle));
+        assert_eq!(numbers_of(&app, [AccountRequest::Projects]), [None]);
+        let told = format!("The hours could not be loaded. {REASON} Press Refresh to try again.");
+        let texts = shown(&app).await;
+        assert!(says(&texts, &told), "{is_loaded}: {texts:?}");
+    }
 }

@@ -1,5 +1,6 @@
 use super::account::{AccountRequest, Wait};
 use super::person::{Person, YearInputs};
+use super::project_tracking::EntriesKnown;
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient, Message,
     ProjectCache, StatsMsg, Task, TeamMsg, VacationMsg, WorkDayStore, YearBalance,
@@ -370,6 +371,9 @@ impl EasyHarvest {
     /// is nothing to ask for.
     pub(super) fn load_project_entries(&mut self) -> Task<Message> {
         use super::project_tracking::ProjectTrackingMsg;
+        if self.project_tracking.entries_known == EntriesKnown::OldTeam {
+            self.project_tracking.entries_known = EntriesKnown::Nothing;
+        }
         let year = self.project_tracking.year;
         if self.project_tracking.budgets.budgets_for(year).is_empty() {
             self.account_requests.reads.stop(AccountRequest::Projects);
@@ -531,7 +535,7 @@ impl EasyHarvest {
     pub(super) fn recompute_project_tracking_summaries(&mut self) {
         let year = self.project_tracking.year;
         let entries = &self.project_tracking.entries;
-        if entries.is_empty() && self.project_tracking.entries_year != Some(year) {
+        if entries.is_empty() && self.project_tracking.entries_known != EntriesKnown::Year(year) {
             self.project_tracking.summaries.clear();
             return;
         }
@@ -547,11 +551,11 @@ impl EasyHarvest {
             compute_budget_summaries(&budgets, entries, self.harvest_user_id);
     }
 
-    /// Drops loaded manual-budget entries and summaries: for another year, before a load, or
-    /// after a team setting changed (team lead mode, member list), so "Me + team" budgets reload
-    /// with the current members the next time the Projects page opens.
+    /// Drops the entries and summaries of the manual budgets, also those on their way: for another
+    /// year, before a load, or for another team.
     pub(super) fn invalidate_project_tracking_entries(&mut self) {
-        self.project_tracking.entries_year = None;
+        self.account_requests.reads.stop(AccountRequest::Projects);
+        self.project_tracking.entries_known = EntriesKnown::Nothing;
         self.project_tracking.entries_failed = None;
         self.project_tracking.entries.clear();
         self.project_tracking.entries.shrink_to_fit();

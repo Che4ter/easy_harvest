@@ -1,8 +1,6 @@
 use super::budget_form::BudgetForm;
 use super::stores::save_store;
-use super::{
-    AccountRequest, EasyHarvest, ListEntry, Message, Person, ProjectAssignment, Task, TimeEntry,
-};
+use super::{EasyHarvest, ListEntry, Message, Page, Person, ProjectAssignment, Task, TimeEntry};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -45,13 +43,24 @@ pub(crate) struct DragState {
     pub over: Option<usize>,
 }
 
+/// What `entries` of the Projects page stand for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum EntriesKnown {
+    /// Harvest has not given any.
+    #[default]
+    Nothing,
+    /// Harvest has given those of this year: without one of them, nothing was booked in it.
+    Year(i32),
+    /// The team changed, so they were dropped, and nobody has asked for the new ones yet.
+    OldTeam,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProjectTrackingPageState {
     pub budgets: Tracked<ProjectBudgetStore>,
     pub year: i32,
     pub entries: Vec<TimeEntry>,
-    /// The year whose entries Harvest has given: without one of them, nothing was booked in it.
-    pub(super) entries_year: Option<i32>,
+    pub(super) entries_known: EntriesKnown,
     /// Why the entries could not be loaded.
     pub entries_failed: Option<String>,
     pub summaries: Vec<BudgetSummary>,
@@ -285,8 +294,26 @@ impl EasyHarvest {
         self.project_tracking.year = year;
         self.invalidate_project_tracking_entries();
         self.project_tracking.form = None;
-        self.account_requests.reads.stop(AccountRequest::Projects);
         self.recompute_project_tracking_summaries();
+    }
+
+    /// The team is another one now (team lead mode, member list): the entries, also those on their
+    /// way, are of the old one.
+    pub(super) fn drop_entries_of_old_team(&mut self) {
+        self.invalidate_project_tracking_entries();
+        self.project_tracking.entries_known = EntriesKnown::OldTeam;
+    }
+
+    /// The open page asks again after a change of the team, which any message can find: another
+    /// computer may have removed a member. Called after every message; a closed page asks when it
+    /// opens.
+    pub(super) fn follow_changed_team(&mut self) -> Task<Message> {
+        let is_old = self.project_tracking.entries_known == EntriesKnown::OldTeam;
+        if is_old && self.page == Page::ProjectTracking {
+            self.load_project_entries()
+        } else {
+            Task::none()
+        }
     }
 
     /// Moves the page by `years` and loads the entries of that year.
@@ -310,7 +337,8 @@ impl EasyHarvest {
         match result {
             Ok(entries) => {
                 self.project_tracking.entries = entries;
-                self.project_tracking.entries_year = Some(self.project_tracking.year);
+                self.project_tracking.entries_known =
+                    EntriesKnown::Year(self.project_tracking.year);
                 self.project_tracking.entries_failed = None;
                 self.recompute_project_tracking_summaries();
             }

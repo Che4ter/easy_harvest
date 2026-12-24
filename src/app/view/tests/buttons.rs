@@ -4,6 +4,7 @@ use iced::{Rectangle, Size, window};
 
 use crate::app::drawn::{Picture, draw};
 use crate::app::harvest_stub::{NOBODY, connected};
+use crate::app::project_tracking::EntriesKnown;
 use crate::app::tests::team_member;
 use crate::app::{
     EasyHarvest, ExtraVacationMsg, Message, Page, PensumMsg, Person, StatsMsg, TeamMsg,
@@ -49,7 +50,8 @@ async fn a_button_on_a_card_has_a_visible_border() {
         .budgets
         .budgets_for_mut(app.project_tracking.year)
         .push(budget);
-    app.project_tracking.entries_year = Some(app.project_tracking.year);
+    let year = app.project_tracking.year;
+    app.project_tracking.entries_known = EntriesKnown::Year(year);
     app.recompute_project_tracking_summaries();
     app.settings.holiday_task_ids = vec![99];
     for msg in [

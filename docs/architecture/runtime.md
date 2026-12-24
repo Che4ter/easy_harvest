@@ -269,7 +269,8 @@ a member who is gone would bring them back. Whoever changes something for a memb
 `is_still_in_team` first (`src/app/team/removed.rs`), which takes over the team file. When the
 member is gone, their form closes, their requests stop and the banner says that nothing was changed
 for them. The answer of a carryover job is dropped without a message. Viewing a member who is gone
-ends.
+ends. The hours on the Projects page were counted for the old team, so they go too, also those on
+their way; an open page asks for them again (`follow_changed_team`).
 
 Their entry leaves the pensum history (`remove_entries_of` in `src/app/pensum.rs`) in two cases
 only: the member is removed in this app, or they were in the team this session knew and a team file
