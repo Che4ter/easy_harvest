@@ -548,7 +548,7 @@ impl EasyHarvest {
         }
         self.take_over_files_of(who);
         let today = self.now.date();
-        let corrected_since = self.pensum.corrected_since.take_if(|_| is_own);
+        let corrected_since = self.pensum.corrected_since.filter(|_| is_own);
         let saved = self.change_history_with_files(|history, files| {
             stale_years_of(history, who, corrected_since);
             remove_before_start(history, who, files);
@@ -654,6 +654,7 @@ impl EasyHarvest {
             Ok(()) => {
                 self.settle_carryover(who);
                 if who == Person::Own {
+                    self.pensum.corrected_since = None;
                     self.forget_counted(&calculated);
                 }
             }

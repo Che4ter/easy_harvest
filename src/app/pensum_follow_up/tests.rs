@@ -227,7 +227,7 @@ fn ranges(log: &Log, user: i64) -> Vec<(String, String)> {
         .collect()
 }
 
-fn mark(app: &EasyHarvest) -> Option<i32> {
+fn first_wrong_year(app: &EasyHarvest) -> Option<i32> {
     outdated_from(app, OWN)
 }
 
@@ -650,7 +650,7 @@ async fn an_error_in_the_second_of_three_leaves_two_with_the_reason() {
     assert_eq!(app.error_banner, None);
     // The first one is in a past year.
     assert_eq!(app.carryover_jobs.last_number, jobs + 1);
-    assert_eq!(mark(&app), None, "calculated again");
+    assert_eq!(first_wrong_year(&app), None, "calculated again");
 }
 
 /// At half the pensum the new full day is the old half day, and the other way round.
@@ -874,7 +874,7 @@ async fn a_group_corrects_only_its_own_bookings_as_they_were_listed() {
     press_group(&mut app, 1).await;
     assert_eq!(sent(&log), [patch(5, 8.2)]);
     // Only 2025 was corrected.
-    assert_eq!(mark(&app), None);
+    assert_eq!(first_wrong_year(&app), None);
     let listed = app.pensum_follow_up(OWN).unwrap();
     assert_eq!(listed.unsure.len(), 1);
     let left = ["05.08.2024", "06.08.2024 (locked in Harvest)"];
@@ -883,7 +883,11 @@ async fn a_group_corrects_only_its_own_bookings_as_they_were_listed() {
     let (_, group) = listed.unsure[0].correct.clone().unwrap();
     let correct = Message::Pensum(PensumMsg::CorrectBookings(group));
     let correction = app.update(correct.clone());
-    assert_eq!(mark(&app), Some(2024), "before anything is sent");
+    assert_eq!(
+        first_wrong_year(&app),
+        Some(2024),
+        "before anything is sent"
+    );
     let running = app.pensum_follow_up(OWN).unwrap();
     assert!(running.running.is_some());
     assert_eq!(running.unsure[0].bookings, left);
@@ -891,7 +895,7 @@ async fn a_group_corrects_only_its_own_bookings_as_they_were_listed() {
     assert_eq!(app.update(correct).units(), 0, "a second press");
     finish(&mut app, correction).await;
     assert_eq!(sent(&log)[1..], [patch(1, 2.05)]);
-    assert_eq!(mark(&app), None);
+    assert_eq!(first_wrong_year(&app), None);
 }
 
 #[tokio::test]
@@ -1227,17 +1231,21 @@ async fn the_carryover_is_calculated_again_from_the_corrected_hours() {
     assert!((days(&app) - 23.75).abs() < 1e-9, "{}", days(&app));
 
     let correction = app.update(Message::Pensum(CORRECT));
-    assert_eq!(mark(&app), Some(2024), "before anything is sent");
+    assert_eq!(
+        first_wrong_year(&app),
+        Some(2024),
+        "before anything is sent"
+    );
     assert_eq!(sent(&log), []);
     // A new job would count the old hours and store them.
     assert_eq!(app.start_carryover_job(OWN).units(), 0);
-    assert_eq!(mark(&app), Some(2024));
+    assert_eq!(first_wrong_year(&app), Some(2024));
     let (stored, _) = easy_harvest_store::pensum_history::load(dir.path());
     let stored = &stored.own.as_ref().unwrap().carryover[&2025];
     assert!(stored.stale, "also after a restart");
 
     finish(&mut app, correction).await;
-    assert_eq!(mark(&app), None);
+    assert_eq!(first_wrong_year(&app), None);
     assert!((days(&app) - 24.0).abs() < 1e-9, "{}", days(&app));
 }
 
@@ -1267,7 +1275,7 @@ async fn a_carryover_calculated_before_the_correction_does_not_count() {
     assert!(!is_known(&app));
     finish(&mut app, correction).await;
     assert!(is_known(&app));
-    assert_eq!(mark(&app), None);
+    assert_eq!(first_wrong_year(&app), None);
 }
 
 #[tokio::test]
@@ -1303,7 +1311,7 @@ async fn a_correction_in_this_year_outdates_nothing() {
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.02.2025", "80").await;
     let correction = app.update(Message::Pensum(CORRECT));
-    assert_eq!(mark(&app), None);
+    assert_eq!(first_wrong_year(&app), None);
     finish(&mut app, correction).await;
     assert_eq!(app.pensum_follow_up(OWN), None);
 }
@@ -1318,10 +1326,10 @@ async fn a_correction_ended_by_another_save_leaves_its_years_to_the_job() {
     let later = change(&mut app, OWN, "01.03.2025", "60");
     assert!(messages(correction).await.is_empty(), "stopped");
     assert_eq!(sent(&log), []);
-    assert_eq!(mark(&app), Some(2024));
+    assert_eq!(first_wrong_year(&app), Some(2024));
     assert!(app.is_carryover_updating(OWN));
     finish(&mut app, later).await;
-    assert_eq!(mark(&app), None);
+    assert_eq!(first_wrong_year(&app), None);
 }
 
 #[tokio::test]

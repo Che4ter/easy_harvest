@@ -153,7 +153,9 @@ impl EasyHarvest {
         if !self.change_history_or_warn(|history| stale_years_of(history, who, past)) {
             return Task::none();
         }
-        self.pensum.corrected_since = past;
+        // One from before that no job has counted yet stays.
+        let first = [self.pensum.corrected_since, past].into_iter().flatten();
+        self.pensum.corrected_since = first.min();
         for booking in &pressed {
             if let CorrectHours::Sure { was_full_day, .. } = booking.correct {
                 self.remember_part(booking, was_full_day, None);

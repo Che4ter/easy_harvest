@@ -319,14 +319,61 @@ async fn a_correction_keeps_its_years_stale_when_another_computer_calculated_the
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.07.2024", "80").await;
     let correction = app.update(Message::Pensum(CORRECT));
-    assert_eq!(mark(&app), Some(2024));
+    assert_eq!(first_wrong_year(&app), Some(2024));
     until_sent(&mut app, correction, &log, 1).await;
     change_on_another_computer(&app, |own| {
         own["carryover"]["2025"]["stale"] = false.into();
     });
     drop(app.update(Message::TrayToggle));
-    assert_eq!(mark(&app), Some(2024));
+    assert_eq!(first_wrong_year(&app), Some(2024));
     assert!(app.is_correcting_bookings(), "it goes on");
+}
+
+/// The other computer calculated half way again. The first job after the correction cannot save, and
+/// Harvest does not answer the second one.
+#[tokio::test]
+async fn a_job_that_fails_after_a_correction_forgets_no_year() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log, _) = harvest(&past_days(), None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.07.2024", "80").await;
+    let correction = app.update(Message::Pensum(CORRECT));
+    until_sent(&mut app, correction, &log, 1).await;
+    change_on_another_computer(&app, |own| {
+        own["carryover"]["2025"]["stale"] = false.into();
+    });
+    app.take_over_history().unwrap();
+    assert_eq!(first_wrong_year(&app), None);
+    app.pensum.follow_ups.clear();
+    let file = dir.path().join("pensum_history.json");
+    let history = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    drop(app.start_carryover_job(OWN));
+    assert!(!app.is_carryover_updating(OWN), "it could not be saved");
+    std::fs::remove_dir(&file).unwrap();
+    for _ in 0..2 {
+        std::fs::write(&file, &history).unwrap();
+        app.follow_other_computers();
+        assert_eq!(first_wrong_year(&app), Some(2024));
+        drop(app.start_carryover_job(OWN));
+        assert!(app.is_carryover_updating(OWN));
+        let number = app.carryover_jobs.last_number;
+        drop(app.on_carryover_computed(OWN, number, Err("no cake".into())));
+    }
+}
+
+/// No job has counted the correction of 2023 yet.
+#[tokio::test]
+async fn another_correction_forgets_no_earlier_year() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _, _) = harvest(&past_days(), None);
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.07.2024", "80").await;
+    app.pensum.corrected_since = Some(2023);
+    drop(app.update(Message::Pensum(CORRECT)));
+    assert!(app.is_correcting_bookings());
+    assert_eq!(app.pensum.corrected_since, Some(2023));
 }
 
 /// The bookings are older than last year, which every job counts again. Here a save can come before
@@ -390,7 +437,7 @@ async fn a_change_of_another_computer_ends_the_correction_and_starts_the_job() {
     });
     drop(app.update(Message::TrayToggle));
     assert!(!app.is_correcting_bookings());
-    assert_eq!(mark(&app), Some(2024));
+    assert_eq!(first_wrong_year(&app), Some(2024));
     assert!(app.is_carryover_updating(OWN));
 }
 
@@ -429,7 +476,7 @@ async fn a_correction_that_is_out_of_date_reads_nothing_more() {
         .count();
     assert_eq!(read, 0);
     assert!(!app.is_correcting_bookings());
-    assert_eq!(mark(&app), None, "the job ran");
+    assert_eq!(first_wrong_year(&app), None, "the job ran");
 }
 
 /// Each answer asks for the next request, so what is under way is more than the running task.
