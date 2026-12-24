@@ -577,13 +577,12 @@ pub(crate) struct BudgetPreview {
     pub remaining_after: f64,
 }
 
-/// Budgets covering `(project_id, task_id)`: managed/personal cards (personal
+/// Budgets covering `project_id`: managed/personal cards (personal
 /// only once their own hours have loaded) and manual budgets of the page's
 /// year. Returns the one with the least room left after adding `delta` hours.
 pub(crate) fn budget_preview(
     state: &ProjectTrackingPageState,
     project_id: i64,
-    task_id: i64,
     delta: f64,
 ) -> Option<BudgetPreview> {
     let managed = state
@@ -602,7 +601,6 @@ pub(crate) fn budget_preview(
         .summaries
         .iter()
         .filter(|s| s.budget.project_ids.contains(&project_id))
-        .filter(|s| s.budget.task_ids.is_empty() || s.budget.task_ids.contains(&task_id))
         .map(|s| (s.budget.name.clone(), s.budget.budget_hours, s.used_hours));
     managed
         .chain(manual)

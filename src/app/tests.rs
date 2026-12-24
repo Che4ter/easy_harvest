@@ -155,27 +155,6 @@ fn budget_summary_no_matching_entries() {
 }
 
 #[test]
-fn budget_summary_task_id_filtering() {
-    use easy_harvest_core::state::project_budgets::ProjectBudget;
-
-    let budgets = vec![ProjectBudget {
-        id: 1,
-        name: "Filtered".into(),
-        budget_hours: 100.0,
-        project_ids: vec![10],
-        task_ids: vec![1], // only task 1
-        scope: BudgetScope::default(),
-    }];
-    let entries = vec![
-        make_entry(1, 10, 1, 5.0, false), // matches
-        make_entry(2, 10, 2, 8.0, false), // wrong task, excluded
-    ];
-    let summaries = compute_budget_summaries(&budgets, &entries, Some(1));
-    assert_eq!(summaries.len(), 1);
-    assert!((summaries[0].used_hours - 5.0).abs() < f64::EPSILON);
-}
-
-#[test]
 fn budget_summary_multiple_budgets() {
     use easy_harvest_core::state::project_budgets::ProjectBudget;
 
@@ -3072,10 +3051,10 @@ fn budget_preview_picks_tightest_budget_and_flags_overrun() {
     edu.personal = true;
     app.project_tracking.managed.push(edu);
 
-    let p = budget_preview(&app.project_tracking, 42, 1, 70.0).unwrap();
+    let p = budget_preview(&app.project_tracking, 42, 70.0).unwrap();
     assert_eq!(p.remaining_after, -10.0);
-    assert!(budget_preview(&app.project_tracking, 7, 1, 1.0).is_none());
-    assert!(budget_preview(&app.project_tracking, 99, 1, 1.0).is_none());
+    assert!(budget_preview(&app.project_tracking, 7, 1.0).is_none());
+    assert!(budget_preview(&app.project_tracking, 99, 1.0).is_none());
 }
 
 #[test]

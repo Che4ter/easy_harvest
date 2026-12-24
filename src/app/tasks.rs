@@ -618,13 +618,9 @@ pub(super) fn compute_budget_summaries(
                 .collect();
             let used_hours: f64 = counted
                 .iter()
-                .filter(|e| budget.task_ids.is_empty() || budget.task_ids.contains(&e.task.id))
                 // The sum of nothing would be -0, which reads "-0%".
                 .fold(0.0, |sum, e| sum + e.hours);
-            let task_filter: Option<std::collections::HashSet<i64>> =
-                (!budget.task_ids.is_empty()).then(|| budget.task_ids.iter().copied().collect());
-            let split =
-                compute_person_split(&counted, task_filter.as_ref(), None, current_user_id, 4);
+            let split = compute_person_split(&counted, None, None, current_user_id, 4);
             let remaining_hours = budget.budget_hours - used_hours;
             let pct_used = if budget.budget_hours > 0.0 {
                 used_hours / budget.budget_hours

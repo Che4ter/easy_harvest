@@ -1214,7 +1214,7 @@ fn status_badge(label: &str, color: Color) -> Element<'static, Message> {
 /// Remaining budget of the selected project under the picker, with a live
 /// warning once the typed hours would push it over.
 fn budget_preview_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'a, Message> {
-    let Some((project_id, task_id)) = form.selected_project_key else {
+    let Some((project_id, _)) = form.selected_project_key else {
         return Space::new().into();
     };
     let typed = super::parse_hours(&form.hours_input)
@@ -1225,8 +1225,7 @@ fn budget_preview_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Eleme
         Some((pid, hours)) if pid == project_id => typed - hours,
         _ => typed,
     };
-    let Some(p) = crate::app::budget_preview(&state.project_tracking, project_id, task_id, delta)
-    else {
+    let Some(p) = crate::app::budget_preview(&state.project_tracking, project_id, delta) else {
         return Space::new().into();
     };
     let left_now = p.budget_hours - p.used_hours;
