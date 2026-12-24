@@ -14,7 +14,7 @@ const THEIR_DAY: &str =
 const NO_START: &str = "No start day: nothing is carried over for this person. Enter the day they started, or 1 January of this year.";
 
 /// The settings of a team lead with Wheatley in the team.
-fn with_wheatley(dir: &std::path::Path) -> EasyHarvest {
+pub(super) fn with_wheatley(dir: &std::path::Path) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
     app.page = Page::Settings;
     app.settings.team_lead_mode = true;

@@ -23,7 +23,7 @@ pub(super) fn fonts() -> RwLockWriteGuard<'static, FontSystem> {
     fonts
 }
 
-async fn new_renderer() -> iced::Renderer {
+pub(super) async fn new_renderer() -> iced::Renderer {
     drop(fonts());
     let renderer = iced::Renderer::new(FONT_REGULAR, Pixels(16.0), Some("tiny-skia"));
     renderer.await.unwrap()

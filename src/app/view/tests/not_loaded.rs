@@ -19,15 +19,15 @@ const PAGES: [Case; 3] = [
     (Page::Billable, billable, "No entries for this period."),
 ];
 
-fn day(app: &EasyHarvest, entries: Entries) -> Message {
+pub(super) fn day(app: &EasyHarvest, entries: Entries) -> Message {
     entry_msg(EntryMsg::Loaded(app.entries_gen, entries))
 }
 
-fn vacation(app: &EasyHarvest, entries: Entries) -> Message {
+pub(super) fn vacation(app: &EasyHarvest, entries: Entries) -> Message {
     Message::Vacation(VacationMsg::EntriesLoaded(app.vacation_gen, entries))
 }
 
-fn billable(app: &EasyHarvest, entries: Entries) -> Message {
+pub(super) fn billable(app: &EasyHarvest, entries: Entries) -> Message {
     Message::Billable(BillableMsg::EntriesLoaded(app.billable_gen, entries))
 }
 
@@ -44,7 +44,7 @@ fn says(texts: &[String], wanted: &str) -> bool {
     texts.iter().any(|text| text == wanted)
 }
 
-fn opened(dir: &std::path::Path, page: &Page) -> EasyHarvest {
+pub(super) fn opened(dir: &std::path::Path, page: &Page) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
     app.settings.holiday_task_ids = vec![1];
     app.settings.total_holiday_days_per_year = 25;

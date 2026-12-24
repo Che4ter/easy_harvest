@@ -24,6 +24,7 @@ mod balance;
 mod change_links;
 mod figures;
 mod folder_page;
+mod gallery;
 mod last_page;
 mod notices;
 mod other_account;

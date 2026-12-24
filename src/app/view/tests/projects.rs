@@ -12,7 +12,7 @@ use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 const REASON: &str = "The server did not answer in time.";
 
 /// A budget of 40 hours, `spent` of them used as far as Harvest or the app has said so far.
-fn budget(project_id: i64, spent: f64, personal: bool) -> ManagedBudget {
+pub(super) fn budget(project_id: i64, spent: f64, personal: bool) -> ManagedBudget {
     ManagedBudget {
         project_id,
         project_name: format!("Test Chamber {project_id}"),
@@ -26,14 +26,14 @@ fn budget(project_id: i64, spent: f64, personal: bool) -> ManagedBudget {
     }
 }
 
-fn projects_page(dir: &std::path::Path, managed: Vec<ManagedBudget>) -> EasyHarvest {
+pub(super) fn projects_page(dir: &std::path::Path, managed: Vec<ManagedBudget>) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
     app.page = Page::ProjectTracking;
     app.project_tracking.managed = managed;
     app
 }
 
-fn manual_budget(app: &mut EasyHarvest) {
+pub(super) fn manual_budget(app: &mut EasyHarvest) {
     let year = app.project_tracking.year;
     app.project_tracking
         .budgets

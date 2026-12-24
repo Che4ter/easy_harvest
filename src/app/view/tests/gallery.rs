@@ -1,0 +1,283 @@
+//! The pages behind the tabs for `scripts/gallery.sh`.
+
+use super::member_card::with_wheatley;
+use super::not_loaded::{self, opened};
+use super::projects::{budget, manual_budget, projects_page};
+use super::team::team_page;
+use super::*;
+use crate::app::gallery::{folder, save, save_after};
+use crate::app::harvest_stub::entry_msg;
+use crate::app::tests::{zero_balance, zero_holiday_stats};
+use crate::app::{
+    BillableMsg, EntryMsg, ExtraVacationMsg, PensumMsg, Person, ProjectTrackingMsg, SettingsMsg,
+    StatsMsg, VacationMsg, WorkDayMsg,
+};
+use easy_harvest_core::budget_split::{PersonSplit, Segment};
+use easy_harvest_core::state::project_tracking_layout::CardKey;
+use easy_harvest_core::state::templates::EntryTemplate;
+use easy_harvest_core::stats::MonthSummary;
+
+const STUCK: &str = "The lift is stuck.";
+
+fn two_entries() -> Vec<easy_harvest_core::models::TimeEntry> {
+    let mut entries = vec![
+        entry(1, "2025-01-15", 1.5, 1, false),
+        entry(2, "2025-01-15", 2.25, 1, false),
+    ];
+    entries[1].notes = Some("The cake is a lie. ".repeat(8));
+    entries
+}
+
+fn template() -> EntryTemplate {
+    EntryTemplate {
+        label: "Turret QA".into(),
+        project_id: 10,
+        task_id: 1,
+        hours: "1:30".into(),
+        notes: "Are you still there?".into(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_day() {
+    let dir = folder("day");
+    let mut app = opened(dir.path(), &Page::Day);
+    save(&app, "day-loading").await;
+    let failed = not_loaded::day(&app, Err(STUCK.into()));
+    save_after(&mut app, "day-not-loaded", [failed]).await;
+    let none = not_loaded::day(&app, Ok(Vec::new()));
+    save_after(&mut app, "day-empty", [none]).await;
+    let two = not_loaded::day(&app, Ok(two_entries()));
+    save_after(&mut app, "day", [two]).await;
+
+    let day = |msg| Message::WorkDay(msg);
+    save_after(&mut app, "day-working", [day(WorkDayMsg::Start)]).await;
+    save_after(&mut app, "day-break", [day(WorkDayMsg::StartBreak)]).await;
+    let times = [WorkDayMsg::EndBreak, WorkDayMsg::End, WorkDayMsg::EditStart];
+    save_after(&mut app, "day-times", times.map(day)).await;
+    let wrong = [
+        WorkDayMsg::StartInputChanged("noon".into()),
+        WorkDayMsg::EditSave,
+    ];
+    save_after(&mut app, "day-times-wrong", wrong.map(day)).await;
+    drop(app.update(day(WorkDayMsg::EditCancel)));
+
+    let nav = |msg| Message::Nav(msg);
+    save_after(&mut app, "day-picker", [nav(NavMsg::DatePickerToggle)]).await;
+    drop(app.update(nav(NavMsg::DatePickerToggle)));
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_entry_form() {
+    let dir = folder("entry-form");
+    let mut app = opened(dir.path(), &Page::Day);
+    app.templates.entries = vec![template(), template()];
+    let mut entries = two_entries();
+    entries[0].is_running = true;
+    let loaded = not_loaded::day(&app, Ok(entries));
+    save_after(&mut app, "entry-running", [loaded]).await;
+    let delete = [EntryMsg::DeleteRequest(1)];
+    save_after(&mut app, "entry-delete", delete.map(entry_msg)).await;
+    let show = [EntryMsg::DeleteCancel, EntryMsg::ShowForm];
+    save_after(&mut app, "entry-form", show.map(entry_msg)).await;
+    let search = [EntryMsg::ProjectQueryChanged("Al".into())];
+    save_after(&mut app, "entry-form-search", search.map(entry_msg)).await;
+    let wrong = [
+        EntryMsg::ProjectSelected(0),
+        EntryMsg::HoursChanged("cake".into()),
+        EntryMsg::Submit,
+    ];
+    save_after(&mut app, "entry-form-wrong", wrong.map(entry_msg)).await;
+    let edit = [EntryMsg::CancelForm, EntryMsg::Edit(2)];
+    save_after(&mut app, "entry-edit", edit.map(entry_msg)).await;
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_notices() {
+    let dir = folder("notices");
+    let mut app = connected(dir.path(), NOBODY);
+    app.token_notice = Some("The store is locked.".into());
+    app.old_token_notice = Some("Create a new token.".into());
+    app.error_banner = Some("The entry was not saved.".into());
+    app.clock = Clock::FixedIn(app.now_stamp, Zone::unknown());
+    app.refresh_now();
+    let tag = || "v9.0.0".to_owned();
+    for (name, state) in [
+        (
+            "available",
+            UpdateState::Available {
+                tag: tag(),
+                assets: None,
+            },
+        ),
+        ("by-hand", UpdateState::AvailableByHand { tag: tag() }),
+        (
+            "restart",
+            UpdateState::InstalledNeedsManualRestart {
+                tag: tag(),
+                reason: STUCK.into(),
+            },
+        ),
+    ] {
+        app.update_state = state;
+        save(&app, &format!("notices-{name}")).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_vacation() {
+    let dir = folder("vacation");
+    let mut app = opened(dir.path(), &Page::Vacation);
+    save(&app, "vacation-loading").await;
+    let failed = not_loaded::vacation(&app, Err(STUCK.into()));
+    save_after(&mut app, "vacation-not-loaded", [failed]).await;
+
+    let days = ["2025-01-02", "2025-01-03", "2025-06-02", "2025-06-03"];
+    let mut app = with_entries(dir.path(), &days);
+    app.page = Page::Vacation;
+    save(&app, "vacation").await;
+    let form = [VacationMsg::ShowForm, VacationMsg::DayTypeHalf];
+    save_after(&mut app, "vacation-form", form.map(Message::Vacation)).await;
+    let wrong = [
+        VacationMsg::FromChanged("soon".into()),
+        VacationMsg::FormSubmit,
+    ];
+    save_after(
+        &mut app,
+        "vacation-form-wrong",
+        wrong.map(Message::Vacation),
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_overtime() {
+    let dir = folder("overtime");
+    let mut app = opened(dir.path(), &Page::Stats);
+    save(&app, "overtime-loading").await;
+    let months = [(1, 90.0, 82.0), (2, 150.5, 164.0)];
+    let months = months.map(|(month, total_hours, expected_hours)| MonthSummary {
+        month,
+        total_hours,
+        expected_hours,
+        balance_hours: total_hours - expected_hours,
+    });
+    let answer = Ok((zero_balance(), zero_holiday_stats(), months.into()));
+    let loaded = StatsMsg::Loaded(app.stats_gen, answer);
+    save_after(&mut app, "overtime", [Message::Stats(loaded)]).await;
+    let form = [StatsMsg::ShowAdjForm];
+    save_after(&mut app, "overtime-form", form.map(Message::Stats)).await;
+    let wrong = [
+        StatsMsg::AdjHoursChanged("cake".into()),
+        StatsMsg::AdjSubmit,
+    ];
+    save_after(&mut app, "overtime-form-wrong", wrong.map(Message::Stats)).await;
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_billable() {
+    let dir = folder("billable");
+    let mut app = opened(dir.path(), &Page::Billable);
+    save(&app, "billable-loading").await;
+    let loaded = not_loaded::billable(&app, Ok(two_entries()));
+    save_after(&mut app, "billable", [loaded]).await;
+    let month = [BillableMsg::MonthSelected(1)];
+    save_after(&mut app, "billable-month", month.map(Message::Billable)).await;
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_projects() {
+    let dir = folder("projects");
+    let managed = vec![
+        budget(17, 10.0, false),
+        budget(18, 45.0, false),
+        budget(19, 0.0, true),
+    ];
+    let mut app = projects_page(dir.path(), managed);
+    manual_budget(&mut app);
+    save(&app, "projects-loading").await;
+    let people = [("Chell", 6.0), ("GLaDOS", 4.0)];
+    let segments = (11..).zip(people).map(|(id, (name, hours))| Segment {
+        user_id: Some(id),
+        label: name.into(),
+        hours,
+    });
+    let split = PersonSplit {
+        segments: segments.collect(),
+        approximate: true,
+    };
+    let r#gen = app.managed_budgets_gen;
+    let answers = [
+        ProjectTrackingMsg::SplitLoaded(r#gen, 17, Ok(split)),
+        ProjectTrackingMsg::SplitLoaded(r#gen, 18, Err(STUCK.into())),
+    ];
+    let send = Message::ProjectTracking;
+    save_after(&mut app, "projects", answers.map(send)).await;
+    let hide = [
+        ProjectTrackingMsg::HideCard(CardKey::Harvest(18)),
+        ProjectTrackingMsg::ToggleShowHidden,
+    ];
+    save_after(&mut app, "projects-hidden", hide.map(send)).await;
+    let form = [
+        ProjectTrackingMsg::ShowForm,
+        ProjectTrackingMsg::ProjectQueryChanged("Al".into()),
+    ];
+    save_after(&mut app, "projects-form", form.map(send)).await;
+    let wrong = [
+        ProjectTrackingMsg::ProjectSelected(10),
+        ProjectTrackingMsg::FormSubmit,
+    ];
+    save_after(&mut app, "projects-form-wrong", wrong.map(send)).await;
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_team() {
+    let dir = folder("team");
+    save(&team_page(dir.path(), &[]), "team-empty").await;
+    let team = [("Chell", 16.8), ("Wheatley", -46.0), ("GLaDOS", 1184.0)];
+    let mut app = team_page(dir.path(), &team);
+    save(&app, "team").await;
+    let start = [TeamMsg::ImpersonationStart(11)];
+    save_after(&mut app, "team-impersonated", start.map(Message::Team)).await;
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_settings() {
+    let dir = folder("settings");
+    let mut app = settings_page(dir.path());
+    save(&app, "settings").await;
+    let send = Message::Settings;
+    let wrong = [
+        SettingsMsg::TemplateAddOpen,
+        SettingsMsg::TemplateAddSave,
+        SettingsMsg::CarryoverYearChanged("cake".into()),
+        SettingsMsg::CarryoverSave,
+        SettingsMsg::WeeklyHoursChanged("cake".into()),
+        SettingsMsg::SaveProfile,
+    ];
+    save_after(&mut app, "settings-wrong", wrong.map(send)).await;
+    app.client = None;
+    app.update_state = UpdateState::SwitchedOff;
+    save(&app, "settings-disconnected").await;
+
+    let mut app = with_wheatley(dir.path());
+    app.templates.entries = vec![template(), template()];
+    save(&app, "settings-team").await;
+    let member = [
+        Message::Team(TeamMsg::AdjShowForm(9)),
+        Message::Pensum(PensumMsg::AddOpen(Person::Member(9))),
+    ];
+    save_after(&mut app, "settings-team-forms", member).await;
+    let extra = ExtraVacationMsg::Open(Person::Member(9));
+    let extra = [Message::ExtraVacation(extra)];
+    save_after(&mut app, "settings-team-extra", extra).await;
+}

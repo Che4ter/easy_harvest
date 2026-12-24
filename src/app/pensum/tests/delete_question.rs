@@ -15,8 +15,8 @@ use iced::{Padding, Rectangle};
 const LONG: &str = "Ten years of watching ten thousand test subjects, most of them asleep, without a single day off";
 
 /// A list with two entries, 0 and 1, on the page where they are shown.
-struct List {
-    name: &'static str,
+pub(super) struct List {
+    pub(super) name: &'static str,
     page: Page,
     who: Person,
     /// What the button says that asks.
@@ -26,7 +26,7 @@ struct List {
     left: fn(&EasyHarvest) -> usize,
 }
 
-fn lists() -> [List; 8] {
+pub(super) fn lists() -> [List; 8] {
     [
         List {
             name: "extra vacation days",
@@ -121,7 +121,7 @@ fn place_of(id: u64) -> usize {
 }
 
 /// The page of `list` in a folder where every list has two entries in 2025.
-fn opened(dir: &Path, list: &List) -> EasyHarvest {
+pub(super) fn opened(dir: &Path, list: &List) -> EasyHarvest {
     let adjustment =
         |id| serde_json::json!({ "id": id, "date": "2025-01-10", "hours": 1.0, "reason": LONG });
     let adjustments =
@@ -178,7 +178,7 @@ fn opened(dir: &Path, list: &List) -> EasyHarvest {
     app
 }
 
-fn ask(app: &mut EasyHarvest, list: &List, id: u64) {
+pub(super) fn ask(app: &mut EasyHarvest, list: &List, id: u64) {
     let question = PensumMsg::DeleteAsk(list.who, (list.entry)(id));
     send(app, Message::Pensum(question));
 }

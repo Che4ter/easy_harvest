@@ -44,6 +44,8 @@ mod empty_years;
 mod entries;
 mod entry_save;
 #[cfg(test)]
+mod gallery;
+#[cfg(test)]
 mod harvest_stub;
 mod late_booking;
 mod leaving;

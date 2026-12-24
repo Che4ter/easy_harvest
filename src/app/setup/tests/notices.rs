@@ -9,7 +9,7 @@ const WAITS: &str = "Saving your entry. The app closes when it is done.";
 const NO_LOG: &str = "There is no log file: the system names no folder for it.";
 
 /// The setup with a change under way and the wish to quit, without a time zone or a log.
-fn with_every_notice(app: &mut EasyHarvest) {
+pub(super) fn with_every_notice(app: &mut EasyHarvest) {
     app.window_id = Some(iced::window::Id::unique());
     app.window.tray_available = false;
     let _change = app.before_leaving(Change::Entry, Task::none());
@@ -20,7 +20,7 @@ fn with_every_notice(app: &mut EasyHarvest) {
 }
 
 /// Every page with its main button.
-async fn pages(computer: &Computer) -> (EasyHarvest, [(SetupStep, &'static str); 5]) {
+pub(super) async fn pages(computer: &Computer) -> (EasyHarvest, [(SetupStep, &'static str); 5]) {
     let mut app = computer.at_work(&computer.root.path().join("Portal")).await;
     send(&mut app, SetupMsg::FitsMe).await;
     say_before(&mut app, "0", "0").await;

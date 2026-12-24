@@ -17,7 +17,7 @@ const BAR: &str = "Easy Harvest does not know from when to count. Without that n
 const USED: &str = "The app has used these values until now.";
 const FOLDER: &str = "These values are from the settings in this folder. If somebody else used them, enter your own.";
 const EARLIER: &str = "Earlier years are not calculated any more.";
-const CHRISTMAS: (i32, u32, u32) = (2026, 12, 23);
+pub(super) const CHRISTMAS: (i32, u32, u32) = (2026, 12, 23);
 const JANUARY: (i32, u32, u32) = (2027, 1, 4);
 const PAGES: [Page; 8] = [
     Page::Day,
@@ -31,11 +31,11 @@ const PAGES: [Page; 8] = [
 ];
 
 /// What v1.13.0 calculated into 2026 at 80 %: 17.6 h and 10 days.
-const CALCULATED: &str = r#""2025": { "holiday_hours": 13.12, "overtime_hours": 5.5, "is_user_defined": false },
+pub(super) const CALCULATED: &str = r#""2025": { "holiday_hours": 13.12, "overtime_hours": 5.5, "is_user_defined": false },
     "2026": { "holiday_hours": 65.6, "overtime_hours": 17.6, "is_user_defined": false }"#;
 
 /// A folder as v1.13.0 leaves it, without a first work day.
-fn write_old_folder(dir: &Path, share: f64, carryover: &str) {
+pub(super) fn write_old_folder(dir: &Path, share: f64, carryover: &str) {
     std::fs::create_dir_all(dir).unwrap();
     let settings = format!(
         r#"{{
@@ -52,7 +52,7 @@ fn write_old_folder(dir: &Path, share: f64, carryover: &str) {
 }
 
 /// A computer of Chell, who has booked 80 % of every year with a few hours more, and 5 days off.
-fn computer_with_bookings() -> Computer {
+pub(super) fn computer_with_bookings() -> Computer {
     let computer = Computer::new().connected();
     let part = hours(41.0, 80.0);
     let mut entries = Vec::new();
@@ -67,7 +67,7 @@ fn computer_with_bookings() -> Computer {
 }
 
 /// The app in `dir` on `day`, with everything a start loads.
-async fn on(computer: &mut Computer, dir: &Path, day: (i32, u32, u32)) -> EasyHarvest {
+pub(super) async fn on(computer: &mut Computer, dir: &Path, day: (i32, u32, u32)) -> EasyHarvest {
     computer.day = d(day.0, day.1, day.2);
     let mut app = computer.begin(dir, true);
     assert_eq!((app.setup.step, &app.page), (None, &Page::Day));

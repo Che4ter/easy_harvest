@@ -13,6 +13,7 @@ use easy_harvest_core::models::TimeEntry;
 use iced::{Rectangle, Size, window};
 
 mod access;
+mod gallery;
 mod loading;
 mod people;
 

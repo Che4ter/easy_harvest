@@ -7,7 +7,7 @@ use crate::app::tests::{team_member, zero_balance, zero_holiday_stats};
 use crate::app::{EasyHarvest, Page, TeamMemberStats, window_settings};
 
 /// A team lead looks at Aperture Science: a name and the overtime of each member.
-fn team_page(dir: &std::path::Path, members: &[(&str, f64)]) -> EasyHarvest {
+pub(super) fn team_page(dir: &std::path::Path, members: &[(&str, f64)]) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
     app.page = Page::Team;
     app.settings.team_lead_mode = true;
