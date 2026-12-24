@@ -138,7 +138,11 @@ one in a file is ignored. The first work day and the full-time week moved into t
   has read.
 
 **A deliberate change without a first work day.** The calculation then begins with the first known carryover.
-Before, another full-time week or first work day never changed that one. Now it stays in two cases: when it was
-taken over from an older version, because nobody knows what it began with, and when it was calculated with a
-start day that is not known any more, because without one the year would be calculated from 1 January. Any other
-one follows: it was calculated from 1 January before too, and a typed carryover before it counts again.
+Before, another full-time week or first work day never changed that one. Now only one that was taken over from
+an older version stays, because nobody knows what it began with. One that was calculated here follows, and a
+typed carryover before it counts again.
+
+**A start day that is lost** (the lead empties the field, or an older version writes its settings back). A year
+that began with it would now be calculated from 1 January, and the months before the person came would count as
+missed work. So nothing calculates it, not even "Recalculate All", which did before. It stays as it is until a
+start day is known again; the years after it build on it. A figure typed for that year stays the same way.

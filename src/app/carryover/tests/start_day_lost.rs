@@ -3,7 +3,8 @@
 
 use super::any_order::edit_file;
 use super::late_files::started;
-use super::two_computers::carried;
+use super::two_computers::{adjust, carried, reduce};
+use super::typed_days::save_in_form;
 use super::*;
 
 const JULY: (i32, u32, u32) = (2021, 7, 1);
@@ -23,6 +24,16 @@ fn harvest() -> String {
     });
     let answers: BTreeMap<_, _> = years.collect();
     stub(move |request, _| answers[&asked(request).1].clone()).0
+}
+
+/// v1.13.0 had read the files before the start day was entered here, and saves them.
+fn lose_the_start_day(dir: &Path) {
+    edit_file(dir, "settings.json", |settings| {
+        settings["first_work_day"] = serde_json::Value::Null;
+    });
+    edit_file(dir, "team_settings.json", |team| {
+        team["members"][0]["first_work_day"] = serde_json::Value::Null;
+    });
 }
 
 /// Everyone since July 2021 with all years calculated and saved.
@@ -76,24 +87,107 @@ async fn the_figures_of_a_member_stay_when_the_lead_empties_the_start_day() {
     assert_figures(&app, SAM, SINCE_JULY);
 }
 
-/// v1.13.0 had read the files before the start day was entered here, and saves them.
 #[tokio::test]
 async fn the_figures_stay_when_an_older_version_writes_files_without_the_start_day() {
     let dir = tempfile::tempdir().unwrap();
     let url = harvest();
     let mut app = since_july(dir.path(), &url).await;
-    edit_file(dir.path(), "settings.json", |settings| {
-        settings["first_work_day"] = serde_json::Value::Null;
-    });
-    edit_file(dir.path(), "team_settings.json", |team| {
-        team["members"][0]["first_work_day"] = serde_json::Value::Null;
-    });
+    lose_the_start_day(dir.path());
     look(&mut app).await;
     let app_after_start = started(dir.path(), &url, d(2025, 1, 16)).await;
     for app in [app, app_after_start] {
         for who in BOTH {
             assert_eq!(app.first_work_day(who), None);
             assert_figures(&app, who, SINCE_JULY);
+        }
+    }
+}
+
+/// The entry says what Chell brought along on the day she began.
+#[tokio::test]
+async fn the_figures_stay_when_the_entry_typed_for_the_start_year_is_lost_with_the_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = harvest();
+    let mut app = since_july(dir.path(), &url).await;
+    let job = save_in_form(&mut app, 2021, 2.0);
+    finish(&mut app, job).await;
+    let more = SINCE_JULY.map(|(days, hours)| (days + 2.0, hours + 9.0));
+    assert_figures(&app, Person::Own, more);
+    lose_the_start_day(dir.path());
+    edit_file(dir.path(), "settings.json", |settings| {
+        settings["carryover"] = serde_json::json!({});
+    });
+    look(&mut app).await;
+    let after_start = started(dir.path(), &url, d(2025, 1, 16)).await;
+    for app in [app, after_start] {
+        assert_figures(&app, Person::Own, more);
+    }
+}
+
+/// Last year is calculated at every start.
+#[tokio::test]
+async fn the_figure_of_someone_who_began_last_year_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = harvest();
+    let mut app = since_july(dir.path(), &url).await;
+    let first = Some(d(2024, 7, 1));
+    app.settings.first_work_day = first;
+    app.save_settings().unwrap();
+    let job = app.set_member_first_work_day(9, first);
+    finish(&mut app, job).await;
+    calculate(&mut app, Person::Own).await;
+    let before = BOTH.map(|who| carried(&app, who)[3]);
+    lose_the_start_day(dir.path());
+    look(&mut app).await;
+    let after_start = started(dir.path(), &url, d(2025, 1, 16)).await;
+    for app in [app, after_start] {
+        assert_eq!(BOTH.map(|who| carried(&app, who)[3]), before);
+    }
+}
+
+/// What changed in the first year waits for the start day; the years after it are calculated.
+#[tokio::test]
+async fn changes_without_the_start_day_leave_its_year_until_it_is_back() {
+    type Change = fn(&mut EasyHarvest, &Path, Person);
+    let changes: [(Change, f64); 3] = [
+        (|app, dir, who| adjust(app, dir, who, 2021), 200.0),
+        (
+            |app, _, who| change(app, who, |person| reduce(person, 2021)),
+            0.0,
+        ),
+        (|app, _, who| drop(app.on_carryover_reset(who)), 0.0),
+    ];
+    let url = harvest();
+    for who in BOTH {
+        for (n, (change, added)) in changes.into_iter().enumerate() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = since_july(dir.path(), &url).await;
+            lose_the_start_day(dir.path());
+            look(&mut app).await;
+            change(&mut app, dir.path(), who);
+            calculate(&mut app, who).await;
+            assert_eq!(carried(&app, who)[0].1.round(), 1.0, "{who:?} {n}");
+
+            let first = Some(d(JULY.0, JULY.1, JULY.2));
+            app.settings.first_work_day = first;
+            app.save_settings().unwrap();
+            let job = app.set_member_first_work_day(9, first);
+            finish(&mut app, job).await;
+            calculate(&mut app, who).await;
+            let end = carried(&app, who);
+            let job = app.on_carryover_reset(who);
+            finish(&mut app, job).await;
+            assert_figures(&app, who, end);
+            // At 80 % the hours of 2021 are more than expected.
+            let hours = end[0].1 - added;
+            assert!(
+                if n == 1 {
+                    hours > 100.0
+                } else {
+                    is_same(hours, 1.0)
+                },
+                "{who:?} {n}: {hours}"
+            );
         }
     }
 }

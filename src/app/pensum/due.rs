@@ -209,14 +209,16 @@ impl<'a> Inputs<'a> {
     }
 
     /// The past years that lead to a result a calculation may put there: no year whose result was
-    /// typed and, without a first work day, none without a result.
+    /// typed and, without a first work day, none without a result and none that began with one.
     fn past_years(&self, this_year: i32) -> impl Iterator<Item = i32> {
         let results = &self.person.carryover;
         let first = self.computed_for.first_work_day.map(Date::year);
         let first_known = results.keys().next().map(|into| into - 1);
         (first.or(first_known).unwrap_or(this_year)..this_year).filter(move |year| {
             let into = year + 1;
-            !self.typed.contains(&into) && (first.is_some() || results.contains_key(&into))
+            !self.typed.contains(&into)
+                && (first.is_some() || results.contains_key(&into))
+                && !self.has_lost_start(*year)
         })
     }
 
@@ -281,15 +283,20 @@ impl<'a> Inputs<'a> {
     }
 
     /// Whether the result of `year` is where the calculation begins without a first work day, and
-    /// calculated again it would lose what it was built on: something nobody knows, or a first work
-    /// day.
+    /// nobody knows what it was built on: calculated again, it would lose what came before.
     fn is_beginning(&self, year: i32, then: &CalculatedWith) -> bool {
         self.computed_for.first_work_day.is_none()
             && first_known_year(self.person, None, self.old) == Some(year + 1)
-            && (then.carried.is_none()
-                || then
-                    .computed_for
-                    .is_some_and(|then| then.first_work_day.is_some()))
+            && then.carried.is_none()
+    }
+
+    /// Whether the result of `year` belongs to a first work day after its 1 January that is not known
+    /// any more: calculated again, the time before that day would count as missed work.
+    fn has_lost_start(&self, year: i32) -> bool {
+        let result = self.person.carryover.get(&(year + 1));
+        let then = result.and_then(|result| result.calculated_with.as_ref()?.computed_for);
+        let start = then.and_then(|then| then.first_work_day);
+        self.computed_for.first_work_day.is_none() && start > Date::new(year, 1, 1)
     }
 }
 

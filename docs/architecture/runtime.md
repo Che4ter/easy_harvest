@@ -124,8 +124,8 @@ until somebody who knows it has calculated it again.
 
 Without a first work day the calculation begins with the first known carryover. One that was taken
 over from an older version says nothing of what came before it, so another full-time week or first
-work day leaves it as it is. So does the loss of the first work day it was calculated with. Any other
-one that was calculated here follows
+work day leaves it as it is. One that was calculated here follows. A year that began with a first work
+day that is not known any more is not calculated at all until there is one again
 ([ADR-0007](../decisions/0007-pensum-history.md), amendment 3).
 
 A carryover the user typed is an entry in the settings, in hours, with its days in the pensum
