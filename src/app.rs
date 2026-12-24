@@ -345,10 +345,7 @@ pub(crate) struct EasyHarvest {
     pub running_since: Option<RunningSince>,
     pub vacation_gen: u64,
     pub stats_gen: u64,
-    pub project_tracking_gen: u64,
-    /// Generation for managed project budget loads; separate from
-    /// `project_tracking_gen` so year switches (which reload manual entries)
-    /// don't drop managed results. Lives here, not on the Projects page
+    /// Generation for managed project budget loads. Lives here, not on the Projects page
     /// state, so it keeps counting when that state is rebuilt (disconnect,
     /// data folder change) and stale in-flight results can't match.
     pub managed_budgets_gen: u64,
@@ -566,7 +563,6 @@ impl EasyHarvest {
             running_since: None,
             vacation_gen: 0,
             stats_gen: 0,
-            project_tracking_gen: 0,
             managed_budgets_gen: 0,
             follow_up_gen: 0,
             carryover_jobs: carryover::CarryoverJobs::default(),
@@ -734,7 +730,6 @@ impl EasyHarvest {
             running_since: None,
             vacation_gen: 0,
             stats_gen: 0,
-            project_tracking_gen: 0,
             managed_budgets_gen: 0,
             follow_up_gen: 0,
             carryover_jobs: carryover::CarryoverJobs::default(),

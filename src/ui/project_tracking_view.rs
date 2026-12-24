@@ -16,15 +16,16 @@ use super::{
     stacked_progress_bar, toggle_active_style, toggle_inactive_style, unseen_badge,
 };
 use crate::app::{
-    BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad, Message, Person,
-    ProjectTrackingMsg, SplitState, managed_card_title, without_full_stop,
+    BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad, Message, Page,
+    Person, ProjectTrackingMsg, SplitState, managed_card_title, without_full_stop,
 };
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit, Segment};
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let pt = &state.project_tracking;
     let year = pt.year;
-    let any_loading = state.loading || pt.managed_load == ManagedLoad::Loading;
+    let any_loading =
+        state.is_loading(&Page::ProjectTracking) || pt.managed_load == ManagedLoad::Loading;
 
     let year_row = row![
         nav_arrow_btn("‹").on_press(Message::ProjectTracking(ProjectTrackingMsg::YearPrev)),
@@ -256,7 +257,7 @@ fn card(state: &EasyHarvest, key: CardKey, place: Place) -> Option<Element<'_, M
                 b.id,
                 &b.name,
                 b.budget_hours,
-                if state.loading {
+                if state.is_loading(&Page::ProjectTracking) {
                     Hours::Loading
                 } else {
                     Hours::Missing(pt.entries_failed.as_deref())

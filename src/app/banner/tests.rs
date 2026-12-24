@@ -51,10 +51,9 @@ const CAUSES: [Cause; 11] = [
     }),
     (
         "Could not load the hours of your manual budgets: ",
-        |app, r| {
+        |_, r| {
             let answer = r.map(|()| Vec::new());
-            let r#gen = app.project_tracking_gen;
-            Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(r#gen, answer))
+            Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(answer))
         },
     ),
     ("Could not load the budgets of your projects: ", |app, r| {

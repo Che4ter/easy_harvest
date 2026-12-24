@@ -356,7 +356,7 @@ impl EasyHarvest {
         self.vacation_gen += 1;
         self.account_requests.reads.stop(AccountRequest::Billable);
         self.stats_gen += 1;
-        self.project_tracking_gen += 1;
+        self.account_requests.reads.stop(AccountRequest::Projects);
         self.managed_budgets_gen += 1;
         self.carryover_jobs.stop_all();
         if self.client.is_none() {

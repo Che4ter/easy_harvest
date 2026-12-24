@@ -1,9 +1,10 @@
 //! What the Projects page says about hours that are not known.
 
-use crate::app::drawn::shown;
-use crate::app::harvest_stub::{NOBODY, connected};
+use crate::app::drawn::{click, shown};
+use crate::app::harvest_stub::{NOBODY, answer_to, connected};
 use crate::app::{
-    CurrentUserInfo, EasyHarvest, Message, NavMsg, Page, ProjectTrackingMsg, SplitState,
+    AccountRequest, CurrentUserInfo, EasyHarvest, Message, NavMsg, Page, ProjectTrackingMsg,
+    SplitState,
 };
 use easy_harvest_core::budget_split::ManagedBudget;
 use easy_harvest_core::models::{ProjectAssignment, ProjectBudgetReport};
@@ -147,7 +148,9 @@ async fn budgets_are_not_said_to_be_none_when_the_profile_could_not_be_loaded() 
         drop(app.update(ask));
         let texts = shown(&app).await;
         assert!(says(&texts, "Loading…") && !none(&texts), "{texts:?}");
-        drop(app.update(Message::CurrentUserLoaded(Err(REASON.into()))));
+        let failed = Message::CurrentUserLoaded(Err(REASON.into()));
+        let failed = answer_to(&app, AccountRequest::User, failed);
+        drop(app.update(failed));
         let texts = shown(&app).await;
         assert!(says(&texts, &told) && !none(&texts), "{texts:?}");
     }
@@ -220,11 +223,8 @@ async fn a_manual_budget_without_its_entries_shows_no_result() {
     app.show_projects_year(year);
     assert_no_result(&shown(&app).await);
 
-    let r#gen = app.project_tracking_gen;
-    answer(
-        &mut app,
-        ProjectTrackingMsg::EntriesLoaded(r#gen, Err(REASON.into())),
-    );
+    let failed = ProjectTrackingMsg::EntriesLoaded(Err(REASON.into()));
+    answer(&mut app, failed);
     // The banner goes with the next page, the reason stays with the card.
     app.error_banner = None;
     let texts = shown(&app).await;
@@ -233,12 +233,41 @@ async fn a_manual_budget_without_its_entries_shows_no_result() {
     assert!(says(&texts, &told), "{texts:?}");
     assert!(says(&texts, "Budget: 50:00"), "{texts:?}");
 
-    answer(
-        &mut app,
-        ProjectTrackingMsg::EntriesLoaded(r#gen, Ok(Vec::new())),
-    );
+    let none = ProjectTrackingMsg::EntriesLoaded(Ok(Vec::new()));
+    answer(&mut app, none);
     let texts = shown(&app).await;
     assert!(!says(&texts, &told), "{texts:?}");
     assert!(says(&texts, "0:00 of 50:00 used"), "{texts:?}");
     assert!(says(&texts, "0%"), "{texts:?}");
+}
+
+/// Nothing is asked for in that year, so nothing would end the wait for the year before.
+#[tokio::test]
+async fn a_year_without_a_budget_does_not_wait_for_the_year_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = projects_page(dir.path(), Vec::new());
+    manual_budget(&mut app);
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::ProjectTracking))));
+    let r#gen = app.managed_budgets_gen;
+    answer(&mut app, ProjectTrackingMsg::ManagedLoaded(r#gen, Ok(None)));
+    let texts = shown(&app).await;
+    assert!(says(&texts, "Budget: 50:00 — loading…"), "{texts:?}");
+
+    let late = ProjectTrackingMsg::EntriesLoaded(Err(REASON.into()));
+    let late = answer_to(
+        &app,
+        AccountRequest::Projects,
+        Message::ProjectTracking(late),
+    );
+    click(&mut app, "›").await;
+    let texts = shown(&app).await;
+    let told = "No managed projects with an hour budget and no manual budgets for this year.";
+    assert!(says(&texts, told), "{texts:?}");
+    // "Refresh" can be pressed: it asks for the budgets again.
+    click(&mut app, "↻  Refresh").await;
+    assert!(says(&shown(&app).await, "Loading…"));
+
+    // The answer of the year before counts for nothing.
+    drop(app.update(late));
+    assert_eq!(app.error_banner, None);
 }

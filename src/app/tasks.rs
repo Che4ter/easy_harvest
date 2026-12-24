@@ -368,14 +368,15 @@ impl EasyHarvest {
             .target(date, &swiss_public_holidays(date.year()));
     }
 
-    pub(super) fn load_project_tracking_task(&self) -> Task<Message> {
+    /// Loads the entries that count for the manual budgets of the shown year. Without a budget there
+    /// is nothing to ask for.
+    pub(super) fn load_project_entries(&mut self) -> Task<Message> {
         use super::project_tracking::ProjectTrackingMsg;
-        let (client, user_id) = match self.own_requests(self.harvest_user_id) {
-            Ok(request) => request,
-            Err(profile_first) => return profile_first,
-        };
         let year = self.project_tracking.year;
-        let r#gen = self.project_tracking_gen;
+        if self.project_tracking.budgets.budgets_for(year).is_empty() {
+            self.account_requests.reads.stop(AccountRequest::Projects);
+            return Task::none();
+        }
 
         let (from, end) = year_range(year);
         let today = self.now.date();
@@ -407,13 +408,15 @@ impl EasyHarvest {
                 .members
                 .iter()
                 .map(|m| m.harvest_user_id)
-                .filter(|id| *id != user_id)
+                .filter(|id| Some(*id) != self.harvest_user_id)
                 .collect()
         } else {
             Vec::new()
         };
-        Task::perform(
-            async move {
+        self.for_user(
+            AccountRequest::Projects,
+            Wait::Shown,
+            move |client, user_id| async move {
                 let mut all_entries = client
                     .list_all_time_entries(user_id, &from, &to)
                     .await
@@ -431,9 +434,7 @@ impl EasyHarvest {
                     .collect();
                 Ok(filtered)
             },
-            move |result| {
-                Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(r#gen, result))
-            },
+            |result| Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(result)),
         )
     }
 

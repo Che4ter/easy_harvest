@@ -1,6 +1,8 @@
 use super::budget_form::BudgetForm;
 use super::stores::save_store;
-use super::{EasyHarvest, ListEntry, Message, Person, ProjectAssignment, Task, TimeEntry};
+use super::{
+    AccountRequest, EasyHarvest, ListEntry, Message, Person, ProjectAssignment, Task, TimeEntry,
+};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -148,7 +150,7 @@ pub(crate) enum ProjectTrackingMsg {
     Refresh,
     YearPrev,
     YearNext,
-    EntriesLoaded(u64, Result<Vec<TimeEntry>, String>),
+    EntriesLoaded(Result<Vec<TimeEntry>, String>),
     /// `Ok(None)`: the user may not read budget reports (HTTP 403).
     ManagedLoaded(u64, Result<Option<ManagedData>, String>),
     SplitLoaded(u64, i64, Result<PersonSplit, String>),
@@ -190,8 +192,8 @@ impl EasyHarvest {
 
             ProjectTrackingMsg::Refresh => self.on_project_tracking_refresh(),
 
-            ProjectTrackingMsg::EntriesLoaded(r#gen, result) => {
-                self.on_project_tracking_entries_loaded(r#gen, result)
+            ProjectTrackingMsg::EntriesLoaded(result) => {
+                self.on_project_tracking_entries_loaded(result)
             }
 
             ProjectTrackingMsg::ManagedLoaded(r#gen, result) => {
@@ -283,48 +285,27 @@ impl EasyHarvest {
         self.project_tracking.year = year;
         self.invalidate_project_tracking_entries();
         self.project_tracking.form = None;
-        self.project_tracking_gen += 1;
+        self.account_requests.reads.stop(AccountRequest::Projects);
         self.recompute_project_tracking_summaries();
     }
 
     /// Moves the page by `years` and loads the entries of that year.
     fn step_projects_year(&mut self, years: i32) -> Task<Message> {
         self.show_projects_year(self.project_tracking.year + years);
-        let year = self.project_tracking.year;
-        if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
-            self.loading = true;
-            self.load_project_tracking_task()
-        } else {
-            Task::none()
-        }
+        self.load_project_entries()
     }
 
     /// Clears the cached entries and reloads both the personal and the managed budgets.
     fn on_project_tracking_refresh(&mut self) -> Task<Message> {
         self.invalidate_project_tracking_entries();
-        let year = self.project_tracking.year;
-        let manual = if self.client.is_some()
-            && !self.project_tracking.budgets.budgets_for(year).is_empty()
-        {
-            self.loading = true;
-            self.project_tracking_gen += 1;
-            self.load_project_tracking_task()
-        } else {
-            self.recompute_project_tracking_summaries();
-            Task::none()
-        };
+        let manual = self.load_project_entries();
         Task::batch([manual, self.start_managed_budgets_load()])
     }
 
     fn on_project_tracking_entries_loaded(
         &mut self,
-        r#gen: u64,
         result: Result<Vec<TimeEntry>, String>,
     ) -> Task<Message> {
-        if r#gen != self.project_tracking_gen {
-            return Task::none();
-        }
-        self.loading = false;
         self.note_outcome("Could not load the hours of your manual budgets", &result);
         match result {
             Ok(entries) => {
@@ -555,14 +536,10 @@ impl EasyHarvest {
 
         self.project_tracking.form = None;
 
-        if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
-            self.loading = true;
-            self.project_tracking_gen += 1;
-            self.load_project_tracking_task()
-        } else {
+        if self.client.is_none() {
             self.recompute_project_tracking_summaries();
-            Task::none()
         }
+        self.load_project_entries()
     }
 }
 

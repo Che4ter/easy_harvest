@@ -80,10 +80,7 @@ fn with_loaded_pages(dir: &std::path::Path) -> EasyHarvest {
     for message in [
         Message::Vacation(VacationMsg::EntriesLoaded(app.vacation_gen, day())),
         Message::Billable(BillableMsg::EntriesLoaded(day())),
-        Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(
-            app.project_tracking_gen,
-            day(),
-        )),
+        Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(day())),
     ] {
         drop(app.update(message));
     }
@@ -102,7 +99,9 @@ fn page_loads(app: &mut EasyHarvest) -> [Option<u64>; 3] {
         app.account_requests
             .reads
             .number_of(AccountRequest::Billable),
-        count(app.project_tracking_gen),
+        app.account_requests
+            .reads
+            .number_of(AccountRequest::Projects),
     ]
 }
 

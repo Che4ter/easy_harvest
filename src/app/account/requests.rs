@@ -26,6 +26,8 @@ pub(crate) enum AccountRequest {
     RunningTimer,
     /// The entries of the Billable page.
     Billable,
+    /// The entries for the manual budgets of the Projects page.
+    Projects,
 }
 
 /// What the page says while a request runs.
@@ -200,6 +202,7 @@ impl EasyHarvest {
         let own = match page {
             Page::Day => Some(AccountRequest::Day),
             Page::Billable => Some(AccountRequest::Billable),
+            Page::ProjectTracking => Some(AccountRequest::Projects),
             // The other pages still share one mark.
             _ if self.loading => return true,
             _ => None,

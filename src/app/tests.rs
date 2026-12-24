@@ -13,7 +13,7 @@ use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::cache::test_data::owner as cache_owner;
-use easy_harvest_core::state::project_budgets::BudgetScope;
+use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest_core::state::settings::UpdateChannel;
 use easy_harvest_core::state::team::TeamSettings;
@@ -115,8 +115,6 @@ fn make_entry(id: i64, project_id: i64, task_id: i64, hours: f64, billable: bool
 
 #[test]
 fn budget_summary_single_budget() {
-    use easy_harvest_core::state::project_budgets::ProjectBudget;
-
     let budgets = vec![ProjectBudget {
         id: 1,
         name: "Test".into(),
@@ -138,8 +136,6 @@ fn budget_summary_single_budget() {
 
 #[test]
 fn budget_summary_no_matching_entries() {
-    use easy_harvest_core::state::project_budgets::ProjectBudget;
-
     let budgets = vec![ProjectBudget {
         id: 1,
         name: "Empty".into(),
@@ -157,8 +153,6 @@ fn budget_summary_no_matching_entries() {
 
 #[test]
 fn budget_summary_multiple_budgets() {
-    use easy_harvest_core::state::project_budgets::ProjectBudget;
-
     let budgets = vec![
         ProjectBudget {
             id: 1,
@@ -194,8 +188,6 @@ fn budget_summary_running_timer_uses_hours_field() {
     // compute_budget_summaries uses e.hours unconditionally — this test documents
     // and locks that semantic. If the intent ever changes to exclude in-progress
     // timer time, update this test and the implementation together.
-    use easy_harvest_core::state::project_budgets::ProjectBudget;
-
     let budget = ProjectBudget {
         id: 1,
         name: "Test Project".into(),
@@ -1371,12 +1363,22 @@ fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
     app.team_settings.members.push(team_member(9, "Sam"));
     let number = |app: &EasyHarvest, kind| app.account_requests.reads.number_of(kind);
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Billable))));
-    let billable = number(&app, AccountRequest::Billable);
-    assert!(billable.is_some());
+    let budgets = app.project_tracking.budgets.budgets_for_mut(2025);
+    budgets.push(ProjectBudget {
+        id: 1,
+        name: "Cake".into(),
+        budget_hours: 50.0,
+        project_ids: vec![10],
+        task_ids: Vec::new(),
+        scope: BudgetScope::Me,
+    });
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::ProjectTracking))));
+    let own = [AccountRequest::Billable, AccountRequest::Projects];
+    let before = own.map(|kind| number(&app, kind));
+    assert!(before.iter().all(Option::is_some), "{before:?}");
     app.page = Page::Stats;
     let before_stats = app.stats_gen;
     let before_vacation = app.vacation_gen;
-    let before_project_tracking = app.project_tracking_gen;
 
     drop(app.update_team(TeamMsg::ImpersonationStart(9)));
 
@@ -1385,11 +1387,10 @@ fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
     assert!(app.is_running(AccountRequest::Day));
     assert_eq!(app.stats_gen, before_stats + 1);
     assert_eq!(app.vacation_gen, before_vacation + 1);
-    let after = number(&app, AccountRequest::Billable);
-    assert_eq!(after, billable, "the lead's own page still gets its answer");
+    let after = own.map(|kind| number(&app, kind));
     assert_eq!(
-        app.project_tracking_gen, before_project_tracking,
-        "project_tracking_gen must not be bumped"
+        after, before,
+        "the lead's own pages still get their answers"
     );
 }
 
@@ -1601,15 +1602,14 @@ fn page_changed_to_billable_no_ops_while_impersonating() {
 #[test]
 fn page_changed_to_project_tracking_no_ops_while_impersonating() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
+    let mut app = connected(dir.path(), NOBODY);
     app.impersonating = Some(9);
     app.page = Page::Day;
-    let before_gen = app.project_tracking_gen;
 
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::ProjectTracking))));
 
     assert_eq!(app.page, Page::Day);
-    assert_eq!(app.project_tracking_gen, before_gen);
+    assert!(!app.is_running(AccountRequest::Projects));
 }
 
 #[test]
@@ -2959,8 +2959,6 @@ fn drag_drop_keeps_positions_of_unloaded_cards() {
 
 /// Seeds loaded manual-budget entries and a summary on the Projects page.
 fn seed_project_tracking_entries(app: &mut EasyHarvest) {
-    use easy_harvest_core::state::project_budgets::ProjectBudget;
-
     let year = app.project_tracking.year;
     *app.project_tracking.budgets.budgets_for_mut(year) = vec![ProjectBudget {
         id: 1,

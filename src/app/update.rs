@@ -484,15 +484,9 @@ impl EasyHarvest {
                 }
             }
             Page::ProjectTracking => {
-                let year = self.project_tracking.year;
                 let stale = std::mem::take(&mut self.project_tracking.stale);
-                let manual = if (self.project_tracking.entries.is_empty() || stale)
-                    && self.client.is_some()
-                    && !self.project_tracking.budgets.budgets_for(year).is_empty()
-                {
-                    self.loading = true;
-                    self.project_tracking_gen += 1;
-                    self.load_project_tracking_task()
+                let manual = if self.project_tracking.entries.is_empty() || stale {
+                    self.load_project_entries()
                 } else {
                     Task::none()
                 };

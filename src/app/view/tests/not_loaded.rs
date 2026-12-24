@@ -5,8 +5,8 @@ use crate::app::drawn::shown;
 use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry_msg};
 use crate::app::tests::team_member;
 use crate::app::{
-    AccountRequest, BillableMsg, EasyHarvest, EntryMsg, Message, NavMsg, Page, Person, StatsMsg,
-    TeamMsg, TimeEntry, VacationMsg,
+    AccountRequest, BillableMsg, EasyHarvest, EntryMsg, Message, NavMsg, Page, Person,
+    ProjectTrackingMsg, StatsMsg, TeamMsg, TimeEntry, VacationMsg,
 };
 
 type Entries = Result<Vec<TimeEntry>, String>;
@@ -176,6 +176,11 @@ async fn a_page_with_entries_does_not_wait_for_the_page_before() {
     assert!(!says(&texts, "Loading\u{2026}"), "{texts:?}");
 }
 
+fn projects(app: &EasyHarvest, entries: Entries) -> Message {
+    let answer = Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(entries));
+    answer_to(app, AccountRequest::Projects, answer)
+}
+
 /// The page whose answer comes while another one is open and waits.
 type Late = (Message, fn(&EasyHarvest, Entries) -> Message);
 
@@ -227,5 +232,13 @@ async fn the_answer_of_billable_does_not_end_the_wait_of_another_page() {
     ];
     let open = Message::Nav(NavMsg::PageChanged(Page::Billable));
     let wrong = shown_too_early((open, billable), pages).await;
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[tokio::test]
+async fn the_answer_of_the_projects_does_not_end_the_wait_of_another_page() {
+    let pages = [Page::Day, Page::Billable, Page::Stats, Page::Vacation];
+    let open = Message::Nav(NavMsg::PageChanged(Page::ProjectTracking));
+    let wrong = shown_too_early((open, projects), pages).await;
     assert!(wrong.is_empty(), "{wrong:?}");
 }

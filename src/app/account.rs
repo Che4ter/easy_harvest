@@ -307,7 +307,6 @@ impl EasyHarvest {
         self.loading = false;
         self.vacation_gen += 1;
         self.stats_gen += 1;
-        self.project_tracking_gen += 1;
         self.managed_budgets_gen += 1;
         self.carryover_jobs.stop_all();
         self.team = TeamPageState {
