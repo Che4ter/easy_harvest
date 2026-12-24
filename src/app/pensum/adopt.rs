@@ -14,7 +14,7 @@ use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::pensum_history::{
-    ComputedCarryover, ComputedFor, PensumHistory, PersonPensum,
+    CalculatedWith, ComputedCarryover, ComputedFor, PensumHistory, PersonPensum,
 };
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
@@ -249,7 +249,6 @@ pub(super) fn constant(percentage: Percentage) -> PersonPensum {
         mirrored: percentage,
         carryover: BTreeMap::new(),
         recalculate_from: None,
-        computed_for: None,
         extra_vacation: ExtraVacationDays::default(),
         typed_vacation: BTreeMap::new(),
     }
@@ -277,13 +276,19 @@ fn adopted(
                 overtime_hours: entry.overtime_hours,
                 adopted: true,
                 vacation_days_per_year: Some(days_per_year),
-                calculated_with: None,
+                calculated_with: Some(CalculatedWith {
+                    pensum: person.pensum.clone(),
+                    extra_days: 0.0,
+                    computed_for: Some(computed_for),
+                    adjustments: None,
+                    vacation_task_ids: None,
+                    carried: None,
+                }),
             };
             (year, computed)
         })
         .collect();
     PersonPensum {
-        computed_for: (!carryover.is_empty()).then_some(computed_for),
         carryover,
         ..person
     }

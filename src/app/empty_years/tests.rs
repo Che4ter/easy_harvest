@@ -34,7 +34,8 @@ fn results(years: [(f64, f64); 3]) -> BTreeMap<i32, ComputedCarryover> {
             pensum: Pensum::constant(Percentage::FULL),
             extra_days: 0.0,
             adjustments: Some(sum),
-            vacation_task_ids: BTreeSet::new(),
+            computed_for: None,
+            vacation_task_ids: None,
             carried: None,
         };
         let result = ComputedCarryover {
@@ -55,7 +56,6 @@ fn person(carryover: BTreeMap<i32, ComputedCarryover>) -> PersonPensum {
         mirrored: Percentage::FULL,
         carryover,
         recalculate_from: None,
-        computed_for: None,
         extra_vacation: ExtraVacationDays::default(),
         typed_vacation: BTreeMap::new(),
     }

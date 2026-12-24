@@ -82,9 +82,8 @@ it is switched on. They are calculated one after the other, so the 100 requests 
 1. What changes a past year first sets the mark `recalculate_from` in the pensum history. For the
    pensum `change_history` does that itself.
 2. The job takes over the settings and, for the user, the adjustments, for a member the team. It
-   compares them with `computed_for` and with the note in each result (below) and marks what
-   differs.
-3. The answer replaces all its years together with `computed_for` and removes the mark. An answer
+   compares them with the note in each result (below) and marks what differs.
+3. The answer replaces all its years with their notes and removes the mark. An answer
    counts only for the job that runs now: a newer job, log out, another data folder and removing
    the member stop the requests and drop the answer. After an error nothing is stored, the mark
    stays and the banner says so. An answer that cannot be saved counts as an error too. The next
@@ -108,7 +107,8 @@ can write its settings back without the entry.
 
 Each result also notes what its year was calculated with (`calculated_with`): the pensum of the
 year, the extra vacation days, the sum of the adjustments, the vacation tasks (of a member without
-own ones those of the team lead) and what the year itself started with (`carried`), so that each
+own ones those of the team lead), the first work day with the full-time week (`computed_for`) and
+what the year itself started with (`carried`), so that each
 year builds on the one that stands before it, also when two computers wrote them. When something
 else applies to a past year now, `mark_other_input` marks it, however the change came in: also when
 an older version made it, or when a mark got lost on the way. Every change of the history compares

@@ -173,6 +173,7 @@ pub(super) struct ProfileChange {
     typed: Option<(i32, TypedVacation, bool)>,
     settings: Settings,
     team: Tracked<TeamSettings>,
+    this_year: i32,
 }
 
 impl ProfileChange {
@@ -195,7 +196,7 @@ impl ProfileChange {
             mark_from(own, is_change.then_some(*year));
         }
         for &who in &self.affected {
-            mark_outdated(history, who, &self.settings, &self.team);
+            mark_outdated(history, who, &self.settings, &self.team, self.this_year);
         }
     }
 }
@@ -323,6 +324,7 @@ impl EasyHarvest {
             typed,
             settings: self.settings.clone(),
             team: self.team_settings.clone(),
+            this_year: self.now.date().year(),
         }
     }
 

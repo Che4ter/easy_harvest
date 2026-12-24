@@ -403,7 +403,7 @@ impl EasyHarvest {
         let (is_known, year) = (self.pensum.settings_known, self.now.date().year());
         self.use_loaded_history(|history| {
             for who in everyone(history).into_iter().filter(|_| is_known) {
-                mark_outdated(history, who, &files.settings, &files.team);
+                mark_outdated(history, who, &files.settings, &files.team, year);
                 add_missing_notes(history, who, &files, just_read);
                 mark_other_input(history, who, &files, just_read, year);
             }

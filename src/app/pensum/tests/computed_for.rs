@@ -2,7 +2,6 @@
 
 use super::super::super::harvest_stub::{Log, asked, entry_json, entry_list};
 use super::*;
-use easy_harvest_core::state::pensum_history::ComputedFor;
 
 /// v1.13.0 moves the first work day of a folder this version used, and calculates again.
 fn corrected_folder() -> tempfile::TempDir {
@@ -16,6 +15,18 @@ fn corrected_folder() -> tempfile::TempDir {
         });
     });
     dir
+}
+
+/// What the results of a person in the file belong to, the same for each.
+#[track_caller]
+fn noted(person: &serde_json::Value) -> serde_json::Value {
+    let results = person["carryover"].as_object().unwrap().values();
+    let mut notes: Vec<_> = results
+        .map(|result| result["calculated_with"]["computed_for"].clone())
+        .collect();
+    notes.dedup();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    notes.remove(0)
 }
 
 fn current(first_work_day: &str, weekly_hours: f64) -> serde_json::Value {
@@ -37,9 +48,9 @@ fn the_first_start_notes_what_the_carryovers_belong_to() {
     let dir = old_folder();
     drop(started(dir.path()));
     let history = json(dir.path(), HISTORY);
-    assert_eq!(history["own"]["computed_for"], current("2023-03-01", 41.0));
+    assert_eq!(noted(&history["own"]), current("2023-03-01", 41.0));
     let sam = &history["members"]["9"];
-    assert_eq!(sam["computed_for"], current("2024-07-01", 41.0));
+    assert_eq!(noted(sam), current("2024-07-01", 41.0));
     assert_eq!(sam["recalculate_from"], serde_json::Value::Null);
 }
 
@@ -51,7 +62,7 @@ fn a_first_work_day_corrected_by_an_older_version_is_not_undone() {
     let own = json(dir.path(), HISTORY)["own"].clone();
     assert_eq!(own["recalculate_from"], 2023);
     assert_eq!(
-        own["computed_for"],
+        noted(&own),
         current("2023-03-01", 41.0),
         "until calculated again"
     );
@@ -70,7 +81,7 @@ fn a_correction_by_an_older_version_is_noticed_when_the_folder_is_taken_over() {
     folder::go(&mut app, new.path());
     let own = &json(new.path(), HISTORY)["own"];
     assert_eq!(own["recalculate_from"], 2023);
-    assert_eq!(own["computed_for"], current("2023-03-01", 41.0));
+    assert_eq!(noted(own), current("2023-03-01", 41.0));
     assert!(app.is_carryover_updating(Person::Own));
 }
 
@@ -123,14 +134,15 @@ fn a_file_without_the_note_gets_the_current_values_and_no_mark() {
     let dir = old_folder();
     drop(started(dir.path()));
     edit(dir.path(), HISTORY, |history| {
-        history["own"]
-            .as_object_mut()
-            .unwrap()
-            .remove("computed_for");
+        let results = history["own"]["carryover"].as_object_mut().unwrap();
+        for result in results.values_mut() {
+            let note = result["calculated_with"].as_object_mut().unwrap();
+            assert!(note.remove("computed_for").is_some());
+        }
     });
     drop(started(dir.path()));
     let own = &json(dir.path(), HISTORY)["own"];
-    assert_eq!(own["computed_for"], current("2023-03-01", 41.0));
+    assert_eq!(noted(own), current("2023-03-01", 41.0));
     assert_eq!(own["recalculate_from"], serde_json::Value::Null);
 }
 
@@ -146,7 +158,7 @@ fn a_correction_by_an_older_version_calculates_all_years_together() {
     assert_eq!(app.update(answer).units(), 0, "no endless loop");
     let own = &json(dir.path(), HISTORY)["own"];
     assert_eq!(own["recalculate_from"], serde_json::Value::Null);
-    assert_eq!(own["computed_for"], current("2024-06-01", 41.0));
+    assert_eq!(noted(own), current("2024-06-01", 41.0));
     let years = own["carryover"].as_object().unwrap();
     assert_eq!(years.keys().collect::<Vec<_>>(), ["2025", "2026"]);
 }
@@ -160,7 +172,7 @@ fn recalculating_all_settles_the_mark() {
     calculate(&mut app, Person::Own, &[2025]);
     let own = &json(dir.path(), HISTORY)["own"];
     assert_eq!(own["recalculate_from"], serde_json::Value::Null);
-    assert_eq!(own["computed_for"], current("2024-06-01", 41.0));
+    assert_eq!(noted(own), current("2024-06-01", 41.0));
     let old = json(dir.path(), "settings.json");
     assert_eq!(old["carryover"]["2025"]["overtime_hours"], 10.0);
 }
@@ -180,7 +192,10 @@ fn a_first_work_day_changed_here_needs_no_mark() {
         for (who, day) in [(Person::Own, d(2024, 6, 1)), (SAM, d(2024, 8, 1))] {
             let person = app.person_pensum(who).unwrap();
             assert_eq!(outdated_from(&app, who), None, "{who:?}");
-            assert_eq!(person.computed_for.unwrap().first_work_day, Some(day));
+            for result in person.carryover.values() {
+                let note = result.calculated_with.as_ref().unwrap();
+                assert_eq!(note.computed_for.unwrap().first_work_day, Some(day));
+            }
         }
     }
     let team = json(dir.path(), "team_settings.json");
@@ -237,17 +252,17 @@ fn midnight_after_a_member_was_saved_with_old_settings_marks_nobody() {
     for compare in [midnight, job] {
         let dir = old_folder();
         let [mut here, mut there] = two_computers(dir.path(), d(2025, 1, 15));
-        let years = here.person_pensum(Person::Own).unwrap().carryover.clone();
+        let mut years = here.person_pensum(Person::Own).unwrap().carryover.clone();
+        for result in years.values_mut() {
+            let note = result.calculated_with.as_mut().unwrap();
+            note.computed_for.as_mut().unwrap().first_work_day = Some(d(2024, 6, 1));
+        }
         correct_first_work_day(&mut there);
         there
             .change_history(|history| {
                 let own = history.own.as_mut().unwrap();
                 own.carryover = years;
                 own.recalculate_from = None;
-                own.computed_for = Some(ComputedFor {
-                    first_work_day: Some(d(2024, 6, 1)),
-                    weekly_hours: 41.0,
-                });
             })
             .unwrap();
         there.copy_pensum_to_old_fields();
@@ -276,14 +291,14 @@ fn without_a_computed_year_nothing_is_noted() {
     drop(set_in_force(&mut here, SAM, "70"));
     read_clock_on(&mut here, d(2025, 1, 16));
     let own = &json(dir.path(), HISTORY)["own"];
-    assert_eq!(own["computed_for"], serde_json::Value::Null);
+    assert_eq!(own["carryover"], serde_json::json!({}));
 
     let sam = &json(dir.path(), HISTORY)["members"]["9"];
-    assert_eq!(sam["computed_for"], serde_json::Value::Null);
+    assert_eq!(sam["carryover"], serde_json::json!({}));
 
     calculate(&mut there, Person::Own, &[2025]);
     let own = &json(dir.path(), HISTORY)["own"];
-    assert_eq!(own["computed_for"], current("2024-06-01", 41.0));
+    assert_eq!(noted(own), current("2024-06-01", 41.0));
 }
 
 /// Its settings may be older than what it finds in the history now.

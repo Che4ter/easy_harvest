@@ -35,10 +35,6 @@ pub struct PersonPensum {
     /// The first year to calculate again after a change, `None` when nothing is pending.
     #[serde(default)]
     pub recalculate_from: Option<i32>,
-    /// What the computed carryover was calculated with, `None` without any and in a file without
-    /// this note.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub computed_for: Option<ComputedFor>,
     /// Days given once; left out of the file until the first entry.
     #[serde(default, skip_serializing_if = "ExtraVacationDays::is_unused")]
     pub extra_vacation: ExtraVacationDays,
@@ -89,7 +85,7 @@ pub struct ComputedCarryover {
     pub vacation_days: f64,
     pub overtime_hours: f64,
     /// Taken over from the old files. Kept, also when it is of last year, until something it
-    /// was calculated with changes (see [`CalculatedWith`] and [`ComputedFor`]), a carryover
+    /// was calculated with changes (see [`CalculatedWith`]), a carryover
     /// before it is typed or deleted, or the user has all years calculated again.
     #[serde(default)]
     pub adopted: bool,
@@ -103,21 +99,28 @@ pub struct ComputedCarryover {
     pub calculated_with: Option<CalculatedWith>,
 }
 
-/// What the year before was calculated with. When something else applies to that year now, the
-/// result is not right any more, however the change came in.
+/// What the year before was calculated with.
+///
+/// When something else applies to that year now, the result is not right any more, however the
+/// change came in. A calculation notes every part; those that are `None` in a result of an older
+/// version are not known.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CalculatedWith {
     /// As [`Pensum::of_year`] gives it.
     pub pensum: Pensum,
     /// The extra vacation days.
     pub extra_days: f64,
-    /// The sum of the manual overtime adjustments, in hours. `None` for a result of an older
-    /// version while their file could not be read since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computed_for: Option<ComputedFor>,
+    /// The sum of the manual overtime adjustments, in hours. `None` while their file could not be
+    /// read since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adjustments: Option<f64>,
-    /// The tasks whose entries counted as vacation.
-    pub vacation_task_ids: BTreeSet<i64>,
-    /// What the year itself started with. `None` for a result of an older version.
+    /// The tasks whose entries counted as vacation. `None` while the settings could not be read
+    /// since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vacation_task_ids: Option<BTreeSet<i64>>,
+    /// What the year itself started with. An older version did not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carried: Option<Carried>,
 }
@@ -166,7 +169,6 @@ mod tests {
             mirrored: Percentage::FULL,
             carryover: BTreeMap::new(),
             recalculate_from: None,
-            computed_for: None,
             extra_vacation: ExtraVacationDays::default(),
             typed_vacation: BTreeMap::from([(2026, typed)]),
         };

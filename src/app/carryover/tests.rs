@@ -69,7 +69,6 @@ fn person(carryover: &[(i32, ComputedCarryover)], mark: Option<i32>) -> PersonPe
         mirrored: Percentage::FULL,
         carryover: carryover.iter().cloned().collect(),
         recalculate_from: mark,
-        computed_for: None,
         extra_vacation: ExtraVacationDays::default(),
         typed_vacation: BTreeMap::new(),
     }
@@ -205,10 +204,26 @@ fn change(app: &mut EasyHarvest, who: Person, edit: impl FnOnce(&mut PersonPensu
 
 /// `who` has the computed `years`, noted as calculated with the current settings.
 fn know(app: &mut EasyHarvest, who: Person, years: &[(i32, ComputedCarryover)]) {
-    let (current, _) = old_carryover(who, &app.settings, &app.team_settings).unwrap();
+    let files = app.other_files();
     change(app, who, |person| {
-        person.carryover = years.iter().cloned().collect();
-        person.computed_for = Some(current);
+        let basis = Basis::new(person, who, &files).unwrap();
+        let noted = |(into, result): &(i32, ComputedCarryover)| {
+            let note = CalculatedWith {
+                extra_days: 0.0,
+                adjustments: None,
+                carried: None,
+                ..basis.of_year(into - 1)
+            };
+            let calculated_with = result.calculated_with.clone().or(Some(note));
+            (
+                *into,
+                ComputedCarryover {
+                    calculated_with,
+                    ..result.clone()
+                },
+            )
+        };
+        person.carryover = years.iter().map(noted).collect();
     });
 }
 
@@ -643,8 +658,10 @@ async fn switching_team_lead_mode_on_calculates_the_members() {
     let toggle = || Message::Settings(SettingsMsg::TeamLeadModeToggle);
     run(&mut app, toggle()).await;
     assert_eq!(years_asked(&log, before), [(9, 2023), (9, 2024)]);
-    let computed_for = stored(&app, SAM).computed_for.unwrap();
-    assert_eq!(computed_for.weekly_hours, 40.0);
+    for result in stored(&app, SAM).carryover.into_values() {
+        let computed_for = result.calculated_with.unwrap().computed_for.unwrap();
+        assert_eq!(computed_for.weekly_hours, 40.0);
+    }
 
     run(&mut app, toggle()).await;
     assert_eq!(log.all().len(), before + 2, "nothing when it goes off");

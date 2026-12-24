@@ -144,7 +144,7 @@ pub(super) fn mark_before_job(
     just_read: JustRead,
     current_year: i32,
 ) {
-    mark_outdated(history, who, &files.settings, &files.team);
+    mark_outdated(history, who, &files.settings, &files.team, current_year);
     mark_other_input(history, who, files, just_read, current_year);
 }
 
@@ -486,7 +486,8 @@ impl EasyHarvest {
     /// Marks the carryovers of `who` when they were calculated with other settings than the ones
     /// in memory. Returns `false` when that could not be saved.
     fn mark_when_outdated(&mut self, who: Person) -> bool {
-        self.mark_carryovers(|h, files| mark_outdated(h, who, &files.settings, &files.team))
+        let year = self.now.date().year();
+        self.mark_carryovers(|h, files| mark_outdated(h, who, &files.settings, &files.team, year))
     }
 
     /// Starts the job of the user and, in team lead mode, of every member; for the time when the
@@ -709,8 +710,6 @@ impl EasyHarvest {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.extend(years);
                 person.recalculate_from = None;
-                let is_noted = !person.carryover.is_empty();
-                person.computed_for = is_noted.then_some(basis.computed_for);
             }
         });
         match saved {

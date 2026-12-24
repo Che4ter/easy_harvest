@@ -92,7 +92,7 @@ mod tests {
     use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
     use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
     use easy_harvest_core::state::pensum_history::{
-        ComputedCarryover, ComputedFor, PersonPensum, TypedVacation,
+        ComputedCarryover, PersonPensum, TypedVacation,
     };
     use easy_harvest_core::time::Date;
 
@@ -110,7 +110,6 @@ mod tests {
             mirrored: Percentage::FULL,
             carryover: BTreeMap::new(),
             recalculate_from: None,
-            computed_for: None,
             extra_vacation: ExtraVacationDays::default(),
             typed_vacation: BTreeMap::new(),
         }
@@ -123,14 +122,6 @@ mod tests {
             adopted: false,
             vacation_days_per_year: None,
             calculated_with: None,
-        }
-    }
-
-    /// Calculated for a full-time week of `weekly_hours` since the first of `month`.
-    fn computed_for(month: u32, weekly_hours: f64) -> ComputedFor {
-        ComputedFor {
-            first_work_day: Some(date(month)),
-            weekly_hours,
         }
     }
 
@@ -572,22 +563,6 @@ mod tests {
         assert_eq!(own.pensum.at(date(8)), pct(0.6));
     }
 
-    /// The two values say together what the carryover belongs to.
-    #[test]
-    fn the_note_of_what_was_computed_is_saved_as_a_whole() {
-        let dir = folder();
-        let save = |mut session: Tracked<PensumHistory>, note| {
-            session.own.as_mut().unwrap().computed_for = Some(note);
-            session.save(dir.path()).unwrap();
-        };
-        save(loaded(dir.path()), computed_for(3, 41.0));
-        let (a, b) = (loaded(dir.path()), loaded(dir.path()));
-        save(a, computed_for(5, 41.0));
-        save(b, computed_for(3, 42.0));
-        let own = loaded(dir.path()).own.clone().unwrap();
-        assert_eq!(own.computed_for, Some(computed_for(3, 42.0)));
-    }
-
     /// Both started without a file, so neither had seen an entry for the user.
     #[test]
     fn the_first_entries_of_two_sessions_are_joined() {
@@ -766,7 +741,6 @@ mod tests {
         change(&mut real, 7, 0.8);
         real.mirrored = pct(0.9);
         real.carryover.insert(2026, computed(3.0, 12.5));
-        real.computed_for = Some(computed_for(3, 41.0));
 
         let adopted = |vacation_days| ComputedCarryover {
             adopted: true,
@@ -775,7 +749,6 @@ mod tests {
         let mut mine = full_time();
         mine.pensum.initial = pct(0.8);
         mine.mirrored = pct(0.8);
-        mine.computed_for = Some(computed_for(5, 42.0));
         mine.carryover = BTreeMap::from([(2025, adopted(1.5)), (2026, adopted(3.75))]);
         change(&mut mine, 10, 0.6);
         mine.recalculate_from = Some(2025);

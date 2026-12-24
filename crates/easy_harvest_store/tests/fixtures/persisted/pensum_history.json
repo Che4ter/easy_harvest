@@ -21,14 +21,25 @@
         "vacation_days": 3.0,
         "overtime_hours": 12.5,
         "adopted": false,
-        "vacation_days_per_year": 27
+        "vacation_days_per_year": 27,
+        "calculated_with": {
+          "pensum": {
+            "initial": 1.0,
+            "changes": {
+              "2025-03-01": {
+                "percentage": 0.9
+              }
+            }
+          },
+          "extra_days": 0.0,
+          "computed_for": {
+            "first_work_day": "2024-04-01",
+            "weekly_hours": 41.0
+          }
+        }
       }
     },
-    "recalculate_from": null,
-    "computed_for": {
-      "first_work_day": "2024-04-01",
-      "weekly_hours": 41.0
-    }
+    "recalculate_from": null
   },
   "members": {
     "4001": {
