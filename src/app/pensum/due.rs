@@ -94,7 +94,7 @@ impl JustRead {
 type OldCarryover = BTreeMap<i32, YearCarryover>;
 
 /// What a carryover calculated now belongs to, for someone who started on `first_work_day`.
-pub(super) fn basis(settings: &Settings, first_work_day: Option<Date>) -> ComputedFor {
+pub(super) fn computed_for(settings: &Settings, first_work_day: Option<Date>) -> ComputedFor {
     ComputedFor {
         first_work_day,
         weekly_hours: settings.total_weekly_hours,
@@ -115,7 +115,7 @@ pub(in crate::app) fn old_carryover<'a>(
             (member.first_work_day, &member.carryover)
         }
     };
-    Some((basis(settings, first_work_day), carryover))
+    Some((computed_for(settings, first_work_day), carryover))
 }
 
 fn typed_entries(old: &OldCarryover) -> impl Iterator<Item = (&i32, &YearCarryover)> {

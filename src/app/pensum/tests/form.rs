@@ -42,7 +42,7 @@ fn changes(dir: &Path, who: Person) -> Vec<(String, f64)> {
     changes
 }
 
-fn mark(app: &EasyHarvest, who: Person) -> Option<i32> {
+fn first_wrong_year(app: &EasyHarvest, who: Person) -> Option<i32> {
     outdated_from(app, who)
 }
 
@@ -58,7 +58,7 @@ fn a_new_change_is_saved_and_calculated() {
         assert!(app.pensum_form(who).is_none(), "the form closes");
         assert_eq!(app.error_banner, None);
         assert_eq!(changes(dir.path(), who), [("2024-08-01".into(), 0.625)]);
-        assert_eq!(mark(&app, who), Some(2024));
+        assert_eq!(first_wrong_year(&app, who), Some(2024));
         assert!(app.is_carryover_updating(who));
         let old = match who {
             Person::Own => json(dir.path(), "settings.json"),
@@ -108,7 +108,7 @@ fn moving_a_change_removes_the_old_date_and_adds_the_new_one() {
         [("2025-02-01".into(), 0.6)]
     );
     // The days since July 2024 are at the old pensum again.
-    assert_eq!(mark(&app, Person::Own), Some(2024));
+    assert_eq!(first_wrong_year(&app, Person::Own), Some(2024));
     assert_eq!(app.pensum_today(Person::Own), pct(80.0));
 }
 
@@ -123,7 +123,11 @@ fn the_start_is_edited_without_a_date() {
     let sam = &json(dir.path(), HISTORY)["members"]["9"];
     assert_eq!(sam["initial"], 1.0);
     assert_eq!(changes(dir.path(), SAM), [("2024-09-01".into(), 0.6)]);
-    assert_eq!(mark(&app, SAM), Some(2024), "from the first known year on");
+    assert_eq!(
+        first_wrong_year(&app, SAM),
+        Some(2024),
+        "from the first known year on"
+    );
 }
 
 #[test]
@@ -150,7 +154,7 @@ fn a_change_is_deleted_after_a_question() {
     act(&mut app, PensumMsg::Delete(Person::Own, date));
     assert!(!app.is_asking_to_delete(Person::Own, entry));
     assert!(changes(dir.path(), Person::Own).is_empty());
-    assert_eq!(mark(&app, Person::Own), Some(2024));
+    assert_eq!(first_wrong_year(&app, Person::Own), Some(2024));
     assert!(app.is_carryover_updating(Person::Own));
     assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.8);
 }
@@ -174,7 +178,7 @@ fn nothing_changed_closes_the_form_without_a_write_or_a_job() {
         assert!(app.pensum_form(Person::Own).is_none(), "{row}");
     }
     assert_eq!(state_of(dir.path()), before);
-    assert_eq!(mark(&app, Person::Own), None);
+    assert_eq!(first_wrong_year(&app, Person::Own), None);
     assert_eq!(app.carryover_jobs.last_number, number);
 }
 
@@ -188,7 +192,7 @@ fn a_change_to_the_same_pensum_is_listed_and_changes_no_year() {
         changes(dir.path(), Person::Own),
         [("2024-07-01".into(), 0.8)]
     );
-    assert_eq!(mark(&app, Person::Own), None);
+    assert_eq!(first_wrong_year(&app, Person::Own), None);
     assert_eq!(figures(&app, Person::Own, 2025), before);
 }
 

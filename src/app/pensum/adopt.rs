@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::super::pensum_follow_up::{BookedParts, FollowUp};
 use super::super::person::Person;
-use super::due::{JustRead, basis};
+use super::due::{JustRead, computed_for};
 use super::form::{ListEntry, PensumEdit};
 use super::old_fields::OldFieldsChanged;
 use super::{HISTORY_MISSING, HISTORY_MISSING_HERE, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE};
@@ -306,7 +306,7 @@ pub(super) fn adopt_missing(
 ) {
     history.own.get_or_insert_with(|| {
         own_before.cloned().unwrap_or_else(|| {
-            let current = basis(settings, settings.first_work_day);
+            let current = computed_for(settings, settings.first_work_day);
             let days_per_year = settings.total_holiday_days_per_year;
             let (share, old) = (settings.work_percentage, &settings.carryover);
             adopted(share, old, days_per_year, current)
@@ -315,7 +315,7 @@ pub(super) fn adopt_missing(
     for member in &team.members {
         let entry = history.members.entry(member.harvest_user_id);
         entry.or_insert_with(|| {
-            let current = basis(settings, member.first_work_day);
+            let current = computed_for(settings, member.first_work_day);
             let days_per_year = member.total_holiday_days_per_year;
             let (share, old) = (member.work_percentage, &member.carryover);
             adopted(share, old, days_per_year, current)
