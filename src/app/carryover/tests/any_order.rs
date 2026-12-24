@@ -1,6 +1,8 @@
 //! Changes, jobs and looks on two computers in a random order.
 
 use super::adjusted::adjustments;
+use super::late_files::started;
+use super::start_day_lost::lose_the_start_day;
 use super::two_computers::{carried, give, harvest, push_adjustment, reduce, two_computers};
 use super::typed_days::save_in_form;
 use super::vacation_tasks::set_tasks;
@@ -124,6 +126,31 @@ fn toggle_first_work_day(app: &mut EasyHarvest, who: Person) -> Task<Message> {
     }
 }
 
+/// A lost start day, another full-time week, "Recalculate All" or a late own booking in `year`.
+fn rare_step(
+    app: &mut EasyHarvest,
+    dir: &Path,
+    who: Person,
+    step: usize,
+    year: i32,
+) -> Task<Message> {
+    match step {
+        22 if who == SAM => app.set_member_first_work_day(9, None),
+        22 => {
+            lose_the_start_day(dir);
+            Task::none()
+        }
+        23 => {
+            app.fill_profile_form();
+            let is_full = is_same(app.settings.total_weekly_hours, 41.0);
+            app.settings_form.weekly_hours_input = if is_full { "40" } else { "41" }.into();
+            app.update(Message::Settings(SettingsMsg::SaveProfile))
+        }
+        24 => app.on_carryover_reset(who),
+        _ => app.follow_own_booking(d(year, 6, 4)),
+    }
+}
+
 /// One change, job, look or answer on one of the two computers, or a change that only
 /// arrives in its file.
 async fn one_step(
@@ -132,10 +159,11 @@ async fn one_step(
     apps: &mut [EasyHarvest; 2],
     waiting: &mut Waiting,
     days: &mut TypedDays,
+    url: &str,
 ) -> String {
     let (at, who) = (dice.roll(2), BOTH[dice.roll(2)]);
     let year = 2021 + i32::try_from(dice.roll(6)).unwrap();
-    let step = dice.roll(22);
+    let step = dice.roll(27);
     let app = &mut apps[at];
     let task = match step {
         0 | 1 => {
@@ -191,16 +219,16 @@ async fn one_step(
             Task::none()
         }
         10 | 11 => app.follow_other_computers_on_page(),
-        12 if who == Person::Own => toggle_typed(app, year.clamp(2022, 2025), days),
-        12 => app.on_carryover_delete(who, year.clamp(2022, 2025)),
+        12 if who == Person::Own => toggle_typed(app, year.clamp(2021, 2025), days),
+        12 => app.on_carryover_delete(who, year.clamp(2021, 2025)),
         13 => toggle_first_work_day(app, who),
         14 => {
             let vacation_days = [1.0, 2.5, 4.0][dice.roll(3)];
-            type_days(app, year.clamp(2022, 2025), vacation_days, days)
+            type_days(app, year.clamp(2021, 2025), vacation_days, days)
         }
         // A calculated year is deleted here, which the other computer has just typed: that stays.
-        15 if who == SAM && !is_typed(app, year.clamp(2022, 2025)) => {
-            let year = year.clamp(2022, 2025);
+        15 if who == SAM && !is_typed(app, year.clamp(2021, 2025)) => {
+            let year = year.clamp(2021, 2025);
             let typed = type_days(&mut apps[1 - at], year, 3.0, days);
             send_off(waiting, 1 - at, typed).await;
             apps[at].on_carryover_delete(Person::Own, year)
@@ -208,6 +236,13 @@ async fn one_step(
         15 => {
             type_hours_in_v1_13_0(dir);
             days.clear();
+            Task::none()
+        }
+        22..=25 => rare_step(app, dir, who, step, year),
+        // Closed and started again: no answer is waited for any more.
+        26 => {
+            waiting.retain(|(of, _)| *of != at);
+            *app = started(dir, url, app.now.date()).await;
             Task::none()
         }
         _ if waiting.is_empty() => Task::none(),
@@ -224,11 +259,12 @@ async fn one_step(
 
 /// Seeds that each end wrong, or never settle, without one of the comparisons in `pensum/due.rs`, a
 /// rule for two computers in the merge, the look at the folder before a typed carryover is saved, or
-/// the one after a deletion for what the other computer typed.
-const CHAMBERS: [u64; 5] = [3, 84, 89, 478, 1310];
+/// the one after a deletion for what the other computer typed. Another first work day alone has no such
+/// seed.
+const CHAMBERS: [u64; 4] = [32, 268, 352, 595];
 
-/// Whatever the order, both computers end with what a calculation from scratch gives. The numbers
-/// of the test chambers are the seeds.
+/// Whatever the order, both computers end with what a calculation from scratch gives, and keep it when
+/// the start day is lost. The numbers of the test chambers are the seeds.
 #[tokio::test]
 async fn in_any_order_both_end_with_the_right_carryover() {
     let url = harvest();
@@ -239,7 +275,17 @@ async fn in_any_order_both_end_with_the_right_carryover() {
         let (mut waiting, mut log) = (Waiting::new(), Vec::new());
         let mut days = TypedDays::new();
         for _ in 0..20 {
-            log.push(one_step(&mut dice, dir.path(), &mut apps, &mut waiting, &mut days).await);
+            log.push(
+                one_step(
+                    &mut dice,
+                    dir.path(),
+                    &mut apps,
+                    &mut waiting,
+                    &mut days,
+                    &url,
+                )
+                .await,
+            );
         }
         while !waiting.is_empty() {
             let (at, answer) = waiting.remove(0);
@@ -270,19 +316,24 @@ async fn in_any_order_both_end_with_the_right_carryover() {
             }
         }
         let ends = apps.each_ref().map(|app| BOTH.map(|who| carried(app, who)));
-        for (n, who) in BOTH.into_iter().enumerate() {
+        for who in BOTH {
             let reset = apps[0].on_carryover_reset(who);
             finish(&mut apps[0], reset).await;
-            let right = carried(&apps[0], who);
-            for end in &ends {
-                let mut pairs = end[n].iter().zip(&right);
-                let is_right = pairs.all(|(a, b)| is_same(a.0, b.0) && is_same(a.1, b.1));
-                assert!(
-                    is_right,
-                    "chamber {chamber}, {who:?}: {:?} instead of {right:?}: {log:#?}",
-                    end[n]
-                );
-            }
+        }
+        let right = BOTH.map(|who| carried(&apps[0], who));
+        lose_the_start_day(dir.path());
+        for app in &mut apps {
+            let look = app.follow_other_computers_on_page();
+            finish(app, look).await;
+        }
+        let without_start = apps.each_ref().map(|app| BOTH.map(|who| carried(app, who)));
+        for found in ends.into_iter().chain(without_start) {
+            let mut pairs = found.iter().flatten().zip(right.iter().flatten());
+            let is_right = pairs.all(|(a, b)| is_same(a.0, b.0) && is_same(a.1, b.1));
+            assert!(
+                is_right,
+                "chamber {chamber}: {found:?} instead of {right:?}: {log:#?}"
+            );
         }
     }
 }
