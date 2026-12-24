@@ -310,25 +310,28 @@ async fn an_answer_from_1_january_replaces_nothing_of_the_start_year() {
 }
 
 /// The result below a typed carryover is never calculated again, so it still has an earlier start day.
+/// One of a later year tells nothing of the first work year.
 #[tokio::test]
 async fn an_older_note_of_another_start_day_removes_nothing() {
     let url = super::two_computers::harvest();
-    for typed in [2023, 2025] {
+    for (into, is_typed) in [(2023, true), (2025, true), (2025, false)] {
         let dir = tempfile::tempdir().unwrap();
         let [mut app, _] = two_computers(dir.path(), &url).await;
-        let job = save_in_form(&mut app, typed, 2.0);
-        finish(&mut app, job).await;
-        change(&mut app, Person::Own, |own| {
-            let below = own.carryover.get_mut(&typed).unwrap();
-            let note = below.calculated_with.as_mut().unwrap();
-            note.computed_for.as_mut().unwrap().first_work_day = Some(d(2022, 3, 1));
-        });
+        if is_typed {
+            let job = save_in_form(&mut app, into, 2.0);
+            finish(&mut app, job).await;
+        }
         lose_the_start_day(dir.path());
         let job = app.on_carryover_reset(Person::Own);
         finish(&mut app, job).await;
+        change(&mut app, Person::Own, |own| {
+            let older = own.carryover.get_mut(&into).unwrap();
+            let note = older.calculated_with.as_mut().unwrap();
+            note.computed_for.as_mut().unwrap().first_work_day = Some(d(2022, 3, 1));
+        });
         look(&mut app).await;
         let [into_2022, ..] = carried(&app, Person::Own);
-        assert!(is_same(into_2022.1, 1.0), "{typed}: {into_2022:?}");
+        assert!(is_same(into_2022.1, 1.0), "{into}: {into_2022:?}");
     }
 }
 
