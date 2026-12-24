@@ -780,6 +780,7 @@ impl EasyHarvest {
             tray: Some(TrayLink::default()),
         };
         state.recompute_expected_hours();
+        state.sync_tray_phase();
         state
     }
 }
