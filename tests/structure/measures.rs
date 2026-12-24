@@ -12,13 +12,14 @@ use crate::source::{Kind, Word};
 const ROOT: &str = "EasyHarvest";
 /// `cargo clippy` counts its lines as this file does; one function may fill a screen, not two.
 const LONGEST_FUNCTION: usize = 80;
+const LONGEST_FILE: usize = 800;
 /// More than this and the arguments want a struct; `self` counts, as for clippy.
 const MOST_ARGUMENTS: usize = 5;
 
 /// Two can be two facts; of the structs with three nearly all hold states that cannot be.
 const MOST_BOOLS: usize = 2;
 
-/// `path:line`, or `path: name`.
+/// `path:line`, or only `path`.
 pub(crate) type Place = String;
 
 pub(crate) struct Measure {
@@ -30,7 +31,7 @@ pub(crate) struct Measure {
 }
 
 /// These fail above and below their line.
-pub(crate) const LIMITS: [Measure; 16] = [
+pub(crate) const LIMITS: [Measure; 17] = [
     Measure {
         name: "root-fields",
         counts: root_fields,
@@ -80,6 +81,11 @@ pub(crate) const LIMITS: [Measure; 16] = [
         name: "long-functions",
         counts: long_functions,
         instead: "Give each part a function of its own. At 0 (then the tests too): `too-many-lines-threshold = 80` in both clippy.toml, and this line goes.",
+    },
+    Measure {
+        name: "lines-over-800",
+        counts: lines_over_800,
+        instead: "Split the file, or its tests, by topic (RSDESIGN-15).",
     },
     Measure {
         name: "dates-as-text",
@@ -432,6 +438,12 @@ fn many_arguments(all: &[Facts<'_>]) -> Vec<Place> {
 
 fn long_functions(all: &[Facts<'_>]) -> Vec<Place> {
     functions(all, |function| function.lines > LONGEST_FUNCTION)
+}
+
+fn lines_over_800(all: &[Facts<'_>]) -> Vec<Place> {
+    let over = |f: &Facts<'_>| f.source.lines.saturating_sub(LONGEST_FILE);
+    let places = all.iter().map(|f| vec![f.source.path.clone(); over(f)]);
+    places.flatten().collect()
 }
 
 fn dates_as_text(all: &[Facts<'_>]) -> Vec<Place> {

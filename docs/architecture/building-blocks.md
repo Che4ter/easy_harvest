@@ -161,10 +161,9 @@ Each is an absence rule with its check.
 | No reqwest client without timeouts, no TLS verification off | `clippy::disallowed_methods` |
 | No persisted-format change | `crates/easy_harvest_store/tests/persisted_format.rs` |
 | No API token in `Debug` or `Display` output | `secret` unit tests |
-| No file with more than 800 lines of code or of tests beyond its budget | `tests/file_size.rs` |
-| The structure does not get worse: 18 counts, from the fields of the root state to the sizes in the pages, only ever go down | `tests/structure`, `structure-budget.txt` (count now and target) |
+| The structure does not get worse unseen: 17 counts, from the fields of the root state to the lines of a file over 800, equal their line in `structure-budget.txt`; a line rises only with its reason behind it | `tests/structure` (count now and target; prints two more counts that are no limits), `scripts/check-budgets.sh` (gate and CI job `linux`, against `main`; whether the reason is good: review) |
 | No shadow in the user interface: without a graphics card iced draws it again over the whole card with every partial redraw, so cards turn black | `tests/software_renderer.rs` |
-| No dependency from a library crate to the root package; core and http depend on no internal crate; none between harvest, store, platform and update | cargo: a crate names only the crates its `Cargo.toml` lists, and no cycle; core's list by `scripts/check-core-deps.sh`; a new edge in another member's `Cargo.toml` by review (RSDESIGN-02). Inside the root package `app` and `ui` may name each other |
+| No dependency from a library crate to the root package; core and http depend on no internal crate; none between harvest, store, platform and update | cargo: a crate names only the crates its `Cargo.toml` lists, and no cycle; core's list by `scripts/check-core-deps.sh`; a new edge in another member's `Cargo.toml` by review (RSDESIGN-02). Inside the root package `ui` names `app`, and `app` names `ui` only in its view: `tests/structure`, `ui-in-logic` |
 | No runtime, I/O, GUI or OS crate in core's dependencies; no tempfile in its dev-dependencies | `scripts/check-core-deps.sh` (`cargo tree -p easy_harvest_core`, host and Windows target; gate and CI) |
 | No file, network, process, environment, thread or clock call in core, except the system time-zone lookup in `Timestamp::to_local` and `Zone::system`, which read `TZ` and the zone database through jiff; core tests call neither (they use `to_local_at_offset`, `Zone::named` and `Zone::utc`) | `clippy::disallowed_methods` with `crates/easy_harvest_core/clippy.toml`, which `scripts/check-disallowed.sh` checks (it repeats the root file; every path resolves); the jiff exception by review |
 | No `foo/mod.rs` (except `tests/common/mod.rs`, shared test helpers) | `clippy::mod_module_files` |
@@ -193,6 +192,6 @@ sets of them, for a rebuild that must not change what is seen.
 `tests/prune_prereleases.rs`, `tests/apply_release_version.rs` and `tests/prepare_release.rs` run `scripts/prune-prereleases.sh` (which betas a stable release deletes), `scripts/apply-release-version.sh` (the release tag becomes the built version) and `scripts/prepare-release.sh` (the notes, and whether the release becomes "Latest");
 `tests/harvest_api.rs` runs against the live API (ignored by default);
 `tests/harvest_user_agent.rs` checks that the Harvest client sends the app version;
-`tests/workflows.rs`, `tests/expect_budget.rs`, `tests/file_size.rs`, `tests/structure` and
+`tests/workflows.rs`, `tests/expect_budget.rs`, `tests/check_budgets.rs`, `tests/structure` and
 `tests/software_renderer.rs` check the source tree, the workflows and the budgets;
 `tests/rule_paths.rs` checks that the rules on errors and security load for every crate with I/O.

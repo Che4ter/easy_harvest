@@ -150,6 +150,26 @@ fn a_function_of_81_lines_counts_without_its_comments() {
 }
 
 #[test]
+fn a_line_over_800_counts_in_the_code_or_in_the_tests() {
+    let lines = |n| "// a line\n".repeat(n);
+    let file = |code, tests| {
+        let tests = lines(tests);
+        format!("{}#[cfg(test)]\nmod tests {{\n{tests}}}\n", lines(code))
+    };
+    for (code, tests, over) in [
+        (800, 797, 0),
+        (801, 797, 1),
+        (800, 799, 2),
+        (900, 1000, 203),
+    ] {
+        let found = count("lines-over-800", "src/x.rs", &file(code, tests));
+        assert_eq!(found, over, "{code} {tests}");
+    }
+    let found = places("lines-over-800", &[("tests/it.rs", &lines(802))]);
+    assert_eq!(found, ["tests/it.rs", "tests/it.rs"]);
+}
+
+#[test]
 fn a_date_kept_as_text_counts() {
     let text = "struct A { spent_date: String, created_at: Option<String> }
         fn f(from: &str, to: Option<&str>) {}";

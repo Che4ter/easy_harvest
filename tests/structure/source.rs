@@ -45,6 +45,8 @@ pub(crate) struct Source {
     pub(crate) words: Vec<Word>,
     /// Whether all of it is only in a test build.
     pub(crate) is_test: bool,
+    /// The lines of its longer part, the code or the tests, with blank lines and comments.
+    pub(crate) lines: usize,
 }
 
 impl Source {
@@ -53,6 +55,9 @@ impl Source {
         let file = syn::parse_file(text).map_err(|e| named(&e))?;
         let mut tests = TestParts(Vec::new());
         tests.visit_file(&file);
+        let all = text.lines().count();
+        let parts = tests.0.iter().map(|(from, to)| to.line + 1 - from.line);
+        let in_tests = if is_test { all } else { parts.sum() };
         let mut words = Vec::new();
         if !is_test {
             let tokens: TokenStream = text.parse().map_err(|e| named(&e))?;
@@ -69,6 +74,7 @@ impl Source {
             file,
             words,
             is_test,
+            lines: in_tests.max(all.saturating_sub(in_tests)),
         })
     }
 
