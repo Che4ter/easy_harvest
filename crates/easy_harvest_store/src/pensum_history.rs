@@ -744,6 +744,22 @@ mod tests {
         assert_eq!(*loaded(dir.path()), of(person(3.0, true)));
     }
 
+    /// Test versions wrote what is due and what it was calculated with beside the results.
+    #[test]
+    fn a_history_with_the_fields_of_a_test_version_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            r#"{"own": {"initial": 1.0, "mirrored": 1.0, "recalculate_from": 2024,
+                "computed_for": {"first_work_day": "2021-01-01", "weekly_hours": 41.0},
+                "carryover": {"2025": {"vacation_days": 3.0, "overtime_hours": 12.5}}},
+              "members": {}}"#,
+        );
+        let mut expected = full_time();
+        expected.carryover.insert(2025, computed(3.0, 12.5));
+        assert_eq!(loaded(dir.path()).own, Some(expected));
+    }
+
     #[test]
     fn fields_of_a_newer_version_survive_a_save() {
         let dir = tempfile::tempdir().unwrap();
