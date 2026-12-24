@@ -132,6 +132,29 @@ impl Drawn {
         found.unwrap_or_else(|| panic!("no {label}: {:?}", self.texts))
     }
 
+    /// The controls, line by line from the top and from the left: each field, and each box higher
+    /// than the only text in it. A line without a second control is left out.
+    pub(super) fn control_rows(&self) -> Vec<Vec<(&str, Rectangle)>> {
+        let fields = self.fields.iter().map(|(_, at, _)| ("field", *at));
+        let buttons = self.texts.iter().enumerate().filter_map(|(at, (text, _))| {
+            let around = self.button_around(at)?;
+            let inside = self.around.iter().filter(|boxes| boxes.contains(&around));
+            let has_field = self.fields.iter().any(|(_, f, _)| around.intersects(f));
+            (inside.count() == 1 && !has_field).then_some((text.as_str(), around))
+        });
+        let mut controls: Vec<_> = fields.chain(buttons).collect();
+        controls.sort_by(|(_, a), (_, b)| a.center_y().total_cmp(&b.center_y()));
+        let level = |(_, a): &(&str, Rectangle), (_, b): &(&str, Rectangle)| {
+            (a.center_y() - b.center_y()).abs() < a.height.min(b.height) / 2.0
+        };
+        let mut rows: Vec<Vec<_>> = controls.chunk_by(level).map(<[_]>::to_vec).collect();
+        rows.retain(|row| row.len() > 1);
+        for row in &mut rows {
+            row.sort_by(|(_, a), (_, b)| a.x.total_cmp(&b.x));
+        }
+        rows
+    }
+
     /// The boxes around the first text `wanted`, from the innermost one out.
     pub(super) fn around(&self, wanted: &str) -> &[Rectangle] {
         let found = self.texts.iter().position(|(text, _)| text == wanted);

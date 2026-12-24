@@ -31,7 +31,7 @@ pub(super) fn billable(app: &EasyHarvest, entries: Entries) -> Message {
     Message::Billable(BillableMsg::EntriesLoaded(app.billable_gen, entries))
 }
 
-fn overtime(app: &EasyHarvest) -> Message {
+pub(super) fn overtime(app: &EasyHarvest) -> Message {
     let who = app.shown_person();
     let inputs = app.year_inputs(who, 2025).unwrap();
     let (balance, _) =

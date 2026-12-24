@@ -17,6 +17,7 @@ mod member_card;
 mod not_loaded;
 mod overtime;
 mod projects;
+mod rows;
 mod symbols;
 mod team;
 
