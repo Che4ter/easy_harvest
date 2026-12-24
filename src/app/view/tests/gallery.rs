@@ -6,7 +6,7 @@ use super::projects::{budget, manual_budget, projects_page};
 use super::team::team_page;
 use super::*;
 use crate::app::gallery::{folder, save, save_after};
-use crate::app::harvest_stub::{answer_to, entry_msg};
+use crate::app::harvest_stub::{answer_to, client, entry_msg};
 use crate::app::tests::zero_balance;
 use crate::app::{
     AccountRequest, BillableMsg, EntryMsg, ExtraVacationMsg, PensumMsg, Person, ProjectTrackingMsg,
@@ -245,6 +245,8 @@ async fn gallery_team() {
     let team = [("Chell", 16.8), ("Wheatley", -46.0), ("GLaDOS", 1184.0)];
     let mut app = team_page(dir.path(), &team);
     save(&app, "team").await;
+    // Without a connection nothing of the member would be loading.
+    app.client = Some(client(NOBODY));
     let start = [TeamMsg::ImpersonationStart(11)];
     save_after(&mut app, "team-impersonated", start.map(Message::Team)).await;
 }
