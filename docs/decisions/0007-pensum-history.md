@@ -82,9 +82,9 @@ Days given once, such as 5 days for ten years of service, are a list per person:
 * (B) A file of its own, `extra_vacation.json`.
 * (C) A field of each person in `pensum_history.json`. (chosen)
 
-With (A) the next save of v1.13.0 deletes the list. With (B) an entry of a past year and its mark
-`recalculate_from` are two files that are saved and synced one after the other, and damage, a folder change, a
-leaving member and the changes of another computer have to be handled a second time. With (C) entry and mark are one save, and the
+With (A) the next save of v1.13.0 deletes the list. With (B) an entry of a past year and the results
+that depend on it are two files that are saved and synced one after the other, and damage, a folder change, a
+leaving member and the changes of another computer have to be handled a second time. With (C) they are one save, and the
 rest exists already.
 
 * Bad, because the list is lost too when the file is damaged and the user chooses "Start a new history". A
@@ -106,13 +106,39 @@ The days count while the entry in `settings.json` is typed and holds the same ho
 other hours, those count, with the pensum of 1 January as before. When it saves without a change, the days
 stay. The history is saved first; the days alone count nowhere, so half a save changes no figure. For the
 same reason a deletion removes them last, and only when no typed entry of another computer has come in.
-Saving what was typed before marks no year, so figures taken over from an older version stay.
+Saving what was typed before changes no result, so figures taken over from an older version stay.
 
 A year notes in days what it started with. Hours that mean the same days are therefore no change, a corrected
-pensum marks no year because of typed days, and other days mark the years after them once. v1.13.0 writes
+pensum outdates no year because of typed days, and other days outdate the years after them once. v1.13.0 writes
 neither the days nor the notes, so it cannot start the calculation again by saving.
 
 * Good, because the days stay as typed and no old file gets a new field.
 * Bad, because v1.13.0 still turns the hours into days with the pensum of today.
 * Bad, because the days are lost when the user chooses "Start a new history". Then the hours count.
 * Only the user's own carryover is typed in days. A member's stays as it was; the app has no form for it.
+
+## Amendment 3 (2026-12-24): the note decides, not a mark
+
+Each computed carryover notes what its year was calculated with. Beside that, each person had a mark
+`recalculate_from`, the first year to calculate again. Every change had to set it, a job cleared it, and two
+computers could clear or overwrite the mark of the other. Considered:
+
+* (A) Keep the mark and compare the notes to repair it.
+* (B) Compare the notes whenever somebody asks, and keep no mark. (chosen)
+
+With (B) a year is due when its note is not what applies now, or when its result is `stale`. `stale` is part of
+the result and stands for what no note can tell: a late booking, corrected bookings, "Recalculate All", an
+adjustment changed in the app, other typed days, a changed pensum. No released version wrote the mark, so an old
+one in a file is ignored. The first work day and the full-time week moved into the same note.
+
+* Good, because a change that comes in on any way is found, and one that is taken back before the calculation
+  replaces nothing, except one of the pensum.
+* Good, because two computers merge one thing, the result with its note and `stale`.
+* Bad, because a file that could not be read cannot be compared; the app has to know which ones the last look
+  has read.
+
+**A deliberate change without a first work day.** The calculation then begins with the first known carryover.
+Before, another full-time week or first work day never changed that one. Now only one that was taken over from
+an older version stays, because nobody knows what it began with. One that was calculated here notes what it
+began with, so nothing is lost when it follows: a typed carryover before it counts again, and before some there
+was nothing.

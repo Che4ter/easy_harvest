@@ -36,8 +36,8 @@ changes (`app::work_day_save`), the read and save of a changed store
    from the fields of older versions, but only from settings and team files that
    were read. What older versions read is updated from it, and a file is
    written only when something changed. Where an older version changed the first
-   work day or the full-time week, the carryovers are marked to be calculated
-   again and are not copied over its values. When the history is damaged, cannot be
+   work day or the full-time week, the carryovers are calculated
+   again and until then not copied over its values. When the history is damaged, cannot be
    read or is missing although `pensum_history_since` is set, no balance and no
    vacation is calculated and nothing writes its file until it can be read, which each look at
    the folder tries again, or the user chooses "Start a new history" in the settings or on the
@@ -73,30 +73,30 @@ start, on each new day while the app runs, after an own booking of a past year w
 deleted, after a change of the data folder, after a change
 of the pensum, the first work day, the full-time week or the vacation tasks, after a carryover was
 typed or deleted, after an adjustment or an extra vacation day of a past year was added or deleted,
-after vacation bookings were corrected, when another computer left a mark or a year is missing, and
+after vacation bookings were corrected, when a result is outdated or a year is missing, and
 for "Recalculate All". One job per person reads all years it needs in one task, in order, each
 continuing from the one before; `years_to_compute` says which. Members are calculated only in team lead mode, and all of them when
 it is switched on. They are calculated one after the other, so the 100 requests Harvest allows in
 15 seconds last; a 429 is waited for by the client.
 
-1. What changes a past year first sets the mark `recalculate_from` in the pensum history. For the
-   pensum `change_history` does that itself.
-2. The job takes over the settings and, for the user, the adjustments, for a member the team. It
-   compares them with the note in each result (below) and marks what differs.
-3. The answer replaces all its years with their notes and removes the mark. An answer
+1. Nothing remembers that a past year changed. `outdated_from` (`src/app/pensum/due.rs`) compares
+   the note in each result (below) with what applies now and says the first year that differs. That
+   one and all after it are due.
+2. The job takes over the settings and, for the user, the adjustments, for a member the team. So it
+   also counts what another computer changed.
+3. The answer replaces all its years with their notes. An answer
    counts only for the job that runs now: a newer job, log out, another data folder and removing
-   the member stop the requests and drop the answer. After an error nothing is stored, the mark
-   stays and the banner says so. An answer that cannot be saved counts as an error too. The next
+   the member stop the requests and drop the answer. After an error nothing is stored, the
+   years stay due and the banner says so. An answer that cannot be saved counts as an error too. The next
    start and the next day try again. The jobs of a new day that failed also get a second try after
    five minutes, because the computer may have just woken up without a network. The banner has one line for the user and one for the whole team. A new cause
    replaces the user's line, and a success removes only these lines.
-4. After the save the files are read again. When anything of what the job used (`Basis`, with the
-   extra vacation days) is not what applies now, the years are marked and the job runs once more,
-   not a third time.
+4. After the save the files are read again. When a result is outdated by then, the job runs once
+   more, not a third time.
 
 A new day starts the jobs of everybody as a start does, so what was booked late for last year counts
 although the app stays in the tray for weeks. For an older year only the app's own bookings are
-known: `follow_own_booking` (`src/app/late_booking.rs`) marks their year and starts the user's job.
+known: `follow_own_booking` (`src/app/late_booking.rs`) makes the results after their year stale and starts the user's job.
 A carryover taken over from an older version stays in both cases. After an own booking before it
 the banner says that it does not count and that "Recalculate All" counts it. Without a start day
 nothing calculates the first known carryover; then the line asks for the right figure. The line goes
@@ -110,12 +110,22 @@ year, the extra vacation days, the sum of the adjustments, the vacation tasks (o
 own ones those of the team lead), the first work day with the full-time week (`computed_for`) and
 what the year itself started with (`carried`), so that each
 year builds on the one that stands before it, also when two computers wrote them. When something
-else applies to a past year now, `mark_other_input` marks it, however the change came in: also when
-an older version made it, or when a mark got lost on the way. Every change of the history compares
-the pensum and the extra days, which are in the same file. The others are compared only right after
-their file was read, that is at the start, at each look at the folder and for each job; a file that
-cannot be read is not compared. A result without a note counts as calculated with what applies when
+else applies to a past year now, it is outdated, however the change came in: also when an older
+version made it. A change that is taken back before the job leaves the results as they are, except one
+of the pensum. That and the extra days are in the same file as the results. The others are compared only while the last
+look at their file could read it (`JustRead`), that is at the start, at each look at the folder and
+for each job. A result without a note counts as calculated with what applies when
 it is first read, and gets its note then.
+
+What no note can tell makes the results `stale`, a field of each result: a late own booking,
+corrected vacation bookings, "Recalculate All", an adjustment that is changed here, other typed days
+and a changed pensum, which also counts after a year without a result. Such a result stays stale
+until somebody who knows it has calculated it again.
+
+Without a first work day the calculation begins with the first known carryover. One that was taken
+over from an older version says nothing of what came before it, so another full-time week or first
+work day leaves it as it is. One that was calculated here follows
+([ADR-0007](../decisions/0007-pensum-history.md), amendment 3).
 
 A carryover the user typed is an entry in the settings, in hours, with its days in the pensum
 history (`typed_vacation`). `PersonPensum::vacation_days_into` gives the days: the typed ones while
@@ -136,8 +146,8 @@ from the files of an older version holds the number that was set at that moment.
 the settings thus counts from the current year on; only "Recalculate All" and deleting a carryover
 use it for past years.
 
-Until the answer arrives the old values are shown with "Carryover is being updated". While a mark
-stands and no job runs, for example after an error, the note is "Carryover is not up to date"
+Until the answer arrives the old values are shown with "Carryover is being updated". While a year is
+outdated and no job runs, for example after an error, the note is "Carryover is not up to date"
 (`carryover_note`).
 
 ## Changes of another computer
@@ -150,9 +160,10 @@ and the settings:
 1. What changed follows in memory: the day target, the vacation page, the fields older versions
    read, a balance on screen. A list of bookings with the old hours, or their correction, ends. An
    open form stays and is checked against the new list when it is saved.
-2. A mark or a missing year starts the job of that person, unless one runs or the last one failed
-   today; on a new day everybody's job starts anyway. A mark that is new here starts it in any case. While bookings are corrected the user's
-   own mark stays, even when the other computer removed it: it calculated with half of them.
+2. An outdated or a missing year starts the job of that person, unless one runs or the last one
+   failed today; on a new day everybody's job starts anyway. When another year than before is the
+   first outdated one, it starts in any case. While bookings are corrected the user's own results
+   become stale at each look: the other computer calculated with half of them.
 3. A file is written only when something is left to change, for example the copy of a planned pensum
    that comes into force today.
 
@@ -196,7 +207,7 @@ that everybody sees which one it is; with a stored token the page for it is left
   chooses "Set up anew". That choice counts for this folder and not for a pensum history that comes
   later.
 - The last page shows the balance up to yesterday before anything is saved. `preview_inputs` puts
-  what was typed into the settings and the history in memory, marks and picks the years as a
+  what was typed into the settings and the history in memory, picks the years as a
   carryover job does, and puts everything back (`EasyHarvest::try_out`). The bookings go through
   `compute_years` and `load_year`, the functions behind the jobs and the pages. It is asked for
   again when what it is calculated from changes, and an answer for older values is not used.
@@ -224,7 +235,7 @@ Whoever is logged in and has no start day sees a bar on every page until it is a
 - Page 5 compares the balance and the days left with those of today's settings, from the same
   bookings.
 - An older version on another computer can write settings without the start day and the typed
-  carryover. `restore_typed` (`pensum/marks.rs`) takes the figure from the history then.
+  carryover. `restore_typed` (`pensum/due.rs`) takes the figure from the history then.
 - `FiguresOf` (`setup/question.rs`) says whose figures the fields may show. It is only in memory.
   After a log out of the user themselves nobody can tell.
 - "Back", a tab or a start day that another computer has saved end the question. Only "Start"
@@ -279,7 +290,7 @@ A correction goes this way, whichever button started it
 
 1. The buttons exist for the user's own bookings, not while a member is viewed. The message names
    the group and no person, so nothing can be sent for a member.
-2. Before the first request the earliest past year is marked with `recalculate_from` and a running
+2. Before the first request the results from the earliest past year on become stale and a running
    carryover job is stopped. Until the correction ends no job runs for the user. So the carryover
    follows also when the correction or the app ends early.
 3. One booking after the other is read again and then gets its new hours, only the hours. It is
@@ -326,7 +337,7 @@ the last one (`follow_new_year`); a page with an open form or question stays, an
 another year. The Bookings page reckons its period from the current day and loads again if it is
 open.
 The carryover jobs start last: all of them when the year changed, on any other new day the failed
-ones and those with a mark or a missing year. The clock tick also runs while only the tray icon is
+ones and those with an outdated or a missing year. The clock tick also runs while only the tray icon is
 shown (once a minute), so the tray menu follows the new day.
 
 ## Booking time (new entry)
