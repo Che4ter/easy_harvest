@@ -257,7 +257,7 @@ impl<'a> Inputs<'a> {
             return !is_same(extra_days, 0.0);
         };
         let (read, who, current) = (self.read, self.who, self.computed_for);
-        let has_other_settings = !self.is_beginning(year)
+        let has_other_settings = !self.is_beginning(year, then)
             && then.computed_for.is_some_and(|then| {
                 then.first_work_day != current.first_work_day
                     || !is_same(then.weekly_hours, current.weekly_hours)
@@ -280,11 +280,12 @@ impl<'a> Inputs<'a> {
             || (read.has_typed_of(who) && is_built_on_other)
     }
 
-    /// Whether the result of `year` is where the calculation begins without a first work day:
-    /// calculated again, it could lose what came before.
-    fn is_beginning(&self, year: i32) -> bool {
+    /// Whether the result of `year` is where the calculation begins without a first work day, and
+    /// nobody knows what it was built on: calculated again, it would lose what came before.
+    fn is_beginning(&self, year: i32, then: &CalculatedWith) -> bool {
         self.computed_for.first_work_day.is_none()
             && first_known_year(self.person, None, self.old) == Some(year + 1)
+            && then.carried.is_none()
     }
 }
 

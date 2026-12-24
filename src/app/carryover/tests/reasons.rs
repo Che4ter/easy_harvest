@@ -110,6 +110,42 @@ async fn another_week_without_a_start_day_leaves_the_first_known_figure() {
     }
 }
 
+/// What is known to have come before the first figure counts again, and before some there was nothing.
+#[tokio::test]
+async fn another_week_without_a_start_day_reaches_a_first_figure_that_was_calculated() {
+    let after = async |typed: f64| {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = without_a_start_day(dir.path(), &result(0.0, 500.0));
+        let entry = YearCarryover {
+            is_user_defined: true,
+            overtime_hours: typed,
+            ..YearCarryover::default()
+        };
+        let old = (typed > 0.0).then_some((2021, entry));
+        app.settings.carryover.extend(old.clone());
+        app.team_settings.members[0].carryover.extend(old);
+        app.team_settings.save(dir.path()).unwrap();
+        for who in BOTH {
+            change(&mut app, who, |person| {
+                let first = person.carryover.get_mut(&2022).unwrap();
+                first.calculated_with.as_mut().unwrap().carried = Some(Carried {
+                    vacation_days: 0.0,
+                    overtime_hours: typed,
+                });
+            });
+        }
+        let job = shorten_the_week(&mut app);
+        finish(&mut app, job).await;
+        BOTH.map(|who| hours(&app, who)[0])
+    };
+    let (from_nothing, from_typed) = (after(0.0).await, after(200.0).await);
+    for (nothing, typed) in from_nothing.into_iter().zip(from_typed) {
+        // 40 hours a week instead of 41 leave more than 40 hours a year.
+        assert!((41.0..60.0).contains(&nothing), "{nothing}");
+        assert!(is_same(typed, nothing + 200.0), "{typed}");
+    }
+}
+
 /// Harvest may not have the bookings behind a figure that was taken over.
 #[tokio::test]
 async fn a_change_taken_back_before_its_job_leaves_what_was_taken_over() {
