@@ -1,11 +1,12 @@
 //! Each measure seen counting what it is for, and not counting what only looks like it.
 
+use std::collections::BTreeMap;
 use std::{fs, io};
 
 use super::facts::Facts;
 use super::measures::{LIMITS, REPORTED};
 use super::source::{self, Source};
-use super::{Budget, parse_budget, problems};
+use super::{Budget, lowered, parse_budget, problems};
 
 /// The sources of an invented workspace.
 fn invented(files: &[(&str, &str)]) -> Vec<Source> {
@@ -242,7 +243,7 @@ fn a_count_above_or_below_its_line_fails() {
     assert_eq!(problems(&facts, &budget), Vec::<String>::new());
     budget.insert("root-fields".to_owned(), (2, 0));
     let found = problems(&facts, &budget);
-    assert!(found[0].contains("Lower the line"), "{found:?}");
+    assert!(found[0].contains("lower_the_budget"), "{found:?}");
 }
 
 #[test]
@@ -266,8 +267,18 @@ fn a_bad_budget_is_refused() {
     for text in ["a 1", "a 1 0 0", "a x 0", "a 1 2", "a 1 0\na 1 0"] {
         parse_budget(text).unwrap_err();
     }
-    let read = parse_budget("# why\n\na 3 1\n").unwrap();
-    assert_eq!(read, Budget::from([("a".to_owned(), (3, 1))]));
+    let read = parse_budget("# why\n\na 3 1\nb 2 0  # the cake has 2\n").unwrap();
+    let lines = [("a".to_owned(), (3, 1)), ("b".to_owned(), (2, 0))];
+    assert_eq!(read, Budget::from(lines));
+}
+
+#[test]
+fn the_budget_is_lowered_and_never_raised() {
+    let text = "# a 9 9\na-800 800 5\nb 7 2  # why\nc 1 0\nd 3 3\n";
+    let counts = BTreeMap::from([("a-800", 6), ("b", 5), ("c", 4), ("d", 2)]);
+    let lower = "# a 9 9\na-800 6 5\nb 5 2  # why\nc 1 0\nd 2 2\n";
+    assert_eq!(lowered(text, &counts), lower);
+    assert_eq!(lowered(lower, &counts), lower);
 }
 
 #[test]

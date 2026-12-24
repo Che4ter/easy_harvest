@@ -40,6 +40,9 @@ scripts/test-check-disallowed.sh
 step "cargo test --workspace --locked"
 cargo test --workspace --locked
 
+step "a budget line rises only with its reason"
+scripts/check-budgets.sh
+
 step "clippy-feedback hook test"
 scripts/test-clippy-feedback.sh
 

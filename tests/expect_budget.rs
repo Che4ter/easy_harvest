@@ -2,7 +2,8 @@
 //!
 //! Every `#[expect(lint, reason = "...")]` in `src/`, `tests/`, `benches/` and `build.rs` is counted per
 //! lint and compared with `expect-budget.txt` (`<lint path> <max count>`, sorted). A lint over
-//! its budget fails the test; so does a lint under it, so the budget only ever goes down.
+//! its budget fails the test; so does a lint under it, so that what was gained stays. A line may
+//! rise only with its reason behind it, which `scripts/check-budgets.sh` checks.
 
 mod common;
 
@@ -239,7 +240,8 @@ fn parse_budget(text: &str) -> BTreeMap<String, usize> {
     let mut previous: Option<&str> = None;
     for line in text
         .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| l.split('#').next().unwrap_or(l))
+        .filter(|l| !l.trim().is_empty())
     {
         let (lint, max) = line
             .split_once(' ')
@@ -459,7 +461,7 @@ fn expect_budget_holds() {
             .map_or_else(String::new, |f| f.join(", "));
         if have > max {
             problems.push(format!(
-                "{lint}: {have} #[expect] sites, budget {max}. Fix the code instead of adding an exemption (files: {files})."
+                "{lint}: {have} #[expect] sites, budget {max}. Fix the code instead of adding an exemption (files: {files}). If it must be so, raise the line and write why behind it: `{lint} {have}  # <why>`."
             ));
         } else if have < max {
             problems.push(format!(

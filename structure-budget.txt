@@ -1,5 +1,8 @@
 # How far the structure is from where it shall be: `<name> <now> <target>`, see tests/structure.
-# `now` is exact and only ever lowered; the target is where the rebuild leads.
+# `now` is the exact count. Lower the lines that fell, also after a merge, where the higher of two
+# numbers is the one to take:
+#   cargo test --test structure -- --ignored lower_the_budget
+# A line that has to rise says why: `<name> <now> <target>  # <why>` (scripts/check-budgets.sh).
 # Every place: cargo test --test structure -- --ignored --nocapture every_place
 root-fields 73 12
 second-names-of-the-root 0 0
