@@ -16,8 +16,8 @@ use super::{
     stacked_progress_bar, toggle_active_style, toggle_inactive_style, unseen_badge,
 };
 use crate::app::{
-    BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad, Message, Page,
-    Person, ProjectTrackingMsg, SplitState, managed_card_title, without_full_stop,
+    AccountRequest, BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad,
+    Message, Page, Person, ProjectTrackingMsg, SplitState, managed_card_title, without_full_stop,
 };
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit, Segment};
 
@@ -25,7 +25,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let pt = &state.project_tracking;
     let year = pt.year;
     let any_loading =
-        state.is_loading(&Page::ProjectTracking) || pt.managed_load == ManagedLoad::Loading;
+        state.is_loading(&Page::ProjectTracking) || state.is_running(AccountRequest::Budgets);
 
     let year_row = row![
         nav_arrow_btn("‹").on_press(Message::ProjectTracking(ProjectTrackingMsg::YearPrev)),
@@ -88,7 +88,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
                 ManagedLoad::NotLoaded if state.client.is_none() => {
                     "Connect to Harvest in Settings to see your projects"
                 }
-                ManagedLoad::NotLoaded | ManagedLoad::Loading => "Loading…",
+                ManagedLoad::NotLoaded => "Loading…",
             }
             .to_owned()
         };
@@ -484,7 +484,7 @@ fn managed_card<'a>(
             );
             body = body.push(plain_bar()).push(caption(note));
         }
-        Some(SplitState::Loading) | None => {
+        None => {
             let loading: Element<Message> = caption("loading split…").into();
             body = body.push(plain_bar()).push(loading);
         }

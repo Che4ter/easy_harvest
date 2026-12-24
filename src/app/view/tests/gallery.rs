@@ -214,10 +214,9 @@ async fn gallery_projects() {
         segments: segments.collect(),
         approximate: true,
     };
-    let r#gen = app.managed_budgets_gen;
     let answers = [
-        ProjectTrackingMsg::SplitLoaded(r#gen, 17, Ok(split)),
-        ProjectTrackingMsg::SplitLoaded(r#gen, 18, Err(STUCK.into())),
+        ProjectTrackingMsg::SplitLoaded(17, Ok(split)),
+        ProjectTrackingMsg::SplitLoaded(18, Err(STUCK.into())),
     ];
     let send = Message::ProjectTracking;
     save_after(&mut app, "projects", answers.map(send)).await;

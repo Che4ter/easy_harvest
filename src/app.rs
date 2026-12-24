@@ -342,10 +342,6 @@ pub(crate) struct EasyHarvest {
     // Generation counters — prevent stale async results from overwriting fresh data
     /// A Harvest timer running since an earlier day, shown on today's view.
     pub running_since: Option<RunningSince>,
-    /// Generation for managed project budget loads. Lives here, not on the Projects page
-    /// state, so it keeps counting when that state is rebuilt (disconnect,
-    /// data folder change) and stale in-flight results can't match.
-    pub managed_budgets_gen: u64,
     /// Generation for the bookings looked for after a pensum change. Here, not on the pensum
     /// state, for the same reason.
     follow_up_gen: u64,
@@ -557,7 +553,6 @@ impl EasyHarvest {
             old_token_notice: None,
             impersonating: None,
             running_since: None,
-            managed_budgets_gen: 0,
             follow_up_gen: 0,
             carryover_jobs: carryover::CarryoverJobs::default(),
             template_form: TemplateFormState::default(),
@@ -715,7 +710,6 @@ impl EasyHarvest {
             old_token_notice: None,
             impersonating: None,
             running_since: None,
-            managed_budgets_gen: 0,
             follow_up_gen: 0,
             carryover_jobs: carryover::CarryoverJobs::default(),
             settings_form: SettingsFormState::new(today.year()),

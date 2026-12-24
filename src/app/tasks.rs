@@ -215,13 +215,12 @@ impl EasyHarvest {
     /// time entry, so newly added members don't start out accruing negative
     /// overtime for days before they actually started. `Ok(None)` (no entries
     /// yet) is expected for a brand-new hire and is not an error.
-    pub(super) fn detect_member_first_work_day_task(&self, user_id: i64) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
+    pub(super) fn detect_member_first_work_day(&mut self, id: i64) -> Task<Message> {
         let today = self.now.date().iso();
-        self.answer_for_account(Task::perform(
-            async move {
+        self.for_user(
+            AccountRequest::FirstWorkDay(id),
+            Wait::Quiet,
+            move |client, user_id| async move {
                 let entries = client
                     .list_all_time_entries(user_id, "2000-01-01", &today)
                     .await
@@ -232,9 +231,9 @@ impl EasyHarvest {
                     .min())
             },
             move |result: Result<Option<Date>, String>| {
-                Message::Team(TeamMsg::FirstWorkDayDetected(user_id, result))
+                Message::Team(TeamMsg::FirstWorkDayDetected(id, result))
             },
-        ))
+        )
     }
 
     /// Loads the entries of the shown year of the Vacation page.
@@ -439,14 +438,13 @@ impl EasyHarvest {
 
     /// Fetches the user's project assignments and the budget report. A 403 on
     /// either (no permission for reports) yields `Ok(None)`.
-    pub(super) fn load_managed_budgets_task(&self) -> Task<Message> {
+    pub(super) fn load_managed_budgets(&mut self) -> Task<Message> {
         use super::project_tracking::ProjectTrackingMsg;
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-        let r#gen = self.managed_budgets_gen;
-        Task::perform(
-            async move {
+        // A personal budget counts the user's own hours only, so who that is must be known.
+        self.for_user(
+            AccountRequest::Budgets,
+            Wait::Quiet,
+            |client, _| async move {
                 let fetched = async {
                     let assignments = client.list_all_my_project_assignments().await?;
                     // Users without manager rights get a 403 on the report; they
@@ -464,34 +462,29 @@ impl EasyHarvest {
                     Err(e) => Err(super::report(&e)),
                 }
             },
-            move |result| {
-                Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(r#gen, result))
-            },
+            |result| Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(result)),
         )
     }
 
     /// One task per managed budget computing its per-person split; at most
     /// three run their Harvest requests concurrently.
-    pub(super) fn load_managed_splits_task(&self) -> Task<Message> {
+    pub(super) fn load_managed_splits(&mut self) -> Task<Message> {
         use super::project_tracking::ProjectTrackingMsg;
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-        let r#gen = self.managed_budgets_gen;
-        let user_id = self.harvest_user_id;
         let today = self.now.date();
         let month_start = today.shift_month(0).unwrap_or(today).iso();
         let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(3));
-        Task::batch(self.project_tracking.managed.iter().map(|m| {
-            let client = client.clone();
+        let managed = self.project_tracking.managed.clone();
+        let splits = managed.into_iter().map(|m| {
             let permits = std::sync::Arc::clone(&permits);
             let project_id = m.project_id;
             let by_task = m.budget_by == "task";
             let from = m.is_monthly.then(|| month_start.clone());
             let spent = m.spent_hours;
             let personal = m.personal;
-            Task::perform(
-                async move {
+            self.for_user(
+                AccountRequest::Split(project_id),
+                Wait::Quiet,
+                move |client, user_id| async move {
                     let _permit = permits.acquire().await.map_err(|e| super::report(&e))?;
                     let counted_tasks: Option<std::collections::HashSet<i64>> = if by_task {
                         let tas = client
@@ -514,24 +507,23 @@ impl EasyHarvest {
                     if personal {
                         // Only the user's own hours count against a personal
                         // budget; there is no Harvest total to scale to.
-                        entries.retain(|e| user_id.is_none_or(|id| e.user.id == id));
-                        return Ok(compute_person_split(&entries, None, None, user_id, 4));
+                        entries.retain(|e| e.user.id == user_id);
+                        return Ok(compute_person_split(&entries, None, None, Some(user_id), 4));
                     }
                     Ok(compute_person_split(
                         &entries,
                         counted_tasks.as_ref(),
                         Some(spent),
-                        user_id,
+                        Some(user_id),
                         4,
                     ))
                 },
                 move |result| {
-                    Message::ProjectTracking(ProjectTrackingMsg::SplitLoaded(
-                        r#gen, project_id, result,
-                    ))
+                    Message::ProjectTracking(ProjectTrackingMsg::SplitLoaded(project_id, result))
                 },
             )
-        }))
+        });
+        Task::batch(splits.collect::<Vec<_>>())
     }
 
     /// Counts the entries for the manual budgets of the year; without the entries of that year

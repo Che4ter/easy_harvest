@@ -346,18 +346,17 @@ impl EasyHarvest {
     /// Discards the answers still on their way, loads the entries again and calculates the
     /// carryovers of the new folder.
     fn reload_after_folder_change(&mut self) -> Task<Message> {
-        self.account_requests.reads.stop(AccountRequest::Day);
-        self.account_requests
-            .reads
-            .stop(AccountRequest::RunningTimer);
-        self.account_requests
-            .reads
-            .stop(AccountRequest::Assignments);
-        self.account_requests.reads.stop(AccountRequest::Vacation);
-        self.account_requests.reads.stop(AccountRequest::Billable);
-        self.account_requests.reads.stop(AccountRequest::Overtime);
-        self.account_requests.reads.stop(AccountRequest::Projects);
-        self.managed_budgets_gen += 1;
+        let is_of_folder = |kind| {
+            !matches!(
+                kind,
+                AccountRequest::User
+                    | AccountRequest::Company
+                    | AccountRequest::Directory
+                    | AccountRequest::Unsubmitted
+                    | AccountRequest::FirstWorkDay(_)
+            )
+        };
+        self.account_requests.reads.stop_where(is_of_folder);
         self.carryover_jobs.stop_all();
         if self.client.is_none() {
             return Task::none();

@@ -28,12 +28,18 @@ pub(crate) enum AccountRequest {
     Billable,
     /// The entries for the manual budgets of the Projects page.
     Projects,
+    /// The hour budgets of the projects the user manages or has a share of.
+    Budgets,
+    /// Who booked how much of the budget of the project with this ID.
+    Split(i64),
     /// The year of the Overtime page.
     Overtime,
     /// The entries of the Vacation page.
     Vacation,
     /// The current year of the team member with this ID, for their card.
     Member(i64),
+    /// The first entry of the team member with this ID, who was just added.
+    FirstWorkDay(i64),
 }
 
 /// What the page says while a request runs.
@@ -100,7 +106,11 @@ impl ReadRequests {
     }
 
     pub(in crate::app) fn stop_all(&mut self) {
-        for (_, request) in self.running.drain() {
+        self.stop_where(|_| true);
+    }
+
+    pub(in crate::app) fn stop_where(&mut self, is_over: impl Fn(AccountRequest) -> bool) {
+        for (_, request) in self.running.extract_if(|kind, _| is_over(*kind)) {
             request.handle.abort();
         }
     }
@@ -184,7 +194,7 @@ impl EasyHarvest {
             | AccountRequest::RunningTimer
             | AccountRequest::Overtime
             | AccountRequest::Vacation => self.effective_user_id(),
-            AccountRequest::Member(id) => Some(id),
+            AccountRequest::Member(id) | AccountRequest::FirstWorkDay(id) => Some(id),
             _ => self.harvest_user_id,
         }
     }

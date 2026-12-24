@@ -94,6 +94,8 @@ impl EasyHarvest {
         let who = Person::Member(id);
         self.team.stats.remove(&id);
         self.account_requests.reads.stop(AccountRequest::Member(id));
+        let first_day = AccountRequest::FirstWorkDay(id);
+        self.account_requests.reads.stop(first_day);
         self.pensum.follow_ups.remove(&who);
         self.carryover_jobs.stop(who);
         self.settle_carryover(who);

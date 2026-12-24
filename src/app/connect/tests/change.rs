@@ -356,7 +356,7 @@ async fn an_answer_to_the_old_account_changes_nothing_in_the_new_one() {
         ] {
             late.push(app.update(start));
         }
-        late.push(app.detect_member_first_work_day_task(43));
+        late.push(app.detect_member_first_work_day(43));
 
         drop(app.update(if is_logout {
             Message::Settings(SettingsMsg::Disconnect)

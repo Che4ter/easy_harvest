@@ -2497,24 +2497,22 @@ fn failed_layout_save_rolls_back_and_raises_the_banner() {
 fn managed_loaded_403_shows_manual_only() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.project_tracking.managed_load = ManagedLoad::Loading;
-    let r#gen = app.managed_budgets_gen;
 
-    drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Ok(None))));
+    drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(Ok(None))));
 
     assert!(app.project_tracking.managed.is_empty());
     assert!(app.project_tracking.managed_splits.is_empty());
-    assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
+    assert_eq!(app.project_tracking.managed_load, ManagedLoad::Loaded);
     assert_eq!(app.error_banner, None);
 }
 
 #[test]
-fn managed_loaded_computes_budgets_and_marks_splits_loading() {
+fn managed_loaded_computes_budgets_and_asks_for_the_splits() {
     use easy_harvest_core::models::{ProjectAssignment, ProjectBudgetReport};
     use easy_harvest_core::state::project_tracking_layout::CardKey;
 
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
+    let mut app = connected(dir.path(), NOBODY);
     // A stale managed key gets pruned; a manual key of another year survives.
     app.project_tracking.layout.order = vec![CardKey::Harvest(999), CardKey::Manual(7)];
     app.project_tracking.budgets.budgets_for_mut(2020).push(
@@ -2554,54 +2552,56 @@ fn managed_loaded_computes_budgets_and_marks_splits_loading() {
         budget_spent: 30.0,
         budget_remaining: Some(70.0),
     };
-    app.project_tracking.managed_load = ManagedLoad::Loading;
-    let r#gen = app.managed_budgets_gen;
 
     drop(
-        app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(
-            r#gen,
-            Ok(Some((vec![assignment], vec![report]))),
-        )),
+        app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(Ok(Some((
+            vec![assignment],
+            vec![report],
+        ))))),
     );
 
-    assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
+    assert_eq!(app.project_tracking.managed_load, ManagedLoad::Loaded);
     assert_eq!(app.project_tracking.managed.len(), 1);
     assert_eq!(app.project_tracking.managed[0].project_id, 42);
-    assert!(matches!(
-        app.project_tracking.managed_splits.get(&42),
-        Some(SplitState::Loading)
-    ));
+    assert!(app.project_tracking.managed_splits.is_empty());
+    assert!(app.is_running(AccountRequest::Split(42)));
     assert_eq!(app.project_tracking.layout.order, vec![CardKey::Manual(7)]);
 }
 
 #[test]
 fn stale_managed_loaded_ignored() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.managed_budgets_gen = 2;
-    app.project_tracking.managed_load = ManagedLoad::Loading;
+    let mut app = connected(dir.path(), NOBODY);
+    drop(app.start_managed_budgets_load());
+    let boom = Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(Err("boom".into())));
+    let stale = answer_to(&app, AccountRequest::Budgets, boom);
+    drop(app.start_managed_budgets_load());
 
-    drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(1, Err("boom".into()))));
+    drop(app.update(stale));
 
-    assert_eq!(app.project_tracking.managed_load, ManagedLoad::Loading);
+    assert!(app.is_running(AccountRequest::Budgets));
+    assert_eq!(app.project_tracking.managed_load, ManagedLoad::NotLoaded);
     assert_eq!(app.error_banner, None);
 }
 
+/// The numbers of the requests must not start again when what is loaded is forgotten (log out,
+/// data folder change), or a late answer could match a later request.
 #[test]
-fn managed_gen_survives_projects_state_rebuild() {
+fn a_late_answer_does_not_match_a_request_after_a_log_out() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    // A managed load with generation 3 is in flight when the page state is
-    // rebuilt (disconnect, data folder change); the generation must not
-    // restart, or that stale result could match a later load.
-    app.managed_budgets_gen = 3;
-    app.project_tracking = ProjectTrackingPageState::new(dir.path(), 2026).0;
-    assert_eq!(app.managed_budgets_gen, 3);
+    let mut app = connected(dir.path(), NOBODY);
+    drop(app.start_managed_budgets_load());
+    let stale = Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(Err("stale".into())));
+    let stale = answer_to(&app, AccountRequest::Budgets, stale);
+    let client = app.client.clone();
+    app.forget_loaded();
+    assert!(!app.is_running(AccountRequest::Budgets));
+    (app.client, app.harvest_user_id) = (client, Some(1));
+    drop(app.start_managed_budgets_load());
 
-    app.managed_budgets_gen += 1;
-    app.project_tracking.managed_load = ManagedLoad::Loading;
-    drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(3, Err("stale".into()))));
-    assert_eq!(app.project_tracking.managed_load, ManagedLoad::Loading);
+    drop(app.update(stale));
+
+    assert!(app.is_running(AccountRequest::Budgets));
     assert_eq!(app.error_banner, None);
 }
 
@@ -2609,12 +2609,11 @@ fn managed_gen_survives_projects_state_rebuild() {
 fn managed_loaded_error_sets_banner() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.project_tracking.managed_load = ManagedLoad::Loading;
-    let r#gen = app.managed_budgets_gen;
 
-    drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(r#gen, Err("boom".into()))));
+    drop(app.update_project_tracking(ProjectTrackingMsg::ManagedLoaded(Err("boom".into()))));
 
-    assert_ne!(app.project_tracking.managed_load, ManagedLoad::Loading);
+    let failed = ManagedLoad::Failed("boom".into());
+    assert_eq!(app.project_tracking.managed_load, failed);
     let told = "Could not load the budgets of your projects: boom";
     assert_eq!(app.error_banner.as_deref(), Some(told));
 }
@@ -2622,23 +2621,22 @@ fn managed_loaded_error_sets_banner() {
 #[test]
 fn stale_split_ignored() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
-    app.managed_budgets_gen = 2;
+    let mut app = connected(dir.path(), NOBODY);
     app.project_tracking.managed = vec![managed_budget(42)];
-    app.project_tracking
-        .managed_splits
-        .insert(42, SplitState::Loading);
+    drop(app.load_managed_splits());
     let split = PersonSplit {
         segments: vec![],
         approximate: false,
     };
+    let split = Message::ProjectTracking(ProjectTrackingMsg::SplitLoaded(42, Ok(split)));
+    let stale = answer_to(&app, AccountRequest::Split(42), split);
+    // The budgets are loaded again, so their splits are too.
+    drop(app.start_managed_budgets_load());
 
-    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(1, 42, Ok(split))));
+    drop(app.update(stale));
 
-    assert!(matches!(
-        app.project_tracking.managed_splits.get(&42),
-        Some(SplitState::Loading)
-    ));
+    assert!(!app.is_running(AccountRequest::Split(42)));
+    assert!(app.project_tracking.managed_splits.is_empty());
 }
 
 #[test]
@@ -2646,20 +2644,12 @@ fn split_loaded_sets_ready() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.project_tracking.managed = vec![managed_budget(42)];
-    app.project_tracking
-        .managed_splits
-        .insert(42, SplitState::Loading);
-    let r#gen = app.managed_budgets_gen;
     let split = PersonSplit {
         segments: vec![],
         approximate: true,
     };
 
-    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(
-        r#gen,
-        42,
-        Ok(split.clone()),
-    )));
+    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(42, Ok(split.clone()))));
 
     assert!(matches!(
         app.project_tracking.managed_splits.get(&42),
@@ -2672,16 +2662,8 @@ fn failed_split_keeps_totals() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.project_tracking.managed = vec![managed_budget(42)];
-    app.project_tracking
-        .managed_splits
-        .insert(42, SplitState::Loading);
-    let r#gen = app.managed_budgets_gen;
 
-    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(
-        r#gen,
-        42,
-        Err("nope".into()),
-    )));
+    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(42, Err("nope".into()))));
 
     assert!(matches!(
         app.project_tracking.managed_splits.get(&42),
@@ -2707,7 +2689,6 @@ fn personal_split_sets_own_spent_and_remaining() {
     edu.spent_hours = 0.0;
     edu.remaining_hours = 56.0;
     app.project_tracking.managed = vec![edu, managed_budget(42)];
-    let r#gen = app.managed_budgets_gen;
     let split = PersonSplit {
         segments: vec![Segment {
             user_id: Some(1),
@@ -2717,8 +2698,8 @@ fn personal_split_sets_own_spent_and_remaining() {
         approximate: false,
     };
 
-    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 7, Ok(split.clone()))));
-    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(r#gen, 42, Ok(split))));
+    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(7, Ok(split.clone()))));
+    drop(app.update_project_tracking(ProjectTrackingMsg::SplitLoaded(42, Ok(split))));
 
     let edu = app
         .project_tracking
@@ -2777,14 +2758,14 @@ fn toggle_show_hidden_flips_flag() {
 #[test]
 fn year_switch_keeps_managed_data() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
+    let mut app = connected(dir.path(), NOBODY);
     app.project_tracking.managed = vec![managed_budget(42)];
-    let before = app.managed_budgets_gen;
+    drop(app.start_managed_budgets_load());
 
     drop(app.update_project_tracking(ProjectTrackingMsg::YearPrev));
 
     assert_eq!(app.project_tracking.managed.len(), 1);
-    assert_eq!(app.managed_budgets_gen, before);
+    assert!(app.is_running(AccountRequest::Budgets));
 }
 
 /// App with three managed cards, displayed as Project 1, Project 2, Project 3.

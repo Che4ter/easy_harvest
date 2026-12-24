@@ -149,7 +149,7 @@ async fn the_page_says_when_nothing_is_found() {
     assert!(has(&texts, text), "{texts:?}");
 
     // The projects are still on their way.
-    app.project_tracking.managed_load = crate::app::ManagedLoad::Loading;
+    drop(app.start_managed_budgets_load());
     let texts = shown(&app).await;
     assert!(has(&texts, "Loading…") && !has(&texts, text), "{texts:?}");
 }

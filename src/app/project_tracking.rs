@@ -25,10 +25,10 @@ pub(crate) struct BudgetSummary {
     pub split: PersonSplit,
 }
 
-/// Per-person split of a managed budget card, loaded separately from totals.
+/// Per-person split of a managed budget card, loaded separately from totals. A card without one
+/// waits for it.
 #[derive(Debug, Clone)]
 pub(crate) enum SplitState {
-    Loading,
     Ready(PersonSplit),
     /// Why it could not be loaded.
     Failed(String),
@@ -152,8 +152,8 @@ pub(crate) enum ProjectTrackingMsg {
     YearNext,
     EntriesLoaded(Result<Vec<TimeEntry>, String>),
     /// `Ok(None)`: the user may not read budget reports (HTTP 403).
-    ManagedLoaded(u64, Result<Option<ManagedData>, String>),
-    SplitLoaded(u64, i64, Result<PersonSplit, String>),
+    ManagedLoaded(Result<Option<ManagedData>, String>),
+    SplitLoaded(i64, Result<PersonSplit, String>),
     HideCard(CardKey),
     UnhideCard(CardKey),
     ToggleShowHidden,
@@ -196,12 +196,12 @@ impl EasyHarvest {
                 self.on_project_tracking_entries_loaded(result)
             }
 
-            ProjectTrackingMsg::ManagedLoaded(r#gen, result) => {
-                self.on_project_tracking_managed_loaded(r#gen, result)
+            ProjectTrackingMsg::ManagedLoaded(result) => {
+                self.on_project_tracking_managed_loaded(result)
             }
 
-            ProjectTrackingMsg::SplitLoaded(r#gen, project_id, result) => {
-                self.on_project_tracking_split_loaded(r#gen, project_id, result)
+            ProjectTrackingMsg::SplitLoaded(project_id, result) => {
+                self.on_project_tracking_split_loaded(project_id, result)
             }
 
             ProjectTrackingMsg::HideCard(key) => {
@@ -325,13 +325,9 @@ impl EasyHarvest {
     /// Stores a budget's person split; for a personal budget it also derives spent and remaining hours.
     fn on_project_tracking_split_loaded(
         &mut self,
-        r#gen: u64,
         project_id: i64,
         result: Result<PersonSplit, String>,
     ) -> Task<Message> {
-        if r#gen != self.managed_budgets_gen {
-            return Task::none();
-        }
         // Personal budgets get spent/remaining from the user's own hours.
         if let (Ok(split), Some(m)) = (
             &result,

@@ -16,8 +16,8 @@ use super::{
     toggle_active_style, toggle_inactive_style, with_alpha,
 };
 use crate::app::{
-    AssignmentsLoad, BookingsMsg, BookingsPageState, EasyHarvest, Load, ManagedLoad, Message, Page,
-    Period, PersonChoice, Whose, project_name,
+    AccountRequest, AssignmentsLoad, BookingsMsg, BookingsPageState, EasyHarvest, Load, Message,
+    Page, Period, PersonChoice, Whose, project_name,
 };
 use easy_harvest_core::bookings::{Booking, Day};
 
@@ -93,7 +93,7 @@ fn offered_projects(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     project_picker::suggestions(&offered, |id| message(BookingsMsg::ProjectChosen(id))).or_else(
         || {
             let is_waiting = state.assignments_load == AssignmentsLoad::Waiting
-                || state.project_tracking.managed_load == ManagedLoad::Loading;
+                || state.is_running(AccountRequest::Budgets);
             let reason = if is_waiting {
                 "Loading…".to_owned()
             } else if page.projects.is_empty() {

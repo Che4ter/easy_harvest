@@ -2,9 +2,9 @@
 
 use crate::app::drawn::{click, shown};
 use crate::app::harvest_stub::{NOBODY, answer_to, connected};
+use crate::app::project_tracking::ManagedData;
 use crate::app::{
     AccountRequest, CurrentUserInfo, EasyHarvest, Message, NavMsg, Page, ProjectTrackingMsg,
-    SplitState,
 };
 use easy_harvest_core::budget_split::ManagedBudget;
 use easy_harvest_core::models::{ProjectAssignment, ProjectBudgetReport};
@@ -74,7 +74,7 @@ async fn a_personal_budget_shows_no_result_until_the_hours_are_there() {
     assert!(says(&texts, "Budget: 40:00"), "{texts:?}");
     assert!(says(&texts, "Loading your hours…"), "{texts:?}");
 
-    let failed = ProjectTrackingMsg::SplitLoaded(app.managed_budgets_gen, 17, Err(REASON.into()));
+    let failed = ProjectTrackingMsg::SplitLoaded(17, Err(REASON.into()));
     answer(&mut app, failed);
     let texts = shown(&app).await;
     assert_no_result(&texts);
@@ -88,7 +88,7 @@ async fn a_personal_budget_shows_no_result_until_the_hours_are_there() {
 async fn a_managed_budget_keeps_its_totals_and_says_that_the_split_is_missing() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = projects_page(dir.path(), vec![budget(17, 10.0, false)]);
-    let failed = ProjectTrackingMsg::SplitLoaded(app.managed_budgets_gen, 17, Err(REASON.into()));
+    let failed = ProjectTrackingMsg::SplitLoaded(17, Err(REASON.into()));
     answer(&mut app, failed);
     let texts = shown(&app).await;
     assert!(says(&texts, "10:00 / 40:00"), "{texts:?}");
@@ -100,10 +100,9 @@ async fn a_managed_budget_keeps_its_totals_and_says_that_the_split_is_missing() 
 async fn budgets_that_failed_to_load_are_not_said_to_be_none() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = projects_page(dir.path(), Vec::new());
-    app.managed_budgets_gen = 4;
     answer(
         &mut app,
-        ProjectTrackingMsg::ManagedLoaded(4, Err(REASON.into())),
+        ProjectTrackingMsg::ManagedLoaded(Err(REASON.into())),
     );
     let told = format!(
         "The budgets of your projects could not be loaded. {REASON} Press Refresh to try again."
@@ -124,10 +123,7 @@ async fn budgets_that_failed_to_load_are_not_said_to_be_none() {
     assert!(says(&shown(&app).await, &told));
 
     let none: (Vec<ProjectAssignment>, Vec<ProjectBudgetReport>) = (Vec::new(), Vec::new());
-    answer(
-        &mut app,
-        ProjectTrackingMsg::ManagedLoaded(4, Ok(Some(none))),
-    );
+    answer(&mut app, ProjectTrackingMsg::ManagedLoaded(Ok(Some(none))));
     assert!(!says(&shown(&app).await, &told));
 }
 
@@ -162,8 +158,7 @@ async fn budgets_are_not_said_to_be_none_when_the_profile_could_not_be_loaded() 
     };
     drop(app.update(Message::CurrentUserLoaded(Ok(user))));
     assert!(!none(&shown(&app).await), "the budgets are on their way");
-    let r#gen = app.managed_budgets_gen;
-    answer(&mut app, ProjectTrackingMsg::ManagedLoaded(r#gen, Ok(None)));
+    budgets_answer(&mut app, Ok(None));
     let texts = shown(&app).await;
     assert!(none(&texts) && !says(&texts, &told), "{texts:?}");
 }
@@ -182,18 +177,22 @@ async fn budgets_are_not_said_to_be_none_without_a_connection() {
     );
 }
 
+/// What Harvest answers to the request for the budgets that runs.
+fn budgets_answer(app: &mut EasyHarvest, budgets: Result<Option<ManagedData>, String>) {
+    let budgets = Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(budgets));
+    let budgets = answer_to(app, AccountRequest::Budgets, budgets);
+    drop(app.update(budgets));
+}
+
 /// Refresh gives up the hours that are on their way.
 #[tokio::test]
 async fn hours_do_not_load_for_ever_after_a_failed_refresh() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = projects_page(dir.path(), vec![budget(17, 0.0, true)]);
-    let splits = &mut app.project_tracking.managed_splits;
-    splits.insert(17, SplitState::Loading);
-    let r#gen = app.managed_budgets_gen;
-    answer(
-        &mut app,
-        ProjectTrackingMsg::ManagedLoaded(r#gen, Err(REASON.into())),
-    );
+    drop(app.start_managed_budgets_load());
+    let texts = shown(&app).await;
+    assert!(says(&texts, "Loading your hours…"), "{texts:?}");
+    budgets_answer(&mut app, Err(REASON.into()));
     let texts = shown(&app).await;
     assert!(!says(&texts, "Loading your hours…"), "{texts:?}");
 }
@@ -248,8 +247,7 @@ async fn a_year_without_a_budget_does_not_wait_for_the_year_before() {
     let mut app = projects_page(dir.path(), Vec::new());
     manual_budget(&mut app);
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::ProjectTracking))));
-    let r#gen = app.managed_budgets_gen;
-    answer(&mut app, ProjectTrackingMsg::ManagedLoaded(r#gen, Ok(None)));
+    budgets_answer(&mut app, Ok(None));
     let texts = shown(&app).await;
     assert!(says(&texts, "Budget: 50:00 — loading…"), "{texts:?}");
 

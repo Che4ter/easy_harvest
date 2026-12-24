@@ -263,8 +263,8 @@ impl EasyHarvest {
     /// The part of [`Self::forget_account`] in memory; returns the problems of the budgets,
     /// which are read again.
     ///
-    /// The request numbers only go up: an answer for the old account that is still on its way
-    /// must not match the first request of the next one.
+    /// The numbers of the requests only go up: an answer for the old account that is still on its
+    /// way must not match the first request of the next one.
     pub(super) fn forget_loaded(&mut self) -> Vec<LoadProblem> {
         self.account_requests.reads.stop_all();
         self.account_requests.is_refresh_awaited = false;
@@ -304,7 +304,6 @@ impl EasyHarvest {
         self.pensum.close_lists();
         self.pensum.follow_ups.clear();
         self.pensum.booked_parts.clear();
-        self.managed_budgets_gen += 1;
         self.carryover_jobs.stop_all();
         self.team = TeamPageState::new();
         problems

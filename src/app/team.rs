@@ -322,7 +322,7 @@ impl EasyHarvest {
         self.invalidate_project_tracking_entries();
         Task::batch(vec![
             Task::done(Message::Team(TeamMsg::Refresh)),
-            self.detect_member_first_work_day_task(harvest_user_id),
+            self.detect_member_first_work_day(harvest_user_id),
         ])
     }
 

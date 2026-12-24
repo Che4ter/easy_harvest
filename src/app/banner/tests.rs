@@ -56,10 +56,9 @@ const CAUSES: [Cause; 11] = [
             Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(answer))
         },
     ),
-    ("Could not load the budgets of your projects: ", |app, r| {
+    ("Could not load the budgets of your projects: ", |_, r| {
         let answer = r.map(|()| None);
-        let r#gen = app.managed_budgets_gen;
-        Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(r#gen, answer))
+        Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(answer))
     }),
     ("A booking was not deleted: ", |_, r| {
         entry_msg(EntryMsg::Deleted(5, r.map_err(SaveError::Refused)))

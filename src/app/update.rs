@@ -1,6 +1,6 @@
 use super::account::{Retry, Wait};
 use super::{
-    AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, ManagedLoad,
+    AccountRequest, AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError,
     Message, Page, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
 };
 
@@ -289,8 +289,7 @@ impl EasyHarvest {
             company,
             // Background: budgets, so the entry form can show
             // what's left on the selected project.
-            if self.project_tracking.managed.is_empty()
-                && self.project_tracking.managed_load != ManagedLoad::Loading
+            if self.project_tracking.managed.is_empty() && !self.is_running(AccountRequest::Budgets)
             {
                 self.start_managed_budgets_load()
             } else {
@@ -471,7 +470,7 @@ impl EasyHarvest {
                 };
                 let managed = if stale
                     || (self.project_tracking.managed.is_empty()
-                        && self.project_tracking.managed_load != ManagedLoad::Loading)
+                        && !self.is_running(AccountRequest::Budgets))
                 {
                     self.start_managed_budgets_load()
                 } else {
