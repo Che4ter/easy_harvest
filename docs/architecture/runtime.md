@@ -54,12 +54,13 @@ in UTC, which can put work times and the change of day off by hours: a notice sa
 is the case, and the log has a line each time it begins. Linux with neither `TZ` nor
 `/etc/localtime` runs in UTC, so nothing is wrong there (`system_zone` in `src/app/clock.rs`).
 
-Time-entry requests always name a user: Harvest answers one without a user id with
-everybody's entries. Two guards see to it: `for_user` (`src/app/account/requests.rs`) for what a
-page reads, `own_requests` (`src/app/tasks.rs`) for the rest. While the profile is not known, a page load asks for it first, and its arrival loads the open page. A profile that did
-not load, as after a start without a network, is asked for again once a minute and when the tray
-icon is clicked (`retry_profile` in `src/app/account.rs`). With a known user the clock asks for the
-shown day in the same way when its load failed (`retry_day` in `src/app/entries.rs`).
+Time-entry requests always name a user: Harvest answers one without a user id with everybody's
+entries. Two guards see to it: `for_user` (`src/app/account/requests.rs`) for what a page reads,
+`own_requests` (`src/app/tasks.rs`) for the rest. While the profile is not known, a page load asks
+for it first, and its arrival loads the open page. A profile that did not load, as after a start
+without a network, is asked for again once a minute and when the tray icon is clicked
+(`retry_profile` in `src/app/account.rs`). With a known user the clock asks for the shown day in the
+same way when its load failed (`retry_day` in `src/app/entries.rs`).
 
 What a page reads from Harvest has a kind (`AccountRequest`), and one request of each kind runs at a
 time (`src/app/account/requests.rs`):
@@ -406,10 +407,11 @@ is in the list, because its hours go on. One message brings the answers of one l
 whose projects are all gone is stopped, and an answer to a load that is not in the list of requests
 any more is dropped.
 
-Person, text and "Only without a note" filter what is in memory (`easy_harvest_core::bookings::list`).
-At first the user's own bookings are listed. Several loads of the page can run at once, one per
-added project, so it has its own list of requests and its own `Load`. Nothing of it is written to disk or to the log; log out and another account forget
-the bookings and the choice.
+Person, text and "Only without a note" filter what is in memory
+(`easy_harvest_core::bookings::list`). At first the user's own bookings are listed. Several loads of
+the page can run at once, one per added project, so it has its own list of requests and its own
+`Load`. Nothing of it is written to disk or to the log; log out and another account forget the
+bookings and the choice.
 
 ## Booking vacation
 

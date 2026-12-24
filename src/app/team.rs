@@ -99,7 +99,7 @@ pub(crate) enum TeamMsg {
     ImpersonationStart(i64),
     /// Exit impersonation and return to the team lead's own data. Does not
     /// force navigation — the lead stays on whatever page they were
-    /// viewing. Bumps the same three generation counters as `ImpersonationStart`.
+    /// viewing — and loads the same three pages as `ImpersonationStart`.
     ImpersonationExit,
     FirstWorkDayInputChanged(i64, String),
     FirstWorkDaySave(i64),

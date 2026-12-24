@@ -200,7 +200,15 @@ impl EasyHarvest {
             | AccountRequest::Overtime
             | AccountRequest::Vacation => self.effective_user_id(),
             AccountRequest::Member(id) | AccountRequest::FirstWorkDay(id) => Some(id),
-            _ => self.harvest_user_id,
+            AccountRequest::User
+            | AccountRequest::Company
+            | AccountRequest::Directory
+            | AccountRequest::Unsubmitted
+            | AccountRequest::Assignments
+            | AccountRequest::Billable
+            | AccountRequest::Projects
+            | AccountRequest::Budgets
+            | AccountRequest::Split(_) => self.harvest_user_id,
         }
     }
 
