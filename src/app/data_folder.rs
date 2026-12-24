@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::settings_save::SettingsWrites;
 use super::setup::FiguresOf;
-use super::{EasyHarvest, Message, SettingsMsg, Task};
+use super::{AccountRequest, EasyHarvest, Message, SettingsMsg, Task};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::bootstrap::{BootstrapConfig, FOLDER_NAME, default_data_dir};
 use easy_harvest_store::settings::SettingsFile;
@@ -346,7 +346,9 @@ impl EasyHarvest {
     /// carryovers of the new folder.
     fn reload_after_folder_change(&mut self) -> Task<Message> {
         self.entries_gen += 1;
-        self.assignments_gen += 1;
+        self.account_requests
+            .reads
+            .stop(AccountRequest::Assignments);
         self.vacation_gen += 1;
         self.billable_gen += 1;
         self.stats_gen += 1;

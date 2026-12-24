@@ -30,9 +30,9 @@ const CAUSES: [Cause; 11] = [
     ("Could not load the day: ", |app, r| {
         entry_msg(EntryMsg::Loaded(app.entries_gen, r.map(|()| Vec::new())))
     }),
-    ("Could not load your projects and tasks: ", |app, r| {
+    ("Could not load your projects and tasks: ", |_, r| {
         let answer = r.map(|()| Vec::new());
-        entry_msg(EntryMsg::AssignmentsLoaded(app.assignments_gen, answer))
+        entry_msg(EntryMsg::AssignmentsLoaded(answer))
     }),
     ("Could not load the vacation: ", |app, r| {
         let answer = r.map(|()| Vec::new());

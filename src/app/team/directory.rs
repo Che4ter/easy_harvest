@@ -55,7 +55,7 @@ impl EasyHarvest {
         // The pages after a log out cover the settings.
         let is_shown = self.page == Page::Settings && self.setup_step().is_none();
         let was_asked = self.team.directory.is_some()
-            || self.team.directory_loading
+            || self.is_running(AccountRequest::Directory)
             || self.team.directory_error.is_some();
         if is_shown && !was_asked {
             self.load_directory()
@@ -65,9 +65,8 @@ impl EasyHarvest {
     }
 
     fn forget_directory(&mut self) {
-        self.stop_for_account(AccountRequest::Directory);
+        self.account_requests.reads.stop(AccountRequest::Directory);
         self.team.directory = None;
-        self.team.directory_loading = false;
         self.team.directory_error = None;
         self.team.directory_query.clear();
     }
@@ -77,20 +76,18 @@ impl EasyHarvest {
         let Some(client) = self.client.clone().filter(|_| self.may_use_directory()) else {
             return Task::none();
         };
-        self.team.directory_loading = true;
         self.team.directory_error = None;
-        let task = Task::perform(
+        self.for_account(
+            AccountRequest::Directory,
             async move {
                 let users = client.list_all_users().await.map_err(|e| report(&e))?;
                 Ok(users.into_iter().filter_map(DirectoryUser::new).collect())
             },
             |result| Message::Team(TeamMsg::DirectoryLoaded(result)),
-        );
-        self.for_account(AccountRequest::Directory, task)
+        )
     }
 
     pub(super) fn on_directory_loaded(&mut self, result: Result<Vec<DirectoryUser>, String>) {
-        self.team.directory_loading = false;
         match result {
             Ok(users) => self.team.directory = Some(users),
             Err(e) => self.team.directory_error = Some(e),

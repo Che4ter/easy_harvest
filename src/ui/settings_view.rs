@@ -13,7 +13,8 @@ use super::{
     templates_view, update_channel_view, vacation_tasks_view,
 };
 use crate::app::{
-    AssignmentsLoad, EasyHarvest, EntryMsg, Message, Person, SETTINGS_PAGE_ID, SettingsMsg, TeamMsg,
+    AccountRequest, AssignmentsLoad, EasyHarvest, EntryMsg, Message, Person, SETTINGS_PAGE_ID,
+    SettingsMsg, TeamMsg,
 };
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -451,14 +452,13 @@ fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
 /// without looking up a numeric Harvest user ID by hand. Admin-only —
 /// callers must gate rendering on `state.harvest_user_is_admin`.
 fn roster_picker_el(state: &EasyHarvest) -> Element<'_, Message> {
-    let refresh_btn = card_btn_sm(if state.team.directory_loading {
+    let is_loading = state.is_running(AccountRequest::Directory);
+    let refresh_btn = card_btn_sm(if is_loading {
         "Loading…"
     } else {
         "↺ Refresh directory"
     })
-    .on_press_maybe(
-        (!state.team.directory_loading).then_some(Message::Team(TeamMsg::DirectoryRefresh)),
-    );
+    .on_press_maybe((!is_loading).then_some(Message::Team(TeamMsg::DirectoryRefresh)));
 
     let search_row = row![
         text_input(
@@ -488,7 +488,7 @@ fn roster_status(state: &EasyHarvest) -> Element<'_, Message> {
             .size(12)
             .color(DANGER)
             .into()
-    } else if state.team.directory_loading && state.team.directory.is_none() {
+    } else if state.is_running(AccountRequest::Directory) && state.team.directory.is_none() {
         text("Loading company directory…")
             .font(FONT_REGULAR)
             .size(12)

@@ -1,3 +1,4 @@
+use super::super::harvest_stub::answer_to;
 use super::super::{CurrentUserInfo, SettingsMsg};
 use super::*;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
@@ -20,6 +21,11 @@ fn user(id: i64, is_admin: bool) -> Message {
         is_admin,
         name: "Chell Johnson".into(),
     }))
+}
+
+/// The request of `kind` that runs.
+fn request(app: &EasyHarvest, kind: AccountRequest) -> iced::task::Handle {
+    app.account_requests.reads.handle_of(kind).unwrap()
 }
 
 fn entry(id: i64) -> TimeEntry {
@@ -68,16 +74,31 @@ fn an_answer_for_the_old_account_is_dropped_after_logout() {
     assert!(app.entries.is_empty());
 }
 
+/// Also with a failure, and the same answer a second time counts for nothing.
+#[test]
+fn a_request_is_over_with_its_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = signed_in(dir.path());
+    send(&mut app, Message::LoadProfile);
+    let failed = Message::CurrentUserLoaded(Err("The lift is stuck.".into()));
+    let failed = answer_to(&app, AccountRequest::User, failed);
+    send(&mut app, failed.clone());
+    assert!(!app.is_running(AccountRequest::User));
+    assert!(app.error_banner.take().is_some());
+    send(&mut app, failed);
+    assert_eq!(app.error_banner, None);
+}
+
 /// A page load without a known user asks for the profile; that request ends with the account too.
 #[test]
 fn logout_stops_a_profile_request_of_a_page_load() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = signed_in(dir.path());
     send(&mut app, Message::LoadProfile);
-    let first = app.account_requests.running[&AccountRequest::User].clone();
+    let first = request(&app, AccountRequest::User);
     send(&mut app, Message::LoadProfile);
     assert!(first.is_aborted(), "only the newest one answers");
-    let second = app.account_requests.running[&AccountRequest::User].clone();
+    let second = request(&app, AccountRequest::User);
     send(&mut app, Message::Settings(SettingsMsg::Disconnect));
     assert!(second.is_aborted());
 }
@@ -87,8 +108,8 @@ fn logout_stops_requests_and_forgets_what_the_account_could_see() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = signed_in(dir.path());
     send(&mut app, user(1, true));
-    let request = app.account_requests.running[&AccountRequest::Company].clone();
-    assert!(!request.is_aborted());
+    let company = request(&app, AccountRequest::Company);
+    assert!(!company.is_aborted());
     app.impersonating = Some(99);
     app.month_summaries = Some(Vec::new());
     app.team.directory_query = "someone".into();
@@ -99,7 +120,7 @@ fn logout_stops_requests_and_forgets_what_the_account_could_see() {
     .unwrap();
 
     send(&mut app, Message::Settings(SettingsMsg::Disconnect));
-    assert!(request.is_aborted());
+    assert!(company.is_aborted());
     assert_eq!(app.impersonating, None);
     assert!(!app.harvest_user_is_admin);
     assert!(app.month_summaries.is_none());

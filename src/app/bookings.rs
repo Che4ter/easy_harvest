@@ -375,7 +375,6 @@ impl EasyHarvest {
         };
         // Without them there is little to choose from.
         let assignments = if matches!(self.assignments_load, AssignmentsLoad::Failed(_)) {
-            self.assignments_gen += 1;
             self.load_assignments_task()
         } else {
             Task::none()

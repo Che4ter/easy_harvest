@@ -7,7 +7,7 @@
 # Every place: cargo test --test structure -- --ignored --nocapture every_place
 # TO DO in step 4 of the rebuild: sizes-in-pages (target 25) and looks-in-pages (target 5) get their
 # lines when the shared parts of the pages exist; until then they are only printed.
-root-fields 71 12
+root-fields 70 12
 second-names-of-the-root 0 0
 whole-app-in-views 114 0
 ui-in-logic 9 0
@@ -17,7 +17,7 @@ bool-structs 7 1
 bool-functions 9 0
 many-arguments 9 0
 long-functions 9 0
-long-files 127 0  # took the place of file-size-budget.txt
+long-files 126 0  # took the place of file-size-budget.txt
 dates-as-text 13 0
 system-branches 12 10
 unused-public 8 0

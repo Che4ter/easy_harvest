@@ -6,13 +6,13 @@ use super::member_card::with_wheatley;
 use super::not_loaded::{self, opened};
 use super::projects::{manual_budget, projects_page};
 use crate::app::drawn::draw;
-use crate::app::harvest_stub::{NOBODY, connected};
+use crate::app::harvest_stub::{NOBODY, answer_to, connected};
 use crate::app::setup::SetupReason;
 use crate::app::tests::team_member;
 use crate::app::{
-    BookingsMsg, EasyHarvest, EntryMsg, ExtraVacationMsg, Message, Page, PensumMsg, Period, Person,
-    ProjectTrackingMsg, SettingsMsg, SetupMsg, SetupStep, StatsMsg, TeamMsg, VacationMsg,
-    WorkDayMsg,
+    AccountRequest, BookingsMsg, EasyHarvest, EntryMsg, ExtraVacationMsg, Message, Page, PensumMsg,
+    Period, Person, ProjectTrackingMsg, SettingsMsg, SetupMsg, SetupStep, StatsMsg, TeamMsg,
+    VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::state::templates::EntryTemplate;
 use easy_harvest_harvest::accounts::HarvestAccount;
@@ -70,9 +70,9 @@ fn settings(dir: &std::path::Path) -> EasyHarvest {
         Message::Settings(SettingsMsg::TemplateAddOpen),
     ];
     app = after(app, open);
-    // Nothing answers the request for the directory here.
-    app.team.directory_loading = false;
-    app
+    let users = Message::Team(TeamMsg::DirectoryLoaded(Ok(Vec::new())));
+    let answer = answer_to(&app, AccountRequest::Directory, users);
+    after(app, [answer])
 }
 
 /// The card of a member with these forms open.

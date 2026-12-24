@@ -69,7 +69,8 @@ impl EasyHarvest {
                 self.unsubmitted_checked_at = Some(now);
                 let today = self.now.date();
                 let to = submission_cutoff(today).iso();
-                let check = Task::perform(
+                self.for_account(
+                    AccountRequest::Unsubmitted,
                     async move {
                         client
                             .list_unsubmitted_time_entries(user_id, &to)
@@ -78,8 +79,7 @@ impl EasyHarvest {
                             .map_err(|e| super::report(&e))
                     },
                     |r| Message::Unsubmitted(UnsubmittedMsg::Loaded(r)),
-                );
-                self.for_account(AccountRequest::Unsubmitted, check)
+                )
             }
             UnsubmittedMsg::Loaded(Ok(weeks)) => {
                 self.unsubmitted_weeks = weeks;
@@ -129,14 +129,15 @@ impl EasyHarvest {
     }
 
     /// Admins without a configured web address: look it up once.
-    pub(super) fn load_company_task(&self) -> Task<Message> {
+    pub(super) fn load_company(&mut self) -> Task<Message> {
         if !self.harvest_user_is_admin || self.settings.harvest_web_address.is_some() {
             return Task::none();
         }
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        Task::perform(
+        self.for_account(
+            AccountRequest::Company,
             async move {
                 client
                     .get_company()

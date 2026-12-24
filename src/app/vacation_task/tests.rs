@@ -29,8 +29,7 @@ fn waiting(dir: &std::path::Path, page: Page) -> EasyHarvest {
 }
 
 fn answer(app: &mut EasyHarvest, answer: Result<Vec<ProjectAssignment>, String>) {
-    let msg = EntryMsg::AssignmentsLoaded(app.assignments_gen, answer);
-    drop(app.update(entry_msg(msg)));
+    drop(app.update(entry_msg(EntryMsg::AssignmentsLoaded(answer))));
 }
 
 fn two_tasks(app: &mut EasyHarvest) {

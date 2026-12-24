@@ -1,5 +1,6 @@
 use super::banner::Notice;
 use super::entry_save::{CreatedEntry, SaveRequest};
+use super::harvest_stub::{NOBODY, answer_to, assignment, connected, entry_msg};
 use super::project_tracking::visible_and_hidden_cards;
 use super::tasks::{
     compute_budget_summaries, dedup_entries_by_id, load_project_cache, on_blocking_pool,
@@ -720,45 +721,28 @@ fn timer_started_clears_other_running_entries() {
     );
 }
 
-// ── AssignmentsLoaded generation guard ────────────────────────────────
+// ── Late assignments ──────────────────────────────────────────────────
 
-/// A stale `AssignmentsLoaded` response (generation < current) must be
-/// silently discarded without overwriting self.assignments.
+/// Two refreshes by hand: only the answer to the second one counts, also when it comes first.
 #[test]
-fn assignments_loaded_discards_stale_generation() {
-    use easy_harvest_core::models::ProjectAssignment;
-
-    let dir = tempfile::tempdir().expect("tempdir");
-    let mut app = EasyHarvest::test_instance(dir.path());
-
-    // Simulate having made two load requests; generation is now 2.
-    app.assignments_gen = 2;
-    // No assignments yet.
-    assert!(app.assignments.is_empty());
-
-    // A response arrives from the first (stale) request.
-    let stale_assignment = ProjectAssignment {
-        id: 99,
-        project: ProjectRef {
-            id: 999,
-            name: "Stale Project".into(),
-            code: None,
-        },
-        client: ClientRef {
-            id: 1,
-            name: "Client".into(),
-        },
-        is_active: true,
-        is_project_manager: false,
-        budget: None,
-        task_assignments: vec![],
+fn an_answer_to_a_replaced_request_for_the_assignments_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let refresh = || entry_msg(EntryMsg::SyncAssignments);
+    let answer = |app: &EasyHarvest, project, name| {
+        let list = Ok(vec![assignment(project, name, 1)]);
+        let loaded = entry_msg(EntryMsg::AssignmentsLoaded(list));
+        answer_to(app, AccountRequest::Assignments, loaded)
     };
-    drop(app.update_entries(EntryMsg::AssignmentsLoaded(1, Ok(vec![stale_assignment]))));
-
-    assert!(
-        app.assignments.is_empty(),
-        "stale AssignmentsLoaded (gen=1) must not update assignments when current gen=2"
-    );
+    drop(app.update(refresh()));
+    let late = answer(&app, 999, "Stale");
+    drop(app.update(refresh()));
+    drop(app.update(late.clone()));
+    assert_eq!(app.assignments[0].project.name, "Alpha", "as before");
+    let newest = answer(&app, 11, "Fresh");
+    drop(app.update(newest));
+    drop(app.update(late));
+    assert_eq!(app.assignments[0].project.name, "Fresh");
 }
 
 // ── EditSave rejects break outside work-day envelope ──────────────────
@@ -1389,7 +1373,6 @@ fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
     let before_entries = app.entries_gen;
     let before_stats = app.stats_gen;
     let before_vacation = app.vacation_gen;
-    let before_assignments = app.assignments_gen;
     let before_billable = app.billable_gen;
     let before_project_tracking = app.project_tracking_gen;
 
@@ -1400,10 +1383,6 @@ fn impersonation_start_sets_id_navigates_to_day_and_bumps_gens() {
     assert_eq!(app.entries_gen, before_entries + 1);
     assert_eq!(app.stats_gen, before_stats + 1);
     assert_eq!(app.vacation_gen, before_vacation + 1);
-    assert_eq!(
-        app.assignments_gen, before_assignments,
-        "assignments_gen must not be bumped"
-    );
     assert_eq!(
         app.billable_gen, before_billable,
         "billable_gen must not be bumped"
@@ -5040,10 +5019,10 @@ fn confirming_the_values_loads_the_day_page() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = after_a_log_in(dir.path());
     assert_eq!(app.entries_gen, 0);
-    let assignments = app.assignments_gen;
     drop(app.update(Message::Setup(SetupMsg::FitsMe)));
     assert_eq!(app.page, Page::Day);
-    assert_eq!((app.entries_gen, app.assignments_gen), (1, assignments + 1));
+    assert_eq!(app.entries_gen, 1);
+    assert!(app.is_running(AccountRequest::Assignments));
 }
 
 #[test]

@@ -1,7 +1,8 @@
 //! The page the question was opened on, once the pages of the question are left.
 
 use super::*;
-use crate::app::harvest_stub::{finish as finish_task, messages};
+use crate::app::AccountRequest;
+use crate::app::harvest_stub::{answer_to, finish as finish_task, messages};
 
 fn is_loaded(app: &EasyHarvest) -> bool {
     let is_there = match app.page {
@@ -25,17 +26,17 @@ async fn question_before_the_user(
     let (year, month, day) = CHRISTMAS;
     computer.day = d(year, month, day);
     let mut app = computer.begin(dir, true);
-    let start = app.update(Message::LoadProfile);
-    let answers = if is_offline {
-        drop(start);
-        let failed = Err("Harvest cannot be reached.".into());
-        vec![Message::CurrentUserLoaded(failed)]
-    } else {
-        messages(start).await
-    };
+    let mut asked = app.update(Message::LoadProfile);
     if *page != Page::Day {
-        drop(app.update(Message::Nav(NavMsg::PageChanged(page.clone()))));
+        asked = app.update(Message::Nav(NavMsg::PageChanged(page.clone())));
     }
+    let answers = if is_offline {
+        drop(asked);
+        let failed = Message::CurrentUserLoaded(Err("Harvest cannot be reached.".into()));
+        vec![answer_to(&app, AccountRequest::User, failed)]
+    } else {
+        messages(asked).await
+    };
     send(&mut app, SetupMsg::AnswerStart).await;
     for answer in answers {
         run(&mut app, answer).await;

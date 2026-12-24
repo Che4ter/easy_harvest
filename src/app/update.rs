@@ -1,4 +1,4 @@
-use super::account::{AccountRequest, Retry};
+use super::account::Retry;
 use super::{
     AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError, ManagedLoad,
     Message, Page, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
@@ -103,6 +103,7 @@ impl EasyHarvest {
             Message::Settings(msg) => self.update_settings(msg),
             Message::Connect(msg) => self.update_connect(msg),
             Message::Setup(msg) => self.update_setup(msg),
+            Message::Answer(kind, number, answer) => self.on_answer(kind, number, *answer),
             Message::OfAccount(account, answer) if self.is_account_in_use(account) => {
                 self.handle(*answer)
             }
@@ -235,7 +236,6 @@ impl EasyHarvest {
 
     /// Stores the user and starts the page load plus the background carryover jobs, unsubmitted check, company and budget loads.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
-        self.account_requests.running.remove(&AccountRequest::User);
         self.note_repeated("Could not load user profile", &result);
         match result {
             Ok(info) => {
@@ -276,13 +276,12 @@ impl EasyHarvest {
         // was still in flight (see the PageChanged deferral).
         // A page that has nothing to load, like the settings, does not end the wait.
         self.loading = false;
-        let company = self.load_company_task();
+        let company = self.load_company();
         // The day page loads them itself; the settings list the tasks too.
         let has_assignments = self.assignments_load == AssignmentsLoad::Loaded;
         let assignments = if self.page == Page::Day || has_assignments {
             Task::none()
         } else {
-            self.assignments_gen += 1;
             self.load_assignments_task()
         };
         Task::batch([
@@ -290,7 +289,7 @@ impl EasyHarvest {
             self.dispatch_page_load(&self.page.clone()),
             self.start_carryover_jobs(),
             self.update_unsubmitted(UnsubmittedMsg::Check { force: true }),
-            self.for_account(AccountRequest::Company, company),
+            company,
             // Background: budgets, so the entry form can show
             // what's left on the selected project.
             if self.project_tracking.managed.is_empty()
@@ -455,7 +454,6 @@ impl EasyHarvest {
             Page::Day => {
                 self.loading = self.client.is_some();
                 self.entries_gen += 1;
-                self.assignments_gen += 1;
                 Task::batch([self.load_entries_task(), self.load_assignments_task()])
             }
             Page::Stats => {

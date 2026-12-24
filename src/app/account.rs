@@ -11,11 +11,13 @@ use easy_harvest_core::time::Timestamp;
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{cache, token};
-use iced::task::Handle;
-use std::collections::HashMap;
+use requests::ReadRequests;
 
+mod requests;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use requests::AccountRequest;
 
 /// What `answer` says about a change in Harvest that failed; `None` for every other answer.
 fn failed_change(answer: &Message) -> Option<String> {
@@ -57,7 +59,7 @@ fn is_waited_for(answer: &Message) -> bool {
 /// The requests for the account in use.
 #[derive(Debug, Default)]
 pub(super) struct AccountRequests {
-    pub(super) running: HashMap<AccountRequest, Handle>,
+    pub(super) reads: ReadRequests,
     /// The projects were asked for by hand and have not arrived: until then the cache does not count.
     pub(super) is_refresh_awaited: bool,
     /// The number of the account; every other one gets a higher one.
@@ -92,21 +94,6 @@ pub(super) enum Retry {
     Now,
     /// The clock asks, so only after a while.
     WhenDue,
-}
-
-/// Requests whose answer carries no request number; one of each kind runs at a time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum AccountRequest {
-    /// Who the token belongs to.
-    User,
-    /// The company and its web address.
-    Company,
-    /// The company's users.
-    Directory,
-    /// Weeks that are not submitted.
-    Unsubmitted,
-    /// The projects and tasks; the request also writes them to `cache/`.
-    Assignments,
 }
 
 impl EasyHarvest {
@@ -146,27 +133,6 @@ impl EasyHarvest {
         } else {
             Page::Settings
         };
-    }
-
-    /// `task`, stopped when the user logs out or changes the account: its answer would be taken for the next account's.
-    /// It replaces an earlier request of its kind.
-    pub(super) fn for_account(
-        &mut self,
-        kind: AccountRequest,
-        task: Task<Message>,
-    ) -> Task<Message> {
-        let (task, handle) = task.abortable();
-        if let Some(earlier) = self.account_requests.running.insert(kind, handle) {
-            earlier.abort();
-        }
-        task
-    }
-
-    /// Stops the request of this kind, if one runs.
-    pub(super) fn stop_for_account(&mut self, kind: AccountRequest) {
-        if let Some(request) = self.account_requests.running.remove(&kind) {
-            request.abort();
-        }
     }
 
     /// `task`, whose answer counts only as long as the account is in use. For what changes
@@ -223,8 +189,7 @@ impl EasyHarvest {
     pub(super) fn load_profile(&mut self) -> Task<Message> {
         self.say_closed_lines_again();
         self.account_requests.user_asked_at = Some(self.now_stamp);
-        let task = self.load_current_user_task();
-        self.for_account(AccountRequest::User, task)
+        self.load_current_user()
     }
 
     /// Asks again who the user is after a failure, which a start without a network ends in; the
@@ -232,7 +197,7 @@ impl EasyHarvest {
     pub(super) fn retry_profile(&mut self, retry: Retry) -> Task<Message> {
         let requests = &self.account_requests;
         let is_missing = self.client.is_some() && self.harvest_user_id.is_none();
-        let is_running = requests.running.contains_key(&AccountRequest::User);
+        let is_running = self.is_running(AccountRequest::User);
         let is_due = retry == Retry::Now
             || requests
                 .user_asked_at
@@ -309,9 +274,7 @@ impl EasyHarvest {
     /// The request numbers only go up: an answer for the old account that is still on its way
     /// must not match the first request of the next one.
     pub(super) fn forget_loaded(&mut self) -> Vec<LoadProblem> {
-        for (_, request) in self.account_requests.running.drain() {
-            request.abort();
-        }
+        self.account_requests.reads.stop_all();
         self.account_requests.is_refresh_awaited = false;
         self.account_requests.day = DayRequest::Over;
         self.account_requests.account += 1;
@@ -351,7 +314,6 @@ impl EasyHarvest {
         self.pensum.booked_parts.clear();
         self.loading = false;
         self.entries_gen += 1;
-        self.assignments_gen += 1;
         self.vacation_gen += 1;
         self.billable_gen += 1;
         self.stats_gen += 1;

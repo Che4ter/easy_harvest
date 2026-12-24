@@ -14,7 +14,6 @@ use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
 use easy_harvest_store::token::{self, TokenLoad};
 
-use super::account::AccountRequest;
 use super::pensum::AdjustmentsFile;
 use super::startup::StartupStores;
 use super::{
@@ -229,7 +228,7 @@ pub(super) fn first_step(is_connected: bool, is_unfinished: bool) -> Option<Setu
 
 /// Whether `message` counts while the setup is open. Everything else belongs to a page that is not
 /// shown, to the work day in the tray menu, or is a late answer for one of them.
-fn is_for_setup(message: &Message) -> bool {
+pub(super) fn is_for_setup(message: &Message) -> bool {
     match message {
         Message::Entry(msg) => matches!(**msg, EntryMsg::AssignmentsLoaded(..)),
         Message::Settings(msg) => matches!(
@@ -519,8 +518,7 @@ impl EasyHarvest {
     /// What the setup needs once the user is known: the tasks, and the web address, which only an
     /// administrator can look up.
     pub(super) fn load_for_setup(&mut self) -> Task<Message> {
-        let company = self.load_company_task();
-        let company = self.for_account(AccountRequest::Company, company);
+        let company = self.load_company();
         Task::batch([company, self.load_tasks_again()])
     }
 
@@ -530,7 +528,6 @@ impl EasyHarvest {
         if self.harvest_user_id.is_none() {
             return self.load_profile();
         }
-        self.assignments_gen += 1;
         self.load_assignments_task()
     }
 }

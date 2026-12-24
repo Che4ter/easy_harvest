@@ -82,6 +82,7 @@ mod work_day;
 mod work_day_edit;
 mod work_day_save;
 
+pub(crate) use account::AccountRequest;
 pub(crate) use assignments::AssignmentsLoad;
 pub(crate) use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub(crate) use booked_hours::BookingState;
@@ -220,7 +221,9 @@ pub(crate) enum Message {
     /// A load needs the user id first.
     LoadProfile,
     CurrentUserLoaded(Result<CurrentUserInfo, String>),
-    /// An answer for the account with this number.
+    /// The answer to the request of this kind with this number.
+    Answer(AccountRequest, u64, Box<Message>),
+    /// What came of a change in Harvest, in the account with this number.
     OfAccount(u64, Box<Message>),
 
     // How the release check on this channel ended.
@@ -341,7 +344,6 @@ pub(crate) struct EasyHarvest {
     pub entries_gen: u64,
     /// A Harvest timer running since an earlier day, shown on today's view.
     pub running_since: Option<RunningSince>,
-    pub assignments_gen: u64,
     pub vacation_gen: u64,
     pub billable_gen: u64,
     pub stats_gen: u64,
@@ -565,7 +567,6 @@ impl EasyHarvest {
             impersonating: None,
             entries_gen: 0,
             running_since: None,
-            assignments_gen: 0,
             vacation_gen: 0,
             billable_gen: 0,
             stats_gen: 0,
@@ -737,7 +738,6 @@ impl EasyHarvest {
             impersonating: None,
             entries_gen: 0,
             running_since: None,
-            assignments_gen: 0,
             vacation_gen: 0,
             billable_gen: 0,
             stats_gen: 0,

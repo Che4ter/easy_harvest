@@ -62,11 +62,12 @@ impl EasyHarvest {
     /// Fetch the current user's Harvest ID and store it in `harvest_user_id`.
     /// This must be resolved before any time-entry listing task so that
     /// manager-role accounts do not receive other users' entries.
-    pub(super) fn load_current_user_task(&self) -> Task<Message> {
+    pub(super) fn load_current_user(&mut self) -> Task<Message> {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        Task::perform(
+        self.for_account(
+            AccountRequest::User,
             async move {
                 client
                     .get_current_user()
@@ -123,7 +124,6 @@ impl EasyHarvest {
         };
         let force = self.account_requests.is_refresh_awaited;
         let data_dir = self.settings.data_dir.clone();
-        let assignments_gen = self.assignments_gen;
         let now = self.now_stamp;
         // The account of the client: the one in the settings may come from another computer.
         // During the setup there is no cache: nothing is written into the data folder.
@@ -132,17 +132,11 @@ impl EasyHarvest {
             account_id: client.account_id().to_owned(),
             user_id,
         });
-        let task = Task::perform(
+        self.for_account(
+            AccountRequest::Assignments,
             super::assignments::from_cache_or_api(client, data_dir, owner, now, force),
-            // pass the generation counter so stale responses are discarded.
-            move |result| {
-                Message::Entry(Box::new(EntryMsg::AssignmentsLoaded(
-                    assignments_gen,
-                    result,
-                )))
-            },
-        );
-        self.for_account(AccountRequest::Assignments, task)
+            |result| Message::Entry(Box::new(EntryMsg::AssignmentsLoaded(result))),
+        )
     }
 
     /// Loads the bookings of `year` of `who` and hands them to `calculate`, with what the year

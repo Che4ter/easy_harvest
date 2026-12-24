@@ -2,8 +2,8 @@
 //! handler's task to its messages.
 
 use super::{
-    EasyHarvest, EntryMsg, HarvestClient, Message, Person, ProjectAssignment, Task, TimeEntry,
-    VacationMsg,
+    AccountRequest, EasyHarvest, EntryMsg, HarvestClient, Message, Person, ProjectAssignment, Task,
+    TimeEntry, VacationMsg,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
@@ -227,6 +227,15 @@ pub(super) fn carryover_answer(
 ) -> Message {
     super::carryover::tests::note(app, who, &mut years);
     Message::CarryoverComputed(who, app.carryover_jobs.last_number, Ok(years))
+}
+
+/// `answer` as it comes back from Harvest: to the request of `kind` that runs. While none does it
+/// comes as it is, to fill a page.
+pub(super) fn answer_to(app: &EasyHarvest, kind: AccountRequest, answer: Message) -> Message {
+    match app.account_requests.reads.number_of(kind) {
+        Some(number) => Message::Answer(kind, number, Box::new(answer)),
+        None => answer,
+    }
 }
 
 /// The user and the year a request for time entries asks for.

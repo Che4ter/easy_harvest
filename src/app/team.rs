@@ -66,7 +66,6 @@ pub(crate) struct TeamPageState {
 
     /// The company's users; `None` until they are loaded.
     pub directory: Option<Vec<DirectoryUser>>,
-    pub directory_loading: bool,
     pub directory_error: Option<String>,
     /// Search text typed into the roster picker; also doubles as the
     /// "picker is open" signal (non-empty ⇒ suggestions are shown).
@@ -78,7 +77,6 @@ impl std::fmt::Debug for TeamPageState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TeamPageState")
             .field("last_card_request", &self.last_card_request)
-            .field("directory_loading", &self.directory_loading)
             .finish_non_exhaustive()
     }
 }

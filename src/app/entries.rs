@@ -116,7 +116,7 @@ pub(crate) enum EntryMsg {
     Loaded(u64, Result<Vec<TimeEntry>, String>),
     /// The running-timer lookup for today's view.
     RunningLoaded(u64, Result<Option<RunningSince>, String>),
-    AssignmentsLoaded(u64, Result<Vec<ProjectAssignment>, String>),
+    AssignmentsLoaded(Result<Vec<ProjectAssignment>, String>),
     SyncAssignments,
     ShowForm,
     Edit(i64),
@@ -150,7 +150,6 @@ pub(crate) enum EntryMsg {
 impl EasyHarvest {
     /// The refresh by hand: asks Harvest for the assignments, not the cache.
     fn on_sync_assignments(&mut self) -> Task<Message> {
-        self.assignments_gen += 1;
         if self.assignments.is_empty() {
             self.assignments_load = AssignmentsLoad::Waiting;
         }
@@ -164,7 +163,7 @@ impl EasyHarvest {
             EntryMsg::Loaded(r#gen, result) => self.on_entries_loaded(r#gen, result),
 
             EntryMsg::RunningLoaded(r#gen, result) => self.on_running_loaded(r#gen, result),
-            EntryMsg::AssignmentsLoaded(r#gen, result) => self.on_assignments_loaded(r#gen, result),
+            EntryMsg::AssignmentsLoaded(result) => self.on_assignments_loaded(result),
 
             EntryMsg::SyncAssignments => self.on_sync_assignments(),
 
@@ -344,17 +343,11 @@ impl EasyHarvest {
         iced::widget::operation::focus(iced::widget::Id::new(id))
     }
 
-    /// Discards stale responses and rebuilds the project options and task list.
+    /// Rebuilds the project options and task list.
     fn on_assignments_loaded(
         &mut self,
-        r#gen: u64,
         result: Result<Vec<ProjectAssignment>, String>,
     ) -> Task<Message> {
-        // discard stale responses that arrived after a newer load
-        // was dispatched (e.g. user switched pages mid-request).
-        if r#gen != self.assignments_gen {
-            return Task::none();
-        }
         // Nothing was cached for an unknown user, so the next load may not use the cache either.
         self.account_requests.is_refresh_awaited &= self.harvest_user_id.is_none();
         if result.is_ok() || !self.tells_missing_tasks() {

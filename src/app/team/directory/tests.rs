@@ -91,7 +91,7 @@ fn a_request_on_its_way_is_not_sent_again() {
     let mut app = admin(dir.path(), crate::app::harvest_stub::NOBODY, true);
     let page = |page| Message::Nav(NavMsg::PageChanged(page));
     drop(app.update(page(Page::Settings)));
-    assert!(app.team.directory_loading);
+    assert!(app.is_running(AccountRequest::Directory));
     drop(app.update(page(Page::Day)));
     assert_eq!(app.update(page(Page::Settings)).units(), 0);
 }
@@ -150,7 +150,11 @@ fn switching_team_lead_mode_off_stops_the_request() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = admin(dir.path(), crate::app::harvest_stub::NOBODY, true);
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
-    let request = app.account_requests.running[&AccountRequest::Directory].clone();
+    let request = app
+        .account_requests
+        .reads
+        .handle_of(AccountRequest::Directory)
+        .unwrap();
     assert!(!request.is_aborted());
     drop(app.update(Message::Settings(SettingsMsg::TeamLeadModeToggle)));
     assert!(request.is_aborted());
@@ -170,7 +174,7 @@ async fn an_answer_that_comes_too_late_is_not_kept() {
         drop(app.update(answer));
     }
     assert!(!known(&app).contains("Grace"), "{}", known(&app));
-    assert!(!app.team.directory_loading);
+    assert!(!app.is_running(AccountRequest::Directory));
 }
 
 /// Without a limit every message would send the request again.
