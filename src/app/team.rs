@@ -378,36 +378,21 @@ impl EasyHarvest {
 
     /// Switches to the member's data on the day page and reloads entries, statistics and vacation.
     fn on_team_impersonation_start(&mut self, id: i64) -> Task<Message> {
-        self.impersonating = Some(id);
-        self.recompute_expected_hours();
         self.page = Page::Day;
         self.date_picker.open = false;
         self.pensum.close_lists();
-        self.entry_form = None;
-        self.pending_delete = None;
-        self.overtime_adj_form = None;
-        self.vacation.form = None;
-        self.clear_banner();
-        self.entries.clear();
-        self.year_balance = None;
-        self.month_summaries = None;
-        self.vacation.entries.clear();
-        self.vacation.entries.shrink_to_fit();
-        self.vacation.summary = None;
-        self.entries_gen += 1;
-        self.stats_gen += 1;
-        self.vacation_gen += 1;
-        self.loading = true;
-        Task::batch([
-            self.load_entries_task(),
-            self.load_stats_task(),
-            self.load_vacation_task(),
-        ])
+        self.show_data_of(Some(id))
     }
 
     /// Returns to the lead's own data and reloads entries, statistics and vacation.
     fn on_team_impersonation_exit(&mut self) -> Task<Message> {
-        self.impersonating = None;
+        self.show_data_of(None)
+    }
+
+    /// Changes whose data is shown, the member's or with `None` the lead's own: closes what was
+    /// open for the other person, drops what was loaded and loads it again.
+    fn show_data_of(&mut self, member: Option<i64>) -> Task<Message> {
+        self.impersonating = member;
         self.recompute_expected_hours();
         self.entry_form = None;
         self.pending_delete = None;

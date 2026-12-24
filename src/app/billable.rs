@@ -56,21 +56,38 @@ impl EasyHarvest {
     pub(super) fn show_billable_year(&mut self, year: i32) {
         self.billable.year = year;
         self.billable.month = None;
+        self.drop_billable_entries();
+        self.billable_gen += 1;
+    }
+
+    fn drop_billable_entries(&mut self) {
         self.billable.entries.clear();
         self.billable.entries.shrink_to_fit();
         self.billable.summary = None;
-        self.billable_gen += 1;
+    }
+
+    /// Loads the entries of the shown year and month, when connected.
+    fn load_billable(&mut self) -> Task<Message> {
+        if self.client.is_none() {
+            return Task::none();
+        }
+        self.loading = true;
+        self.load_billable_task()
+    }
+
+    /// Drops the entries shown and loads those of the shown year and month.
+    fn reload_billable(&mut self) -> Task<Message> {
+        self.drop_billable_entries();
+        if self.client.is_some() {
+            self.billable_gen += 1;
+        }
+        self.load_billable()
     }
 
     /// Moves the page by `years` and loads the entries of that year.
     fn step_billable_year(&mut self, years: i32) -> Task<Message> {
         self.show_billable_year(self.billable.year + years);
-        if self.client.is_some() {
-            self.loading = true;
-            self.load_billable_task()
-        } else {
-            Task::none()
-        }
+        self.load_billable()
     }
 
     pub(super) fn update_billable(&mut self, msg: BillableMsg) -> Task<Message> {
@@ -78,18 +95,7 @@ impl EasyHarvest {
             BillableMsg::YearPrev => self.step_billable_year(-1),
             BillableMsg::YearNext => self.step_billable_year(1),
 
-            BillableMsg::Refresh => {
-                self.billable.entries.clear();
-                self.billable.entries.shrink_to_fit();
-                self.billable.summary = None;
-                if self.client.is_some() {
-                    self.loading = true;
-                    self.billable_gen += 1;
-                    self.load_billable_task()
-                } else {
-                    Task::none()
-                }
-            }
+            BillableMsg::Refresh => self.reload_billable(),
 
             BillableMsg::EntriesLoaded(r#gen, result) => {
                 if r#gen != self.billable_gen {
@@ -109,30 +115,12 @@ impl EasyHarvest {
 
             BillableMsg::MonthSelected(m) => {
                 self.billable.month = Some(m);
-                self.billable.entries.clear();
-                self.billable.entries.shrink_to_fit();
-                self.billable.summary = None;
-                if self.client.is_some() {
-                    self.loading = true;
-                    self.billable_gen += 1;
-                    self.load_billable_task()
-                } else {
-                    Task::none()
-                }
+                self.reload_billable()
             }
 
             BillableMsg::MonthClear => {
                 self.billable.month = None;
-                self.billable.entries.clear();
-                self.billable.entries.shrink_to_fit();
-                self.billable.summary = None;
-                if self.client.is_some() {
-                    self.loading = true;
-                    self.billable_gen += 1;
-                    self.load_billable_task()
-                } else {
-                    Task::none()
-                }
+                self.reload_billable()
             }
         }
     }
