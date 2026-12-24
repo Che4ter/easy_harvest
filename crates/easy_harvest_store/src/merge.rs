@@ -199,6 +199,10 @@ fn seen_of_person(
     let years = |entry: &Map<String, Value>| entry.get("carryover")?.as_object().cloned();
     if let (Some(mut known), Some(found)) = (years(mine), years(theirs)) {
         known.retain(|year, _| found.contains_key(year));
+        // Nobody adopts a stale result: it became stale with this change.
+        for result in known.values_mut().filter_map(Value::as_object_mut) {
+            result.shift_remove("stale");
+        }
         seen.insert("carryover".to_owned(), known.into());
     }
     Some(seen)

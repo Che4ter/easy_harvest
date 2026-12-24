@@ -717,6 +717,33 @@ mod tests {
         assert_eq!(*loaded(dir.path()), of(expected));
     }
 
+    /// What was adopted became stale in the save in which the synced file came.
+    #[test]
+    fn a_history_that_arrives_with_a_stale_result_keeps_its_figure_and_is_stale() {
+        let person = |vacation_days, stale| {
+            let result = ComputedCarryover {
+                stale,
+                ..computed(vacation_days, 1.0)
+            };
+            PersonPensum {
+                carryover: BTreeMap::from([(2026, result)]),
+                ..full_time()
+            }
+        };
+        let of = |person| PensumHistory {
+            own: Some(person),
+            members: BTreeMap::new(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = load(dir.path()).0;
+        Tracked::from(of(person(3.0, false)))
+            .save(dir.path())
+            .unwrap();
+        history.own = Some(person(1.5, true));
+        history.save(dir.path()).unwrap();
+        assert_eq!(*loaded(dir.path()), of(person(3.0, true)));
+    }
+
     #[test]
     fn fields_of_a_newer_version_survive_a_save() {
         let dir = tempfile::tempdir().unwrap();
