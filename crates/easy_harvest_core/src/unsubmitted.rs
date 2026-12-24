@@ -193,15 +193,12 @@ mod tests {
             id: 0,
             spent_date: date.to_string(),
             hours,
-            hours_without_timer: None,
-            rounded_hours: None,
             notes: None,
             is_locked: false,
             is_running: false,
             is_billed: false,
             approval_status: status.map(str::to_string),
             billable: false,
-            timer_started_at: None,
             project: ProjectRef {
                 id: 1,
                 name: "P".into(),
@@ -216,8 +213,6 @@ mod tests {
                 name: "C".into(),
             },
             user: UserRef { id: 1, name: None },
-            created_at: String::new(),
-            updated_at: String::new(),
         }
     }
 

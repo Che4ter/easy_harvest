@@ -4,6 +4,7 @@
 use super::*;
 use crate::app::pensum::Row;
 use crate::app::pensum::tests::json;
+use crate::app::tasks::calculate_year;
 use crate::app::{ExtraVacationMsg, StatsMsg, VacationMsg};
 use easy_harvest_core::holidays::YearCarryover;
 
@@ -26,7 +27,9 @@ pub(super) async fn on_the_pages(app: &mut EasyHarvest) -> (f64, f64) {
     assert_eq!(app.error_banner, None);
     let balance = app.year_balance.as_ref().unwrap().total_balance;
     let vacation = app.vacation.summary.as_ref().unwrap().days_remaining;
-    let there = app.holiday_stats.as_ref().unwrap().days_remaining;
+    let inputs = app.year_inputs(Person::Own, app.vacation.year).unwrap();
+    let (_, there) = calculate_year(&app.vacation.entries, &inputs, app.now.date());
+    let there = there.days_remaining;
     assert!(close(vacation, there), "{vacation} {there}");
     (balance, vacation)
 }

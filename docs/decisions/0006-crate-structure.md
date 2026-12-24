@@ -111,12 +111,12 @@ Further decisions:
   outside jiff's range (beyond the years -9999 and 9999) saturates to the
   nearest end of the range: core does not panic, and the `#[expect]` counts do
   not change. This is the rebuild's one behaviour change; the spec's
-  "Intended behaviour changes" list holds it and every later one. The system time-zone lookup (`Timestamp::to_local`) stays
+  "Intended behaviour changes" list holds it and every later one. The system time-zone lookup (`Zone::system`) stays
   in the facade: it reads no clock, and jiff is the only module that knows zones. It
   is core's one environment read: jiff reads `TZ` and the zone database
   (ADR-0005), which core's `clippy.toml` cannot see inside a dependency. Its
   only non-test caller is the app's `Clock`; core tests use
-  `Timestamp::to_local_at_offset`, and the one test of `to_local` moves to the
+  `Zone::named` or `Zone::utc`, and the one test of the system zone is in the
   root.
 * **Load and save.** core owns the data types; the store crate cannot add
   inherent methods to them, so `Settings::load` becomes
@@ -201,8 +201,9 @@ the build time of the workspace grows past the single package's.
 The test-only features of core, the store, harvest and update are named `test-utils`, not
 `test-support` as first written: `clippy::redundant_feature_names` (lint group
 `cargo`, on for the workspace) rejects the `-support` suffix. The occurrences
-above and in the spec are updated. The test helper that becomes `pub` is
-`Time::minus_minutes` (first written as `LocalDateTime::minus_minutes`).
+above and in the spec are updated. The test helper that became `pub`,
+`Time::minus_minutes`, is gone since 2026-12-24, like `Timestamp::to_local`, which this record
+named for the lookup of the system zone.
 
 ## Amendment 1 (2026-12-23): a crate for what both HTTP clients share
 

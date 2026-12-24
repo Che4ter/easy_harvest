@@ -12,13 +12,13 @@
 use easy_harvest_core::models::{CreateTimeEntry, UpdateTimeEntry};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::stats;
-use easy_harvest_core::time::Date;
+use easy_harvest_core::time::{Date, Zone};
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
 use easy_harvest_store::token;
 
 /// Today's date on the local wall clock (live tests need the real day).
 fn today() -> Date {
-    easy_harvest::system_now().to_local().date()
+    Zone::system().local(easy_harvest::system_now()).date()
 }
 
 /// 8 hours a day.
@@ -315,16 +315,6 @@ async fn test_stats_current_month() {
         period.expected_hours > 0.0,
         "should have >0 expected hours in current month"
     );
-
-    // Daily breakdown
-    let daily = stats::daily_summaries(&entries);
-    println!("\nDaily breakdown:");
-    for day in &daily {
-        println!(
-            "  {} {:.2}h ({} entries)",
-            day.date, day.total_hours, day.entry_count
-        );
-    }
 }
 
 #[tokio::test]
@@ -649,11 +639,6 @@ async fn test_timer_restart_and_stop() {
         .expect("restart_timer failed");
 
     assert!(running.is_running, "entry should be running after restart");
-    assert!(
-        running.timer_started_at.is_some(),
-        "timer_started_at should be set"
-    );
-    println!("Timer started at: {:?}", running.timer_started_at);
 
     // Stop the timer
     let stopped = client
@@ -812,10 +797,6 @@ async fn test_create_without_hours_starts_timer() {
     assert!(
         created.is_running,
         "entry created without hours should be running"
-    );
-    assert!(
-        created.timer_started_at.is_some(),
-        "timer_started_at should be set"
     );
 
     client

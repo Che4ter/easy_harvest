@@ -1,5 +1,5 @@
 use super::startup::append_banner_once;
-use super::{EasyHarvest, HolidayStats, ListEntry, Message, Page, Person, Task, YearBalance};
+use super::{EasyHarvest, ListEntry, Message, Page, Person, Task, YearBalance};
 use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
@@ -76,14 +76,7 @@ pub(crate) enum StatsMsg {
     YearNext,
     Loaded(
         u64,
-        Result<
-            (
-                YearBalance,
-                HolidayStats,
-                Vec<easy_harvest_core::stats::MonthSummary>,
-            ),
-            String,
-        >,
+        Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), String>,
     ),
     // Adjustment form
     ShowAdjForm,
@@ -127,7 +120,6 @@ impl EasyHarvest {
     pub(super) fn on_stats_refresh(&mut self) -> Task<Message> {
         self.loading = self.client.is_some();
         self.year_balance = None;
-        self.holiday_stats = None;
         self.month_summaries = None;
         self.stats_gen += 1;
         self.load_stats_task()
@@ -137,7 +129,6 @@ impl EasyHarvest {
     pub(super) fn show_overtime_year(&mut self, year: i32) {
         self.overtime_year = year;
         self.year_balance = None;
-        self.holiday_stats = None;
         self.month_summaries = None;
         self.overtime_adj_form = None;
         self.stats_gen += 1;
@@ -159,14 +150,7 @@ impl EasyHarvest {
     fn on_stats_loaded(
         &mut self,
         r#gen: u64,
-        result: Result<
-            (
-                YearBalance,
-                HolidayStats,
-                Vec<easy_harvest_core::stats::MonthSummary>,
-            ),
-            String,
-        >,
+        result: Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), String>,
     ) -> Task<Message> {
         if r#gen != self.stats_gen {
             return Task::none();
@@ -180,9 +164,8 @@ impl EasyHarvest {
             return Task::none();
         }
         self.note_outcome("Could not load the overtime", &result);
-        if let Ok((balance, holidays, months)) = result {
+        if let Ok((balance, months)) = result {
             self.year_balance = Some(balance);
-            self.holiday_stats = Some(holidays);
             self.month_summaries = Some(months);
         }
         Task::none()

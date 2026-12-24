@@ -44,9 +44,9 @@ const CAUSES: [Cause; 11] = [
     }),
     ("Could not load the overtime: ", |app, r| {
         let inputs = app.year_inputs(crate::app::Person::Own, 2025).unwrap();
-        let (balance, holidays) =
+        let (balance, _) =
             crate::app::tasks::year_balance_and_holidays(&[], 2025, app.now.date(), &inputs);
-        let answer = r.map(|()| (balance, holidays, Vec::new()));
+        let answer = r.map(|()| (balance, Vec::new()));
         Message::Stats(StatsMsg::Loaded(app.stats_gen, answer))
     }),
     (

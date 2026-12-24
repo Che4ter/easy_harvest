@@ -1201,6 +1201,7 @@ version = "1.12.0"
 dependencies = [
  "dirs",
  "easy_harvest_core",
+ "easy_harvest_store",
  "keyring",
  "serde",
  "serde_json",

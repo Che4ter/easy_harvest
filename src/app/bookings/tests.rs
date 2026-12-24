@@ -47,14 +47,13 @@ fn json(id: i64, project: i64, date: &str, who: (i64, &str), hours: f64, note: &
         _ => "Cake fund",
     };
     serde_json::json!({
-        "id": id, "spent_date": date, "hours": hours, "hours_without_timer": null,
-        "rounded_hours": null, "notes": note, "is_locked": false, "is_running": id == 1,
-        "is_billed": false, "timer_started_at": null,
+        "id": id, "spent_date": date, "hours": hours,
+        "notes": note, "is_locked": false, "is_running": id == 1,
+        "is_billed": false,
         "project": {"id": project, "name": name, "code": null},
         "task": {"id": 5, "name": "Turret QA"},
         "client": {"id": 1, "name": "Aperture Science"},
-        "user": {"id": who.0, "name": who.1},
-        "created_at": "x", "updated_at": "x"
+        "user": {"id": who.0, "name": who.1}
     })
     .to_string()
 }

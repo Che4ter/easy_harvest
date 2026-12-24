@@ -1,9 +1,8 @@
 use super::account::{AccountRequest, DayRequest};
 use super::person::{Person, YearInputs};
 use super::{
-    BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient,
-    HolidayStats, Message, ProjectCache, StatsMsg, Task, TeamMsg, VacationMsg, WorkDayStore,
-    YearBalance,
+    BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient, Message,
+    ProjectCache, StatsMsg, Task, TeamMsg, VacationMsg, WorkDayStore, YearBalance,
 };
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
@@ -11,7 +10,7 @@ use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_core::state::project_budgets::BudgetScope;
-use easy_harvest_core::stats::{YearBalanceInput, year_to_date_balance};
+use easy_harvest_core::stats::{HolidayStats, YearBalanceInput, year_to_date_balance};
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestError;
 use easy_harvest_update::installer::UpdateError;
@@ -183,12 +182,8 @@ impl EasyHarvest {
                     .await
                     .map_err(|e| super::report(&e))?;
 
-                let (balance, holidays) =
+                let (balance, _) =
                     year_balance_and_holidays(&all_entries, year, balance_end, &inputs);
-                // month summaries must use ytd_entries (≤ balance_end) so
-                // future entries in the current year don't inflate past-month
-                // balances.  all_entries is used only for holiday stats, which
-                // needs the full year to count booked future vacation.
                 let months = month_summaries_ytd(
                     &all_entries,
                     year,
@@ -197,7 +192,7 @@ impl EasyHarvest {
                     &swiss_public_holidays(year),
                     balance_end,
                 );
-                Ok((balance, holidays, months))
+                Ok((balance, months))
             },
             move |result| Message::Stats(StatsMsg::Loaded(r#gen, result)),
         )

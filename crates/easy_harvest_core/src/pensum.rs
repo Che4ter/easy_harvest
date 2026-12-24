@@ -623,14 +623,13 @@ mod tests {
     fn vacation(id: i64, date: Date, hours: f64) -> TimeEntry {
         let date = date.iso();
         serde_json::from_value(serde_json::json!({
-            "id": id, "spent_date": date, "hours": hours, "hours_without_timer": null,
-            "rounded_hours": null, "notes": null, "is_locked": false, "is_running": false,
-            "is_billed": false, "timer_started_at": null,
+            "id": id, "spent_date": date, "hours": hours,
+            "notes": null, "is_locked": false, "is_running": false,
+            "is_billed": false,
             "project": { "id": 10, "name": "P", "code": null },
             "task": { "id": VACATION, "name": "T" },
             "client": { "id": 1, "name": "C" },
-            "user": { "id": 1, "name": null },
-            "created_at": "x", "updated_at": "x"
+            "user": { "id": 1, "name": null }
         }))
         .unwrap()
     }

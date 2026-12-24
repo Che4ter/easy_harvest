@@ -351,7 +351,7 @@ impl WorkDay {
     /// does not inflate the count), else `now` — except that an open record
     /// dated before `now`'s date in `zone` counts up to its own 24:00. Returns
     /// zero if the day has not started yet.
-    pub fn worked_duration(&self, now: Timestamp, zone: &Zone) -> Duration {
+    pub(crate) fn worked_duration(&self, now: Timestamp, zone: &Zone) -> Duration {
         let Some(start) = self.start_stamp() else {
             return Duration::ZERO;
         };
@@ -646,7 +646,7 @@ mod tests {
         day.start(t(9, 0), off(0));
         day.start_break(t(12, 0), off(0));
         day.end_break(t(13, 30), off(0));
-        assert_eq!(day.break_duration(&utc()), Duration::from_minutes(90));
+        assert_eq!(day.break_duration(&utc()), Duration::from_seconds(90 * 60));
     }
 
     #[test]
@@ -657,7 +657,7 @@ mod tests {
         day.end_break(t(10, 15), off(0)); // 15 min
         day.start_break(t(12, 0), off(0));
         day.end_break(t(13, 0), off(0)); // 60 min
-        assert_eq!(day.break_duration(&utc()), Duration::from_minutes(75));
+        assert_eq!(day.break_duration(&utc()), Duration::from_seconds(75 * 60));
     }
 
     // --- instants, offsets and 24:00 ---

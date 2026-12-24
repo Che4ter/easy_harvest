@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// A file of this name beside the program file, or beside the macOS bundle, switches updates off,
 /// whatever it holds. It is for an IT department that installs the app and its new versions itself.
-pub const UPDATES_OFF: &str = "updates-off";
+pub(crate) const UPDATES_OFF: &str = "updates-off";
 
 /// The program file of an installed app.
 #[derive(Debug, Clone)]
@@ -34,7 +34,7 @@ impl Installation {
         &self.program
     }
 
-    /// Whether [`UPDATES_OFF`] lies in the folder of the app.
+    /// Whether `UPDATES_OFF` lies in the folder of the app.
     ///
     /// A file that cannot be looked at counts as there: only a missing one leaves updates on.
     pub fn updates_are_off(&self) -> bool {

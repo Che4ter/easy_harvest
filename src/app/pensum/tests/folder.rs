@@ -176,8 +176,8 @@ fn a_failed_job_of_the_old_folder_is_not_tried_again() {
     send(&mut app, failed);
     go(&mut app, new.path());
     let number = app.carryover_jobs.last_number;
-    let later = app.now_stamp.to_utc().time().minus_minutes(-10).unwrap();
-    let later = Zone::utc().instant(d(2026, 1, 16), later, None).unwrap();
+    let ten_past = Time::new(12, 10, 0).unwrap();
+    let later = Zone::utc().instant(d(2026, 1, 16), ten_past, None).unwrap();
     app.clock = Clock::Fixed(later);
     send(&mut app, Message::WorkDay(WorkDayMsg::Tick));
     assert_eq!(app.carryover_jobs.last_number, number);

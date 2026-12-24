@@ -49,7 +49,7 @@ disallowed-methods = [
     # Core bans (RSDESIGN-04): no file, network, process, environment, thread or monotonic clock
     # access. Each function of std::fs and each constructor of std::net by function path (clippy
     # ignores a module path). The one environment read core keeps, the system time zone behind
-    # `Timestamp::to_local`, happens inside jiff, where clippy cannot see it (codemap invariants).
+    # `Zone::system`, happens inside jiff, where clippy cannot see it (codemap invariants).
     { path = "std::fs::canonicalize", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },
     { path = "std::fs::copy", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },
     { path = "std::fs::create_dir", reason = "core does no file I/O (RSDESIGN-04); the store crate reads and writes files" },

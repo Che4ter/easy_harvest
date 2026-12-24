@@ -14,7 +14,7 @@ use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::templates::{TemplateChoice, Templates};
 #[cfg(not(target_os = "macos"))]
 use easy_harvest_core::state::work_day::WorkPhase;
-use easy_harvest_core::stats::{HolidayStats, YearBalance};
+use easy_harvest_core::stats::YearBalance;
 use easy_harvest_core::time::{Date, LocalDateTime, Timestamp, Zone};
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_platform::autostart;
@@ -324,7 +324,6 @@ pub(crate) struct EasyHarvest {
     pub pending_delete: Option<i64>,
     pub work_day_store: WorkDayStore,
     pub year_balance: Option<YearBalance>,
-    pub holiday_stats: Option<HolidayStats>,
     pub month_summaries: Option<Vec<easy_harvest_core::stats::MonthSummary>>,
     pub loading: bool,
     pub error_banner: Option<String>,
@@ -564,7 +563,6 @@ impl EasyHarvest {
             pending_delete: None,
             work_day_store: stores.work_day_store,
             year_balance: None,
-            holiday_stats: None,
             month_summaries: None,
             loading: false,
             token_notice: None,
@@ -738,7 +736,6 @@ impl EasyHarvest {
             pending_delete: None,
             work_day_store,
             year_balance: None,
-            holiday_stats: None,
             month_summaries: None,
             loading: false,
             error_banner: None,

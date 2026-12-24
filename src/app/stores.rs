@@ -71,7 +71,6 @@ impl EasyHarvest {
         };
         problems.extend(found);
         self.year_balance = None;
-        self.holiday_stats = None;
         self.month_summaries = None;
         let (overtime_adjustments, problem) = store::overtime_adjustments::load(dir);
         self.overtime_adjustments = overtime_adjustments;

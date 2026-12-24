@@ -5,8 +5,7 @@ use super::super::harvest_stub::{
 use super::super::setup::tests::{open_work, open_work_fields};
 use super::super::tasks::{balance_end_for_year, year_balance_and_holidays};
 use super::super::{
-    Clock, HolidayStats, SettingsMsg, SetupMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg,
-    YearBalance,
+    Clock, SettingsMsg, SetupMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg, YearBalance,
 };
 use super::*;
 use easy_harvest_core::holidays::YearCarryover;
@@ -204,8 +203,8 @@ fn calculate(app: &mut EasyHarvest, who: Person, years: &[i32]) {
     send(app, answer);
 }
 
-fn year_result() -> (YearBalance, HolidayStats) {
-    let balance = YearBalance {
+fn year_result() -> YearBalance {
+    YearBalance {
         period: PeriodStats {
             total_hours: 1604.0,
             expected_hours: 1600.0,
@@ -216,13 +215,7 @@ fn year_result() -> (YearBalance, HolidayStats) {
         carryover_hours: 6.0,
         manual_adjustments_hours: 0.0,
         total_balance: 10.0,
-    };
-    let holidays = HolidayStats {
-        days_taken: 21.0,
-        days_remaining: 4.0,
-        total_days: 25.0,
-    };
-    (balance, holidays)
+    }
 }
 
 /// The total balance, the remaining and all vacation days, and the days carried into `year`.
@@ -675,8 +668,7 @@ fn viewing_a_member_never_mixes_the_two_histories() {
     app.impersonating = Some(9);
     app.overtime_year = 2024;
     app.settings.carryover.remove(&2025);
-    let (balance, holidays) = year_result();
-    let loaded = StatsMsg::Loaded(app.stats_gen, Ok((balance, holidays, Vec::new())));
+    let loaded = StatsMsg::Loaded(app.stats_gen, Ok((year_result(), Vec::new())));
     send(&mut app, Message::Stats(loaded));
     drop(set_in_force(&mut app, SAM, "60"));
     assert_eq!(app.person_pensum(Person::Own).cloned(), own);

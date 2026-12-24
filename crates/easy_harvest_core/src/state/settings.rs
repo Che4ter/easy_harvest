@@ -44,7 +44,7 @@ impl From<String> for UpdateChannel {
 pub struct Settings {
     pub account_id: String,
 
-    /// Runtime-only — always set by `store::settings::load`, never serialised.
+    /// Runtime-only — always set by `store::settings::load_checked`, never serialised.
     #[serde(skip)]
     pub data_dir: PathBuf,
 
@@ -120,7 +120,7 @@ pub struct Settings {
     pub pensum_history_since: Option<Date>,
 
     /// Whether the app is registered to launch at login.
-    /// Runtime-only: `store::settings::load` leaves it `false`; the app sets it from the OS
+    /// Runtime-only: `store::settings::load_checked` leaves it `false`; the app sets it from the OS
     /// autostart state at start-up. Not persisted to JSON.
     #[serde(skip)]
     pub autostart: bool,
@@ -136,31 +136,6 @@ fn default_work_percentage() -> f64 {
 
 fn default_holiday_days() -> u32 {
     25
-}
-
-impl Settings {
-    /// Overtime carryover hours for the given year (0.0 if not set).
-    pub fn overtime_carryover_for(&self, year: i32) -> f64 {
-        self.carryover.get(&year).map_or(0.0, |c| c.overtime_hours)
-    }
-
-    /// Check that numeric fields are within sane bounds.
-    ///
-    /// # Errors
-    ///
-    /// - Returns a message if `total_weekly_hours` or `work_percentage` is NaN, if `total_weekly_hours` is outside 0 to 168, or if `work_percentage` is outside 0.0 to 1.0.
-    pub fn validate(&self) -> Result<(), &'static str> {
-        if self.total_weekly_hours.is_nan() || self.work_percentage.is_nan() {
-            return Err("numeric settings must not be NaN");
-        }
-        if !(0.0..=168.0).contains(&self.total_weekly_hours) {
-            return Err("total_weekly_hours must be between 0 and 168");
-        }
-        if !(0.0..=1.0).contains(&self.work_percentage) {
-            return Err("work_percentage must be between 0.0 and 1.0");
-        }
-        Ok(())
-    }
 }
 
 impl Settings {
@@ -368,39 +343,6 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_ok() {
-        let s = Settings::default();
-        s.validate().unwrap();
-    }
-
-    #[test]
-    fn test_validate_bad_percentage() {
-        let s = Settings {
-            work_percentage: 1.5,
-            ..Default::default()
-        };
-        assert!(s.validate().is_err());
-    }
-
-    #[test]
-    fn test_validate_negative_hours() {
-        let s = Settings {
-            total_weekly_hours: -1.0,
-            ..Default::default()
-        };
-        assert!(s.validate().is_err());
-    }
-
-    #[test]
-    fn test_validate_nan() {
-        let s = Settings {
-            work_percentage: f64::NAN,
-            ..Default::default()
-        };
-        assert!(s.validate().is_err());
-    }
-
-    #[test]
     fn test_carryover_cross_year_isolation() {
         // Carryover stored for 2025 must NOT appear when querying 2026.
         let mut carryover = std::collections::BTreeMap::new();
@@ -420,10 +362,8 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(entitlement(&s, 2026), 25.0);
-        assert_eq!(s.overtime_carryover_for(2026), 0.0);
         // The 2025 entry is still intact.
         assert!((entitlement(&s, 2025) - 30.0).abs() < 1e-9);
-        assert_eq!(s.overtime_carryover_for(2025), 10.0);
     }
 
     #[test]
@@ -455,9 +395,7 @@ mod tests {
             ..Default::default()
         };
         assert!((entitlement(&s, 2025) - 27.0).abs() < 1e-9);
-        assert_eq!(s.overtime_carryover_for(2025), 8.0);
         assert!((entitlement(&s, 2026) - 28.5).abs() < 1e-9);
-        assert_eq!(s.overtime_carryover_for(2026), -4.0);
     }
 
     #[test]
@@ -490,7 +428,6 @@ mod tests {
             },
         );
         assert!((entitlement(&s, 2026) - 28.0).abs() < 1e-9);
-        assert_eq!(s.overtime_carryover_for(2026), 12.0);
         assert_eq!(s.carryover.len(), 1);
     }
 
@@ -550,8 +487,6 @@ mod tests {
         // Legacy value should be used as-is in days; no EPD division.
         // 25 base + 2.5 legacy days = 27.5
         assert!((entitlement(&s, 2025) - 27.5).abs() < 1e-9);
-        // Overtime carryover must still work normally.
-        assert!((s.overtime_carryover_for(2025) - 4.0).abs() < 1e-9);
     }
 
     #[test]
@@ -664,16 +599,17 @@ mod tests {
 
     #[test]
     fn normalized_resets_out_of_range_numbers_and_keeps_the_rest() {
-        let s = Settings {
-            account_id: "keep".into(),
-            total_weekly_hours: 200.0,
-            work_percentage: f64::NAN,
-            ..Default::default()
+        for (hours, share) in [(200.0, f64::NAN), (-1.0, 1.5), (f64::NAN, -0.5)] {
+            let s = Settings {
+                account_id: "keep".into(),
+                total_weekly_hours: hours,
+                work_percentage: share,
+                ..Default::default()
+            }
+            .normalized();
+            assert_eq!(s.account_id, "keep");
+            assert_eq!((s.total_weekly_hours, s.work_percentage), (41.0, 1.0));
         }
-        .normalized();
-        assert_eq!(s.account_id, "keep");
-        assert_eq!(s.total_weekly_hours, 41.0);
-        assert_eq!(s.work_percentage, 1.0);
         let s = Settings {
             total_weekly_hours: 20.0,
             work_percentage: 0.5,
@@ -709,7 +645,7 @@ mod tests {
             ..Default::default()
         }
         .normalized();
-        assert_eq!(s.overtime_carryover_for(2025), 3.0);
+        assert_eq!(s.carryover[&2025].overtime_hours, 3.0);
         assert!(Settings::default().normalized().carryover.is_empty());
     }
 }

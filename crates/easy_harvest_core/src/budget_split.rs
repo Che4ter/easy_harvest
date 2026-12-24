@@ -226,15 +226,12 @@ mod tests {
             id: 1,
             spent_date: "2025-06-01".into(),
             hours,
-            hours_without_timer: None,
-            rounded_hours: None,
             notes: None,
             is_locked: false,
             is_running: false,
             is_billed: false,
             approval_status: None,
             billable: false,
-            timer_started_at: None,
             project: ProjectRef {
                 id: 1,
                 name: "P".into(),
@@ -252,8 +249,6 @@ mod tests {
                 id: user_id,
                 name: Some(format!("U{user_id}")),
             },
-            created_at: String::new(),
-            updated_at: String::new(),
         }
     }
 

@@ -178,15 +178,12 @@ mod tests {
             id,
             spent_date: date.into(),
             hours,
-            hours_without_timer: None,
-            rounded_hours: None,
             notes: note.map(str::to_owned),
             is_locked: false,
             is_running: false,
             is_billed: false,
             approval_status: None,
             billable: false,
-            timer_started_at: None,
             project: ProjectRef {
                 id: 17,
                 name: "Test Chamber 17".into(),
@@ -204,8 +201,6 @@ mod tests {
                 id: who.0,
                 name: Some(who.1.into()).filter(|name: &String| !name.is_empty()),
             },
-            created_at: String::new(),
-            updated_at: String::new(),
         })
     }
 

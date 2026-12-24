@@ -341,7 +341,6 @@ impl EasyHarvest {
         *self.bookings = self.bookings.for_next_account();
         self.template_form = TemplateFormState::default();
         self.year_balance = None;
-        self.holiday_stats = None;
         self.month_summaries = None;
         self.overtime_adj_form = None;
         self.entry_form = None;

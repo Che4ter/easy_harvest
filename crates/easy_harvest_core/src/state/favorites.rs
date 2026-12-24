@@ -8,7 +8,7 @@ use crate::models::ProjectAssignment;
 
 /// Per project+task usage record.  Serialised into `favorites.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UsageEntry {
+pub(crate) struct UsageEntry {
     pub project_id: i64,
     pub task_id: i64,
     /// Pinned entries always appear at the top of the project picker.

@@ -104,7 +104,7 @@ impl Zone {
     /// The first instant of `date`: local midnight, or the first instant of the
     /// day where a switch skips midnight.
     #[must_use]
-    pub fn start_of_day(&self, date: Date) -> Option<Timestamp> {
+    pub(crate) fn start_of_day(&self, date: Date) -> Option<Timestamp> {
         let zoned = date.0.to_zoned_datetime(self.0.clone()).ok()?;
         Some(Timestamp(zoned.timestamp()))
     }

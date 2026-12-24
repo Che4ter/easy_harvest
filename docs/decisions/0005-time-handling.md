@@ -153,6 +153,12 @@ instant of a wall time that a daylight-saving switch makes ambiguous.
 beside `Timestamp::to_local`; only the app calls it. Core tests use
 `Zone::named` or `Zone::utc`, never the system zone. `Clock` (now in `app/clock.rs`) gains `FixedIn(Timestamp, Zone)`, a fixed instant in a named zone, and `Clock::zone`; `Clock::Fixed` stays UTC.
 
+## Amendment 4 (2026-12-24): one way to local time
+
+`Timestamp::to_local` and `Timestamp::to_local_at_offset` had no caller left but tests and are gone.
+An instant becomes local through a `Zone` only, so `Zone::system` is core's one read of the system
+zone. The fixed variants of `Clock` exist in tests only.
+
 ## More Information
 
 Related: [ADR-0002](0002-lint-profile.md) (theme `clock`),

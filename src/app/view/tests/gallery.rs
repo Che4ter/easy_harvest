@@ -7,7 +7,7 @@ use super::team::team_page;
 use super::*;
 use crate::app::gallery::{folder, save, save_after};
 use crate::app::harvest_stub::entry_msg;
-use crate::app::tests::{zero_balance, zero_holiday_stats};
+use crate::app::tests::zero_balance;
 use crate::app::{
     BillableMsg, EntryMsg, ExtraVacationMsg, PensumMsg, Person, ProjectTrackingMsg, SettingsMsg,
     StatsMsg, VacationMsg, WorkDayMsg,
@@ -167,7 +167,7 @@ async fn gallery_overtime() {
         expected_hours,
         balance_hours: total_hours - expected_hours,
     });
-    let answer = Ok((zero_balance(), zero_holiday_stats(), months.into()));
+    let answer = Ok((zero_balance(), months.into()));
     let loaded = StatsMsg::Loaded(app.stats_gen, answer);
     save_after(&mut app, "overtime", [Message::Stats(loaded)]).await;
     let form = [StatsMsg::ShowAdjForm];

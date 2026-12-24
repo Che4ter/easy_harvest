@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use crate::holidays::PublicHoliday;
 use crate::models::TimeEntry;
@@ -42,14 +42,6 @@ pub struct MonthSummary {
     pub total_hours: f64,
     pub expected_hours: f64,
     pub balance_hours: f64,
-}
-
-/// Hours summary for a single day.
-#[derive(Debug, Clone)]
-pub struct DailySummary {
-    pub date: Date,
-    pub total_hours: f64,
-    pub entry_count: usize,
 }
 
 /// Year-to-date balance including overtime carryover from the previous year.
@@ -251,34 +243,12 @@ pub fn month_summaries(
         .collect()
 }
 
-/// Group entries by date and return sorted daily summaries.
-pub fn daily_summaries(entries: &[TimeEntry]) -> Vec<DailySummary> {
-    let mut by_date: BTreeMap<Date, (f64, usize)> = BTreeMap::new();
-
-    for e in entries {
-        if let Some(date) = parse_date(&e.spent_date) {
-            let slot = by_date.entry(date).or_insert((0.0, 0));
-            slot.0 += e.hours;
-            slot.1 += 1;
-        }
-    }
-
-    by_date
-        .into_iter()
-        .map(|(date, (total_hours, entry_count))| DailySummary {
-            date,
-            total_hours,
-            entry_count,
-        })
-        .collect()
-}
-
 // ---------------------------------------------------------------------------
 // Date helpers
 // ---------------------------------------------------------------------------
 
 /// Count working days (Monday–Friday) in [from, to] inclusive.
-pub fn working_days_in_range(from: Date, to: Date) -> u32 {
+pub(crate) fn working_days_in_range(from: Date, to: Date) -> u32 {
     if from > to {
         return 0;
     }
@@ -300,18 +270,6 @@ pub fn working_days_in_range(from: Date, to: Date) -> u32 {
     .unwrap_or(u32::MAX);
     let full_weeks = total / 7;
     total - full_weeks * 2 - weekend_in_remainder
-}
-
-/// Monday of the ISO week containing `date`.
-pub fn week_start(date: Date) -> Date {
-    date.add_days(-i64::from(date.weekday().days_from_monday()))
-        .unwrap_or(date)
-}
-
-/// Monday and Sunday (inclusive) of the week containing `date`.
-pub fn week_bounds(date: Date) -> (Date, Date) {
-    let start = week_start(date);
-    (start, start.add_days(6).unwrap_or(start))
 }
 
 /// First and last day of a calendar month.
@@ -338,22 +296,19 @@ mod tests {
     use crate::holidays::swiss_public_holidays;
     use crate::models::{ClientRef, ProjectRef, TaskRef, UserRef};
     use crate::pensum::{Pensum, PensumChange, Percentage};
-    use crate::time::Weekday;
+    use std::collections::BTreeMap;
 
     fn entry(date: &str, hours: f64, task_id: i64, locked: bool) -> TimeEntry {
         TimeEntry {
             id: 0,
             spent_date: date.to_string(),
             hours,
-            hours_without_timer: None,
-            rounded_hours: None,
             notes: None,
             is_locked: locked,
             is_running: false,
             is_billed: false,
             approval_status: None,
             billable: false,
-            timer_started_at: None,
             project: ProjectRef {
                 id: 1,
                 name: "Proj".into(),
@@ -368,8 +323,6 @@ mod tests {
                 name: "Client".into(),
             },
             user: UserRef { id: 1, name: None },
-            created_at: "2025-01-01T00:00:00Z".into(),
-            updated_at: "2025-01-01T00:00:00Z".into(),
         }
     }
 
@@ -471,7 +424,8 @@ mod tests {
             entry("2025-01-09", 10.0, 1, false),
             entry("2025-01-10", 10.0, 1, false),
         ];
-        let (from, to) = week_bounds(Date::new(2025, 1, 6).unwrap());
+        let from = Date::new(2025, 1, 6).unwrap();
+        let to = Date::new(2025, 1, 12).unwrap();
         let stats = period_stats(&entries, from, to, &daily(8.0), &[], far_future());
 
         assert_eq!(stats.total_hours, 50.0);
@@ -844,34 +798,7 @@ mod tests {
         assert!((stats.days_remaining - 23.0).abs() < 1e-9, "{stats:?}");
     }
 
-    // --- daily_summaries ---
-
-    #[test]
-    fn test_daily_summaries_groups_same_day() {
-        let entries = vec![
-            entry("2025-01-06", 3.0, 1, false),
-            entry("2025-01-06", 4.5, 2, false),
-            entry("2025-01-07", 8.0, 1, false),
-        ];
-        let summaries = daily_summaries(&entries);
-
-        assert_eq!(summaries.len(), 2);
-        assert_eq!(summaries[0].date, Date::new(2025, 1, 6).unwrap());
-        assert_eq!(summaries[0].total_hours, 7.5);
-        assert_eq!(summaries[0].entry_count, 2);
-        assert_eq!(summaries[1].total_hours, 8.0);
-    }
-
-    // --- week / month / year bounds ---
-
-    #[test]
-    fn test_week_bounds() {
-        let wed = Date::new(2025, 1, 8).unwrap();
-        let (mon, sun) = week_bounds(wed);
-        assert_eq!(mon.weekday(), Weekday::Monday);
-        assert_eq!(sun.weekday(), Weekday::Sunday);
-        assert_eq!(mon.days_until(sun), 6);
-    }
+    // --- month bounds ---
 
     #[test]
     fn test_month_bounds() {

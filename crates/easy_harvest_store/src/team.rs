@@ -55,7 +55,10 @@ mod tests {
             loaded.member(42).unwrap().display_name,
             "Gian Luca's Report"
         );
-        assert_eq!(loaded.member(42).unwrap().overtime_carryover_for(2026), 3.5);
+        assert_eq!(
+            loaded.member(42).unwrap().carryover[&2026].overtime_hours,
+            3.5
+        );
     }
 
     #[test]

@@ -134,8 +134,7 @@ fn saving_actions() -> Vec<Action> {
         ("receive the statistics of a past year", |app| {
             app.settings.carryover.remove(&2025);
             app.overtime_year = 2024;
-            let (balance, holidays) = year_result();
-            let loaded = StatsMsg::Loaded(app.stats_gen, Ok((balance, holidays, Vec::new())));
+            let loaded = StatsMsg::Loaded(app.stats_gen, Ok((year_result(), Vec::new())));
             send(app, Message::Stats(loaded));
         }),
         ("save a member", |app| {

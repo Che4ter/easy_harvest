@@ -6,7 +6,7 @@ use super::StoreError;
 
 /// Most backups kept of one corrupt file. Enough to keep the first damaged version beside a few
 /// later ones, and a file that is damaged again and again cannot fill the disk.
-pub const MAX_BACKUPS: usize = 5;
+pub(crate) const MAX_BACKUPS: usize = 5;
 
 /// How often a rename is tried on Windows, where a sync client or virus scanner that has the file
 /// open makes it fail for a moment.
@@ -109,7 +109,7 @@ pub enum Loaded<T> {
 impl<T> Loaded<T> {
     /// Split into the value (if found) and the corrupt-file report (if corrupt).
     #[must_use]
-    pub fn into_parts(self) -> (Option<T>, Option<CorruptFile>) {
+    pub(crate) fn into_parts(self) -> (Option<T>, Option<CorruptFile>) {
         match self {
             Self::Missing => (None, None),
             Self::Found(v) => (Some(v), None),
@@ -177,7 +177,7 @@ fn remove_leftover(path: &Path) {
 /// # Errors
 ///
 /// - Returns [`StoreError::Write`] naming `dir` when they cannot.
-pub fn check_writable(dir: &Path) -> Result<(), StoreError> {
+pub(crate) fn check_writable(dir: &Path) -> Result<(), StoreError> {
     let probe = dir.join(format!("write-test.{}.tmp", std::process::id()));
     let checked = match write_new(&probe, &[]) {
         Ok(()) => {
@@ -218,7 +218,7 @@ fn is_denied(e: &std::io::Error) -> bool {
 /// # Errors
 ///
 /// - Returns [`StoreError::Write`] naming `path` for a failure creating the temporary file, writing or syncing it, or renaming it onto `path`; the temporary file is removed then.
-pub fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
+pub(crate) fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
     write_bytes(path, data.as_bytes())
 }
 
@@ -244,7 +244,7 @@ pub(crate) fn write_bytes(path: &Path, data: &[u8]) -> Result<(), StoreError> {
 ///
 /// For the caches only: a caller that saves the file again must use [`load_json_checked`], or a
 /// passing lock would turn into an overwritten file.
-pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T> {
+pub(crate) fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T> {
     match load_json_checked(path) {
         Ok(v) => v,
         Err(e) => {
@@ -271,7 +271,7 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T> {
 /// # Errors
 ///
 /// - Returns [`StoreError::Read`] when the file exists but cannot be read; a missing file is `Ok(Loaded::Missing)` and corrupt JSON is `Ok(Loaded::Corrupt { .. })` after a backup attempt.
-pub fn load_json_checked<T: serde::de::DeserializeOwned>(
+pub(crate) fn load_json_checked<T: serde::de::DeserializeOwned>(
     path: &Path,
 ) -> Result<Loaded<T>, StoreError> {
     let Some(contents) = read(path)? else {

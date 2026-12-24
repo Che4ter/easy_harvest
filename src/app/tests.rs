@@ -14,7 +14,8 @@ use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::cache::test_data::owner as cache_owner;
 use easy_harvest_core::state::project_budgets::BudgetScope;
 use easy_harvest_core::state::settings::UpdateChannel;
-use easy_harvest_core::stats::PeriodStats;
+use easy_harvest_core::stats::{HolidayStats, PeriodStats};
+use easy_harvest_core::time::Time;
 
 // ── validate_profile tests ──────────────────────────────────────────────────
 
@@ -86,15 +87,12 @@ fn make_entry(id: i64, project_id: i64, task_id: i64, hours: f64, billable: bool
         id,
         spent_date: "2025-06-01".into(),
         hours,
-        hours_without_timer: None,
-        rounded_hours: None,
         notes: None,
         is_locked: false,
         is_running: false,
         is_billed: false,
         approval_status: None,
         billable,
-        timer_started_at: None,
         project: ProjectRef {
             id: project_id,
             name: format!("P{project_id}"),
@@ -109,8 +107,6 @@ fn make_entry(id: i64, project_id: i64, task_id: i64, hours: f64, billable: bool
             name: "Client".into(),
         },
         user: UserRef { id: 1, name: None },
-        created_at: String::new(),
-        updated_at: String::new(),
     }
 }
 
@@ -229,12 +225,10 @@ fn budget_summary_running_timer_uses_hours_field() {
 
     let mut running_entry = make_entry(1, 10, 1, 3.5, true);
     running_entry.is_running = true;
-    running_entry.hours_without_timer = Some(3.0); // timer has added 0.5h so far
 
     let summaries = compute_budget_summaries(&[budget], &[running_entry], Some(1));
 
     assert_eq!(summaries.len(), 1);
-    // e.hours (3.5) is used, not hours_without_timer (3.0)
     assert!(
         (summaries[0].used_hours - 3.5).abs() < 1e-9,
         "expected used_hours = 3.5 (e.hours), got {}",
@@ -1155,7 +1149,7 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
 
     // The test clock reads 12:00, so 77 minutes earlier is the same day.
     let now = app.now.time();
-    let start = now.minus_minutes(77).unwrap();
+    let start = Time::new(10, 43, 0).unwrap();
     // Round the same way production does (seconds/3600 hours, then *60
     // rounded) rather than truncating, so this matches exactly.
     let worked_secs = start.duration_until(now).seconds();
@@ -1525,7 +1519,6 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
         ..Default::default()
     });
     app.year_balance = Some(zero_balance());
-    app.holiday_stats = Some(zero_holiday_stats());
     app.month_summaries = Some(Vec::new());
     app.entry_form = Some(EntryForm::new());
     app.pending_delete = Some(1);
@@ -1548,7 +1541,6 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     assert!(app.vacation.entries.is_empty());
     assert!(app.vacation.summary.is_none());
     assert!(app.year_balance.is_none());
-    assert!(app.holiday_stats.is_none());
     assert!(app.month_summaries.is_none());
     assert!(app.entry_form.is_none());
     assert!(app.pending_delete.is_none());
@@ -4239,7 +4231,7 @@ fn system_now_lies_between_two_reads() {
     assert!(got.seconds_since(Timestamp::from_unix_seconds(0).expect("epoch")) > 1_700_000_000);
 }
 
-/// The system clock reads local values in the system zone (the one test of `to_local`).
+/// The system clock reads local values in the system zone.
 #[test]
 fn system_clock_reads_the_system_zone() {
     let epoch = Timestamp::from_unix_seconds(0).expect("epoch");
@@ -4247,7 +4239,6 @@ fn system_clock_reads_the_system_zone() {
     // The system zone is unknown here: the local date is within a day of UTC.
     let day = easy_harvest_core::time::Date::new(1970, 1, 1).expect("date");
     assert!(local.date().days_until(day).abs() <= 1);
-    assert_eq!(epoch.to_local(), local);
 }
 
 #[test]

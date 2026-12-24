@@ -10,7 +10,7 @@ const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
 
 /// A parsed `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-beta.N` version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Version {
+pub(crate) struct Version {
     pub major: u32,
     pub minor: u32,
     pub patch: u32,

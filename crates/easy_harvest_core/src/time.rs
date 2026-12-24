@@ -13,7 +13,7 @@ use std::fmt;
 
 use jiff::SignedDuration;
 use jiff::civil;
-use jiff::tz::{Offset, TimeZone};
+use jiff::tz::Offset;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 mod scan;
@@ -107,12 +107,6 @@ impl Duration {
         Self(seconds)
     }
 
-    /// Saturates instead of overflowing.
-    #[must_use]
-    pub fn from_minutes(minutes: i64) -> Self {
-        Self(minutes.saturating_mul(60))
-    }
-
     #[must_use]
     pub fn seconds(self) -> i64 {
         self.0
@@ -190,7 +184,7 @@ impl Date {
 
     /// The ISO 8601 week-numbering year and week number (1..=53).
     #[must_use]
-    pub fn iso_week(self) -> (i32, u32) {
+    pub(crate) fn iso_week(self) -> (i32, u32) {
         let week = self.0.iso_week_date();
         (
             i32::from(week.year()),
@@ -233,7 +227,7 @@ impl Date {
 
     /// `YYYY/MM/DD`.
     #[must_use]
-    pub fn slash(self) -> String {
+    pub(crate) fn slash(self) -> String {
         format!(
             "{}/{:02}/{:02}",
             Year(self.0.year()),
@@ -244,7 +238,7 @@ impl Date {
 
     /// English three-letter month name (`Jan` .. `Dec`).
     #[must_use]
-    pub fn month_abbrev(self) -> &'static str {
+    pub(crate) fn month_abbrev(self) -> &'static str {
         usize::from(self.0.month().unsigned_abs())
             .checked_sub(1)
             .and_then(|index| MONTH_ABBREV.get(index))
@@ -369,16 +363,6 @@ impl Time {
         .map(Self)
     }
 
-    /// `minutes` earlier on the same day; `None` when that crosses midnight.
-    #[must_use]
-    pub fn minus_minutes(self, minutes: i64) -> Option<Self> {
-        let seconds = minutes.checked_mul(60)?;
-        self.0
-            .checked_sub(SignedDuration::from_secs(seconds))
-            .ok()
-            .map(Self)
-    }
-
     /// `HH:MM`.
     #[must_use]
     pub fn hh_mm(self) -> String {
@@ -420,13 +404,6 @@ impl Time {
         scan.end()?;
         time_from_fields(hour, minute, second, nanosecond)
     }
-
-    /// Whole minutes from `self` to `other`, truncated toward zero; negative
-    /// when `other` is earlier.
-    #[must_use]
-    pub fn minutes_until(self, other: Self) -> i64 {
-        self.0.duration_until(other.0).as_secs() / 60
-    }
 }
 
 impl Timestamp {
@@ -459,27 +436,10 @@ impl Timestamp {
         self.0.duration_since(earlier.0).as_secs()
     }
 
-    /// The local wall-clock time of this instant in the system time zone.
-    #[must_use]
-    pub fn to_local(self) -> LocalDateTime {
-        LocalDateTime(TimeZone::system().to_datetime(self.0))
-    }
-
     /// The wall-clock time in UTC.
     #[must_use]
-    pub fn to_utc(self) -> LocalDateTime {
+    pub(crate) fn to_utc(self) -> LocalDateTime {
         LocalDateTime(Offset::UTC.to_datetime(self.0))
-    }
-
-    /// The wall-clock time at a fixed UTC offset (seconds east of UTC), for
-    /// tests; `None` for an offset of a day or more.
-    #[must_use]
-    pub fn to_local_at_offset(self, offset_seconds: i32) -> Option<LocalDateTime> {
-        if i64::from(offset_seconds).abs() >= SECONDS_PER_DAY {
-            return None;
-        }
-        let offset = Offset::from_seconds(offset_seconds).ok()?;
-        Some(LocalDateTime(offset.to_datetime(self.0)))
     }
 
     /// The serde reading of an instant: chrono's relaxed RFC 3339 (a `T`,
@@ -736,26 +696,25 @@ mod tests {
 
     #[test]
     fn duration_arithmetic_in_whole_seconds() {
-        let ninety = Duration::from_minutes(90);
+        let ninety = Duration::from_seconds(5400);
         assert_eq!(ninety.seconds(), 5400);
         assert_eq!(ninety.minutes(), 90);
         assert_eq!(Duration::from_seconds(119).minutes(), 1);
         assert_eq!(Duration::from_seconds(-119).minutes(), -1);
         assert_eq!(Duration::ZERO, Duration::from_seconds(0));
         assert_eq!(
-            ninety + Duration::from_minutes(5),
-            Duration::from_minutes(95)
+            ninety + Duration::from_seconds(300),
+            Duration::from_seconds(5700)
         );
         assert_eq!(
-            ninety - Duration::from_minutes(100),
-            Duration::from_minutes(-10)
+            ninety - Duration::from_seconds(6000),
+            Duration::from_seconds(-600)
         );
         assert_eq!(ninety.max(Duration::ZERO), ninety);
         assert_eq!(
             Duration::from_seconds(i64::MAX) + ninety,
             Duration::from_seconds(i64::MAX)
         );
-        assert_eq!(Duration::from_minutes(i64::MAX).seconds(), i64::MAX);
     }
 
     #[test]
@@ -860,17 +819,6 @@ mod tests {
     }
 
     #[test]
-    fn minus_minutes_stays_within_the_day() {
-        let noon = Time::new(12, 0, 30).unwrap();
-        assert_eq!(noon.minus_minutes(77), Time::new(10, 43, 30));
-        assert_eq!(Time::new(0, 30, 0).unwrap().minus_minutes(31), None);
-        assert_eq!(
-            Time::new(0, 30, 0).unwrap().minus_minutes(30),
-            Time::new(0, 0, 0)
-        );
-    }
-
-    #[test]
     fn all_twelve_month_abbreviations() {
         let expected = [
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -895,16 +843,12 @@ mod tests {
     }
 
     #[test]
-    fn time_format_and_difference() {
+    fn time_format() {
         let start = Time::new(8, 3, 27).expect("test time");
         assert_eq!(start.hh_mm(), "08:03");
         assert_eq!(start.to_string(), "08:03:27");
         assert_eq!(format!("{start:?}"), "08:03:27");
         assert_eq!(Time::new(24, 0, 0), None);
-        assert_eq!(t(8, 0).minutes_until(t(17, 30)), 570);
-        assert_eq!(t(17, 30).minutes_until(t(8, 0)), -570);
-        // 59 s short of a minute truncates to zero.
-        assert_eq!(start.minutes_until(Time::new(8, 4, 26).expect("t")), 0);
     }
 
     #[test]
@@ -913,12 +857,6 @@ mod tests {
         let later = Timestamp::from_unix_seconds(86_399).expect("later");
         assert_eq!(later.seconds_since(epoch), 86_399);
         assert_eq!(epoch.seconds_since(later), -86_399);
-        let zurich_summer = later.to_local_at_offset(2 * 3600).expect("offset");
-        assert_eq!(zurich_summer.date(), d(1970, 1, 2));
-        assert_eq!(zurich_summer.time(), Time::new(1, 59, 59).expect("t"));
-        assert_eq!(later.to_local_at_offset(86_400), None);
-        assert_eq!(later.to_local_at_offset(-86_400), None);
-        assert_eq!(later.to_local_at_offset(i32::MIN), None);
         let local = LocalDateTime::new(d(2026, 3, 2), t(8, 15));
         assert_eq!((local.date(), local.time()), (d(2026, 3, 2), t(8, 15)));
     }
@@ -1011,7 +949,6 @@ mod tests {
         assert_eq!(format!("{stamp:?}"), "2026-03-02T08:15:30.120Z");
         let utc = stamp.to_utc();
         assert_eq!(format!("{utc:?}"), "2026-03-02T08:15:30.120");
-        assert_eq!(Some(utc), stamp.to_local_at_offset(0));
         assert_eq!(utc.date(), d(2026, 3, 2));
     }
 

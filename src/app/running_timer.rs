@@ -70,15 +70,12 @@ mod tests {
             id: 7,
             spent_date: spent_date.into(),
             hours: 3.0,
-            hours_without_timer: None,
-            rounded_hours: None,
             notes: None,
             is_locked: false,
             is_running: true,
             is_billed: false,
             approval_status: None,
             billable: true,
-            timer_started_at: None,
             project: ProjectRef {
                 id: 1,
                 name: "P".into(),
@@ -93,8 +90,6 @@ mod tests {
                 name: "C".into(),
             },
             user: UserRef { id: 1, name: None },
-            created_at: "x".into(),
-            updated_at: "x".into(),
         }
     }
 

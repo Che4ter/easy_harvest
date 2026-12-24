@@ -1,12 +1,13 @@
 use super::pensum::PensumFormError;
 use super::profile::{parse_percentage, parse_start_day, percentage_text};
 use super::{
-    EasyHarvest, HolidayStats, ListEntry, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore,
-    Page, Person, Task, YearBalance,
+    EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page, Person,
+    Task, YearBalance,
 };
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::team::TeamMember;
+use easy_harvest_core::stats::HolidayStats;
 use easy_harvest_core::time::Date;
 use std::collections::{BTreeMap, HashMap};
 
@@ -389,7 +390,6 @@ impl EasyHarvest {
         self.clear_banner();
         self.entries.clear();
         self.year_balance = None;
-        self.holiday_stats = None;
         self.month_summaries = None;
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();
@@ -416,7 +416,6 @@ impl EasyHarvest {
         self.clear_banner();
         self.entries.clear();
         self.year_balance = None;
-        self.holiday_stats = None;
         self.month_summaries = None;
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();

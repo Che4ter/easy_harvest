@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use super::StoreError;
-use super::io::{CorruptFile, LoadProblem, Loaded};
+#[cfg(any(test, feature = "test-utils"))]
+use super::io::LoadProblem;
+use super::io::{CorruptFile, Loaded};
 use super::tracked::{NotTakenOver, Seen, read_changes, write_changes};
 use easy_harvest_core::state::settings::Settings;
 
@@ -15,7 +17,7 @@ fn settings_path(data_dir: &Path) -> PathBuf {
 
 /// The default settings: every field at its default, the data folder at
 /// [`super::bootstrap::default_data_dir`].
-pub fn defaults() -> Settings {
+pub(crate) fn defaults() -> Settings {
     Settings::new(super::bootstrap::default_data_dir())
 }
 
@@ -33,10 +35,9 @@ pub enum SettingsFile {
     Unreadable(StoreError),
 }
 
-/// Load `settings.json` from `data_dir`, or the [`defaults`] in `data_dir` when the file is
-/// missing, corrupt or unreadable. The result is [`Settings::normalized`] and names `data_dir`.
-///
-/// The second value says why an existing file could not be used.
+/// [`load_checked`] with only the reason why an existing file could not be used; feature
+/// `test-utils` gives it to the tests of dependent crates.
+#[cfg(any(test, feature = "test-utils"))]
 pub fn load(data_dir: &Path) -> (Settings, Option<LoadProblem>) {
     let (settings, file) = load_checked(data_dir);
     let problem = match file {
@@ -47,8 +48,11 @@ pub fn load(data_dir: &Path) -> (Settings, Option<LoadProblem>) {
     (settings, problem)
 }
 
-/// [`load`], also saying how the file was found, so a caller can tell a
-/// file it read from one it could not read before saving over it.
+/// Load `settings.json` from `data_dir`, or the default settings in `data_dir` when the file is
+/// missing, corrupt or unreadable. The result is [`Settings::normalized`] and names `data_dir`.
+///
+/// The second value says how the file was found, so a caller can tell a file it read from one it
+/// could not read before saving over it.
 pub fn load_checked(data_dir: &Path) -> (Settings, SettingsFile) {
     let path = settings_path(data_dir);
     let (loaded, file) = match super::io::load_json_checked::<Settings>(&path) {
@@ -121,12 +125,13 @@ fn follow_file(settings: &mut Settings, mut merged: Settings) {
     *settings = merged.normalized();
 }
 
-/// Write all of the settings to `settings.json` in their data folder, creating the folder: for
-/// a folder that holds none yet. Everything else goes through [`save_changes`].
+/// Write all of the settings to `settings.json` in their data folder, creating the folder, for
+/// tests: the app saves with [`save_changes`]. Feature `test-utils` gives it to dependent crates.
 ///
 /// # Errors
 ///
 /// - Returns [`StoreError::Write`] from creating the directory or the atomic write of the file, or [`StoreError::Serialize`] when the value cannot be turned into JSON.
+#[cfg(any(test, feature = "test-utils"))]
 pub fn save(settings: &Settings) -> Result<(), StoreError> {
     super::io::create_dir(&settings.data_dir)?;
     let path = settings_path(&settings.data_dir);
@@ -236,7 +241,7 @@ mod tests {
         let loaded = load(dir.path()).0;
         assert_eq!(loaded.account_id, "12345");
         assert_eq!(loaded.work_percentage, 0.8);
-        assert_eq!(loaded.overtime_carryover_for(2026), 5.5);
+        assert_eq!(loaded.carryover[&2026].overtime_hours, 5.5);
         let hours = WorkHours {
             weekly: loaded.total_weekly_hours,
             pensum: Pensum::constant(Percentage::new(loaded.work_percentage).unwrap()),

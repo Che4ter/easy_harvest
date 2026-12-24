@@ -225,8 +225,9 @@ impl HarvestClient {
 
     /// Point the client at another base URL. The client still accepts HTTPS only; a test
     /// against a plain-HTTP stub uses `for_stub`.
+    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
-    pub fn with_base_url(mut self, base_url: &str) -> Self {
+    pub(crate) fn with_base_url(mut self, base_url: &str) -> Self {
         base_url.clone_into(&mut self.base_url);
         self
     }

@@ -51,7 +51,7 @@ impl Clock {
 }
 
 /// The current instant: the one clock read of the program (ADR-0005). Local
-/// values come from [`Timestamp::to_local`].
+/// values come from the zone of the `Clock`.
 #[must_use]
 #[expect(
     clippy::disallowed_methods,

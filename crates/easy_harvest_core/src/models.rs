@@ -47,8 +47,6 @@ pub struct TimeEntry {
     pub id: i64,
     pub spent_date: String,
     pub hours: f64,
-    pub hours_without_timer: Option<f64>,
-    pub rounded_hours: Option<f64>,
     pub notes: Option<String>,
     pub is_locked: bool,
     pub is_running: bool,
@@ -60,13 +58,10 @@ pub struct TimeEntry {
     /// Defaults to false for old API responses that pre-date this field.
     #[serde(default)]
     pub billable: bool,
-    pub timer_started_at: Option<String>,
     pub project: ProjectRef,
     pub task: TaskRef,
     pub client: ClientRef,
     pub user: UserRef,
-    pub created_at: String,
-    pub updated_at: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,7 +104,6 @@ pub struct User {
     pub first_name: String,
     pub last_name: String,
     pub email: String,
-    pub weekly_capacity: Option<i64>,
     /// The older sign of an administrator; Harvest documents only `access_roles`.
     #[serde(default)]
     pub is_admin: bool,

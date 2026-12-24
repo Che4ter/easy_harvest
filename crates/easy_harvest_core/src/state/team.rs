@@ -36,10 +36,6 @@ impl std::fmt::Debug for TeamMember {
 }
 
 impl TeamMember {
-    pub fn overtime_carryover_for(&self, year: i32) -> f64 {
-        self.carryover.get(&year).map_or(0.0, |c| c.overtime_hours)
-    }
-
     /// True when no carryover entry exists for `year` — callers use this to
     /// show a warning indicator, since stats still compute (falling back to
     /// 0.0 carryover) but may understate the member's true balance.
@@ -95,12 +91,6 @@ mod tests {
         let mut m = member(1);
         m.carryover.insert(2026, YearCarryover::default());
         assert!(!m.missing_carryover_for(2026));
-    }
-
-    #[test]
-    fn overtime_carryover_for_defaults_to_zero() {
-        let m = member(1);
-        assert_eq!(m.overtime_carryover_for(2026), 0.0);
     }
 
     #[test]

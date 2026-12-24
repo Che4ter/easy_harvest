@@ -34,9 +34,9 @@ pub(super) fn billable(app: &EasyHarvest, entries: Entries) -> Message {
 fn overtime(app: &EasyHarvest) -> Message {
     let who = app.shown_person();
     let inputs = app.year_inputs(who, 2025).unwrap();
-    let (balance, holidays) =
+    let (balance, _) =
         crate::app::tasks::year_balance_and_holidays(&[], 2025, app.now.date(), &inputs);
-    let answer = Ok((balance, holidays, Vec::new()));
+    let answer = Ok((balance, Vec::new()));
     Message::Stats(StatsMsg::Loaded(app.stats_gen, answer))
 }
 

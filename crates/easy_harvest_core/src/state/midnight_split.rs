@@ -184,7 +184,7 @@ mod tests {
     }
 
     fn hours(h: i64, m: i64) -> Duration {
-        Duration::from_minutes(h * 60 + m)
+        Duration::from_seconds((h * 60 + m) * 60)
     }
 
     #[test]

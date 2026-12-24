@@ -54,7 +54,6 @@ async fn current_user_request_carries_path_and_auth_and_parses() {
     let user = client.get_current_user().await.unwrap();
 
     assert_eq!((user.id, user.first_name.as_str()), (7, "Ada"));
-    assert_eq!(user.weekly_capacity, Some(144_000));
     let head = head.recv().unwrap();
     let lines: Vec<String> = head.lines().map(str::to_lowercase).collect();
     assert_eq!(lines[0], "get /users/me http/1.1");

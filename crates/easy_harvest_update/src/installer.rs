@@ -59,7 +59,7 @@ fn find_update_assets_for(assets: &[Value], binary_name: &str) -> Option<UpdateA
 /// Find this platform's binary in a release's `assets[]` array. Returns
 /// `None` on platforms with no self-update binary (macOS), or if the asset
 /// or its digest is missing/malformed.
-pub fn find_update_assets(assets: &[Value]) -> Option<UpdateAssets> {
+pub(crate) fn find_update_assets(assets: &[Value]) -> Option<UpdateAssets> {
     find_update_assets_for(assets, platform_asset_name()?)
 }
 
@@ -119,10 +119,10 @@ impl From<reqwest::Error> for UpdateError {
 
 /// The most bytes a download may have when the release lists no size, and the most it may
 /// have at all. The release binaries are about 16 MB; a body past this is not one of them.
-pub const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The most bytes a download may have: the release's `expected_size`, at most
-/// [`MAX_DOWNLOAD_BYTES`].
+/// `MAX_DOWNLOAD_BYTES`.
 fn download_limit(expected_size: Option<u64>) -> u64 {
     expected_size.map_or(MAX_DOWNLOAD_BYTES, |size| size.min(MAX_DOWNLOAD_BYTES))
 }
@@ -155,7 +155,7 @@ pub(crate) async fn http_get(
 /// `User-Agent`.
 ///
 /// The body is read in chunks and never held past the limit: `expected_size`, at most
-/// [`MAX_DOWNLOAD_BYTES`].
+/// `MAX_DOWNLOAD_BYTES`.
 ///
 /// # Errors
 ///

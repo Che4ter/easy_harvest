@@ -22,7 +22,7 @@ pub struct ExtraVacationDays {
 
 impl ExtraVacationDays {
     /// Whether it never had an entry; then it is left out of the file.
-    pub fn is_unused(&self) -> bool {
+    pub(crate) fn is_unused(&self) -> bool {
         self.next_id == 0 && self.years.is_empty()
     }
 

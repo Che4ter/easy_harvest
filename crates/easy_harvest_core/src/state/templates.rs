@@ -14,7 +14,7 @@ pub struct EntryTemplate {
 }
 
 /// Number of template chips shown in the entry form; the rest go into a list.
-pub const MAX_TEMPLATE_CHIPS: usize = 8;
+pub(crate) const MAX_TEMPLATE_CHIPS: usize = 8;
 
 /// Splits templates (in stored order) into the chips shown directly and the
 /// overflow that goes into the "More" list.

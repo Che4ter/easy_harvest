@@ -27,15 +27,12 @@ fn entry(id: i64) -> TimeEntry {
         id,
         spent_date: "2025-01-15".into(),
         hours: 8.0,
-        hours_without_timer: None,
-        rounded_hours: None,
         notes: None,
         is_locked: false,
         is_running: false,
         is_billed: false,
         approval_status: None,
         billable: false,
-        timer_started_at: None,
         project: ProjectRef {
             id: 1,
             name: "P".into(),
@@ -50,8 +47,6 @@ fn entry(id: i64) -> TimeEntry {
             name: "C".into(),
         },
         user: UserRef { id: 1, name: None },
-        created_at: String::new(),
-        updated_at: String::new(),
     }
 }
 
