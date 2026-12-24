@@ -90,6 +90,24 @@ fn a_request_is_over_with_its_answer() {
     assert_eq!(app.error_banner, None);
 }
 
+/// A booking asks for the day again without a word; whoever waits for the day goes on waiting.
+#[test]
+fn a_quiet_request_does_not_end_the_wait_for_the_one_it_replaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = signed_in(dir.path());
+    send(&mut app, user(1, false));
+    assert!(app.is_loading(&Page::Day));
+    drop(app.reload_day());
+    assert!(app.is_loading(&Page::Day));
+
+    let answer = Message::Entry(Box::new(EntryMsg::Loaded(Ok(vec![entry(1)]))));
+    let answer = answer_to(&app, AccountRequest::Day, answer);
+    send(&mut app, answer);
+    assert!(!app.is_loading(&Page::Day));
+    drop(app.reload_day());
+    assert!(app.is_running(AccountRequest::Day) && !app.is_loading(&Page::Day));
+}
+
 /// A page load without a known user asks for the profile; that request ends with the account too.
 #[test]
 fn logout_stops_a_profile_request_of_a_page_load() {
