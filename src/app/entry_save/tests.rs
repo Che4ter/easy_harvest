@@ -3,7 +3,8 @@ use crate::app::harvest_stub::{
     NO_ANSWER, NOBODY, Request, assignment, connected, entry, entry_json, entry_list, entry_msg,
     messages, no_entries, run, stub,
 };
-use crate::app::{EntryForm, NavMsg, Page};
+use crate::app::tests::team_member;
+use crate::app::{EntryForm, NavMsg, Page, TeamMsg};
 use easy_harvest_core::state::templates::EntryTemplate;
 
 const TODAY: &str = "2025-01-15";
@@ -407,4 +408,13 @@ fn a_page_without_a_connection_is_not_loading() {
     }
     drop(app.update(Message::Nav(NavMsg::DatePrev)));
     assert!(!app.is_loading(&Page::Day));
+
+    // The data of a member are three pages at once.
+    app.team_settings.members.push(team_member(9, "Wheatley"));
+    for view in [TeamMsg::ImpersonationStart(9), TeamMsg::ImpersonationExit] {
+        drop(app.update(Message::Team(view.clone())));
+        for page in [Page::Day, Page::Stats, Page::Vacation] {
+            assert!(!app.is_loading(&page), "{view:?}: {page:?}");
+        }
+    }
 }

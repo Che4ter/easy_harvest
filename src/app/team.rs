@@ -405,7 +405,7 @@ impl EasyHarvest {
         self.vacation.summary = None;
         self.stats_gen += 1;
         self.vacation_gen += 1;
-        self.loading = true;
+        self.loading = self.client.is_some();
         Task::batch([
             self.load_day(Wait::Shown),
             self.load_stats_task(),
