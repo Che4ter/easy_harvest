@@ -72,6 +72,42 @@ fn a_line_rises_only_with_a_new_reason() {
     }
 }
 
+/// The reason of the first rise does not cover the next one, nor does what was gained go unseen.
+#[test]
+fn each_rise_on_a_branch_needs_its_own_reason() {
+    let dir = repository("cake 3 1\n").unwrap();
+    let at = dir.path();
+    for (now, code) in [
+        ("cake 5 1  # one for GLaDOS\n", 0),
+        ("cake 6 1  # one for GLaDOS\n", 1),
+        ("cake 6 1  # one for GLaDOS, one for Chell\n", 0),
+        ("cake 2 1\n", 0),
+        ("cake 3 1\n", 1),
+    ] {
+        fs::write(at.join(BUDGET), now).unwrap();
+        let (found, said) = check(at).unwrap();
+        assert_eq!(found, Some(code), "{now}: {said}");
+        if code == 0 {
+            git(at, &["commit", "--quiet", "-am", "budget"]).unwrap();
+        }
+    }
+}
+
+/// Then `main` has nothing to compare with, but the commit that added the file has.
+#[test]
+fn a_file_that_is_new_on_the_branch_is_compared_too() {
+    let dir = repository("cake 3 1\n").unwrap();
+    let at = dir.path();
+    git(at, &["branch", "--quiet", "--force", "main", "main~1"]).unwrap();
+    assert_eq!(check(at).unwrap().0, Some(0));
+    fs::write(at.join(BUDGET), "cake 4 1\n").unwrap();
+    git(at, &["commit", "--quiet", "-am", "more"]).unwrap();
+    assert_eq!(check(at).unwrap().0, Some(1));
+    fs::write(at.join(BUDGET), "cake 4 1  # one for GLaDOS\n").unwrap();
+    git(at, &["commit", "--quiet", "-am", "why"]).unwrap();
+    assert_eq!(check(at).unwrap().0, Some(0));
+}
+
 /// On `main` nothing is ahead of `main`, so the commit before counts.
 #[test]
 fn on_main_the_commit_before_counts() {
