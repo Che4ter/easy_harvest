@@ -713,7 +713,7 @@ pub(super) fn year_balance_and_holidays(
 /// this function applies the `≤ balance_end` filter internally so that
 /// future entries in the current year do not inflate past-month totals.
 ///
-/// Extracted from the `load_stats_task` closure so it can be unit-tested
+/// Extracted from the `load_stats` closure so it can be unit-tested
 /// without an async client.
 pub(super) fn month_summaries_ytd(
     all_entries: &[easy_harvest_core::models::TimeEntry],

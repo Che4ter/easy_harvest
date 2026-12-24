@@ -339,11 +339,10 @@ pub(crate) struct EasyHarvest {
     /// team lead is viewing their own data (the normal state).
     pub impersonating: Option<i64>,
 
-    // Generation counters — prevent stale async results from overwriting fresh data
     /// A Harvest timer running since an earlier day, shown on today's view.
     pub running_since: Option<RunningSince>,
-    /// Generation for the bookings looked for after a pensum change. Here, not on the pensum
-    /// state, for the same reason.
+    /// Numbers the bookings looked for after a pensum change. Here, not on the pensum state, so
+    /// that it goes on when that state is built again and no late answer can match.
     follow_up_gen: u64,
     carryover_jobs: carryover::CarryoverJobs,
 

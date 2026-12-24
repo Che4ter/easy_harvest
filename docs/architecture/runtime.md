@@ -55,11 +55,25 @@ is the case, and the log has a line each time it begins. Linux with neither `TZ`
 `/etc/localtime` runs in UTC, so nothing is wrong there (`system_zone` in `src/app/clock.rs`).
 
 Time-entry requests always name a user: Harvest answers one without a user id with
-everybody's entries. `own_requests` (`src/app/tasks.rs`) is the one guard. While the profile is
-not known, a page load asks for it first, and its arrival loads the open page. A profile that did
+everybody's entries. Two guards see to it: `for_user` (`src/app/account/requests.rs`) for what a
+page reads, `own_requests` (`src/app/tasks.rs`) for the rest. While the profile is not known, a page load asks for it first, and its arrival loads the open page. A profile that did
 not load, as after a start without a network, is asked for again once a minute and when the tray
 icon is clicked (`retry_profile` in `src/app/account.rs`). With a known user the clock asks for the
 shown day in the same way when its load failed (`retry_day` in `src/app/entries.rs`).
+
+What a page reads from Harvest has a kind (`AccountRequest`), and one request of each kind runs at a
+time (`src/app/account/requests.rs`):
+
+- `for_account` and `for_user` start it and stop the earlier one of its kind. Each request has a
+  number that is never used again.
+- The answer comes as `Message::Answer` with the kind and the number. `on_answer` is the one place
+  that ends the request, also after a failure, and that drops the answer of an earlier one.
+- Nobody sets "Loading…". A page says it while the request for its own content, or for the profile,
+  runs and was started as `Wait::Shown` (`is_loading`). What the clock asks for is `Wait::Quiet`.
+  A quiet request in the place of a shown one is shown too: the page still waits.
+
+A change in Harvest is no such request: a newer one does not stop it (`answer_for_account`, and
+"Quitting while Harvest is being changed" below).
 
 What the clock tries again would bring back a line of the red banner that the user has closed. So
 closed lines are kept until the user does something new, and for these causes the banner leaves
@@ -393,8 +407,8 @@ whose projects are all gone is stopped, and an answer to a load that is not in t
 any more is dropped.
 
 Person, text and "Only without a note" filter what is in memory (`easy_harvest_core::bookings::list`).
-At first the user's own bookings are listed. The page has its own `Load` in place of the `loading`
-flag of the app. Nothing of it is written to disk or to the log; log out and another account forget
+At first the user's own bookings are listed. Several loads of the page can run at once, one per
+added project, so it has its own list of requests and its own `Load`. Nothing of it is written to disk or to the log; log out and another account forget
 the bookings and the choice.
 
 ## Booking vacation

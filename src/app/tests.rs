@@ -610,7 +610,7 @@ fn vacation_summary_zero_epd_no_nan() {
 /// An entry dated in the future must not inflate any month's `total_hours`.
 ///
 /// The filtering is done inside the extracted `tasks::month_summaries_ytd`
-/// helper (which `load_stats_task` calls) rather than in the caller.  Passing
+/// helper (which `load_stats` calls) rather than in the caller.  Passing
 /// `all_entries` (with the future entry) exercises the fix directly: if the
 /// ytd filter were removed from `month_summaries_ytd`, July would get 8 h and
 /// the assertion below would fail.
@@ -1533,10 +1533,7 @@ fn remove_impersonated_member_keeps_save_failure_banner() {
 
 // ── effective_user_id: the branch's most safety-critical resolution ──────────
 //
-// `effective_user_id()` decides *whose* Harvest data every fetch targets.
-// Both call sites (`load_entries_task`, `load_vacation_task`) sit behind a
-// `self.client.is_none()` early return, so no state-machine test can reach
-// them; these test the resolution directly instead.
+// `effective_user_id()` decides *whose* Harvest data the pages show.
 
 #[test]
 fn effective_user_id_prefers_impersonated_member() {
