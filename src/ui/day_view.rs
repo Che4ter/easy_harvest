@@ -954,9 +954,8 @@ fn project_suggestions<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<
             .iter()
             .map(|(idx, opt)| {
                 let idx = *idx;
-                let pin = if opt.is_pinned { "★ " } else { "" };
                 button(
-                    text(format!("{pin}{}", opt.search_text))
+                    text(opt.search_text.clone())
                         .font(FONT_REGULAR)
                         .size(13)
                         .color(TEXT_PRIMARY),

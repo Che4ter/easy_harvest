@@ -27,7 +27,7 @@ mod tests {
         let mut fav = Favorites::default();
         fav.record_use(10, 200);
         fav.record_use(10, 200);
-        fav.toggle_pin(11, 202);
+        fav.record_use(11, 202);
         Tracked::from(fav).save(dir.path()).expect("save failed");
 
         // `entries` is private to core: read the loaded value through its JSON form.
@@ -37,7 +37,7 @@ mod tests {
         let backend = entries.iter().find(|e| e["task_id"] == 200).unwrap();
         assert_eq!(backend["use_count"], 2);
         let dev = entries.iter().find(|e| e["task_id"] == 202).unwrap();
-        assert_eq!(dev["is_pinned"], true);
+        assert_eq!(dev["use_count"], 1);
     }
 
     #[test]
