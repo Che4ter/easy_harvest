@@ -289,15 +289,13 @@ async fn listed(app: &EasyHarvest) -> Vec<String> {
 /// Three tasks fit into the list, the fourth one needs scrolling.
 #[tokio::test]
 async fn the_tasks_can_be_searched_once_the_list_scrolls() {
-    const HIGHEST: f32 = 170.0;
     for (count, scrolls) in [(3, false), (4, true)] {
         let (_computer, app) = work_page(vec![chores(count)]).await;
         let names: Vec<_> = app.vacation_task_choices();
         let names: Vec<_> = names.iter().map(|(_, name, _)| name.as_str()).collect();
-        let rows = button_places(&app, 520.0, &names).await;
-        let height = (rows[1].y - rows[0].y) * f32::from(i16::try_from(rows.len()).unwrap());
-        // With the space around the rows.
-        assert_eq!(height + 8.0 > HIGHEST, scrolls, "{height}");
+        let view = app.view(iced::window::Id::unique());
+        let drawn = draw(view, iced::Size::new(520.0, 1600.0)).await;
+        assert_eq!(drawn.scrolls(names[0]), scrolls, "{count}");
         // The search is the only field of this page.
         assert_eq!(fields(&app).await.len(), usize::from(scrolls), "{count}");
     }
@@ -373,11 +371,18 @@ async fn the_only_vacation_task_of_a_company_is_chosen_without_a_question() {
 async fn nothing_moves_while_somebody_searches() {
     let (_computer, mut app) = work_page(vec![chores(6)]).await;
     let labels = [QUESTION, "My task is not in the list", "Back"];
-    let before = button_places(&app, 520.0, &labels).await;
+    let before = text_places(&app, &labels).await;
     for typed in ["cafe", "companion cube"] {
         send(&mut app, SetupMsg::TaskSearched(typed.into())).await;
-        assert_eq!(button_places(&app, 520.0, &labels).await, before, "{typed}");
+        assert_eq!(text_places(&app, &labels).await, before, "{typed}");
     }
+}
+
+/// Where these texts of the page are.
+async fn text_places(app: &EasyHarvest, labels: &[&str]) -> Vec<iced::Rectangle> {
+    let view = app.view(iced::window::Id::unique());
+    let texts = drawn_on(view, iced::Size::new(520.0, 1600.0)).await.0;
+    labels.iter().map(|label| place(&texts, label)).collect()
 }
 
 // ── The buttons ──────────────────────────────────────────────────────────────
@@ -408,19 +413,12 @@ async fn nothing_is_confirmed_without_a_connection() {
     assert!(files(&computer.root.path().join("Portal")).is_empty());
 }
 
-/// Where the text of each button of the page is.
+/// The buttons of the page that say `labels`.
 async fn button_places(app: &EasyHarvest, width: f32, labels: &[&str]) -> Vec<iced::Rectangle> {
     let view = app.view(iced::window::Id::unique());
-    let texts = drawn_on(view, iced::Size::new(width, 1600.0)).await.0;
-    let place = |label: &&str| {
-        let found = texts.iter().find(|(text, _)| text == label);
-        found.unwrap_or_else(|| panic!("{label}: {texts:?}")).1
-    };
-    labels.iter().map(place).collect()
+    let drawn = draw(view, iced::Size::new(width, 1600.0)).await;
+    labels.iter().map(|label| drawn.button(label)).collect()
 }
-
-/// The least space between two buttons, and that between their border and the label.
-const GAP: f32 = 8.0 + 2.0 * 16.0;
 
 /// As on the other pages: back at the left, the main button at the right.
 #[tokio::test]
@@ -442,7 +440,7 @@ async fn the_buttons_of_the_page_are_in_one_line() {
             };
             for (left, right) in [(back, change), (change, main)] {
                 let gap = right.x - left.x - left.width;
-                assert!(gap >= GAP - 0.5, "{yes} {width}: {gap}");
+                assert!(gap >= APART, "{yes} {width}: {gap}");
                 let is_level = (left.center_y() - right.center_y()).abs() < 1.5;
                 assert!(is_level, "{yes} {width}: {places:?}");
             }

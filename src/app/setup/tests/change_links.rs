@@ -35,8 +35,7 @@ fn overtime(app: &EasyHarvest) -> f64 {
 async fn places(app: &EasyHarvest, width: f32, text: &str) -> Vec<iced::Rectangle> {
     let view = app.view(iced::window::Id::unique());
     let texts = drawn_on(view, iced::Size::new(width, 1600.0)).await.0;
-    let found = texts.into_iter().filter(|(shown, _)| shown == text);
-    found.map(|(_, place)| place).collect()
+    all(&texts, text)
 }
 
 #[tokio::test]
@@ -53,7 +52,7 @@ async fn every_line_with_values_has_its_link_at_the_same_edge() {
             assert_eq!(link.height, other.height, "{line}");
             let line = places(&app, width, line).await[0];
             assert!(line.y < link.center_y() && link.center_y() < line.y + line.height);
-            assert!(line.x + line.width + 7.0 < link.x, "{line:?} {link:?}");
+            assert!(link.x - line.x - line.width >= APART, "{line:?} {link:?}");
         }
     }
 }

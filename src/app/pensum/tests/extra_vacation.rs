@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app::NavMsg;
-use crate::app::drawn::texts_in;
+use crate::app::drawn::{button_of, texts_in};
 
 const EVERYONE: [Person; 2] = [Person::Own, SAM];
 
@@ -480,15 +480,11 @@ async fn where_the_button_was_that_opens_the_form_is_nothing_to_click() {
         let mut app = page_of(dir.path(), 2025);
         app.page = page;
         let window = iced::window::Id::unique();
-        let texts = texts_in(app.view(window), 520.0).await;
-        let button = texts.iter().find(|(text, _)| text == label).unwrap().1;
+        let button = button_of(&app, label).await;
         send(&mut app, open);
         let texts = texts_in(app.view(window), 520.0).await;
         assert!(texts.iter().any(|(text, _)| text == "Cancel"), "{label}");
-        // The padding of the button is 12 and 8 px.
-        let there = texts
-            .iter()
-            .find(|(_, text)| text.intersects(&button.expand([8.0, 12.0])));
+        let there = texts.iter().find(|(_, text)| text.intersects(&button));
         assert_eq!(there, None, "{label}");
     }
 }

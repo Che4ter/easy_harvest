@@ -3,13 +3,13 @@
 
 use super::form::{act, fill};
 use super::*;
-use crate::app::drawn::{Picture, double_click, drawn_on, texts_in};
+use crate::app::drawn::{Drawn, Picture, double_click, draw, drawn_on, place};
 use crate::app::harvest_stub::{Request, run};
 use crate::app::{EntryMsg, NavMsg, ProjectTrackingMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::state::templates::EntryTemplate;
-use iced::{Padding, Rectangle};
+use iced::Rectangle;
 
 /// A note that needs more lines beside a question than without one.
 const LONG: &str = "Ten years of watching ten thousand test subjects, most of them asleep, without a single day off";
@@ -225,40 +225,30 @@ async fn clicking_on_removes_one_entry_and_asks_for_the_next() {
     }
 }
 
-/// The text `wanted` in `texts` with the padding of its button.
-fn buttons(texts: &[(String, Rectangle)], wanted: &str, padding: [f32; 2]) -> Vec<Rectangle> {
-    let found = texts.iter().filter(|(text, _)| text == wanted);
-    found
-        .map(|(_, text)| text.expand(Padding::from(padding)))
-        .collect()
+/// The button `label` that stands in one line with `beside`: a form has a "Cancel" too.
+fn button_beside(drawn: &Drawn, label: &str, beside: Rectangle) -> Rectangle {
+    let mut found = drawn.buttons(label);
+    found.retain(|found| (found.center_y() - beside.center_y()).abs() < 1.0);
+    assert_eq!(found.len(), 1, "{label}: {:?}", drawn.texts);
+    found[0]
 }
 
-/// Asks with `ask` and checks where the answers are. `button` is what was pressed, with its
-/// padding. Returns the texts before and after.
+/// Asks with `ask` and checks where the answers are. `button` is what was pressed. Returns the
+/// texts before and after.
 pub(super) async fn assert_cancel_is_under_the_pointer(
     app: &mut EasyHarvest,
     width: f32,
-    (button, padding): (&str, [f32; 2]),
+    button: &str,
     ask: Message,
 ) -> [Vec<(String, Rectangle)>; 2] {
     let id = iced::window::Id::unique();
-    let before = texts_in(app.view(id), width).await;
+    let size = iced::Size::new(width, 720.0);
+    let before = draw(app.view(id), size).await;
     send(app, ask.clone());
-    let after = texts_in(app.view(id), width).await;
-    let pressed = buttons(&before, button, padding);
-    let answers = ["Cancel", "Confirm"].map(|answer| {
-        // The one beside "Confirm": a form has a "Cancel" too.
-        let confirm = after.iter().find(|(text, _)| text == "Confirm").unwrap().1;
-        // Both have the look of the button; that of a "\u{d7}" would be too small.
-        let padding = match padding {
-            [8.0, 12.0] => padding,
-            _ => [3.0, 8.0],
-        };
-        let mut found = buttons(&after, answer, padding);
-        found.retain(|found| (found.center_y() - confirm.center_y()).abs() < 1.0);
-        found.pop().unwrap()
-    });
-    let [cancel, confirm] = answers;
+    let after = draw(app.view(id), size).await;
+    let pressed = before.buttons(button);
+    let confirm = after.button("Confirm");
+    let cancel = button_beside(&after, "Cancel", confirm);
     let is_covered = |old: &&Rectangle| {
         old.x >= cancel.x - 0.5
             && old.x + old.width <= cancel.x + cancel.width + 0.5
@@ -274,7 +264,7 @@ pub(super) async fn assert_cancel_is_under_the_pointer(
         !covered[0].intersects(&confirm),
         "{ask:?} at {width}: {confirm:?}"
     );
-    [before, after]
+    [before.texts, after.texts]
 }
 
 /// The pixels of `picture` inside `place`, row by row.
@@ -286,20 +276,16 @@ fn pixels(picture: &Picture, place: Rectangle) -> Vec<&[[u8; 3]]> {
     rows.map(|row| &row[x..x + width]).collect()
 }
 
-/// How high the red button around `confirm` is drawn.
+/// How high the red button in `confirm` is drawn.
 fn red_height(picture: &Picture, confirm: Rectangle) -> f32 {
-    let beside_the_text = Rectangle {
-        x: confirm.x - 4.0,
+    let and_around = Rectangle {
         y: confirm.y - 20.0,
-        width: 2.0,
         height: confirm.height + 40.0,
+        ..confirm
     };
-    let is_red = |row: &&&[[u8; 3]]| {
-        let [red, green, _] = row[0];
-        red > 150 && green < 130
-    };
-    let rows = pixels(picture, beside_the_text);
-    let red = rows.iter().filter(is_red).count();
+    let is_red = |&[red, green, _]: &[u8; 3]| red > 150 && green < 130;
+    let rows = pixels(picture, and_around);
+    let red = rows.iter().filter(|row| row.iter().any(is_red)).count();
     f32::from(u16::try_from(red).unwrap())
 }
 
@@ -311,21 +297,28 @@ async fn the_answers_are_equally_high() {
         let mut app = opened(dir.path(), &list);
         ask(&mut app, &list, 0);
         let size = iced::Size::new(480.0, 4000.0);
-        let (texts, picture) = drawn_on(app.view(iced::window::Id::unique()), size).await;
-        let place = |wanted: &str| texts.iter().find(|(text, _)| text == wanted).unwrap().1;
-        let confirm = place("Confirm");
-        let padding = if list.button == "Delete" { 8.0 } else { 3.0 };
-        let wanted = confirm.height + 2.0 * padding;
-        let height = red_height(&picture, confirm);
-        assert!((height - wanted).abs() <= 1.0, "{}: {height}", list.name);
+        let drawn = draw(app.view(iced::window::Id::unique()), size).await;
+        let confirm = drawn.button("Confirm");
+        let cancel = button_beside(&drawn, "Cancel", confirm);
+        let height = red_height(&drawn.picture, confirm);
+        assert!(
+            (height - cancel.height).abs() <= 1.0,
+            "{}: {height} {cancel:?}",
+            list.name
+        );
 
-        let question = place("Delete?");
+        let question = place(&drawn.texts, "Delete?");
+        let mut around = drawn.around("Delete?").iter();
+        let edge = around.find(|around| around.x < question.x - 0.5).unwrap().x;
         let before = Rectangle {
-            x: question.x - 12.0,
-            width: 11.0,
+            x: edge,
+            width: question.x - edge - 1.0,
             ..question
         };
-        let mut around: Vec<_> = pixels(&picture, before).concat();
+        // At least as much as inside the button beside it.
+        let inside = place(&drawn.texts, "Confirm").x - confirm.x;
+        assert!(before.width >= inside - 1.5, "{}: {before:?}", list.name);
+        let mut around: Vec<_> = pixels(&drawn.picture, before).concat();
         around.dedup();
         assert_eq!(around.len(), 1, "{}: {around:?}", list.name);
     }
@@ -369,15 +362,9 @@ async fn cancel_is_where_the_button_was() {
             let dir = old_folder();
             let mut app = opened(dir.path(), &list);
             for id in [0, 1] {
-                let padding = if list.button == "Delete" {
-                    [8.0, 12.0]
-                } else {
-                    [2.0, 7.0]
-                };
                 let ask = Message::Pensum(PensumMsg::DeleteAsk(list.who, (list.entry)(id)));
-                let button = (list.button, padding);
                 let [before, after] =
-                    assert_cancel_is_under_the_pointer(&mut app, width, button, ask).await;
+                    assert_cancel_is_under_the_pointer(&mut app, width, list.button, ask).await;
                 let moved = before.iter().find(|text| !after.contains(text));
                 assert_eq!(moved, None, "{} at {width}", list.name);
                 send(&mut app, Message::Pensum(PensumMsg::DeleteCancel));
@@ -396,7 +383,7 @@ async fn cancel_is_where_the_button_of_a_pensum_change_was() {
             let change = d(2025, 6, 1);
             plan(&mut app, who, change, 60.0);
             let ask = Message::Pensum(PensumMsg::DeleteAsk(who, ListEntry::PensumChange(change)));
-            assert_cancel_is_under_the_pointer(&mut app, width, ("Delete", [3.0, 8.0]), ask).await;
+            assert_cancel_is_under_the_pointer(&mut app, width, "Delete", ask).await;
         }
     }
 }
@@ -411,7 +398,7 @@ async fn cancel_is_where_the_button_of_a_booking_on_the_day_page_was() {
         booking.notes = Some(LONG.into());
         app.entries = vec![booking];
         let ask = Message::Entry(Box::new(EntryMsg::DeleteRequest(7)));
-        assert_cancel_is_under_the_pointer(&mut app, width, ("Delete", [3.0, 8.0]), ask).await;
+        assert_cancel_is_under_the_pointer(&mut app, width, "Delete", ask).await;
     }
 }
 
@@ -425,11 +412,15 @@ async fn removing_a_member_asks_first() {
             app.page = Page::Settings;
             app.team_settings.member_mut(9).unwrap().display_name = name.into();
             let ask = Message::Pensum(PensumMsg::DeleteAsk(SAM, ListEntry::Member));
-            let button = ("\u{d7}", [2.0, 7.0]);
-            let [_, after] = assert_cancel_is_under_the_pointer(&mut app, width, button, ask).await;
+            let [_, after] =
+                assert_cancel_is_under_the_pointer(&mut app, width, "\u{d7}", ask).await;
             let question = format!("Remove {name} and everything entered for them?");
-            let (_, question) = after.iter().find(|(text, _)| *text == question).unwrap();
-            assert!(question.x + question.width <= width - 20.0, "{question:?}");
+            let question = place(&after, &question);
+            // As much room right of it as left.
+            assert!(
+                question.x + question.width <= width - question.x,
+                "{question:?}"
+            );
         }
     }
 

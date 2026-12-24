@@ -1,6 +1,6 @@
 //! The buttons that open a form.
 
-use crate::app::drawn::{double_click, fields_in, shown, texts_in};
+use crate::app::drawn::{double_click, draw, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::{EasyHarvest, Page};
 use crate::ui::FONT_REGULAR;
@@ -63,10 +63,13 @@ async fn the_example_in_an_empty_date_field_is_not_cut() {
     let example = iced::widget::text(TO_EXAMPLE).font(FONT_REGULAR).size(13);
     let needed = texts_in(example.into(), 2000.0).await[0].1.width;
     for width in [480.0, 520.0] {
-        let fields = fields_in(&app, width).await;
-        let to = fields.iter().find(|(text, _)| text == "the last day");
-        // Without its padding.
-        let field = to.unwrap().1.width - 20.0;
+        let size = iced::Size::new(width, 1600.0);
+        let drawn = draw(app.view(iced::window::Id::unique()), size).await;
+        let to = drawn
+            .fields
+            .iter()
+            .find(|(text, ..)| text == "the last day");
+        let field = to.unwrap().2.width;
         assert!(needed <= field, "{needed} in {field} at {width}");
     }
 }

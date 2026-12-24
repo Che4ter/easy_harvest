@@ -2,7 +2,7 @@
 
 use iced::{Rectangle, Size, window};
 
-use crate::app::drawn::{Picture, drawn_in, drawn_on};
+use crate::app::drawn::{Picture, draw};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::tests::team_member;
 use crate::app::{
@@ -13,14 +13,14 @@ use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 /// How far a border is from the colour of the card, of 255.
 const VISIBLE: u32 = 40;
 
-/// Whether the left edge of the button with this `text` stands out from the card around it.
-fn has_border(picture: &Picture, (label, text): &(String, Rectangle)) -> bool {
-    // The border lies inside the padding, which is wider in a switch.
-    let is_switch = ["Turn on", "Disabled"].contains(&label.as_str());
-    let padding = if is_switch { 14.0 } else { 12.0 };
-    let button = Rectangle::new(text.position(), text.size()).expand([0.0, padding]);
-    let Rectangle { x, y, .. } = button.snap().unwrap();
-    let [x, y] = [x, y + 8].map(|pixel| usize::try_from(pixel).unwrap());
+/// Whether the left edge of `button` stands out from the card around it.
+fn has_border(picture: &Picture, button: Rectangle) -> bool {
+    let middle = Rectangle {
+        y: button.center_y(),
+        ..button
+    };
+    let Rectangle { x, y, .. } = middle.snap().unwrap();
+    let [x, y] = [x, y].map(|pixel| usize::try_from(pixel).unwrap());
     let row = &picture[y];
     let card = row[x - 4];
     // Between two pixels the border is half in each.
@@ -79,10 +79,9 @@ async fn a_button_on_a_card_has_a_visible_border() {
         (Page::Stats, &["Delete"]),
     ] {
         app.page = page;
-        let (texts, picture) = drawn_in(app.view(window::Id::unique()), 520.0).await;
+        let drawn = draw(app.view(window::Id::unique()), Size::new(520.0, 720.0)).await;
         for label in labels {
-            let button = texts.iter().find(|(text, _)| text == label).unwrap();
-            if !has_border(&picture, button) {
+            if !has_border(&drawn.picture, drawn.button(label)) {
                 without.push(label);
             }
         }
@@ -116,12 +115,12 @@ async fn the_buttons_on_the_settings_cards_have_one_too() {
         app.settings.team_lead_mode = is_lead;
         // All of the page at once.
         let page = Size::new(520.0, 3000.0);
-        let (texts, picture) = drawn_on(app.view(window::Id::unique()), page).await;
+        let drawn = draw(app.view(window::Id::unique()), page).await;
         for label in labels {
             // The templates have an orange "+ Add" as well, further up.
-            let button = texts.iter().rfind(|(text, _)| text == label).unwrap();
-            assert!(button.1.y < page.height, "{label}");
-            if !has_border(&picture, button) {
+            let button = *drawn.buttons(label).last().unwrap();
+            assert!(button.y < page.height, "{label}");
+            if !has_border(&drawn.picture, button) {
                 without.push(label);
             }
         }
@@ -164,13 +163,17 @@ async fn the_buttons_of_a_members_card_have_a_visible_border() {
     ] {
         drop(open.map(|open| app.update(open)));
         let view = app.view(window::Id::unique());
-        let (texts, picture) = drawn_on(view, Size::new(520.0, 6000.0)).await;
-        let card = texts.iter().position(|(text, _)| text.starts_with("Chell"));
-        let card = &texts[card.unwrap()..];
+        let drawn = draw(view, Size::new(520.0, 6000.0)).await;
+        let name = |(text, _): &&(String, Rectangle)| text.starts_with("Chell");
+        let card = drawn.texts.iter().find(name).unwrap().1;
         for label in labels {
-            let buttons: Vec<_> = card.iter().filter(|(text, _)| text == label).collect();
-            assert!(!buttons.is_empty(), "{label}: {card:?}");
-            if buttons.iter().any(|button| !has_border(&picture, button)) {
+            let mut buttons = drawn.buttons(label);
+            buttons.retain(|button| button.y > card.y);
+            assert!(!buttons.is_empty(), "{label}: {:?}", drawn.texts);
+            if buttons
+                .iter()
+                .any(|button| !has_border(&drawn.picture, *button))
+            {
                 faint.push(*label);
             }
         }
@@ -190,9 +193,8 @@ async fn every_save_button_of_the_settings_ends_at_the_edge_of_its_card() {
         app.settings_form.profile_error = error.map(ToOwned::to_owned);
         for width in [480.0, 520.0] {
             let page = Size::new(width, 3000.0);
-            let texts = drawn_on(app.view(window::Id::unique()), page).await.0;
-            let buttons = texts.iter().filter(|(text, _)| text == "Save");
-            let buttons: Vec<_> = buttons.map(|(_, at)| *at).collect();
+            let drawn = draw(app.view(window::Id::unique()), page).await;
+            let (texts, buttons) = (&drawn.texts, drawn.buttons("Save"));
             assert!(buttons.len() >= 2, "{texts:?}");
             let ends = buttons.iter().map(|at| at.x + at.width);
             let ends: Vec<_> = ends.collect();
@@ -205,7 +207,7 @@ async fn every_save_button_of_the_settings_ends_at_the_edge_of_its_card() {
                 .find(|(text, _)| text == "Saved!" || Some(text.as_str()) == error);
             assert_eq!(beside.is_some(), is_saved || error.is_some());
             if let Some((text, at)) = beside {
-                assert!(at.x + at.width < buttons[0].x - 18.0, "{text}: {at:?}");
+                assert!(at.x + at.width < buttons[0].x, "{text}: {at:?}");
             }
         }
     }

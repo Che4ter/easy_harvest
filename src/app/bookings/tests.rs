@@ -1,4 +1,4 @@
-use super::super::drawn::{drawn_on, shown, texts_in};
+use super::super::drawn::{all, drawn_on, shown, texts_in};
 use super::super::entry_save::{CreatedEntry, SaveRequest};
 use super::super::harvest_stub::{
     Log, NOBODY, Request, assignment, connected, entry_list, finish, messages, run, stub,
@@ -155,11 +155,6 @@ fn has(texts: &[String], part: &str) -> bool {
 async fn whole(app: &EasyHarvest, width: f32) -> Vec<(String, Rectangle)> {
     let size = Size::new(width, 4000.0);
     drawn_on(app.view(window::Id::unique()), size).await.0
-}
-
-fn bounds(texts: &[(String, Rectangle)], part: &str) -> Vec<Rectangle> {
-    let found = texts.iter().filter(|(text, _)| text == part);
-    found.map(|(_, bounds)| *bounds).collect()
 }
 
 #[tokio::test]
@@ -507,7 +502,7 @@ async fn bookings_of_others_open_nothing() {
     let (mut app, _) = connected_page(dir.path());
     act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
     let texts = whole(&app, 520.0).await;
-    let (arrow, own) = (bounds(&texts, "›"), bounds(&texts, "You"));
+    let (arrow, own) = (all(&texts, "›"), all(&texts, "You"));
     assert_eq!((arrow.len(), own.len()), (1, 1), "{texts:?}");
     assert_eq!(arrow[0].y.to_bits(), own[0].y.to_bits());
 }
@@ -683,7 +678,7 @@ async fn the_columns_are_below_each_other() {
         let texts = whole(&app, width).await;
         let inside = |b: &Rectangle| b.x >= 0.0 && b.x + b.width <= width;
         assert!(texts.iter().all(|(_, b)| inside(b)), "{width}: {texts:?}");
-        let tasks = bounds(&texts, "Turret QA");
+        let tasks = all(&texts, "Turret QA");
         assert_eq!(tasks.len(), 5);
         assert!(
             tasks.iter().all(|b| (b.x - tasks[0].x).abs() < 0.5),
@@ -691,7 +686,7 @@ async fn the_columns_are_below_each_other() {
         );
         // The sum of all, of a day, and of a booking.
         let ends = ["9:15", "4:00", "1:30", "0:30"].map(|hours| {
-            let found = bounds(&texts, hours);
+            let found = all(&texts, hours);
             assert_eq!(found.len(), 1, "{hours}: {texts:?}");
             found[0].x + found[0].width
         });
@@ -699,7 +694,7 @@ async fn the_columns_are_below_each_other() {
             ends.iter().all(|end| (end - ends[0]).abs() < 0.5),
             "{ends:?}"
         );
-        let people = ["You", "Wednesday, 17.06.2026"].map(|text| bounds(&texts, text)[0].x);
+        let people = ["You", "Wednesday, 17.06.2026"].map(|text| all(&texts, text)[0].x);
         assert_eq!(people[0].to_bits(), people[1].to_bits());
     }
 }
@@ -739,12 +734,12 @@ async fn many_bookings_are_shown_in_parts() {
     let answers = vec![(CHAMBER, Ok((0..5000).map(booking).collect()))];
     let number = app.bookings.number;
     act(&mut app, BookingsMsg::Loaded(number, answers)).await;
-    let rows = |texts: &[(String, Rectangle)]| bounds(texts, "Turret QA").len();
+    let rows = |texts: &[(String, Rectangle)]| all(texts, "Turret QA").len();
     let texts = texts_in(app.view(window::Id::unique()), 520.0).await;
     assert_eq!(rows(&texts), 200);
-    assert_eq!(bounds(&texts, "2500:00").len(), 1);
-    assert_eq!(bounds(&texts, "5000 bookings · 9 people").len(), 1);
-    assert_eq!(bounds(&texts, "Show more").len(), 1);
+    assert_eq!(all(&texts, "2500:00").len(), 1);
+    assert_eq!(all(&texts, "5000 bookings · 9 people").len(), 1);
+    assert_eq!(all(&texts, "Show more").len(), 1);
     act(&mut app, BookingsMsg::ShowMore).await;
     let texts = texts_in(app.view(window::Id::unique()), 520.0).await;
     assert_eq!(rows(&texts), 400);

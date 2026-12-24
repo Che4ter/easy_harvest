@@ -6,7 +6,7 @@ use super::folder::texts;
 use super::*;
 use crate::app::connect::Hosts;
 use crate::app::connect::tests::{MESA, SCIENCE, TOKEN, accounts, chell, has, nothing};
-use crate::app::drawn::{drawn_on, enter_in, fields};
+use crate::app::drawn::{APART, all, draw, drawn_on, enter_in, fields, place};
 use crate::app::harvest_stub::{
     self, Log, NO_ANSWER, client, entry_json, entry_list, finish, run, stub,
 };

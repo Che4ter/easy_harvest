@@ -310,7 +310,8 @@ async fn it_is_on_the_overtime_page_and_on_both_carryover_cards() {
     for width in [520.0, 480.0] {
         let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
         for (_, at) in texts.iter().filter(|(text, _)| text == TEXT) {
-            assert!(at.x + at.width <= width - 20.0, "{width}: {at:?}");
+            // As much room right of it as left.
+            assert!(at.x + at.width <= width - at.x, "{width}: {at:?}");
         }
     }
 }

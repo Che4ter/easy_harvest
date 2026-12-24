@@ -279,7 +279,7 @@ async fn a_new_history_in_place_of_a_missing_one_asks_first() {
             app.page = Page::Settings;
             app.setup.step = step;
             let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingHistory);
-            let button = ("Start a new history", [8.0, 12.0]);
+            let button = "Start a new history";
             let ask = Message::Pensum(ask);
             let [before, after] =
                 assert_cancel_is_under_the_pointer(&mut app, width, button, ask.clone()).await;

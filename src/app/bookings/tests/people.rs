@@ -40,7 +40,7 @@ async fn said(app: &EasyHarvest) -> String {
 async fn above(app: &EasyHarvest, text: &str) -> Picture {
     let size = Size::new(480.0, 720.0);
     let (texts, picture) = drawn_on(app.view(window::Id::unique()), size).await;
-    let end = bounds(&texts, text)[0].y;
+    let end = all(&texts, text)[0].y;
     let rows = picture.into_iter().zip(0_u16..);
     let rows = rows.take_while(|(_, y)| f32::from(*y) < end);
     rows.map(|(row, _)| row).collect()

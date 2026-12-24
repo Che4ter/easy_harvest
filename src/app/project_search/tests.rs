@@ -1,11 +1,11 @@
-use super::super::drawn::{shown, texts_in};
+use super::super::drawn::{draw, shown};
 use super::super::harvest_stub::{NOBODY, assignment, connected};
 use super::super::{Message, NavMsg, Page, ProjectTrackingMsg, SettingsMsg};
 use super::*;
 use easy_harvest_core::budget_split::ManagedBudget;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::time::Date;
-use iced::{Rectangle, window};
+use iced::{Size, window};
 
 const HANDLE: &str = "••\n••\n••";
 
@@ -61,10 +61,6 @@ fn send(app: &mut EasyHarvest, message: ProjectTrackingMsg) {
 
 fn search(app: &mut EasyHarvest, text: &str) {
     send(app, ProjectTrackingMsg::SearchChanged(text.into()));
-}
-
-async fn texts(app: &EasyHarvest, width: f32) -> Vec<(String, Rectangle)> {
-    texts_in(app.view(window::Id::unique()), width).await
 }
 
 /// Whether `part` is one of the texts.
@@ -167,12 +163,18 @@ async fn the_field_is_emptied_by_its_cross_and_stands_beside_the_button() {
     assert!(!has(&shown(&app).await, "×"));
     search(&mut app, "chamber");
     for width in [520.0, 480.0] {
-        let texts = texts(&app, width).await;
-        let find = |label: &str| texts.iter().find(|(text, _)| text == label).unwrap().1;
-        let (cross, add) = (find("×"), find("+ Add manual budget"));
+        let size = Size::new(width, 720.0);
+        let drawn = draw(app.view(window::Id::unique()), size).await;
+        let (cross, add) = (drawn.button("×"), drawn.button("+ Add manual budget"));
+        let texts = &drawn.texts;
         assert!((cross.center_y() - add.center_y()).abs() < 1.0, "{texts:?}");
         assert!(cross.x + cross.width < add.x, "{texts:?}");
-        assert!(add.x + add.width <= width - 20.0, "{texts:?}");
+        // As much room beside the button as left of the field.
+        let (_, field, _) = drawn.fields[0];
+        assert!(
+            add.x + add.width <= width - field.x + 0.5,
+            "{add:?} {field:?}"
+        );
     }
 }
 

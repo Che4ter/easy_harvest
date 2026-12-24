@@ -1,8 +1,8 @@
 //! The cards of the team page in a new and in the smallest window.
 
-use iced::{Rectangle, window};
+use iced::{Size, window};
 
-use crate::app::drawn::texts_in;
+use crate::app::drawn::{all, draw, place, texts_of};
 use crate::app::team::TeamMemberStats;
 use crate::app::tests::{team_member, zero_balance, zero_holiday_stats};
 use crate::app::{EasyHarvest, Page, window_settings};
@@ -24,16 +24,6 @@ pub(super) fn team_page(dir: &std::path::Path, members: &[(&str, f64)]) -> EasyH
     app
 }
 
-async fn texts(app: &EasyHarvest, width: f32) -> Vec<(String, Rectangle)> {
-    texts_in(app.view(window::Id::unique()), width).await
-}
-
-/// The bounds of the texts that are `wanted`.
-fn all(texts: &[(String, Rectangle)], wanted: &str) -> Vec<Rectangle> {
-    let wanted = texts.iter().filter(|(text, _)| text == wanted);
-    wanted.map(|(_, bounds)| *bounds).collect()
-}
-
 #[tokio::test]
 async fn five_cards_fit_into_a_new_window() {
     let dir = tempfile::tempdir().unwrap();
@@ -46,11 +36,10 @@ async fn five_cards_fit_into_a_new_window() {
     ];
     let app = team_page(dir.path(), &team);
     let window = window_settings().size;
-    let texts = texts(&app, window.width).await;
-    let last = all(&texts, "Vacation remaining")[4];
-    // The padding of the card and that of the page.
-    let end = last.y + last.height + 12.0 + 12.0;
-    assert!(end <= window.height, "{end}");
+    let drawn = draw(app.view(window::Id::unique()), window).await;
+    assert_eq!(all(&drawn.texts, "Vacation remaining").len(), 5);
+    // With the room below the last card, nothing is left to scroll to.
+    assert!(!drawn.scrolls("Vacation remaining"));
 }
 
 /// Whatever the number: +1184.0h stands in its column like 0.0h.
@@ -60,7 +49,7 @@ async fn the_figures_of_all_cards_stand_below_each_other() {
     let app = team_page(dir.path(), &[("Chell", 0.0), ("GLaDOS", 1184.0)]);
     let window = window_settings();
     for width in [window.size.width, window.min_size.unwrap().width] {
-        let texts = texts(&app, width).await;
+        let texts = texts_of(&app, width).await;
         let columns = ["Overtime", "Vacation booked", "Vacation remaining"].map(|label| {
             // The first "Overtime" is the page in the navigation.
             let cards = all(&texts, label).split_off(usize::from(label == "Overtime"));
@@ -82,11 +71,12 @@ async fn a_long_name_wraps_beside_the_button() {
     let endless = "Wheatley".repeat(12);
     let app = team_page(dir.path(), &[("Chell", 1.0), (long, 1.0), (&endless, 1.0)]);
     let width = window_settings().min_size.unwrap().width;
-    let texts = texts(&app, width).await;
-    let buttons = all(&texts, "Impersonate");
+    let size = Size::new(width, 720.0);
+    let drawn = draw(app.view(window::Id::unique()), size).await;
+    let (texts, buttons) = (&drawn.texts, drawn.buttons("Impersonate"));
     assert_eq!(buttons.len(), 3);
     for (name, button) in ["Chell", long, &endless].into_iter().zip(&buttons) {
-        let name = all(&texts, name)[0];
+        let name = place(texts, name);
         assert_eq!(button.x, buttons[0].x, "the button stays");
         assert_eq!(
             (button.width, button.height),
@@ -105,6 +95,6 @@ async fn no_vacation_has_no_sign() {
     let mut app = team_page(dir.path(), &[("GLaDOS", 0.0)]);
     let stats = app.team.stats.get_mut(&11).unwrap();
     stats.holiday_stats.as_mut().unwrap().days_taken = -0.0;
-    let texts = texts(&app, 520.0).await;
+    let texts = texts_of(&app, 520.0).await;
     assert_eq!(all(&texts, "0.0d").len(), 1, "{texts:?}");
 }

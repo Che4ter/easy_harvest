@@ -3,7 +3,7 @@
 use super::extra_vacation::{act, count, error, fill_and_save, in_file};
 use super::other_computer::{MOMENTS, two_computers};
 use super::*;
-use crate::app::drawn::texts_in;
+use crate::app::drawn::{button_of, texts_in};
 
 /// The settings with the card of Sam, who started on 1 July 2024.
 fn card(dir: &Path) -> EasyHarvest {
@@ -116,18 +116,12 @@ async fn the_form_starts_with_this_year_and_shows_its_error() {
     let texts = texts_in(app.view(window), 520.0).await;
     // The form of the carryover asks for a year too.
     let before: Vec<_> = texts.iter().map(|(text, _)| text.clone()).collect();
-    let button = texts
-        .iter()
-        .find(|(text, _)| text == "+ Add days")
-        .unwrap()
-        .1;
+    let button = button_of(&app, "+ Add days").await;
     drop(act(&mut app, ExtraVacationMsg::Open(SAM)));
     let form = app.extra_vacation_form(SAM).unwrap();
     assert_eq!(form.year_input, "2025");
     let texts = texts_in(app.view(window), 520.0).await;
-    let there = texts
-        .iter()
-        .find(|(_, text)| text.intersects(&button.expand([8.0, 12.0])));
+    let there = texts.iter().find(|(_, text)| text.intersects(&button));
     assert_eq!(there, None, "a second click hits no button");
 
     fill_and_save(&mut app, "101", "cake");

@@ -1,7 +1,7 @@
 //! The form in Settings → Carryover: what it takes, what it refuses and when it asks.
 
 use super::*;
-use crate::app::drawn::{drawn_on, shown, texts_in};
+use crate::app::drawn::{Drawn, draw, drawn_on, place, shown};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::{Clock, Page, SettingsMsg};
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
@@ -272,8 +272,8 @@ async fn the_card_marks_typed_rows_and_only_they_have_an_edit_button() {
     }
 }
 
-/// The texts of the card at `width`, with years that are typed, large and calculated.
-async fn card_at(width: f32) -> (EasyHarvest, tempfile::TempDir, Vec<(String, Rectangle)>) {
+/// The card at `width`, with years that are typed, large and calculated.
+async fn card_at(width: f32) -> (EasyHarvest, tempfile::TempDir, Drawn) {
     let dir = tempfile::tempdir().unwrap();
     let mut app = wheatley(dir.path());
     for (year, vacation_days, overtime_hours) in [
@@ -288,8 +288,9 @@ async fn card_at(width: f32) -> (EasyHarvest, tempfile::TempDir, Vec<(String, Re
         };
         drop(app.save_typed_carryover(&brought).unwrap());
     }
-    let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
-    (app, dir, texts)
+    let view = app.view(iced::window::Id::unique());
+    let drawn = draw(view, iced::Size::new(width, 720.0)).await;
+    (app, dir, drawn)
 }
 
 /// What stands beside the year of a row, which is `year` with the one before it.
@@ -300,22 +301,20 @@ fn row_of(texts: &[(String, Rectangle)], year: i32) -> Vec<(String, Rectangle)> 
     texts.iter().filter(|(_, at)| near(at)).cloned().collect()
 }
 
-fn place(row: &[(String, Rectangle)], wanted: &str) -> Rectangle {
-    let found = row.iter().find(|(text, _)| text == wanted);
-    found.unwrap_or_else(|| panic!("{wanted}: {row:?}")).1
-}
-
 /// Whether large figures have room beside each other depends on the font: both ways are right.
 #[tokio::test]
 async fn the_rows_of_the_card_have_the_same_columns() {
     for width in [520.0, 480.0] {
-        let (_, _dir, texts) = card_at(width).await;
-        let rows = [2026, 2025, 2024, 2022].map(|year| row_of(&texts, year));
+        let (_, _dir, drawn) = card_at(width).await;
+        let rows = [2026, 2025, 2024, 2022].map(|year| row_of(&drawn.texts, year));
         let chips = ["2025 → 2026", "2024 → 2025", "2023 → 2024", "2021 → 2022"];
         let first_value = place(&rows[0], "Vacation");
         let same = |a: f32, b: f32| (a - b).abs() < 0.5;
         let (first_edit, first_delete) = (place(&rows[0], "Edit"), place(&rows[0], "\u{d7}"));
         let first_overtime = place(&rows[0], "Overtime");
+        // The page has other buttons with this label.
+        let is_first = |button: &Rectangle| button.contains(first_edit.center());
+        let edit_button = drawn.buttons("Edit").into_iter().find(is_first).unwrap();
         for ((row, chip), is_typed) in rows.iter().zip(chips).zip([true, true, false, true]) {
             let (chip, delete) = (place(row, chip), place(row, "\u{d7}"));
             assert!(same(delete.x, first_delete.x), "{width}: {row:?}");
@@ -351,7 +350,7 @@ async fn the_rows_of_the_card_have_the_same_columns() {
                 }
                 let is_value = at.x > chip.x + chip.width && text != "Edit" && text != "\u{d7}";
                 assert!(
-                    !is_value || at.x + at.width <= first_edit.x - 7.0,
+                    !is_value || at.x + at.width <= edit_button.x,
                     "{width}: {text} reaches the button"
                 );
             }

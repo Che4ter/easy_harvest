@@ -290,16 +290,21 @@ async fn every_button_of_the_setup_can_be_reached_with_many_accounts() {
     let window = iced::Size::new(480.0, 480.0);
     let view = case.app.view(iced::window::Id::unique());
     let texts = drawn_on(view, window).await.0;
-    let last = texts.iter().find(|(text, _)| text == "Test chamber 12");
-    let back = texts.iter().find(|(text, _)| text.contains("Back"));
+    let find = |part: &str| texts.iter().find(|(text, _)| text.contains(part));
+    let (last, back) = (find("Test chamber 12"), find("Back"));
     let (last, back) = (last.unwrap().1, back.unwrap().1);
     assert!(
         last.height > 10.0 && back.height > 10.0,
         "{last:?} {back:?}"
     );
     assert!(back.y > last.y + last.height, "{last:?} {back:?}");
-    // The card of 460 is in the middle, and the text 34 from its edge.
-    assert_eq!(back.x, 44.0);
+    // So many accounts leave the card where it is with two of them.
+    let mut two = Case::new(accounts(&many[..2]), chell());
+    two.submit().await;
+    let view = two.app.view(iced::window::Id::unique());
+    let few = drawn_on(view, window).await.0;
+    let few = few.iter().find(|(text, _)| text.contains("Back")).unwrap();
+    assert_eq!(back.x, few.1.x);
 }
 
 /// Without this line nobody would know why the account is not found.

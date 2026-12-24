@@ -34,7 +34,8 @@ async fn a_member_without_a_start_day_has_a_text_until_one_is_saved() {
     for width in [480.0, 520.0] {
         let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
         let at = texts.iter().find(|(text, _)| text == NO_START).unwrap().1;
-        assert!(at.x + at.width <= width - 20.0, "{width}: {at:?}");
+        // As much room right of it as left.
+        assert!(at.x + at.width <= width - at.x, "{width}: {at:?}");
     }
     drop(app.update(Message::Team(TeamMsg::FirstWorkDayInputChanged(
         9,
@@ -101,7 +102,8 @@ async fn the_start_day_is_explained_as_in_the_settings() {
         let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
         for wanted in [own, THEIR_DAY] {
             let (_, at) = texts.iter().find(|(text, _)| text == wanted).unwrap();
-            assert!(at.x + at.width <= width - 20.0, "{width}: {at:?}");
+            // As much room right of it as left.
+            assert!(at.x + at.width <= width - at.x, "{width}: {at:?}");
         }
     }
 }

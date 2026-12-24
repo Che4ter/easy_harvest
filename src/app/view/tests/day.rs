@@ -1,9 +1,9 @@
 //! The line above the entries of a day: how much is booked, as a text and as a bar.
 
-use iced::{Color, Rectangle, window};
+use iced::{Color, Rectangle, Size, window};
 
 use crate::app::EasyHarvest;
-use crate::app::drawn::drawn_in;
+use crate::app::drawn::draw;
 use crate::app::harvest_stub::entry;
 use crate::ui::{DANGER, SUCCESS, WARNING};
 use easy_harvest_core::time::{Date, Time};
@@ -36,7 +36,8 @@ fn day(
 
 /// The text beside the work time, whether it has `color`, and the share of the bar that has it.
 async fn booked(app: &EasyHarvest, color: Color) -> (String, bool, f64) {
-    let (texts, picture) = drawn_in(app.view(window::Id::unique()), 520.0).await;
+    let drawn = draw(app.view(window::Id::unique()), Size::new(520.0, 720.0)).await;
+    let (texts, picture) = (&drawn.texts, &drawn.picture);
     let is_work_time = |text: &str| text == "Not started" || text.ends_with(" worked");
     let at = texts.iter().position(|(text, _)| is_work_time(text));
     let [(_, work_time), (text, bounds)] = &texts[at.unwrap()..][..2] else {
@@ -47,9 +48,16 @@ async fn booked(app: &EasyHarvest, color: Color) -> (String, bool, f64) {
     let first_row = |bounds: &Rectangle| usize::try_from(bounds.snap().unwrap().y).unwrap();
     let text_rows = &picture[first_row(bounds)..][..12];
     let is_colored = text_rows.iter().any(|row| colored(row) > 0);
-    // The work time is 17 px high, 6 px below it is the bar, 12 px from both edges.
-    let bar = colored(&picture[first_row(work_time) + 17 + 9]);
-    let share = f64::from(u32::try_from(bar).unwrap()) / f64::from(520 - 2 * 12);
+    // The bar is the first wide box below the work time.
+    let below = work_time.y + work_time.height;
+    let is_bar = |at: &&Rectangle| at.y >= below && at.width > 260.0;
+    let bar = drawn.boxes().iter().find(is_bar).unwrap();
+    let middle = Rectangle {
+        y: bar.center_y(),
+        ..*bar
+    };
+    let filled = colored(&picture[first_row(&middle)]);
+    let share = f64::from(u32::try_from(filled).unwrap()) / f64::from(bar.width);
     (text.clone(), is_colored, (share * 20.0).round() / 20.0)
 }
 

@@ -35,32 +35,54 @@ pub(super) async fn pages(computer: &Computer) -> (EasyHarvest, [(SetupStep, &'s
     (app, pages)
 }
 
+/// Where the number of the page starts and where its main button starts and ends.
+async fn sides(app: &EasyHarvest, size: iced::Size, button: &str) -> [f32; 3] {
+    let drawn = draw(app.view(iced::window::Id::unique()), size).await;
+    let number = drawn
+        .texts
+        .iter()
+        .find(|(text, _)| text.starts_with("Step "));
+    let number = number.unwrap().1;
+    let main = *drawn.buttons(button).last().unwrap();
+    // The card has as much room left of the number as right of the button, or more.
+    assert!(
+        main.x + main.width <= size.width - number.x + 0.5,
+        "{button} {size:?}: {number:?} {main:?}"
+    );
+    [number.x, main.x, main.x + main.width]
+}
+
 /// The notices push the card down; it scrolls and keeps its width and its edges.
 #[tokio::test]
 async fn the_notices_stand_above_every_page_and_leave_its_layout() {
     let computer = Computer::new();
     let (mut app, pages) = pages(&computer).await;
-    for size in [iced::Size::new(480.0, 480.0), iced::Size::new(520.0, 720.0)] {
+    let sizes = [iced::Size::new(480.0, 480.0), iced::Size::new(520.0, 720.0)];
+    // Where the number of each page and its main button are, sideways, without a notice.
+    let mut plain = Vec::new();
+    for size in sizes {
+        for (step, button) in pages {
+            app.setup.step = Some(step);
+            plain.push(sides(&app, size, button).await);
+        }
+    }
+    let mut plain = plain.into_iter();
+    for size in sizes {
         with_every_notice(&mut app);
         for (step, button) in pages {
             app.setup.step = Some(step);
             let texts = drawn_on(app.view(iced::window::Id::unique()), size).await.0;
-            let place = |start: &str| {
+            let starts = |start: &str| {
                 let found = texts.iter().find(|(text, _)| text.starts_with(start));
                 found.unwrap_or_else(|| panic!("{start}: {texts:?}")).1
             };
-            let number = place("Step ");
+            let number = starts("Step ");
             for notice in [NO_ZONE, WAITS] {
-                let notice = place(notice);
+                let notice = starts(notice);
                 assert!(notice.y + notice.height < number.y, "{step:?} {texts:?}");
             }
-            let main = texts.iter().rfind(|(text, _)| text == button).unwrap().1;
-            let edge = (size.width - 460.0) / 2.0 + 18.0;
-            assert!(number.x - edge < 17.0, "{step:?} {size:?} {number:?}");
-            assert!(
-                main.x + main.width <= size.width - edge,
-                "{step:?} {main:?}"
-            );
+            let with_notices = sides(&app, size, button).await;
+            assert_eq!(Some(with_notices), plain.next(), "{step:?} {size:?}");
             assert_eq!(
                 texts.iter().any(|(text, _)| text == NO_LOG),
                 step == SetupStep::Folder,
