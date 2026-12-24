@@ -11,6 +11,9 @@ allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-print-in-tests = true
 
+# The deepest block there is today; only ever lowered.
+excessive-nesting-threshold = 6
+
 # Product names that are not code; ".." keeps clippy's default list.
 doc-valid-idents = ["OneDrive", ".."]
 
