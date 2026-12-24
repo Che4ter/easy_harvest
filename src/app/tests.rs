@@ -13,7 +13,9 @@ use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::cache::test_data::owner as cache_owner;
 use easy_harvest_core::state::project_budgets::BudgetScope;
+use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest_core::state::settings::UpdateChannel;
+use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::stats::{HolidayStats, PeriodStats};
 use easy_harvest_core::time::Time;
 
@@ -1256,7 +1258,7 @@ fn add_member_succeeds_and_persists() {
     // The form proposes 100 %, whatever the team lead's own pensum is.
     assert_eq!(app.team_settings.members[0].work_percentage, 1.0);
 
-    let reloaded = easy_harvest_store::team::load(dir.path()).0;
+    let reloaded = Tracked::<TeamSettings>::load(dir.path()).0;
     assert_eq!(reloaded.members.len(), 1, "AddMember must persist to disk");
 }
 
@@ -1277,7 +1279,7 @@ fn remove_member_clears_stats_and_forms() {
     assert!(app.team_settings.members.is_empty());
     assert!(!app.team.stats.contains_key(&7));
     assert!(!app.team.adjustment_forms.contains_key(&7));
-    let reloaded = easy_harvest_store::team::load(dir.path()).0;
+    let reloaded = Tracked::<TeamSettings>::load(dir.path()).0;
     assert!(
         reloaded.members.is_empty(),
         "RemoveMember must persist to disk"
@@ -1304,7 +1306,7 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
             .carryover
             .contains_key(&2026)
     );
-    let reloaded = easy_harvest_store::team::load(dir.path()).0;
+    let reloaded = Tracked::<TeamSettings>::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
 }
 
@@ -1321,7 +1323,7 @@ fn a_detected_first_work_day_does_not_replace_a_known_one() {
     }
     let known = Date::new(2024, 2, 1);
     assert_eq!(app.team_settings.member(7).unwrap().first_work_day, known);
-    let saved = easy_harvest_store::team::load(dir.path()).0;
+    let saved = Tracked::<TeamSettings>::load(dir.path()).0;
     assert_eq!(saved.member(7).unwrap().first_work_day, known);
 }
 
@@ -2794,7 +2796,7 @@ fn hide_card_persists() {
     assert!(app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
     assert!(dir.path().join("project_tracking_layout.json").exists());
     assert!(
-        easy_harvest_store::project_tracking_layout::load(dir.path())
+        Tracked::<ProjectTrackingLayout>::load(dir.path())
             .0
             .is_hidden(CardKey::Harvest(1))
     );
@@ -2803,7 +2805,7 @@ fn hide_card_persists() {
 
     assert!(!app.project_tracking.layout.is_hidden(CardKey::Harvest(1)));
     assert!(
-        !easy_harvest_store::project_tracking_layout::load(dir.path())
+        !Tracked::<ProjectTrackingLayout>::load(dir.path())
             .0
             .is_hidden(CardKey::Harvest(1))
     );
@@ -2857,9 +2859,7 @@ fn drag_drop_reorders_and_saves() {
     assert!(app.project_tracking.drag.is_none());
     assert_eq!(visible_and_hidden_cards(&app.project_tracking).0, expected);
     assert_eq!(
-        easy_harvest_store::project_tracking_layout::load(dir.path())
-            .0
-            .order,
+        Tracked::<ProjectTrackingLayout>::load(dir.path()).0.order,
         expected
     );
     assert_eq!(app.error_banner, None);
@@ -2997,9 +2997,7 @@ fn drag_drop_keeps_positions_of_unloaded_cards() {
     let expected = vec![M(7), H(3), H(1), H(99), H(2)];
     assert_eq!(app.project_tracking.layout.order, expected);
     assert_eq!(
-        easy_harvest_store::project_tracking_layout::load(dir.path())
-            .0
-            .order,
+        Tracked::<ProjectTrackingLayout>::load(dir.path()).0.order,
         expected
     );
 }
@@ -3546,7 +3544,7 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
     }
     app.templates.save(dir).unwrap();
     // Load as startup / a data-folder change does, so the list is built from disk.
-    app.set_templates(easy_harvest_store::templates::load(dir).0);
+    app.set_templates(Tracked::<Templates>::load(dir).0);
     app
 }
 
@@ -3572,7 +3570,7 @@ fn template_move_down_swaps_and_persists() {
     let mut app = template_test_app(dir.path(), 3);
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0))));
     assert_eq!(template_labels(&app), ["T2", "T1", "T3"]);
-    let on_disk = easy_harvest_store::templates::load(dir.path()).0;
+    let on_disk = Tracked::<Templates>::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries
@@ -3589,7 +3587,7 @@ fn template_move_up_swaps_and_persists() {
     let mut app = template_test_app(dir.path(), 3);
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveUp(2))));
     assert_eq!(template_labels(&app), ["T1", "T3", "T2"]);
-    let on_disk = easy_harvest_store::templates::load(dir.path()).0;
+    let on_disk = Tracked::<Templates>::load(dir.path()).0;
     assert_eq!(
         on_disk
             .entries

@@ -3,12 +3,13 @@
 use std::path::Path;
 
 use super::{
-    BillablePageState, EasyHarvest, ProjectTrackingPageState, VacationPageState, WorkDayStore,
-    append_problem_banner,
+    BillablePageState, EasyHarvest, Favorites, OvertimeAdjustmentStore, ProjectTrackingPageState,
+    Templates, VacationPageState, WorkDayStore, append_problem_banner,
 };
+use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::tracked::Stored;
-use easy_harvest_store::{self as store, StoreError, Tracked};
+use easy_harvest_store::{StoreError, Tracked};
 
 /// Saves what changed in `store`; when its file was corrupt, `banner` names the backup.
 ///
@@ -47,10 +48,10 @@ impl EasyHarvest {
             WorkDayStore::load(dir, self.current_date.year(), self.current_date.month());
         self.work_day_store = store;
         problems.extend(problem);
-        let (favorites, problem) = store::favorites::load(dir);
+        let (favorites, problem) = Tracked::<Favorites>::load(dir);
         self.favorites = favorites;
         problems.extend(problem);
-        let (templates, problem) = store::templates::load(dir);
+        let (templates, problem) = Tracked::<Templates>::load(dir);
         self.set_templates(templates);
         problems.extend(problem);
         // Clear stale API-fetched data
@@ -72,11 +73,11 @@ impl EasyHarvest {
         problems.extend(found);
         self.year_balance = None;
         self.month_summaries = None;
-        let (overtime_adjustments, problem) = store::overtime_adjustments::load(dir);
+        let (overtime_adjustments, problem) = Tracked::<OvertimeAdjustmentStore>::load(dir);
         self.overtime_adjustments = overtime_adjustments;
         problems.extend(problem);
         self.overtime_adj_form = None;
-        let (team_settings, problem) = store::team::load(dir);
+        let (team_settings, problem) = Tracked::<TeamSettings>::load(dir);
         self.team_settings = team_settings;
         problems.extend(problem);
         append_problem_banner(&mut self.error_banner, problems);

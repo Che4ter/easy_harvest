@@ -393,25 +393,25 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     fs::create_dir_all(out).unwrap();
 
     macro_rules! store {
-        ($module:ident, $rel:expr) => {
+        ($store:ty, $rel:expr) => {
             if src.join($rel).exists() {
-                let (mut value, backup) = easy_harvest_store::$module::load(src);
+                let (mut value, backup) = Tracked::<$store>::load(src);
                 note_corrupt($rel, backup.is_some(), &mut bad);
                 value.save(out).unwrap();
             }
         };
     }
-    store!(favorites, "favorites.json");
-    store!(templates, "templates.json");
-    store!(overtime_adjustments, "overtime_adjustments.json");
+    store!(Favorites, "favorites.json");
+    store!(Templates, "templates.json");
+    store!(OvertimeAdjustmentStore, "overtime_adjustments.json");
     if src.join("project_budgets.json").exists() {
-        let (mut value, backup) = easy_harvest_store::project_budgets::load(src);
+        let (mut value, backup) = Tracked::<ProjectBudgetStore>::load(src);
         note_corrupt("project_budgets.json", backup.is_some(), &mut bad);
         value.save(out).unwrap();
     }
-    store!(team, "team_settings.json");
+    store!(TeamSettings, "team_settings.json");
     if src.join("project_tracking_layout.json").exists() {
-        let (mut layout, backup) = easy_harvest_store::project_tracking_layout::load(src);
+        let (mut layout, backup) = Tracked::<ProjectTrackingLayout>::load(src);
         note_corrupt("project_tracking_layout.json", backup.is_some(), &mut bad);
         layout.save(out).unwrap();
     }

@@ -74,7 +74,7 @@ impl<T: Stored> From<T> for Tracked<T> {
 impl<T: Stored> Tracked<T> {
     /// Load the store from its file in `data_dir`, or the empty store when the file is missing
     /// or cannot be used; the second value says why it cannot.
-    pub(crate) fn load(data_dir: &Path) -> (Self, Option<LoadProblem>) {
+    pub fn load(data_dir: &Path) -> (Self, Option<LoadProblem>) {
         match Self::load_existing(data_dir) {
             Ok(found) => (found.unwrap_or_default(), None),
             Err(problem) => (Self::default(), Some(problem)),

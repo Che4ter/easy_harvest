@@ -11,7 +11,6 @@ use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, Proj
 use easy_harvest_core::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{StoreError, Tracked};
-use easy_harvest_store::{project_budgets as budget_file, project_tracking_layout as layout_file};
 
 // ── Page state ──────────────────────────────────────────────────────────────
 
@@ -72,8 +71,8 @@ pub(crate) struct ProjectTrackingPageState {
 impl ProjectTrackingPageState {
     /// The second value holds what was wrong with the budgets and layout files.
     pub(crate) fn new(data_dir: &Path, year: i32) -> (Self, Vec<LoadProblem>) {
-        let (budgets, backup) = budget_file::load(data_dir);
-        let (layout, layout_backup) = layout_file::load(data_dir);
+        let (budgets, backup) = Tracked::<ProjectBudgetStore>::load(data_dir);
+        let (layout, layout_backup) = Tracked::<ProjectTrackingLayout>::load(data_dir);
         let state = Self {
             budgets,
             year,

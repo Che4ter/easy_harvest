@@ -204,6 +204,9 @@ The test-only features of core, the store, harvest and update are named `test-ut
 above and in the spec are updated. The test helper that became `pub`,
 `Time::minus_minutes`, is gone since 2026-12-24, like `Timestamp::to_local`, which this record
 named for the lookup of the system zone.
+`HarvestClient::with_base_url`, which this record makes `pub`, is `pub(crate)`
+behind `test-utils`; a stub test of another crate builds its client with
+`HarvestClient::for_stub`.
 
 ## Amendment 1 (2026-12-23): a crate for what both HTTP clients share
 

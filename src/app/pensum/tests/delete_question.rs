@@ -147,7 +147,10 @@ pub(super) fn opened(dir: &Path, list: &List) -> EasyHarvest {
         entry(1, "2025-10-01", 8.0, 99, false),
         entry(2, "2025-10-02", 8.0, 99, false),
     ];
-    app.overtime_adjustments = easy_harvest_store::overtime_adjustments::load(dir).0;
+    app.overtime_adjustments = Tracked::<
+        easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore,
+    >::load(dir)
+    .0;
     app.change_history(|history| {
         let extra = &mut entry_mut(history, Person::Own).unwrap().extra_vacation;
         extra.add(2025, 5.0, LONG.into());

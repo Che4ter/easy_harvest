@@ -77,7 +77,7 @@ pub(super) fn old_folder(url: &str) -> tempfile::TempDir {
 /// [`old_folder`] in which Sam has no vacation tasks, so those of the user count.
 pub(super) fn old_folder_without_tasks_of_sam(url: &str) -> tempfile::TempDir {
     let dir = old_folder(url);
-    let mut team = easy_harvest_store::team::load(dir.path()).0;
+    let mut team = Tracked::<easy_harvest_core::state::team::TeamSettings>::load(dir.path()).0;
     team.member_mut(9).unwrap().holiday_task_ids.clear();
     team.save(dir.path()).unwrap();
     dir

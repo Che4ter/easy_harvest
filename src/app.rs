@@ -694,8 +694,9 @@ impl EasyHarvest {
             ..Default::default()
         };
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
-        let overtime_adjustments = easy_harvest_store::overtime_adjustments::load(data_dir).0;
-        let team_settings = easy_harvest_store::team::load(data_dir).0;
+        let overtime_adjustments = Tracked::<OvertimeAdjustmentStore>::load(data_dir).0;
+        let team_settings =
+            Tracked::<easy_harvest_core::state::team::TeamSettings>::load(data_dir).0;
         // 2025-01-15 12:00:00 UTC.
         let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
         let clock = Clock::Fixed(now_stamp);

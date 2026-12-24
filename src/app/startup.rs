@@ -206,17 +206,17 @@ pub(super) fn load_startup_stores(
         .and_then(LoadProblem::into_corrupt)
         .into_iter()
         .collect();
-    let (favorites, problem) = easy_harvest_store::favorites::load(&settings.data_dir);
+    let (favorites, problem) = Tracked::<Favorites>::load(&settings.data_dir);
     problems.extend(problem);
-    let (templates, problem) = easy_harvest_store::templates::load(&settings.data_dir);
+    let (templates, problem) = Tracked::<Templates>::load(&settings.data_dir);
     problems.extend(problem);
     let (project_tracking, problem) =
         ProjectTrackingPageState::new(&settings.data_dir, today.year());
     problems.extend(problem);
     let (overtime_adjustments, problem) =
-        easy_harvest_store::overtime_adjustments::load(&settings.data_dir);
+        Tracked::<OvertimeAdjustmentStore>::load(&settings.data_dir);
     problems.extend(problem);
-    let (team_settings, problem) = easy_harvest_store::team::load(&settings.data_dir);
+    let (team_settings, problem) = Tracked::<TeamSettings>::load(&settings.data_dir);
     problems.extend(problem);
     let pensum = PensumState::load(&settings, found);
     let (split, split_days) = midnight::split_at_startup(
