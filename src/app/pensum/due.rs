@@ -274,13 +274,12 @@ impl<'a> Inputs<'a> {
             return !is_same(extra_days, 0.0);
         };
         let (read, who, current) = (self.read, self.who, self.computed_for);
-        let has_other_settings = !self.is_beginning(year, then)
-            && then.computed_for.is_some_and(|then| {
+        let tasks = then.vacation_task_ids.as_ref();
+        let has_other_settings = tasks.is_some_and(|then| *then != self.vacation_task_ids)
+            || then.computed_for.is_some_and(|then| {
                 then.first_work_day != current.first_work_day
                     || !is_same(then.weekly_hours, current.weekly_hours)
             });
-        let tasks = then.vacation_task_ids.as_ref();
-        let has_other_tasks = tasks.is_some_and(|then| *then != self.vacation_task_ids);
         let adjustments = self.adjustments.adjustments_total(year);
         let has_other_adjustments = then
             .adjustments
@@ -292,7 +291,7 @@ impl<'a> Inputs<'a> {
         });
         then.pensum != self.person.pensum.of_year(year)
             || !is_same(then.extra_days, extra_days)
-            || (read.has_tasks_of(who) && (has_other_settings || has_other_tasks))
+            || (read.has_tasks_of(who) && !self.is_beginning(year, then) && has_other_settings)
             || (has_other_adjustments && self.compares_adjustments(year))
             || (read.has_typed_of(who) && is_built_on_other)
     }

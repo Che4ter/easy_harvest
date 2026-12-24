@@ -110,6 +110,19 @@ async fn another_week_without_a_start_day_leaves_the_first_known_figure() {
     }
 }
 
+#[tokio::test]
+async fn other_vacation_tasks_without_a_start_day_leave_the_first_known_figure() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = without_a_start_day(dir.path(), &adopted(0.0, 500.0));
+    look(&mut app).await;
+    let toggle = Message::Settings(SettingsMsg::HolidayTaskToggle(VACATION));
+    run(&mut app, toggle).await;
+    let [first, second, ..] = hours(&app, Person::Own);
+    assert!(is_same(first, 500.0), "{first}");
+    assert!(!is_same(second, 500.0), "{second}");
+    assert_eq!(app.carryover_note(Person::Own), None);
+}
+
 /// What is known to have come before the first figure counts again, and before some there was nothing.
 #[tokio::test]
 async fn another_week_without_a_start_day_reaches_a_first_figure_that_was_calculated() {
