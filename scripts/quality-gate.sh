@@ -21,6 +21,10 @@ CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked -- -D 
 step "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings"
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
 
+# `--all-targets` turns the `test-utils` features on, which hides what only tests use.
+step "CARGO_BUILD_WARNINGS=deny cargo check --workspace --locked"
+CARGO_BUILD_WARNINGS=deny cargo check --workspace --locked
+
 # RUSTDOCFLAGS="-D warnings" turns a broken intra-doc link or a rustdoc lint into a failure.
 step "RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps --locked"
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked

@@ -19,11 +19,11 @@ use std::io;
 use std::path::PathBuf;
 
 /// Cargo subcommands that must run with `--locked` (RSDEP-09).
-const LOCKED_SUBCOMMANDS: [&str; 5] = ["build", "test", "clippy", "bundle", "install"];
+const LOCKED_SUBCOMMANDS: [&str; 6] = ["build", "check", "test", "clippy", "bundle", "install"];
 
 /// Cargo subcommands that must run with `--workspace`, so that every workspace member is
 /// linted and tested (ADR-0006).
-const WORKSPACE_SUBCOMMANDS: [&str; 2] = ["test", "clippy"];
+const WORKSPACE_SUBCOMMANDS: [&str; 3] = ["check", "test", "clippy"];
 
 /// `cargo bundle` 0.12.0 has no `--locked` flag (its argument list is in its `main.rs`), so
 /// the command is exempt; the release step runs `cargo build --release --locked` first, which
