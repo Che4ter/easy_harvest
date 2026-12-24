@@ -3,7 +3,7 @@
 
 use super::any_order::edit_file;
 use super::late_files::started;
-use super::two_computers::{adjust, carried, reduce};
+use super::two_computers::{adjust, carried, reduce, two_computers};
 use super::typed_days::save_in_form;
 use super::*;
 
@@ -27,7 +27,7 @@ fn harvest() -> String {
 }
 
 /// v1.13.0 had read the files before the start day was entered here, and saves them.
-fn lose_the_start_day(dir: &Path) {
+pub(super) fn lose_the_start_day(dir: &Path) {
     edit_file(dir, "settings.json", |settings| {
         settings["first_work_day"] = serde_json::Value::Null;
     });
@@ -189,5 +189,24 @@ async fn changes_without_the_start_day_leave_its_year_until_it_is_back() {
                 "{who:?} {n}: {hours}"
             );
         }
+    }
+}
+
+/// From 1 January is what such a year is calculated from anyway.
+#[tokio::test]
+async fn a_year_that_began_on_1_january_is_calculated_without_the_start_day_too() {
+    for who in BOTH {
+        let dir = tempfile::tempdir().unwrap();
+        let [mut app, _] = two_computers(dir.path(), &super::two_computers::harvest()).await;
+        app.save_settings().unwrap();
+        lose_the_start_day(dir.path());
+        look(&mut app).await;
+        adjust(&mut app, dir.path(), who, 2021);
+        calculate(&mut app, who).await;
+        assert_figures(
+            &app,
+            who,
+            [1.0, 2.0, 3.0, 4.0].map(|hours| (0.0, hours + 200.0)),
+        );
     }
 }
