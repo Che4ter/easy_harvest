@@ -8,7 +8,8 @@
 //!
 //! A merge can leave a number that is right on neither side, even without a conflict. As the
 //! count must be equal, the test fails then too: take the higher number and run
-//! `lower_the_budget` again.
+//! `lower_the_budget` again. If a count rose on both sides it is above both numbers; the line then
+//! rises by hand, with both reasons.
 //!
 //! The sources are parsed (`syn`), so comments and texts are no places, and tests are known by
 //! their `cfg`, not by the name of a file. The numbers say that a thing is not getting worse;
