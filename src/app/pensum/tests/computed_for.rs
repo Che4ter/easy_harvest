@@ -179,7 +179,7 @@ fn a_first_work_day_changed_here_needs_no_mark() {
     for app in [app, started(dir.path())] {
         for (who, day) in [(Person::Own, d(2024, 6, 1)), (SAM, d(2024, 8, 1))] {
             let person = app.person_pensum(who).unwrap();
-            assert_eq!(person.recalculate_from, None, "{who:?}");
+            assert_eq!(outdated_from(&app, who), None, "{who:?}");
             assert_eq!(person.computed_for.unwrap().first_work_day, Some(day));
         }
     }
@@ -332,7 +332,7 @@ async fn an_app_with_old_settings_calculates_with_those_of_another_computer() {
         assert_ne!(first_work_day(&here), corrected, "{who:?}");
         let job = here.start_carryover_job(who);
         assert_eq!(first_work_day(&here), corrected, "{who:?}");
-        let mark = here.person_pensum(who).unwrap().recalculate_from;
+        let mark = outdated_from(&here, who);
         assert_eq!(mark, None, "{who:?}: they are right already");
         finish(&mut here, job).await;
         assert_settled(dir.path(), &url, who).await;
@@ -354,7 +354,7 @@ fn one_hour_a_year() -> (String, Log) {
 async fn assert_settled(dir: &Path, url: &str, who: Person) {
     let mut app = started_on(dir, d(2026, 1, 15));
     app.client = Some(client(url));
-    let mark = app.person_pensum(who).unwrap().recalculate_from;
+    let mark = outdated_from(&app, who);
     assert_eq!(mark, None, "{who:?}");
     let carried = |app: &EasyHarvest| {
         [2025, 2026].map(|year| {
@@ -489,8 +489,7 @@ fn a_value_typed_on_another_computer_during_the_job_is_noticed() {
         let years = BTreeMap::from([(2026, COMPUTED)]);
         let answer = carryover_answer(&here, who, years);
         assert_eq!(here.update(answer).units(), 1, "calculated again: {who:?}");
-        let person = here.person_pensum(who).unwrap();
-        assert_eq!(person.recalculate_from, Some(2025), "{who:?}");
+        assert_eq!(outdated_from(&here, who), Some(2025), "{who:?}");
         assert_eq!(
             here.year_inputs(who, 2025).unwrap().carried.overtime_hours,
             77.0

@@ -329,6 +329,41 @@ async fn a_correction_keeps_its_mark_when_another_computer_removed_it() {
     assert!(app.is_correcting_bookings(), "it goes on");
 }
 
+/// The bookings are older than last year, which every job counts again.
+#[tokio::test]
+async fn a_year_the_other_computer_calculated_half_corrected_ends_right() {
+    let dir = tempfile::tempdir().unwrap();
+    let bookings = ["2023-08-07", "2023-08-08", "2023-08-09"];
+    let bookings = [1, 2, 3].map(|id| held(id, bookings[usize::try_from(id - 1).unwrap()], 8.2));
+    let (url, log, _) = harvest(&bookings, None);
+    let mut here = app(dir.path(), &url);
+    here.settings.first_work_day = Some(d(2023, 1, 1));
+    changed(&mut here, OWN, "01.07.2023", "80").await;
+    let days = |app: &EasyHarvest| app.person_pensum(OWN).unwrap().carryover[&2024].vacation_days;
+    assert!((days(&here) - 21.25).abs() < 1e-9, "{}", days(&here));
+    here.save_settings().unwrap();
+
+    let correction = here.update(Message::Pensum(CORRECT));
+    let mut waiting = messages(correction).await;
+    while log.count("PATCH") < 1 {
+        let message = waiting.pop().expect("the correction goes on");
+        waiting.extend(messages(here.update(message)).await);
+    }
+    let mut there = connected(dir.path(), &url);
+    there.settings = here.settings.clone();
+    there.reload_history();
+    let job = there.start_carryover_job(OWN);
+    finish(&mut there, job).await;
+    assert!((days(&there) - 21.5).abs() < 1e-9, "{}", days(&there));
+
+    drop(here.follow_other_computers_on_page());
+    assert!(here.is_correcting_bookings(), "it goes on");
+    for message in waiting {
+        run(&mut here, message).await;
+    }
+    assert!((days(&here) - 22.0).abs() < 1e-9, "{}", days(&here));
+}
+
 /// Another computer changed the pensum: the correction ends, and what it changed so far counts.
 #[tokio::test]
 async fn a_change_of_another_computer_ends_the_correction_and_starts_the_job() {

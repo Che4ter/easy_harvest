@@ -338,6 +338,31 @@ async fn vacation_in_an_older_year_reaches_the_carryovers_after_it() {
     assert!((before - days_into(&app)).abs() < 1e-6);
 }
 
+/// The other computer read the bookings before this one was made, and its answer comes after.
+#[tokio::test]
+async fn a_booking_made_while_the_other_computer_calculates_is_counted_by_its_next_job() {
+    let late = Late::default();
+    let (url, _) = harvest(&late);
+    let (dir, mut here) = started_in_2026(&url).await;
+    let mut there = started(dir.path(), &url, d(2026, 1, 5)).await;
+    let job = there.start_carryover_job(Person::Own);
+    let answers = messages(job).await;
+
+    let old = d(OLD.0, OLD.1, OLD.2);
+    late.lock().unwrap().insert(700, (old.iso(), 8.0, 1));
+    // It is closed before its own job has ended.
+    drop(here.follow_own_booking(old));
+    for answer in answers {
+        run(&mut there, answer).await;
+    }
+    let look = there.follow_other_computers_on_page();
+    finish(&mut there, look).await;
+    for year in [2025, 2026] {
+        assert_hours(&there, Person::Own, year, 8.0);
+    }
+    assert_eq!(there.carryover_note(Person::Own), None);
+}
+
 /// The owner decided that such a carryover changes only with "Recalculate All".
 #[tokio::test]
 async fn a_carryover_taken_over_stays_and_the_user_is_told_what_does_not_count() {
@@ -352,7 +377,7 @@ async fn a_carryover_taken_over_stays_and_the_user_is_told_what_does_not_count()
         assert_eq!(years_asked(&log, before), []);
         assert_carried(&app, Person::Own, 2025, 3.0, 40.0);
         assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
-        assert_eq!(stored(&app, Person::Own).recalculate_from, None);
+        assert_eq!(outdated_from(&app, Person::Own), None);
     }
     assert_eq!(
         app.error_banner.as_deref(),
@@ -443,7 +468,7 @@ async fn before_a_typed_carryover_and_in_this_year_nothing_is_calculated() {
     let before = log.all().len();
     for date in [d(OLD.0, OLD.1, OLD.2), d(2023, 5, 2), d(2026, 1, 5)] {
         book(&mut app, date, "4").await;
-        assert_eq!(stored(&app, Person::Own).recalculate_from, None, "{date:?}");
+        assert_eq!(outdated_from(&app, Person::Own), None, "{date:?}");
     }
     assert_eq!(years_asked(&log, before), []);
     assert_eq!(app.error_banner, None);
@@ -523,7 +548,7 @@ async fn before_a_typed_figure_nothing_is_said_also_when_only_the_history_has_it
         });
         calculate(&mut app, Person::Own).await;
         check(&app, &[], "another pensum");
-        assert_eq!(stored(&app, Person::Own).recalculate_from, None);
+        assert_eq!(outdated_from(&app, Person::Own), None);
     }
 }
 

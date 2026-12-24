@@ -55,7 +55,7 @@ pub(super) fn assert_carried_into_all(app: &EasyHarvest, who: Person, expected: 
     let mut pairs = found.iter().zip(&expected);
     let is_right = pairs.all(|(a, b)| is_same(a.0, b.0) && is_same(a.1, b.1));
     assert!(is_right, "{who:?}: {found:?} instead of {expected:?}");
-    assert_eq!(stored(app, who).recalculate_from, None, "{who:?}");
+    assert_eq!(outdated_from(app, who), None, "{who:?}");
     assert_eq!(app.carryover_note(who), None, "{who:?}");
 }
 
@@ -79,7 +79,7 @@ async fn changed_and_taken_back(
     let wrong = carried(&there, who)[3];
     assert!(!is_same(wrong.0, 0.0) || !is_same(wrong.1, 4.0), "{who:?}");
     change(&mut there, who, take_back);
-    assert_eq!(stored(&there, who).recalculate_from, Some(2022), "{who:?}");
+    assert_eq!(outdated_from(&there, who), Some(2022), "{who:?}");
 
     for answer in answers {
         run(&mut here, answer).await;
@@ -236,14 +236,14 @@ async fn the_result_in_place_of_a_typed_carryover_is_not_the_one_of_before() {
                 let id = person.extra_vacation.next_id - 1;
                 assert!(person.extra_vacation.remove(id));
             });
-            assert_eq!(stored(there, who).recalculate_from, Some(2022));
+            assert_eq!(outdated_from(there, who), Some(2022));
         })
         .await;
     }
 }
 
 /// 200 hours in `year`, as `there` enters them, with their mark.
-fn adjust(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
+pub(super) fn adjust(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
     assert!(app.mark_adjusted_year(who, year));
     push_adjustment(app, dir, who, year);
 }
@@ -315,7 +315,7 @@ async fn an_adjustment_that_arrives_without_a_mark_is_found_at_the_start() {
         let [_, mut there] = two_computers(dir.path(), &harvest()).await;
         push_adjustment(&mut there, dir.path(), who, 2022);
         there.reload_history();
-        assert_eq!(stored(&there, who).recalculate_from, Some(2022), "{who:?}");
+        assert_eq!(outdated_from(&there, who), Some(2022), "{who:?}");
         calculate(&mut there, who).await;
         assert_carried_into_all(&there, who, WITH_200_HOURS);
     }
@@ -362,7 +362,7 @@ async fn two_clocks_never_keep_each_other_busy() {
             let look = app.follow_other_computers_on_page();
             finish(app, look).await;
             assert_eq!(app.carryover_jobs.last_number, number, "{who:?}");
-            assert_eq!(stored(app, who).recalculate_from, None, "{who:?}");
+            assert_eq!(outdated_from(app, who), None, "{who:?}");
         }
     }
 }
@@ -386,7 +386,7 @@ async fn results_without_a_note_stay_and_get_one_at_the_start() {
     let noted = in_file();
     for who in BOTH {
         let person = stored(&here, who);
-        assert_eq!(person.recalculate_from, None, "{who:?}");
+        assert_eq!(outdated_from(&here, who), None, "{who:?}");
         assert!(carried(&here, who).iter().all(|days| is_same(days.0, 7.0)));
         let mut results = person.carryover.values();
         assert!(results.all(|result| result.calculated_with.is_some()));
@@ -394,7 +394,7 @@ async fn results_without_a_note_stay_and_get_one_at_the_start() {
     here.reload_history();
     assert_eq!(in_file(), noted, "written once");
     change(&mut here, SAM, |sam| reduce(sam, 2023));
-    assert_eq!(stored(&here, SAM).recalculate_from, Some(2023));
+    assert_eq!(outdated_from(&here, SAM), Some(2023));
 }
 
 /// Days of this year change no result, so nothing is out of date.

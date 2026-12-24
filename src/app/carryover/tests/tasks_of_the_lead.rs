@@ -31,13 +31,13 @@ async fn figures_taken_over_stay_until_they_are_calculated_from_scratch() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = from_an_older_version(dir.path());
     assert_eq!(left(&app), [1.0; 4]);
-    assert_eq!(stored(&app, SAM).recalculate_from, None);
+    assert_eq!(outdated_from(&app, SAM), None);
     calculate(&mut app, SAM).await;
     assert_eq!(left(&app), [1.0; 4]);
 
     run(&mut app, Message::Team(TeamMsg::CarryoverReset(9))).await;
     assert_eq!(left(&app), [0.0; 4]);
-    assert_eq!(stored(&app, SAM).recalculate_from, None);
+    assert_eq!(outdated_from(&app, SAM), None);
 }
 
 /// On the Team page and on the vacation page of the lead who views them.
@@ -187,7 +187,7 @@ async fn figures_of_an_older_version_stay_bit_for_bit_until_the_lead_changes_the
             assert_eq!(found.0.to_bits(), expected.0.to_bits(), "{start} {year}");
             assert_eq!(found.1.to_bits(), expected.1.to_bits(), "{start} {year}");
         }
-        assert_eq!(stored(&app, SAM).recalculate_from, None, "{start}");
+        assert_eq!(outdated_from(&app, SAM), None, "{start}");
         assert!(app.carryover_jobs.last_number <= 2, "{start}");
         last = Some(app);
     }

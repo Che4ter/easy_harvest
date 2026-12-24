@@ -53,7 +53,7 @@ pub(super) fn assert_left(app: &EasyHarvest, who: Person, expected: [f64; 4]) {
         .map(|year| app.year_inputs(who, year).unwrap().carried.vacation_days);
     let mut pairs = found.iter().zip(&expected);
     assert!(pairs.all(|(a, b)| is_same(*a, *b)), "{who:?}: {found:?}");
-    assert_eq!(stored(app, who).recalculate_from, None, "{who:?}");
+    assert_eq!(outdated_from(app, who), None, "{who:?}");
 }
 
 pub(super) fn toggle(app: &mut EasyHarvest, task: i64) -> Task<Message> {
@@ -124,7 +124,7 @@ async fn tasks_changed_by_another_version_are_found_at_the_start() {
         let mut there = another(&app);
         set_tasks(&mut there, dir.path(), who, &[VACATION]);
         let mut restarted = another(&there);
-        assert_eq!(stored(&restarted, who).recalculate_from, Some(2021));
+        assert_eq!(outdated_from(&restarted, who), Some(2021));
         calculate(&mut restarted, who).await;
         assert_left(&restarted, who, [0.0; 4]);
     }
@@ -156,7 +156,7 @@ async fn a_job_for_the_mark_of_another_computer_counts_its_tasks() {
     let mut here = calculated(dir.path(), &[]).await;
     let mut there = another(&here);
     drop(toggle(&mut there, VACATION));
-    assert_eq!(stored(&there, Person::Own).recalculate_from, Some(2021));
+    assert_eq!(outdated_from(&there, Person::Own), Some(2021));
     here.take_over_history().unwrap();
     calculate(&mut here, Person::Own).await;
     assert_left(&here, Person::Own, [0.0; 4]);
@@ -185,6 +185,6 @@ async fn adopted_figures_stay_until_the_tasks_change() {
     for who in BOTH {
         set_tasks(&mut app, dir.path(), who, &[]);
         drop(app.start_carryover_job(who));
-        assert_eq!(stored(&app, who).recalculate_from, Some(2021), "{who:?}");
+        assert_eq!(outdated_from(&app, who), Some(2021), "{who:?}");
     }
 }

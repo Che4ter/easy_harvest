@@ -41,7 +41,7 @@ pub(super) fn assert_years(app: &EasyHarvest, who: Person, hours: [f64; 5]) {
         .map(|year| app.year_inputs(who, year).unwrap().carried.overtime_hours);
     let is_right = found.iter().zip(&hours).all(|(a, b)| (a - b).abs() < 1e-6);
     assert!(is_right, "{who:?}: {found:?} instead of {hours:?}");
-    assert_eq!(stored(app, who).recalculate_from, None, "{who:?}");
+    assert_eq!(outdated_from(app, who), None, "{who:?}");
 }
 
 #[tokio::test]

@@ -15,7 +15,7 @@ async fn days_added_or_removed_in_a_past_year_reach_the_years_after_it() {
     let mut app = all_days_taken(dir.path()).await;
     for who in BOTH {
         give(&mut app, who, 2022);
-        assert_eq!(stored(&app, who).recalculate_from, Some(2022), "{who:?}");
+        assert_eq!(outdated_from(&app, who), Some(2022), "{who:?}");
         calculate(&mut app, who).await;
         assert_days(&app, who, [0.0, 5.0, 5.0, 5.0], [25; 5]);
         let copied = old_field(&app, who)[&2025].holiday_hours;
@@ -24,7 +24,7 @@ async fn days_added_or_removed_in_a_past_year_reach_the_years_after_it() {
         change(&mut app, who, |person| {
             assert!(person.extra_vacation.remove(0));
         });
-        assert_eq!(stored(&app, who).recalculate_from, Some(2022), "{who:?}");
+        assert_eq!(outdated_from(&app, who), Some(2022), "{who:?}");
         calculate(&mut app, who).await;
         assert_days(&app, who, [0.0; 4], [25; 5]);
     }
@@ -74,10 +74,10 @@ async fn days_of_this_year_or_a_later_one_set_no_mark() {
     for who in BOTH {
         for year in [2025, 2026] {
             give(&mut app, who, year);
-            assert_eq!(stored(&app, who).recalculate_from, None, "{who:?} {year}");
+            assert_eq!(outdated_from(&app, who), None, "{who:?} {year}");
         }
         give(&mut app, who, 2024);
-        assert_eq!(stored(&app, who).recalculate_from, Some(2024), "{who:?}");
+        assert_eq!(outdated_from(&app, who), Some(2024), "{who:?}");
     }
 }
 
@@ -154,7 +154,7 @@ async fn the_first_days_of_somebody_are_carried_over_too() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = known_by_an_older_version(dir.path(), &url);
         give(&mut app, who, 2022);
-        assert_eq!(stored(&app, who).recalculate_from, Some(2022), "{who:?}");
+        assert_eq!(outdated_from(&app, who), Some(2022), "{who:?}");
         calculate(&mut app, who).await;
         assert_days(&app, who, [1.0, 6.0, 6.0, 6.0], [25; 5]);
     }
@@ -171,6 +171,6 @@ fn the_first_pensum_change_of_somebody_marks_its_year() {
             };
             person.pensum.changes.insert(d(2023, 7, 1), change);
         });
-        assert_eq!(stored(&app, who).recalculate_from, Some(2023), "{who:?}");
+        assert_eq!(outdated_from(&app, who), Some(2023), "{who:?}");
     }
 }

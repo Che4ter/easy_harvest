@@ -43,7 +43,7 @@ fn changes(dir: &Path, who: Person) -> Vec<(String, f64)> {
 }
 
 fn mark(app: &EasyHarvest, who: Person) -> Option<i32> {
-    app.person_pensum(who).unwrap().recalculate_from
+    outdated_from(app, who)
 }
 
 // ── Saving ───────────────────────────────────────────────────────────────────

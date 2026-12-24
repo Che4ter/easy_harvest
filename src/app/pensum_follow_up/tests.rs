@@ -1,3 +1,4 @@
+use super::super::carryover::tests::outdated_from;
 use super::super::harvest_stub::{
     Log, NO_ANSWER, NOBODY, Request, connected, entry_json, entry_list, finish, messages,
     messages_and_exit, run, stub,
@@ -227,7 +228,7 @@ fn ranges(log: &Log, user: i64) -> Vec<(String, String)> {
 }
 
 fn mark(app: &EasyHarvest) -> Option<i32> {
-    app.person_pensum(OWN).unwrap().recalculate_from
+    outdated_from(app, OWN)
 }
 
 // ── What is listed ───────────────────────────────────────────────────────────

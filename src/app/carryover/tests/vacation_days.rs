@@ -36,7 +36,7 @@ pub(super) fn assert_days(app: &EasyHarvest, who: Person, carried: [f64; 4], per
     assert!(is_right, "{who:?}: {found:?} instead of {carried:?}");
     let days = [2021, 2022, 2023, 2024, 2025].map(|year| inputs(year).holiday_days_per_year);
     assert_eq!(days, per_year, "{who:?}");
-    assert_eq!(stored(app, who).recalculate_from, None, "{who:?}");
+    assert_eq!(outdated_from(app, who), None, "{who:?}");
 }
 
 #[tokio::test]

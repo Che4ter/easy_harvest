@@ -93,7 +93,7 @@ async fn one_of_this_year_starts_nothing() {
     drop(add(&mut app, "10.01.2025"));
     assert_eq!(app.overtime_adjustments.adjustments_for(2025).len(), 1);
     assert_eq!(app.carryover_jobs.last_number, number);
-    assert_eq!(stored(&app, Person::Own).recalculate_from, None);
+    assert_eq!(outdated_from(&app, Person::Own), None);
 }
 
 /// Without a mark nobody would calculate the years again, so nothing is changed.

@@ -221,6 +221,11 @@ fn stored(app: &EasyHarvest, who: Person) -> PersonPensum {
     app.person_pensum(who).unwrap().clone()
 }
 
+/// The first past year of `who` whose result is known to be wrong.
+pub(in crate::app) fn outdated_from(app: &EasyHarvest, who: Person) -> Option<i32> {
+    app.person_pensum(who).unwrap().recalculate_from
+}
+
 fn old_field(app: &EasyHarvest, who: Person) -> BTreeMap<i32, YearCarryover> {
     let (_, old) = old_carryover(who, &app.settings, &app.team_settings).unwrap();
     old.clone()
@@ -249,10 +254,10 @@ async fn a_change_in_july_of_last_year_leaves_a_balance_of_zero() {
         calculate(&mut app, who).await;
         assert!(stored(&app, who).carryover[&2025].overtime_hours < -190.0);
         change(&mut app, who, |person| person.pensum = pensum.clone());
-        assert_eq!(stored(&app, who).recalculate_from, Some(2024), "{who:?}");
+        assert_eq!(outdated_from(&app, who), Some(2024), "{who:?}");
         calculate(&mut app, who).await;
         assert_carried(&app, who, 2025, 10.0, 0.0);
-        assert_eq!(stored(&app, who).recalculate_from, None);
+        assert_eq!(outdated_from(&app, who), None);
         let copied = &old_field(&app, who)[&2025];
         assert!((copied.holiday_hours - 10.0 * 6.56).abs() < 1e-6);
     }
@@ -282,7 +287,7 @@ async fn ten_carried_days_stay_ten_after_a_change_on_1_january() {
         });
         calculate(&mut app, who).await;
         assert_carried(&app, who, 2025, 10.0, 4.0);
-        assert_eq!(stored(&app, who).recalculate_from, None, "settled");
+        assert_eq!(outdated_from(&app, who), None, "settled");
         assert!((old_field(&app, who)[&2025].holiday_hours - 41.0).abs() < 1e-9);
     }
     assert!(log.all().is_empty(), "no past year is affected");
@@ -815,7 +820,7 @@ async fn a_mark_without_a_computed_year_is_settled() {
         });
         change(&mut app, who, |person| person.recalculate_from = Some(2024));
         calculate(&mut app, who).await;
-        assert_eq!(stored(&app, who).recalculate_from, None, "{who:?}");
+        assert_eq!(outdated_from(&app, who), None, "{who:?}");
     }
     assert!(stored(&app, Person::Own).carryover.is_empty());
     assert!(stored(&app, SAM).carryover.contains_key(&2025));
@@ -1017,6 +1022,7 @@ mod empty_years;
 mod extra_vacation;
 mod late_bookings;
 mod late_files;
+mod reasons;
 mod tasks_of_the_lead;
 mod two_computers;
 mod typed;

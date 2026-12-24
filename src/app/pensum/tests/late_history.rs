@@ -137,7 +137,7 @@ fn another_first_work_day_marks_the_late_history() {
     let mut app = started(dir.path());
     arrive(dir.path(), &history);
     app.follow_other_computers();
-    let mark = |who| app.person_pensum(who).unwrap().recalculate_from;
+    let mark = |who| outdated_from(&app, who);
     assert_eq!(mark(Person::Own), Some(2023));
     assert_eq!(mark(SAM), None);
 }
