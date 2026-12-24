@@ -320,8 +320,7 @@ impl<'a> Inputs<'a> {
     /// any more: calculated again, the time before that day would count as missed work.
     fn has_lost_start(&self, year: i32) -> bool {
         let result = self.person.carryover.get(&(year + 1));
-        let then = result.and_then(|result| result.calculated_with.as_ref()?.computed_for);
-        let start = then.and_then(|then| then.first_work_day);
+        let start = result.and_then(|result| belongs_to(result)?.first_work_day);
         self.computed_for.first_work_day.is_none() && start > Date::new(year, 1, 1)
     }
 }
@@ -391,7 +390,8 @@ fn first_known_year(
 /// Removes what was calculated into the first work year of `who` or an earlier one, once that year is
 /// known: nothing is carried there, and no calculation replaces it. The job of a computer that did
 /// not know the first work day yet can bring it back. What was taken over with this first work day
-/// stays.
+/// stays. The result of the first work year is one of this day from now on, so that nothing
+/// calculates it from 1 January should the day be lost before a job has used it.
 pub(in crate::app) fn remove_before_start(
     history: &mut PensumHistory,
     who: Person,
@@ -399,17 +399,50 @@ pub(in crate::app) fn remove_before_start(
 ) {
     let old = old_carryover(who, files.settings, files.team);
     let current = old.filter(|_| files.read.has_typed_of(who));
-    let Some(day) = current.and_then(|(current, _)| current.first_work_day) else {
+    let (Some((current, old)), Some(person)) = (current, entry_mut(history, who)) else {
         return;
     };
-    if let Some(person) = entry_mut(history, who) {
-        person.carryover.retain(|&year, result| {
-            let note = result.calculated_with.as_ref();
-            let then = note.and_then(|note| note.computed_for);
-            let is_of_this_start = then.is_none_or(|then| then.first_work_day == Some(day));
-            year > day.year() || (result.adopted && is_of_this_start)
-        });
+    let Some(day) = current.first_work_day else {
+        return remove_before_lost_start(person, old);
+    };
+    person.carryover.retain(|&year, result| {
+        let is_of_this_start =
+            belongs_to(result).is_none_or(|then| then.first_work_day == Some(day));
+        year > day.year() || (result.adopted && is_of_this_start)
+    });
+    if let Some(result) = person.carryover.get_mut(&(day.year() + 1))
+        && let Some(note) = &mut result.calculated_with
+        && let Some(then) = &mut note.computed_for
+        && then.first_work_day != Some(day)
+    {
+        then.first_work_day = Some(day);
+        result.stale = true;
     }
+}
+
+/// What `result` belongs to, if its note tells.
+fn belongs_to(result: &ComputedCarryover) -> Option<ComputedFor> {
+    result.calculated_with.as_ref()?.computed_for
+}
+
+/// Removes what a computer that never saw the lost first work day calculated from 1 January into
+/// that year or an earlier one. The result of the first work year still tells the day; another one, or
+/// one below a typed carryover, can have an older note.
+fn remove_before_lost_start(person: &mut PersonPensum, old: &OldCarryover) {
+    let typed = typed_years_of(person, None, old);
+    let results = person.carryover.iter();
+    let calculated = results.filter(|(into, _)| !typed.contains(into));
+    let starts = calculated.filter_map(|(&into, result)| {
+        let day = belongs_to(result)?.first_work_day?;
+        (day.year() + 1 == into).then_some(day)
+    });
+    let Some(day) = starts.max() else {
+        return;
+    };
+    person.carryover.retain(|&year, result| {
+        let has_start = belongs_to(result).is_none_or(|then| then.first_work_day.is_some());
+        year > day.year() || result.adopted || has_start
+    });
 }
 
 /// Gives `who` back what they typed for a year when neither the entry nor a start day is in the

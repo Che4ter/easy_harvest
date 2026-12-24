@@ -146,6 +146,9 @@ typed carryover before it counts again.
 that began with it would now be calculated from 1 January, and the months before the person came would count as
 missed work. So nothing calculates it, not even "Recalculate All", which did before. It stays as it is until a
 start day is known again; the years after it build on it. A figure typed for that year stays the same way.
+The result of the start year notes a new start day as soon as it is known, before a job has used it. What a
+computer that never saw the day calculated into the start year or an earlier one is removed, and its result
+of the start year does not replace the right one when both are saved.
 
 **An adjustments file that is gone.** It counts as gone when it is still missing a week after the first start with
 a history while the data folder is there. Then no adjustment counts, also none that a computer still has in

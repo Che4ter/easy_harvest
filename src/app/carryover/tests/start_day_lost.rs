@@ -210,3 +210,152 @@ async fn a_year_that_began_on_1_january_is_calculated_without_the_start_day_too(
         );
     }
 }
+
+/// Another start day is entered, and lost again before a job has calculated with it.
+#[tokio::test]
+async fn a_start_day_that_no_job_has_used_is_not_forgotten() {
+    let url = harvest();
+    for who in BOTH {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = since_july(dir.path(), &url).await;
+        let first = Some(d(2022, 3, 1));
+        app.settings.first_work_day = first;
+        app.team_settings.members[0].first_work_day = first;
+        assert!(app.save_team_or_warn() && app.save_settings_or_warn());
+        drop(app.start_carryover_job(who));
+        lose_the_start_day(dir.path());
+        calculate(&mut app, who).await;
+        assert_figures(
+            &app,
+            who,
+            [(0.0, 0.0), SINCE_JULY[1], SINCE_JULY[2], SINCE_JULY[3]],
+        );
+
+        app.settings.first_work_day = first;
+        app.team_settings.members[0].first_work_day = first;
+        assert!(app.save_team_or_warn() && app.save_settings_or_warn());
+        calculate(&mut app, who).await;
+        let days = 25.0 * 306.0 / 365.0;
+        let since_march =
+            [0.0, 1.0, 2.0].map(|years| (days + years * 25.0, carried(&app, who)[1].1 + years));
+        assert!(carried(&app, who)[1].1 > -1.0, "{who:?}");
+        assert_figures(
+            &app,
+            who,
+            [(0.0, 0.0), since_march[0], since_march[1], since_march[2]],
+        );
+    }
+}
+
+/// The other computer never saw the start day, and its job ends after the one that used it.
+#[tokio::test]
+async fn nothing_is_carried_into_a_lost_start_year() {
+    let url = super::two_computers::harvest();
+    for who in BOTH {
+        let dir = tempfile::tempdir().unwrap();
+        let [mut here, mut there] = two_computers(dir.path(), &url).await;
+        assert!(here.save_settings_or_warn());
+        let first = Some(d(2022, 3, 1));
+        here.settings.first_work_day = first;
+        here.team_settings.members[0].first_work_day = first;
+        assert!(here.save_team_or_warn() && here.save_settings_or_warn());
+        let job = here.start_carryover_job(who);
+        let answers = messages(job).await;
+        lose_the_start_day(dir.path());
+        calculate(&mut there, who).await;
+        for answer in answers {
+            run(&mut here, answer).await;
+        }
+        for app in [&mut here, &mut there] {
+            look(app).await;
+            let [into_2022, into_2023, ..] = carried(app, who);
+            assert_eq!(into_2022, (0.0, 0.0), "{who:?}");
+            assert!(
+                (into_2023.0 - (25.0 * 306.0 / 365.0 - 25.0)).abs() < 1e-4,
+                "{who:?}: {into_2023:?}"
+            );
+        }
+    }
+}
+
+/// The job of the other computer began without the start day, and ends when the day was entered, used
+/// and lost again.
+#[tokio::test]
+async fn an_answer_from_1_january_replaces_nothing_of_the_start_year() {
+    let url = super::two_computers::harvest();
+    for who in BOTH {
+        let dir = tempfile::tempdir().unwrap();
+        let [mut here, mut there] = two_computers(dir.path(), &url).await;
+        assert!(here.save_settings_or_warn());
+        lose_the_start_day(dir.path());
+        look(&mut there).await;
+        change(&mut there, who, |person| stale_from(person, Some(2020)));
+        let answers = messages(there.start_carryover_job(who)).await;
+
+        let first = Some(d(2022, 3, 1));
+        here.settings.first_work_day = first;
+        here.team_settings.members[0].first_work_day = first;
+        assert!(here.save_team_or_warn() && here.save_settings_or_warn());
+        calculate(&mut here, who).await;
+        let since_march = carried(&here, who);
+        lose_the_start_day(dir.path());
+        for answer in answers {
+            run(&mut there, answer).await;
+        }
+        for app in [&mut there, &mut here] {
+            look(app).await;
+            assert_figures(app, who, since_march);
+        }
+    }
+}
+
+/// The result below a typed carryover is never calculated again, so it still has an earlier start day.
+#[tokio::test]
+async fn an_older_note_of_another_start_day_removes_nothing() {
+    let url = super::two_computers::harvest();
+    for typed in [2023, 2025] {
+        let dir = tempfile::tempdir().unwrap();
+        let [mut app, _] = two_computers(dir.path(), &url).await;
+        let job = save_in_form(&mut app, typed, 2.0);
+        finish(&mut app, job).await;
+        change(&mut app, Person::Own, |own| {
+            let below = own.carryover.get_mut(&typed).unwrap();
+            let note = below.calculated_with.as_mut().unwrap();
+            note.computed_for.as_mut().unwrap().first_work_day = Some(d(2022, 3, 1));
+        });
+        lose_the_start_day(dir.path());
+        let job = app.on_carryover_reset(Person::Own);
+        finish(&mut app, job).await;
+        look(&mut app).await;
+        let [into_2022, ..] = carried(&app, Person::Own);
+        assert!(is_same(into_2022.1, 1.0), "{typed}: {into_2022:?}");
+    }
+}
+
+/// Two start days are noted: which one was the last nobody can tell, so both figures stay. So does
+/// one that was taken over, which no calculation would bring back.
+#[tokio::test]
+async fn other_figures_before_a_lost_start_day_stay() {
+    let url = super::two_computers::harvest();
+    for taken_over in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let [mut app, _] = two_computers(dir.path(), &url).await;
+        change(&mut app, Person::Own, |own| {
+            let first_work_day = |own: &mut PersonPensum, into, day| {
+                let result = own.carryover.get_mut(&into).unwrap();
+                let note = result.calculated_with.as_mut().unwrap();
+                note.computed_for.as_mut().unwrap().first_work_day = day;
+            };
+            first_work_day(own, 2023, Some(d(2022, 3, 1)));
+            if taken_over {
+                first_work_day(own, 2022, None);
+                own.carryover.get_mut(&2022).unwrap().adopted = true;
+            }
+        });
+        lose_the_start_day(dir.path());
+        look(&mut app).await;
+        let [into_2022, into_2023, ..] = carried(&app, Person::Own);
+        assert!(is_same(into_2022.1, 1.0), "{taken_over}: {into_2022:?}");
+        assert!(is_same(into_2023.1, 2.0), "{taken_over}: {into_2023:?}");
+    }
+}

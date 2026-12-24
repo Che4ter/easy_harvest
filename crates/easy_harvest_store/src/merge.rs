@@ -84,6 +84,9 @@ fn merge_fields(
             theirs.insert(key.clone(), after.clone());
             continue;
         };
+        if is_of_first_work_year(key, found) && is_calculated_without_start(after) {
+            continue;
+        }
         if is_only_stale || (is_result(after) && is_made_stale(before, found)) {
             let result = if is_only_stale {
                 found.take()
@@ -113,6 +116,23 @@ fn merge_fields(
 /// Whether `value` is a computed carryover.
 fn is_result(value: &Value) -> bool {
     value.get("vacation_days").is_some()
+}
+
+const FIRST_WORK_DAY: &str = "/calculated_with/computed_for/first_work_day";
+
+/// Whether `result`, the carryover into the year `into`, belongs to a first work day after the
+/// 1 January before.
+fn is_of_first_work_year(into: &str, result: &Value) -> bool {
+    let day = result.pointer(FIRST_WORK_DAY).and_then(Value::as_str);
+    let year = into.parse::<i32>().map(|into| into - 1);
+    day.zip(year.ok())
+        .is_some_and(|(day, year)| day > format!("{year}-01-01").as_str())
+}
+
+/// Whether `result` counts a whole year because its computer knew no first work day.
+fn is_calculated_without_start(result: &Value) -> bool {
+    let is_adopted = result.get("adopted") == Some(&Value::Bool(true));
+    !is_adopted && result.pointer(FIRST_WORK_DAY) == Some(&Value::Null)
 }
 
 /// `result`, to be calculated again.

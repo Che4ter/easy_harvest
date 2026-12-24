@@ -61,11 +61,9 @@ fn a_first_work_day_corrected_by_an_older_version_is_not_undone() {
     let app = started(dir.path());
     let own = json(dir.path(), HISTORY)["own"].clone();
     assert_eq!(outdated_from(&app, Person::Own), Some(2024));
-    assert_eq!(
-        noted(&own),
-        current("2023-03-01", 41.0),
-        "until calculated again"
-    );
+    // Of the corrected day, should it be lost before the calculation.
+    assert_eq!(noted(&own), current("2024-06-01", 41.0));
+    assert_eq!(own["carryover"]["2025"]["stale"], true);
     assert_eq!(json(dir.path(), "settings.json")["carryover"], corrected);
 
     let before = state_of(dir.path());
@@ -81,7 +79,8 @@ fn a_correction_by_an_older_version_is_noticed_when_the_folder_is_taken_over() {
     folder::go(&mut app, new.path());
     let own = &json(new.path(), HISTORY)["own"];
     assert_eq!(outdated_from(&app, Person::Own), Some(2024));
-    assert_eq!(noted(own), current("2023-03-01", 41.0));
+    assert_eq!(noted(own), current("2024-06-01", 41.0));
+    assert_eq!(own["carryover"]["2025"]["stale"], true);
     assert!(app.is_carryover_updating(Person::Own));
 }
 

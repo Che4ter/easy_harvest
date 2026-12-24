@@ -92,7 +92,7 @@ mod tests {
     use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
     use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
     use easy_harvest_core::state::pensum_history::{
-        ComputedCarryover, PersonPensum, TypedVacation,
+        CalculatedWith, ComputedCarryover, ComputedFor, PersonPensum, TypedVacation,
     };
     use easy_harvest_core::time::Date;
 
@@ -678,6 +678,55 @@ mod tests {
         ] {
             let found = result_left(seen, mine, theirs);
             assert_eq!(found, left, "{seen:?} {mine:?} {theirs:?}");
+        }
+    }
+
+    /// Neither session had seen a result. Without the first work day a year is calculated from
+    /// 1 January, which is wrong for the first one.
+    #[test]
+    fn a_result_from_1_january_does_not_replace_one_of_the_first_work_year() {
+        let of_day = |days, first_work_day| {
+            let computed_for = ComputedFor {
+                first_work_day,
+                weekly_hours: 40.0,
+            };
+            let note = CalculatedWith {
+                pensum: full_time().pensum,
+                extra_days: 0.0,
+                computed_for: Some(computed_for),
+                adjustments: None,
+                vacation_task_ids: None,
+                carried: None,
+            };
+            ComputedCarryover {
+                calculated_with: Some(note),
+                ..computed(days, 0.0)
+            }
+        };
+        let taken_over = ComputedCarryover {
+            adopted: true,
+            ..of_day(9.0, None)
+        };
+        let march = Date::new(2025, 3, 1);
+        for (theirs, mine, left) in [
+            (march, of_day(9.0, None), 1.0),
+            (march, of_day(9.0, Date::new(2025, 1, 1)), 9.0),
+            (march, taken_over, 9.0),
+            (Date::new(2025, 1, 1), of_day(9.0, None), 9.0),
+            (Date::new(2024, 3, 1), of_day(9.0, None), 9.0),
+            (None, of_day(9.0, None), 9.0),
+        ] {
+            let dir = folder();
+            let [mut here, mut there] = [loaded(dir.path()), loaded(dir.path())];
+            let own = there.own.as_mut().unwrap();
+            own.carryover.insert(2026, of_day(1.0, theirs));
+            there.save(dir.path()).unwrap();
+            let own = here.own.as_mut().unwrap();
+            own.carryover.insert(2026, mine.clone());
+            here.save(dir.path()).unwrap();
+            let own = loaded(dir.path()).own.clone().unwrap();
+            let found = own.carryover[&2026].vacation_days;
+            assert!((found - left).abs() < 1e-9, "{theirs:?} {mine:?}: {found}");
         }
     }
 
