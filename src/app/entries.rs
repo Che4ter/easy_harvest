@@ -148,6 +148,17 @@ pub(crate) enum EntryMsg {
 }
 
 impl EasyHarvest {
+    /// The refresh by hand: asks Harvest for the assignments, not the cache.
+    fn on_sync_assignments(&mut self) -> Task<Message> {
+        self.assignments_gen += 1;
+        if self.assignments.is_empty() {
+            self.assignments_load = AssignmentsLoad::Waiting;
+        }
+        // Without a connection there is nothing to wait for.
+        self.account_requests.is_refresh_awaited |= self.client.is_some();
+        self.load_assignments_task()
+    }
+
     pub(super) fn update_entries(&mut self, msg: EntryMsg) -> Task<Message> {
         match msg {
             EntryMsg::Loaded(r#gen, result) => self.on_entries_loaded(r#gen, result),
@@ -155,13 +166,7 @@ impl EasyHarvest {
             EntryMsg::RunningLoaded(r#gen, result) => self.on_running_loaded(r#gen, result),
             EntryMsg::AssignmentsLoaded(r#gen, result) => self.on_assignments_loaded(r#gen, result),
 
-            EntryMsg::SyncAssignments => {
-                self.assignments_gen += 1;
-                if self.assignments.is_empty() {
-                    self.assignments_load = AssignmentsLoad::Waiting;
-                }
-                self.force_load_assignments_task()
-            }
+            EntryMsg::SyncAssignments => self.on_sync_assignments(),
 
             EntryMsg::ShowForm => {
                 if self.impersonating.is_some() {
