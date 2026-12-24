@@ -976,6 +976,7 @@ mod extra_vacation;
 mod late_bookings;
 mod late_files;
 mod reasons;
+mod start_day_lost;
 mod tasks_of_the_lead;
 mod two_computers;
 mod typed;

@@ -138,7 +138,7 @@ one in a file is ignored. The first work day and the full-time week moved into t
   has read.
 
 **A deliberate change without a first work day.** The calculation then begins with the first known carryover.
-Before, another full-time week or first work day never changed that one. Now only one that was taken over from
-an older version stays, because nobody knows what it began with. One that was calculated here notes what it
-began with, so nothing is lost when it follows: a typed carryover before it counts again, and before some there
-was nothing.
+Before, another full-time week or first work day never changed that one. Now it stays in two cases: when it was
+taken over from an older version, because nobody knows what it began with, and when it was calculated with a
+start day that is not known any more, because without one the year would be calculated from 1 January. Any other
+one follows: it was calculated from 1 January before too, and a typed carryover before it counts again.

@@ -281,11 +281,15 @@ impl<'a> Inputs<'a> {
     }
 
     /// Whether the result of `year` is where the calculation begins without a first work day, and
-    /// nobody knows what it was built on: calculated again, it would lose what came before.
+    /// calculated again it would lose what it was built on: something nobody knows, or a first work
+    /// day.
     fn is_beginning(&self, year: i32, then: &CalculatedWith) -> bool {
         self.computed_for.first_work_day.is_none()
             && first_known_year(self.person, None, self.old) == Some(year + 1)
-            && then.carried.is_none()
+            && (then.carried.is_none()
+                || then
+                    .computed_for
+                    .is_some_and(|then| then.first_work_day.is_some()))
     }
 }
 
