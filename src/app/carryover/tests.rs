@@ -33,6 +33,7 @@ fn result(vacation_days: f64, overtime_hours: f64) -> ComputedCarryover {
         overtime_hours,
         adopted: false,
         vacation_days_per_year: None,
+        stale: false,
         calculated_with: None,
     }
 }

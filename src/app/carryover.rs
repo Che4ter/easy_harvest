@@ -10,8 +10,8 @@ use tokio::sync::Semaphore;
 
 use super::pensum::{
     AdjustmentsFile, Arrived, Basis, HistorySaveError, JustRead, OtherFiles, entry_mut, is_same,
-    mark_everything, mark_from, mark_other_input, mark_outdated, mark_superseded, mark_years_of,
-    old_carryover, typed_years, typed_years_of,
+    mark_everything, mark_other_input, mark_outdated, mark_superseded, old_carryover, stale_from,
+    stale_years_of, typed_years, typed_years_of,
 };
 use super::person::YearInputs;
 use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
@@ -199,6 +199,7 @@ pub(super) async fn compute_years(
             overtime_hours: balance.total_balance,
             adopted: false,
             vacation_days_per_year: Some(inputs.holiday_days_per_year),
+            stale: false,
             calculated_with: Some(calculated_with),
         };
         computed.insert(next, result);
@@ -350,7 +351,7 @@ impl EasyHarvest {
     /// that could not be saved, and the banner says why.
     pub(super) fn mark_adjusted_year(&mut self, who: Person, year: i32) -> bool {
         year >= self.now.date().year()
-            || self.change_history_or_warn(|history| mark_years_of(history, who, Some(year)))
+            || self.change_history_or_warn(|history| stale_years_of(history, who, Some(year)))
     }
 
     /// After that change was saved: calculates the years after a past one again and sends
@@ -423,7 +424,7 @@ impl EasyHarvest {
                 if let Some(typed) = person.typed_vacation.get_mut(&year) {
                     typed.overtime_hours = None;
                 }
-                mark_from(person, Some(year));
+                stale_from(person, Some(year));
             }
         });
         self.close_delete_question(who, ListEntry::Carryover(year));
@@ -596,7 +597,7 @@ impl EasyHarvest {
         let today = self.now.date();
         let corrected_since = self.pensum.corrected_since.take_if(|_| is_own);
         let is_marked = self.mark_carryovers(|h, files| {
-            mark_years_of(h, who, corrected_since);
+            stale_years_of(h, who, corrected_since);
             mark_before_job(h, who, files, just_read, today.year());
         });
         if !is_marked {

@@ -25,6 +25,7 @@ fn wheatley(dir: &Path) -> EasyHarvest {
         overtime_hours: 7.25,
         adopted: true,
         vacation_days_per_year: Some(25),
+        stale: false,
         calculated_with: None,
     };
     app.change_history(|history| {

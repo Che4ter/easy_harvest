@@ -201,7 +201,7 @@ async fn typed_one_deleted(who: Person, more: impl AsyncFn(&mut EasyHarvest, Tas
         };
         app.save_settings().unwrap();
         assert!(app.save_team_or_warn());
-        change(app, who, |person| mark_from(person, Some(2024)));
+        change(app, who, |person| stale_from(person, Some(2024)));
         calculate(app, who).await;
     }
     give(&mut here, who, 2022, 5.0);

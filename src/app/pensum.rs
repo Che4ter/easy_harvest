@@ -9,8 +9,8 @@ pub(crate) use extra_vacation::ExtraVacationMsg;
 pub(crate) use form::{ListEntry, PensumFormError, Row};
 pub(crate) use form::{ListedPensum, PensumEffect, PensumForm};
 pub(super) use marks::{
-    AdjustmentsFile, Basis, JustRead, OtherFiles, mark_everything, mark_from, mark_other_input,
-    mark_outdated, mark_superseded, mark_years_of, old_carryover, typed_years, typed_years_of,
+    AdjustmentsFile, Basis, JustRead, OtherFiles, mark_everything, mark_other_input, mark_outdated,
+    mark_superseded, old_carryover, stale_from, stale_years_of, typed_years, typed_years_of,
 };
 use marks::{add_missing_notes, mark_changed_pensum, restore_typed};
 use old_fields::{changed_outside, old_share};

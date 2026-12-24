@@ -121,6 +121,7 @@ mod tests {
             overtime_hours,
             adopted: false,
             vacation_days_per_year: None,
+            stale: false,
             calculated_with: None,
         }
     }
@@ -732,6 +733,67 @@ mod tests {
         let own = loaded(dir.path()).own.clone().unwrap();
         assert_eq!(own.carryover, BTreeMap::from([(2026, computed(1.0, 0.0))]));
         assert_eq!(own.recalculate_from, None);
+    }
+
+    /// The carryover into 2026 in the file, after a session that saw `seen` saves `mine` while the
+    /// file holds `theirs`: its vacation days and whether it is stale.
+    fn result_left(
+        seen: (f64, bool),
+        mine: (f64, bool),
+        theirs: Option<(f64, bool)>,
+    ) -> Option<(f64, bool)> {
+        let dir = folder();
+        let result = |(days, stale)| ComputedCarryover {
+            stale,
+            ..computed(days, 0.0)
+        };
+        // A job saves its result and takes the mark back together.
+        let mark = (seen.1 && !mine.1).then_some(2025);
+        let of = |known: Option<(f64, bool)>, mark| {
+            let mut person = full_time();
+            person.recalculate_from = mark;
+            let results = known.map(|known| (2026, result(known)));
+            person.carryover.extend(results);
+            PensumHistory {
+                own: Some(person),
+                members: BTreeMap::new(),
+            }
+        };
+        let write_history = |history: &PensumHistory| {
+            write(dir.path(), &serde_json::to_string(history).unwrap());
+        };
+        write_history(&of(Some(seen), mark));
+        let mut history = loaded(dir.path());
+        write_history(&of(theirs, mark));
+        *history = of(Some(mine), None);
+        history.save(dir.path()).unwrap();
+        let file = loaded(dir.path());
+        let left = file.own.as_ref().unwrap().carryover.get(&2026);
+        left.map(|left| (left.vacation_days, left.stale))
+    }
+
+    #[test]
+    fn a_result_is_stale_until_somebody_who_knows_it_has_calculated_it() {
+        let (right, stale) = (|days| (days, false), |days| (days, true));
+        for (seen, mine, theirs, left) in [
+            // Calculated here.
+            (stale(1.0), right(2.0), Some(stale(1.0)), Some(right(2.0))),
+            (stale(1.0), right(1.0), Some(stale(1.0)), Some(right(1.0))),
+            (stale(1.0), right(2.0), Some(right(3.0)), Some(right(2.0))),
+            // Something happened there while it was calculated here.
+            (right(1.0), right(2.0), Some(stale(1.0)), Some(stale(2.0))),
+            (right(1.0), right(1.0), Some(stale(1.0)), Some(stale(1.0))),
+            // Something happened here.
+            (right(1.0), stale(1.0), Some(right(1.0)), Some(stale(1.0))),
+            (right(1.0), stale(1.0), Some(right(3.0)), Some(stale(3.0))),
+            (right(1.0), stale(1.0), Some(stale(3.0)), Some(stale(3.0))),
+            (right(1.0), stale(1.0), None, None),
+            // Calculated there since this session saw that it is due.
+            (stale(1.0), stale(1.0), Some(right(3.0)), Some(right(3.0))),
+        ] {
+            let found = result_left(seen, mine, theirs);
+            assert_eq!(found, left, "{seen:?} {mine:?} {theirs:?}");
+        }
     }
 
     /// This session found no file and adopted the old fields; the synced file came before its save.

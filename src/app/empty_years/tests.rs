@@ -43,6 +43,7 @@ fn results(years: [(f64, f64); 3]) -> BTreeMap<i32, ComputedCarryover> {
             overtime_hours,
             adopted: false,
             vacation_days_per_year: Some(25),
+            stale: false,
             calculated_with: Some(calculated_with),
         };
         (into, result)

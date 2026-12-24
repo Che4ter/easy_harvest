@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use super::super::startup::{append_banner_once, remove_banner_lines};
 use super::super::{Message, Task};
-use super::marks::{JustRead, add_missing_notes, mark_other_input, mark_outdated, mark_years_of};
+use super::marks::{JustRead, add_missing_notes, mark_other_input, mark_outdated, stale_years_of};
 use super::{EasyHarvest, Person, entry, everyone};
 use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_store::NotTakenOver;
@@ -83,7 +83,7 @@ impl EasyHarvest {
         let corrected_since = self.pensum.corrected_since;
         let (is_known, year) = (self.pensum.settings_known, self.now.date().year());
         self.bring_pensum_up_to_date(|history| {
-            mark_years_of(history, Person::Own, corrected_since);
+            stale_years_of(history, Person::Own, corrected_since);
             for who in everyone(history).into_iter().filter(|_| is_known) {
                 // As at a start with this history.
                 if late.is_some() && just_read.settings {

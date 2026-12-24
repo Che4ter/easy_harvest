@@ -94,6 +94,11 @@ pub struct ComputedCarryover {
     /// it was not noted: then the number in the settings counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vacation_days_per_year: Option<u32>,
+    /// Known to be wrong although its note is right, or the note cannot tell: a booking came late, a
+    /// figure before one that was taken over changed, or the user has all years calculated again.
+    /// The calculation puts another result in its place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
     /// `None` when it was not noted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calculated_with: Option<CalculatedWith>,

@@ -336,6 +336,7 @@ async fn each_year_up_to_next_year_is_read_once_from_the_first_changed_day() {
                     overtime_hours: 1.0,
                     adopted: true,
                     vacation_days_per_year: None,
+                    stale: false,
                     calculated_with: None,
                 },
             );

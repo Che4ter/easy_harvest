@@ -1,7 +1,7 @@
 //! An own booking of a past year that is created, changed or deleted after the carryovers were
 //! calculated.
 
-use super::pensum::{mark_years_of, old_carryover, typed_years_of};
+use super::pensum::{old_carryover, stale_years_of, typed_years_of};
 use super::startup::{append_banner_once, remove_banner_lines};
 use super::{EasyHarvest, Message, Person, Task};
 use easy_harvest_core::time::Date;
@@ -60,7 +60,7 @@ impl EasyHarvest {
             append_banner_once(&mut self.error_banner, &line);
             return Task::none();
         }
-        if self.change_history_or_warn(|history| mark_years_of(history, who, Some(year))) {
+        if self.change_history_or_warn(|history| stale_years_of(history, who, Some(year))) {
             self.start_carryover_job(who)
         } else {
             Task::none()

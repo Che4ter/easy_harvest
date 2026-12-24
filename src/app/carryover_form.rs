@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
-use super::pensum::{entry_mut, mark_from};
+use super::pensum::{entry_mut, stale_from};
 use super::profile::{ProfileSaveError, field_text, field_value, typed_number};
 use super::settings_save::{SettingsSaveError, SettingsWrites};
 use super::{EasyHarvest, Message, Person, Task};
@@ -255,7 +255,7 @@ impl EasyHarvest {
         self.change_history(|history| {
             if let Some(own) = entry_mut(history, Person::Own) {
                 days_before = own.typed_vacation.insert(year, vacation);
-                mark_from(own, is_change.then_some(year));
+                stale_from(own, is_change.then_some(year));
             }
         })?;
         let entry_before = self.settings.carryover.insert(year, entry);

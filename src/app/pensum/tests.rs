@@ -193,6 +193,7 @@ const COMPUTED: ComputedCarryover = ComputedCarryover {
     overtime_hours: 10.0,
     adopted: false,
     vacation_days_per_year: None,
+    stale: false,
     calculated_with: None,
 };
 

@@ -74,11 +74,25 @@ fn merge_fields(
             theirs.shift_remove(key);
             continue;
         };
+        let is_only_stale = is_only_made_stale(before, after);
         // In place, so the file keeps the order of its fields.
         let Some(found) = theirs.get_mut(key) else {
+            // A result that was deleted there stays deleted.
+            if is_only_stale {
+                continue;
+            }
             theirs.insert(key.clone(), after.clone());
             continue;
         };
+        if is_only_stale || (is_result(after) && is_made_stale(before, found)) {
+            let result = if is_only_stale {
+                found.take()
+            } else {
+                after.clone()
+            };
+            *found = with_stale(result);
+            continue;
+        }
         *found = match key.as_str() {
             "next_id" => found.as_u64().max(after.as_u64()).into(),
             "use_count" => added_uses(before, after, found),
@@ -95,6 +109,31 @@ fn merge_fields(
         };
     }
     theirs
+}
+
+/// Whether `value` is a computed carryover.
+fn is_result(value: &Value) -> bool {
+    value.get("vacation_days").is_some()
+}
+
+/// `result`, to be calculated again.
+fn with_stale(mut result: Value) -> Value {
+    if let Value::Object(result) = &mut result {
+        result.insert("stale".to_owned(), true.into());
+    }
+    result
+}
+
+/// Whether `result` is to be calculated again and was not in `before`.
+fn is_made_stale(before: Option<&Value>, result: &Value) -> bool {
+    let is_stale = |value: &Value| value.get("stale") == Some(&Value::Bool(true));
+    is_stale(result) && !before.is_some_and(is_stale)
+}
+
+/// Whether the only change to a result is that it is to be calculated again. What it holds does not
+/// matter then: another computer may have calculated or deleted it meanwhile.
+fn is_only_made_stale(before: Option<&Value>, after: &Value) -> bool {
+    is_made_stale(before, after) && before.cloned().map(with_stale).as_ref() == Some(after)
 }
 
 /// Whether the year carryover in the file was typed by the user on another computer and the
@@ -201,7 +240,14 @@ fn forget_marked_results(
         // The result of a year stands under the next one.
         let is_marked = |year: &str| year.parse::<i64>().is_ok_and(|year| year > from);
         let is_in_both = |year: &str| mine.contains_key(year) && theirs.contains_key(year);
-        known.retain(|year, _| !(is_marked(year) && is_in_both(year)));
+        for (year, result) in known {
+            if is_marked(year) && is_in_both(year) {
+                // Whether it was to be calculated again is still known.
+                let stale = result.get("stale").cloned();
+                let known = stale.map(|stale| ("stale".to_owned(), stale));
+                *result = Value::Object(known.into_iter().collect());
+            }
+        }
     }
 }
 

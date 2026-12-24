@@ -1,6 +1,6 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
-use super::pensum::{HistorySaveError, entry_mut, mark_from, mark_outdated};
+use super::pensum::{HistorySaveError, entry_mut, mark_outdated, stale_from};
 use super::person::hours_at;
 use super::settings::ProfileError;
 use super::settings_save::{SettingsSaveError, SettingsWrites};
@@ -193,7 +193,7 @@ impl ProfileChange {
             (&self.typed, entry_mut(history, Person::Own))
         {
             own.typed_vacation.insert(*year, *vacation);
-            mark_from(own, is_change.then_some(*year));
+            stale_from(own, is_change.then_some(*year));
         }
         for &who in &self.affected {
             mark_outdated(history, who, &self.settings, &self.team, self.this_year);

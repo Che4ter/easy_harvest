@@ -242,23 +242,38 @@ impl Basis {
 }
 
 /// Marks the years from `year` on; an earlier mark stays.
-pub(in crate::app) fn mark_from(person: &mut PersonPensum, year: Option<i32>) {
+fn mark_from(person: &mut PersonPensum, year: Option<i32>) {
     person.recalculate_from = year.into_iter().chain(person.recalculate_from).min();
 }
 
-/// [`mark_from`] for `who`, if the history has them.
-pub(in crate::app) fn mark_years_of(history: &mut PensumHistory, who: Person, year: Option<i32>) {
-    if let Some(person) = entry_mut(history, who) {
-        mark_from(person, year);
+/// Has every result calculated again that the years from `year` on led to, also one that was taken
+/// over: for a change that their notes do not tell.
+pub(in crate::app) fn stale_from(person: &mut PersonPensum, year: Option<i32>) {
+    mark_from(person, year);
+    if let Some(year) = year {
+        let results = person.carryover.iter_mut();
+        for (_, result) in results.filter(|(into, _)| **into > year) {
+            result.stale = true;
+        }
     }
 }
 
-/// Marks every year from the first known carryover on; the first work year is known too, because
-/// nothing is carried into it.
-fn mark_all_years(person: &mut PersonPensum, first_work_day: Option<Date>, old: &OldCarryover) {
+/// [`stale_from`] for `who`, if the history has them.
+pub(in crate::app) fn stale_years_of(history: &mut PensumHistory, who: Person, year: Option<i32>) {
+    if let Some(person) = entry_mut(history, who) {
+        stale_from(person, year);
+    }
+}
+
+/// The first year with a known carryover; the first work year is known too, because nothing is
+/// carried into it.
+fn first_known_year(
+    person: &PersonPensum,
+    first_work_day: Option<Date>,
+    old: &OldCarryover,
+) -> Option<i32> {
     let known = person.carryover.keys().copied().chain(typed_years(old));
-    let first = known.chain(first_work_day.map(Date::year)).min();
-    mark_from(person, first);
+    known.chain(first_work_day.map(Date::year)).min()
 }
 
 /// Removes what was calculated into the first work year or an earlier one: nothing is carried there,
@@ -315,6 +330,7 @@ pub(super) fn restore_typed(history: &mut PensumHistory, who: Person, files: &Ot
             overtime_hours: carried.overtime_hours,
             adopted: true,
             vacation_days_per_year: None,
+            stale: false,
             calculated_with: basis.map(|basis| CalculatedWith {
                 computed_for: before.or(Some(current)),
                 adjustments: None,
@@ -326,10 +342,9 @@ pub(super) fn restore_typed(history: &mut PensumHistory, who: Person, files: &Ot
     }
 }
 
-/// Marks every year and removes what was carried into the first work year or an earlier one: no
-/// calculation replaces that.
-fn start_over(person: &mut PersonPensum, first_work_day: Option<Date>, old: &OldCarryover) {
-    mark_all_years(person, first_work_day, old);
+/// Removes everything that was carried into the first work year or an earlier one: no calculation
+/// replaces that.
+fn remove_until_start(person: &mut PersonPensum, first_work_day: Option<Date>) {
     if let Some(first) = first_work_day {
         person.carryover.retain(|&year, _| year > first.year());
     }
@@ -342,14 +357,18 @@ fn mark_other_settings(
     current: ComputedFor,
     old: &OldCarryover,
 ) {
-    if then.first_work_day != current.first_work_day {
-        start_over(person, current.first_work_day, old);
-    } else if !is_same(then.weekly_hours, current.weekly_hours) {
-        mark_all_years(person, current.first_work_day, old);
+    let start = current.first_work_day;
+    let is_other_start = then.first_work_day != start;
+    if is_other_start || !is_same(then.weekly_hours, current.weekly_hours) {
+        mark_from(person, first_known_year(person, start, old));
+    }
+    if is_other_start {
+        remove_until_start(person, start);
     }
 }
 
-/// Marks the years in which the pensum differs from `before`.
+/// Has the years calculated again since the pensum differs from `before`, also after a year without a
+/// result.
 pub(super) fn mark_changed_pensum(
     person: &mut PersonPensum,
     before: &Pensum,
@@ -358,8 +377,10 @@ pub(super) fn mark_changed_pensum(
 ) {
     match person.pensum.first_difference(before) {
         None => {}
-        Some(Difference::FromStart) => mark_all_years(person, first_work_day, old),
-        Some(Difference::From(date)) => mark_from(person, Some(date.year())),
+        Some(Difference::FromStart) => {
+            stale_from(person, first_known_year(person, first_work_day, old));
+        }
+        Some(Difference::From(date)) => stale_from(person, Some(date.year())),
     }
 }
 
@@ -501,12 +522,7 @@ pub(in crate::app) fn mark_outdated(
     {
         let start = current.first_work_day;
         // Without a start day nothing calculates the first known carryover again.
-        let first_known = person
-            .carryover
-            .keys()
-            .copied()
-            .chain(typed_years(old))
-            .min();
+        let first_known = first_known_year(person, start, old);
         let others: Vec<_> = replaced_years(person, start, old, current_year)
             .map(|year| year + 1)
             .filter(|into| start.is_some() || first_known != Some(*into))
@@ -565,7 +581,9 @@ pub(in crate::app) fn mark_everything(
     if let (Some(person), Some((current, old))) =
         (entry_mut(history, who), old_carryover(who, settings, team))
     {
-        start_over(person, current.first_work_day, old);
+        let start = current.first_work_day;
+        stale_from(person, first_known_year(person, start, old));
+        remove_until_start(person, start);
         for result in person.carryover.values_mut() {
             result.vacation_days_per_year = None;
         }
