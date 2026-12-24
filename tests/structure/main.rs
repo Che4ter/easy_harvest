@@ -24,7 +24,7 @@ use std::path::Path;
 use std::{fs, io};
 
 use facts::Facts;
-use measures::{MEASURES, Place};
+use measures::{LIMITS, Place, REPORTED};
 
 const BUDGET: &str = "structure-budget.txt";
 /// So many places are listed one by one, more only per file.
@@ -62,11 +62,11 @@ fn parse_budget(text: &str) -> Result<Budget, String> {
 /// What is wrong with the counts of `sources`.
 fn problems(sources: &[Facts<'_>], budget: &Budget) -> Vec<String> {
     let mut problems = Vec::new();
-    let known: BTreeSet<&str> = MEASURES.iter().map(|m| m.name).collect();
+    let known: BTreeSet<&str> = LIMITS.iter().map(|m| m.name).collect();
     for name in budget.keys().filter(|name| !known.contains(name.as_str())) {
         problems.push(format!("{name}: nothing is counted under this name"));
     }
-    for measure in &MEASURES {
+    for measure in &LIMITS {
         let name = measure.name;
         let places = (measure.counts)(sources);
         let have = places.len();
@@ -123,7 +123,7 @@ fn the_structure_keeps_its_budget() -> io::Result<()> {
 fn every_place() -> io::Result<()> {
     let sources = source::workspace(root())?;
     let facts: Vec<Facts<'_>> = sources.iter().map(Facts::of).collect();
-    for measure in &MEASURES {
+    for measure in LIMITS.iter().chain(&REPORTED) {
         let places = (measure.counts)(&facts);
         println!("{} {}", measure.name, places.len());
         for place in places {

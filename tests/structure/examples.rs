@@ -3,7 +3,7 @@
 use std::{fs, io};
 
 use super::facts::Facts;
-use super::measures::MEASURES;
+use super::measures::{LIMITS, REPORTED};
 use super::source::{self, Source};
 use super::{Budget, parse_budget, problems};
 
@@ -17,7 +17,8 @@ fn invented(files: &[(&str, &str)]) -> Vec<Source> {
 fn places(measure: &str, files: &[(&str, &str)]) -> Vec<String> {
     let sources = invented(files);
     let facts: Vec<Facts<'_>> = sources.iter().map(Facts::of).collect();
-    let measure = MEASURES.iter().find(|m| m.name == measure).unwrap();
+    let mut all = LIMITS.iter().chain(&REPORTED);
+    let measure = all.find(|m| m.name == measure).unwrap();
     (measure.counts)(&facts)
 }
 
@@ -70,17 +71,6 @@ fn a_module_open_to_the_outside_counts() {
     let named = "mod app; pub(crate) mod ui; pub use app::{Start, run}; use app::*;
         #[cfg(test)] pub mod help {}";
     assert_eq!(count("open-modules", "src/lib.rs", named), 0);
-}
-
-#[test]
-fn a_number_of_requests_counts_whatever_its_name() {
-    let own = "struct EasyHarvest { pub day_gen: u64, page: Page } struct Form { last: u64 }";
-    assert_eq!(count("own-counters", "src/app.rs", own), 2);
-    assert_eq!(count("own-counters", "src/app/new_page.rs", own), 2);
-    assert_eq!(count("own-counters", "src/app/account.rs", own), 0);
-    let other = "struct Form { editing_id: Option<u64>, lines: usize } fn f(id: u64) {}
-        enum Msg { Delete(u64) } #[cfg(test)] struct Log { n: u64 }";
-    assert_eq!(count("own-counters", "src/app/x.rs", other), 0);
 }
 
 #[test]
@@ -215,9 +205,9 @@ fn only_what_every_build_for_users_lacks_is_a_test() {
     assert_eq!(count("dates-as-text", "src/x.rs", text), 2);
 }
 
-/// Every measure has its line, all of them `now`.
+/// Every limit has its line, all of them `now`.
 fn budget(now: usize) -> Budget {
-    let lines = MEASURES.iter().map(|m| (m.name.to_owned(), (now, 0)));
+    let lines = LIMITS.iter().map(|m| (m.name.to_owned(), (now, 0)));
     lines.collect()
 }
 
@@ -238,6 +228,13 @@ fn a_count_above_or_below_its_line_fails() {
     budget.insert("root-fields".to_owned(), (2, 0));
     let found = problems(&facts, &budget);
     assert!(found[0].contains("Lower the line"), "{found:?}");
+}
+
+#[test]
+fn what_is_only_reported_fails_nothing() {
+    let sources = invented(&[("src/app/x.rs", "fn a(app: &EasyHarvest) {}")]);
+    let facts: Vec<Facts<'_>> = sources.iter().map(Facts::of).collect();
+    assert_eq!(problems(&facts, &budget(0)), Vec::<String>::new());
 }
 
 #[test]

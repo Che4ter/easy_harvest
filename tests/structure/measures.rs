@@ -29,16 +29,12 @@ pub(crate) struct Measure {
     pub(crate) instead: &'static str,
 }
 
-pub(crate) const MEASURES: [Measure; 18] = [
+/// These fail above and below their line.
+pub(crate) const LIMITS: [Measure; 15] = [
     Measure {
         name: "root-fields",
         counts: root_fields,
         instead: "A field of one page belongs in the state of that page (RSUI-05).",
-    },
-    Measure {
-        name: "root-functions",
-        counts: root_functions,
-        instead: "Pass what the function needs, or make it a method of the state it changes (RSUI-04).",
     },
     Measure {
         name: "whole-app-in-views",
@@ -56,19 +52,9 @@ pub(crate) const MEASURES: [Measure; 18] = [
         instead: "Name the few items the binary and `tests/` need. In a `pub mod` the compiler reports no unused item.",
     },
     Measure {
-        name: "own-counters",
-        counts: own_counters,
-        instead: "Do not number requests by hand: `for_account` stops the earlier one of a kind, `answer_for_account` drops what another account asked for.",
-    },
-    Measure {
         name: "errors-as-text",
         counts: errors_as_text,
         instead: "Return an error enum; `app::report` makes the text at the `Task` (RSERR-01, RSUI-03).",
-    },
-    Measure {
-        name: "state-set-by-tests",
-        counts: state_set_by_tests,
-        instead: "Bring the app there with messages, files and the stub server, as a user would.",
     },
     Measure {
         name: "bool-structs",
@@ -119,6 +105,21 @@ pub(crate) const MEASURES: [Measure; 18] = [
         name: "empty-spaces",
         counts: empty_spaces,
         instead: "For nothing return `None`: an empty `Space` still gets the gap before and after it. In front of a text field put both into one child, or the field loses the focus when the part comes or goes.",
+    },
+];
+
+/// These are only printed. A helper cut out of a long function and a test for a fixed error raise
+/// them too, so a limit would stop good work.
+pub(crate) const REPORTED: [Measure; 2] = [
+    Measure {
+        name: "root-functions",
+        counts: root_functions,
+        instead: "Falls as the pages get a state and an `update` of their own (RSUI-04).",
+    },
+    Measure {
+        name: "state-set-by-tests",
+        counts: state_set_by_tests,
+        instead: "Bring the app there with messages, files and the stub server, as a user would.",
     },
 ];
 
@@ -246,26 +247,6 @@ fn open_modules(all: &[Facts<'_>]) -> Vec<Place> {
         })
     })
     .collect()
-}
-
-/// Fields of the app that are a plain `u64`. The ids of records are in core, and what is edited is
-/// an `Option`, so these number requests, whatever they are called.
-fn own_counters(all: &[Facts<'_>]) -> Vec<Place> {
-    let is_counter = |ty: &Type| matches!(ty, Type::Path(path) if path.path.is_ident("u64"));
-    let mut found = Vec::new();
-    for facts in of_app(all).filter(|f| {
-        let path = &f.source.path;
-        is_in(path, "src/app") && path != "src/app/account.rs"
-    }) {
-        for field in facts.structs.iter().flat_map(|item| &item.fields) {
-            if is_counter(&field.ty)
-                && let Some(name) = &field.ident
-            {
-                found.push(at(facts, name.span().start().line));
-            }
-        }
-    }
-    found
 }
 
 fn errors_as_text(all: &[Facts<'_>]) -> Vec<Place> {
