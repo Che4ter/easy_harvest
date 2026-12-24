@@ -29,8 +29,8 @@ pub(super) async fn new_renderer() -> iced::Renderer {
     renderer.await.unwrap()
 }
 
-/// The least room between two things so that they do not read as one.
-pub(super) const APART: f32 = 4.0;
+/// What the pages leave between two things in a row, 8 px, less the rounding of the layout.
+pub(super) const BETWEEN: f32 = 7.5;
 
 /// Collects every text, field, box and scrollable of a view and where it is. Buttons, containers,
 /// rows and columns are all boxes to iced.
@@ -95,6 +95,11 @@ pub(super) fn place(texts: &[(String, Rectangle)], wanted: &str) -> Rectangle {
     found.unwrap_or_else(|| panic!("no {wanted}: {texts:?}"))
 }
 
+/// Whether `at` leaves `margin` or more to the right edge of a window of `width`.
+pub(super) fn room_on_the_right(at: Rectangle, margin: f32, width: f32) -> bool {
+    at.x + at.width <= width - margin + 0.5
+}
+
 /// A view as it is laid out and drawn.
 pub(super) struct Drawn {
     pub(super) texts: Vec<(String, Rectangle)>,
@@ -108,11 +113,20 @@ pub(super) struct Drawn {
 
 impl Drawn {
     /// The box of the button around the text `at`: the innermost one that is higher than the text.
-    /// So it is right for a button with one line of text and room above and below it.
+    /// iced does not tell a button from any other box, so this is right only for a button with one
+    /// line of text, directly in it, and room above and below. Without that room the box is one
+    /// around the button: [`Self::buttons`] refuses it if it holds a second text, but not if it
+    /// holds none. A content that is itself higher than the text is taken for the button.
     fn button_around(&self, at: usize) -> Option<Rectangle> {
         let bounds = self.texts[at].1;
         let higher = |around: &&Rectangle| around.height > bounds.height + 0.5;
         self.around[at].iter().find(higher).copied()
+    }
+
+    /// How many texts stand in the box `around`.
+    fn texts_in_box(&self, around: Rectangle) -> usize {
+        let holding = self.around.iter().filter(|boxes| boxes.contains(&around));
+        holding.count()
     }
 
     /// The buttons that say `label`.
@@ -121,7 +135,10 @@ impl Drawn {
         let found = texts.filter(|(_, (text, _))| text == label);
         let button = |(at, (text, _)): (usize, &(String, Rectangle))| {
             let found = self.button_around(at);
-            found.unwrap_or_else(|| panic!("no button around {text}"))
+            let found = found.unwrap_or_else(|| panic!("no button around {text}"));
+            let texts = self.texts_in_box(found);
+            assert_eq!(texts, 1, "no button of its own around {text}: {found:?}");
+            found
         };
         found.map(button).collect()
     }
@@ -138,9 +155,8 @@ impl Drawn {
         let fields = self.fields.iter().map(|(_, at, _)| ("field", *at));
         let buttons = self.texts.iter().enumerate().filter_map(|(at, (text, _))| {
             let around = self.button_around(at)?;
-            let inside = self.around.iter().filter(|boxes| boxes.contains(&around));
             let has_field = self.fields.iter().any(|(_, f, _)| around.intersects(f));
-            (inside.count() == 1 && !has_field).then_some((text.as_str(), around))
+            (self.texts_in_box(around) == 1 && !has_field).then_some((text.as_str(), around))
         });
         let mut controls: Vec<_> = fields.chain(buttons).collect();
         controls.sort_by(|(_, a), (_, b)| a.center_y().total_cmp(&b.center_y()));
@@ -161,6 +177,15 @@ impl Drawn {
         &self.around[found.unwrap_or_else(|| panic!("no {wanted}: {:?}", self.texts))]
     }
 
+    /// The card around the first text with `part`: the widest box around it that is narrower than
+    /// a window of `width`.
+    pub(super) fn card(&self, part: &str, width: f32) -> Rectangle {
+        let found = self.texts.iter().position(|(text, _)| text.contains(part));
+        let at = found.unwrap_or_else(|| panic!("no {part}: {:?}", self.texts));
+        let narrower = |around: &&Rectangle| around.width < width - 0.5;
+        *self.around[at].iter().rfind(narrower).unwrap()
+    }
+
     /// The buttons and whatever else is a box.
     pub(super) fn boxes(&self) -> &[Rectangle] {
         &self.boxes
@@ -176,14 +201,14 @@ impl Drawn {
     }
 }
 
-/// Where the text of the field at `bounds` has room: the first part of its layout.
+/// Where the text of the field at `bounds` has room: the first part of its layout. The innermost
+/// match, so that a stack of the field and a cross over it is not taken for the field.
 fn inner(layout: Layout<'_>, bounds: Rectangle) -> Option<Rectangle> {
-    if layout.bounds() == bounds
-        && let Some(text) = layout.children().next()
-    {
-        return Some(text.bounds());
-    }
-    layout.children().find_map(|child| inner(child, bounds))
+    let deeper = layout.children().find_map(|child| inner(child, bounds));
+    deeper.or_else(|| {
+        let text = layout.children().next()?;
+        (layout.bounds() == bounds).then(|| text.bounds())
+    })
 }
 
 /// Where the first button `label` of the page is, in a new window that shows all of it.

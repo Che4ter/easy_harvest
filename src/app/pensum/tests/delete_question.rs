@@ -3,7 +3,7 @@
 
 use super::form::{act, fill};
 use super::*;
-use crate::app::drawn::{Drawn, Picture, double_click, draw, drawn_on, place};
+use crate::app::drawn::{Drawn, Picture, double_click, draw, drawn_on, place, room_on_the_right};
 use crate::app::harvest_stub::{Request, run};
 use crate::app::{EntryMsg, NavMsg, ProjectTrackingMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -249,8 +249,10 @@ pub(super) async fn assert_cancel_is_under_the_pointer(
     let pressed = before.buttons(button);
     let confirm = after.button("Confirm");
     let cancel = button_beside(&after, "Cancel", confirm);
+    // As high as "Cancel" too: a box inside the button would be smaller than it.
     let is_covered = |old: &&Rectangle| {
-        old.x >= cancel.x - 0.5
+        (old.height - cancel.height).abs() <= 1.0
+            && old.x >= cancel.x - 0.5
             && old.x + old.width <= cancel.x + cancel.width + 0.5
             && (old.center_y() - cancel.center_y()).abs() < 0.5
     };
@@ -315,9 +317,7 @@ async fn the_answers_are_equally_high() {
             width: question.x - edge - 1.0,
             ..question
         };
-        // At least as much as inside the button beside it.
-        let inside = place(&drawn.texts, "Confirm").x - confirm.x;
-        assert!(before.width >= inside - 1.5, "{}: {before:?}", list.name);
+        assert!(before.width >= 11.0, "{}: {before:?}", list.name);
         let mut around: Vec<_> = pixels(&drawn.picture, before).concat();
         around.dedup();
         assert_eq!(around.len(), 1, "{}: {around:?}", list.name);
@@ -418,7 +418,7 @@ async fn removing_a_member_asks_first() {
             let question = place(&after, &question);
             // As much room right of it as left.
             assert!(
-                question.x + question.width <= width - question.x,
+                room_on_the_right(question, question.x, width),
                 "{question:?}"
             );
         }

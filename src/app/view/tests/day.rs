@@ -48,10 +48,11 @@ async fn booked(app: &EasyHarvest, color: Color) -> (String, bool, f64) {
     let first_row = |bounds: &Rectangle| usize::try_from(bounds.snap().unwrap().y).unwrap();
     let text_rows = &picture[first_row(bounds)..][..12];
     let is_colored = text_rows.iter().any(|row| colored(row) > 0);
-    // The bar is the first wide box below the work time.
+    // The bar is the first wide box below the work time. It fills the window but its margins.
     let below = work_time.y + work_time.height;
     let is_bar = |at: &&Rectangle| at.y >= below && at.width > 260.0;
     let bar = drawn.boxes().iter().find(is_bar).unwrap();
+    assert!((bar.width - (520.0 - 2.0 * 12.0)).abs() < 0.5, "{bar:?}");
     let middle = Rectangle {
         y: bar.center_y(),
         ..*bar

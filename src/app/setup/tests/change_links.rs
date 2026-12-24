@@ -52,7 +52,7 @@ async fn every_line_with_values_has_its_link_at_the_same_edge() {
             assert_eq!(link.height, other.height, "{line}");
             let line = places(&app, width, line).await[0];
             assert!(line.y < link.center_y() && link.center_y() < line.y + line.height);
-            assert!(link.x - line.x - line.width >= APART, "{line:?} {link:?}");
+            assert!(link.x - line.x - line.width >= BETWEEN, "{line:?} {link:?}");
         }
     }
 }

@@ -14,6 +14,8 @@ use crate::app::{
     ProjectTrackingMsg, SettingsMsg, SetupMsg, SetupStep, StatsMsg, TeamMsg, VacationMsg,
     WorkDayMsg,
 };
+use easy_harvest_core::state::templates::EntryTemplate;
+use easy_harvest_harvest::accounts::HarvestAccount;
 
 /// Boxes around one text that are no control: the chips of a budget typed by hand and of the pensum
 /// that counts today, and the handle that a card is dragged by.
@@ -25,8 +27,8 @@ const NOT_CONTROLS: [&str; 3] = [
 /// The tabs and the button of a banner, above the pages.
 const ABOVE_THE_PAGE: [&str; 2] = ["Day, Vacation", "Answer, \u{d7}"];
 
-/// The rows of the page, each as the names of its controls from the left. "!" marks a row whose
-/// controls are not equally high.
+/// The rows of the page, each as the names of its controls from the left. A row whose controls are
+/// not equally high starts with "!" and ends with their heights.
 async fn rows(app: &EasyHarvest) -> Vec<String> {
     let drawn = draw(app.view(window::Id::unique()), Size::new(520.0, 8000.0)).await;
     let mut rows = Vec::new();
@@ -40,7 +42,8 @@ async fn rows(app: &EasyHarvest) -> Vec<String> {
         let heights = || row.iter().map(|(_, at)| at.height);
         let is_level = heights().fold(0.0, f32::max) - heights().fold(f32::MAX, f32::min) < 0.5;
         if !is_level {
-            rows.push(format!("!{names}"));
+            let heights: Vec<_> = heights().map(|height| format!("{height:.1}")).collect();
+            rows.push(format!("!{names} ({})", heights.join(", ")));
         } else if !ABOVE_THE_PAGE.iter().any(|above| names.starts_with(above)) {
             rows.push(names);
         }
@@ -59,6 +62,9 @@ fn settings(dir: &std::path::Path) -> EasyHarvest {
     let mut app = super::settings_page(dir);
     app.settings.team_lead_mode = true;
     app.harvest_user_is_admin = true;
+    app.settings.holiday_task_ids = vec![1, 2];
+    let task = |id, name: &str| (id, name.into(), "Aperture Science".into());
+    app.settings_form.cached_task_list = vec![task(1, "Vacation"), task(2, "Cake")];
     let open = [
         Message::Pensum(PensumMsg::AddOpen(Person::Own)),
         Message::Settings(SettingsMsg::TemplateAddOpen),
@@ -114,7 +120,28 @@ fn day(dir: &std::path::Path) -> EasyHarvest {
     ];
     let form = Message::Entry(Box::new(EntryMsg::ShowForm));
     let open = work.map(Message::WorkDay).into_iter().chain([form]);
-    after(opened(dir, &Page::Day), open)
+    let mut app = opened(dir, &Page::Day);
+    // More than the 8 chips there are, so "More" is there too; iced reports nothing of that list.
+    let template = EntryTemplate {
+        label: "Turret QA".into(),
+        project_id: 10,
+        task_id: 1,
+        hours: "1:30".into(),
+        notes: String::new(),
+    };
+    app.templates.entries = vec![template; 10];
+    after(app, open)
+}
+
+/// The settings with the question which of two accounts to use.
+fn account_choice(dir: &std::path::Path) -> EasyHarvest {
+    let mut app = super::settings_page(dir);
+    let account = |id, name: &str| HarvestAccount {
+        id,
+        name: name.into(),
+    };
+    app.connect.choices = vec![account(1, "Aperture Science"), account(2, "Black Mesa")];
+    app
 }
 
 fn setup(dir: &std::path::Path, step: SetupStep) -> EasyHarvest {
@@ -132,21 +159,31 @@ type Open = fn(&std::path::Path) -> EasyHarvest;
 
 /// Each page with its rows. Those that are not level are how the app looks today; a change of the
 /// look takes the "!" away.
-const PAGES: [(&str, Open, &[&str]); 14] = [
+const PAGES: [(&str, Open, &[&str]); 15] = [
+    (
+        "account choice",
+        account_choice,
+        &[
+            "field, Save",
+            "field, field, field, Save",
+            "\u{2039}, \u{203a}",
+            "!field, Browse\u{2026} (32.9, 31.6)",
+        ],
+    ),
     (
         "settings",
         settings,
         &[
             "field, Save",
             "field, field",
-            "!Cancel, Save",
+            "!Cancel, Save (31.6, 32.9)",
             "field, field, field, Save",
             "\u{2039}, \u{203a}",
-            "!Save Template, Cancel",
-            "!field, \u{21ba} Refresh directory",
+            "!Save Template, Cancel (32.9, 31.6)",
+            "!field, \u{21ba} Refresh directory (32.9, 31.6)",
             "field, field",
-            "!field, + Add",
-            "!field, Browse\u{2026}",
+            "!field, + Add (32.9, 31.6)",
+            "!field, Browse\u{2026} (32.9, 31.6)",
         ],
     ),
     (
@@ -163,13 +200,13 @@ const PAGES: [(&str, Open, &[&str]); 14] = [
             "field, field, field, Save",
             "\u{2039}, \u{203a}",
             "field, field",
-            "!field, + Add",
+            "!field, + Add (32.9, 31.6)",
             "field, field",
-            "!Cancel, Save",
-            "!field, Save",
+            "!Cancel, Save (31.6, 32.9)",
+            "!field, Save (28.9, 31.6)",
             "field, field, field",
             "Cancel, Save",
-            "!field, Browse\u{2026}",
+            "!field, Browse\u{2026} (32.9, 31.6)",
         ],
     ),
     (
@@ -183,38 +220,38 @@ const PAGES: [(&str, Open, &[&str]); 14] = [
             "field, field, field, Save",
             "\u{2039}, \u{203a}",
             "field, field",
-            "!field, + Add",
-            "!field, Save",
+            "!field, + Add (32.9, 31.6)",
+            "!field, Save (28.9, 31.6)",
             "field, field, field",
             "Cancel, Save",
-            "!field, Browse\u{2026}",
+            "!field, Browse\u{2026} (32.9, 31.6)",
         ],
     ),
     (
         "vacation",
         vacation,
         &[
-            "!\u{2039}, \u{203a}, \u{21bb}  Refresh",
+            "!\u{2039}, \u{203a}, \u{21bb}  Refresh (26.2, 26.2, 24.9)",
             "field, field",
             "Full day, Half day",
-            "!Add vacation, Cancel",
-            "!Add days, Cancel",
+            "!Add vacation, Cancel (32.9, 31.6)",
+            "!Add days, Cancel (32.9, 31.6)",
         ],
     ),
     (
         "overtime",
         overtime,
         &[
-            "!\u{2039}, \u{203a}, \u{21bb}  Refresh",
-            "!Add Adjustment, Cancel",
+            "!\u{2039}, \u{203a}, \u{21bb}  Refresh (26.2, 26.2, 24.9)",
+            "!Add Adjustment, Cancel (32.9, 31.6)",
         ],
     ),
     (
         "projects",
         projects,
         &[
-            "!\u{2039}, \u{203a}, \u{21bb}  Refresh",
-            "!field, + Add manual budget",
+            "!\u{2039}, \u{203a}, \u{21bb}  Refresh (26.2, 26.2, 24.9)",
+            "!field, + Add manual budget (32.9, 31.6)",
             "Edit, Hide, Delete",
         ],
     ),
@@ -225,9 +262,9 @@ const PAGES: [(&str, Open, &[&str]); 14] = [
             after(projects(dir), [open])
         },
         &[
-            "!\u{2039}, \u{203a}, \u{21bb}  Refresh",
+            "!\u{2039}, \u{203a}, \u{21bb}  Refresh (26.2, 26.2, 24.9)",
             "Me, Me + team",
-            "!Save Budget, Cancel",
+            "!Save Budget, Cancel (32.9, 31.6)",
             "Edit, Hide, Delete",
         ],
     ),
@@ -237,7 +274,9 @@ const PAGES: [(&str, Open, &[&str]); 14] = [
         &[
             "\u{2039}, \u{203a}",
             "Cancel, Save",
-            "!field, field, \u{d7}",
+            "!field, field, \u{00d7} (21.6, 21.6, 20.9)",
+            "Turret QA, Turret QA, Turret QA, Turret QA, Turret QA, Turret QA",
+            "Turret QA, Turret QA",
             "Cancel, \u{25b6}  Start Timer, Add Entry",
         ],
     ),
@@ -248,7 +287,7 @@ const PAGES: [(&str, Open, &[&str]); 14] = [
             after(opened(dir, &Page::Bookings), [period])
         },
         &[
-            "!field, \u{21bb}  Refresh",
+            "!field, \u{21bb}  Refresh (32.9, 24.9)",
             "This month, Last month, This year, From \u{2013} to",
             "field, field",
         ],
@@ -256,7 +295,7 @@ const PAGES: [(&str, Open, &[&str]); 14] = [
     (
         "setup folder",
         |dir| setup(dir, SetupStep::Folder),
-        &["!field, Browse\u{2026}"],
+        &["!field, Browse\u{2026} (32.9, 31.6)"],
     ),
     (
         "setup connect",

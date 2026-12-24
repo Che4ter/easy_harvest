@@ -440,7 +440,7 @@ async fn the_buttons_of_the_page_are_in_one_line() {
             };
             for (left, right) in [(back, change), (change, main)] {
                 let gap = right.x - left.x - left.width;
-                assert!(gap >= APART, "{yes} {width}: {gap}");
+                assert!(gap >= BETWEEN, "{yes} {width}: {gap}");
                 let is_level = (left.center_y() - right.center_y()).abs() < 1.5;
                 assert!(is_level, "{yes} {width}: {places:?}");
             }

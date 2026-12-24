@@ -1,6 +1,6 @@
 //! The card of a team member in the settings.
 
-use crate::app::drawn::{shown, texts_in};
+use crate::app::drawn::{place, room_on_the_right, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::pensum::entry_mut;
 use crate::app::tests::team_member;
@@ -33,9 +33,9 @@ async fn a_member_without_a_start_day_has_a_text_until_one_is_saved() {
     assert_eq!(count(&shown(&app).await, NO_START), 1);
     for width in [480.0, 520.0] {
         let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
-        let at = texts.iter().find(|(text, _)| text == NO_START).unwrap().1;
+        let at = place(&texts, NO_START);
         // As much room right of it as left.
-        assert!(at.x + at.width <= width - at.x, "{width}: {at:?}");
+        assert!(room_on_the_right(at, at.x, width), "{width}: {at:?}");
     }
     drop(app.update(Message::Team(TeamMsg::FirstWorkDayInputChanged(
         9,
@@ -101,9 +101,9 @@ async fn the_start_day_is_explained_as_in_the_settings() {
     for width in [480.0, 520.0] {
         let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
         for wanted in [own, THEIR_DAY] {
-            let (_, at) = texts.iter().find(|(text, _)| text == wanted).unwrap();
+            let at = place(&texts, wanted);
             // As much room right of it as left.
-            assert!(at.x + at.width <= width - at.x, "{width}: {at:?}");
+            assert!(room_on_the_right(at, at.x, width), "{width}: {at:?}");
         }
     }
 }

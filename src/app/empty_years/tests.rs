@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::drawn::{fields, shown, texts_in};
+use crate::app::drawn::{fields, room_on_the_right, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::pensum::entry_mut;
 use crate::app::pensum::tests::state_of;
@@ -311,7 +311,7 @@ async fn it_is_on_the_overtime_page_and_on_both_carryover_cards() {
         let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
         for (_, at) in texts.iter().filter(|(text, _)| text == TEXT) {
             // As much room right of it as left.
-            assert!(at.x + at.width <= width - at.x, "{width}: {at:?}");
+            assert!(room_on_the_right(*at, at.x, width), "{width}: {at:?}");
         }
     }
 }

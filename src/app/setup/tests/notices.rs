@@ -1,6 +1,7 @@
 //! What stands above the pages of the setup, and what waits while it is open.
 
 use super::*;
+use crate::app::drawn::room_on_the_right;
 use crate::app::leaving::tests::exits;
 use crate::app::leaving::{Change, Leaving, LeavingMsg};
 
@@ -35,6 +36,9 @@ pub(super) async fn pages(computer: &Computer) -> (EasyHarvest, [(SetupStep, &'s
     (app, pages)
 }
 
+/// The width of the card of the setup.
+pub(crate) const CARD: f32 = 460.0;
+
 /// Where the number of the page starts and where its main button starts and ends.
 async fn sides(app: &EasyHarvest, size: iced::Size, button: &str) -> [f32; 3] {
     let drawn = draw(app.view(iced::window::Id::unique()), size).await;
@@ -43,10 +47,11 @@ async fn sides(app: &EasyHarvest, size: iced::Size, button: &str) -> [f32; 3] {
         .iter()
         .find(|(text, _)| text.starts_with("Step "));
     let number = number.unwrap().1;
+    let card = drawn.card("Step ", size.width);
+    assert_eq!(card.width, CARD, "{button} {size:?}: {card:?}");
     let main = *drawn.buttons(button).last().unwrap();
-    // The card has as much room left of the number as right of the button, or more.
     assert!(
-        main.x + main.width <= size.width - number.x + 0.5,
+        room_on_the_right(main, number.x, size.width),
         "{button} {size:?}: {number:?} {main:?}"
     );
     [number.x, main.x, main.x + main.width]

@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::drawn::{drawn_on, shown};
+use crate::app::drawn::{draw, drawn_on, shown};
 use crate::app::harvest_stub::{Log, NO_ANSWER, Request, messages, run, stub};
 use crate::app::{NavMsg, Page, SettingsMsg, SetupMsg, SetupStep};
 use easy_harvest_core::state::settings::Settings;
@@ -289,7 +289,11 @@ async fn every_button_of_the_setup_can_be_reached_with_many_accounts() {
     case.submit().await;
     let window = iced::Size::new(480.0, 480.0);
     let view = case.app.view(iced::window::Id::unique());
-    let texts = drawn_on(view, window).await.0;
+    let drawn = draw(view, window).await;
+    // The card of the setup keeps its width of 460.
+    let card = drawn.card("Test chamber 12", window.width);
+    assert_eq!(card.width, 460.0, "{card:?}");
+    let texts = drawn.texts;
     let find = |part: &str| texts.iter().find(|(text, _)| text.contains(part));
     let (last, back) = (find("Test chamber 12"), find("Back"));
     let (last, back) = (last.unwrap().1, back.unwrap().1);

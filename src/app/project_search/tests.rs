@@ -1,4 +1,4 @@
-use super::super::drawn::{draw, shown};
+use super::super::drawn::{draw, room_on_the_right, shown};
 use super::super::harvest_stub::{NOBODY, assignment, connected};
 use super::super::{Message, NavMsg, Page, ProjectTrackingMsg, SettingsMsg};
 use super::*;
@@ -171,10 +171,7 @@ async fn the_field_is_emptied_by_its_cross_and_stands_beside_the_button() {
         assert!(cross.x + cross.width < add.x, "{texts:?}");
         // As much room beside the button as left of the field.
         let (_, field, _) = drawn.fields[0];
-        assert!(
-            add.x + add.width <= width - field.x + 0.5,
-            "{add:?} {field:?}"
-        );
+        assert!(room_on_the_right(add, field.x, width), "{add:?} {field:?}");
     }
 }
 
