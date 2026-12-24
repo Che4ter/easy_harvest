@@ -11,18 +11,11 @@ use serde_json::Value;
 use super::StoreError;
 use super::io::{self, CorruptFile, LoadProblem};
 use super::merge::merge;
-use easy_harvest_core::time::Date;
 
 /// A store kept in one JSON file of the data folder.
 pub trait Stored: Serialize + DeserializeOwned + Default {
     /// The file's name in the data folder.
     const FILE_NAME: &'static str;
-
-    /// The store read from the format of an older version, if `text` is in one; `today` is the
-    /// day the store was loaded.
-    fn from_old_format(_text: &str, _today: Option<Date>) -> Option<Self> {
-        None
-    }
 }
 
 /// A store together with what its file held when this session last read or wrote it.
@@ -33,7 +26,6 @@ pub trait Stored: Serialize + DeserializeOwned + Default {
 pub struct Tracked<T> {
     value: T,
     seen: Seen,
-    today: Option<Date>,
 }
 
 /// What a file held when this session last read or wrote it.
@@ -75,7 +67,6 @@ impl<T: Stored> From<T> for Tracked<T> {
         Self {
             value,
             seen: Seen::of(&T::default()),
-            today: None,
         }
     }
 }
@@ -83,14 +74,10 @@ impl<T: Stored> From<T> for Tracked<T> {
 impl<T: Stored> Tracked<T> {
     /// Load the store from its file in `data_dir`, or the empty store when the file is missing
     /// or cannot be used; the second value says why it cannot.
-    pub(crate) fn load(data_dir: &Path, today: Option<Date>) -> (Self, Option<LoadProblem>) {
-        let empty = Self {
-            today,
-            ..Self::default()
-        };
-        match Self::load_existing(data_dir, today) {
-            Ok(found) => (found.unwrap_or(empty), None),
-            Err(problem) => (empty, Some(problem)),
+    pub(crate) fn load(data_dir: &Path) -> (Self, Option<LoadProblem>) {
+        match Self::load_existing(data_dir) {
+            Ok(found) => (found.unwrap_or_default(), None),
+            Err(problem) => (Self::default(), Some(problem)),
         }
     }
 
@@ -99,17 +86,13 @@ impl<T: Stored> Tracked<T> {
     /// # Errors
     ///
     /// - Returns the [`LoadProblem`] when the file exists but cannot be used.
-    pub(crate) fn load_existing(
-        data_dir: &Path,
-        today: Option<Date>,
-    ) -> Result<Option<Self>, LoadProblem> {
+    pub(crate) fn load_existing(data_dir: &Path) -> Result<Option<Self>, LoadProblem> {
         let path = data_dir.join(T::FILE_NAME);
-        match read_file(&path, |text| T::from_old_format(text, today)) {
+        match read_file::<T>(&path) {
             Ok(File::Missing) => Ok(None),
             Ok(File::Found(_, value)) => Ok(Some(Self {
                 seen: Seen::of(&value),
                 value,
-                today,
             })),
             Ok(File::Corrupt(corrupt)) => Err(LoadProblem::Corrupt(corrupt)),
             Err(e) => {
@@ -146,8 +129,7 @@ impl<T: Stored> Tracked<T> {
     /// - [`StoreError::Write`] or [`StoreError::Serialize`] when the write failed.
     pub fn save(&mut self, data_dir: &Path) -> Result<Option<CorruptFile>, StoreError> {
         let path = data_dir.join(T::FILE_NAME);
-        let old_format = |text: &str| T::from_old_format(text, self.today);
-        let (value, corrupt) = write_changes(&path, &self.seen, &self.value, old_format)?;
+        let (value, corrupt) = write_changes(&path, &self.seen, &self.value)?;
         self.seen = Seen::of(&value);
         self.value = value;
         Ok(corrupt)
@@ -191,10 +173,7 @@ enum File<T> {
     Corrupt(CorruptFile),
 }
 
-fn read_file<T: Serialize + DeserializeOwned>(
-    path: &Path,
-    old_format: impl Fn(&str) -> Option<T>,
-) -> Result<File<T>, StoreError> {
+fn read_file<T: DeserializeOwned>(path: &Path) -> Result<File<T>, StoreError> {
     let Some(text) = io::read(path)? else {
         return Ok(File::Missing);
     };
@@ -202,10 +181,7 @@ fn read_file<T: Serialize + DeserializeOwned>(
         .and_then(|raw| serde_json::from_str(&text).map(|value| File::Found(raw, value)));
     Ok(match parsed {
         Ok(found) => found,
-        Err(e) => match old_format(&text) {
-            Some(value) => File::Found(serde_json::to_value(&value).unwrap_or_default(), value),
-            None => File::Corrupt(io::back_up_corrupt(path, &text, &e)),
-        },
+        Err(e) => File::Corrupt(io::back_up_corrupt(path, &text, &e)),
     })
 }
 
@@ -215,7 +191,6 @@ pub(crate) fn write_changes<T: Serialize + DeserializeOwned>(
     path: &Path,
     seen: &Seen,
     mine: &T,
-    old_format: impl Fn(&str) -> Option<T>,
 ) -> Result<(T, Option<CorruptFile>), StoreError> {
     let folder = path.parent().unwrap_or(path);
     if !folder.is_dir() {
@@ -227,7 +202,7 @@ pub(crate) fn write_changes<T: Serialize + DeserializeOwned>(
         path: path.to_path_buf(),
         source,
     };
-    let (text, corrupt) = match read_file(path, old_format)? {
+    let (text, corrupt) = match read_file::<T>(path)? {
         File::Missing => (io::to_json(path, mine)?, None),
         File::Corrupt(corrupt) if corrupt.backup.is_none() => {
             return Err(StoreError::NoBackup {
@@ -258,7 +233,7 @@ mod tests {
     type Store = Tracked<OvertimeAdjustmentStore>;
 
     fn load(dir: &Path) -> Store {
-        Store::load(dir, None).0
+        Store::load(dir).0
     }
 
     fn add(store: &mut Store, reason: &str) {
@@ -343,7 +318,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(OvertimeAdjustmentStore::FILE_NAME);
         std::fs::write(&path, [0xff, 0xfe]).unwrap();
-        let (mut store, problem) = Store::load(dir.path(), None);
+        let (mut store, problem) = Store::load(dir.path());
         assert!(matches!(problem, Some(LoadProblem::Unreadable(_))));
         add(&mut store, "mine");
         let err = store.save(dir.path()).unwrap_err();

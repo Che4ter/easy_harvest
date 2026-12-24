@@ -2639,12 +2639,7 @@ fn managed_gen_survives_projects_state_rebuild() {
     // rebuilt (disconnect, data folder change); the generation must not
     // restart, or that stale result could match a later load.
     app.managed_budgets_gen = 3;
-    app.project_tracking = ProjectTrackingPageState::new(
-        dir.path(),
-        2026,
-        easy_harvest_core::time::Date::new(2026, 6, 15).unwrap(),
-    )
-    .0;
+    app.project_tracking = ProjectTrackingPageState::new(dir.path(), 2026).0;
     assert_eq!(app.managed_budgets_gen, 3);
 
     app.managed_budgets_gen += 1;

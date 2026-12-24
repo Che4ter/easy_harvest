@@ -211,7 +211,7 @@ pub(super) fn load_startup_stores(
     let (templates, problem) = easy_harvest_store::templates::load(&settings.data_dir);
     problems.extend(problem);
     let (project_tracking, problem) =
-        ProjectTrackingPageState::new(&settings.data_dir, today.year(), today);
+        ProjectTrackingPageState::new(&settings.data_dir, today.year());
     problems.extend(problem);
     let (overtime_adjustments, problem) =
         easy_harvest_store::overtime_adjustments::load(&settings.data_dir);

@@ -19,9 +19,6 @@
 //! - `Settings::data_dir` and `Settings::autostart` are runtime-only (`serde(skip)`).
 //! - `store::settings::load` inserts a zeroed carryover entry for the year of `first_work_day` when
 //!   none exists; the fixture already holds one, so it is byte-stable.
-//! - A legacy `project_budgets.json` is rewritten in the year-keyed format, under the year
-//!   of the migration (current local year); its `start_date` and `created_at` are dropped.
-//!   Covered by `legacy_project_budgets_migrate_to_the_year_keyed_format`.
 //! - Maps keyed by year (`carryover`, `years`) are `BTreeMap`s, so keys are written in
 //!   ascending order and a file with several keys is byte-stable. The fixtures hold two keys
 //!   per map.
@@ -56,10 +53,6 @@ use serde::de::DeserializeOwned;
 
 fn fixture_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/persisted")
-}
-
-fn legacy_fixture_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/persisted_legacy")
 }
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -204,28 +197,6 @@ const PROJECT_BUDGETS: &str = r#"{
   }
 }"#;
 
-/// The format before budgets were keyed by year; read by `store::project_budgets::load` only.
-const LEGACY_PROJECT_BUDGETS: &str = r#"{
-  "next_id": 3,
-  "budgets": [
-    {
-      "id": 1,
-      "name": "Budget A",
-      "budget_hours": 120.5,
-      "project_ids": [1001, 1002],
-      "task_ids": [2001],
-      "start_date": "2025-01-01",
-      "created_at": "2025-01-01T08:00:00Z"
-    },
-    {
-      "id": 2,
-      "name": "Budget B",
-      "budget_hours": 40.0,
-      "project_ids": [1003]
-    }
-  ]
-}"#;
-
 const TRACKING_LAYOUT: &str = r#"{
   "order": [
     { "kind": "Harvest", "id": 1001 },
@@ -365,10 +336,6 @@ fn generate_persisted_fixtures() {
         serde_json::to_string_pretty(&bootstrap).unwrap(),
     )
     .unwrap();
-
-    let legacy = legacy_fixture_dir();
-    fs::create_dir_all(&legacy).unwrap();
-    fs::write(legacy.join("project_budgets.json"), LEGACY_PROJECT_BUDGETS).unwrap();
 }
 
 #[test]
@@ -438,8 +405,7 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     store!(templates, "templates.json");
     store!(overtime_adjustments, "overtime_adjustments.json");
     if src.join("project_budgets.json").exists() {
-        let today = easy_harvest_core::time::Date::new(2026, 12, 31).unwrap();
-        let (mut value, backup) = easy_harvest_store::project_budgets::load(src, today);
+        let (mut value, backup) = easy_harvest_store::project_budgets::load(src);
         note_corrupt("project_budgets.json", backup.is_some(), &mut bad);
         value.save(out).unwrap();
     }
@@ -629,36 +595,6 @@ fn legacy_holiday_days_is_read_and_dropped() {
     easy_harvest_store::settings::save(&settings).unwrap();
     let rewritten = fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(!rewritten.contains("\"holiday_days\""));
-}
-
-#[test]
-fn legacy_project_budgets_migrate_to_the_year_keyed_format() {
-    let work = tempfile::tempdir().unwrap();
-    copy_tree(&legacy_fixture_dir(), work.path());
-
-    let (mut store, backup) = easy_harvest_store::project_budgets::load(
-        work.path(),
-        easy_harvest_core::time::Date::new(2026, 12, 31).unwrap(),
-    );
-    assert!(backup.is_none());
-    assert_eq!(store.next_id, 3);
-    // The migration files the budgets under the year of `today`.
-    assert_eq!(store.years.keys().copied().collect::<Vec<_>>(), [2026]);
-    let budgets = store.years.values().next().unwrap();
-    assert_eq!(budgets.len(), 2);
-    assert_eq!(budgets[0].name, "Budget A");
-    assert_eq!(budgets[0].budget_hours.to_bits(), 120.5f64.to_bits());
-    assert_eq!(budgets[0].project_ids, [1001, 1002]);
-    assert_eq!(budgets[0].task_ids, [2001]);
-    assert_eq!(budgets[1].task_ids, Vec::<i64>::new());
-
-    store.save(work.path()).unwrap();
-    let rewritten: serde_json::Value =
-        serde_json::from_slice(&fs::read(work.path().join("project_budgets.json")).unwrap())
-            .unwrap();
-    assert!(rewritten.get("budgets").is_none());
-    assert!(rewritten["years"].is_object());
-    assert!(!rewritten.to_string().contains("start_date"));
 }
 
 #[test]

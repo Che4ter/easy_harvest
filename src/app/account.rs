@@ -335,7 +335,7 @@ impl EasyHarvest {
             };
             (empty, Vec::new())
         } else {
-            ProjectTrackingPageState::new(&self.settings.data_dir, cur_year, cur_today)
+            ProjectTrackingPageState::new(&self.settings.data_dir, cur_year)
         };
         self.project_tracking = project_tracking;
         *self.bookings = self.bookings.for_next_account();

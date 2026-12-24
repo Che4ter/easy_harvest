@@ -13,7 +13,7 @@ impl Stored for ProjectTrackingLayout {
 /// Load the layout from `project_tracking_layout.json` in `data_dir`, or empty ones when the file is missing or
 /// cannot be used; the second value says why it cannot.
 pub fn load(data_dir: &Path) -> (Tracked<ProjectTrackingLayout>, Option<LoadProblem>) {
-    Tracked::load(data_dir, None)
+    Tracked::load(data_dir)
 }
 
 #[cfg(test)]

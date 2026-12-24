@@ -13,7 +13,7 @@ impl Stored for Favorites {
 /// Load the favorites from `favorites.json` in `data_dir`, or empty ones when the file is missing or
 /// cannot be used; the second value says why it cannot.
 pub fn load(data_dir: &Path) -> (Tracked<Favorites>, Option<LoadProblem>) {
-    Tracked::load(data_dir, None)
+    Tracked::load(data_dir)
 }
 
 #[cfg(test)]

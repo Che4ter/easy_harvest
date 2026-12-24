@@ -28,7 +28,7 @@ pub enum HistoryFile {
 /// Do not save it: [`Tracked::save`] replaces a corrupt file after a backup, and the history
 /// would be gone from the app without a word.
 pub fn load(data_dir: &Path) -> (Tracked<PensumHistory>, HistoryFile) {
-    match Tracked::load_existing(data_dir, None) {
+    match Tracked::load_existing(data_dir) {
         Ok(Some(history)) => (history, HistoryFile::Found),
         Ok(None) => (Tracked::default(), HistoryFile::Missing),
         Err(problem) => (Tracked::default(), HistoryFile::Unusable(problem)),

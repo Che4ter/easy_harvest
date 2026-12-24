@@ -753,7 +753,7 @@ impl EasyHarvest {
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
             bookings: Box::default(),
-            project_tracking: ProjectTrackingPageState::new(data_dir, today.year(), today).0,
+            project_tracking: ProjectTrackingPageState::new(data_dir, today.year()).0,
             team_settings,
             team: TeamPageState::new(),
             date_picker: DatePickerState::new(today),
