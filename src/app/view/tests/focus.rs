@@ -26,28 +26,54 @@ type Change<'a> = &'a dyn Fn(&mut EasyHarvest, bool);
 const CARRYOVER_NOTE: &str = "Carryover is not up to date";
 const ELSEWHERE: &str = "The Harvest account was changed on another computer. Connect here too.";
 
-/// Types into the field that shows `field`, lets `change(app, true)` bring a part, which says
-/// `part` unless that is empty, types, takes it back with `change(app, false)` and types again.
-/// What went wrong, if a letter did not arrive.
+/// How to see that a part is there.
+#[derive(Clone, Copy, Debug)]
+enum Sign<'a> {
+    Says(&'a str),
+    /// The card with this heading has left the top of the settings for its place further down.
+    Lower(&'a str),
+}
+
+impl Sign<'_> {
+    fn is_in(self, texts: &[String]) -> bool {
+        let place = |wanted: &str| {
+            let found = texts.iter().position(|t| t == wanted);
+            found.unwrap_or_else(|| panic!("no {wanted}: {texts:?}"))
+        };
+        match self {
+            Self::Says(part) => texts.iter().any(|t| t.contains(part)),
+            Self::Lower(heading) => place(heading) > place("Work Profile"),
+        }
+    }
+}
+
+impl<'a> From<&'a str> for Sign<'a> {
+    fn from(part: &'a str) -> Self {
+        Self::Says(part)
+    }
+}
+
+/// Types into the field that shows `field`, lets `change(app, true)` bring a part, to be seen by
+/// `sign`, types, takes it back with `change(app, false)` and types again. What went wrong, if a
+/// letter did not arrive.
 async fn typing_goes_on(
     case: &str,
     app: &mut EasyHarvest,
     field: &str,
-    part: &str,
+    sign: impl Into<Sign<'_>>,
     change: impl Fn(&mut EasyHarvest, bool),
 ) -> Option<String> {
+    let sign = sign.into();
     let mut window = Typing::new().await;
-    let is_shown = async |app: &EasyHarvest| shown(app).await.iter().any(|t| t.contains(part));
+    let is_shown = async |app: &EasyHarvest| sign.is_in(&shown(app).await);
     window.click_into(app, field);
     let mut typed = field.to_owned();
     for (letter, is_there) in [("7", None), ("8", Some(true)), ("9", Some(false))] {
         if let Some(is_there) = is_there {
             change(app, is_there);
-            if !part.is_empty() {
-                assert_eq!(is_shown(app).await, is_there, "{case}: {part}");
-            }
-        } else if !part.is_empty() {
-            assert!(!is_shown(app).await, "{case}: {part} is there already");
+            assert_eq!(is_shown(app).await, is_there, "{case}: {sign:?}");
+        } else {
+            assert!(!is_shown(app).await, "{case}: {sign:?} is there already");
         }
         window.type_letter(app, letter);
         typed.push_str(letter);
@@ -236,12 +262,16 @@ async fn typing_goes_on_when_a_section_of_the_settings_comes_or_moves() {
     };
     let lead = |app: &mut EasyHarvest, is_there: bool| app.settings.team_lead_mode = is_there;
     let hint = "You have Harvest Administrator access";
-    let parts: [(&str, &str, Change); 5] = [
-        ("account elsewhere", ELSEWHERE, &elsewhere),
-        ("task chosen", "", &task),
-        ("address known", "", &address),
-        ("admin", hint, &admin),
-        ("team lead", "No team members yet.", &lead),
+    let parts: [(&str, Sign, Change); 5] = [
+        ("account elsewhere", ELSEWHERE.into(), &elsewhere),
+        ("task chosen", Sign::Lower("Vacation task"), &task),
+        (
+            "address known",
+            Sign::Lower("Harvest Web Address"),
+            &address,
+        ),
+        ("admin", hint.into(), &admin),
+        ("team lead", "No team members yet.".into(), &lead),
     ];
     let mut wrong = Vec::new();
     for (field, name) in [("43", "weekly hours"), ("/aperture", "folder")] {
