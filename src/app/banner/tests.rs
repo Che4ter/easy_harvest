@@ -369,7 +369,9 @@ fn a_failure_that_comes_again_is_one_line() {
 fn the_same_note_of_a_later_split_is_no_new_line() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
-    std::fs::write(dir.path().join("work_days"), "not a folder").unwrap();
+    // A folder where the month file belongs cannot be read, on any system. Windows counts a file
+    // where "work_days" belongs as a missing month.
+    std::fs::create_dir_all(dir.path().join("work_days").join("2025-01.json")).unwrap();
     for day in 1..=2 {
         app.clock = at(NOON + day * 86_400);
         drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
