@@ -196,24 +196,21 @@ impl EasyHarvest {
         is_settings_saved && is_team_saved
     }
 
-    /// The history stays right, so the old field gets its pensum back.
+    /// The history stays right, so the old field gets its pensum back. The question stays until
+    /// that is saved.
     pub(super) fn ignore_outside(&mut self, who: Person) {
         if self.pensum_changed_outside(who).is_none() || !self.is_still_in_team_or_warn(who) {
             return;
         }
         let share = self.pensum_today(who).share();
-        match who {
+        let is_saved = match who {
             Person::Own => {
-                self.settings.work_percentage = share;
-                self.save_settings_or_warn();
+                self.change_settings_or_warn(|settings| settings.work_percentage = share)
             }
-            Person::Member(id) => {
-                if let Some(member) = self.team_settings.member_mut(id) {
-                    member.work_percentage = share;
-                }
-                self.save_team_or_warn();
-            }
+            Person::Member(id) => self.change_member(id, |member| member.work_percentage = share),
+        };
+        if is_saved {
+            self.bring_pensum_up_to_date(|_, _| {});
         }
-        self.bring_pensum_up_to_date(|_, _| {});
     }
 }

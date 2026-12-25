@@ -361,8 +361,7 @@ impl EasyHarvest {
 
     /// Hides the admin hint for good and saves the settings.
     fn on_settings_dismiss_admin_hint(&mut self) -> Task<Message> {
-        self.settings.admin_hint_dismissed = true;
-        self.save_settings_or_warn();
+        self.change_settings_or_warn(|settings| settings.admin_hint_dismissed = true);
         Task::none()
     }
 
@@ -506,8 +505,10 @@ impl EasyHarvest {
 
     /// Toggles team-lead mode, saves the settings and drops the cached project-tracking entries.
     fn on_settings_team_lead_mode_toggle(&mut self) -> Task<Message> {
-        self.settings.team_lead_mode = !self.settings.team_lead_mode;
-        self.save_settings_or_warn();
+        let is_on = !self.settings.team_lead_mode;
+        if !self.change_settings_or_warn(|settings| settings.team_lead_mode = is_on) {
+            return Task::none();
+        }
         self.drop_entries_of_old_team();
         self.follow_team_lead_mode()
     }

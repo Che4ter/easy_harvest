@@ -283,12 +283,12 @@ impl EasyHarvest {
     }
 
     pub(super) fn on_test_versions_toggled(&mut self, on: bool) -> Task<Message> {
-        self.settings.update_channel = if on {
+        let channel = if on {
             UpdateChannel::Test
         } else {
             UpdateChannel::Stable
         };
-        self.save_settings_or_warn();
+        self.change_settings_or_warn(|settings| settings.update_channel = channel);
         Task::none()
     }
 

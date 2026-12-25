@@ -480,7 +480,8 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn change_member(&mut self, id: i64, change: impl FnOnce(&mut TeamMember)) -> bool {
+    /// [`Self::change_store`] for one member of the team.
+    pub(super) fn change_member(&mut self, id: i64, change: impl FnOnce(&mut TeamMember)) -> bool {
         self.change_team_settings(|team| {
             if let Some(member) = team.member_mut(id) {
                 change(member);

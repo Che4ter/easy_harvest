@@ -509,3 +509,33 @@ fn the_ways_out_clear_only_their_own_lines() {
     assert!(app.has_usable_history());
     assert_eq!(lines(&app), ["One", "Two"]);
 }
+
+/// The question stays until its answer is saved.
+#[test]
+fn a_pensum_of_an_older_version_is_not_ignored_without_a_save() {
+    for (who, name) in [(Person::Own, "settings.json"), (SAM, "team_settings.json")] {
+        let dir = old_folder();
+        drop(started(dir.path()));
+        edit(dir.path(), name, |file| {
+            let of_person = match who {
+                Person::Own => file,
+                Person::Member(_) => &mut file["members"][0],
+            };
+            of_person["work_percentage"] = 0.6.into();
+        });
+        let mut app = started(dir.path());
+        let contents = read(dir.path(), name);
+        std::fs::remove_file(dir.path().join(name)).unwrap();
+        std::fs::create_dir(dir.path().join(name)).unwrap();
+        send(&mut app, Message::Pensum(PensumMsg::IgnoreOutside(who)));
+        assert_eq!(app.pensum_changed_outside(who), Some(pct(60.0)), "{name}");
+        let banner = app.notices.text().unwrap();
+        assert!(banner.contains("Failed to save "), "{banner}");
+
+        std::fs::remove_dir(dir.path().join(name)).unwrap();
+        std::fs::write(dir.path().join(name), contents).unwrap();
+        send(&mut app, Message::Pensum(PensumMsg::IgnoreOutside(who)));
+        assert_eq!(app.pensum_changed_outside(who), None, "{name}");
+        assert_eq!(app.notices.text(), None, "{name}");
+    }
+}

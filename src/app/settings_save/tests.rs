@@ -233,3 +233,83 @@ fn the_log_does_not_quote_a_damaged_file() {
     assert!(log.contains("settings.json"), "{log}");
     assert!(!log.contains("private"), "{log}");
 }
+
+/// Everything on the settings page that is saved with one click.
+fn switches() -> Vec<Message> {
+    vec![
+        Message::Settings(SettingsMsg::TeamLeadModeToggle),
+        Message::Settings(SettingsMsg::DismissAdminHint),
+        Message::Settings(SettingsMsg::HolidayTaskToggle(7)),
+        Message::Settings(SettingsMsg::HolidayTaskToggle(8)),
+        Message::Settings(SettingsMsg::SaveWebAddress),
+        Message::TestVersionsToggled(true),
+    ]
+}
+
+/// The app of [`started`] with vacation task 7 and a new web address typed.
+fn with_typed_address(dir: &Path) -> EasyHarvest {
+    let mut app = started(dir);
+    app.settings.holiday_task_ids = vec![7];
+    app.settings_form.web_address_input = "aperture".into();
+    app.settings_form.holiday_task_query = "Cake".into();
+    app
+}
+
+/// The page shows what the file holds, whether its write failed or it could not be read before.
+#[test]
+fn a_switch_that_could_not_be_saved_jumps_back() {
+    for is_known in [true, false] {
+        for message in switches() {
+            let name = format!("{message:?}, {is_known}");
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("settings.json");
+            if !is_known {
+                std::fs::create_dir(&file).unwrap();
+            }
+            let mut app = with_typed_address(dir.path());
+            if is_known {
+                std::fs::create_dir(&file).unwrap();
+            }
+            let before = serde_json::to_value(&app.settings).unwrap();
+            drop(app.update(message.clone()));
+            let after = serde_json::to_value(&app.settings).unwrap();
+            assert_eq!(after, before, "{name}");
+            let banner = app.notices.text().unwrap();
+            let told = if is_known {
+                "Failed to save settings: "
+            } else {
+                SETTINGS_UNREADABLE
+            };
+            assert!(banner.contains(told), "{name}: {banner}");
+            assert_eq!(app.settings_form.web_address_input, "aperture", "{name}");
+            assert_eq!(app.settings_form.holiday_task_query, "Cake", "{name}");
+
+            if is_known {
+                std::fs::remove_dir(&file).unwrap();
+                drop(app.update(message));
+                let saved = easy_harvest_store::settings::load(dir.path()).0;
+                assert_ne!(serde_json::to_value(&saved).unwrap(), before, "{name}");
+                assert_eq!(app.notices.text().as_deref(), Some("earlier"), "{name}");
+            }
+        }
+    }
+}
+
+/// The app has to go on with it, and the next save writes it.
+#[test]
+fn what_the_app_has_learned_stays_when_it_could_not_be_saved() {
+    use crate::app::UnsubmittedMsg;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started(dir.path());
+    let file = dir.path().join("settings.json");
+    std::fs::create_dir(&file).unwrap();
+    let address = "https://aperture.harvestapp.com";
+    let found = UnsubmittedMsg::CompanyLoaded(Ok(address.into()));
+    drop(app.update(Message::Unsubmitted(found)));
+    send(&mut app, SettingsMsg::DismissAdminHint);
+    assert_eq!(app.settings.harvest_web_address.as_deref(), Some(address));
+    std::fs::remove_dir(&file).unwrap();
+    send(&mut app, SettingsMsg::DismissAdminHint);
+    let saved = easy_harvest_store::settings::load(dir.path()).0;
+    assert_eq!(saved.harvest_web_address.as_deref(), Some(address));
+}
