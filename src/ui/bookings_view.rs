@@ -232,7 +232,7 @@ fn found<'a>(
         content = content.push(nothing_listed(state));
     }
     if page.listing.bookings > page.shown {
-        let more = outline_btn("Show more", Ground::Card).on_press(message(BookingsMsg::ShowMore));
+        let more = outline_btn("Show more", Ground::Page).on_press(message(BookingsMsg::ShowMore));
         content = content.push(container(more).center_x(Length::Fill));
     }
     content
@@ -294,7 +294,7 @@ fn with_button<'a>(
 ) -> Element<'a, Message> {
     row![
         column(lines).spacing(SMALL_GAP).width(Length::Fill),
-        outline_btn(label, Ground::Card).on_press(pressed),
+        outline_btn(label, Ground::Page).on_press(pressed),
     ]
     .spacing(COLUMN_GAP)
     .align_y(Alignment::Center)
