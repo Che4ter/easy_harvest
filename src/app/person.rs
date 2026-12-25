@@ -5,11 +5,13 @@ use std::collections::BTreeMap;
 
 use super::EasyHarvest;
 use super::pensum::{old_carryover, old_percentage};
-use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
+use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, effective_holiday_days};
+use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::pensum_history::{Carried, ComputedCarryover};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
+use easy_harvest_core::stats::YearBalanceInput;
 use easy_harvest_core::time::Date;
 
 #[cfg(test)]
@@ -41,6 +43,25 @@ pub(super) struct YearInputs {
 }
 
 impl YearInputs {
+    /// What the balance of the year up to `as_of` is calculated from.
+    pub(super) fn balance_input<'a>(
+        &'a self,
+        entries: &'a [TimeEntry],
+        public_holidays: &'a [PublicHoliday],
+        as_of: Date,
+    ) -> YearBalanceInput<'a> {
+        YearBalanceInput {
+            entries,
+            year: self.year,
+            effective_start: self.first_work_day,
+            hours: &self.hours,
+            public_holidays,
+            carryover_hours: self.carried.overtime_hours,
+            manual_adjustments_hours: self.adjustments,
+            as_of,
+        }
+    }
+
     /// The vacation entitlement of the year with the carried and the extra days.
     pub(super) fn total_holiday_days(&self) -> f64 {
         effective_holiday_days(

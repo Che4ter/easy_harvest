@@ -7,6 +7,7 @@ use crate::app::harvest_stub::{
 use crate::app::{
     AccountRequest, BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg,
     Page, ProjectTrackingMsg, SaveError, SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
+    YearOverview,
 };
 use crate::app::{Notices, Topic};
 use easy_harvest_core::pensum::{PensumChange, Percentage};
@@ -50,8 +51,9 @@ const CAUSES: [Cause; 11] = [
     ("Could not load the overtime: ", |app, r| {
         let inputs = app.year_inputs(crate::app::Person::Own, 2025).unwrap();
         let (balance, _) =
-            crate::app::tasks::year_balance_and_holidays(&[], 2025, app.now.date(), &inputs);
-        let answer = r.map(|()| (balance, Vec::new()));
+            crate::app::tasks::year_balance_and_holidays(&[], app.now.date(), &inputs);
+        let months = Vec::new();
+        let answer = r.map(|()| YearOverview { balance, months });
         let answer = answer.map_err(YearError::Load);
         Message::Stats(StatsMsg::Loaded(answer))
     }),

@@ -3,11 +3,10 @@
 
 use super::{
     AccountRequest, EasyHarvest, EntryMsg, HarvestClient, Message, Page, Person, ProjectAssignment,
-    StatsMsg, Task, TeamMsg, TimeEntry, VacationMsg, YearBalance,
+    StatsMsg, Task, TeamMsg, TimeEntry, VacationMsg, YearOverview,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
-use easy_harvest_core::stats::MonthSummary;
 use iced::futures::StreamExt;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -238,9 +237,6 @@ pub(super) fn answer_to(app: &EasyHarvest, kind: AccountRequest, answer: Message
     Message::Answer(kind, number, Box::new(answer))
 }
 
-/// The figures of the Overtime page: the balance and the months.
-pub(super) type YearFigures = (YearBalance, Vec<MonthSummary>);
-
 /// Presses the arrows of the Overtime page until it shows `year`. Each press closes the lists and
 /// asks for the entries of the next year.
 pub(super) fn show_overtime_of(app: &mut EasyHarvest, year: i32) {
@@ -256,15 +252,15 @@ pub(super) fn show_overtime_of(app: &mut EasyHarvest, year: i32) {
 }
 
 /// Harvest answers the request of the Overtime page that runs: these are the figures of the year.
-pub(super) fn overtime_arrives(app: &mut EasyHarvest, figures: YearFigures) {
+pub(super) fn overtime_arrives(app: &mut EasyHarvest, figures: YearOverview) {
     let answer = Message::Stats(StatsMsg::Loaded(Ok(figures)));
     let answer = answer_to(app, AccountRequest::Overtime, answer);
     drop(app.update(answer));
 }
 
 /// The figures the Overtime page shows, before they are rounded; `None` while it loads as well.
-pub(super) fn shown_year(app: &EasyHarvest) -> Option<YearFigures> {
-    let figures = app.year_balance.clone().zip(app.month_summaries.clone());
+pub(super) fn shown_year(app: &EasyHarvest) -> Option<YearOverview> {
+    let figures = app.year_figures.clone();
     figures.filter(|_| !app.is_loading(&Page::Stats))
 }
 

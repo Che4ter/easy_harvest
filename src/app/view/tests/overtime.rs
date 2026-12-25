@@ -4,7 +4,7 @@ use super::not_loaded::opened;
 use crate::app::drawn::shown;
 use crate::app::harvest_stub::overtime_arrives;
 use crate::app::{Page, YearBalance};
-use easy_harvest_core::stats::{MonthSummary, PeriodStats};
+use easy_harvest_core::stats::{MonthSummary, PeriodStats, YearOverview};
 
 /// The sum of no entries is -0.0.
 #[tokio::test]
@@ -31,7 +31,8 @@ async fn a_year_without_entries_shows_nothing_with_a_minus() {
         expected_hours: 8.2,
         balance_hours: -8.2,
     };
-    overtime_arrives(&mut app, (balance, vec![january]));
+    let months = vec![january];
+    overtime_arrives(&mut app, YearOverview { balance, months });
     let texts = shown(&app).await;
     assert!(!texts.iter().any(|text| text == "-0.00h"), "{texts:?}");
     let zeros = texts.iter().filter(|text| *text == "0.00h").count();

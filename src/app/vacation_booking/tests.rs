@@ -494,7 +494,7 @@ async fn a_range_with_a_half_holiday_counts_half_a_day_less_and_leaves_no_balanc
         .collect();
 
     let inputs = app.year_inputs(Person::Own, 2026).unwrap();
-    let (balance, holidays) = year_balance_and_holidays(&entries, 2026, d("2026-12-28"), &inputs);
+    let (balance, holidays) = year_balance_and_holidays(&entries, d("2026-12-28"), &inputs);
     assert!(balance.period.balance_hours.abs() < 1e-9, "{balance:?}");
     assert!((holidays.days_taken - 2.5).abs() < 1e-9, "{holidays:?}");
     let remaining = holidays.total_days - 2.5;
@@ -503,7 +503,7 @@ async fn a_range_with_a_half_holiday_counts_half_a_day_less_and_leaves_no_balanc
         "{holidays:?}"
     );
     // The whole year, as the carryover into the next one counts it.
-    let (balance, holidays) = year_balance_and_holidays(&entries, 2026, d("2026-12-31"), &inputs);
+    let (balance, holidays) = year_balance_and_holidays(&entries, d("2026-12-31"), &inputs);
     let missing = -8.2 * 2.5; // 29 and 30 December and half of the 31st
     assert!(
         (balance.total_balance - missing).abs() < 1e-9,

@@ -374,8 +374,7 @@ impl EasyHarvest {
         self.overtime_adj_form = None;
         self.vacation.form = None;
         self.entries.clear();
-        self.year_balance = None;
-        self.month_summaries = None;
+        self.year_figures = None;
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;
@@ -523,16 +522,8 @@ impl EasyHarvest {
             return Task::none();
         }
         self.close_delete_question(Person::Member(id), ListEntry::Adjustment(adj_id));
-        let years = self
-            .team_settings
-            .member(id)
-            .map(|m| &m.overtime_adjustments.years);
-        let found = years
-            .into_iter()
-            .flatten()
-            .rev()
-            .find_map(|(&year, all)| all.iter().any(|a| a.id == adj_id).then_some(year));
-        let Some(year) = found else {
+        let member = self.team_settings.member(id);
+        let Some(year) = member.and_then(|m| m.overtime_adjustments.year_of(adj_id)) else {
             // Another computer deleted it.
             return Task::done(Message::Team(TeamMsg::Refresh));
         };

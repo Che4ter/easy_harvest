@@ -1,8 +1,8 @@
 use super::{
     AccountRequest, EasyHarvest, ListEntry, Message, OvertimeAdjustmentStore, Person, Task,
-    YearBalance,
 };
 use crate::app::Topic;
+use easy_harvest_core::stats::YearOverview;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed::{self, DayError};
 
@@ -86,7 +86,7 @@ pub(crate) enum StatsMsg {
     Refresh,
     YearPrev,
     YearNext,
-    Loaded(Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), YearError>),
+    Loaded(Result<YearOverview, YearError>),
     // Adjustment form
     ShowAdjForm,
     HideAdjForm,
@@ -127,16 +127,14 @@ impl EasyHarvest {
 
     /// Clears the cached statistics and reloads them.
     pub(super) fn on_stats_refresh(&mut self) -> Task<Message> {
-        self.year_balance = None;
-        self.month_summaries = None;
+        self.year_figures = None;
         self.load_stats()
     }
 
     /// Shows `year`, with nothing of the year before. The caller loads its statistics.
     pub(super) fn show_overtime_year(&mut self, year: i32) {
         self.overtime_year = year;
-        self.year_balance = None;
-        self.month_summaries = None;
+        self.year_figures = None;
         self.overtime_adj_form = None;
         self.account_requests.reads.stop(AccountRequest::Overtime);
     }
@@ -149,19 +147,15 @@ impl EasyHarvest {
     }
 
     /// Shows the loaded statistics.
-    fn on_stats_loaded(
-        &mut self,
-        result: Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), YearError>,
-    ) -> Task<Message> {
+    fn on_stats_loaded(&mut self, result: Result<YearOverview, YearError>) -> Task<Message> {
         // The banner has the notice about the history already, or gets it as it is elsewhere.
         if let (Err(YearError::NoHistory(_)), Some(notice)) = (&result, self.history_notice()) {
             self.notices.add(Topic::History, notice);
             return Task::none();
         }
         self.note_outcome(Topic::Overtime, "Could not load the overtime", &result);
-        if let Ok((balance, months)) = result {
-            self.year_balance = Some(balance);
-            self.month_summaries = Some(months);
+        if let Ok(figures) = result {
+            self.year_figures = Some(figures);
         }
         Task::none()
     }

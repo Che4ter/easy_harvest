@@ -104,7 +104,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `models` | serde types of the Harvest v2 API | `TimeEntry`, `User`, `ProjectAssignment` |
 | `holidays` | Swiss public holidays (Easter computus), the year carryover and the vacation entitlement | `PublicHoliday`, `swiss_public_holidays`, `YearCarryover`, `effective_holiday_days` |
 | `pensum` | the pensum with its dated changes, the hours it gives per date and the periods in which two of them differ (`changed_periods`), and the vacation still booked with earlier hours (`stale_bookings`) | `Percentage`, `Pensum`, `ChangedPeriod`, `WorkHours`, `StaleBooking`, `CorrectHours` |
-| `stats` | pure statistics over entries: periods, holidays, year to date, month and day summaries | `PeriodStats`, `HolidayStats`, `YearBalance`, `YearBalanceInput` |
+| `stats` | pure statistics over entries: periods, holidays, year to date and its months; `stats/overview.rs` holds what the app asks for, a year up to a date | `PeriodStats`, `HolidayStats`, `YearBalance`, `YearBalanceInput`, `YearOverview`, `year_overview` |
 | `unsubmitted` | pure detection of past weeks with unsubmitted time | `UnsubmittedWeek`, `banner_text` |
 | `budget_split` | budget hours per project and per person | `ManagedBudget`, `PersonSplit`, `Segment`, `compute_person_split` |
 | `bookings` | the bookings of projects as a list: by day, filtered, with the sums | `Booking`, `Filter`, `Listing` |

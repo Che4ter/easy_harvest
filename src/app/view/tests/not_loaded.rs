@@ -7,7 +7,7 @@ use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry_msg};
 use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, BillableMsg, EasyHarvest, EntryMsg, Message, NavMsg, Page, Person,
-    ProjectTrackingMsg, StatsMsg, TeamMsg, TimeEntry, VacationMsg,
+    ProjectTrackingMsg, StatsMsg, TeamMsg, TimeEntry, VacationMsg, YearOverview,
 };
 
 type Entries = Result<Vec<TimeEntry>, String>;
@@ -42,10 +42,10 @@ pub(super) fn billable(app: &EasyHarvest, entries: Entries) -> Message {
 pub(super) fn overtime(app: &EasyHarvest) -> Message {
     let who = app.shown_person();
     let inputs = app.year_inputs(who, 2025).unwrap();
-    let (balance, _) =
-        crate::app::tasks::year_balance_and_holidays(&[], 2025, app.now.date(), &inputs);
-    let answer = Message::Stats(StatsMsg::Loaded(Ok((balance, Vec::new()))));
-    answer_to(app, AccountRequest::Overtime, answer)
+    let (balance, _) = crate::app::tasks::year_balance_and_holidays(&[], app.now.date(), &inputs);
+    let months = Vec::new();
+    let answer = StatsMsg::Loaded(Ok(YearOverview { balance, months }));
+    answer_to(app, AccountRequest::Overtime, Message::Stats(answer))
 }
 
 fn says(texts: &[String], wanted: &str) -> bool {

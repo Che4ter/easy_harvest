@@ -7,7 +7,7 @@ use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::templates::{TemplateChoice, Templates};
-use easy_harvest_core::stats::YearBalance;
+use easy_harvest_core::stats::{YearBalance, YearOverview};
 use easy_harvest_core::time::{Date, LocalDateTime, Timestamp, Zone};
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_platform::{autostart, tray};
@@ -320,8 +320,7 @@ pub(crate) struct EasyHarvest {
     /// Request numbers and the age of the running entry's hours.
     pub booking: BookingState,
     pub work_day_store: WorkDayStore,
-    pub year_balance: Option<YearBalance>,
-    pub month_summaries: Option<Vec<easy_harvest_core::stats::MonthSummary>>,
+    pub year_figures: Option<YearOverview>,
     pub(crate) notices: Notices,
     /// Token storage problem (e.g. the token is only held for this session).
     /// Shown above the red banner and kept across page changes; cleared by a
@@ -520,8 +519,7 @@ impl EasyHarvest {
             entry_form: None,
             booking: BookingState::new(now_stamp),
             work_day_store: stores.work_day_store,
-            year_balance: None,
-            month_summaries: None,
+            year_figures: None,
             token_notice: None,
             old_token_notice: None,
             impersonating: None,
@@ -675,8 +673,7 @@ impl EasyHarvest {
             entry_form: None,
             booking: BookingState::new(now_stamp),
             work_day_store,
-            year_balance: None,
-            month_summaries: None,
+            year_figures: None,
             notices: Notices::default(),
             token_notice: None,
             old_token_notice: None,

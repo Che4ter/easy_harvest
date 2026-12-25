@@ -8,20 +8,23 @@ mod settings;
 use super::projects::{budget, manual_budget};
 use crate::app::drawn::draw;
 use crate::app::harvest_stub::{
-    NOBODY, answer_to, connected, entry, entry_json, entry_list, entry_msg, run, stub,
+    NOBODY, answer_to, connected, entry, entry_json, entry_list, entry_msg, overtime_arrives, run,
+    stub,
 };
 use crate::app::setup::{Balance, Since, UntilNow, Work};
 use crate::app::team::TeamMemberStats;
 use crate::app::tests::{team_member, zero_holiday_stats};
 use crate::app::{
     AccountRequest, BillableMsg, BookingsMsg, EasyHarvest, EntryMsg, ExtraVacationMsg, Message,
-    NavMsg, Page, Person, SetupMsg, SetupStep, StatsMsg, VacationMsg, WorkDayMsg,
+    NavMsg, Page, Person, SetupMsg, SetupStep, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::budget_split::{PersonSplit, Segment};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::templates::EntryTemplate;
-use easy_harvest_core::stats::{HolidayStats, MonthSummary, PeriodStats, YearBalance};
+use easy_harvest_core::stats::{
+    HolidayStats, MonthSummary, PeriodStats, YearBalance, YearOverview,
+};
 use easy_harvest_core::time::Date;
 use easy_harvest_core::unsubmitted::UnsubmittedWeek;
 use settings::{settings_page, settings_without_history};
@@ -432,9 +435,8 @@ async fn overtime_page(dir: &std::path::Path) -> Vec<String> {
         expected_hours: 82.0,
         balance_hours: 8.5,
     };
-    let answer = Message::Stats(StatsMsg::Loaded(Ok((balance, vec![month]))));
-    let answer = answer_to(&app, AccountRequest::Overtime, answer);
-    send(&mut app, [answer]);
+    let months = vec![month];
+    overtime_arrives(&mut app, YearOverview { balance, months });
     differs(
         &app,
         "overtime",

@@ -19,7 +19,7 @@ use easy_harvest_core::budget_split::{PersonSplit, Segment};
 use easy_harvest_core::models::ApprovalStatus;
 use easy_harvest_core::state::project_tracking_layout::CardKey;
 use easy_harvest_core::state::templates::EntryTemplate;
-use easy_harvest_core::stats::MonthSummary;
+use easy_harvest_core::stats::{MonthSummary, YearOverview};
 use easy_harvest_core::time::{Date, Time};
 use easy_harvest_harvest::accounts::HarvestAccount;
 
@@ -225,7 +225,10 @@ async fn gallery_overtime() {
         expected_hours: 82.0,
         balance_hours: 8.0,
     };
-    let answer = Ok((zero_balance(), vec![january]));
+    let answer = Ok(YearOverview {
+        balance: zero_balance(),
+        months: vec![january],
+    });
     let loaded = Message::Stats(StatsMsg::Loaded(answer));
     let loaded = answer_to(&app, AccountRequest::Overtime, loaded);
     save_after(&mut app, "overtime", [loaded]).await;

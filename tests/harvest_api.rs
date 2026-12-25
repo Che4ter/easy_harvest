@@ -345,7 +345,7 @@ async fn test_stats_holiday_year() {
     );
 
     // Year-to-date balance with zero carryover
-    let ytd = stats::year_to_date_balance(stats::YearBalanceInput {
+    let ytd = stats::balance_until(stats::YearBalanceInput {
         entries: &entries,
         year,
         effective_start: None,
@@ -717,8 +717,7 @@ async fn test_pagination_total_hours_consistent() {
 // ---------------------------------------------------------------------------
 
 /// Fetch a full year of entries and verify that the sum of monthly totals
-/// equals the year-to-date total reported by `year_to_date_balance`.
-/// This validates that `month_summaries` and `period_stats` are consistent.
+/// equals the total of the year, both from `year_overview`.
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_month_summaries_match_ytd_total() {
@@ -731,12 +730,7 @@ async fn test_month_summaries_match_ytd_total() {
         .await
         .expect("list_all_time_entries failed");
 
-    let months = stats::month_summaries(&entries, year, None, &full_time(), &[], today);
-    let month_total: f64 = months.iter().map(|m| m.total_hours).sum();
-
-    // YTD uses the same entries filtered to today, which is the same set
-    // month_summaries uses (entries past today are simply not fetched yet).
-    let ytd = stats::year_to_date_balance(stats::YearBalanceInput {
+    let overview = stats::year_overview(stats::YearBalanceInput {
         entries: &entries,
         year,
         effective_start: None,
@@ -746,6 +740,11 @@ async fn test_month_summaries_match_ytd_total() {
         manual_adjustments_hours: 0.0,
         as_of: today,
     });
+    let stats::YearOverview {
+        balance: ytd,
+        months,
+    } = overview;
+    let month_total: f64 = months.iter().map(|m| m.total_hours).sum();
 
     println!("Month-by-month total: {month_total:.2}h");
     println!("YTD period total:     {:.2}h", ytd.period.total_hours);

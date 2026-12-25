@@ -106,8 +106,7 @@ impl EasyHarvest {
             ..project_tracking
         };
         problems.extend(found);
-        self.year_balance = None;
-        self.month_summaries = None;
+        self.year_figures = None;
         let (overtime_adjustments, problem) = Tracked::<OvertimeAdjustmentStore>::load(dir);
         self.overtime_adjustments = overtime_adjustments;
         problems.extend(problem);

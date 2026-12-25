@@ -4,7 +4,6 @@ use super::super::harvest_stub::{
 };
 use super::super::pensum::Inputs;
 use super::super::pensum::tests::set_in_force;
-use super::super::tasks::balance_end_for_year;
 use super::super::{AccountRequest, Clock, NavMsg, SettingsMsg, StatsMsg, TeamMsg, WorkDayMsg};
 use super::*;
 use easy_harvest_core::holidays::{YearCarryover, swiss_public_holidays};
@@ -13,6 +12,7 @@ use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::state::team::TeamMember;
+use easy_harvest_core::stats::balance_end;
 use easy_harvest_core::time::{Time, Zone};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -88,7 +88,7 @@ fn worked(pensum: &Pensum, year: i32, extra: f64, days_off: usize) -> Vec<String
         pensum: pensum.clone(),
     };
     let holidays = swiss_public_holidays(year);
-    let last = balance_end_for_year(year, d(2025, 1, 15));
+    let last = balance_end(year, d(2025, 1, 15));
     let days = std::iter::successors(Some(d(year, 1, 1)), |day| day.add_days(1));
     let mut entries: Vec<String> = days
         .take_while(|day| *day <= last)
@@ -215,7 +215,7 @@ async fn a_change_in_july_of_last_year_leaves_a_balance_of_zero() {
     // The page shows the same.
     show_overtime_of(&mut app, 2024);
     run(&mut app, Message::Stats(StatsMsg::Refresh)).await;
-    let balance = shown_year(&app).unwrap().0.total_balance;
+    let balance = shown_year(&app).unwrap().balance.total_balance;
     assert!(balance.abs() < 1e-6, "{balance}");
 }
 

@@ -47,6 +47,12 @@ impl OvertimeAdjustmentStore {
         }
     }
 
+    /// The year the adjustment `id` is in: the newest one, should two have it.
+    pub fn year_of(&self, id: u64) -> Option<i32> {
+        let mut years = self.years.iter().rev();
+        years.find_map(|(&year, all)| all.iter().any(|a| a.id == id).then_some(year))
+    }
+
     pub fn adjustments_total(&self, year: i32) -> f64 {
         self.adjustments_for(year).iter().map(|a| a.hours).sum()
     }
@@ -76,6 +82,19 @@ mod tests {
         let ids: Vec<_> = store.adjustments_for(2026).iter().map(|a| a.id).collect();
         assert_eq!(ids, [0, 2]);
         assert_eq!(store.adjustments_for(2026)[1].date, "2026-07-01");
+    }
+
+    /// Two computers can give the same number before they know of each other.
+    #[test]
+    fn an_adjustment_is_looked_for_in_the_newest_year_first() {
+        let day = |year| Date::new(year, 3, 1).unwrap();
+        let mut store = OvertimeAdjustmentStore::default();
+        store.add(day(2024), 8.0, "Bonus".into());
+        store.add(day(2025), 1.0, "Cake".into());
+        store.next_id = 0;
+        store.add(day(2026), -4.5, "Payout".into());
+        let years = [0, 1, 2].map(|id| store.year_of(id));
+        assert_eq!(years, [Some(2026), Some(2025), None]);
     }
 
     #[test]

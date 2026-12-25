@@ -5,6 +5,10 @@ use crate::models::TimeEntry;
 use crate::pensum::WorkHours;
 use crate::time::Date;
 
+mod overview;
+
+pub use overview::{YearOverview, balance_end, balance_until, year_overview};
+
 // ---------------------------------------------------------------------------
 // Result types
 // ---------------------------------------------------------------------------
@@ -136,14 +140,14 @@ pub fn holiday_stats(
     }
 }
 
-/// Inputs of [`year_to_date_balance`].
+/// Inputs of [`balance_until`] and [`year_overview`].
 #[derive(Debug, Clone, Copy)]
 pub struct YearBalanceInput<'a> {
     /// Time entries; only those inside the period count.
     pub entries: &'a [TimeEntry],
     /// The calendar year.
     pub year: i32,
-    /// Overrides the Jan 1 lower bound, see [`year_to_date_balance`].
+    /// The first work day: nothing is expected and nothing counts before it. `None` is 1 January.
     pub effective_start: Option<Date>,
     /// The hours the person works.
     pub hours: &'a WorkHours,
@@ -161,7 +165,7 @@ pub struct YearBalanceInput<'a> {
 ///
 /// `effective_start` overrides the Jan 1 lower bound — pass the first work day, so expected hours
 /// are prorated from it. A year that ended before it has no expected hours and no entries.
-pub fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
+pub(crate) fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
     let YearBalanceInput {
         entries,
         year,
@@ -207,7 +211,7 @@ pub fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
 ///
 /// Months entirely in the future (after `as_of`) will have `expected_hours = 0`
 /// but still reflect any entries that were booked early.
-pub fn month_summaries(
+pub(crate) fn month_summaries(
     entries: &[TimeEntry],
     year: i32,
     effective_start: Option<Date>,
@@ -298,7 +302,7 @@ mod tests {
     use crate::pensum::{Pensum, PensumChange, Percentage};
     use std::collections::BTreeMap;
 
-    fn entry(date: &str, hours: f64, task_id: i64, locked: bool) -> TimeEntry {
+    pub(super) fn entry(date: &str, hours: f64, task_id: i64, locked: bool) -> TimeEntry {
         TimeEntry {
             id: 0,
             spent_date: date.to_string(),
@@ -327,7 +331,7 @@ mod tests {
     }
 
     /// Full time with `hours` a day.
-    fn daily(hours: f64) -> WorkHours {
+    pub(super) fn daily(hours: f64) -> WorkHours {
         WorkHours {
             weekly: hours * 5.0,
             pensum: Pensum::constant(Percentage::FULL),
@@ -335,7 +339,7 @@ mod tests {
     }
 
     /// 41 hours a week, 100 % and from `date` on 80 %: 8.2 h a day, then 6.56 h.
-    fn reduced_from(date: Date) -> WorkHours {
+    pub(super) fn reduced_from(date: Date) -> WorkHours {
         let percentage = Percentage::new(0.8).unwrap();
         WorkHours {
             weekly: 41.0,

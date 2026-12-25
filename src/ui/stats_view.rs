@@ -67,7 +67,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
 }
 
 fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
-    if let Some(bal) = &state.year_balance {
+    if let Some(bal) = state.year_figures.as_ref().map(|figures| &figures.balance) {
         let mut rows = vec![
             stat_row_owned(
                 "Hours booked",
@@ -104,7 +104,7 @@ fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
 }
 
 fn build_monthly_breakdown(state: &EasyHarvest) -> Option<Element<'_, Message>> {
-    let months = state.month_summaries.as_ref()?;
+    let figures = state.year_figures.as_ref()?;
 
     let header = breakdown_header();
 
@@ -117,20 +117,10 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Option<Element<'_, Message>> 
         12
     };
 
-    // Seed the running total with carryover + manual adjustments so that the
-    // "Status" column stays in sync with the headline balance figure above.
-    let mut running = state
-        .year_balance
-        .as_ref()
-        .map_or(0.0, |b| b.carryover_hours + b.manual_adjustments_hours);
-    let rows: Vec<Element<Message>> = months
-        .iter()
-        .filter(|m| m.month <= max_month && (m.total_hours > 0.0 || m.expected_hours > 0.0))
-        .map(|m| {
-            running += m.balance_hours;
-
-            breakdown_row(m, running)
-        })
+    let rows: Vec<Element<Message>> = figures
+        .months_with_status()
+        .filter(|(m, _)| m.month <= max_month)
+        .map(|(m, status)| breakdown_row(m, status))
         .collect();
 
     if rows.is_empty() {
@@ -168,7 +158,7 @@ fn breakdown_header<'a>() -> Element<'a, Message> {
 }
 
 /// Builds one month row of the monthly breakdown table.
-fn breakdown_row<'a>(m: &MonthSummary, running: f64) -> Element<'a, Message> {
+fn breakdown_row<'a>(m: &MonthSummary, status: f64) -> Element<'a, Message> {
     row![
         amount(month_abbr(m.month), TEXT_PRIMARY).width(48),
         body(plain_hours(m.total_hours))
@@ -181,7 +171,7 @@ fn breakdown_row<'a>(m: &MonthSummary, running: f64) -> Element<'a, Message> {
             .color(balance_color(m.balance_hours, Decimals::Two))
             .width(72)
             .align_x(Horizontal::Right),
-        amount(hours_text(running), balance_color(running, Decimals::Two))
+        amount(hours_text(status), balance_color(status, Decimals::Two))
             .width(80)
             .align_x(Horizontal::Right),
     ]

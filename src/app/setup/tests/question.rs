@@ -7,9 +7,10 @@ use super::*;
 use crate::app::Topic;
 use crate::app::harvest_stub::shown_year;
 use crate::app::pensum::tests::{json, state_of};
-use crate::app::tasks::{balance_end_for_year, calculate_year, year_balance_and_holidays};
+use crate::app::tasks::{calculate_year, year_balance_and_holidays};
 use crate::app::{ExtraVacationMsg, StatsMsg, VacationMsg};
 use easy_harvest_core::models::TimeEntry;
+use easy_harvest_core::stats::{YearOverview, balance_end};
 
 mod back;
 mod later;
@@ -98,7 +99,7 @@ async fn figures(app: &mut EasyHarvest, year: i32) -> Vec<String> {
     // One that is not there counts as 0, like one that says so.
     let entry = app.settings.carryover.get(&year);
     let entry = entry.cloned().unwrap_or_default();
-    let (balance, months) = shown_year(app).unwrap();
+    let YearOverview { balance, months } = shown_year(app).unwrap();
     let found = vec![
         app.carried_vacation_text(Person::Own, year, &entry),
         format!("{:?}", entry.overtime_hours),
@@ -726,8 +727,8 @@ async fn a_member_is_not_touched_by_the_answer() {
         serde_json::from_str(&entry_json(1, "2026-05-05", 3.3, 7, false)).unwrap();
     let of_wheatley = |app: &EasyHarvest| {
         let inputs = app.year_inputs(Person::Member(9), 2026).unwrap();
-        let end = balance_end_for_year(2026, app.now.date());
-        let found = year_balance_and_holidays(std::slice::from_ref(&entry), 2026, end, &inputs);
+        let end = balance_end(2026, app.now.date());
+        let found = year_balance_and_holidays(std::slice::from_ref(&entry), end, &inputs);
         format!("{found:?}")
     };
     let before = of_wheatley(&app);

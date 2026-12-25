@@ -294,8 +294,7 @@ impl EasyHarvest {
         self.project_tracking = project_tracking;
         *self.bookings = self.bookings.for_next_account();
         self.template_form = TemplateFormState::default();
-        self.year_balance = None;
-        self.month_summaries = None;
+        self.year_figures = None;
         self.overtime_adj_form = None;
         self.entry_form = None;
         self.booking.forget_deletions();

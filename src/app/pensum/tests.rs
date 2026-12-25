@@ -5,15 +5,16 @@ use super::super::harvest_stub::{
     type_adjustment,
 };
 use super::super::setup::tests::{open_work, open_work_fields};
-use super::super::tasks::{balance_end_for_year, year_balance_and_holidays};
+use super::super::tasks::year_balance_and_holidays;
 use super::super::{
     Clock, SettingsMsg, SetupMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg, YearBalance,
+    YearOverview,
 };
 use super::*;
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::PensumChange;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
-use easy_harvest_core::stats::PeriodStats;
+use easy_harvest_core::stats::{PeriodStats, balance_end};
 use easy_harvest_core::time::{Time, Timestamp, Zone};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -206,8 +207,8 @@ fn calculate(app: &mut EasyHarvest, who: Person, years: &[i32]) {
     send(app, answer);
 }
 
-fn year_result() -> YearBalance {
-    YearBalance {
+fn year_result() -> YearOverview {
+    let balance = YearBalance {
         period: PeriodStats {
             total_hours: 1604.0,
             expected_hours: 1600.0,
@@ -218,6 +219,10 @@ fn year_result() -> YearBalance {
         carryover_hours: 6.0,
         manual_adjustments_hours: 0.0,
         total_balance: 10.0,
+    };
+    YearOverview {
+        balance,
+        months: Vec::new(),
     }
 }
 
@@ -232,8 +237,8 @@ fn figures(app: &EasyHarvest, who: Person, year: i32) -> [f64; 4] {
         on(5, "08-20", 4.1, 99),
     ];
     let inputs = app.year_inputs(who, year).unwrap();
-    let end = balance_end_for_year(year, app.now.date());
-    let (balance, holidays) = year_balance_and_holidays(&entries, year, end, &inputs);
+    let end = balance_end(year, app.now.date());
+    let (balance, holidays) = year_balance_and_holidays(&entries, end, &inputs);
     [
         balance.total_balance,
         holidays.days_remaining,
@@ -670,7 +675,7 @@ fn viewing_a_member_never_mixes_the_two_histories() {
     app.impersonating = Some(9);
     show_overtime_of(&mut app, 2024);
     app.settings.carryover.remove(&2025);
-    let loaded = StatsMsg::Loaded(Ok((year_result(), Vec::new())));
+    let loaded = StatsMsg::Loaded(Ok(year_result()));
     send(&mut app, Message::Stats(loaded));
     drop(set_in_force(&mut app, SAM, "60"));
     assert_eq!(app.person_pensum(Person::Own).cloned(), own);

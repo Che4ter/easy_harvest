@@ -8,10 +8,9 @@ use super::{
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::models::TimeEntry;
-use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_core::state::project_budgets::BudgetScope;
-use easy_harvest_core::stats::{HolidayStats, YearBalanceInput, year_to_date_balance};
+use easy_harvest_core::stats::{HolidayStats, balance_end, balance_until, year_overview};
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestError;
 use easy_harvest_update::installer::UpdateError;
@@ -181,21 +180,13 @@ impl EasyHarvest {
     /// Loads the shown year of the Overtime page.
     pub(super) fn load_stats(&mut self) -> Task<Message> {
         let year = self.overtime_year;
-        let balance_end = balance_end_for_year(year, self.now.date());
+        let as_of = balance_end(year, self.now.date());
         self.load_year_of(
             AccountRequest::Overtime,
             self.year_inputs(self.shown_person(), year),
             move |entries, inputs| {
-                let balance = year_balance(entries, year, balance_end, inputs);
-                let months = month_summaries_ytd(
-                    entries,
-                    year,
-                    inputs.first_work_day,
-                    &inputs.hours,
-                    &swiss_public_holidays(year),
-                    balance_end,
-                );
-                (balance, months)
+                let holidays = swiss_public_holidays(year);
+                year_overview(inputs.balance_input(entries, &holidays, as_of))
             },
             |result| Message::Stats(StatsMsg::Loaded(result)),
         )
@@ -622,13 +613,6 @@ pub(super) fn compute_budget_summaries(
         .collect()
 }
 
-/// The last date that counts toward `year`'s balance: today, or 31 December of a past year. A
-/// year that has not begun ends before it starts, so it has no expected hours and no balance yet;
-/// vacation planned in it still counts in the holiday statistics, which read every entry.
-pub(super) fn balance_end_for_year(year: i32, today: Date) -> Date {
-    Date::new(year, 12, 31).map_or(today, |last| last.min(today))
-}
-
 /// Loads the entries of the year of `inputs` and calculates its balance and vacation.
 pub(super) async fn load_year(
     client: &HarvestClient,
@@ -665,79 +649,23 @@ pub(super) fn calculate_year(
     inputs: &YearInputs,
     today: Date,
 ) -> (YearBalance, HolidayStats) {
-    let balance_end = balance_end_for_year(inputs.year, today);
-    year_balance_and_holidays(entries, inputs.year, balance_end, inputs)
+    year_balance_and_holidays(entries, balance_end(inputs.year, today), inputs)
 }
 
-/// The balance of `year` up to `balance_end`: the one calculation behind the statistics page, the
-/// team cards and every carryover.
-fn year_balance(
-    all_entries: &[TimeEntry],
-    year: i32,
-    balance_end: Date,
-    inputs: &YearInputs,
-) -> YearBalance {
-    year_to_date_balance(YearBalanceInput {
-        entries: &entries_up_to(all_entries, balance_end),
-        year,
-        effective_start: inputs.first_work_day,
-        hours: &inputs.hours,
-        public_holidays: &swiss_public_holidays(year),
-        carryover_hours: inputs.carried.overtime_hours,
-        manual_adjustments_hours: inputs.adjustments,
-        as_of: balance_end,
-    })
-}
-
-/// The entries dated `end` or earlier.
-fn entries_up_to(entries: &[TimeEntry], end: Date) -> Vec<TimeEntry> {
-    let end = end.iso();
-    entries
-        .iter()
-        .filter(|e| e.spent_date.as_str() <= end.as_str())
-        .cloned()
-        .collect()
-}
-
-/// The balance of `year` up to `balance_end`, and the vacation of the whole year.
+/// The balance of the year of `inputs` up to `as_of`, and the vacation of the whole year.
 pub(super) fn year_balance_and_holidays(
-    all_entries: &[easy_harvest_core::models::TimeEntry],
-    year: i32,
-    balance_end: Date,
+    all_entries: &[TimeEntry],
+    as_of: Date,
     inputs: &YearInputs,
 ) -> (YearBalance, HolidayStats) {
-    let balance = year_balance(all_entries, year, balance_end, inputs);
+    let public_holidays = swiss_public_holidays(inputs.year);
+    let balance = balance_until(inputs.balance_input(all_entries, &public_holidays, as_of));
     let holidays = easy_harvest_core::stats::holiday_stats(
         all_entries,
-        year,
+        inputs.year,
         &inputs.holiday_task_ids,
         inputs.total_holiday_days(),
         &inputs.hours,
     );
     (balance, holidays)
-}
-
-/// Compute month summaries using only entries up to `balance_end`
-/// (YTD-capped view).  The caller may pass the full `all_entries` slice;
-/// this function applies the `≤ balance_end` filter internally so that
-/// future entries in the current year do not inflate past-month totals.
-///
-/// Extracted from the `load_stats` closure so it can be unit-tested
-/// without an async client.
-pub(super) fn month_summaries_ytd(
-    all_entries: &[easy_harvest_core::models::TimeEntry],
-    year: i32,
-    effective_start: Option<Date>,
-    hours: &WorkHours,
-    public_holidays: &[easy_harvest_core::holidays::PublicHoliday],
-    balance_end: Date,
-) -> Vec<easy_harvest_core::stats::MonthSummary> {
-    easy_harvest_core::stats::month_summaries(
-        &entries_up_to(all_entries, balance_end),
-        year,
-        effective_start,
-        hours,
-        public_holidays,
-        balance_end,
-    )
 }

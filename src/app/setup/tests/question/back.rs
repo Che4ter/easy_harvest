@@ -83,7 +83,7 @@ async fn back_shows_what_was_calculated_meanwhile() {
     let dir = computer.root.path().join("Portal");
     write_old_folder(&dir, 0.8, CALCULATED);
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-    let overtime = |app: &EasyHarvest| shown_year(app).unwrap().0.total_balance;
+    let overtime = |app: &EasyHarvest| shown_year(app).unwrap().balance.total_balance;
     let open = || Message::Nav(NavMsg::PageChanged(Page::Stats));
     run(&mut app, open()).await;
     let before = overtime(&app);

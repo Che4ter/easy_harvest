@@ -478,6 +478,14 @@ pub(super) fn zero_balance() -> YearBalance {
     }
 }
 
+/// [`zero_balance`] as an answer without months.
+pub(super) fn zero_year() -> YearOverview {
+    YearOverview {
+        balance: zero_balance(),
+        months: Vec::new(),
+    }
+}
+
 pub(super) fn zero_holiday_stats() -> HolidayStats {
     HolidayStats {
         days_taken: 0.0,
@@ -605,61 +613,6 @@ fn vacation_summary_zero_epd_no_nan() {
     assert_eq!(
         summary.booked_days, 0.0,
         "booked_days must be 0.0 when a day has no hours"
-    );
-}
-
-// ── month_summaries uses YTD-capped entries ───────────────────────────
-
-/// `month_summaries_ytd` must only reflect entries up to `balance_end`.
-/// An entry dated in the future must not inflate any month's `total_hours`.
-///
-/// The filtering is done inside the extracted `tasks::month_summaries_ytd`
-/// helper (which `load_stats` calls) rather than in the caller.  Passing
-/// `all_entries` (with the future entry) exercises the fix directly: if the
-/// ytd filter were removed from `month_summaries_ytd`, July would get 8 h and
-/// the assertion below would fail.
-#[test]
-fn month_summaries_excludes_future_entries() {
-    use super::tasks::month_summaries_ytd;
-    use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
-
-    // balance_end = 2025-01-15 (matches test_instance's current_date).
-    let balance_end = Date::new(2025, 1, 15).unwrap();
-
-    // Past entry: falls within YTD range — must appear in January totals.
-    let mut past = make_entry(1, 1, 1, 5.0, false);
-    past.spent_date = "2025-01-10".into();
-
-    // Future entry: beyond balance_end — must be excluded from monthly totals.
-    let mut future = make_entry(2, 1, 1, 8.0, false);
-    future.spent_date = "2025-07-01".into();
-
-    // Pass all_entries (unfiltered) — the helper must apply the ytd cap itself.
-    let all_entries = vec![past, future];
-    let hours = WorkHours {
-        weekly: 40.0,
-        pensum: Pensum::constant(Percentage::FULL),
-    };
-    let summaries = month_summaries_ytd(&all_entries, 2025, None, &hours, &[], balance_end);
-
-    // July must have zero hours — the future entry must be excluded.
-    let july = summaries
-        .iter()
-        .find(|m| m.month == 7)
-        .expect("July summary must exist");
-    assert_eq!(
-        july.total_hours, 0.0,
-        "future entry in July must not appear when month_summaries_ytd applies the ytd cap"
-    );
-
-    // January must still reflect the past entry.
-    let jan = summaries
-        .iter()
-        .find(|m| m.month == 1)
-        .expect("January summary must exist");
-    assert!(
-        jan.total_hours > 0.0,
-        "past entry in January must be reflected"
     );
 }
 
@@ -1492,7 +1445,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
 
     // Seed the cached state that belongs to the impersonated member.
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
-    overtime_arrives(&mut app, (zero_balance(), Vec::new()));
+    overtime_arrives(&mut app, zero_year());
     assert!(shown_year(&app).is_some());
     // The open overtime page would read its year once more.
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Day))));
@@ -4783,7 +4736,7 @@ async fn shown_balance(app: &mut EasyHarvest, entries: &[String]) -> YearBalance
     app.client = Some(client(&url));
     app.harvest_user_id = Some(1);
     run(app, Message::Stats(StatsMsg::Refresh)).await;
-    shown_year(app).unwrap().0
+    shown_year(app).unwrap().balance
 }
 
 #[tokio::test]
@@ -4836,7 +4789,7 @@ async fn viewing_a_member_loads_their_entries_with_their_pensum() {
         let query = path.split(['?', '&']).any(|part| part == "user_id=9");
         assert!(query, "{path}");
     }
-    assert_eq!(shown_year(&app).unwrap().0.total_balance, 0.0);
+    assert_eq!(shown_year(&app).unwrap().balance.total_balance, 0.0);
 }
 
 #[tokio::test]
@@ -4850,7 +4803,7 @@ async fn years_outside_the_employment_have_no_deficit_and_store_none() {
         let vacation = entry_json(1, &format!("{year}-07-01"), 8.2, 1, false);
         let balance = shown_balance(&mut app, &[vacation]).await;
         assert_eq!(balance.total_balance, 0.0, "{year}");
-        let (_, shown) = shown_year(&app).unwrap();
+        let shown = shown_year(&app).unwrap().months;
         assert!(
             shown.iter().all(|m| m.balance_hours.abs() < 1e-9),
             "{year}: {shown:?}"
