@@ -415,8 +415,8 @@ impl EasyHarvest {
         &mut self,
         error: &VacationBookingError,
     ) -> Task<Message> {
-        self.leaving
-            .note_failure(Topic::VacationBooking, error.banner_text());
+        let topic = Topic::VacationBooking(self.notices.next_number());
+        self.leaving.note_failure(topic, error.banner_text());
         let own_form = self.vacation.form.as_mut().filter(|f| f.submitting);
         let is_in_form = own_form.is_some();
         if let Some(form) = own_form {
@@ -425,8 +425,7 @@ impl EasyHarvest {
             form.allow_double = matches!(error, VacationBookingError::AlreadyBooked(_));
         }
         if !is_in_form || self.page != Page::Vacation {
-            self.notices
-                .add(Topic::VacationBooking, error.banner_text());
+            self.notices.add(topic, error.banner_text());
         }
         match error {
             VacationBookingError::Leftovers { days, .. }

@@ -26,8 +26,8 @@ pub(crate) enum Topic {
     WorkDaySave(Date),
     /// The times typed for a work day.
     WorkDayInput,
-    /// Nothing was saved over what another computer saved for a work day.
-    WorkDayChanged,
+    /// Nothing was saved over what another computer saved for this work day.
+    WorkDayChanged(Date),
     Templates,
     Favorites,
     Budgets,
@@ -52,12 +52,14 @@ pub(crate) enum Topic {
     BookingDeletion(i64),
     TimerStart(i64),
     TimerStop(i64),
-    EntrySave,
-    EntryTimer,
-    VacationBooking,
+    /// What one sent entry, booking or change did not do, by its number: the same words about
+    /// another one are another line.
+    EntrySave(u64),
+    EntryTimer(u64),
+    VacationBooking(u64),
     Correction,
     /// A change in Harvest for an account that is no longer in use.
-    LeftAccount,
+    LeftAccount(u64),
     UpdateRuns,
     OwnCarryover,
     TeamCarryover,
@@ -90,12 +92,20 @@ pub(crate) struct Notices {
     lines: Vec<Line>,
     /// Closed since the last thing the user did. Only what the clock tries again asks for them.
     closed: Vec<Line>,
+    /// The last number given to a failed change that has none of its own.
+    last_number: u64,
 }
 
 /// The closed lines at some moment.
 pub(crate) struct Closed(Vec<Line>);
 
 impl Notices {
+    /// A number for the topic of a failed change.
+    pub(crate) fn next_number(&mut self) -> u64 {
+        self.last_number += 1;
+        self.last_number
+    }
+
     /// `text` at the end, beside what is there about `topic`; a line that is there stays one.
     pub(crate) fn add(&mut self, topic: Topic, text: impl Into<String>) {
         let text = text.into();

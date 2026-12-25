@@ -175,8 +175,9 @@ impl EasyHarvest {
             return Task::batch(follow);
         };
         let text = timer_text(&error);
-        self.notices.add(Topic::EntryTimer, text.clone());
-        self.leaving.note_failure(Topic::EntryTimer, text);
+        let topic = Topic::EntryTimer(request.number);
+        self.notices.add(topic, text.clone());
+        self.leaving.note_failure(topic, text);
         if own_form && matches!(error, SaveError::Unconfirmed(_)) {
             follow.push(self.reload_day());
         }
@@ -218,7 +219,8 @@ impl EasyHarvest {
         error: &SaveError,
     ) -> Task<Message> {
         let text = banner_text(request.date, error);
-        self.leaving.note_failure(Topic::EntrySave, text.clone());
+        let topic = Topic::EntrySave(request.number);
+        self.leaving.note_failure(topic, text.clone());
         let unconfirmed = matches!(error, SaveError::Unconfirmed(_));
         let follow = if unconfirmed {
             self.mark_booked_pages_stale();
@@ -231,7 +233,7 @@ impl EasyHarvest {
             .as_mut()
             .filter(|f| f.request == request.number)
         else {
-            self.notices.add(Topic::EntrySave, text);
+            self.notices.add(topic, text);
             return follow;
         };
         form.submitting = false;

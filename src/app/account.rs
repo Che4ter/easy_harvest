@@ -164,9 +164,10 @@ impl EasyHarvest {
         } else {
             format!("This is about the account you used before. {failure}")
         };
-        self.notices.add(Topic::LeftAccount, text.clone());
+        let topic = Topic::LeftAccount(self.notices.next_number());
+        self.notices.add(topic, text.clone());
         if is_waited_for(answer) {
-            self.leaving.note_failure(Topic::LeftAccount, text);
+            self.leaving.note_failure(topic, text);
         }
     }
 

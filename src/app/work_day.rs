@@ -190,7 +190,7 @@ impl EasyHarvest {
             } else if !is_as_shown {
                 self.show_work_month(month);
                 self.notices.add(
-                    Topic::WorkDayChanged,
+                    Topic::WorkDayChanged(today),
                     "Nothing was saved: today's work day was changed on another computer. Check it and try again.".to_owned(),
                 );
             }
@@ -222,7 +222,7 @@ impl EasyHarvest {
             self.show_work_month(month);
             self.work_day_edit = WorkDayEditState::open(&found);
             self.notices.add(
-                Topic::WorkDayChanged,
+                Topic::WorkDayChanged(self.current_date),
                 "Nothing was saved: this work day was changed on another computer. Its times are shown now; correct them and save again.".to_owned(),
             );
         }
