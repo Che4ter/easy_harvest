@@ -12,8 +12,8 @@ use crate::app::running_timer::RunningSince;
 use crate::app::team::DirectoryUser;
 use crate::app::tests::zero_balance;
 use crate::app::{
-    AccountRequest, AssignmentsLoad, BillableMsg, EntryMsg, PensumMsg, ProjectTrackingMsg,
-    SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
+    AccountRequest, BillableMsg, EntryMsg, PensumMsg, ProjectTrackingMsg, SettingsMsg, StatsMsg,
+    VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::budget_split::{PersonSplit, Segment};
 use easy_harvest_core::models::ApprovalStatus;
@@ -138,7 +138,8 @@ async fn gallery_locked_entries() {
         project: "Alpha".into(),
         task: "T1".into(),
     });
-    app.assignments_load = AssignmentsLoad::Loaded;
+    let task = (1, "T1".into(), "Aperture Science".into());
+    app.settings_form.cached_task_list = vec![task];
     save(&app, "day-locked").await;
     let search = [
         EntryMsg::ShowForm,
