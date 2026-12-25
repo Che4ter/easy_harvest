@@ -92,6 +92,41 @@ fn a_member_whose_removal_could_not_be_saved_stays_in_the_team() {
     assert_eq!(*team, serde_json::json!([]));
 }
 
+/// The removal writes the whole team, so nothing of an earlier failure is left.
+#[test]
+fn a_saved_removal_ends_the_line_about_the_team() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    let team = block_team_file(dir.path());
+    app.save_team_or_warn();
+    let told = app.notices.text().unwrap();
+    assert!(told.starts_with("Failed to save team settings"), "{told}");
+    let file = dir.path().join("team_settings.json");
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::write(&file, team).unwrap();
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
+    assert!(app.team_settings.members.is_empty());
+    assert_eq!(app.notices.text(), None);
+}
+
+#[test]
+fn a_removal_on_another_computer_ends_the_line_about_the_failed_one() {
+    let dir = old_folder();
+    drop(started(dir.path()));
+    let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
+    let team = block_team_file(dir.path());
+    send(&mut here, Message::Team(TeamMsg::RemoveMember(9)));
+    let told = here.notices.text().unwrap();
+    assert!(told.starts_with("Sam was not removed: "), "{told}");
+    let file = dir.path().join("team_settings.json");
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::write(&file, team).unwrap();
+    send(&mut there, Message::Team(TeamMsg::RemoveMember(9)));
+    here.take_over_team();
+    assert!(here.team_settings.members.is_empty());
+    assert_eq!(here.notices.text(), None);
+}
+
 #[test]
 fn a_member_whose_removal_was_not_saved_comes_back_with_all_changes() {
     let dir = old_folder();

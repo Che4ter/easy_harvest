@@ -100,6 +100,7 @@ impl EasyHarvest {
     /// being entered for them.
     pub(super) fn forget_member(&mut self, id: i64) -> bool {
         let who = Person::Member(id);
+        self.notices.remove(Topic::MemberRemoval(id));
         self.team.stats.remove(&id);
         self.account_requests.reads.stop(AccountRequest::Member(id));
         let first_day = AccountRequest::FirstWorkDay(id);

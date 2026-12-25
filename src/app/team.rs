@@ -337,6 +337,8 @@ impl EasyHarvest {
         }) {
             return Task::none();
         }
+        // The whole team is in the file now.
+        self.notices.remove(Topic::TeamSettings);
         self.reread_history_if_changed_outside();
         self.forget_member(id);
         self.remove_entries_of([id]);
