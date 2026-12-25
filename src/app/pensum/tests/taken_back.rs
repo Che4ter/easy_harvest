@@ -1,0 +1,129 @@
+//! A change over two files whose second save fails: what the first one wrote is taken back, and
+//! what another computer had written meanwhile stays.
+
+use super::form::{act, fill};
+use super::other_computer::two_computers;
+use super::*;
+use crate::app::carryover_form::BroughtAlong;
+
+/// Runs `action` while the file `name` can neither be read nor written.
+fn while_locked<T>(dir: &Path, name: &str, action: impl FnOnce() -> T) -> T {
+    let file = dir.join(name);
+    let contents = read(dir, name);
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let result = action();
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::write(&file, contents).unwrap();
+    result
+}
+
+/// 60 % from 1 June 2025, entered on `computer` for `who`.
+fn plan_on(computer: &mut EasyHarvest, who: Person) {
+    act(computer, PensumMsg::AddOpen(who));
+    fill(computer, "01.06.2025", "60");
+    act(computer, PensumMsg::Save);
+    assert!(computer.pensum.edit.is_none(), "saved");
+}
+
+/// The history is as `planned` in the file and here.
+fn assert_history(dir: &Path, here: &EasyHarvest, planned: &[u8]) {
+    let planned: serde_json::Value = serde_json::from_slice(planned).unwrap();
+    assert_eq!(json(dir, HISTORY), planned);
+    let known = easy_harvest_store::pensum_history::load(dir).0;
+    assert_eq!(here.history_now(), *known);
+}
+
+fn save_profile(app: &mut EasyHarvest, first_work_day: &str) {
+    app.settings_form.first_work_day_input = first_work_day.into();
+    send(app, Message::Settings(SettingsMsg::SaveProfile));
+    assert!(app.settings_form.profile_error.is_some());
+}
+
+#[test]
+fn a_profile_that_was_not_saved_leaves_what_another_computer_planned() {
+    let (dir, mut here, mut there) = two_computers();
+    plan_on(&mut there, Person::Own);
+    let planned = read(dir.path(), HISTORY);
+    while_locked(dir.path(), "settings.json", || {
+        save_profile(&mut here, "01.06.2024");
+    });
+    assert_history(dir.path(), &here, &planned);
+    assert_eq!(here.settings.first_work_day, Some(d(2023, 3, 1)));
+}
+
+/// The year after it was calculated from 1 January and gets the note of the new day at once.
+#[test]
+fn the_first_start_day_that_was_not_saved_is_in_no_result() {
+    let dir = old_folder();
+    edit(dir.path(), "settings.json", |settings| {
+        settings.as_object_mut().unwrap().remove("first_work_day");
+    });
+    drop(started(dir.path()));
+    edit(dir.path(), HISTORY, |history| {
+        let result = &mut history["own"]["carryover"]["2025"];
+        result["adopted"] = false.into();
+        let of = &result["calculated_with"]["computed_for"];
+        assert_eq!(of["first_work_day"], serde_json::Value::Null);
+    });
+    let mut app = started(dir.path());
+    let before = read(dir.path(), HISTORY);
+    while_locked(dir.path(), "settings.json", || {
+        save_profile(&mut app, "01.06.2024");
+    });
+    assert_history(dir.path(), &app, &before);
+}
+
+/// The years after a typed one are to be calculated again only once the entry is saved.
+#[test]
+fn a_typed_carryover_that_was_not_saved_leaves_every_figure_of_both_computers() {
+    let (dir, mut here, mut there) = two_computers();
+    plan_on(&mut there, Person::Own);
+    let typed = |vacation_days| BroughtAlong {
+        year: 2024,
+        vacation_days,
+        overtime_hours: 1.0,
+    };
+    drop(there.save_typed_carryover(&typed(7.0)).unwrap());
+    let planned = read(dir.path(), HISTORY);
+    while_locked(dir.path(), "settings.json", || {
+        here.save_typed_carryover(&typed(4.0)).unwrap_err();
+    });
+    assert_history(dir.path(), &here, &planned);
+}
+
+/// The other computer has added Chell and knows her pensum; its team file is not looked at here.
+#[test]
+fn a_member_who_was_not_added_keeps_the_pensum_of_another_computer() {
+    let (dir, mut here, mut there) = two_computers();
+    let add = |app: &mut EasyHarvest| {
+        app.team.add_form.id_input = "10".into();
+        app.team.add_form.name_input = "Chell".into();
+        send(app, Message::Team(TeamMsg::AddMember));
+    };
+    add(&mut there);
+    plan_on(&mut there, Person::Member(10));
+    let planned = read(dir.path(), HISTORY);
+    while_locked(dir.path(), "team_settings.json", || add(&mut here));
+    assert!(here.notices.text().is_some());
+    assert!(here.team_settings.member(10).is_none());
+    assert_history(dir.path(), &here, &planned);
+}
+
+/// The figure into 2025 was taken over: only a saved entry for 2024 has it calculated again.
+#[test]
+fn a_typed_carryover_that_was_not_saved_leaves_the_year_after_it() {
+    let dir = old_folder();
+    drop(started(dir.path()));
+    let mut app = started(dir.path());
+    let before = read(dir.path(), HISTORY);
+    while_locked(dir.path(), "settings.json", || {
+        let typed = BroughtAlong {
+            year: 2024,
+            vacation_days: 4.0,
+            overtime_hours: 1.0,
+        };
+        app.save_typed_carryover(&typed).unwrap_err();
+    });
+    assert_history(dir.path(), &app, &before);
+}

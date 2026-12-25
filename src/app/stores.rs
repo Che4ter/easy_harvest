@@ -11,7 +11,7 @@ use super::{
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::tracked::Stored;
-use easy_harvest_store::{StoreError, Tracked};
+use easy_harvest_store::{Replaced, StoreError, Tracked};
 
 #[cfg(test)]
 mod tests;
@@ -26,9 +26,22 @@ pub(super) fn save_store<T: Stored>(
     data_dir: &Path,
     notices: &mut Notices,
 ) -> Result<(), StoreError> {
-    let corrupt = store.save(data_dir)?;
+    save_store_for_now(store, data_dir, notices).map(|_| ())
+}
+
+/// [`save_store`] as the first of two saves; the result takes it back when the other one fails.
+///
+/// # Errors
+///
+/// As [`save_store`].
+pub(super) fn save_store_for_now<T: Stored>(
+    store: &mut Tracked<T>,
+    data_dir: &Path,
+    notices: &mut Notices,
+) -> Result<Replaced<T>, StoreError> {
+    let (corrupt, replaced) = store.save_for_now(data_dir)?;
     notices.add_problems(corrupt.map(LoadProblem::Corrupt));
-    Ok(())
+    Ok(replaced)
 }
 
 impl EasyHarvest {

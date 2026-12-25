@@ -17,9 +17,10 @@ pub(crate) use form::{ListEntry, PensumFormError, Row};
 pub(crate) use form::{ListedPensum, PensumEffect, PensumForm};
 use old_fields::{changed_outside, old_share};
 pub(super) use other_computers::Arrived;
+pub(super) use take_back::HistoryBefore;
 
 use super::profile::percentage_text;
-use super::stores::save_store;
+use super::stores::{save_store, save_store_for_now};
 use super::{CorrectionStep, EasyHarvest, Group, Message, Page, Person, SetupStep, Task, Topic};
 use adopt::Changer;
 use easy_harvest_core::pensum::{Percentage, StaleBooking};
@@ -33,6 +34,7 @@ mod extra_vacation;
 mod form;
 mod old_fields;
 mod other_computers;
+mod take_back;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -205,6 +207,7 @@ impl EasyHarvest {
         change: impl FnOnce(&mut PensumHistory),
     ) -> Result<(), HistorySaveError> {
         self.change_history_with_files(|history, _| change(history))
+            .map(|_| ())
     }
 
     /// The next change of the history is one the user makes; any other is the app's own.
@@ -214,6 +217,7 @@ impl EasyHarvest {
     }
 
     /// [`Self::change_history`] with a `change` that needs the other files as they are in memory.
+    /// Returns what [`Self::take_back`] needs when a second file cannot be saved.
     ///
     /// # Errors
     ///
@@ -221,13 +225,15 @@ impl EasyHarvest {
     pub(super) fn change_history_with_files(
         &mut self,
         change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>),
-    ) -> Result<(), HistorySaveError> {
+    ) -> Result<HistoryBefore, HistorySaveError> {
         let changer = std::mem::take(&mut self.pensum.next_change);
         self.pensum.last_change = changer;
         let (mut next, followers) = self.changed_history(change)?;
+        let mut before = HistoryBefore::default();
         let history = self.pensum.history.as_ref();
         if history.is_ok_and(|history| *next != **history) {
-            save_store(&mut next, &self.settings.data_dir, &mut self.notices)?;
+            let dir = &self.settings.data_dir;
+            before = save_store_for_now(&mut next, dir, &mut self.notices)?.into();
             // What the user could not save is over only with a change of theirs.
             self.notices.remove(Topic::HistorySave { by_user: false });
             if changer == Changer::User {
@@ -239,7 +245,7 @@ impl EasyHarvest {
         for who in followers {
             self.copy_percentage(who);
         }
-        Ok(())
+        Ok(before)
     }
 
     /// The history as [`Self::change_history`] saves it, and whose old percentage follows it.
@@ -320,7 +326,7 @@ impl EasyHarvest {
         change: impl FnOnce(&mut PensumHistory),
     ) -> bool {
         let saved = self.change_history(change);
-        self.warn_history_not_saved(saved)
+        self.warn_history_not_saved(saved).is_some()
     }
 
     pub(super) fn other_files(&self) -> OtherFiles<'_> {
@@ -332,10 +338,13 @@ impl EasyHarvest {
         }
     }
 
-    /// Adds an error to the error banner; returns whether there was none.
-    pub(super) fn warn_history_not_saved(&mut self, saved: Result<(), HistorySaveError>) -> bool {
+    /// Adds an error to the error banner; returns what was saved.
+    pub(super) fn warn_history_not_saved<T>(
+        &mut self,
+        saved: Result<T, HistorySaveError>,
+    ) -> Option<T> {
         match saved {
-            Ok(()) => return true,
+            Ok(saved) => return Some(saved),
             Err(e @ HistorySaveError::Unusable(_)) => {
                 self.notices.add(Topic::History, e.to_string());
             }
@@ -345,7 +354,7 @@ impl EasyHarvest {
                 self.notices.tell(Topic::HistorySave { by_user }, text);
             }
         }
-        false
+        None
     }
 
     /// Adds who is missing in the history, applies `change` and makes the old fields follow: for
@@ -357,7 +366,7 @@ impl EasyHarvest {
             return;
         }
         let saved = self.change_history_with_files(change);
-        if self.warn_history_not_saved(saved) {
+        if self.warn_history_not_saved(saved).is_some() {
             self.copy_pensum_to_old_fields();
         }
     }
@@ -528,16 +537,21 @@ impl EasyHarvest {
     }
 
     /// Starts the history of a member who is about to be added, also when an earlier one with
-    /// this id exists. Returns `false` when that could not be saved.
-    pub(super) fn add_member_pensum(&mut self, id: i64, start: Percentage) -> bool {
+    /// this id exists. Returns what [`Self::take_back`] needs, `None` when that could not be saved.
+    pub(super) fn add_member_pensum(
+        &mut self,
+        id: i64,
+        start: Percentage,
+    ) -> Option<HistoryBefore> {
         // Another computer may have written an entry back: only a known one is replaced. A file
         // that cannot be used is a matter of the save.
         if let Err(e) = self.take_over_history() {
             tracing::warn!(error = %e, "could not read the pensum history again");
         }
-        self.by_user().change_history_or_warn(|history| {
+        let saved = self.by_user().change_history_with_files(|history, _| {
             history.members.insert(id, constant(start));
-        })
+        });
+        self.warn_history_not_saved(saved)
     }
 
     /// Removes the history of members who were in the team and are not in its file any more. While

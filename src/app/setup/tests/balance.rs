@@ -558,6 +558,26 @@ async fn a_save_that_fails_halfway_leaves_a_known_history_as_it_was() {
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
 }
 
+/// A pensum planned on another computer after the last look stays when the save fails halfway.
+#[tokio::test]
+async fn a_save_that_fails_halfway_leaves_what_arrived_in_a_known_history() {
+    let first = first_computer().await;
+    let computer = Computer::new();
+    let dir = computer.root.path().join("Portal");
+    arrive(&first, &dir, &[HISTORY]);
+    let default = computer.root.path().join("default");
+    let mut app = computer.start(&default, false).await;
+    choose_anew(&mut app, &dir).await;
+    connect(&mut app).await;
+    send(&mut app, SetupMsg::FitsMe).await;
+    say_before(&mut app, "12.5", "3").await;
+    let planned = plan_60_percent(&dir);
+    std::fs::create_dir(dir.join("settings.json")).unwrap();
+    drop(app.save_setup());
+    assert!(app.setup.error.is_some());
+    assert_eq!(json(&dir, HISTORY), planned);
+}
+
 #[tokio::test]
 async fn the_icon_is_explained_only_when_closing_hides_the_window() {
     let text = "Closing the window does not end Easy Harvest. Its icon stays beside the clock, perhaps behind the small arrow.";

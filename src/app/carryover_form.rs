@@ -230,7 +230,7 @@ impl EasyHarvest {
     ///
     /// # Errors
     ///
-    /// As [`Self::store_profile`]. Every figure stays as it was.
+    /// As [`Self::save_profile`]. Every figure stays as it was.
     pub(super) fn save_typed_carryover(
         &mut self,
         typed: &BroughtAlong,
@@ -242,10 +242,9 @@ impl EasyHarvest {
         }
         let (entry, vacation) = typed.entries(&self.work_hours(Person::Own));
         let is_change = self.typed_before(year) != Some(typed.carried());
-        let mut days_before = None;
-        self.by_user().change_history(|history| {
+        let before = self.by_user().change_history_with_files(|history, _| {
             if let Some(own) = entry_mut(history, Person::Own) {
-                days_before = own.typed_vacation.insert(year, vacation);
+                own.typed_vacation.insert(year, vacation);
                 stale_from(own, is_change.then_some(year));
             }
         })?;
@@ -254,14 +253,7 @@ impl EasyHarvest {
         });
         if let Err(e) = saved {
             // The days typed before belong to the entry that stays.
-            self.change_history_or_warn(|history| {
-                if let Some(own) = entry_mut(history, Person::Own) {
-                    match days_before {
-                        Some(days) => own.typed_vacation.insert(year, days),
-                        None => own.typed_vacation.remove(&year),
-                    };
-                }
-            });
+            self.take_back(before);
             return Err(e.into());
         }
         self.recompute_vacation_summary();

@@ -298,9 +298,9 @@ impl EasyHarvest {
             self.team.add_form.error = Some(PensumFormError::Percentage.to_string());
             return Task::none();
         };
-        if !self.add_member_pensum(harvest_user_id, start) {
+        let Some(before) = self.add_member_pensum(harvest_user_id, start) else {
             return Task::none();
-        }
+        };
         let member = TeamMember {
             harvest_user_id,
             display_name: name,
@@ -313,7 +313,7 @@ impl EasyHarvest {
         };
         let line = (Topic::TeamRoster, "Failed to save team roster");
         if !self.change_team(line, |team| team.members.push(member)) {
-            self.remove_entries_of([harvest_user_id]);
+            self.take_back(before);
             return Task::none();
         }
         self.team.add_form = TeamMemberForm::default();

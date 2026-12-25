@@ -621,6 +621,22 @@ async fn a_save_that_fails_leaves_the_figures() {
     assert_shown(&app, BAR).await;
 }
 
+/// Another computer has planned a pensum since the page was opened: only the answer is taken back.
+#[tokio::test]
+async fn a_save_that_fails_leaves_what_another_computer_planned() {
+    let mut computer = computer_with_bookings();
+    let dir = computer.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+    answer(&mut app).await;
+    let planned = plan_60_percent(&dir);
+    std::fs::remove_file(dir.join("settings.json")).unwrap();
+    std::fs::create_dir(dir.join("settings.json")).unwrap();
+    drop(app.save_setup());
+    assert!(app.setup.error.is_some());
+    assert_eq!(json(&dir, "pensum_history.json"), planned);
+}
+
 /// The bar with an error and an update that is ready, also above the smallest window: the page is
 /// still there, and the buttons at the right end are in one line.
 #[tokio::test]

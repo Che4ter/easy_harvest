@@ -342,6 +342,16 @@ fn files(dir: &Path) -> BTreeMap<String, String> {
     found
 }
 
+/// 60 % from March 2027, as another computer writes it into the history. Returns the whole file.
+fn plan_60_percent(dir: &Path) -> serde_json::Value {
+    let file = dir.join("pensum_history.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut history: serde_json::Value = serde_json::from_str(&text).unwrap();
+    history["own"]["changes"]["2027-03-01"] = serde_json::json!({ "percentage": 0.6 });
+    std::fs::write(file, history.to_string()).unwrap();
+    history
+}
+
 const TABS: [&str; 7] = [
     "Day", "Vacation", "Overtime", "Billable", "Projects", "Bookings", "Settings",
 ];

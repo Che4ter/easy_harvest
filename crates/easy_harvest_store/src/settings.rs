@@ -98,10 +98,10 @@ pub fn save_changes(
     seen: &mut Seen,
 ) -> Result<Option<CorruptFile>, StoreError> {
     let path = settings_path(&settings.data_dir);
-    let (saved, corrupt) = write_changes::<Settings>(&path, seen, settings)?;
-    follow_file(settings, saved);
+    let written = write_changes::<Settings>(&path, seen, settings)?;
+    follow_file(settings, written.value);
     *seen = Seen::of(settings);
-    Ok(corrupt)
+    Ok(written.corrupt)
 }
 
 /// Take over what another session wrote into `settings.json`, without writing it. Changes since

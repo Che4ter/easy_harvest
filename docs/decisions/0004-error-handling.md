@@ -189,6 +189,9 @@ Rules:
   failed save the page shows what the file holds, and a form stays open with its text. The settings do
   the same (`change_settings`): a switch jumps back. What the app has learned and goes on with stays in
   memory, for example the account id or the day the midnight split began; the next save writes it.
+* A change over two files saves the pensum history first. When the other file cannot be saved, `take_back`
+  takes the change back in the history: the file is again what the save had found there, with what another
+  computer had written. A copy made before the save would undo that too.
 * A Disconnect failure is shown in the persistent token notice, not the
   transient banner (owner decision 2).
 * `HarvestError::Api { status: u16 }` keeps no response body and displays

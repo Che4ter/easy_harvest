@@ -4,7 +4,7 @@ use super::look::Anew;
 use super::{FiguresOf, Preview, SetupReason, SetupStep, TaskChoice};
 use crate::app::profile::ProfileSaveError;
 use crate::app::{
-    EasyHarvest, Message, PensumState, Person, Task, ValidatedProfile, report, without_full_stop,
+    EasyHarvest, Message, PensumState, Task, ValidatedProfile, report, without_full_stop,
 };
 use easy_harvest_store::StoreError;
 
@@ -84,7 +84,6 @@ impl EasyHarvest {
             return Task::none();
         }
         let before = self.settings.clone();
-        let own_before = self.person_pensum(Person::Own).cloned();
         // From here on the folder is written.
         let step = self.setup.step.take();
         let saved = if is_setup {
@@ -99,13 +98,17 @@ impl EasyHarvest {
                 if is_setup {
                     self.settings = before;
                 }
-                if is_setup && matches!(e, ProfileSaveError::Settings(_)) {
-                    if self.setup.knows_history() {
-                        self.change_history_or_warn(|history| history.own = own_before);
-                    } else {
-                        self.take_back_history(&profile);
+                let e = match e {
+                    ProfileSaveError::Half { source, before } => {
+                        if self.setup.knows_history() {
+                            self.take_back(before);
+                        } else {
+                            self.take_back_history(&profile);
+                        }
+                        source.into()
                     }
-                }
+                    e => e,
+                };
                 self.pensum.set_settings_known(!is_setup);
                 self.setup.step = step;
                 self.setup.error = Some(match e.in_folder() {

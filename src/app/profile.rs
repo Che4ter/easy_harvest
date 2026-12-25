@@ -1,6 +1,8 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
-use super::pensum::{HistorySaveError, OtherFiles, entry_mut, remove_before_start, stale_from};
+use super::pensum::{
+    HistoryBefore, HistorySaveError, OtherFiles, entry_mut, remove_before_start, stale_from,
+};
 use super::person::hours_at;
 use super::settings::ProfileError;
 use super::settings_save::{SettingsSaveError, SettingsWrites};
@@ -132,6 +134,12 @@ pub(super) enum ProfileSaveError {
     History(#[from] HistorySaveError),
     #[error(transparent)]
     Settings(#[from] SettingsSaveError),
+    /// The settings are not saved, and the history before them is: the caller takes it back.
+    #[error("{source}")]
+    Half {
+        source: SettingsSaveError,
+        before: HistoryBefore,
+    },
 }
 
 impl ProfileSaveError {
@@ -139,9 +147,17 @@ impl ProfileSaveError {
     pub(super) const fn in_folder(&self) -> Option<&StoreError> {
         match self {
             Self::History(HistorySaveError::Store(e))
-            | Self::Settings(SettingsSaveError::Store(e)) => Some(e),
+            | Self::Settings(SettingsSaveError::Store(e))
+            | Self::Half {
+                source: SettingsSaveError::Store(e),
+                ..
+            } => Some(e),
             Self::History(HistorySaveError::Unusable(_))
-            | Self::Settings(SettingsSaveError::Blocked) => None,
+            | Self::Settings(SettingsSaveError::Blocked)
+            | Self::Half {
+                source: SettingsSaveError::Blocked,
+                ..
+            } => None,
         }
     }
 }
@@ -232,22 +248,22 @@ impl EasyHarvest {
     ///
     /// # Errors
     ///
-    /// As [`Self::store_profile`].
+    /// As [`Self::store_profile`], without [`ProfileSaveError::Half`].
     pub(super) fn save_profile(
         &mut self,
         profile: &ValidatedProfile,
     ) -> Result<Task<Message>, ProfileSaveError> {
         let settings = self.settings.clone();
-        let own = self.person_pensum(Person::Own).cloned();
         let was_known = self.pensum.settings_known;
-        let saved = self.store_profile(profile);
-        if let Err(ProfileSaveError::Settings(SettingsSaveError::Store(_))) = &saved {
-            self.settings = settings;
-            self.change_history_or_warn(|history| history.own = own);
-            self.pensum.set_settings_known(was_known);
-            self.copy_pensum_to_old_fields();
-        }
-        saved
+        let (source, before) = match self.store_profile(profile) {
+            Err(ProfileSaveError::Half { source, before }) => (source, before),
+            saved => return saved,
+        };
+        self.settings = settings;
+        self.take_back(before);
+        self.pensum.set_settings_known(was_known);
+        self.copy_pensum_to_old_fields();
+        Err(source.into())
     }
 
     /// Saves the profile, the pensum history first, and calculates the carryovers again that
@@ -257,9 +273,9 @@ impl EasyHarvest {
     ///
     /// - [`ProfileSaveError::History`] when the history has to change and cannot be saved; the
     ///   settings stay as they were.
-    /// - [`ProfileSaveError::Settings`] when the settings cannot be saved. After
-    ///   [`SettingsSaveError::Store`] the profile is in the history and in memory; the caller takes
-    ///   it back.
+    /// - [`ProfileSaveError::Settings`] when the settings must not be saved; nothing was changed.
+    /// - [`ProfileSaveError::Half`] when the settings cannot be saved: the profile is in the
+    ///   history and in memory, and the caller takes it back.
     pub(super) fn store_profile(
         &mut self,
         profile: &ValidatedProfile,
@@ -271,18 +287,27 @@ impl EasyHarvest {
         let before = self.settings.clone();
         let change = self.enter_profile(profile);
         let was_known = self.pensum.set_settings_known(true);
+        let mut history_before = HistoryBefore::default();
         if change.needs_history() {
             let saved = self
                 .by_user()
                 .change_history_with_files(|history, files| change.apply(history, files));
-            if let Err(e) = saved {
-                self.settings = before;
-                self.pensum.set_settings_known(was_known);
-                return Err(e.into());
-            }
+            history_before = match saved {
+                Ok(history_before) => history_before,
+                Err(e) => {
+                    self.settings = before;
+                    self.pensum.set_settings_known(was_known);
+                    return Err(e.into());
+                }
+            };
         }
         let changed = self.update_old_fields();
-        self.save_settings()?;
+        if let Err(source) = self.save_settings() {
+            return Err(ProfileSaveError::Half {
+                source,
+                before: history_before,
+            });
+        }
         if changed.team {
             self.save_team_or_warn();
         }

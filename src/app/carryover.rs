@@ -296,7 +296,7 @@ impl EasyHarvest {
                 start_over(history, who, files);
             }
         });
-        if !self.warn_history_not_saved(saved) {
+        if self.warn_history_not_saved(saved).is_none() {
             return Task::none();
         }
         if who == Person::Own {
@@ -437,7 +437,7 @@ impl EasyHarvest {
             let saved = self.change_history_with_files(|history, files| {
                 remove_before_start(history, who, files);
             });
-            self.warn_history_not_saved(saved)
+            self.warn_history_not_saved(saved).is_some()
         };
         if !is_ready {
             if let Some(member) = self.team_settings.member_mut(id) {
@@ -555,7 +555,7 @@ impl EasyHarvest {
             stale_years_of(history, who, corrected_since);
             remove_before_start(history, who, files);
         });
-        if !self.warn_history_not_saved(saved) {
+        if self.warn_history_not_saved(saved).is_none() {
             return Task::none();
         }
         let Some(inputs) = self.years_to_calculate(who) else {
