@@ -319,7 +319,6 @@ pub(crate) struct EasyHarvest {
     pub entry_form: Option<EntryForm>,
     /// Request numbers and the age of the running entry's hours.
     pub booking: BookingState,
-    pub pending_delete: Option<i64>,
     pub work_day_store: WorkDayStore,
     pub year_balance: Option<YearBalance>,
     pub month_summaries: Option<Vec<easy_harvest_core::stats::MonthSummary>>,
@@ -520,7 +519,6 @@ impl EasyHarvest {
             day_loaded: None,
             entry_form: None,
             booking: BookingState::new(now_stamp),
-            pending_delete: None,
             work_day_store: stores.work_day_store,
             year_balance: None,
             month_summaries: None,
@@ -676,7 +674,6 @@ impl EasyHarvest {
             day_loaded: None,
             entry_form: None,
             booking: BookingState::new(now_stamp),
-            pending_delete: None,
             work_day_store,
             year_balance: None,
             month_summaries: None,

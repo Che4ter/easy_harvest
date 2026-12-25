@@ -7,7 +7,8 @@ use iced::widget::{
 use iced::{Alignment, Color, Element, Length, Padding};
 
 use crate::app::{
-    EasyHarvest, EntryForm, EntryMsg, Message, NavMsg, WorkDayMsg, template_choice_message,
+    EasyHarvest, EntryForm, EntryMsg, ListEntry, Message, NavMsg, PensumMsg, Person, WorkDayMsg,
+    template_choice_message,
 };
 use easy_harvest_core::models::{ApprovalStatus, TimeEntry};
 use easy_harvest_core::search::Search;
@@ -583,11 +584,10 @@ fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Option<Element<'
     if locked_or_pending {
         return None;
     }
-    let actions = if state.pending_delete == Some(entry.id) {
+    let actions = if state.is_asking_to_delete(Person::Own, ListEntry::DayEntry(entry.id)) {
         delete_question(
             Some("Delete?"),
-            small_btn("Cancel", TEXT_MUTED)
-                .on_press(Message::Entry(Box::new(EntryMsg::DeleteCancel))),
+            small_btn("Cancel", TEXT_MUTED).on_press(Message::Pensum(PensumMsg::DeleteCancel)),
             Message::Entry(Box::new(EntryMsg::Delete(entry.id))),
         )
     } else {
@@ -598,9 +598,9 @@ fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Option<Element<'
                 (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::Edit(entry.id))))
             ),
             Space::new().width(LINE_GAP),
-            small_btn("Delete", DANGER).on_press_maybe(
-                can_delete.then_some(Message::Entry(Box::new(EntryMsg::DeleteRequest(entry.id))))
-            ),
+            small_btn("Delete", DANGER).on_press_maybe(can_delete.then_some(Message::Pensum(
+                PensumMsg::DeleteAsk(Person::Own, ListEntry::DayEntry(entry.id),)
+            ))),
         ]
         .align_y(Alignment::Center)
         .into()

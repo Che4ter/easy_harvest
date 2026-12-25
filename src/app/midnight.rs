@@ -349,7 +349,7 @@ impl EasyHarvest {
         self.current_date == date
             && !self.work_day_edit.edit_mode
             && self.entry_form.is_none()
-            && self.pending_delete.is_none()
+            && !self.is_asking_about_day_entry()
     }
 
     /// The day view moves to today when it still idly shows `previous`, the

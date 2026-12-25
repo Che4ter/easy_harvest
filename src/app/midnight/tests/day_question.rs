@@ -91,3 +91,32 @@ async fn a_question_closes_when_the_bookings_arrive_again() {
         assert!(!is_asked(&app).await);
     }
 }
+
+/// As in every other list: the question does not wait on a page the user has left.
+#[tokio::test]
+async fn leaving_the_day_page_closes_the_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = day_page(dir.path(), false);
+    click(&mut app, "Delete").await;
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Vacation))));
+    app.clock = at_utc(d(2025, 1, 15), 0, 30);
+    tick(&mut app);
+    assert_eq!(app.current_date, d(2025, 1, 15), "nothing keeps the day");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = day_page(dir.path(), false);
+    click(&mut app, "Delete").await;
+    for page in [Page::Vacation, Page::Day] {
+        drop(app.update(Message::Nav(NavMsg::PageChanged(page))));
+    }
+    assert!(!is_asked(&app).await);
+}
+
+#[tokio::test]
+async fn confirm_answers_the_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = day_page(dir.path(), false);
+    click(&mut app, "Delete").await;
+    click(&mut app, "Confirm").await;
+    assert!(!is_asked(&app).await);
+}

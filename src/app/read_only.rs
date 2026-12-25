@@ -1,7 +1,7 @@
 //! What the user cannot do while the pages show a member of the team. Every page asks here, once
 //! and before its handler: a new message does not compile until it says which kind it is.
 
-use super::{EntryMsg, Message, PensumMsg, StatsMsg, VacationMsg};
+use super::{EntryMsg, ListEntry, Message, PensumMsg, StatsMsg, VacationMsg};
 
 #[cfg(test)]
 mod tests;
@@ -73,8 +73,6 @@ impl EntryMsg {
             | Self::FocusNotes
             | Self::Submit
             | Self::StartTimer
-            | Self::DeleteRequest(_)
-            | Self::DeleteCancel
             | Self::Delete(_)
             | Self::TimerStart(_)
             | Self::TimerStop(_)
@@ -135,7 +133,8 @@ impl StatsMsg {
 impl PensumMsg {
     const fn is_from_user(&self) -> bool {
         match self {
-            Self::CorrectBookings(_) => true,
+            // The day page shows the bookings of the viewed member too.
+            Self::CorrectBookings(_) | Self::DeleteAsk(_, ListEntry::DayEntry(_)) => true,
             // The settings page, which shows no member.
             Self::AddOpen(_)
             | Self::EditOpen(..)

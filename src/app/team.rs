@@ -370,7 +370,7 @@ impl EasyHarvest {
         self.impersonating = member;
         self.recompute_expected_hours();
         self.entry_form = None;
-        self.pending_delete = None;
+        self.close_day_question();
         self.overtime_adj_form = None;
         self.vacation.form = None;
         self.entries.clear();

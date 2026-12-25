@@ -298,7 +298,6 @@ impl EasyHarvest {
         self.month_summaries = None;
         self.overtime_adj_form = None;
         self.entry_form = None;
-        self.pending_delete = None;
         self.booking.forget_deletions();
         self.pensum.close_lists();
         self.pensum.follow_ups.clear();

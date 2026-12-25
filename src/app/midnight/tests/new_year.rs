@@ -383,7 +383,9 @@ fn the_day_and_the_overtime_page_go_on_loading() {
         app.overtime_year = 2024;
         act(&mut app, Message::Nav(NavMsg::PageChanged(page.clone())));
         // Keeps the day page on its day.
-        app.pending_delete = Some(1);
+        app.entries = vec![entry(1, "2025-12-31", 1.0, 1, false)];
+        let question = PensumMsg::DeleteAsk(Person::Own, ListEntry::DayEntry(1));
+        act(&mut app, Message::Pensum(question));
         app.clock = at_utc(d(2026, 1, 1), 0, 1);
         tick(&mut app);
         assert!(app.is_loading(&page), "{page:?}");

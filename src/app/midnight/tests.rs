@@ -862,11 +862,14 @@ fn a_form_opened_by_the_first_click_after_midnight_books_on_the_shown_day() {
 
 #[test]
 fn a_delete_question_after_midnight_stays_on_the_shown_day() {
-    use crate::app::EntryMsg;
+    use crate::app::harvest_stub::entry;
+    use crate::app::{ListEntry, PensumMsg, Person};
     let dir = tempfile::tempdir().unwrap();
     let mut app = asleep_over_midnight(dir.path());
-    drop(app.update(entry_click(EntryMsg::DeleteRequest(5))));
-    assert_eq!(app.pending_delete, Some(5));
+    let question = ListEntry::DayEntry(5);
+    app.entries = vec![entry(5, "2025-01-14", 1.0, 1, false)];
+    drop(app.update(Message::Pensum(PensumMsg::DeleteAsk(Person::Own, question))));
+    assert!(app.is_asking_to_delete(Person::Own, question));
     assert_eq!(app.current_date, d(2025, 1, 14));
 }
 

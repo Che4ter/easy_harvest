@@ -400,7 +400,7 @@ async fn cancel_is_where_the_button_of_a_booking_on_the_day_page_was() {
         let mut booking = entry(7, "2025-01-15", 1.0, 1, false);
         booking.notes = Some(LONG.into());
         app.entries = vec![booking];
-        let ask = Message::Entry(Box::new(EntryMsg::DeleteRequest(7)));
+        let ask = Message::Pensum(PensumMsg::DeleteAsk(Person::Own, ListEntry::DayEntry(7)));
         assert_cancel_is_under_the_pointer(&mut app, width, "Delete", ask).await;
     }
 }

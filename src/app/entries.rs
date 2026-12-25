@@ -1,8 +1,8 @@
 use super::account::{AccountRequest, RETRY_SECS};
 use super::entry_save::{CreatedEntry, SaveError, SaveRequest};
 use super::{
-    AssignmentsLoad, Date, EasyHarvest, Message, Page, ProjectAssignment, RunningSince, Task,
-    TimeEntry,
+    AssignmentsLoad, Date, EasyHarvest, ListEntry, Message, Page, Person, ProjectAssignment,
+    RunningSince, Task, TimeEntry,
 };
 use crate::app::Topic;
 use easy_harvest_core::show::{h_mm, minutes};
@@ -135,8 +135,6 @@ pub(crate) enum EntryMsg {
     StartTimer,
     Created(SaveRequest, Result<CreatedEntry, SaveError>),
     Updated(SaveRequest, Result<TimeEntry, SaveError>),
-    DeleteRequest(i64),
-    DeleteCancel,
     Delete(i64),
     /// The entry with this id was deleted, or why it was not.
     Deleted(i64, Result<(), SaveError>),
@@ -236,16 +234,6 @@ impl EasyHarvest {
 
             EntryMsg::Updated(request, result) => self.on_updated(request, result),
 
-            EntryMsg::DeleteRequest(id) => {
-                self.pending_delete = Some(id);
-                Task::none()
-            }
-
-            EntryMsg::DeleteCancel => {
-                self.pending_delete = None;
-                Task::none()
-            }
-
             EntryMsg::Delete(id) => self.on_delete(id),
 
             EntryMsg::Deleted(id, result) => self.on_deleted(id, result),
@@ -283,7 +271,7 @@ impl EasyHarvest {
                 .account_requests
                 .day_asked_at
                 .is_some_and(|asked| self.now_stamp.seconds_since(asked) >= RETRY_SECS);
-        let is_shown = self.page == Page::Day && self.pending_delete.is_none();
+        let is_shown = self.page == Page::Day && !self.is_asking_about_day_entry();
         if is_due && is_shown && self.client.is_some() && !self.is_setup_open() {
             self.reload_day()
         } else {
@@ -296,7 +284,7 @@ impl EasyHarvest {
             self.account_requests.day_asked_at = None;
         }
         self.day_loaded = result.is_ok().then_some(self.current_date);
-        self.pending_delete = None;
+        self.close_day_question();
         self.note_repeated(Topic::Day, "Could not load the day", &result);
         let Ok(entries) = result else {
             return Task::none();
@@ -350,7 +338,7 @@ impl EasyHarvest {
 
     /// Sends the delete request to Harvest.
     fn on_delete(&mut self, id: i64) -> Task<Message> {
-        self.pending_delete = None;
+        self.close_delete_question(Person::Own, ListEntry::DayEntry(id));
         let Some(client) = self.client.clone() else {
             return Task::none();
         };

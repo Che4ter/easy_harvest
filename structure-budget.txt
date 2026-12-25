@@ -5,7 +5,7 @@
 # A line that has to rise says why: `<name> <now> <target>  # <why>` (scripts/check-budgets.sh);
 # one that rose on both sides of a merge says both. The reason stays as long as its number does.
 # Every place: cargo test --test structure -- --ignored --nocapture every_place
-root-fields 63 12
+root-fields 62 12
 second-names-of-the-root 0 0
 whole-app-in-views 114 0
 ui-in-logic 0 0

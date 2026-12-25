@@ -12,8 +12,8 @@ use crate::app::running_timer::RunningSince;
 use crate::app::team::DirectoryUser;
 use crate::app::tests::zero_balance;
 use crate::app::{
-    AccountRequest, BillableMsg, EntryMsg, PensumMsg, ProjectTrackingMsg, SettingsMsg, StatsMsg,
-    VacationMsg, WorkDayMsg,
+    AccountRequest, BillableMsg, EntryMsg, ListEntry, PensumMsg, ProjectTrackingMsg, SettingsMsg,
+    StatsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::budget_split::{PersonSplit, Segment};
 use easy_harvest_core::models::ApprovalStatus;
@@ -84,10 +84,13 @@ async fn gallery_entry_form() {
     entries[0].is_running = true;
     let loaded = not_loaded::day(&app, Ok(entries));
     save_after(&mut app, "entry-running", [loaded]).await;
-    let delete = [EntryMsg::DeleteRequest(1)];
-    save_after(&mut app, "entry-delete", delete.map(entry_msg)).await;
-    let show = [EntryMsg::DeleteCancel, EntryMsg::ShowForm];
-    save_after(&mut app, "entry-form", show.map(entry_msg)).await;
+    let delete = PensumMsg::DeleteAsk(Person::Own, ListEntry::DayEntry(1));
+    save_after(&mut app, "entry-delete", [Message::Pensum(delete)]).await;
+    let show = [
+        Message::Pensum(PensumMsg::DeleteCancel),
+        entry_msg(EntryMsg::ShowForm),
+    ];
+    save_after(&mut app, "entry-form", show).await;
     let search = [EntryMsg::ProjectQueryChanged("Al".into())];
     save_after(&mut app, "entry-form-search", search.map(entry_msg)).await;
     let wrong = [

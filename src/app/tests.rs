@@ -1417,19 +1417,19 @@ fn impersonation_start_sets_id_navigates_to_day_and_loads_their_pages() {
 }
 
 #[test]
-fn impersonation_start_clears_open_forms_and_pending_delete() {
+fn impersonation_start_clears_open_forms_and_the_delete_question() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(9, "Sam"));
     app.entry_form = Some(EntryForm::new());
-    app.pending_delete = Some(1);
+    app.pensum.question = Some((Person::Own, ListEntry::DayEntry(1)));
     app.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
     app.vacation.form = Some(VacationForm::new());
 
     drop(app.update_team(TeamMsg::ImpersonationStart(9)));
 
     assert!(app.entry_form.is_none());
-    assert!(app.pending_delete.is_none());
+    assert!(app.pensum.question.is_none());
     assert!(app.overtime_adj_form.is_none());
     assert!(app.vacation.form.is_none());
 }
@@ -1498,7 +1498,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     app.year_balance = Some(zero_balance());
     app.month_summaries = Some(Vec::new());
     app.entry_form = Some(EntryForm::new());
-    app.pending_delete = Some(1);
+    app.pensum.question = Some((Person::Own, ListEntry::DayEntry(1)));
     app.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
     app.vacation.form = Some(VacationForm::new());
 
@@ -1516,7 +1516,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     assert!(app.year_balance.is_none());
     assert!(app.month_summaries.is_none());
     assert!(app.entry_form.is_none());
-    assert!(app.pending_delete.is_none());
+    assert!(app.pensum.question.is_none());
     assert!(app.overtime_adj_form.is_none());
     assert!(app.vacation.form.is_none());
 }
@@ -1675,9 +1675,10 @@ fn entry_delete_request_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    drop(app.handle(entry_msg(EntryMsg::DeleteRequest(1))));
+    let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::DayEntry(1));
+    drop(app.handle(Message::Pensum(ask)));
 
-    assert!(app.pending_delete.is_none());
+    assert!(app.pensum.question.is_none());
 }
 
 // A lead-initiated Submit can still be in flight (Created not yet delivered)

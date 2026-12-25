@@ -593,7 +593,8 @@ async fn the_clock_asks_for_a_day_only_when_it_is_shown_and_missing() {
             drop(app.update(Message::Nav(NavMsg::DatePrev)));
         }),
         ("a question about an entry", |app| {
-            app.pending_delete = Some(5);
+            app.pensum.question =
+                Some((crate::app::Person::Own, crate::app::ListEntry::DayEntry(5)));
         }),
         ("the clock's own load that runs", |app| {
             app.clock = at(NOON + 60);

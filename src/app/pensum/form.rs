@@ -95,6 +95,8 @@ pub(crate) struct ListedPensum {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ListEntry {
     PensumChange(Date),
+    /// A booking on the day page; it is deleted in Harvest.
+    DayEntry(i64),
     ExtraVacation(u64),
     Adjustment(u64),
     /// The carryover into this year.
@@ -410,6 +412,17 @@ impl EasyHarvest {
         self.pensum.question.take_if(|open| *open == (who, entry));
     }
 
+    /// Whether the question about a booking of the day page is open.
+    pub(in crate::app) fn is_asking_about_day_entry(&self) -> bool {
+        matches!(self.pensum.question, Some((_, ListEntry::DayEntry(_))))
+    }
+
+    /// Closes it: the bookings it was asked about are read again or left.
+    pub(in crate::app) fn close_day_question(&mut self) {
+        let question = &mut self.pensum.question;
+        question.take_if(|(_, entry)| matches!(entry, ListEntry::DayEntry(_)));
+    }
+
     /// Closes the question about any template: it names a place in the list, and another one can
     /// stand there now.
     pub(in crate::app) fn close_template_question(&mut self) {
@@ -460,6 +473,7 @@ impl EasyHarvest {
                 let list = own.or_else(|| member.map(|member| &member.carryover));
                 list.is_some_and(|list| list.contains_key(&year))
             }
+            ListEntry::DayEntry(id) => self.entries.iter().any(|entry| entry.id == id),
             ListEntry::Booking(id) => {
                 let entry = self.vacation.entries.iter().find(|entry| entry.id == id);
                 let date = entry.and_then(|entry| Date::parse_iso(&entry.spent_date));

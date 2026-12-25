@@ -71,8 +71,6 @@ fn entries() -> (Vec<EntryMsg>, Vec<EntryMsg>) {
             EntryMsg::FocusNotes => EntryMsg::FocusNotes,
             EntryMsg::Submit => EntryMsg::Submit,
             EntryMsg::StartTimer => EntryMsg::StartTimer,
-            EntryMsg::DeleteRequest(_) => EntryMsg::DeleteRequest(1),
-            EntryMsg::DeleteCancel => EntryMsg::DeleteCancel,
             EntryMsg::Delete(_) => EntryMsg::Delete(1),
             EntryMsg::TimerStart(_) => EntryMsg::TimerStart(1),
             EntryMsg::TimerStop(_) => EntryMsg::TimerStop(1),
