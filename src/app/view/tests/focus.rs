@@ -422,6 +422,15 @@ async fn typing_goes_on_when_the_connection_form_grows_or_shrinks() {
     app.connect.account_input = "12".into();
     app.connect.needs_account_id = true;
     let part = "Which account do you use for work?";
+    // The choices also take "Use another account" away, which stands in front of every field.
+    let is_offered = async |app: &EasyHarvest| {
+        let texts = shown(app).await;
+        texts.iter().any(|t| t == "Use another account")
+    };
+    assert!(is_offered(&app).await);
+    account(&mut app, true);
+    assert!(!is_offered(&app).await);
+    account(&mut app, false);
     wrong.push(typing_goes_on("choices, account ID", &mut app, "12", part, account).await);
     all_kept(wrong);
 }
