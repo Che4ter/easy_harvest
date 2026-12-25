@@ -2,7 +2,7 @@
 
 use iced::{Rectangle, Size, window};
 
-use crate::app::drawn::{Picture, draw};
+use crate::app::drawn::{Drawn, Picture, draw};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::project_tracking::EntriesKnown;
 use crate::app::tests::team_member;
@@ -184,15 +184,25 @@ async fn the_buttons_of_a_members_card_have_a_visible_border() {
     assert!(faint.is_empty(), "{faint:?}");
 }
 
-/// The answers that are not chosen; the chosen one is orange.
+/// Whether the answer `label` is not the chosen one, which is orange up to its edge, and has a
+/// visible border.
+fn is_off_with_border(drawn: &Drawn, label: &str) -> bool {
+    let button = drawn.button(label);
+    let [x, y] = [button.x + 4.0, button.center_y()].map(f32::floor);
+    let at = Rectangle::with_size(Size::new(x, y)).snap().unwrap();
+    let [x, y] = [at.width, at.height].map(|pixel| usize::try_from(pixel).unwrap());
+    let is_orange = drawn.picture[y][x] == crate::ui::ACCENT.into_rgba8()[..3];
+    !is_orange && has_border(&drawn.picture, button)
+}
+
 #[tokio::test]
 async fn an_answer_of_the_vacation_form_that_can_be_chosen_has_a_visible_border() {
     let dir = tempfile::tempdir().unwrap();
     let app = super::rows::vacation(dir.path());
     let view = app.view(window::Id::unique());
     let drawn = draw(view, Size::new(520.0, 2000.0)).await;
-    let has_border = |label: &str| has_border(&drawn.picture, drawn.button(label));
-    assert_eq!(["Half day", "T2"].map(has_border), [true, true]);
+    let is_off = |label: &str| is_off_with_border(&drawn, label);
+    assert_eq!(["Half day", "T2"].map(is_off), [true, true]);
 }
 
 #[tokio::test]
@@ -209,7 +219,7 @@ async fn the_answer_of_the_budget_form_that_can_be_chosen_has_a_visible_border()
         drop(app.update(Message::ProjectTracking(chosen)));
         let view = app.view(window::Id::unique());
         let drawn = draw(view, Size::new(520.0, 2000.0)).await;
-        found.push(has_border(&drawn.picture, drawn.button(off)));
+        found.push(is_off_with_border(&drawn, off));
     }
     assert_eq!(found, [true, true]);
 }

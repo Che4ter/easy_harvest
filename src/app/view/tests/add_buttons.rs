@@ -2,8 +2,8 @@
 
 use super::not_loaded;
 use crate::app::drawn::{double_click, draw, said_by, shown, texts_in};
-use crate::app::harvest_stub::{NOBODY, connected};
-use crate::app::{EasyHarvest, Page};
+use crate::app::harvest_stub::{NOBODY, answer_to, connected};
+use crate::app::{AccountRequest, EasyHarvest, Message, Page, ProjectTrackingMsg};
 use crate::ui::FONT_REGULAR;
 use crate::ui::vacation_view::TO_EXAMPLE;
 
@@ -71,17 +71,29 @@ async fn the_buttons_of_a_running_vacation_booking_are_switched_off() {
 
 #[tokio::test]
 async fn refresh_is_switched_off_while_the_page_loads() {
-    for (page, answer) in [
-        (Page::Vacation, not_loaded::vacation as fn(&_, _) -> _),
-        (Page::Billable, not_loaded::billable),
-    ] {
+    const REFRESH: &str = "↻  Refresh";
+    type Answer = fn(&EasyHarvest) -> Message;
+    let budgets: Answer = |app| {
+        let none = ProjectTrackingMsg::ManagedLoaded(Ok(None));
+        answer_to(app, AccountRequest::Budgets, Message::ProjectTracking(none))
+    };
+    let cases: [(Page, &str, Answer); 4] = [
+        (Page::Vacation, REFRESH, |app| {
+            not_loaded::vacation(app, Ok(Vec::new()))
+        }),
+        (Page::Billable, REFRESH, |app| {
+            not_loaded::billable(app, Ok(Vec::new()))
+        }),
+        (Page::Stats, "Syncing…", not_loaded::overtime),
+        (Page::ProjectTracking, REFRESH, budgets),
+    ];
+    for (page, while_loading, answer) in cases {
         let dir = tempfile::tempdir().unwrap();
         let mut app = not_loaded::opened(dir.path(), &page);
-        let refresh = "↻  Refresh";
-        assert!(said_by(&app, refresh).await.is_empty(), "{page:?}");
-        let answer = answer(&app, Ok(Vec::new()));
+        assert!(said_by(&app, while_loading).await.is_empty(), "{page:?}");
+        let answer = answer(&app);
         drop(app.update(answer));
-        assert_eq!(said_by(&app, refresh).await.len(), 1, "{page:?}");
+        assert_eq!(said_by(&app, REFRESH).await.len(), 1, "{page:?}");
     }
 }
 
