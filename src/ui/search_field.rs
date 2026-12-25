@@ -1,6 +1,6 @@
 //! The field that filters a list while the user types.
 
-use iced::widget::{Space, container, stack, text_input};
+use iced::widget::{container, stack, text_input};
 use iced::{Element, Length, Padding};
 
 use super::{delete_chip_btn, input_style};
@@ -19,11 +19,7 @@ pub(super) fn search_field<'a>(
         // The cross is on the right.
         .padding(Padding::from([8, 10]).right(32));
     // Always there, so that the field keeps the focus when the cross appears.
-    let clear: Element<Message> = if text.is_empty() {
-        Space::new().into()
-    } else {
-        delete_chip_btn(on_input(String::new()))
-    };
+    let clear = (!text.is_empty()).then(|| delete_chip_btn(on_input(String::new())));
     let clear = container(clear)
         .align_right(Length::Fill)
         .center_y(Length::Fill)

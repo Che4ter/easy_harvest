@@ -33,25 +33,26 @@ fn template_chip_border() -> iced::Border {
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let header = date_header(state);
-    let body: Element<Message> = if state.entry_form.is_some() {
-        entry_form_view(state)
-    } else {
-        entry_list(state)
+    let body = match state.entry_form.as_ref() {
+        Some(form) => entry_form_view(state, form),
+        None => entry_list(state),
     };
 
-    let mut col = column![header].spacing(0).width(Length::Fill);
+    // One part: what comes and goes here must not move the form, whose fields would lose their
+    // focus.
+    let mut above = column![];
 
     if state.impersonating.is_none() {
-        col = col.push(hours_summary(state));
-        col = col.push(work_day_strip(state));
+        above = above.push(hours_summary(state));
+        above = above.push(work_day_strip(state));
     }
-    col = col.push(super::running_notice::view(state));
+    above = above.push(super::running_notice::view(state));
 
     if state.date_picker.open {
-        col = col.push(date_picker_view(state));
+        above = above.push(date_picker_view(state));
     }
 
-    col.push(body).into()
+    column![header, above, body].width(Length::Fill).into()
 }
 
 // ── Date header ───────────────────────────────────────────────────────────────
@@ -102,7 +103,7 @@ fn date_header(state: &EasyHarvest) -> Element<'_, Message> {
         .on_press(Message::Nav(NavMsg::DateNext))
         .into();
 
-    let lock_badge: Element<Message> = day_lock_badge(&state.entries);
+    let lock_badge = day_lock_badge(&state.entries);
 
     container(
         row![
@@ -126,13 +127,13 @@ fn date_header(state: &EasyHarvest) -> Element<'_, Message> {
 }
 
 /// Returns a small "Locked" or "Billed" pill if all entries for the day are locked.
-fn day_lock_badge(entries: &[TimeEntry]) -> Element<'static, Message> {
+fn day_lock_badge(entries: &[TimeEntry]) -> Option<Element<'static, Message>> {
     if entries.is_empty() {
-        return Space::new().into();
+        return None;
     }
     let all_locked = entries.iter().all(|e| e.is_locked);
     if !all_locked {
-        return Space::new().into();
+        return None;
     }
     let all_billed = entries.iter().all(|e| e.is_billed);
     let (label, color) = if all_billed {
@@ -140,7 +141,7 @@ fn day_lock_badge(entries: &[TimeEntry]) -> Element<'static, Message> {
     } else {
         ("Locked", ACCENT)
     };
-    container(text(label).font(FONT_MEDIUM).size(12).color(color))
+    let badge = container(text(label).font(FONT_MEDIUM).size(12).color(color))
         .style(move |_| container::Style {
             background: Some(iced::Background::Color(Color {
                 r: color.r,
@@ -155,8 +156,8 @@ fn day_lock_badge(entries: &[TimeEntry]) -> Element<'static, Message> {
             },
             ..Default::default()
         })
-        .padding([3, 8])
-        .into()
+        .padding([3, 8]);
+    Some(badge.into())
 }
 
 // ── Hours summary bar ─────────────────────────────────────────────────────────
@@ -230,7 +231,7 @@ fn booked_label(phase: WorkPhase, worked: f64, booked: f64, booked_work: f64) ->
 
 // ── Work-day strip ────────────────────────────────────────────────────────────
 
-fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
+fn work_day_strip(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let now = state.now;
     let today = now.date();
     let current = state.current_date;
@@ -241,7 +242,7 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
     // Future days can't have worked hours; past days stay visible so forgotten
     // days can be filled in.
     if current > today && phase == WorkPhase::NotStarted {
-        return Space::new().into();
+        return None;
     }
 
     let (phase_label, phase_color) = match phase {
@@ -272,7 +273,9 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
 
     let controls = work_day_controls(phase, is_today, in_edit);
 
-    let timeline = timeline_summary(&work_day, &state.zone);
+    let timeline = (!in_edit)
+        .then(|| timeline_summary(&work_day, &state.zone))
+        .flatten();
 
     let edit_btn = work_day_edit_button(in_edit, phase);
 
@@ -285,11 +288,7 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
             .size(12)
             .color(phase_color),
         Space::new().width(Length::Fill),
-        if in_edit {
-            Space::new().into()
-        } else {
-            timeline
-        },
+        timeline,
         Space::new().width(6).height(6),
         edit_btn,
         Space::new().width(10).height(10),
@@ -300,31 +299,31 @@ fn work_day_strip(state: &EasyHarvest) -> Element<'_, Message> {
 
     // ── Edit panel (only visible in edit mode) ────────────────────────────────
 
-    let edit_panel: Element<Message> = if in_edit {
-        work_day_edit_panel(state)
-    } else {
-        Space::new().into()
-    };
+    let edit_panel = in_edit.then(|| work_day_edit_panel(state));
 
-    container(column![status_row, edit_panel].spacing(0))
+    let strip = container(column![status_row, edit_panel].spacing(0))
         .style(super::strip_style)
         .padding([8, 12])
-        .width(Length::Fill)
-        .into()
+        .width(Length::Fill);
+    Some(strip.into())
 }
 
 /// Builds the right-hand start / break / end / save controls of the work-day strip.
-fn work_day_controls<'a>(phase: WorkPhase, is_today: bool, in_edit: bool) -> Element<'a, Message> {
+fn work_day_controls<'a>(
+    phase: WorkPhase,
+    is_today: bool,
+    in_edit: bool,
+) -> Option<Element<'a, Message>> {
     if in_edit {
-        row![
+        let buttons = row![
             wd_secondary_btn("Cancel", Message::WorkDay(WorkDayMsg::EditCancel)),
             Space::new().width(6).height(6),
             wd_primary_btn("Save", SUCCESS, Message::WorkDay(WorkDayMsg::EditSave)),
         ]
-        .align_y(Alignment::Center)
-        .into()
+        .align_y(Alignment::Center);
+        Some(buttons.into())
     } else if is_today {
-        match phase {
+        let button = match phase {
             WorkPhase::NotStarted => {
                 wd_primary_btn("Start Day", SUCCESS, Message::WorkDay(WorkDayMsg::Start))
             }
@@ -344,39 +343,36 @@ fn work_day_controls<'a>(phase: WorkPhase, is_today: bool, in_edit: bool) -> Ele
             ),]
             .align_y(Alignment::Center)
             .into(),
-        }
-    } else if phase == WorkPhase::NotStarted {
-        wd_secondary_btn("Add hours", Message::WorkDay(WorkDayMsg::EditStart))
+        };
+        Some(button)
     } else {
-        Space::new().into()
+        (phase == WorkPhase::NotStarted)
+            .then(|| wd_secondary_btn("Add hours", Message::WorkDay(WorkDayMsg::EditStart)))
     }
 }
 
 /// Builds the "start to end, break" summary shown in display mode.
-fn timeline_summary<'a>(work_day: &WorkDay, zone: &Zone) -> Element<'a, Message> {
-    match work_day.start_time {
-        None => Space::new().into(),
-        Some(start) => {
-            let end_part = work_day.day_end().map_or("…".into(), DayEnd::hh_mm);
-            let break_mins = work_day.break_duration(zone).minutes();
-            let break_mins = u32::try_from(break_mins).unwrap_or(0);
-            let break_part = if break_mins > 0 {
-                format!("  ·  {} break", minutes(break_mins))
-            } else {
-                String::new()
-            };
-            text(format!("{} → {}{}", start.hh_mm(), end_part, break_part))
-                .font(FONT_REGULAR)
-                .size(12)
-                .color(TEXT_MUTED)
-                .into()
-        }
-    }
+fn timeline_summary<'a>(work_day: &WorkDay, zone: &Zone) -> Option<Element<'a, Message>> {
+    let start = work_day.start_time?;
+    let end_part = work_day.day_end().map_or("…".into(), DayEnd::hh_mm);
+    let break_mins = work_day.break_duration(zone).minutes();
+    let break_mins = u32::try_from(break_mins).unwrap_or(0);
+    let break_part = if break_mins > 0 {
+        format!("  ·  {} break", minutes(break_mins))
+    } else {
+        String::new()
+    };
+    let summary = text(format!("{} → {}{}", start.hh_mm(), end_part, break_part))
+        .font(FONT_REGULAR)
+        .size(12)
+        .color(TEXT_MUTED);
+    Some(summary.into())
 }
 
 /// Builds the small "Edit" button of the work-day strip.
-fn work_day_edit_button<'a>(in_edit: bool, phase: WorkPhase) -> Element<'a, Message> {
-    if !in_edit && phase != WorkPhase::NotStarted {
+fn work_day_edit_button<'a>(in_edit: bool, phase: WorkPhase) -> Option<Element<'a, Message>> {
+    let is_offered = !in_edit && phase != WorkPhase::NotStarted;
+    is_offered.then(|| {
         button(text("Edit").font(FONT_MEDIUM).size(12).color(TEXT_MUTED))
             .on_press(Message::WorkDay(WorkDayMsg::EditStart))
             .padding([1, 6])
@@ -393,9 +389,7 @@ fn work_day_edit_button<'a>(in_edit: bool, phase: WorkPhase) -> Element<'a, Mess
                 ..Default::default()
             })
             .into()
-    } else {
-        Space::new().into()
-    }
+    })
 }
 
 fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
@@ -710,22 +704,19 @@ pub(super) fn running_dot<'a>() -> Element<'a, Message> {
 }
 
 /// Builds the start / stop timer button of an entry row.
-fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Element<'a, Message> {
+fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Option<Element<'a, Message>> {
     if entry.is_running {
-        compact_ghost_btn("■  Stop", SUCCESS)
-            .on_press_maybe(
-                (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStop(entry.id)))),
-            )
-            .into()
+        let stop = compact_ghost_btn("■  Stop", SUCCESS).on_press_maybe(
+            (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStop(entry.id)))),
+        );
+        Some(stop.into())
     } else if !entry.is_locked && entry.approval_status != Some(ApprovalStatus::Submitted) {
-        compact_ghost_btn("▶  Start", TEXT_MUTED)
-            .on_press_maybe(
-                (!impersonating)
-                    .then_some(Message::Entry(Box::new(EntryMsg::TimerStart(entry.id)))),
-            )
-            .into()
+        let start = compact_ghost_btn("▶  Start", TEXT_MUTED).on_press_maybe(
+            (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStart(entry.id)))),
+        );
+        Some(start.into())
     } else {
-        Space::new().into()
+        None
     }
 }
 
@@ -764,11 +755,7 @@ fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Element<'a, Mess
 
 // ── Entry form ────────────────────────────────────────────────────────────────
 
-fn entry_form_view(state: &EasyHarvest) -> Element<'_, Message> {
-    let Some(form) = state.entry_form.as_ref() else {
-        return Space::new().into();
-    };
-
+fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'a, Message> {
     let title = if form.editing_id.is_some() {
         "Edit Entry"
     } else {
@@ -1026,8 +1013,8 @@ fn hours_label<'a>(state: &EasyHarvest) -> Element<'a, Message> {
 }
 
 /// Builds the "Start Timer" button, shown for new entries on today's sheet.
-fn start_timer_button<'a>(state: &EasyHarvest, form: &EntryForm) -> Element<'a, Message> {
-    if state.can_start_timer() {
+fn start_timer_button<'a>(state: &EasyHarvest, form: &EntryForm) -> Option<Element<'a, Message>> {
+    state.can_start_timer().then(|| {
         let btn = ghost_btn_lg("▶  Start Timer");
         if form.submitting {
             btn.into()
@@ -1035,9 +1022,7 @@ fn start_timer_button<'a>(state: &EasyHarvest, form: &EntryForm) -> Element<'a, 
             btn.on_press(Message::Entry(Box::new(EntryMsg::StartTimer)))
                 .into()
         }
-    } else {
-        Space::new().into()
-    }
+    })
 }
 
 // ── Date picker calendar ──────────────────────────────────────────────────────
@@ -1095,10 +1080,8 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
         })
         .collect();
 
-    let mut grid = column![header, Space::new(), row(dow_cells), Space::new()].spacing(3);
-    for wr in week_rows {
-        grid = grid.push(wr);
-    }
+    let weeks = column(week_rows).spacing(3);
+    let grid = column![header, row(dow_cells), weeks].spacing(6);
 
     container(grid)
         .style(|_| container::Style {

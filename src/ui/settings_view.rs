@@ -112,20 +112,11 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
     let save_row: Element<Message> = {
         let btn = primary_btn("Save").on_press(Message::Settings(SettingsMsg::SaveProfile));
 
-        let feedback: Element<Message> = if state.settings_form.saved.profile {
-            text("Saved!")
-                .font(FONT_MEDIUM)
-                .size(12)
-                .color(SUCCESS)
-                .into()
-        } else if let Some(err) = &state.settings_form.profile_error {
-            text(err.as_str())
-                .font(FONT_REGULAR)
-                .size(12)
-                .color(DANGER)
-                .into()
+        let feedback = if state.settings_form.saved.profile {
+            Some(text("Saved!").font(FONT_MEDIUM).size(12).color(SUCCESS))
         } else {
-            Space::new().into()
+            let error = state.settings_form.profile_error.as_ref();
+            error.map(|err| text(err.as_str()).font(FONT_REGULAR).size(12).color(DANGER))
         };
 
         row![

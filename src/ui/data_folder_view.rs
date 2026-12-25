@@ -21,15 +21,9 @@ pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
     let save_row: Element<Message> = {
         let btn = primary_btn("Apply").on_press(Message::Settings(SettingsMsg::SaveDataDir));
 
-        let feedback: Element<Message> = if state.settings_form.saved.data_dir {
-            text("Applied!")
-                .font(FONT_MEDIUM)
-                .size(12)
-                .color(SUCCESS)
-                .into()
-        } else {
-            Space::new().into()
-        };
+        let is_applied = state.settings_form.saved.data_dir;
+        let feedback =
+            is_applied.then(|| text("Applied!").font(FONT_MEDIUM).size(12).color(SUCCESS));
 
         row![btn, Space::new().width(10).height(10), feedback]
             .align_y(Alignment::Center)
