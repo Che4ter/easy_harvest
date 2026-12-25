@@ -441,8 +441,13 @@ fn stat_row_owned(
 }
 
 fn divider() -> Element<'static, Message> {
+    // The colour of the outlines on a card: the card's own would not show.
+    let line = super::with_alpha(TEXT_MUTED, 0.35);
     container(Space::new())
-        .style(|_| super::raised_container_style(0.0))
+        .style(move |_| container::Style {
+            background: Some(line.into()),
+            ..Default::default()
+        })
         .width(Length::Fill)
         .height(1)
         .into()

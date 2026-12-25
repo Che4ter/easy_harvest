@@ -311,3 +311,23 @@ async fn a_project_is_found_with_and_without_its_accent() {
         assert!(texts.contains(&found), "template, {typed}: {texts:?}");
     }
 }
+
+/// The lines between the figures of the Overtime page were drawn in the colour of their card.
+#[tokio::test]
+async fn the_lines_on_the_overtime_page_can_be_seen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = not_loaded::opened(dir.path(), &Page::Stats);
+    let answer = not_loaded::overtime(&app);
+    drop(app.update(answer));
+    let size = iced::Size::new(520.0, 2000.0);
+    let drawn = crate::app::drawn::draw(app.view(iced::window::Id::unique()), size).await;
+    let is_line = |at: &&iced::Rectangle| (at.height - 1.0).abs() < 0.1 && at.width > 200.0;
+    let lines: Vec<_> = drawn.boxes().iter().filter(is_line).collect();
+    assert!(!lines.is_empty(), "{:?}", drawn.texts);
+    for line in lines {
+        let at = line.snap().unwrap();
+        let row = |y: u32| &drawn.picture[usize::try_from(y).unwrap()];
+        let x = usize::try_from(at.x + at.width / 2).unwrap();
+        assert_ne!(row(at.y)[x], row(at.y - 2)[x], "{line:?}");
+    }
+}
