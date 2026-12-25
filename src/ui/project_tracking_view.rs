@@ -9,11 +9,11 @@ use super::delete_question::{DeleteButton, Deletion};
 use super::project_picker;
 use super::search_field::search_field;
 use super::{
-    ACCENT, BACKGROUND, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD,
-    LIST_ROW_SPACING, OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS,
-    SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, badge, caption, card_btn_sm, card_style, field_label,
-    format_hhmm, input_style, nav_arrow_btn, outline_btn_sm, percent, primary_btn, progress_bar,
-    refresh_btn, section_heading, stacked_progress_bar, toggle_active_style, toggle_inactive_style,
+    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
+    OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, SURFACE_RAISED, TEXT_MUTED,
+    TEXT_PRIMARY, badge, caption, card_btn_sm, card_style, field_label, format_hhmm, input_style,
+    nav_arrow_btn, outline_btn_sm, percent, primary_btn, progress_bar, refresh_btn,
+    section_heading, stacked_progress_bar, toggle_active_style, toggle_inactive_style,
     unseen_badge,
 };
 use crate::app::{
@@ -503,7 +503,7 @@ fn managed_card<'a>(
             .font(FONT_REGULAR)
             .size(13)
             .color(TEXT_MUTED),
-            text(percent(pct, Decimals::Zero))
+            text(percent(pct, 0))
                 .font(FONT_SEMIBOLD)
                 .size(13)
                 .color(bar_color)
@@ -616,7 +616,7 @@ fn budget_card<'a>(
             Space::new().width(8),
             remaining_label(summary.remaining_hours),
             Space::new().width(Length::Fill),
-            text(percent(pct, Decimals::Zero))
+            text(percent(pct, 0))
                 .font(FONT_SEMIBOLD)
                 .size(13)
                 .color(bar_color)

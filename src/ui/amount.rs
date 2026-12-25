@@ -6,7 +6,6 @@ use iced::Color;
 /// The decimals an amount is shown with.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Decimals {
-    Zero,
     One,
     Two,
 }
@@ -21,7 +20,6 @@ impl Decimals {
     /// day is half a cent off, and nobody can book that away.
     fn shown(self, value: f64) -> f64 {
         let half_of_the_last = match self {
-            Self::Zero => 0.5,
             Self::One => 0.05,
             Self::Two => 0.005,
         };
@@ -34,7 +32,6 @@ impl Decimals {
 
     fn text(self, value: f64) -> String {
         match self {
-            Self::Zero => format!("{value:.0}"),
             Self::One => format!("{value:.1}"),
             Self::Two => format!("{value:.2}"),
         }
@@ -53,9 +50,10 @@ pub(crate) fn signed(value: f64, decimals: Decimals) -> String {
     format!("{plus}{}", decimals.text(shown))
 }
 
-/// `share` of 1 in percent, never as "-0%".
-pub(crate) fn percent(share: f64, decimals: Decimals) -> String {
-    let text = decimals.text(share * 100.0);
+/// `share` of 1 in percent with `decimals` of them, never as "-0%". Not [`Decimals`]: those count
+/// half of the last one as nothing.
+pub(crate) fn percent(share: f64, decimals: usize) -> String {
+    let text = format!("{:.decimals$}", share * 100.0);
     let is_zero = |rest: &&str| rest.bytes().all(|b| matches!(b, b'0' | b'.'));
     let text = text.strip_prefix('-').filter(is_zero).unwrap_or(&text);
     format!("{text}%")
@@ -83,7 +81,7 @@ pub(crate) fn balance_color(value: f64, decimals: Decimals) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Decimals::{One, Two, Zero};
+    use Decimals::{One, Two};
 
     #[test]
     fn half_a_cent_is_nothing_and_more_is_shown() {
@@ -129,14 +127,14 @@ mod tests {
     #[test]
     fn a_percentage_has_no_minus_before_zero() {
         for (share, decimals, shown) in [
-            (-0.0, Zero, "0%"),
-            (-0.0, One, "0.0%"),
-            (-0.000_4, One, "0.0%"),
-            (-0.001, One, "-0.1%"),
-            (-0.25, Zero, "-25%"),
-            (0.005, Zero, "0%"),
-            (0.006, Zero, "1%"),
-            (1.6, Zero, "160%"),
+            (-0.0, 0, "0%"),
+            (-0.0, 1, "0.0%"),
+            (-0.000_4, 1, "0.0%"),
+            (-0.001, 1, "-0.1%"),
+            (-0.25, 0, "-25%"),
+            (0.005, 0, "0%"),
+            (0.006, 0, "1%"),
+            (1.6, 0, "160%"),
         ] {
             assert_eq!(percent(share, decimals), shown, "{share}");
         }
