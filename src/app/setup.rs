@@ -28,6 +28,8 @@ pub(crate) use look::FolderState;
 pub(super) use look::unfinished;
 pub(crate) use preview::Balance;
 pub(crate) use preview::Preview;
+#[cfg(test)]
+pub(crate) use preview::UntilNow;
 pub(super) use question::FiguresOf;
 pub(crate) use start::Since;
 pub(crate) use start::{StartField, StartForm};

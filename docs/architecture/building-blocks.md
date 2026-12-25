@@ -167,7 +167,7 @@ rounding, another number of decimals or another unit.
 | both | Billable |
 | as typed | the default hours of a template in its list |
 
-`src/app/view/tests/hour_forms.rs` holds the exact texts, and what each field for hours takes.
+`src/app/view/tests/hour_places.rs` holds every figure of each page, `hour_forms.rs` beside it what each field for hours takes.
 
 ## Invariants
 

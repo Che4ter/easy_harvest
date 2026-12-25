@@ -1,6 +1,5 @@
 //! Since when to count, the balance before anything is saved, and the end of the setup.
 
-use super::super::preview::UntilNow;
 use super::people::{assert_figures, on_the_pages};
 use super::second_computer::{arrive, first_computer};
 use super::*;
