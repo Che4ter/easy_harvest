@@ -8,6 +8,9 @@ use easy_harvest_core::stats::{YearOverview, balance_end, year_overview};
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed::{self, DayError};
 
+#[cfg(test)]
+mod tests;
+
 // ── The page ────────────────────────────────────────────────────────────────
 
 /// The year the Overtime page shows, and what the last answer said about it. Whether a request
