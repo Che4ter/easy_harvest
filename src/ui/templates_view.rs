@@ -27,9 +27,7 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
         .take(6)
         .collect();
 
-    let project_suggestions: Element<Message> = if suggestions.is_empty() {
-        Space::new().into()
-    } else {
+    let project_suggestions = (!suggestions.is_empty()).then(|| {
         let items: Vec<Element<Message>> = suggestions
             .iter()
             .map(|(idx, opt)| {
@@ -53,18 +51,13 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
         container(column(items).spacing(1))
             .style(dropdown_container_style)
             .width(Length::Fill)
-            .into()
-    };
+    });
 
-    let error: Element<Message> = if let Some(err) = &state.template_form.error {
-        text(err.as_str())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(DANGER)
-            .into()
-    } else {
-        Space::new().into()
-    };
+    let error = state
+        .template_form
+        .error
+        .as_ref()
+        .map(|err| text(err.as_str()).font(FONT_REGULAR).size(12).color(DANGER));
 
     let save_btn =
         primary_btn("Save Template").on_press(Message::Settings(SettingsMsg::TemplateAddSave));
@@ -82,8 +75,9 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
             .size(13)
             .padding([8, 10])
             .style(input_style),
-        project_suggestions,
-        field_label("Default hours (optional)"),
+        // The list comes and goes: in one part with the label, so that the fields below keep
+        // their focus.
+        column![project_suggestions, field_label("Default hours (optional)")].spacing(8),
         text_input("e.g. 1:30", &state.template_form.hours)
             .on_input(|v| Message::Settings(SettingsMsg::TemplateAddHoursChanged(v)))
             .size(13)
@@ -151,28 +145,17 @@ pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
         .iter()
         .enumerate()
         .map(|(idx, tpl)| {
-            let hours_label: Element<Message> = if tpl.hours.is_empty() {
-                Space::new().into()
-            } else {
-                caption(format!("{}h", tpl.hours)).into()
-            };
-
-            let notes_label: Element<Message> = if tpl.notes.is_empty() {
-                Space::new().into()
-            } else {
-                caption(&tpl.notes).into()
-            };
+            let hours_label = (!tpl.hours.is_empty()).then(|| caption(format!("{}h", tpl.hours)));
+            let notes_label = (!tpl.notes.is_empty()).then(|| caption(&tpl.notes));
+            let has_details = hours_label.is_some() || notes_label.is_some();
+            let details = has_details.then(|| row![hours_label, notes_label].spacing(8));
 
             // Look up project/task names for display
             let opts = &state.cached_project_options;
-            let task_label: Element<Message> = if let Some(opt) = opts
+            let task_label = opts
                 .iter()
                 .find(|o| o.project_id == tpl.project_id && o.task_id == tpl.task_id)
-            {
-                caption(format!("{} › {}", opt.project_name, opt.task_name)).into()
-            } else {
-                Space::new().into()
-            };
+                .map(|opt| caption(format!("{} › {}", opt.project_name, opt.task_name)));
 
             let deletion = Deletion::new(
                 state,
@@ -198,7 +181,7 @@ pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
                         .size(13)
                         .color(TEXT_PRIMARY),
                     task_label,
-                    row![hours_label, notes_label].spacing(8),
+                    details,
                 ]
                 .spacing(2)
                 .width(Length::Fill),
@@ -212,32 +195,25 @@ pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
         })
         .collect();
 
-    let empty_hint: Element<Message> =
-        if state.templates.entries.is_empty() && !state.template_form.open {
-            text("No templates yet. Add one to quickly fill the entry form.")
-                .font(FONT_REGULAR)
-                .size(12)
-                .color(TEXT_MUTED)
-                .into()
-        } else {
-            Space::new().into()
-        };
+    let is_hinted = state.templates.entries.is_empty() && !state.template_form.open;
+    let empty_hint = is_hinted.then(|| {
+        text("No templates yet. Add one to quickly fill the entry form.")
+            .font(FONT_REGULAR)
+            .size(12)
+            .color(TEXT_MUTED)
+    });
 
     // ── Add form ──────────────────────────────────────────────────────────────
 
-    let add_form: Element<Message> = if state.template_form.open {
-        template_add_form(state)
-    } else {
-        Space::new().into()
-    };
+    let add_form = state.template_form.open.then(|| template_add_form(state));
 
-    let template_list: Element<Message> = if template_rows.is_empty() {
-        Space::new().into()
-    } else {
-        column(template_rows).spacing(LIST_ROW_SPACING).into()
-    };
+    let template_list =
+        (!template_rows.is_empty()).then(|| column(template_rows).spacing(LIST_ROW_SPACING));
 
-    container(column![heading_row, empty_hint, template_list, add_form].spacing(SECTION_GAP))
+    // What comes and goes above the form is one part, so that its fields keep their focus.
+    let list = column![heading_row, empty_hint, template_list].spacing(SECTION_GAP);
+
+    container(column![list, add_form].spacing(SECTION_GAP))
         .style(card_style)
         .padding(12)
         .width(Length::Fill)
