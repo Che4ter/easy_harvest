@@ -10,10 +10,10 @@ use super::project_picker;
 use super::search_field::search_field;
 use super::theme::{OTHERS_COLOR, SPLIT_PALETTE};
 use super::{
-    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
-    PAGE_PADDING, SECTION_GAP, SUCCESS, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, caption,
-    card_btn_sm, card_style, field_label, input, nav_arrow_btn, outline_btn_sm, primary_btn,
-    refresh_btn, section_heading,
+    ACCENT, BACKGROUND, DANGER, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING,
+    SECTION_GAP, SUCCESS, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm,
+    card_style, field_label, input, nav_arrow_btn, outline_btn_sm, primary_btn, refresh_btn,
+    section_heading,
 };
 use crate::app::{
     AccountRequest, BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad,
@@ -129,18 +129,11 @@ fn hidden_heading(count: usize, is_searching: bool, is_open: bool) -> Element<'s
         return field_label(format!("Hidden ({count})")).into();
     }
     let arrow = if is_open { "▼" } else { "▶" };
-    outline_btn_sm_owned(format!("{arrow} Hidden ({count})"))
+    outline_btn_sm(format!("{arrow} Hidden ({count})"))
         .on_press(Message::ProjectTracking(
             ProjectTrackingMsg::ToggleShowHidden,
         ))
         .into()
-}
-
-/// `outline_btn_sm` with an owned label (the label borrows otherwise).
-fn outline_btn_sm_owned<'a>(label: String) -> button::Button<'a, Message> {
-    button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED))
-        .style(super::outline_btn_style)
-        .padding([8, 12])
 }
 
 /// Where a card stands, which decides what can be done with it.
