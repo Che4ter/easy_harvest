@@ -2,13 +2,17 @@
 
 use iced::widget::text::{IntoFragment, Text};
 use iced::widget::{Button, Row, Space, TextInput, button, row, text, text_input};
-use iced::{Alignment, Border, Color, Length};
+use iced::{Alignment, Border, Color, Length, Pixels};
 
 use crate::app::Message;
 use crate::ui::theme::{
     ACCENT, BACKGROUND, BODY, FONT_MEDIUM, FONT_SEMIBOLD, HEADING, ITEM_GAP, SMALL, SURFACE_RAISED,
     TEXT_MUTED, TEXT_PRIMARY, TITLE, with_alpha,
 };
+
+/// How high the text of every control is, whatever its size: with 4 px above and below a control is
+/// 25 px high, with 8 px 33.
+const CONTROL_LINE: Pixels = Pixels(17.0);
 
 /// What a control stands on. An outline on the page has the colour of a card, so on a card it
 /// would not be seen.
@@ -32,7 +36,7 @@ pub(crate) fn primary_btn<'a>(label: impl IntoFragment<'a>) -> Button<'a, Messag
         .font(FONT_SEMIBOLD)
         .size(BODY)
         .color(Color::WHITE);
-    button(label).style(accent_btn_style).padding([8, 18])
+    control(label).style(accent_btn_style).padding([8, 18])
 }
 
 /// Everything else that can be done, as high as [`primary_btn`].
@@ -43,7 +47,7 @@ pub(crate) fn outline_btn<'a>(label: impl IntoFragment<'a>, ground: Ground) -> B
         let border = style.border.color(outline_color(ground));
         button::Style { border, ..style }
     };
-    button(label).style(style).padding([8, 12])
+    control(label).style(style).padding([8, 12])
 }
 
 /// The button of a page that asks Harvest again.
@@ -71,7 +75,7 @@ pub(crate) fn toggle<'a>(
     is_on: bool,
     press: Message,
 ) -> Button<'a, Message> {
-    toggle_of(text(label), 6.0, is_on, press).padding([5, 14])
+    toggle_of(text(label), 6.0, is_on, press).padding([4, 14])
 }
 
 /// [`toggle`] for many answers, which share the width of the page.
@@ -86,7 +90,7 @@ pub(crate) fn tab<'a>(
 }
 
 fn toggle_of(label: Text<'_>, radius: f32, is_on: bool, press: Message) -> Button<'_, Message> {
-    button(label.font(FONT_MEDIUM).size(SMALL))
+    control(label.font(FONT_MEDIUM).size(SMALL))
         .style(move |_, _| {
             if is_on {
                 toggle_active_style(radius)
@@ -99,8 +103,11 @@ fn toggle_of(label: Text<'_>, radius: f32, is_on: bool, press: Message) -> Butto
 
 /// A field to type into, as high as [`primary_btn`].
 pub(crate) fn input<'a>(example: &str, value: &str) -> TextInput<'a, Message> {
-    let input = text_input(example, value).style(input_style);
-    input.size(BODY).padding([8, 10])
+    text_input(example, value)
+        .style(input_style)
+        .size(BODY)
+        .line_height(CONTROL_LINE)
+        .padding([8, 10])
 }
 
 /// The end of a form.
@@ -113,13 +120,17 @@ pub(crate) fn form_buttons<'a>(
         .align_y(Alignment::Center)
 }
 
+fn control(label: Text<'_>) -> Button<'_, Message> {
+    button(label.line_height(CONTROL_LINE))
+}
+
 fn quiet<'a>(label: impl IntoFragment<'a>, size: f32) -> Text<'a> {
     text(label).font(FONT_MEDIUM).size(size).color(TEXT_MUTED)
 }
 
 /// A button that is seen only under the pointer.
 fn ghost_btn(label: Text<'_>) -> Button<'_, Message> {
-    button(label).style(ghost_btn_style).padding([4, 10])
+    control(label).style(ghost_btn_style).padding([4, 10])
 }
 
 pub(crate) fn input_style(theme: &iced::Theme, status: text_input::Status) -> text_input::Style {

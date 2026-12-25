@@ -162,7 +162,7 @@ type Open = fn(&std::path::Path) -> EasyHarvest;
 
 /// Each page with its rows. Those that are not level are how the app looks today; a change of the
 /// look takes the "!" away.
-const PAGES: [(&str, Open, &[&str]); 15] = [
+const PAGES: [(&str, Open, &[&str]); 16] = [
     (
         "account choice",
         account_choice,
@@ -234,12 +234,20 @@ const PAGES: [(&str, Open, &[&str]); 15] = [
         "vacation",
         vacation,
         &[
-            "!\u{2039}, \u{203a}, \u{21bb}  Refresh (26.2, 26.2, 24.9)",
+            "\u{2039}, \u{203a}, \u{21bb}  Refresh",
             "field, field",
             "Full day, Half day",
             "T1, T2",
-            "!Add vacation, Cancel (32.9, 31.6)",
-            "!Add days, Cancel (32.9, 31.6)",
+            "Add vacation, Cancel",
+            "Add days, Cancel",
+        ],
+    ),
+    (
+        "billable",
+        |dir| opened(dir, &Page::Billable),
+        &[
+            "\u{2039}, \u{203a}, \u{21bb}  Refresh",
+            "All, Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec",
         ],
     ),
     (
