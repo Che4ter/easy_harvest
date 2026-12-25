@@ -118,7 +118,7 @@ pub(crate) struct PensumState {
     pub(super) last_change: Changer,
     /// The settings were read from a file or entered by the user. Defaults in place of a file
     /// that is missing or unusable say nothing about anybody and are never taken over.
-    pub(super) settings_known: bool,
+    pub(in crate::app) settings_known: bool,
     /// Which files do not have the changes of the old fields yet.
     pub(super) unsaved: OldFieldsChanged,
     /// The user's entry from the folder used before, when their settings went along to one

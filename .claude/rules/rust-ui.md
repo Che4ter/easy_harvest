@@ -21,7 +21,7 @@ paths:
 - **RSUI-05** The root state holds only cross-page state; a field used by one page lives in that page's `State`. *(check: tests/structure, `root-fields`; review: is the new root field used by more than one page?)*
 - **RSUI-06** `(policy)` The result of a `Task` that a newer one supersedes is dropped. `for_account` and `for_user` stop the earlier request of a kind and `on_answer` drops its answer; "Loading…" follows from the request that runs (`is_loading`), nobody sets it. Where more than one may run, or the answer must match what is shown, the `Task` carries a number and the state it fills keeps the last one, one per kind of request. *(test: a stale result does not overwrite newer state)*
 - **RSUI-07** Box a large `Message` variant. *(check: clippy::large_enum_variant)*
-- **RSUI-17** What the user changes in a store goes through `change_store`, in the pensum history through `change_history`: a copy is changed and saved, and only then taken over. Only a change over two files takes back by hand what the first save wrote. *(test: after a failed save the store is as before and the form still open; review: does a handler write to a store in memory before the save?)*
+- **RSUI-17** What the user changes in a store goes through `change_store`, in the settings through `change_settings`, in the pensum history through `change_history`: a copy is changed and saved, and only then taken over. Only a change over two files takes back by hand what the first save wrote. *(test: after a failed save the store is as before and the form still open; review: does a handler write to a store in memory before the save?)*
 
 ## Tasks and threads
 

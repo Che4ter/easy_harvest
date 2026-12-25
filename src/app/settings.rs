@@ -386,7 +386,7 @@ impl EasyHarvest {
                 return Task::none();
             }
         };
-        match self.store_profile(&profile) {
+        match self.save_profile(&profile) {
             Ok(task) => {
                 self.settings_form.saved.profile = true;
                 self.settings_form.profile_error = None;

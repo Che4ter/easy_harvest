@@ -87,16 +87,23 @@ impl EasyHarvest {
         let own_before = self.person_pensum(Person::Own).cloned();
         // From here on the folder is written.
         let step = self.setup.step.take();
-        let jobs = match self.store_profile(&profile) {
+        let saved = if is_setup {
+            self.store_profile(&profile)
+        } else {
+            self.save_profile(&profile)
+        };
+        let jobs = match saved {
             Ok(jobs) => jobs,
             Err(e) => {
                 // The page goes on asking for what is not saved. Half of it stays nowhere.
-                self.settings = before;
-                if matches!(e, ProfileSaveError::Settings(_)) {
-                    if is_setup && !self.setup.knows_history() {
-                        self.take_back_history(&profile);
-                    } else {
+                if is_setup {
+                    self.settings = before;
+                }
+                if is_setup && matches!(e, ProfileSaveError::Settings(_)) {
+                    if self.setup.knows_history() {
                         self.change_history_or_warn(|history| history.own = own_before);
+                    } else {
+                        self.take_back_history(&profile);
                     }
                 }
                 self.pensum.set_settings_known(!is_setup);

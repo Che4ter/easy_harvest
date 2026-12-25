@@ -186,7 +186,9 @@ Rules:
 * A failed background action adds a line to the red banner (`Notices`, each line with a `Topic`), as today; the banner is transient.
 * A failed form action sets that form's own error field, as today.
 * A store changes on a copy (`EasyHarvest::change_store`), which is saved and only then taken over. After a
-  failed save the page shows what the file holds, and a form stays open with its text.
+  failed save the page shows what the file holds, and a form stays open with its text. The settings do
+  the same (`change_settings`): a switch jumps back. What the app has learned and goes on with stays in
+  memory, for example the account id or the day the midnight split began; the next save writes it.
 * A Disconnect failure is shown in the persistent token notice, not the
   transient banner (owner decision 2).
 * `HarvestError::Api { status: u16 }` keeps no response body and displays

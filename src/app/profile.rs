@@ -227,6 +227,29 @@ impl EasyHarvest {
         Ok(profile)
     }
 
+    /// [`Self::store_profile`] for somebody who uses the app. After any error the settings, the
+    /// history and the copies for older versions are as before.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::store_profile`].
+    pub(super) fn save_profile(
+        &mut self,
+        profile: &ValidatedProfile,
+    ) -> Result<Task<Message>, ProfileSaveError> {
+        let settings = self.settings.clone();
+        let own = self.person_pensum(Person::Own).cloned();
+        let was_known = self.pensum.settings_known;
+        let saved = self.store_profile(profile);
+        if let Err(ProfileSaveError::Settings(SettingsSaveError::Store(_))) = &saved {
+            self.settings = settings;
+            self.change_history_or_warn(|history| history.own = own);
+            self.pensum.set_settings_known(was_known);
+            self.copy_pensum_to_old_fields();
+        }
+        saved
+    }
+
     /// Saves the profile, the pensum history first, and calculates the carryovers again that
     /// another first work day or full-time week makes wrong.
     ///
@@ -234,7 +257,9 @@ impl EasyHarvest {
     ///
     /// - [`ProfileSaveError::History`] when the history has to change and cannot be saved; the
     ///   settings stay as they were.
-    /// - [`ProfileSaveError::Settings`] when the settings cannot be saved.
+    /// - [`ProfileSaveError::Settings`] when the settings cannot be saved. After
+    ///   [`SettingsSaveError::Store`] the profile is in the history and in memory; the caller takes
+    ///   it back.
     pub(super) fn store_profile(
         &mut self,
         profile: &ValidatedProfile,
@@ -257,11 +282,10 @@ impl EasyHarvest {
             }
         }
         let changed = self.update_old_fields();
-        let saved = self.save_settings();
+        self.save_settings()?;
         if changed.team {
             self.save_team_or_warn();
         }
-        saved?;
         if before.first_work_day != self.settings.first_work_day {
             self.forget_taken_over();
         }

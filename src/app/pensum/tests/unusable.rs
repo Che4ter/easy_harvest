@@ -539,3 +539,43 @@ fn a_pensum_of_an_older_version_is_not_ignored_without_a_save() {
         assert_eq!(app.notices.text(), None, "{name}");
     }
 }
+
+/// The settings are saved after the history. Half of a profile stays nowhere, and the form keeps
+/// what was typed.
+#[test]
+fn a_profile_whose_settings_could_not_be_saved_changes_nothing() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    let name = "settings.json";
+    let contents = read(dir.path(), name);
+    std::fs::remove_file(dir.path().join(name)).unwrap();
+    std::fs::create_dir(dir.path().join(name)).unwrap();
+    let all = |app: &EasyHarvest| {
+        let settings = serde_json::to_value(&app.settings).unwrap();
+        let team = serde_json::to_value(&*app.team_settings).unwrap();
+        (settings, team, app.history_now())
+    };
+    let before = all(&app);
+    app.settings_form.weekly_hours_input = "42".into();
+    app.settings_form.holidays_input = "30".into();
+    app.settings_form.first_work_day_input = "01.06.2024".into();
+    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
+    let error = app.settings_form.profile_error.clone().unwrap();
+    assert!(error.starts_with("Save failed: "), "{error}");
+    let after = all(&app);
+    assert_eq!((after.0, after.1), (before.0, before.1));
+    assert_eq!(after.2, before.2);
+    let form = &app.settings_form;
+    assert_eq!(form.weekly_hours_input, "42");
+    assert_eq!(form.holidays_input, "30");
+    assert_eq!(form.first_work_day_input, "01.06.2024");
+    let in_file = easy_harvest_store::pensum_history::load(dir.path()).0;
+    assert_eq!(*in_file, before.2);
+
+    std::fs::remove_dir(dir.path().join(name)).unwrap();
+    std::fs::write(dir.path().join(name), contents).unwrap();
+    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
+    assert_eq!(app.settings_form.profile_error, None);
+    assert_eq!(json(dir.path(), name)["total_weekly_hours"], 42.0);
+    assert_eq!(app.settings.first_work_day, Some(d(2024, 6, 1)));
+}
