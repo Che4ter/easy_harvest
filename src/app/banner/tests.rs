@@ -246,12 +246,12 @@ fn a_change_that_is_refused_keeps_the_other_lines() {
         notes: String::new(),
     };
     app.templates.entries.push(template);
-    app.save_templates_or_warn();
+    app.change_templates(|_| {});
     let shown = lines(&app);
     assert_eq!(shown.len(), 2, "{shown:?}");
     assert!(shown[1].starts_with("Failed to save templates: "));
     std::fs::remove_dir(&file).unwrap();
-    app.save_templates_or_warn();
+    app.change_templates(|_| {});
     assert_eq!(lines(&app), [NOTICE]);
 }
 

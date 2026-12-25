@@ -1,6 +1,6 @@
 use super::carryover_form::BroughtAlong;
 use super::profile::{PLAUSIBLE_YEARS, parse_first_work_day};
-use super::{EasyHarvest, Message, Page, Person, Task};
+use super::{EasyHarvest, Message, Page, Person, Task, Templates};
 use crate::app::Topic;
 use easy_harvest_core::holidays::{PublicHoliday, swiss_public_holidays};
 use easy_harvest_core::pensum::Percentage;
@@ -440,7 +440,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Validates and appends the template, then saves the templates file.
+    /// Validates and saves the template; its form closes with the save.
     fn on_settings_template_add_save(&mut self) -> Task<Message> {
         let label = self.template_form.label.trim().to_owned();
         if label.is_empty() {
@@ -458,31 +458,32 @@ impl EasyHarvest {
             hours: self.template_form.hours.trim().to_owned(),
             notes: self.template_form.notes.trim().to_owned(),
         };
-        self.templates.entries.push(tpl);
-        self.save_templates_or_warn();
-        self.template_form.open = false;
+        self.template_form.error = None;
+        self.template_form.open = !self.change_templates(|templates| templates.entries.push(tpl));
         Task::none()
     }
 
-    /// Removes the template and saves the templates file.
+    /// Deletes the template.
     fn on_settings_template_delete(&mut self, idx: usize) -> Task<Message> {
         if idx < self.templates.entries.len() {
-            self.templates.entries.remove(idx);
             self.close_template_question();
-            self.save_templates_or_warn();
+            self.change_templates(|templates| drop(templates.entries.remove(idx)));
         }
         Task::none()
     }
 
-    /// Moves the template up or down one place and saves the templates file.
+    /// Moves the template up or down one place.
     fn on_settings_template_move(&mut self, direction: TemplateMove, idx: usize) -> Task<Message> {
-        let moved = match direction {
-            TemplateMove::Up => self.templates.move_up(idx),
-            TemplateMove::Down => self.templates.move_down(idx),
+        let shift = |templates: &mut Templates| match direction {
+            TemplateMove::Up => templates.move_up(idx),
+            TemplateMove::Down => templates.move_down(idx),
         };
-        if moved {
+        // Nothing is saved for one that is at the end already.
+        if shift(&mut Templates::clone(&self.templates)) {
             self.close_template_question();
-            self.save_templates_or_warn();
+            self.change_templates(|templates| {
+                shift(templates);
+            });
         }
         Task::none()
     }

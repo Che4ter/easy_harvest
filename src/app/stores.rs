@@ -13,6 +13,9 @@ use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::tracked::Stored;
 use easy_harvest_store::{StoreError, Tracked};
 
+#[cfg(test)]
+mod tests;
+
 /// Saves what changed in `store`; when its file was corrupt, `banner` names the backup.
 ///
 /// # Errors
@@ -50,16 +53,12 @@ impl EasyHarvest {
         is_saved
     }
 
-    /// Saves the templates and rebuilds their overflow list, also after a failure; the banner
-    /// says why nothing was saved.
-    pub(super) fn save_templates_or_warn(&mut self) {
-        let saved = save_store(
-            &mut self.templates,
-            &self.settings.data_dir,
-            &mut self.notices,
-        );
-        self.note_outcome(Topic::Templates, "Failed to save templates", &saved);
+    /// [`Self::change_store`] for the templates, whose overflow list follows.
+    pub(super) fn change_templates(&mut self, change: impl FnOnce(&mut Templates)) -> bool {
+        let line = (Topic::Templates, "Failed to save templates");
+        let is_saved = self.change_store(|app| &mut app.templates, line, change);
         self.refresh_template_overflow();
+        is_saved
     }
 
     /// Replace every folder-backed store except the pensum history with the one read from `dir`
