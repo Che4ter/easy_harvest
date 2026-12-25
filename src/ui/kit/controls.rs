@@ -76,7 +76,7 @@ pub(crate) fn toggle<'a>(
     ground: Ground,
     press: Message,
 ) -> Button<'a, Message> {
-    toggle_of(text(label), 6.0, is_on, ground, press).padding([4, 14])
+    toggle_of(text(label), is_on, ground, press).padding([4, 14])
 }
 
 /// [`toggle`] for many answers, which share the width of the page.
@@ -86,30 +86,18 @@ pub(crate) fn tab<'a>(
     ground: Ground,
     press: Message,
 ) -> Button<'a, Message> {
-    toggle_of(
-        text(label).align_x(Alignment::Center),
-        5.0,
-        is_on,
-        ground,
-        press,
-    )
-    .padding([4, 6])
-    .width(Length::Fill)
+    toggle_of(text(label).align_x(Alignment::Center), is_on, ground, press)
+        .padding([4, 6])
+        .width(Length::Fill)
 }
 
-fn toggle_of(
-    label: Text<'_>,
-    radius: f32,
-    is_on: bool,
-    ground: Ground,
-    press: Message,
-) -> Button<'_, Message> {
+fn toggle_of(label: Text<'_>, is_on: bool, ground: Ground, press: Message) -> Button<'_, Message> {
     control(label.font(FONT_MEDIUM).size(SMALL))
         .style(move |_, _| {
             if is_on {
-                return toggle_active_style(radius);
+                return toggle_active_style(6.0);
             }
-            let style = toggle_inactive_style(radius);
+            let style = toggle_inactive_style(6.0);
             match ground {
                 Ground::Page => style,
                 Ground::Card => {

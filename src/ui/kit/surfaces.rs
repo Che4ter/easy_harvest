@@ -36,7 +36,7 @@ pub(crate) fn list_row<'a>(content: impl Into<Element<'a, Message>>) -> Containe
 
 /// A row of a list with one line of text, or as high as the button in it.
 pub(crate) fn low_row<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
-    let row = container(content).style(card_style);
+    let row = container(content).style(list_row_style);
     row.padding([8, 12]).width(Length::Fill)
 }
 
