@@ -1,14 +1,16 @@
 //! The pages of the setup, also shown after a log out in the place of the settings.
 
-use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
+use super::kit::{
+    self, Ground, accent_btn_style, accent_chip_style, caption, card, error_line, field_label,
+    input, outline_btn, outline_btn_style, primary_btn, scrolled_dropdown, suggestion,
+};
 use super::search_field::search_field;
-use super::{
-    ACCENT, CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Ground, SECTION_GAP,
-    TEXT_PRIMARY, WARNING, accent_btn_style, accent_chip_style, caption, card_btn_sm, card_style,
-    dropdown_container_style, field_label, input, input_style, outline_btn, outline_btn_style,
-    primary_btn, suggestion_btn_style, with_alpha,
+use super::theme::{
+    ACCENT, DANGER, FIGURE, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, HEADING, ITEM_GAP, LINE_GAP,
+    SECTION_GAP, SMALL, SMALL_GAP, TEXT_PRIMARY, WARNING, with_alpha,
 };
 use super::{connect_view, data_folder_view, pensum_view, start_view};
 use crate::app::{
@@ -61,9 +63,9 @@ pub(super) fn view(state: &EasyHarvest, step: SetupStep) -> Element<'_, Message>
     let place = state
         .is_setup_open()
         .then(|| caption(format!("Step {} of {PAGES}", number(step))));
-    let title = text(title).font(FONT_SEMIBOLD).size(20).color(TEXT_PRIMARY);
-    let card = container(column![column![place, title].spacing(4), content,].spacing(SECTION_GAP))
-        .style(card_style)
+    let title = text(title).font(FONT_SEMIBOLD).size(FIGURE);
+    let title = column![place, title.color(TEXT_PRIMARY)].spacing(SMALL_GAP);
+    let card = card(column![title, content].spacing(SECTION_GAP))
         .padding(18)
         .max_width(CARD_WIDTH);
     // Some pages are higher than a small window.
@@ -71,14 +73,14 @@ pub(super) fn view(state: &EasyHarvest, step: SetupStep) -> Element<'_, Message>
     container(scrollable(centered)).center(Length::Fill).into()
 }
 
-pub(super) fn sentence<'a>(content: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    let line = text(content).font(FONT_REGULAR).size(14);
-    line.color(TEXT_PRIMARY).into()
+pub(super) fn sentence<'a>(content: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    let line = text(content).font(FONT_REGULAR).size(HEADING);
+    line.color(TEXT_PRIMARY)
 }
 
 pub(super) fn error(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let error = state.setup.error.as_ref()?;
-    Some(caption(error).color(DANGER).into())
+    Some(error_line(error).into())
 }
 
 /// The buttons at the bottom of a page, one at each side.
@@ -88,7 +90,7 @@ pub(super) fn buttons<'a>(
 ) -> Element<'a, Message> {
     // The space counts twice, before and after the one that fills.
     row![left, Space::new().width(Length::Fill), right]
-        .spacing(4)
+        .spacing(SMALL_GAP)
         .align_y(Alignment::Center)
         .into()
 }
@@ -98,8 +100,13 @@ fn answers<'a>(
     other: Option<Element<'a, Message>>,
     main: button::Button<'a, Message>,
 ) -> Element<'a, Message> {
-    let answers = row![other, main].spacing(8).align_y(Alignment::Center);
-    let answers = answers.wrap().vertical_spacing(8).align_x(Alignment::End);
+    let answers = row![other, main]
+        .spacing(ITEM_GAP)
+        .align_y(Alignment::Center);
+    let answers = answers
+        .wrap()
+        .vertical_spacing(ITEM_GAP)
+        .align_x(Alignment::End);
     answers.into()
 }
 
@@ -132,10 +139,11 @@ fn folder(state: &EasyHarvest) -> Element<'_, Message> {
     let path = input("Path…", typed)
         .on_input(|v| Message::Settings(SettingsMsg::DataDirChanged(v)))
         .on_submit(Message::Setup(SetupMsg::Next));
-    let browse = card_btn_sm("Browse…").on_press(Message::Settings(SettingsMsg::PickDataDir));
+    let browse =
+        outline_btn("Browse…", Ground::Card).on_press(Message::Settings(SettingsMsg::PickDataDir));
     let notes = state.is_setup_open().then(|| {
         let notes = state.setup.folder_notes(typed).into_iter();
-        column(notes.map(|note| caption(note).color(WARNING).into())).spacing(8)
+        column(notes.map(|note| caption(note).color(WARNING).into())).spacing(ITEM_GAP)
     });
     let is_loading = state.is_setup_open() && state.setup.may_be_loading();
     let anew = is_loading.then(|| other_answer("Set up anew", SetupMsg::SetUpAnew));
@@ -145,7 +153,7 @@ fn folder(state: &EasyHarvest) -> Element<'_, Message> {
         caption(
             "Your start and end times and your settings are files in this folder. In OneDrive they are backed up, and a second computer can use them too."
         ),
-        row![path, browse].spacing(8).align_y(Alignment::Center),
+        row![path, browse].spacing(ITEM_GAP).align_y(Alignment::Center),
         notes,
         error(state),
         state.settings_form.log_problem.as_deref().map(caption),
@@ -183,12 +191,12 @@ pub(super) fn with_link<'a>(
     label: &'a str,
     msg: SetupMsg,
 ) -> Element<'a, Message> {
-    let way = button(text(label).font(FONT_MEDIUM).size(12))
+    let way = button(text(label).font(FONT_MEDIUM).size(SMALL))
         .style(button::text)
         .padding(0)
         .on_press(Message::Setup(msg));
     row![container(line).width(Length::Fill), way]
-        .spacing(8)
+        .spacing(ITEM_GAP)
         .align_y(Alignment::Center)
         .into()
 }
@@ -212,7 +220,9 @@ fn work(state: &EasyHarvest) -> Element<'_, Message> {
         fields(state)
     } else {
         let sentences = work.iter().flat_map(Work::sentences);
-        column(sentences.map(sentence)).spacing(8).into()
+        column(sentences.map(|line| sentence(line).into()))
+            .spacing(ITEM_GAP)
+            .into()
     };
     let yes = work.map_or_else(|_| "Yes".to_owned(), |work| work.yes());
     let fits = Message::Setup(SetupMsg::FitsMe);
@@ -251,21 +261,18 @@ fn field<'a>(
     unit: &'a str,
     on_input: impl Fn(String) -> SetupMsg + 'a,
 ) -> Element<'a, Message> {
-    let input = text_input("", typed)
+    let input = input("", typed)
         .on_input(move |v| Message::Setup(on_input(v)))
         .on_submit(Message::Setup(SetupMsg::FitsMe))
-        .size(13)
-        .line_height(CONTROL_LINE)
         .padding([7, 8])
         .align_x(Alignment::End)
-        .style(input_style)
         .width(NUMBER_WIDTH);
     row![
         container(sentence(label)).width(Length::Fill),
         input,
         container(caption(unit)).width(28),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .align_y(Alignment::Center)
     .into()
 }
@@ -287,7 +294,7 @@ fn fields(state: &EasyHarvest) -> Element<'_, Message> {
         SetupMsg::WeekChanged,
     );
     column![
-        column![week, pensum].spacing(8),
+        column![week, pensum].spacing(ITEM_GAP),
         field(
             "Vacation days a year",
             &setup.days_input,
@@ -296,18 +303,20 @@ fn fields(state: &EasyHarvest) -> Element<'_, Message> {
         ),
         state.work().ok().map(|work| sentence(work.line())),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .into()
 }
 
 /// The task for vacation: a sentence, the question with the list, or why there is no list.
 fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
     match state.vacation_task() {
-        VacationTask::Told(told) => sentence(told),
+        VacationTask::Told(told) => sentence(told).into(),
         VacationTask::NoList(reason) => {
-            let again = card_btn_sm("Try again").on_press(Message::Setup(SetupMsg::LoadTasks));
+            let again = outline_btn("Try again", Ground::Card)
+                .on_press(Message::Setup(SetupMsg::LoadTasks));
             let without = SetupMsg::TaskPicked(TaskChoice::NotInTheList);
-            let without = card_btn_sm("Go on without").on_press(Message::Setup(without));
+            let without =
+                outline_btn("Go on without", Ground::Card).on_press(Message::Setup(without));
             let is_answer = !state.is_loading_tasks();
             let reason = caption(reason);
             column![
@@ -316,9 +325,9 @@ fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
                 } else {
                     reason
                 },
-                is_answer.then(|| row![again, without].spacing(8)),
+                is_answer.then(|| row![again, without].spacing(ITEM_GAP)),
             ]
-            .spacing(8)
+            .spacing(ITEM_GAP)
             .into()
         }
         VacationTask::Asked => {
@@ -331,7 +340,8 @@ fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
             });
             let without = state.without_task_note();
             let other = SetupMsg::TaskPicked(TaskChoice::NotInTheList);
-            let other = card_btn_sm("My task is not in the list").on_press(Message::Setup(other));
+            let other = outline_btn("My task is not in the list", Ground::Card)
+                .on_press(Message::Setup(other));
             column![
                 field_label("On which task do you book vacation?"),
                 field,
@@ -343,7 +353,7 @@ fn vacation_task(state: &EasyHarvest) -> Element<'_, Message> {
                 },
                 without.map(caption),
             ]
-            .spacing(8)
+            .spacing(ITEM_GAP)
             .into()
         }
     }
@@ -359,13 +369,9 @@ fn task_list(state: &EasyHarvest, has_search: bool) -> Element<'_, Message> {
         container(none).padding([8, 12]).into()
     });
     let rows = tasks.into_iter().map(|(id, name, project)| {
-        let name = text(name).font(FONT_MEDIUM).size(13).color(TEXT_PRIMARY);
         let pick = SetupMsg::TaskPicked(TaskChoice::Task(*id));
         let is_chosen = state.setup.task == TaskChoice::Task(*id);
-        let choice = button(column![name, caption(project)].spacing(2))
-            .style(suggestion_btn_style)
-            .padding([8, 12])
-            .width(Length::Fill)
+        let choice = suggestion(column![kit::name(name), caption(project)].spacing(LINE_GAP))
             .on_press(Message::Setup(pick));
         let row = container(choice).width(Length::Fill);
         if is_chosen {
@@ -374,19 +380,14 @@ fn task_list(state: &EasyHarvest, has_search: bool) -> Element<'_, Message> {
             row.into()
         }
     });
-    let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
-    let list = scrollable(column(rows).push(none).spacing(2).padding(4))
-        .direction(scrollable::Direction::Vertical(bar));
     let height = if has_search {
         Length::Fixed(LIST_HEIGHT)
     } else {
         Length::Shrink
     };
-    container(list)
-        .style(dropdown_container_style)
+    scrolled_dropdown(column(rows).push(none).padding(4))
         .height(height)
         .max_height(LIST_HEIGHT)
-        .width(Length::Fill)
         .into()
 }
 
@@ -402,7 +403,7 @@ fn check(state: &EasyHarvest) -> Element<'_, Message> {
         state
             .history_notice_here()
             .map(|notice| caption(notice).color(WARNING)),
-        column(sentences.map(sentence)).spacing(8),
+        column(sentences.map(|line| sentence(line).into())).spacing(ITEM_GAP),
         state.known_start().map(sentence),
         start_view::balance(state),
         state

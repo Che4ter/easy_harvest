@@ -126,7 +126,7 @@ pub(crate) fn raised_container_style(radius: f32) -> container::Style {
     }
 }
 
-pub(crate) fn card_style(_: &iced::Theme) -> container::Style {
+fn card_style(_: &iced::Theme) -> container::Style {
     raised_container_style(10.0)
 }
 

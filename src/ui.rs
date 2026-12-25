@@ -27,9 +27,8 @@ mod vacation_tasks_view;
 pub(crate) mod vacation_view;
 
 pub(crate) use kit::{
-    CONTROL_LINE, Ground, accent_btn_style, accent_chip_style, caption, card_style,
-    delete_chip_btn, dropdown_container_style, field_label, ghost_btn_style, input, input_style,
-    list_row_style, nav_arrow_btn, outline_btn, outline_btn_style, outline_color, primary_btn,
+    CONTROL_LINE, accent_btn_style, caption, delete_chip_btn, dropdown_container_style,
+    field_label, ghost_btn_style, input_style, list_row_style, nav_arrow_btn,
     progress_bar_with_marker, section_heading, suggestion_btn_style,
 };
 pub(crate) use theme::{
@@ -71,19 +70,6 @@ pub(crate) fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
     button(label.line_height(CONTROL_LINE))
         .style(ghost_btn_style)
         .padding([10, 16])
-}
-
-/// [`outline_btn`] on a card.
-pub(crate) fn card_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
-    outline_btn(label, Ground::Card)
-}
-
-pub(crate) fn on_card(button: button::Button<'_, Message>) -> button::Button<'_, Message> {
-    button.style(|theme, status| {
-        let style = outline_btn_style(theme, status);
-        let border = style.border.color(outline_color(Ground::Card));
-        button::Style { border, ..style }
-    })
 }
 
 /// Flat `SURFACE` strip with a subtle `SURFACE_RAISED` border — used for day-view

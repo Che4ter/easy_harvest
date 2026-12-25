@@ -1,15 +1,15 @@
 //! The last two pages of the setup: since when to count, and the check with the balance.
 
-use iced::widget::{button, column, container, row, text, text_input};
+use iced::widget::{column, container, row, text_input};
 use iced::{Alignment, Element, Length};
 
+use super::kit::{
+    Ground, caption, error_line, input, input_style, outline_btn, outlined, section_heading,
+};
 use super::setup_view::{
     NUMBER_WIDTH, back, buttons, chosen, connected_as, error, main_button, sentence, with_link,
 };
-use super::{
-    CONTROL_LINE, DANGER, FONT_MEDIUM, SECTION_GAP, TEXT_PRIMARY, WARNING, caption, card_btn_sm,
-    input_style, on_card,
-};
+use super::theme::{DANGER, ITEM_GAP, SECTION_GAP, SMALL_GAP, WARNING};
 use crate::app::{EasyHarvest, Message, Preview, SetupMsg, Since, StartField};
 
 /// The width of the field for a day.
@@ -42,7 +42,7 @@ pub(super) fn start(state: &EasyHarvest) -> Element<'_, Message> {
         Since::ThisYear => Some(first_day(state)),
     };
     column![
-        answers.spacing(12),
+        answers.spacing(SECTION_GAP),
         fields,
         error(state),
         buttons(Some(back()), Some(go_on.into())),
@@ -53,9 +53,9 @@ pub(super) fn start(state: &EasyHarvest) -> Element<'_, Message> {
 
 /// One of the two answers, half of the line.
 fn answer(label: String, since: Since, is_chosen: bool) -> Element<'static, Message> {
-    let label = text(label).font(FONT_MEDIUM).size(14).color(TEXT_PRIMARY);
-    let label = label.width(Length::Fill).align_x(Alignment::Center);
-    let answer = on_card(button(label.line_height(CONTROL_LINE)).padding([10, 12]))
+    let label = section_heading(label).width(Length::Fill);
+    let answer = outlined(label.align_x(Alignment::Center), Ground::Card)
+        .padding([10, 12])
         .width(Length::FillPortion(1))
         .on_press(Message::Setup(SetupMsg::Since(since)));
     if is_chosen {
@@ -84,11 +84,9 @@ fn field<'a>(
         StartField::Overtime | StartField::Vacation => ("", NUMBER_WIDTH, Alignment::End),
         StartField::Day => ("DD.MM.YYYY", DAY_WIDTH, Alignment::Start),
     };
-    let input = text_input(placeholder, typed)
+    let input = input(placeholder, typed)
         .on_input(move |v| Message::Setup(on_input(v)))
         .on_submit(Message::Setup(SetupMsg::Next))
-        .size(13)
-        .line_height(CONTROL_LINE)
         .padding([7, 8])
         .width(width)
         .align_x(side)
@@ -105,10 +103,10 @@ fn field<'a>(
         });
     let unit = unit.map(|unit| container(caption(unit)).width(UNIT_WIDTH));
     let label = container(sentence(label)).width(Length::Fill);
-    let line = row![label, input, unit].spacing(8);
-    let wrong = wrong.map(|text| caption(text).color(DANGER));
+    let line = row![label, input, unit].spacing(ITEM_GAP);
+    let wrong = wrong.map(error_line);
     column![line.align_y(Alignment::Center), wrong]
-        .spacing(4)
+        .spacing(SMALL_GAP)
         .into()
 }
 
@@ -126,7 +124,7 @@ fn left(state: &EasyHarvest) -> Element<'_, Message> {
             field(state, StartField::Overtime, "Overtime", Some("hours")),
             caption("Missing hours with a minus, for example -4.5"),
         ]
-        .spacing(4),
+        .spacing(SMALL_GAP),
         field(state, StartField::Vacation, "Vacation", Some("days")),
         caption(state.start_hint()),
         earlier,
@@ -140,7 +138,7 @@ fn first_day(state: &EasyHarvest) -> Element<'_, Message> {
         field(state, StartField::Day, "Your first work day", None),
         caption("Overtime and vacation count from this day."),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .into()
 }
 
@@ -156,14 +154,15 @@ pub(super) fn check(state: &EasyHarvest) -> Element<'_, Message> {
         )
     });
     let lines = state.check_sentences().into_iter();
-    let lines = lines.map(|(line, at)| with_link(sentence(line), "Change", SetupMsg::ChangeOn(at)));
+    let lines =
+        lines.map(|(line, at)| with_link(sentence(line).into(), "Change", SetupMsg::ChangeOn(at)));
     let finish = Message::Setup(SetupMsg::Finish);
     let finish = main_button("Start", state.can_finish().then_some(finish));
     column![
         connected_as(state),
         folder.map(|problem| caption(problem).color(WARNING)),
         history.map(|notice| caption(notice).color(WARNING)),
-        column(lines).spacing(8),
+        column(lines).spacing(ITEM_GAP),
         balance(state),
         stays,
         error(state),
@@ -184,27 +183,23 @@ pub(super) fn balance(state: &EasyHarvest) -> Option<Element<'_, Message>> {
             caption("Loading your bookings from Harvest…"),
             caption("Harvest answers slowly. You can start anyway.").color(WARNING),
         ]
-        .spacing(4)
+        .spacing(SMALL_GAP)
         .into(),
         Preview::Failed(why) => {
             let again = Message::Setup(SetupMsg::TryPreview);
             column![
                 caption(why).color(WARNING),
-                card_btn_sm("Try again").on_press(again),
+                outline_btn("Try again", Ground::Card).on_press(again),
             ]
-            .spacing(8)
+            .spacing(ITEM_GAP)
             .into()
         }
         Preview::Known(balance) if state.is_unusual(balance) => column![
-            text(balance.sentence())
-                .font(super::FONT_REGULAR)
-                .size(14)
-                .color(DANGER),
-            caption("That is unusual. Check the start day, the hours and the pensum.")
-                .color(DANGER),
+            sentence(balance.sentence()).color(DANGER),
+            error_line("That is unusual. Check the start day, the hours and the pensum."),
         ]
-        .spacing(4)
+        .spacing(SMALL_GAP)
         .into(),
-        Preview::Known(balance) => sentence(balance.sentence()),
+        Preview::Known(balance) => sentence(balance.sentence()).into(),
     })
 }
