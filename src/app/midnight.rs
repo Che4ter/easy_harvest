@@ -497,7 +497,7 @@ impl EasyHarvest {
                     self.show_work_month(month);
                 }
             } else {
-                self.save_work_month(month, Topic::Midnight);
+                self.save_work_month(month, None);
             }
         }
         self.notices.add(

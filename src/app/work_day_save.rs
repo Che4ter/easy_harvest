@@ -68,11 +68,17 @@ impl EasyHarvest {
     }
 
     /// Saves the changed `month` and shows it when it is the shown one. After a failure the
-    /// view stays as it was and the banner says why; returns whether it was saved.
-    pub(super) fn save_work_month(&mut self, month: WorkDayStore, topic: Topic) -> bool {
+    /// view stays as it was and the banner says why; returns whether it was saved. `day` is the
+    /// one the user changed, and `None` for what the split at midnight takes back: that is not
+    /// tried again, so its failure stays told.
+    pub(super) fn save_work_month(&mut self, month: WorkDayStore, day: Option<Date>) -> bool {
         if let Err(e) = month.save(&self.settings.data_dir) {
+            let topic = day.map_or(Topic::Midnight, Topic::WorkDaySave);
             self.notices.add(topic, save_failed(&e));
             return false;
+        }
+        if let Some(day) = day {
+            self.notices.remove(Topic::WorkDaySave(day));
         }
         self.show_work_month(month);
         true

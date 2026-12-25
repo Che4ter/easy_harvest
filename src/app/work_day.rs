@@ -186,7 +186,7 @@ impl EasyHarvest {
             if fits(day.phase()) {
                 change(&mut day, now.time(), offset);
                 month.set(day);
-                self.save_work_month(month, Topic::WorkDaySave(today));
+                self.save_work_month(month, Some(today));
             } else if !is_as_shown {
                 self.show_work_month(month);
                 self.notices.add(
@@ -215,7 +215,7 @@ impl EasyHarvest {
         let found = month.get_or_default(self.current_date);
         if found == shown {
             month.set(edited);
-            if self.save_work_month(month, Topic::WorkDaySave(self.current_date)) {
+            if self.save_work_month(month, Some(self.current_date)) {
                 self.work_day_edit = WorkDayEditState::default();
             }
         } else {

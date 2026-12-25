@@ -76,6 +76,7 @@ impl EasyHarvest {
             &mut self.settings,
             &mut self.settings_seen,
         )?;
+        self.notices.remove(Topic::SettingsSave);
         self.notices.add_problems(corrupt.map(LoadProblem::Corrupt));
         self.reread_history_if_changed_outside();
         self.follow_other_profile(profile);

@@ -219,6 +219,7 @@ impl EasyHarvest {
         let history = self.pensum.history.as_ref();
         if history.is_ok_and(|history| *next != **history) {
             save_store(&mut next, &self.settings.data_dir, &mut self.notices)?;
+            self.notices.remove(Topic::HistorySave);
             self.pensum.history = Ok(next);
             self.pensum.in_file = true;
         }

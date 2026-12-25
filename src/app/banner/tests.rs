@@ -7,8 +7,9 @@ use crate::app::harvest_stub::{
 };
 use crate::app::{
     AccountRequest, BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg,
-    Page, ProjectTrackingMsg, SaveError, StatsMsg, VacationMsg, WorkDayMsg,
+    Page, ProjectTrackingMsg, SaveError, SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
 };
+use easy_harvest_core::pensum::{PensumChange, Percentage};
 use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -250,6 +251,99 @@ fn a_change_that_is_refused_keeps_the_other_lines() {
     std::fs::remove_dir(&file).unwrap();
     app.save_templates_or_warn();
     assert_eq!(lines(&app), [NOTICE]);
+}
+
+/// The folder is there again, and the next save works.
+#[test]
+fn a_save_of_the_settings_that_works_takes_the_line_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.page = Page::Settings;
+    let file = dir.path().join("settings.json");
+    std::fs::create_dir(&file).unwrap();
+    for _ in 0..2 {
+        drop(app.update(Message::Settings(SettingsMsg::TeamLeadModeToggle)));
+    }
+    let failed = app.notices.text().unwrap();
+    assert!(failed.contains("Failed to save settings"), "{failed}");
+    std::fs::remove_dir(&file).unwrap();
+    drop(app.update(Message::Settings(SettingsMsg::TeamLeadModeToggle)));
+    let saved = easy_harvest_store::settings::load(dir.path()).0;
+    assert_eq!(saved.team_lead_mode, app.settings.team_lead_mode);
+    assert!(file.is_file());
+    assert_eq!(app.notices.text(), None, "{} lines", failed.lines().count());
+}
+
+/// The same with the work day.
+#[test]
+fn a_save_of_the_work_day_that_works_takes_the_line_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let folder = dir.path().join("work_days");
+    std::fs::write(&folder, "not a folder").unwrap();
+    for _ in 0..2 {
+        drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    }
+    let failed = app.notices.text().unwrap();
+    assert!(failed.contains("Failed to save work day"), "{failed}");
+    std::fs::remove_file(&folder).unwrap();
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    let month = folder.join("2025-01.json");
+    assert!(month.is_file(), "{:?}", app.notices.text());
+    assert_eq!(app.notices.text(), None, "{} lines", failed.lines().count());
+}
+
+/// The line of another day stays: that day is still not saved.
+#[test]
+fn a_saved_work_day_keeps_the_line_of_another_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let folder = dir.path().join("work_days");
+    std::fs::write(&folder, "not a folder").unwrap();
+    let today = app.current_date;
+    app.current_date = today.add_days(-1).unwrap();
+    drop(app.update(Message::WorkDay(WorkDayMsg::EditStart)));
+    drop(app.update(Message::WorkDay(WorkDayMsg::StartInputChanged(
+        "08:00".into(),
+    ))));
+    drop(app.update(Message::WorkDay(WorkDayMsg::EditSave)));
+    let failed = app.notices.text().unwrap();
+    std::fs::remove_file(&folder).unwrap();
+    app.current_date = today;
+    app.work_day_edit = crate::app::WorkDayEditState::default();
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    assert!(folder.join("2025-01.json").is_file());
+    assert_eq!(app.notices.text(), Some(failed));
+}
+
+/// The history is one file: what could not be written is over once it is written.
+#[test]
+fn a_save_of_the_pensum_history_that_works_takes_the_line_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let file = dir.path().join("pensum_history.json");
+    if file.is_file() {
+        std::fs::remove_file(&file).unwrap();
+    }
+    std::fs::create_dir(&file).unwrap();
+    let change = |app: &mut EasyHarvest, month| {
+        app.change_history_or_warn(|history| {
+            let own = history.own.as_mut().unwrap();
+            let percentage = Percentage::new(0.5).unwrap();
+            let change = PensumChange { percentage };
+            let day = Date::new(2025, month, 1).unwrap();
+            own.pensum.changes.insert(day, change);
+        })
+    };
+    assert!(!change(&mut app, 2));
+    let failed = app.notices.text().unwrap();
+    assert!(
+        failed.starts_with("Failed to save the pensum history: "),
+        "{failed}"
+    );
+    std::fs::remove_dir(&file).unwrap();
+    assert!(change(&mut app, 3));
+    assert_eq!(app.notices.text(), None);
 }
 
 /// An app that was started without a network, and the network.
