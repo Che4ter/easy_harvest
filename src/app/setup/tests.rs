@@ -13,7 +13,10 @@ use crate::app::harvest_stub::{
 use crate::app::leaving::tests::download;
 use crate::app::pensum::tests::{d, old_folder};
 use crate::app::startup::{load_token, setup_start};
-use crate::app::{Clock, ConnectMsg, HarvestClient, NavMsg, Person, TeamMsg, load_start};
+use crate::app::{
+    Clock, ConnectMsg, HarvestClient, NavMsg, PensumMsg, Person, SettingsMsg, TeamMsg,
+    UnsubmittedMsg, load_start,
+};
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::settings::Settings;

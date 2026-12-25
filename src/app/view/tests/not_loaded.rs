@@ -6,12 +6,15 @@ use crate::app::drawn::{fields, shown};
 use crate::app::harvest_stub::{
     NOBODY, answer_to, connected, entry_msg, overtime_arrives, type_adjustment,
 };
+use crate::app::pensum::entry_mut;
 use crate::app::tests::{team_member, zero_year};
 use crate::app::{
     AccountRequest, BillableMsg, EasyHarvest, EntryMsg, Message, NavMsg, Page, Person,
     ProjectTrackingMsg, StatsMsg, TeamMsg, TimeEntry, VacationMsg,
 };
+use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::stats::YearOverview;
+use easy_harvest_core::time::Date;
 
 type Entries = Result<Vec<TimeEntry>, String>;
 
@@ -161,6 +164,50 @@ async fn a_refresh_and_another_year_begin_without_the_figures_before() {
         let fields = fields(&app).await;
         assert_eq!(fields == typed, is_open, "{what}: {fields:?}");
     }
+}
+
+/// While the overtime is read, the adjustments of the shown year stand below the line that says
+/// so, and no note about figures that are not there.
+#[tokio::test]
+async fn the_adjustments_stay_below_the_line_that_the_overtime_loads() {
+    const NOTE: &str = "Carryover is not up to date";
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = opened(dir.path(), &Page::Stats);
+    for (year, reason) in [(2024, "cake"), (2025, "moon")] {
+        let date = Date::new(year, 1, 10).unwrap();
+        app.overtime_adjustments.add(date, 2.0, reason.into());
+    }
+    app.change_history(|history| {
+        let person = entry_mut(history, Person::Own).unwrap();
+        let outdated = ComputedCarryover {
+            vacation_days: 0.0,
+            overtime_hours: 0.0,
+            adopted: false,
+            vacation_days_per_year: None,
+            stale: true,
+            calculated_with: None,
+        };
+        person.carryover.insert(2025, outdated);
+    })
+    .unwrap();
+    let is_loading_above = |texts: &[String], reason: &str| {
+        let at = |wanted: &str| texts.iter().position(|text| text == wanted);
+        let loading = at("Loading overtime\u{2026}");
+        loading.is_some() && at(reason) > loading && !says(texts, NOTE)
+    };
+
+    let first = shown(&app).await;
+    assert!(is_loading_above(&first, "moon"), "{first:?}");
+    assert!(!says(&first, "cake"), "{first:?}");
+    let loaded = overtime(&app);
+    drop(app.update(loaded));
+    let texts = shown(&app).await;
+    assert!(says(&texts, NOTE), "{texts:?}");
+
+    drop(app.update(Message::Stats(StatsMsg::YearPrev)));
+    let texts = shown(&app).await;
+    assert!(is_loading_above(&texts, "cake"), "{texts:?}");
+    assert!(!says(&texts, "moon"), "{texts:?}");
 }
 
 /// Then no page asks for its entries at all.

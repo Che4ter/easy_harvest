@@ -293,6 +293,12 @@ fn a_number_that_another_year_has_now_deletes_nothing() {
     app.clock = Clock::Fixed(next_day);
     drop(app.update(delete(Person::Own, 1)));
     assert_eq!(app.now.date(), d(2025, 1, 16));
+    // The other computer's file is what is in memory.
+    let numbers = [2024, 2025].map(|year| {
+        let entries = stored(&app, Person::Own).adjustments_for(year);
+        entries.iter().map(|entry| entry.id).collect::<Vec<_>>()
+    });
+    assert_eq!(numbers, [vec![1], vec![]]);
     assert_eq!(reasons(stored(&app, Person::Own), 2024), ["cake"]);
     assert_eq!(json(dir, OWN_FILE)["years"]["2024"][0]["id"], 1);
 }

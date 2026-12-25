@@ -1,7 +1,7 @@
 //! What counts while the setup is open. Like [`read_only`](super::super::read_only), every message
 //! says which kind it is: a new one does not compile until it does.
 
-use super::{EntryMsg, Message, PensumMsg, SettingsMsg, UnsubmittedMsg};
+use crate::app::{EntryMsg, Message, PensumMsg, SettingsMsg, UnsubmittedMsg};
 
 impl Message {
     /// Whether it counts while the setup is open. What does not belongs to a page that is not
