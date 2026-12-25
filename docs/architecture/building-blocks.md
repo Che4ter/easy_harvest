@@ -58,6 +58,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `bookings.rs` | the Bookings page: its choice, its loads and what the filters leave | `BookingsPageState`, `Period`, `BookingsMsg` |
 | `bookings/people.rs` | whose bookings the page lists: the user's own at first, the choice, and the sentence when it hides everything | `Whose`, `PersonChoice` |
 | `bookings/access.rs` | which of the chosen projects Harvest may not show whole, and the note about it | `access_notes` |
+| `load.rs` | whether the data of a page is not there, on its way or there; made for each drawing and stored nowhere | `Load` |
 | `project_choice.rs` | the projects a user can choose, for the budget form and the Bookings page | `offered_projects` |
 | `budget_form.rs` | the form of a manual budget, its check and its project rows | `BudgetForm` |
 | `tasks.rs` | startup and background tasks; every request for time entries names a user | `own_requests` |

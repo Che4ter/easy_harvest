@@ -232,7 +232,7 @@ async fn the_period_decides_the_days_that_are_asked_for() {
         assert_eq!(asked, wanted, "{case}");
         // What is shown is always for the chosen days.
         let is_period = app.bookings.days(app.now.date()).is_ok();
-        assert_eq!(app.bookings.load() == Load::Loaded, is_period, "{case}");
+        assert_eq!(app.bookings.load() == Load::Loaded(()), is_period, "{case}");
     }
     let texts = shown(&app).await;
     assert!(has(&texts, "Enter both dates as DD.MM.YYYY."), "{texts:?}");
@@ -454,7 +454,7 @@ async fn this_month_goes_on_when_the_day_turns() {
         let wanted = path(CHAMBER, days.0, days.1);
         let count = asked.iter().filter(|path| **path == wanted).count();
         assert_eq!(count, 1, "{period:?}: {asked:?}");
-        assert_eq!(app.bookings.load(), Load::Loaded);
+        assert_eq!(app.bookings.load(), Load::Loaded(()));
     }
 }
 

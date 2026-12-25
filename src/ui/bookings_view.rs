@@ -226,7 +226,7 @@ fn found<'a>(
     content = content.extend(state.access_notes().into_iter().map(|n| caption(n).into()));
     if !page.listing.days.is_empty() {
         content = content.push(days(state));
-    } else if load == Load::Loaded && page.has_any_loaded() {
+    } else if load == Load::Loaded(()) && page.has_any_loaded() {
         content = content.push(nothing_listed(state));
     }
     if page.listing.bookings > page.shown {

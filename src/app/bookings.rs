@@ -3,7 +3,7 @@
 
 use super::account::Wait;
 use super::project_choice::project_name;
-use super::{AssignmentsLoad, EasyHarvest, HarvestClient, Message, Page, Task};
+use super::{AssignmentsLoad, EasyHarvest, HarvestClient, Load, Message, Page, Task};
 use easy_harvest_core::bookings::{self, Booking, Filter, Listing};
 use easy_harvest_core::search::Search;
 use easy_harvest_core::time::Date;
@@ -52,15 +52,6 @@ pub(crate) enum PeriodError {
 pub(crate) struct Failed {
     pub projects: Vec<String>,
     pub reason: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Load {
-    /// Nothing is chosen, or the user is not known yet.
-    NotLoaded,
-    Loading,
-    /// Every project has answered; some may have failed.
-    Loaded,
 }
 
 /// The answer for each project.
@@ -145,17 +136,13 @@ impl BookingsPageState {
         Ok((first, last))
     }
 
-    pub(crate) fn load(&self) -> Load {
+    /// Loaded once every project has answered; some may have failed. Not loaded when nothing is
+    /// chosen, or the user is not known yet.
+    pub(crate) fn load(&self) -> Load<()> {
         let mut projects = self.projects.iter();
-        if !self.requests.is_empty() {
-            Load::Loading
-        } else if self.projects.is_empty()
-            || projects.any(|(id, ..)| !self.answered.contains_key(id))
-        {
-            Load::NotLoaded
-        } else {
-            Load::Loaded
-        }
+        let has_answers =
+            !self.projects.is_empty() && projects.all(|(id, ..)| self.answered.contains_key(id));
+        Load::of(has_answers.then_some(()), !self.requests.is_empty())
     }
 
     /// Whether the bookings of project `id` are there.
