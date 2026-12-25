@@ -107,6 +107,9 @@ impl EasyHarvest {
         };
         problems.extend(found);
         self.empty_overtime();
+        // Forms and typed days of members are about the people of the old folder.
+        self.adjustment_forms.clear();
+        self.team.first_work_day_inputs.clear();
         let (overtime_adjustments, problem) = Tracked::<OvertimeAdjustmentStore>::load(dir);
         self.overtime_adjustments = overtime_adjustments;
         problems.extend(problem);

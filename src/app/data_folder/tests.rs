@@ -527,6 +527,38 @@ fn the_overtime_of_the_old_folder_is_forgotten_with_it() {
     assert!(shown_year(&app).is_none());
 }
 
+/// The members and what is open or typed about them are of the old folder.
+#[test]
+fn what_is_open_about_a_member_closes_with_the_folder() {
+    use crate::app::harvest_stub::{NOBODY, connected, type_adjustment};
+    use crate::app::{Person, TeamMsg};
+    let Folders {
+        _root,
+        old,
+        new,
+        pointer,
+    } = folders();
+    let mut app = connected(&old, NOBODY);
+    app.settings.account_id = "1".into();
+    let wheatley = crate::app::tests::team_member(9, "Wheatley");
+    app.team_settings.members.push(wheatley);
+    let typed = ["10.01.2025", "2", "cake"];
+    type_adjustment(&mut app, Person::Member(9), typed);
+    let day = TeamMsg::FirstWorkDayInputChanged(9, "01.02.2025".into());
+    drop(app.update(Message::Team(day)));
+
+    std::fs::create_dir_all(&new).unwrap();
+    settings_file::save(&settings(&new, "1", 40.0)).unwrap();
+    app.settings_form.data_dir_input = new.display().to_string();
+    drop(app.change_data_folder(&pointer).unwrap());
+    assert_eq!(app.settings.data_dir, new);
+    assert!(
+        app.adjustment_forms.is_empty(),
+        "the form of the adjustment"
+    );
+    assert!(app.team.first_work_day_inputs.is_empty(), "the start day");
+}
+
 /// The user changed a folder, not the account, even when the new folder names another one.
 #[tokio::test]
 async fn a_booking_that_fails_after_the_change_of_the_folder_is_told_as_such() {
