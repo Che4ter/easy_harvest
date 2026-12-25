@@ -721,18 +721,23 @@ async fn a_row_says_all_there_is_to_know() {
     assert_eq!(named(&texts), 3);
 }
 
-/// 5000 bookings: the first 200 are shown, the sums are those of all.
-#[tokio::test]
-async fn many_bookings_are_shown_in_parts() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = on_page(dir.path(), NOBODY);
-    drop(start(&mut app, BookingsMsg::ProjectChosen(CHAMBER)));
+/// 5000 bookings of nine people.
+fn many() -> Vec<Booking> {
     let booking = |id: i64| {
         let date = d(6, 30).add_days(-(id / 7)).unwrap().iso();
         let text = json(id + 2, CHAMBER, &date, (id % 9 + 10, "Chell"), 0.5, "x");
         Booking::new(serde_json::from_str(&text).unwrap()).unwrap()
     };
-    let answers = vec![(CHAMBER, Ok((0..5000).map(booking).collect()))];
+    (0..5000).map(booking).collect()
+}
+
+/// The first 200 are shown, the sums are those of all.
+#[tokio::test]
+async fn many_bookings_are_shown_in_parts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_page(dir.path(), NOBODY);
+    drop(start(&mut app, BookingsMsg::ProjectChosen(CHAMBER)));
+    let answers = vec![(CHAMBER, Ok(many()))];
     let number = app.bookings.number;
     act(&mut app, BookingsMsg::Loaded(number, answers)).await;
     let rows = |texts: &[(String, Rectangle)]| all(texts, "Turret QA").len();

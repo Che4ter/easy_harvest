@@ -21,4 +21,17 @@ async fn gallery_bookings() {
     act(&mut app, BookingsMsg::PeriodChosen(Period::FromTo)).await;
     act(&mut app, BookingsMsg::FromChanged("soon".into())).await;
     save(&app, "bookings-wrong-date").await;
+    drop(start(
+        &mut app,
+        BookingsMsg::PeriodChosen(Period::ThisMonth),
+    ));
+    let answers = vec![
+        (CHAMBER, Ok(many())),
+        (CENTER, Err("The lift is stuck.".into())),
+    ];
+    let number = app.bookings.number;
+    act(&mut app, BookingsMsg::Loaded(number, answers)).await;
+    // Else the button is below the picture.
+    app.bookings.shown = 5;
+    save(&app, "bookings-more").await;
 }
