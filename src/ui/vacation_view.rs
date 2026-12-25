@@ -80,10 +80,8 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     };
 
     // Add form
-    let form_el: Element<Message> = match &state.vacation.form {
-        Some(form) => vacation_form_view(form, state),
-        None => Space::new().into(),
-    };
+    let form = state.vacation.form.as_ref();
+    let form_el = form.map(|form| vacation_form_view(form, state));
 
     // Parts that come with an answer are grouped, so that the fields of both forms keep their
     // places.
@@ -261,20 +259,12 @@ fn vacation_form_view<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Elemen
         caption("Weekends and public holidays are skipped, a half holiday books half a day.");
     let planned = state.planned_vacation();
     let (full_label, half_label) = state.day_type_labels();
-    let planned_el: Element<Message> = match planned {
-        Some(planned) => caption(planned.to_string()).into(),
-        None => Space::new().into(),
-    };
+    let planned_el = planned.map(|planned| caption(planned.to_string()));
 
-    let error_el: Element<Message> = if let Some(err) = &form.error {
-        text(err.clone())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(DANGER)
-            .into()
-    } else {
-        Space::new().into()
-    };
+    let error_el = form
+        .error
+        .as_ref()
+        .map(|err| text(err.clone()).font(FONT_REGULAR).size(12).color(DANGER));
 
     let submit_label = if form.submitting {
         "Adding…"
@@ -350,7 +340,7 @@ fn day_type_row(
 }
 
 /// Vacation form: one toggle per vacation task, shown only when several are configured.
-fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Element<'a, Message> {
+fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Option<Element<'a, Message>> {
     if state.settings.holiday_task_ids.len() > 1 {
         let task_buttons: Vec<Element<Message>> = state
             .settings
@@ -378,9 +368,7 @@ fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Element<'a, M
                 Some(btn.into())
             })
             .collect();
-        if task_buttons.is_empty() {
-            Space::new().into()
-        } else {
+        (!task_buttons.is_empty()).then(|| {
             column![
                 text("Vacation task")
                     .font(FONT_MEDIUM)
@@ -398,9 +386,9 @@ fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Element<'a, M
             ]
             .spacing(4)
             .into()
-        }
+        })
     } else {
-        Space::new().into()
+        None
     }
 }
 
@@ -464,11 +452,7 @@ fn vacation_row<'a>(
     let hours_color = if is_future { PLANNED_COLOR } else { ACCENT };
 
     let notes = entry.notes.clone().unwrap_or_default();
-    let notes_el: Element<'_, Message> = if notes.is_empty() {
-        Space::new().into()
-    } else {
-        caption(notes).into()
-    };
+    let notes_el = (!notes.is_empty()).then(|| caption(notes));
 
     let hours = text(day_str)
         .font(FONT_SEMIBOLD)
