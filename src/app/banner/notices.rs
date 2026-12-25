@@ -34,6 +34,8 @@ pub(crate) enum Topic {
     ProjectLayout,
     TeamSettings,
     TeamRoster,
+    /// This member, who could not be removed.
+    MemberRemoval(i64),
     Adjustments,
     /// The first work day typed for this member.
     MemberStartDay(i64),

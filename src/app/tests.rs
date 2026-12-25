@@ -1521,11 +1521,8 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     assert!(app.vacation.form.is_none());
 }
 
-// `ImpersonationExit` clears the banner, so the delegation must happen
-// *before* `save_team_or_warn()` — otherwise removing the impersonated member
-// while the team file cannot be written silently swallows the save error.
 #[test]
-fn remove_impersonated_member_keeps_save_failure_banner() {
+fn an_impersonated_member_who_could_not_be_removed_is_still_shown() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     // A folder where the team file should be ⇒ its save fails, the pensum history's does not.
@@ -1535,11 +1532,9 @@ fn remove_impersonated_member_keeps_save_failure_banner() {
 
     drop(app.update_team(TeamMsg::RemoveMember(9)));
 
-    assert_eq!(app.impersonating, None, "the exit still runs");
-    assert!(
-        app.notices.text().is_some(),
-        "a failed team-settings save must stay visible, not be wiped by the impersonation exit"
-    );
+    assert_eq!(app.impersonating, Some(9));
+    assert!(app.team_settings.member(9).is_some());
+    assert!(app.notices.text().is_some());
 }
 
 // ── effective_user_id: the branch's most safety-critical resolution ──────────

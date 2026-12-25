@@ -324,27 +324,23 @@ impl EasyHarvest {
         ])
     }
 
-    /// Removes the member and their cached state, leaving impersonation if it was theirs.
+    /// Removes the member, and once that is saved everything of theirs; the view of them ends.
     fn on_team_remove_member(&mut self, id: i64) -> Task<Message> {
-        self.team_settings
-            .members
-            .retain(|m| m.harvest_user_id != id);
-        self.forget_member(id);
-        // Delegate to the real exit path: clearing the flag alone would
-        // leave the removed member's cached entries, vacation and stats
-        // on screen with no read-only banner and every mutation control
-        // re-enabled. `ImpersonationExit` is keyed purely off
-        // `self.impersonating` and never reads the roster, so running it
-        // here — after the member is gone, before the save — is safe. It
-        // must run *before* `save_team_or_warn`, because it clears
-        // the banner and would otherwise swallow a save failure.
-        let exit =
-            (self.impersonating == Some(id)).then(|| self.update_team(TeamMsg::ImpersonationExit));
-        // The history last: a member who comes back because this failed keeps all changes.
-        if self.save_team_or_warn() {
-            self.remove_entries_of([id]);
+        self.close_delete_question(Person::Member(id), ListEntry::Member);
+        let Some(member) = self.team_settings.member(id) else {
+            return Task::none();
+        };
+        let what = format!("{} was not removed", member.display_name);
+        let line = (Topic::MemberRemoval(id), what.as_str());
+        if !self.change_team(line, |team| {
+            team.members.retain(|m| m.harvest_user_id != id);
+        }) {
+            return Task::none();
         }
-        exit.unwrap_or_else(Task::none)
+        self.reread_history_if_changed_outside();
+        self.forget_member(id);
+        self.remove_entries_of([id]);
+        self.leave_removed_member()
     }
 
     /// Switches to the member's data on the day page and reloads entries, statistics and vacation.

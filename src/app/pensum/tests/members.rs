@@ -1,6 +1,7 @@
 //! Adding and removing team members.
 
 use super::*;
+use crate::app::team::TeamMemberStats;
 use easy_harvest_core::pensum::Pensum;
 
 fn add_sam(app: &mut EasyHarvest) {
@@ -48,6 +49,47 @@ fn a_member_added_again_starts_fresh_also_after_another_computer_wrote_them_back
     assert_eq!(entry["carryover"], serde_json::json!({}));
     assert_eq!(here.pensum_today(SAM), Percentage::FULL);
     assert_eq!(here.pensum_changed_outside(SAM), None);
+}
+
+/// Nothing that belongs to them is let go before the save has worked.
+#[test]
+fn a_member_whose_removal_could_not_be_saved_stays_in_the_team() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    send(&mut app, Message::Team(TeamMsg::CarryoverReset(9)));
+    app.team.stats.insert(9, TeamMemberStats::default());
+    let typed = "01.02.2024".to_owned();
+    app.team.first_work_day_inputs.insert(9, typed);
+    app.impersonating = Some(9);
+    let team = block_team_file(dir.path());
+    let history = read(dir.path(), HISTORY);
+    let ask = PensumMsg::DeleteAsk(SAM, ListEntry::Member);
+    send(&mut app, Message::Pensum(ask));
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
+    let told = app.notices.text().unwrap();
+    assert!(told.starts_with("Sam was not removed: "), "{told}");
+    assert!(app.team_settings.member(9).is_some());
+    assert!(app.team.stats.contains_key(&9));
+    assert!(app.team.first_work_day_inputs.contains_key(&9));
+    assert!(app.is_carryover_updating(SAM));
+    assert!(app.person_pensum(SAM).is_some());
+    assert_eq!(app.impersonating, Some(9));
+    assert!(!app.is_asking_to_delete(SAM, ListEntry::Member));
+    assert_eq!(read(dir.path(), HISTORY), history);
+
+    let file = dir.path().join("team_settings.json");
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::write(&file, team).unwrap();
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
+    assert!(app.team_settings.members.is_empty());
+    assert!(!app.team.stats.contains_key(&9));
+    assert!(app.team.first_work_day_inputs.is_empty());
+    assert!(!app.is_carryover_updating(SAM));
+    assert_eq!(app.person_pensum(SAM), None);
+    assert_eq!(app.impersonating, None);
+    assert_eq!(app.notices.text(), None);
+    let team = &json(dir.path(), "team_settings.json")["members"];
+    assert_eq!(*team, serde_json::json!([]));
 }
 
 #[test]
