@@ -184,10 +184,10 @@ async fn days_owed_are_red() {
     let page = app.view(iced::window::Id::unique());
     let (texts, picture) = drawn_on(page, iced::Size::new(520.0, 3000.0)).await;
     for (text, is_red) in [
-        ("-2.00d (-16.4h)", true),
-        ("4.00d (32.8h)", false),
-        ("-3.00d (-24.6h) vac", true),
-        ("1.00d (8.2h) vac", false),
+        ("-2.00d (-16.40h)", true),
+        ("4.00d (32.80h)", false),
+        ("-3.00d (-24.60h) vac", true),
+        ("1.00d (8.20h) vac", false),
     ] {
         let at = place(&texts, text).snap().unwrap();
         let [x, y, width, height] =
@@ -267,7 +267,7 @@ async fn the_card_marks_typed_rows_and_only_they_have_an_edit_button() {
         "Year",
         "Vacation days",
         "Overtime (hours)",
-        "3.00d (24.6h)",
+        "3.00d (24.60h)",
     ] {
         assert!(count(&texts, wanted) >= 1, "{wanted}: {texts:?}");
     }
@@ -312,7 +312,7 @@ async fn the_rows_of_the_card_have_the_same_columns() {
         let first_value = place(&rows[0], "Vacation");
         let same = |a: f32, b: f32| (a - b).abs() < 0.5;
         let (first_edit, first_delete) = (place(&rows[0], "Edit"), place(&rows[0], "\u{d7}"));
-        let first_overtime = place(&rows[0], "Overtime");
+        let first_overtime = place(&rows[2], "Overtime");
         // The page has other buttons with this label.
         let is_first = |button: &Rectangle| button.contains(first_edit.center());
         let edit_button = drawn.buttons("Edit").into_iter().find(is_first).unwrap();
@@ -333,15 +333,24 @@ async fn the_rows_of_the_card_have_the_same_columns() {
             let (vacation, overtime) = (place(row, "Vacation"), place(row, "Overtime"));
             assert!(same(vacation.x, first_value.x), "{width}: {row:?}");
             let is_beside = same(vacation.y, overtime.y);
-            let has_large_figures = row.iter().any(|(text, _)| text == "-1000.00h");
+            // At 520 px the hundred hours of 2026 take the second line too.
+            let large = [
+                ["-100.00d (-820.00h)", "-1000.00h"],
+                ["-12.50d (-102.50h)", "-104.50h"],
+            ];
+            let large = large
+                .into_iter()
+                .find(|[_, hours]| row.iter().any(|(text, _)| text == hours));
+            let has_large_figures = large.is_some();
             assert!(is_beside || same(vacation.x, overtime.x), "{row:?}");
             if !has_large_figures {
                 assert_eq!(is_beside, width > 500.0, "{width}: {row:?}");
                 assert!(same(overtime.x, first_overtime.x), "{width}: {row:?}");
             }
-            if has_large_figures && !is_beside {
-                let [days, hours] =
-                    ["-100.00d (-820.0h)", "-1000.00h"].map(|text| place(row, text));
+            if let Some(figures) = large
+                && !is_beside
+            {
+                let [days, hours] = figures.map(|text| place(row, text));
                 assert!(same(days.x, hours.x), "{width}: {row:?}");
             }
             for (n, (text, at)) in row.iter().enumerate() {

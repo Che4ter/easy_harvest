@@ -858,7 +858,7 @@ async fn the_vacation_page_and_the_settings_show_the_same_hours() {
 
     app.page = Page::Settings;
     let card = shown(&app).await;
-    assert!(card.iter().any(|text| text == "5.00d (24.6h)"), "{card:?}");
+    assert!(card.iter().any(|text| text == "5.00d (24.60h)"), "{card:?}");
 }
 
 mod computed_for;

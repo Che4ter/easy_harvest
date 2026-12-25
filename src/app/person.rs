@@ -64,7 +64,7 @@ pub(super) fn hours_at(weekly: f64, percentage: Percentage) -> WorkHours {
 pub(super) fn vacation_text(days: f64, daily_hours: f64) -> String {
     let (days, hours) = (
         unsigned(days, Decimals::Two),
-        unsigned(days * daily_hours, Decimals::One),
+        unsigned(days * daily_hours, Decimals::Two),
     );
     format!("{days}d ({hours}h)")
 }
@@ -199,7 +199,7 @@ impl EasyHarvest {
     ) -> String {
         let daily_hours = self.work_hours(who).daily_hours(self.now.date());
         self.carried_vacation(who, year, entry).map_or_else(
-            || format!("{}h", unsigned(entry.holiday_hours, Decimals::One)),
+            || format!("{}h", unsigned(entry.holiday_hours, Decimals::Two)),
             |days| vacation_text(days, daily_hours),
         )
     }

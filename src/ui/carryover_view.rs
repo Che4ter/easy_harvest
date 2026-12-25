@@ -26,7 +26,7 @@ const YEARS_WIDTH: f32 = 85.0;
 /// Fits "Overtime", so that the figures are in one column on two lines too.
 const LABEL_WIDTH: f32 = 52.0;
 
-/// Fits `Vacation -12.50d (-102.5h)`, so that "Overtime" begins at the same place in each row;
+/// Fits `Vacation -10.00d (-82.00h)`, so that "Overtime" begins at the same place in each row;
 /// longer figures take more.
 const VACATION_WIDTH: f32 = 156.0;
 

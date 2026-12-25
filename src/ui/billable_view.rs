@@ -137,14 +137,14 @@ fn summary_chips<'a>(summary: &BillableSummary, tint: Color) -> Element<'a, Mess
         stat_chip(
             "Billable",
             h_mm(billable_hours),
-            format!("({billable_hours:.1}h)"),
+            format!("({billable_hours:.2}h)"),
             ACCENT
         ),
         Space::new().width(8).height(8),
         stat_chip(
             "Non-billable",
             h_mm(non_billable_hours),
-            format!("({non_billable_hours:.1}h)"),
+            format!("({non_billable_hours:.2}h)"),
             TEXT_MUTED
         ),
         Space::new().width(8).height(8),

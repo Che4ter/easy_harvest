@@ -96,7 +96,7 @@ fn typed_days_stay_when_the_pensum_the_week_and_all_years_are_corrected() {
     assert_eq!(app.pensum_today(Person::Own), pct(100.0));
     assert_entitlement(&app, 28.0);
     let listed = app.pensum_follow_up(Person::Own).unwrap().by_hand;
-    let line = "Carryover 2025 \u{2192} 2026: 3.00d (25.2h) vacation, +12.5h overtime";
+    let line = "Carryover 2025 \u{2192} 2026: 3.00d (25.20h) vacation, +12.50h overtime";
     assert_eq!(listed, [line]);
     app.fill_profile_form();
     app.settings_form.weekly_hours_input = "41".into();
@@ -109,7 +109,7 @@ fn typed_days_stay_when_the_pensum_the_week_and_all_years_are_corrected() {
     // The days are worth more hours now.
     let entry = app.settings.carryover[&2026].clone();
     let text = app.carried_vacation_text(Person::Own, 2026, &entry);
-    assert_eq!(text, "3.00d (24.6h)");
+    assert_eq!(text, "3.00d (24.60h)");
 }
 
 #[test]

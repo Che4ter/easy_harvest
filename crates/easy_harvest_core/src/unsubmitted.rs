@@ -100,7 +100,7 @@ pub fn banner_text(weeks: &[UnsubmittedWeek], today: Date) -> String {
     match weeks {
         [] => String::new(),
         [w] => format!(
-            "Week {} ({}) has {:.1}h unsubmitted",
+            "Week {} ({}) has {:.2}h unsubmitted",
             week_number(w.monday, today),
             date_range(w.monday, w.through),
             w.hours,
@@ -303,7 +303,7 @@ mod tests {
     fn banner_text_single_week() {
         assert_eq!(
             banner_text(&[week(d(2026, 7, 6), 8.0)], d(2026, 10, 7)),
-            "Week 28 (6–12 Jul) has 8.0h unsubmitted",
+            "Week 28 (6–12 Jul) has 8.00h unsubmitted",
         );
     }
 
@@ -311,7 +311,7 @@ mod tests {
     fn banner_text_single_week_spanning_months() {
         assert_eq!(
             banner_text(&[week(d(2026, 6, 29), 1.5)], d(2026, 10, 7)),
-            "Week 27 (29 Jun–5 Jul) has 1.5h unsubmitted",
+            "Week 27 (29 Jun–5 Jul) has 1.50h unsubmitted",
         );
     }
 
@@ -337,7 +337,7 @@ mod tests {
         );
         assert_eq!(
             banner_text(&[week(d(2025, 12, 22), 2.0)], d(2026, 10, 7)),
-            "Week 52/2025 (22–28 Dec) has 2.0h unsubmitted",
+            "Week 52/2025 (22–28 Dec) has 2.00h unsubmitted",
         );
     }
 
@@ -469,7 +469,7 @@ mod tests {
         let weeks = [partial(d(2026, 9, 28), d(2026, 9, 30), 6.0)];
         assert_eq!(
             banner_text(&weeks, d(2026, 10, 1)),
-            "Week 40 (28–30 Sep) has 6.0h unsubmitted"
+            "Week 40 (28–30 Sep) has 6.00h unsubmitted"
         );
     }
 
@@ -479,7 +479,7 @@ mod tests {
         let weeks = unsubmitted_weeks(&[entry("2026-08-31", 4.0, U)], d(2026, 9, 1));
         assert_eq!(
             banner_text(&weeks, d(2026, 9, 1)),
-            "Week 36 (31 Aug) has 4.0h unsubmitted"
+            "Week 36 (31 Aug) has 4.00h unsubmitted"
         );
     }
 }

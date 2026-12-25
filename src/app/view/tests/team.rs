@@ -96,5 +96,5 @@ async fn no_vacation_has_no_sign() {
     let stats = app.team.stats.get_mut(&11).unwrap();
     stats.holiday_stats.as_mut().unwrap().days_taken = -0.0;
     let texts = texts_of(&app, 520.0).await;
-    assert_eq!(all(&texts, "0.0d").len(), 1, "{texts:?}");
+    assert_eq!(all(&texts, "0.00d").len(), 1, "{texts:?}");
 }

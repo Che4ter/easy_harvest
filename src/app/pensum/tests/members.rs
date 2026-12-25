@@ -202,15 +202,15 @@ fn the_cards_show_carried_vacation_in_days_and_hours() {
         app.carried_vacation_text(who, year, &old[&year])
     };
     // 3 days of 4.1 h, 5 and typed 2 days of 6.56 h.
-    assert_eq!(shown(&app, SAM, 2025), "3.00d (12.3h)");
-    assert_eq!(shown(&app, Person::Own, 2025), "5.00d (32.8h)");
-    assert_eq!(shown(&app, Person::Own, 2024), "2.00d (13.1h)");
+    assert_eq!(shown(&app, SAM, 2025), "3.00d (12.30h)");
+    assert_eq!(shown(&app, Person::Own, 2025), "5.00d (32.80h)");
+    assert_eq!(shown(&app, Person::Own, 2024), "2.00d (13.12h)");
     // Days that were calculated stay the same while a new pensum waits for its calculation.
     for who in [SAM, Person::Own] {
         plan(&mut app, who, d(2024, 9, 1), 100.0);
     }
-    assert_eq!(shown(&app, SAM, 2025), "3.00d (24.6h)");
-    assert_eq!(shown(&app, Person::Own, 2025), "5.00d (41.0h)");
+    assert_eq!(shown(&app, SAM, 2025), "3.00d (24.60h)");
+    assert_eq!(shown(&app, Person::Own, 2025), "5.00d (41.00h)");
     let typed = |holiday_hours| YearCarryover {
         holiday_hours,
         is_user_defined: true,
@@ -218,11 +218,11 @@ fn the_cards_show_carried_vacation_in_days_and_hours() {
     };
     let sam = app.team_settings.member_mut(9).unwrap();
     sam.carryover.insert(2025, typed(12.3));
-    assert_eq!(shown(&app, SAM, 2025), "1.50d (12.3h)");
+    assert_eq!(shown(&app, SAM, 2025), "1.50d (12.30h)");
     // All days taken leaves a trace of rounding.
     app.settings.carryover.insert(2025, typed(-1e-13));
-    assert_eq!(shown(&app, Person::Own, 2025), "0.00d (0.0h)");
+    assert_eq!(shown(&app, Person::Own, 2025), "0.00d (0.00h)");
     std::fs::write(dir.path().join(HISTORY), "{").unwrap();
     app.pensum = PensumState::load(&app.settings, true);
-    assert_eq!(shown(&app, Person::Own, 2024), "13.1h");
+    assert_eq!(shown(&app, Person::Own, 2024), "13.12h");
 }

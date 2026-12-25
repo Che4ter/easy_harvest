@@ -77,7 +77,7 @@ fn the_list_marks_the_row_in_force_and_the_planned_ones() {
     let mut app = started(dir.path());
     assert_eq!(
         rows(&app, Person::Own),
-        ["since start: 80 %, 6.6 h/day (now)"]
+        ["since start: 80 %, 6.56 h/day (now)"]
     );
     plan(&mut app, Person::Own, d(2025, 1, 15), 60.0);
     plan(&mut app, Person::Own, d(2024, 7, 1), 100.0);
@@ -85,13 +85,13 @@ fn the_list_marks_the_row_in_force_and_the_planned_ones() {
     assert_eq!(
         rows(&app, Person::Own),
         [
-            "since start: 80 %, 6.6 h/day",
-            "from 01.07.2024: 100 %, 8.2 h/day",
-            "from 15.01.2025: 60 %, 4.9 h/day (now)",
-            "from 16.01.2025: 33.3 %, 2.7 h/day (planned)",
+            "since start: 80 %, 6.56 h/day",
+            "from 01.07.2024: 100 %, 8.20 h/day",
+            "from 15.01.2025: 60 %, 4.92 h/day (now)",
+            "from 16.01.2025: 33.3 %, 2.73 h/day (planned)",
         ]
     );
-    assert_eq!(rows(&app, SAM), ["since start: 50 %, 4.1 h/day (now)"]);
+    assert_eq!(rows(&app, SAM), ["since start: 50 %, 4.10 h/day (now)"]);
     read_clock_on(&mut app, d(2025, 1, 16));
     assert!(rows(&app, Person::Own)[3].ends_with("(now)"));
 }
@@ -156,19 +156,19 @@ fn a_new_change_says_which_days_get_other_hours() {
     fill(&mut app, "01.07.2026", "50");
     assert_eq!(
         effect(&app).unwrap(),
-        "From 1 July 2026 you work 4.1 h per day instead of 6.6 h. All other days stay as they are."
+        "From 1 July 2026 you work 4.10 h per day instead of 6.56 h. All other days stay as they are."
     );
-    fill(&mut app, "01.07.2026", "80.4");
+    fill(&mut app, "01.07.2026", "80.04");
     assert_eq!(
         effect(&app).unwrap(),
-        "From 1 July 2026 you work 6.6 h (80.4 %) per day instead of 6.6 h (80 %). All other days stay as they are."
+        "From 1 July 2026 you work 6.56 h (80.04 %) per day instead of 6.56 h (80 %). All other days stay as they are."
     );
 
     act(&mut app, PensumMsg::AddOpen(SAM));
     fill(&mut app, "01.07.2026", "80");
     assert_eq!(
         effect(&app).unwrap(),
-        "From 1 July 2026 Sam works 6.6 h per day instead of 4.1 h. All other days stay as they are."
+        "From 1 July 2026 Sam works 6.56 h per day instead of 4.10 h. All other days stay as they are."
     );
 }
 
@@ -203,7 +203,7 @@ fn a_new_change_between_two_others_ends_before_the_next() {
     fill(&mut app, "01.03.2026", "50");
     assert_eq!(
         effect(&app).unwrap(),
-        "From 1 March 2026 to 30 June 2026 you work 4.1 h per day instead of 8.2 h. All other days stay as they are."
+        "From 1 March 2026 to 30 June 2026 you work 4.10 h per day instead of 8.20 h. All other days stay as they are."
     );
 }
 
@@ -215,13 +215,13 @@ fn a_moved_change_names_every_period_that_changes() {
     plan(&mut app, Person::Own, d(2024, 6, 1), 60.0);
     assert_eq!(
         effect_of(&mut app, Row::From(d(2024, 6, 1)), "01.02.2024", "60"),
-        "past: From 1 February 2024 to 29 February 2024 you work 4.9 h per day instead of 6.6 h.\n\
-         From 1 June 2024 you work 8.2 h per day instead of 4.9 h. All other days stay as they are."
+        "past: From 1 February 2024 to 29 February 2024 you work 4.92 h per day instead of 6.56 h.\n\
+         From 1 June 2024 you work 8.20 h per day instead of 4.92 h. All other days stay as they are."
     );
     assert_eq!(
         effect_of(&mut app, Row::From(d(2024, 3, 1)), "01.09.2024", "100"),
-        "past: From 1 March 2024 to 31 May 2024 you work 6.6 h per day instead of 8.2 h.\n\
-         From 1 September 2024 you work 8.2 h per day instead of 4.9 h. All other days stay as they are."
+        "past: From 1 March 2024 to 31 May 2024 you work 6.56 h per day instead of 8.20 h.\n\
+         From 1 September 2024 you work 8.20 h per day instead of 4.92 h. All other days stay as they are."
     );
 }
 
@@ -234,7 +234,7 @@ fn the_days_before_the_first_work_day_do_not_count() {
     app.settings.first_work_day = Some(d(2024, 1, 1));
     assert_eq!(
         effect_of(&mut app, Row::From(d(2023, 6, 1)), "01.06.2023", "70"),
-        "past: From 1 January 2024 to 31 August 2024 you work 5.7 h per day instead of 4.9 h. All other days stay as they are."
+        "past: From 1 January 2024 to 31 August 2024 you work 5.74 h per day instead of 4.92 h. All other days stay as they are."
     );
     assert_eq!(
         effect_of(&mut app, Row::Start, "", "50"),
@@ -244,7 +244,7 @@ fn the_days_before_the_first_work_day_do_not_count() {
     app.settings.first_work_day = None;
     assert_eq!(
         effect_of(&mut app, Row::Start, "", "50"),
-        "past: Until 31 May 2023 you work 4.1 h per day instead of 6.6 h. All other days stay as they are."
+        "past: Until 31 May 2023 you work 4.10 h per day instead of 6.56 h. All other days stay as they are."
     );
 }
 
@@ -254,23 +254,23 @@ fn another_start_can_change_every_day() {
     let mut app = started(dir.path());
     assert_eq!(
         effect_of(&mut app, Row::Start, "", "50"),
-        "past: From 1 March 2023 you work 4.1 h per day instead of 6.6 h."
+        "past: From 1 March 2023 you work 4.10 h per day instead of 6.56 h."
     );
     app.settings.first_work_day = None;
     assert_eq!(
         effect_of(&mut app, Row::Start, "", "50"),
-        "past: You work 4.1 h per day instead of 6.6 h on all days."
+        "past: You work 4.10 h per day instead of 6.56 h on all days."
     );
     app.settings.first_work_day = Some(d(2023, 3, 1));
     plan(&mut app, Person::Own, d(2026, 7, 1), 60.0);
     assert_eq!(
         effect_of(&mut app, Row::Start, "", "50"),
-        "past: From 1 March 2023 to 30 June 2026 you work 4.1 h per day instead of 6.6 h. All other days stay as they are."
+        "past: From 1 March 2023 to 30 June 2026 you work 4.10 h per day instead of 6.56 h. All other days stay as they are."
     );
     // Only the first work day stays.
     assert_eq!(
         effect_of(&mut app, Row::From(d(2026, 7, 1)), "02.03.2023", "60"),
-        "past: From 2 March 2023 to 30 June 2026 you work 4.9 h per day instead of 6.6 h. All other days stay as they are."
+        "past: From 2 March 2023 to 30 June 2026 you work 4.92 h per day instead of 6.56 h. All other days stay as they are."
     );
 }
 
@@ -292,7 +292,7 @@ fn the_delete_question_says_which_days_change() {
     plan(&mut app, SAM, d(2024, 9, 1), 60.0);
     assert_eq!(
         with_past(&app.deletion_effect(SAM, d(2024, 9, 1)).unwrap()),
-        "past: From 1 September 2024 Sam works 4.1 h per day instead of 4.9 h. All other days stay as they are."
+        "past: From 1 September 2024 Sam works 4.10 h per day instead of 4.92 h. All other days stay as they are."
     );
 }
 

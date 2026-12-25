@@ -239,7 +239,7 @@ pub(super) fn by_hand_lines(
     let typed = typed.iter().filter(|(into, _)| *into >= year);
     let typed = typed.map(|(into, carried)| {
         let vacation = vacation_text(carried.vacation_days, daily_hours);
-        let (from, overtime) = (into - 1, signed(carried.overtime_hours, Decimals::One));
+        let (from, overtime) = (into - 1, signed(carried.overtime_hours, Decimals::Two));
         format!("Carryover {from} \u{2192} {into}: {vacation} vacation, {overtime}h overtime")
     });
     adjusted.chain(typed).collect()

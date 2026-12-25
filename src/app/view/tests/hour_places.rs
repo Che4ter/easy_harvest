@@ -395,9 +395,9 @@ async fn billable_page(dir: &std::path::Path) -> Vec<String> {
         &[
             "2025",
             "7:45",
-            "(7.8h)",
+            "(7.75h)",
             "1:30",
-            "(1.5h)",
+            "(1.50h)",
             "83.8%",
             "83.8% of all hours are billable",
             "7:45 / 9:15",
@@ -580,7 +580,7 @@ async fn team_page(dir: &std::path::Path) -> Vec<String> {
         ..Default::default()
     };
     app.team.stats.insert(9, stats);
-    differs(&app, "team", &["+16.80h", "3.2d", "21.8d"]).await
+    differs(&app, "team", &["+16.80h", "3.25d", "21.75d"]).await
 }
 
 fn setup_texts() -> Vec<String> {
@@ -705,7 +705,7 @@ fn unsubmitted() -> Vec<String> {
     differences(
         "banner",
         vec![text],
-        &["Week 2 (6–12 Jan) has 7.8h unsubmitted"],
+        &["Week 2 (6–12 Jan) has 7.75h unsubmitted"],
     )
 }
 

@@ -160,6 +160,8 @@ Every module with submodules is `foo.rs` plus `foo/`.
 Each place keeps one form, and the two forms are on purpose: the figures can be compared directly
 with a report outside of the app, which shows both. No change gives a place another form, another
 rounding, another number of decimals or another unit.
+A calculated amount of hours or days in the decimal form has two decimals. The sentences of the
+setup and whole numbers somebody typed show as many as they need.
 
 | Form | Places |
 |---|---|

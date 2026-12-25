@@ -202,7 +202,7 @@ fn listed(hours: &WorkHours, first_work_day: Option<Date>, today: Date) -> Vec<L
             row,
             percentage: percent(percentage),
             hours: format!(
-                "{:.1} h/day",
+                "{:.2} h/day",
                 hours_at(hours.weekly, percentage).daily_hours(today)
             ),
             mark: RowMark::of(row, &hours.pensum, today, first_work_day),
@@ -336,7 +336,7 @@ fn capitalized(text: &str) -> String {
 
 /// What changes in `period`. `works` is "you work" or "Sam works".
 fn period_line(period: &ChangedPeriod, weekly: f64, today: Date, works: &str) -> String {
-    let hours = |percentage| format!("{:.1} h", hours_at(weekly, percentage).daily_hours(today));
+    let hours = |percentage| format!("{:.2} h", hours_at(weekly, percentage).daily_hours(today));
     let (mut after, mut before) = (hours(period.after), hours(period.before));
     if after == before {
         after = format!("{after} ({})", percent(period.after));

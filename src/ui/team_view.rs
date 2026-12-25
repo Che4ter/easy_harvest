@@ -114,12 +114,12 @@ fn member_card<'a>(
                     // Planned days too: "remaining" is without them.
                     figure(
                         "Vacation booked",
-                        format!("{}d", unsigned(days_booked, Decimals::One)),
+                        format!("{}d", unsigned(days_booked, Decimals::Two)),
                         TEXT_PRIMARY,
                     ),
                     figure(
                         "Vacation remaining",
-                        format!("{}d", unsigned(days_remaining, Decimals::One)),
+                        format!("{}d", unsigned(days_remaining, Decimals::Two)),
                         TEXT_PRIMARY,
                     ),
                 ]

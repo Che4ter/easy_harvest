@@ -105,7 +105,7 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
     let weekly = h_mm(hours.weekly_hours(today));
     let vacation = state
         .vacation_entitlement(Person::Own, today.year())
-        .map_or_default(|days| format!(" · {days:.1} vacation days"));
+        .map_or_default(|days| format!(" · {days:.2} vacation days"));
 
     let summary = caption(format!("{daily}/day · {weekly}/week{vacation}"));
 
@@ -208,9 +208,9 @@ fn holidays_section(state: &EasyHarvest) -> Element<'_, Message> {
             let date_str = format!("{:2} {}", h.date.day(), month_abbr(h.date.month()));
             let credit = h.credit_hours(hours.daily_hours(h.date));
             let credit_str = if h.half_day {
-                format!("½ day  ({credit:.1}h)")
+                format!("½ day  ({credit:.2}h)")
             } else {
-                format!("1 day  ({credit:.1}h)")
+                format!("1 day  ({credit:.2}h)")
             };
             row![
                 text(date_str)
