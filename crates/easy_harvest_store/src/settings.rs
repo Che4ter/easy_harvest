@@ -3,16 +3,21 @@
 use std::path::{Path, PathBuf};
 
 use super::StoreError;
+#[cfg(any(test, feature = "test-utils"))]
+use super::io::LoadProblem;
 use super::io::{CorruptFile, Loaded};
+use super::tracked::{NotTakenOver, Seen, read_changes, write_changes};
 use easy_harvest_core::state::settings::Settings;
 
+const FILE_NAME: &str = "settings.json";
+
 fn settings_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("settings.json")
+    data_dir.join(FILE_NAME)
 }
 
 /// The default settings: every field at its default, the data folder at
 /// [`super::bootstrap::default_data_dir`].
-pub fn defaults() -> Settings {
+pub(crate) fn defaults() -> Settings {
     Settings::new(super::bootstrap::default_data_dir())
 }
 
@@ -30,25 +35,24 @@ pub enum SettingsFile {
     Unreadable(StoreError),
 }
 
-/// Load `settings.json` from `data_dir`, or the [`defaults`] in `data_dir` when the file is
-/// missing, corrupt or unreadable. The result is [`Settings::normalized`] and names `data_dir`.
-///
-/// The second value is the corrupt-file report when the file was corrupt.
-pub fn load(data_dir: &Path) -> (Settings, Option<CorruptFile>) {
+/// [`load_checked`] with only the reason why an existing file could not be used; feature
+/// `test-utils` gives it to the tests of dependent crates.
+#[cfg(any(test, feature = "test-utils"))]
+pub fn load(data_dir: &Path) -> (Settings, Option<LoadProblem>) {
     let (settings, file) = load_checked(data_dir);
-    let backup = match file {
-        SettingsFile::Corrupt(backup) => Some(backup),
-        SettingsFile::Unreadable(e) => {
-            tracing::warn!(path = ?e.path(), error = %e, "failed to read file, treating as missing");
-            None
-        }
+    let problem = match file {
+        SettingsFile::Corrupt(corrupt) => Some(LoadProblem::Corrupt(corrupt)),
+        SettingsFile::Unreadable(e) => Some(LoadProblem::Unreadable(e)),
         SettingsFile::Found | SettingsFile::Missing => None,
     };
-    (settings, backup)
+    (settings, problem)
 }
 
-/// [`load`], also saying how the file was found, so a caller can tell a
-/// file it read from one it could not read before saving over it.
+/// Load `settings.json` from `data_dir`, or the default settings in `data_dir` when the file is
+/// missing, corrupt or unreadable. The result is [`Settings::normalized`] and names `data_dir`.
+///
+/// The second value says how the file was found, so a caller can tell a file it read from one it
+/// could not read before saving over it.
 pub fn load_checked(data_dir: &Path) -> (Settings, SettingsFile) {
     let path = settings_path(data_dir);
     let (loaded, file) = match super::io::load_json_checked::<Settings>(&path) {
@@ -62,11 +66,72 @@ pub fn load_checked(data_dir: &Path) -> (Settings, SettingsFile) {
     (settings.normalized(), file)
 }
 
-/// Persist the settings to `settings.json` in their data folder.
+/// Read `settings.json` from `data_dir`, for a folder that another computer may still be filling:
+/// nothing is written, not even a backup.
+///
+/// # Errors
+///
+/// - Returns [`NotTakenOver`] when the file is missing, cannot be read or is not whole.
+pub fn read(data_dir: &Path) -> Result<Settings, NotTakenOver> {
+    let text = super::io::read(&settings_path(data_dir))?.ok_or(NotTakenOver::Missing)?;
+    let mut settings: Settings = serde_json::from_str(&text)?;
+    settings.data_dir = data_dir.to_path_buf();
+    Ok(settings.normalized())
+}
+
+/// What [`save_changes`] takes as already saved: `settings` as they are now.
+#[must_use]
+pub fn seen(settings: &Settings) -> Seen {
+    Seen::of(settings)
+}
+
+/// Save what changed in `settings` since `seen` to `settings.json` in their data folder.
+///
+/// Afterwards both hold what the file holds, with the changes another session made meanwhile.
+/// Returns the report of a file that was corrupt; the settings then replaced it.
+///
+/// # Errors
+///
+/// As [`super::Tracked::save`]; nothing is written then and both values stay.
+pub fn save_changes(
+    settings: &mut Settings,
+    seen: &mut Seen,
+) -> Result<Option<CorruptFile>, StoreError> {
+    let path = settings_path(&settings.data_dir);
+    let written = write_changes::<Settings>(&path, seen, settings)?;
+    follow_file(settings, written.value);
+    *seen = Seen::of(settings);
+    Ok(written.corrupt)
+}
+
+/// Take over what another session wrote into `settings.json`, without writing it. Changes since
+/// `seen` stay.
+///
+/// # Errors
+///
+/// As [`super::Tracked::take_over`]; both values stay then.
+pub fn take_over(settings: &mut Settings, seen: &mut Seen) -> Result<(), NotTakenOver> {
+    let path = settings_path(&settings.data_dir);
+    let (merged, theirs) = read_changes::<Settings>(&path, seen, settings)?;
+    follow_file(settings, merged);
+    *seen = theirs;
+    Ok(())
+}
+
+/// Replaces `settings` by `merged`, but for what belongs to this computer.
+fn follow_file(settings: &mut Settings, mut merged: Settings) {
+    merged.data_dir = std::mem::take(&mut settings.data_dir);
+    merged.autostart = settings.autostart;
+    *settings = merged.normalized();
+}
+
+/// Write all of the settings to `settings.json` in their data folder, creating the folder, for
+/// tests: the app saves with [`save_changes`]. Feature `test-utils` gives it to dependent crates.
 ///
 /// # Errors
 ///
 /// - Returns [`StoreError::Write`] from creating the directory or the atomic write of the file, or [`StoreError::Serialize`] when the value cannot be turned into JSON.
+#[cfg(any(test, feature = "test-utils"))]
 pub fn save(settings: &Settings) -> Result<(), StoreError> {
     super::io::create_dir(&settings.data_dir)?;
     let path = settings_path(&settings.data_dir);
@@ -77,7 +142,8 @@ pub fn save(settings: &Settings) -> Result<(), StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use easy_harvest_core::holidays::YearCarryover;
+    use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
+    use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 
     #[test]
     fn defaults_use_the_default_data_folder() {
@@ -96,7 +162,7 @@ mod tests {
     fn load_without_a_file_gives_the_defaults_in_that_folder() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (loaded, backup) = load(dir.path());
-        assert_eq!(backup, None);
+        assert!(backup.is_none());
         assert_eq!(loaded.data_dir, dir.path());
         assert_eq!(
             serde_json::to_value(&loaded).unwrap(),
@@ -120,7 +186,32 @@ mod tests {
         let (settings, file) = load_checked(dir.path());
         assert!(matches!(file, SettingsFile::Unreadable(_)), "{file:?}");
         assert_eq!(settings.data_dir, dir.path());
-        assert_eq!(load(dir.path()).1, None);
+        assert!(matches!(
+            load(dir.path()).1,
+            Some(LoadProblem::Unreadable(_))
+        ));
+    }
+
+    #[test]
+    fn a_half_file_is_read_without_a_trace_until_it_is_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(read(dir.path()), Err(NotTakenOver::Missing)));
+        let mut settings = Settings::new(dir.path().to_path_buf());
+        settings.account_id = "10254".into();
+        save(&settings).unwrap();
+        let file = dir.path().join(FILE_NAME);
+        let whole = std::fs::read(&file).unwrap();
+        for part in [0, whole.len() / 2, whole.len() - 1] {
+            std::fs::write(&file, &whole[..part]).unwrap();
+            let found = read(dir.path());
+            assert!(matches!(found, Err(NotTakenOver::Damaged(_))), "{part}");
+            assert_eq!(std::fs::read(&file).unwrap(), whole[..part]);
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+        std::fs::write(&file, &whole).unwrap();
+        let found = read(dir.path()).unwrap();
+        assert_eq!(found.account_id, "10254");
+        assert_eq!(found.data_dir, dir.path());
     }
 
     #[test]
@@ -150,8 +241,19 @@ mod tests {
         let loaded = load(dir.path()).0;
         assert_eq!(loaded.account_id, "12345");
         assert_eq!(loaded.work_percentage, 0.8);
-        assert_eq!(loaded.overtime_carryover_for(2026), 5.5);
-        assert!((loaded.effective_holiday_days_for(2026) - 27.0).abs() < 1e-9);
+        assert_eq!(loaded.carryover[&2026].overtime_hours, 5.5);
+        let hours = WorkHours {
+            weekly: loaded.total_weekly_hours,
+            pensum: Pensum::constant(Percentage::new(loaded.work_percentage).unwrap()),
+        };
+        let carried = loaded.carryover[&2026].vacation_days(2026, &hours);
+        let days = effective_holiday_days(
+            loaded.total_holiday_days_per_year,
+            loaded.first_work_day,
+            carried,
+            2026,
+        );
+        assert!((days - 27.0).abs() < 1e-9);
         assert_eq!(loaded.data_dir, dir.path());
     }
 

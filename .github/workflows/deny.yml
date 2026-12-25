@@ -1,0 +1,47 @@
+name: cargo-deny
+
+# Known vulnerabilities, licenses and sources of the dependencies. Also once a week on `main`:
+# an advisory can appear while nobody pushes. GitHub mails a failed scheduled run only to the
+# person who last changed the cron line, and in a public repository it switches the schedule off
+# after 60 days without activity. So look at the last weekly run before each release (releasing.md).
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+  # A job of release.yml: a failure stops the release.
+  workflow_call:
+
+# Read-only; the job needs no more.
+permissions:
+  contents: read
+
+# A newer push to the same ref supersedes the run in progress; a scheduled run is left alone. In a
+# release `github.workflow` is "Release", so the run of the pushed tag does not stop that one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+
+      # The probe crate has its own lockfile; cargo-deny finds deny.toml in the repo root (the
+      # working directory). `arguments` replaces the action's default `--all-features`, as in the gate.
+      - name: cargo-deny (scripts/clippy-probe lockfile)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: scripts/clippy-probe/Cargo.toml
+          arguments: --config deny.toml
+          command: check

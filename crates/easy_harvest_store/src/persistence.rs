@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, path::Path};
 
+use super::io::{LoadProblem, Loaded};
 use easy_harvest_core::state::work_day::WorkDay;
 use easy_harvest_core::time::Date;
 
@@ -14,13 +15,13 @@ use easy_harvest_core::time::Date;
 /// use the read-modify-write pattern:
 ///
 /// ```ignore
-/// let mut store = WorkDayStore::load(&data_dir, 2026, 4);
+/// let mut store = WorkDayStore::load(&data_dir, 2026, 4).0;
 /// let mut today = store.get_or_default(date);
 /// today.start(now.time(), zone.offset_at(now_stamp));
 /// store.set(today);
 /// store.save(&data_dir)?;
 /// ```
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct WorkDayStore {
     pub year: i32,
     pub month: u32,
@@ -43,6 +44,18 @@ impl WorkDayStore {
             .join(format!("{year}-{month:02}.json"))
     }
 
+    /// A month without a day, for before the data folder is known.
+    #[must_use]
+    pub fn empty(year: i32, month: u32) -> Self {
+        Self {
+            year,
+            month,
+            days: BTreeMap::new(),
+            load_failed: false,
+            from_file: false,
+        }
+    }
+
     /// Load the month's store from disk.  Returns an empty store when the
     /// file doesn't exist yet or is corrupt, so the caller never needs to
     /// handle a cold-start case specially. A real read error (as opposed to
@@ -50,18 +63,27 @@ impl WorkDayStore {
     /// write, rather than risk overwriting real data with this incomplete
     /// in-memory copy.
     ///
-    /// The second value is the corrupt-file report when the file was corrupt.
-    pub fn load(data_dir: &Path, year: i32, month: u32) -> (Self, Option<super::io::CorruptFile>) {
+    /// A corrupt file that could not be backed up is marked the same way: it is
+    /// the only copy.
+    ///
+    /// The second value says why an existing file could not be used.
+    pub fn load(data_dir: &Path, year: i32, month: u32) -> (Self, Option<LoadProblem>) {
         let path = Self::path(data_dir, year, month);
-        let (days, load_failed, backup, from_file) = match super::io::load_json_checked(&path) {
-            Ok(loaded) => {
-                let (days, backup) = loaded.into_parts();
-                let from_file = days.is_some();
-                (days.unwrap_or_default(), false, backup, from_file)
+        let (days, load_failed, problem, from_file) = match super::io::load_json_checked(&path) {
+            Ok(Loaded::Found(days)) => (days, false, None, true),
+            Ok(Loaded::Missing) => (BTreeMap::new(), false, None, false),
+            Ok(Loaded::Corrupt(corrupt)) => {
+                let only_copy = corrupt.backup.is_none();
+                (BTreeMap::new(), only_copy, Some(corrupt.into()), false)
             }
             Err(e) => {
                 tracing::warn!(path = %path.display(), error = %e, "failed to read file, refusing to save this month until it can be read again");
-                (BTreeMap::new(), true, None, false)
+                (
+                    BTreeMap::new(),
+                    true,
+                    Some(LoadProblem::Unreadable(e)),
+                    false,
+                )
             }
         };
         let store = Self {
@@ -71,10 +93,11 @@ impl WorkDayStore {
             load_failed,
             from_file,
         };
-        (store, backup)
+        (store, problem)
     }
 
-    /// Persist the store to disk (creates parent directories as needed).
+    /// Persist the store to disk (creates the `work_days` folder as needed,
+    /// never the data folder itself: a missing one is not connected).
     ///
     /// Returns an error without writing if the load that produced this
     /// store failed to read the existing file (see [`Self::load`]) —
@@ -83,6 +106,7 @@ impl WorkDayStore {
     ///
     /// # Errors
     ///
+    /// - Returns [`super::StoreError::FolderMissing`] if `data_dir` does not exist.
     /// - Returns [`super::StoreError::NotLoaded`] without writing if the load of this store failed to read the existing file.
     /// - Otherwise returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the days cannot be turned into JSON.
     pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
@@ -90,6 +114,11 @@ impl WorkDayStore {
             return Err(super::StoreError::NotLoaded {
                 year: self.year,
                 month: self.month,
+            });
+        }
+        if !data_dir.is_dir() {
+            return Err(super::StoreError::FolderMissing {
+                path: data_dir.to_path_buf(),
             });
         }
         let path = Self::path(data_dir, self.year, self.month);
@@ -241,7 +270,7 @@ mod tests {
         let file = WorkDayStore::path(dir.path(), 2026, 4);
         std::fs::create_dir_all(&file).unwrap();
         let (store, backup) = WorkDayStore::load(dir.path(), 2026, 4);
-        assert_eq!(backup, None);
+        assert!(matches!(backup, Some(LoadProblem::Unreadable(_))));
         assert!(!store.is_loaded());
         assert!(WorkDayStore::load(dir.path(), 2026, 5).0.is_loaded());
         let err = store.save(dir.path()).unwrap_err();
@@ -258,5 +287,48 @@ mod tests {
         );
         // Still the directory the test made: nothing replaced it.
         assert!(file.is_dir());
+    }
+
+    /// The month as a later version wrote it: this one knows neither `site` nor `place`.
+    const LATER: &str = r#"{
+  "2026-04-07": {
+    "date": "2026-04-07",
+    "start_time": "08:00:00",
+    "breaks": [
+      {
+        "start": "12:00:00",
+        "end": "12:30:00",
+        "place": "Test Chamber 17"
+      }
+    ],
+    "end_time": "17:00:00",
+    "site": "Enrichment Center"
+  },
+  "2026-04-08": {
+    "date": "2026-04-08",
+    "start_time": "08:00:00",
+    "breaks": [],
+    "end_time": null,
+    "site": "Old Aperture"
+  }
+}"#;
+
+    #[test]
+    fn a_save_keeps_what_a_later_version_wrote_for_every_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = WorkDayStore::path(dir.path(), 2026, 4);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, LATER).unwrap();
+        let mut store = WorkDayStore::load(dir.path(), 2026, 4).0;
+        let mut today = store.get_or_default(date(8));
+        today.end(t(17, 0), utc());
+        store.set(today);
+        store.save(dir.path()).unwrap();
+
+        let ended = r#""end_time": "17:00:00",
+    "end_offset": "+00:00",
+    "site": "Old Aperture""#;
+        let expected = LATER.replace("\"end_time\": null,\n    \"site\": \"Old Aperture\"", ended);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), expected);
     }
 }

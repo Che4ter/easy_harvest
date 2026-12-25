@@ -1,48 +1,39 @@
-//! The settings section for the update channel.
+//! The settings section for updates: the channel, or who manages them.
 
-use iced::widget::{button, column, container, row, text};
+use iced::widget::{column, row};
 use iced::{Alignment, Element, Length};
 
-use super::{
-    FONT_MEDIUM, SECTION_GAP, caption, card_style, field_label, toggle_active_style,
-    toggle_inactive_style,
-};
+use super::kit::{Ground, body, caption, card, field_label, toggle};
+use super::theme::LINE_GAP;
 use easy_harvest_core::state::settings::UpdateChannel;
 
-use crate::app::{EasyHarvest, Message};
+use crate::app::{EasyHarvest, Message, UpdateState};
 
-/// The "Receive test versions" toggle with its caption.
-pub fn section(state: &EasyHarvest) -> Element<'_, Message> {
+/// The "Receive test versions" toggle with its caption, or a note while updates are switched off.
+pub(crate) fn section(state: &EasyHarvest) -> Element<'_, Message> {
+    let content = if matches!(state.update_state, UpdateState::SwitchedOff) {
+        body("Updates are managed by your IT.").into()
+    } else {
+        channel_toggle(state)
+    };
+    card(content).into()
+}
+
+fn channel_toggle(state: &EasyHarvest) -> Element<'_, Message> {
     let on = state.settings.update_channel == UpdateChannel::Test;
-    let toggle = button(
-        text(if on { "Enabled" } else { "Disabled" })
-            .font(FONT_MEDIUM)
-            .size(12),
-    )
-    .style(move |_, _: button::Status| {
-        if on {
-            toggle_active_style(6.0)
-        } else {
-            toggle_inactive_style(6.0)
-        }
-    })
-    .padding([5, 14])
-    .on_press(Message::TestVersionsToggled(!on));
+    let label = if on { "Enabled" } else { "Disabled" };
+    let pressed = Message::TestVersionsToggled(!on);
+    let switch = toggle(label, on, Ground::Card, pressed);
 
-    let content = row![
+    row![
         column![
             field_label("Receive test versions"),
             caption("Test versions may be unfinished and can contain bugs."),
         ]
-        .spacing(3)
+        .spacing(LINE_GAP)
         .width(Length::Fill),
-        toggle,
+        switch,
     ]
-    .align_y(Alignment::Center);
-
-    container(column![content].spacing(SECTION_GAP))
-        .style(card_style)
-        .padding(12)
-        .width(Length::Fill)
-        .into()
+    .align_y(Alignment::Center)
+    .into()
 }

@@ -4,6 +4,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::StoreError;
 
+/// Most backups kept of one corrupt file. Enough to keep the first damaged version beside a few
+/// later ones, and a file that is damaged again and again cannot fill the disk.
+pub(crate) const MAX_BACKUPS: usize = 5;
+
+/// How often a rename is tried on Windows, where a sync client or virus scanner that has the file
+/// open makes it fail for a moment.
+#[cfg(windows)]
+const RENAME_ATTEMPTS: u32 = 5;
+/// Elsewhere an open file does not stop a rename, so a refusal is final.
+#[cfg(not(windows))]
+const RENAME_ATTEMPTS: u32 = 1;
+
+/// The pause between two attempts: with [`RENAME_ATTEMPTS`] at most 0.2 s, short enough for a
+/// save in `update`.
+const RENAME_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// A saved file that could not be parsed and was reset to defaults.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CorruptFile {
@@ -23,24 +39,66 @@ impl std::fmt::Display for CorruptFile {
     }
 }
 
-/// The one banner text for the corrupt files a load pass found, or `None`
-/// when there are none.
-#[must_use]
-pub fn corrupt_banner(files: &[CorruptFile]) -> Option<String> {
-    if files.is_empty() {
-        return None;
+/// Why a load gave defaults although the file exists.
+#[derive(Debug)]
+pub enum LoadProblem {
+    /// The file is not valid; a backup was attempted.
+    Corrupt(CorruptFile),
+    /// The file could not be read (a permission, a lock, a cloud file that is not here yet).
+    Unreadable(StoreError),
+}
+
+impl LoadProblem {
+    /// The report of the corrupt file, `None` for one that could not be read.
+    #[must_use]
+    pub fn into_corrupt(self) -> Option<CorruptFile> {
+        match self {
+            Self::Corrupt(corrupt) => Some(corrupt),
+            Self::Unreadable(_) => None,
+        }
     }
-    let list: Vec<String> = files.iter().map(ToString::to_string).collect();
-    Some(format!(
-        "Some saved data could not be read and was reset. Backups: {}",
-        list.join(", ")
-    ))
+}
+
+impl From<CorruptFile> for LoadProblem {
+    fn from(corrupt: CorruptFile) -> Self {
+        Self::Corrupt(corrupt)
+    }
+}
+
+/// The banner text for the problems a load pass found, or `None` when there are none: one line
+/// for all corrupt files, then one per file that could not be read.
+#[must_use]
+pub fn problem_banner(problems: &[LoadProblem]) -> Option<String> {
+    let mut lines = Vec::new();
+    let backups: Vec<String> = problems
+        .iter()
+        .filter_map(|p| match p {
+            LoadProblem::Corrupt(corrupt) => Some(corrupt.to_string()),
+            LoadProblem::Unreadable(_) => None,
+        })
+        .collect();
+    if !backups.is_empty() {
+        lines.push(format!(
+            "Some saved data could not be read and was reset. Backups: {}",
+            backups.join(", ")
+        ));
+    }
+    for problem in problems {
+        if let LoadProblem::Unreadable(e) = problem {
+            let name = e.path().and_then(Path::file_name).unwrap_or_default();
+            lines.push(format!(
+                "{} could not be read ({e}). Its data is not shown, and the file is left as it is.",
+                name.display()
+            ));
+        }
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// What a load found at a path.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Loaded<T> {
-    /// No file exists (or, for [`load_json`], it could not be read).
+    /// No file exists.
     Missing,
     /// The file parsed.
     Found(T),
@@ -51,7 +109,7 @@ pub enum Loaded<T> {
 impl<T> Loaded<T> {
     /// Split into the value (if found) and the corrupt-file report (if corrupt).
     #[must_use]
-    pub fn into_parts(self) -> (Option<T>, Option<CorruptFile>) {
+    pub(crate) fn into_parts(self) -> (Option<T>, Option<CorruptFile>) {
         match self {
             Self::Missing => (None, None),
             Self::Found(v) => (Some(v), None),
@@ -60,13 +118,17 @@ impl<T> Loaded<T> {
     }
 }
 
-/// Create `dir` and its parents.
+/// Create `dir` and its parents; on Unix only the user can open the folders it creates.
 ///
 /// # Errors
 ///
 /// - Returns [`StoreError::Write`] naming `dir` when it cannot be created.
-pub(crate) fn create_dir(dir: &Path) -> Result<(), StoreError> {
-    std::fs::create_dir_all(dir).map_err(|source| StoreError::Write {
+pub fn create_dir(dir: &Path) -> Result<(), StoreError> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir).map_err(|source| StoreError::Write {
         path: dir.to_path_buf(),
         source,
     })
@@ -87,42 +149,102 @@ pub(crate) fn to_json<T: serde::Serialize + ?Sized>(
     })
 }
 
+/// Create the new file `path` and write `data` to it, synced to disk; on Unix only the user can
+/// read it. A file this could not write completely is removed again.
+fn write_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
+    let written = file.write_all(data).and_then(|()| file.sync_all());
+    drop(file);
+    if written.is_err() {
+        remove_leftover(path);
+    }
+    written
+}
+
+/// Removes a file a failed write left; what stays is only a small unused file.
+fn remove_leftover(path: &Path) {
+    if let Err(e) = std::fs::remove_file(path) {
+        tracing::warn!(path = %path.display(), error = %e, "could not remove a temporary file");
+    }
+}
+
+/// Checks that files can be created in the folder `dir`, with an empty one that is removed again.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Write`] naming `dir` when they cannot.
+pub(crate) fn check_writable(dir: &Path) -> Result<(), StoreError> {
+    let probe = dir.join(format!("write-test.{}.tmp", std::process::id()));
+    let checked = match write_new(&probe, &[]) {
+        Ok(()) => {
+            remove_leftover(&probe);
+            Ok(())
+        }
+        // Left by a crash of a process with the same number. Removing it shows the same.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => std::fs::remove_file(&probe),
+        Err(e) => Err(e),
+    };
+    checked.map_err(|source| StoreError::Write {
+        path: dir.to_path_buf(),
+        source,
+    })
+}
+
+/// Runs `op` until it succeeds, at most `attempts` times, with [`RENAME_PAUSE`] in between, as
+/// long as it fails because access is denied.
+fn retry_denied(attempts: u32, mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for _ in 1..attempts {
+        match op() {
+            Err(e) if is_denied(&e) => std::thread::park_timeout(RENAME_PAUSE),
+            result => return result,
+        }
+    }
+    op()
+}
+
+/// Access denied, or on Windows a sharing or lock violation (32, 33), which std maps to no kind.
+fn is_denied(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::PermissionDenied
+        || (cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)))
+}
+
 /// Write `data` to `path` atomically: write to a temp file, fsync, then rename.
 /// This prevents data loss if the process is killed mid-write.
 ///
 /// # Errors
 ///
-/// - Returns [`StoreError::Write`] naming `path` for a failure creating the temporary file, writing or syncing it, or renaming it onto `path`.
-pub fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
+/// - Returns [`StoreError::Write`] naming `path` for a failure creating the temporary file, writing or syncing it, or renaming it onto `path`; the temporary file is removed then.
+pub(crate) fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
+    write_bytes(path, data.as_bytes())
+}
+
+/// [`atomic_write`] for bytes.
+pub(crate) fn write_bytes(path: &Path, data: &[u8]) -> Result<(), StoreError> {
     static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
     let write_err = |source: std::io::Error| StoreError::Write {
         path: path.to_path_buf(),
         source,
     };
-    // Give the temp file a counter-based unique suffix so two concurrent
-    // writers targeting the same `path` (e.g. an auto-save racing a manual
-    // sync, both as separate async tasks in this process) never share one
-    // temp file and clobber each other's in-flight write.
+    // The process id and a counter keep two writers of the same `path` apart, in this process
+    // and in another one; `create_new` refuses a name that is taken all the same.
     let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_extension(format!("{n}.tmp"));
-    let mut file = std::fs::File::create(&tmp).map_err(write_err)?;
-    file.write_all(data.as_bytes()).map_err(write_err)?;
-    file.sync_all().map_err(write_err)?;
-    std::fs::rename(&tmp, path).map_err(write_err)?;
-    Ok(())
+    let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
+    write_new(&tmp, data).map_err(write_err)?;
+    retry_denied(RENAME_ATTEMPTS, || std::fs::rename(&tmp, path)).map_err(|e| {
+        remove_leftover(&tmp);
+        write_err(e)
+    })
 }
 
-/// Try to load and parse JSON from `path`, treating any read error the same
-/// as "no data yet".
+/// Load and parse JSON from `path`, treating any read error the same as "no data yet".
 ///
-/// Any read error includes a real I/O failure, not just a missing file.
-/// Use [`load_json_checked`] instead when the caller needs
-/// to tell those two cases apart before doing a read-modify-write.
-///
-/// On parse failure (file exists but JSON is corrupt), backs up the corrupt file
-/// to `<path>.json.corrupt` and returns [`Loaded::Corrupt`] so the caller can
-/// fall back to defaults and report the backup.
-pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T> {
+/// For the caches only: a caller that saves the file again must use [`load_json_checked`], or a
+/// passing lock would turn into an overwritten file.
+pub(crate) fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T> {
     match load_json_checked(path) {
         Ok(v) => v,
         Err(e) => {
@@ -149,54 +271,120 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T> {
 /// # Errors
 ///
 /// - Returns [`StoreError::Read`] when the file exists but cannot be read; a missing file is `Ok(Loaded::Missing)` and corrupt JSON is `Ok(Loaded::Corrupt { .. })` after a backup attempt.
-pub fn load_json_checked<T: serde::de::DeserializeOwned>(
+pub(crate) fn load_json_checked<T: serde::de::DeserializeOwned>(
     path: &Path,
 ) -> Result<Loaded<T>, StoreError> {
-    let contents = match std::fs::read_to_string(path) {
-        Ok(c) => c,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Loaded::Missing),
-        Err(source) => {
-            return Err(StoreError::Read {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
+    let Some(contents) = read(path)? else {
+        return Ok(Loaded::Missing);
     };
-    match serde_json::from_str(&contents) {
-        Ok(v) => Ok(Loaded::Found(v)),
-        Err(e) => {
-            let backup = path.with_extension("json.corrupt");
-            let backup = match std::fs::copy(path, &backup) {
-                Ok(_) => Some(backup),
-                Err(copy_err) => {
-                    tracing::warn!(path = %path.display(), backup = %backup.display(), error = %copy_err, "failed to back up corrupt file");
-                    None
-                }
-            };
-            tracing::warn!(path = %path.display(), backup = ?backup.as_deref().map(Path::display), error = %e, "corrupt JSON, falling back to defaults");
-            Ok(Loaded::Corrupt(CorruptFile {
-                file: path.to_path_buf(),
-                backup,
-            }))
-        }
+    Ok(match serde_json::from_str(&contents) {
+        Ok(v) => Loaded::Found(v),
+        Err(e) => Loaded::Corrupt(back_up_corrupt(path, &contents, &e)),
+    })
+}
+
+/// The text of the file at `path`, `None` when there is no file.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Read`] when the file exists but cannot be read.
+pub(crate) fn read(path: &Path) -> Result<Option<String>, StoreError> {
+    match std::fs::read_to_string(path) {
+        Ok(contents) => Ok(Some(contents)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(StoreError::Read {
+            path: path.to_path_buf(),
+            source,
+        }),
     }
 }
 
-/// Load `path` like [`load_json`], falling back to `T::default()`; the second
-/// value is the corrupt-file report when the file was corrupt.
-pub fn load_or_default<T: serde::de::DeserializeOwned + Default>(
-    path: &Path,
-) -> (T, Option<CorruptFile>) {
-    let (value, corrupt) = load_json::<T>(path).into_parts();
-    (value.unwrap_or_default(), corrupt)
+/// What a backup of a damaged file is called after its name.
+const CORRUPT: &str = "corrupt";
+
+/// Keeps a copy of the file at `path` with these `contents` before they are replaced, and returns
+/// it: `x.json.` and `kind`.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Write`] when the copy cannot be made.
+pub(crate) fn keep_copy(path: &Path, contents: &str, kind: &str) -> Result<PathBuf, StoreError> {
+    back_up(path, contents, kind).map_err(|source| StoreError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
-/// Like [`load_json`], but returns `None` silently on parse failure without
-/// logging or backing up.  Use this for the *first* attempt in migration
-/// scenarios where a different schema will be tried next.
-pub fn try_load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    let contents = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&contents).ok()
+/// Keeps a copy of the file at `path`, whose `contents` failed to parse with `cause`. The log
+/// gets the kind and position of the error only: its text can quote the file.
+pub(crate) fn back_up_corrupt(
+    path: &Path,
+    contents: &str,
+    cause: &serde_json::Error,
+) -> CorruptFile {
+    let backup = match back_up(path, contents, CORRUPT) {
+        Ok(backup) => Some(backup),
+        Err(e) => {
+            tracing::warn!(path = %path.display(), error = %e, "failed to back up corrupt file");
+            None
+        }
+    };
+    tracing::warn!(
+        path = %path.display(),
+        backup = ?backup.as_deref().map(Path::display),
+        category = ?cause.classify(),
+        line = cause.line(),
+        column = cause.column(),
+        "corrupt JSON, falling back to defaults"
+    );
+    CorruptFile {
+        file: path.to_path_buf(),
+        backup,
+    }
+}
+
+/// The name of backup `n` (from 1) of `path`: `x.json.corrupt`, `x.json.corrupt-2`, ... for the
+/// `kind` "corrupt".
+fn backup_path(path: &Path, kind: &str, n: usize) -> PathBuf {
+    match n {
+        1 => path.with_extension(format!("json.{kind}")),
+        n => path.with_extension(format!("json.{kind}-{n}")),
+    }
+}
+
+/// Writes `contents` to a backup of `path` that does not replace an earlier one, and returns it.
+/// The same contents are kept once. Of [`MAX_BACKUPS`] backups the first stays, the oldest of
+/// the others makes room.
+fn back_up(path: &Path, contents: &str, kind: &str) -> std::io::Result<PathBuf> {
+    let mut free = None;
+    let mut oldest: Option<(std::time::SystemTime, PathBuf)> = None;
+    for n in 1..=MAX_BACKUPS {
+        let candidate = backup_path(path, kind, n);
+        match std::fs::read(&candidate) {
+            Ok(kept) if kept == contents.as_bytes() => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                free.get_or_insert(candidate);
+            }
+            Ok(_) if n > 1 => {
+                let modified = std::fs::metadata(&candidate)?.modified()?;
+                if oldest.as_ref().is_none_or(|(at, _)| modified < *at) {
+                    oldest = Some((modified, candidate));
+                }
+            }
+            // The first backup, and anything that is not a readable file, stays where it is.
+            Ok(_) | Err(_) => {}
+        }
+    }
+    let target = match (free, oldest) {
+        (Some(free), _) => free,
+        (None, Some((_, oldest))) => {
+            std::fs::remove_file(&oldest)?;
+            oldest
+        }
+        (None, None) => return Err(std::io::ErrorKind::AlreadyExists.into()),
+    };
+    write_new(&target, contents.as_bytes())?;
+    Ok(target)
 }
 
 // ---------------------------------------------------------------------------
@@ -211,6 +399,16 @@ mod tests {
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
     struct Dummy {
         value: i32,
+    }
+
+    /// A crash can leave the test file, and a later process can get the same number.
+    #[test]
+    fn a_left_test_file_is_in_nobodys_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let left = format!("write-test.{}.tmp", std::process::id());
+        std::fs::write(dir.path().join(left), "").unwrap();
+        check_writable(dir.path()).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]
@@ -270,33 +468,14 @@ mod tests {
     }
 
     #[test]
-    fn try_load_json_corrupt_returns_none_without_backup() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("data.json");
-        std::fs::write(&path, b"not valid json at all").unwrap();
-
-        let result: Option<Dummy> = try_load_json(&path);
-        assert!(result.is_none());
-
-        // try_load_json must NOT create a backup file.
-        let backup = path.with_extension("json.corrupt");
-        assert!(!backup.exists(), "try_load_json must not create a backup");
-    }
-
-    #[test]
-    fn try_load_json_missing_file_returns_none() {
-        let dir = tempfile::tempdir().unwrap();
-        let result: Option<Dummy> = try_load_json(&dir.path().join("gone.json"));
-        assert!(result.is_none());
-    }
-
-    #[test]
     fn corrupt_file_without_working_backup_says_so() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("data.json");
         std::fs::write(&path, b"this is not json").unwrap();
-        // A directory where the backup should go makes the copy fail.
-        std::fs::create_dir(path.with_extension("json.corrupt")).unwrap();
+        // Directories where the backups should go leave no place for one.
+        for n in 1..=MAX_BACKUPS {
+            std::fs::create_dir(backup_path(&path, CORRUPT, n)).unwrap();
+        }
 
         let result: Loaded<Dummy> = load_json(&path);
         let Loaded::Corrupt(corrupt) = result else {
@@ -305,7 +484,7 @@ mod tests {
         assert_eq!(corrupt.file, path);
         assert_eq!(corrupt.backup, None);
         assert_eq!(
-            corrupt_banner(&[corrupt]),
+            problem_banner(&[corrupt.into()]),
             Some(format!(
                 "Some saved data could not be read and was reset. Backups: {} (no backup)",
                 path.display()
@@ -315,7 +494,7 @@ mod tests {
 
     #[test]
     fn banner_is_none_without_corrupt_files() {
-        assert_eq!(corrupt_banner(&[]), None);
+        assert_eq!(problem_banner(&[]), None);
     }
 
     #[test]
@@ -329,7 +508,7 @@ mod tests {
             backup: None,
         };
         assert_eq!(
-            corrupt_banner(&[one, two]).as_deref(),
+            problem_banner(&[one.into(), two.into()]).as_deref(),
             Some(
                 "Some saved data could not be read and was reset. Backups: /d/a.json.corrupt, /d/b.json (no backup)"
             )
@@ -353,5 +532,95 @@ mod tests {
         let err = atomic_write(&path, "{}").unwrap_err();
         assert!(matches!(err, StoreError::Write { .. }));
         assert_eq!(err.path(), Some(path.as_path()));
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_failed_write_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.json");
+        std::fs::create_dir(&path).unwrap();
+        atomic_write(&path, "{}").unwrap_err();
+        assert_eq!(names(dir.path()), ["x.json"]);
+    }
+
+    #[test]
+    fn a_denied_rename_is_tried_again_and_other_errors_are_final() {
+        use std::io::ErrorKind::{NotFound, PermissionDenied};
+        let run = |errors: &[std::io::ErrorKind]| {
+            let mut errors = errors.iter();
+            let result = retry_denied(3, || errors.next().map_or(Ok(()), |&e| Err(e.into())));
+            (result.map_err(|e| e.kind()), errors.len())
+        };
+        assert_eq!(run(&[PermissionDenied, PermissionDenied]), (Ok(()), 0));
+        assert_eq!(run(&[PermissionDenied; 4]), (Err(PermissionDenied), 1));
+        assert_eq!(run(&[NotFound, NotFound]), (Err(NotFound), 1));
+    }
+
+    #[test]
+    fn every_damaged_version_is_kept_once_up_to_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.json");
+        let damage = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            let Loaded::Corrupt(corrupt) = load_json::<Dummy>(&path) else {
+                panic!("expected a corrupt report");
+            };
+            std::fs::read_to_string(corrupt.backup.unwrap()).unwrap()
+        };
+        assert_eq!(damage("first"), "first");
+        assert_eq!(damage(""), "");
+        assert_eq!(damage("first"), "first");
+        assert_eq!(names(dir.path()).len(), 3);
+        for n in 0..2 * MAX_BACKUPS {
+            let text = format!("later {n}");
+            assert_eq!(damage(&text), text);
+        }
+        assert_eq!(names(dir.path()).len(), 1 + MAX_BACKUPS);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("x.json.corrupt")).unwrap(),
+            "first"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_file_is_named_in_the_banner() {
+        let problem = LoadProblem::Unreadable(StoreError::Read {
+            path: PathBuf::from("/d/team_settings.json"),
+            source: std::io::Error::other("locked"),
+        });
+        assert_eq!(
+            problem_banner(&[problem]).as_deref(),
+            Some(
+                "team_settings.json could not be read (locked). Its data is not shown, and the file is left as it is."
+            )
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn new_files_and_folders_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("a").join("b");
+        create_dir(&folder).unwrap();
+        let file = folder.join("x.json");
+        atomic_write(&file, "damaged").unwrap();
+        let Loaded::Corrupt(corrupt) = load_json::<Dummy>(&file) else {
+            panic!("expected a corrupt report");
+        };
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&folder), 0o700);
+        assert_eq!(mode(folder.parent().unwrap()), 0o700);
+        assert_eq!(mode(&file), 0o600);
+        assert_eq!(mode(&corrupt.backup.unwrap()), 0o600);
     }
 }

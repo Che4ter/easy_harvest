@@ -1,11 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use easy_harvest::app;
+use easy_harvest::{Instance, claim, run, show_already_running};
 
 fn main() -> iced::Result {
-    // Install the freedesktop icon so app launchers (GNOME, KDE, etc.) show
-    // the Easy Harvest icon.  No-op on non-Linux platforms.
-    easy_harvest_platform::autostart::install_icon();
-
-    app::run()
+    let guard = match claim() {
+        Instance::Only(guard) => guard,
+        Instance::Second => {
+            show_already_running();
+            return Ok(());
+        }
+    };
+    let result = run(guard.as_ref().err().map(ToString::to_string));
+    drop(guard);
+    result
 }

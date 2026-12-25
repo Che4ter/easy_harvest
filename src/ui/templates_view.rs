@@ -1,0 +1,186 @@
+//! The card of the entry templates in the settings.
+
+use iced::widget::{Space, button, column, row, text};
+use iced::{Alignment, Element, Length};
+
+use super::delete_question::{DeleteButton, Deletion};
+use super::kit::{
+    CONTROL_LINE, Ground, body, caption, card, dropdown, error_line, field_label, form_buttons,
+    input, name, outline_btn, primary_btn, section_heading, suggestion,
+};
+use super::theme::{
+    ACCENT, BODY, FONT_MEDIUM, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SECTION_GAP, SURFACE_RAISED,
+    TEXT_MUTED, with_alpha,
+};
+use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
+use easy_harvest_core::search::Search;
+use easy_harvest_core::state::favorites::ProjectOption;
+
+fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
+    let opts = &state.cached_project_options;
+    let search = Search::new(&state.template_form.project_query);
+    let suggestions: Vec<(usize, &ProjectOption)> = opts
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| {
+            state.template_form.project.is_none()
+                && o.matches_query(&search)
+                && !state.template_form.project_query.is_empty()
+        })
+        .take(6)
+        .collect();
+
+    let project_suggestions = (!suggestions.is_empty()).then(|| {
+        let items: Vec<Element<Message>> = suggestions
+            .iter()
+            .map(|(idx, opt)| {
+                let idx = *idx;
+                suggestion(body(&opt.search_text))
+                    .on_press(Message::Settings(SettingsMsg::TemplateAddProjectSelected(
+                        idx,
+                    )))
+                    .into()
+            })
+            .collect();
+
+        dropdown(column(items).spacing(LINE_GAP))
+    });
+
+    let save = || Message::Settings(SettingsMsg::TemplateAddSave);
+    column![
+        field_label("Name"),
+        input("e.g. Travel Luzern-Olten", &state.template_form.label)
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddLabelChanged(v)))
+            .on_submit(save()),
+        field_label("Project & Task"),
+        input("Search…", &state.template_form.project_query)
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddProjectQueryChanged(v))),
+        // The list comes and goes: in one part with the label, so that the fields below keep
+        // their focus.
+        column![project_suggestions, field_label("Default hours (optional)")].spacing(ITEM_GAP),
+        input("e.g. 1:30", &state.template_form.hours)
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddHoursChanged(v)))
+            .on_submit(save()),
+        field_label("Notes (optional)"),
+        input("Pre-filled notes…", &state.template_form.notes)
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddNotesChanged(v)))
+            .on_submit(save()),
+        state.template_form.error.as_ref().map(error_line),
+        form_buttons(
+            primary_btn("Save Template").on_press(save()),
+            outline_btn("Cancel", Ground::Card)
+                .on_press(Message::Settings(SettingsMsg::TemplateAddCancel)),
+        ),
+    ]
+    .spacing(ITEM_GAP)
+    .into()
+}
+
+/// ↑ / ↓ button for reordering templates; `None` renders it disabled.
+fn template_move_btn(label: &str, msg: Option<SettingsMsg>) -> Element<'_, Message> {
+    button(
+        text(label)
+            .font(FONT_MEDIUM)
+            .size(BODY)
+            .line_height(CONTROL_LINE),
+    )
+    .style(|_, status| button::Style {
+        background: Some(iced::Background::Color(match status {
+            button::Status::Hovered => with_alpha(ACCENT, 0.1),
+            _ => iced::Color::TRANSPARENT,
+        })),
+        text_color: match status {
+            button::Status::Hovered => ACCENT,
+            button::Status::Disabled => with_alpha(TEXT_MUTED, 0.35),
+            _ => TEXT_MUTED,
+        },
+        border: iced::Border {
+            radius: 4.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .padding([2, 7])
+    .on_press_maybe(msg.map(Message::Settings))
+    .into()
+}
+
+pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
+    // "Cancel" is in the form: here the second click of a double click would close it again.
+    let header_btn = (!state.template_form.open)
+        .then(|| primary_btn("+ Add").on_press(Message::Settings(SettingsMsg::TemplateAddOpen)));
+
+    let heading_row = row![
+        section_heading("Entry Templates"),
+        Space::new().width(Length::Fill),
+        header_btn,
+    ]
+    .align_y(Alignment::Center);
+
+    // ── Existing templates ────────────────────────────────────────────────────
+
+    let template_rows: Vec<Element<Message>> = state
+        .templates
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(idx, tpl)| {
+            let hours_label = (!tpl.hours.is_empty()).then(|| caption(format!("{}h", tpl.hours)));
+            let notes_label = (!tpl.notes.is_empty()).then(|| caption(&tpl.notes));
+            let has_details = hours_label.is_some() || notes_label.is_some();
+            let details = has_details.then(|| row![hours_label, notes_label].spacing(ITEM_GAP));
+
+            // Look up project/task names for display
+            let opts = &state.cached_project_options;
+            let task_label = opts
+                .iter()
+                .find(|o| o.project_id == tpl.project_id && o.task_id == tpl.task_id)
+                .map(|opt| caption(format!("{} › {}", opt.project_name, opt.task_name)));
+
+            let deletion = Deletion::new(
+                state.delete_question(),
+                Person::Own,
+                ListEntry::Template(idx),
+                DeleteButton::Chip,
+                Message::Settings(SettingsMsg::TemplateDelete(idx)),
+            );
+            let last = state.templates.entries.len() - 1;
+            let up_btn = template_move_btn(
+                "\u{2191}",
+                (idx > 0).then_some(SettingsMsg::TemplateMoveUp(idx)),
+            );
+            let down_btn = template_move_btn(
+                "\u{2193}",
+                (idx < last).then_some(SettingsMsg::TemplateMoveDown(idx)),
+            );
+
+            let row = row![
+                column![name(&tpl.label), task_label, details]
+                    .spacing(LINE_GAP)
+                    .width(Length::Fill),
+                up_btn,
+                down_btn,
+                deletion.button(),
+            ]
+            .spacing(LINE_GAP)
+            .align_y(Alignment::Center);
+            deletion.over(row, SURFACE_RAISED)
+        })
+        .collect();
+
+    let is_hinted = state.templates.entries.is_empty() && !state.template_form.open;
+    let empty_hint =
+        is_hinted.then(|| caption("No templates yet. Add one to quickly fill the entry form."));
+
+    // ── Add form ──────────────────────────────────────────────────────────────
+
+    let add_form = state.template_form.open.then(|| template_add_form(state));
+
+    let template_list =
+        (!template_rows.is_empty()).then(|| column(template_rows).spacing(LIST_ROW_SPACING));
+
+    // What comes and goes above the form is one part, so that its fields keep their focus.
+    let list = column![heading_row, empty_hint, template_list].spacing(SECTION_GAP);
+
+    card(column![list, add_form].spacing(SECTION_GAP)).into()
+}

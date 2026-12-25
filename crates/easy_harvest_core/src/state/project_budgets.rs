@@ -16,6 +16,7 @@ pub struct ProjectBudget {
     pub name: String,
     pub budget_hours: f64,
     pub project_ids: Vec<i64>,
+    /// No form fills this; only older versions read it, so the key stays in the file.
     #[serde(default)]
     pub task_ids: Vec<i64>,
     #[serde(default)]
@@ -47,62 +48,9 @@ impl ProjectBudgetStore {
     }
 }
 
-// ── Legacy format for backward-compatible migration ─────────────────────────
-
-#[derive(Debug, Deserialize)]
-struct LegacyProjectBudget {
-    id: u64,
-    name: String,
-    budget_hours: f64,
-    project_ids: Vec<i64>,
-    #[serde(default)]
-    task_ids: Vec<i64>,
-    // The old format's `start_date` and `created_at` are ignored: serde skips unknown fields.
-}
-
-/// The format before budgets were keyed by year: one flat list.
-#[derive(Debug, Deserialize)]
-pub struct LegacyProjectBudgets {
-    next_id: u64,
-    budgets: Vec<LegacyProjectBudget>,
-}
-
-impl LegacyProjectBudgets {
-    /// The year-keyed store: the budgets are filed under the year of `today`.
-    #[must_use]
-    pub fn into_store(self, today: crate::time::Date) -> ProjectBudgetStore {
-        let current_year = today.year();
-        let budgets: Vec<ProjectBudget> = self
-            .budgets
-            .into_iter()
-            .map(|b| ProjectBudget {
-                id: b.id,
-                name: b.name,
-                budget_hours: b.budget_hours,
-                project_ids: b.project_ids,
-                task_ids: b.task_ids,
-                scope: BudgetScope::default(),
-            })
-            .collect();
-        let mut years = BTreeMap::new();
-        if !budgets.is_empty() {
-            years.insert(current_year, budgets);
-        }
-        ProjectBudgetStore {
-            next_id: self.next_id,
-            years,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::time::Date;
-
-    fn d(y: i32, m: u32, day: u32) -> Date {
-        Date::new(y, m, day).unwrap()
-    }
 
     #[test]
     fn legacy_budget_without_scope_loads_as_me() {
@@ -134,34 +82,5 @@ mod tests {
         });
         assert_eq!(store.budgets_for(2026).len(), 1);
         assert!(store.budgets_for(2025).is_empty());
-    }
-
-    #[test]
-    fn legacy_budgets_are_filed_under_the_year_of_today() {
-        let legacy: LegacyProjectBudgets = serde_json::from_value(serde_json::json!({
-            "next_id": 4,
-            "budgets": [{"id": 1, "name": "Old", "budget_hours": 2.5,
-                         "project_ids": [1], "task_ids": [7], "start_date": "2025-01-01"}]
-        }))
-        .unwrap();
-        let store = legacy.into_store(d(2027, 1, 1));
-        assert_eq!(store.next_id, 4);
-        assert_eq!(store.years.keys().copied().collect::<Vec<_>>(), [2027]);
-        let budget = &store.budgets_for(2027)[0];
-        assert_eq!((budget.id, budget.name.as_str()), (1, "Old"));
-        assert_eq!(budget.budget_hours.to_bits(), 2.5f64.to_bits());
-        assert_eq!(
-            (budget.project_ids.as_slice(), budget.task_ids.as_slice()),
-            (&[1][..], &[7][..])
-        );
-        assert_eq!(budget.scope, BudgetScope::Me);
-    }
-
-    #[test]
-    fn an_empty_legacy_list_has_no_year() {
-        let legacy: LegacyProjectBudgets =
-            serde_json::from_value(serde_json::json!({"next_id": 1, "budgets": []})).unwrap();
-        let store = legacy.into_store(d(2026, 6, 15));
-        assert!(store.years.is_empty());
     }
 }

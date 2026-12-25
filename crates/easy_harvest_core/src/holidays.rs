@@ -1,10 +1,10 @@
 //! Swiss public holidays, the year carryover and the vacation entitlement: pure data and
 //! calculations shared by the settings, the team members and the statistics.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
+use crate::pensum::WorkHours;
+use crate::state::pensum_history::{Carried, ComputedCarryover};
 use crate::time::Date;
 
 // ---------------------------------------------------------------------------
@@ -12,11 +12,9 @@ use crate::time::Date;
 // ---------------------------------------------------------------------------
 
 /// Carryover values for a specific year (carried *into* that year).
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct YearCarryover {
-    /// Vacation hours carried into this year.
-    /// Converted to days using `expected_hours_per_day()` at calculation time
-    /// so the value stays correct regardless of work-percentage changes.
+    /// Vacation hours carried into this year, see [`YearCarryover::vacation_days`].
     #[serde(default)]
     pub holiday_hours: f64,
     /// Legacy field — persisted as days before the rename to `holiday_hours`.
@@ -27,10 +25,44 @@ pub struct YearCarryover {
     #[serde(default)]
     pub overtime_hours: f64,
     /// True when the user manually entered this entry via the Settings UI.
-    /// Auto-computed entries (from `CarryoverSyncLoaded` / `StatsMsg::Loaded`) are
-    /// false so that a Reset clears them while preserving manual overrides.
+    /// The others are copies of the computed carryover for versions before 1.14, which is kept
+    /// in `pensum_history.json`; a Reset clears them while preserving manual overrides.
     #[serde(default)]
     pub is_user_defined: bool,
+}
+
+impl YearCarryover {
+    /// The entry that carries what was `computed` into `year`, its vacation in the hours of
+    /// 1 January: the opposite of [`YearCarryover::vacation_days`].
+    pub fn of_computed(year: i32, computed: &ComputedCarryover, hours: &WorkHours) -> Self {
+        Self {
+            is_user_defined: false,
+            ..Self::typed(year, computed.into(), hours)
+        }
+    }
+
+    /// The entry for what the user typed for the start of `year`, its vacation in the hours of
+    /// 1 January. No calculation replaces it.
+    pub fn typed(year: i32, typed: Carried, hours: &WorkHours) -> Self {
+        let daily = Date::new(year, 1, 1).map_or(0.0, |start| hours.daily_hours(start));
+        Self {
+            holiday_hours: typed.vacation_days * daily,
+            legacy_holiday_days: 0.0,
+            overtime_hours: typed.overtime_hours,
+            is_user_defined: true,
+        }
+    }
+
+    /// The vacation days carried into `year`, the year this entry is stored under.
+    ///
+    /// The hours count with the daily hours of 1 January, whatever the pensum is later.
+    pub fn vacation_days(&self, year: i32, hours: &WorkHours) -> f64 {
+        if self.holiday_hours == 0.0 && self.legacy_holiday_days > 0.0 {
+            self.legacy_holiday_days
+        } else {
+            Date::new(year, 1, 1).map_or(0.0, |start| hours.days(self.holiday_hours, start))
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -39,9 +71,8 @@ pub struct YearCarryover {
 
 /// A public/national holiday that reduces expected working hours.
 ///
-/// The credit is resolved at calculation time from `half_day` and the caller's
-/// `expected_hours_per_day`, so it adapts automatically when work percentage
-/// changes.
+/// The credit is resolved at calculation time from `half_day` and the daily hours of the
+/// date, so it follows the pensum.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PublicHoliday {
     pub date: Date,
@@ -52,12 +83,12 @@ pub struct PublicHoliday {
 }
 
 impl PublicHoliday {
-    /// Resolve the credit hours based on the daily target.
-    pub fn credit_hours(&self, expected_hours_per_day: f64) -> f64 {
+    /// The hours this holiday takes off a day of `daily_hours`.
+    pub fn credit_hours(&self, daily_hours: f64) -> f64 {
         if self.half_day {
-            expected_hours_per_day / 2.0
+            daily_hours / 2.0
         } else {
-            expected_hours_per_day
+            daily_hours
         }
     }
 }
@@ -135,21 +166,19 @@ pub fn swiss_public_holidays(year: i32) -> Vec<PublicHoliday> {
 }
 
 // ---------------------------------------------------------------------------
-// Vacation entitlement calculation (shared between Settings and TeamMember)
+// Vacation entitlement
 // ---------------------------------------------------------------------------
 
 /// Effective vacation-day entitlement for `year`.
 ///
 /// Base days per year, prorated by `first_work_day` when employment started
-/// mid-year, plus carryover from the previous year. Shared by
-/// `Settings::effective_holiday_days_for` and
-/// `TeamMember::effective_holiday_days_for` (`state/team.rs` in this crate) so the two
-/// never drift into separately-maintained copies of the same formula.
+/// mid-year, plus `unreduced_days`: those carried over from the previous year and those given
+/// once. The pensum does not matter: part-time gives the same number of days, each with fewer
+/// hours.
 pub fn effective_holiday_days(
     total_holiday_days_per_year: u32,
     first_work_day: Option<Date>,
-    carryover: &BTreeMap<i32, YearCarryover>,
-    expected_hours_per_day: f64,
+    unreduced_days: f64,
     year: i32,
 ) -> f64 {
     // years entirely before employment started contribute zero entitlement.
@@ -169,20 +198,52 @@ pub fn effective_holiday_days(
     } else {
         f64::from(total_holiday_days_per_year)
     };
-    base + carryover.get(&year).map_or(0.0, |c| {
-        if c.holiday_hours == 0.0 && c.legacy_holiday_days > 0.0 {
-            c.legacy_holiday_days
-        } else if expected_hours_per_day > 0.0 {
-            c.holiday_hours / expected_hours_per_day
-        } else {
-            0.0
-        }
-    })
+    base + unreduced_days
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
+    use crate::pensum::{Pensum, PensumChange, Percentage};
+
+    /// 41 hours a week, 100 % and from `date` on 80 %.
+    fn reduced_from(date: Date) -> WorkHours {
+        let percentage = Percentage::new(0.8).unwrap();
+        WorkHours {
+            weekly: 41.0,
+            pensum: Pensum {
+                initial: Percentage::FULL,
+                changes: BTreeMap::from([(date, PensumChange { percentage })]),
+            },
+        }
+    }
+
+    #[test]
+    fn carried_days_stay_the_same_whenever_the_pensum_changes() {
+        let computed = ComputedCarryover {
+            vacation_days: 10.0,
+            overtime_hours: 12.0,
+            adopted: false,
+            vacation_days_per_year: None,
+            stale: false,
+            calculated_with: None,
+        };
+        // In the year before, on the day the days are carried over, and after it.
+        for (change, stored) in [
+            (Date::new(2026, 7, 1), 65.6),
+            (Date::new(2027, 1, 1), 65.6),
+            (Date::new(2027, 1, 2), 82.0),
+        ] {
+            let hours = reduced_from(change.unwrap());
+            let entry = YearCarryover::of_computed(2027, &computed, &hours);
+            assert_eq!(entry.overtime_hours, 12.0);
+            assert!((entry.holiday_hours - stored).abs() < 1e-9, "{entry:?}");
+            let days = entry.vacation_days(2027, &hours);
+            assert!((days - 10.0).abs() < 1e-9, "{change:?}: {days}");
+        }
+    }
 
     #[test]
     fn days_as_f64_is_exact_in_range_and_saturates_outside() {

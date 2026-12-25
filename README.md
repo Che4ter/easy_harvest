@@ -1,122 +1,93 @@
 # Easy Harvest
 
-A desktop app for quickly booking and reviewing time entries in [Harvest](https://www.getharvest.com/), without opening the web UI.
+Easy Harvest is a desktop app for booking and checking your time entries in [Harvest](https://www.getharvest.com/), without the web page.
+
+| Day | Vacation | Overtime | Settings | Team |
+|---|---|---|---|---|
+| <img src="docs/images/day.png" width="150" alt="The Day page with five time entries"> | <img src="docs/images/vacation.png" width="150" alt="The Vacation page with the form for a new vacation"> | <img src="docs/images/overtime.png" width="150" alt="The Overtime page with the balance of the year"> | <img src="docs/images/settings.png" width="150" alt="The Settings page with the pensum and its changes"> | <img src="docs/images/team.png" width="150" alt="The Team page with five members"> |
+| What you worked and what is booked | Days used, planned and left | The balance of the year, by month | Weekly hours, pensum, carryover | For team leads: overtime and vacation of each member |
 
 ## What it does
 
-- **Day view** — see and edit time entries for any day; a live progress bar tracks how much of your recorded work time has been booked into Harvest, with an indicator showing overtime or unbooked hours
-- **Work day tracker** — record start, break, and end times to track actual hours at work; past days can be edited at any time
-- **Vacation** — log vacation entries in bulk across a date range (weekends and public holidays skipped automatically)
-- **Stats** — year-to-date balance, overtime, holiday days used and remaining; manual overtime adjustments
-- **Billable overview** — per-project billable breakdown for the year, filterable by month
-- **Project budgets** — define hour budgets across one or more projects and track usage with a live progress bar
-- **Entry templates** — save project+task+notes combinations for entries you book often (e.g. "Travel Luzern-Olten")
-- **Settings** — work profile (weekly hours, percentage, vacation days), carryover values, Swiss public holidays, data folder, and launch-at-startup
+- See, add and change your time entries for any day.
+- Record start, breaks and end of your work day. You can correct past days later.
+- A bar shows how much of your work time is booked in Harvest, and what is missing or too much.
+- Book vacation for many days at once. Weekends and Swiss public holidays are left out, a half holiday is booked as half a day.
+- See your overtime and your remaining vacation days, and correct the overtime by hand if needed.
+- See the billable hours per project, for a year or a month.
+- Set a budget of hours for one or more projects and see how much is used. A search finds a project, its client or a budget.
+- Look through the bookings of one or more projects: your own, and those of others as far as Harvest lets you see them.
+- Save templates with project, task and note for entries you book often, for example "Testing, Test Chamber 17".
+- Team leads see the overtime and vacation of their members.
 
-The API token is stored in the system keyring (GNOME Keyring, KWallet, Windows Credential Manager, macOS Keychain). It is never written to disk in plain text: if the keyring is unavailable, the token is kept only until the app is closed.
+## Install
 
-## Platform
+There is no installer, the app stays where you put it. Choose a folder you can write to, then it can update itself (Windows and Linux). All files are on the [releases page](https://github.com/Che4ter/easy_harvest/releases/latest).
 
-| OS | Status |
-|---|---|
-| Linux (X11 / Wayland with AppIndicator) | Full support, system tray icon via D-Bus SNI |
-| Windows | Full support, system tray icon in the taskbar notification area |
-| macOS | Supported — no system tray (closing the window exits the app) |
+The app is not signed with a certificate. That is why Windows and macOS show a warning at the first start.
 
-On GNOME Wayland, tray icons require the [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/) shell extension.
-
-## Building
-
-### Linux
-
-Requires Rust (stable) and GTK 3 + D-Bus development headers for the tray:
-
-```sh
-# Fedora / RHEL
-sudo dnf install gtk3-devel dbus-devel
-
-# Ubuntu / Debian
-sudo apt install libgtk-3-dev libdbus-1-dev
-```
-
-```sh
-cargo run --release
-```
+When there is a new version, the app shows a banner. On Windows and Linux click **Update now** in it. If several computers share one data folder, close the app on all of them first, then update them all.
 
 ### Windows
 
-Requires Rust (stable). No extra system libraries needed.
+1. Download [easy_harvest-windows-x86_64.exe](https://github.com/Che4ter/easy_harvest/releases/latest/download/easy_harvest-windows-x86_64.exe).
+2. Make a folder for it, for example `%LOCALAPPDATA%\Programs\EasyHarvest`, and move the file there. `%LOCALAPPDATA%` in the address bar of the Explorer leads there.
+3. Start it. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**.
 
-```sh
-cargo run --release
-```
+If **Run anyway** is missing, your IT has to allow the app.
 
 ### macOS
 
-Requires Rust (stable). No extra system libraries needed.
+Needs macOS 12 or newer and a Mac with Apple Silicon (M1 or newer). It does not run on Intel Macs. We have not tried these steps on a Mac.
+
+1. Download [easy_harvest-macos-aarch64.zip](https://github.com/Che4ter/easy_harvest/releases/latest/download/easy_harvest-macos-aarch64.zip), open it and drag `Easy Harvest.app` to `/Applications`.
+2. Start it. macOS says that it cannot check the app. Close the message.
+3. Open **System Settings → Privacy & Security**, scroll down to Easy Harvest, click **Open Anyway** and confirm with **Open**.
+
+If macOS says that the app is damaged, see [Usage](docs/usage.md#macos-does-not-open-the-app). On macOS there is no tray icon, the app cannot start with the computer, and you install updates by hand.
+
+### Linux
+
+Needs x86-64, glibc 2.35 or newer (for example Ubuntu 22.04 or Debian 12), GTK 3 and a running keyring (GNOME Keyring or KWallet).
+
+1. Download [easy_harvest-linux-x86_64](https://github.com/Che4ter/easy_harvest/releases/latest/download/easy_harvest-linux-x86_64).
+2. Move it, make it executable and start it:
 
 ```sh
-cargo run --release
+mkdir -p ~/.local/bin
+mv ~/Downloads/easy_harvest-linux-x86_64 ~/.local/bin/easy_harvest
+chmod +x ~/.local/bin/easy_harvest
+~/.local/bin/easy_harvest
 ```
 
-To distribute as a proper `.app` bundle (so the app appears in Finder and Spotlight), install [`cargo-bundle`](https://github.com/burtonageo/cargo-bundle) and run:
+The tray icon needs one more package, see [Usage](docs/usage.md#tray-icon-on-linux).
 
-```sh
-cargo install cargo-bundle
-cargo bundle --release
-```
+## First start
 
-This produces `target/release/bundle/osx/Easy Harvest.app`. You can drag it to `/Applications` like any other Mac app.
+At the first start the app asks five questions, one per page. If you worked at the company before this year, have ready how much overtime and vacation you had left at the end of last year.
 
-> **Note:** Without code signing the app will be blocked by Gatekeeper on first launch. Right-click → Open to bypass it, or sign with an Apple Developer certificate.
+1. The folder for your data. On Windows the app suggests the OneDrive of your company, if you are logged in there.
+2. A token, which lets the app into your Harvest account. You create it on [this page of Harvest](https://id.getharvest.com/developers). The app has a button that opens it. Copy the token right away: Harvest shows it only once.
+3. Your working hours. The app suggests 41 hours a week, 100 % and 25 vacation days. Confirm this or change it. The app finds the task you book vacation on by its name. If it does not, choose the task from the list.
+4. When you started at the company, and what you had left from last year. If you do not know that yet, enter 0 and correct it later in **Settings → Carryover**.
+5. Whether the result is right. The app shows your values and your balance. If a line is wrong, click **Change** beside it. Nothing is saved in the folder before you click **Start**.
 
-**Launch at startup** is managed via a `LaunchAgent` plist written to `~/Library/LaunchAgents/com.easyharvest.plist`. The toggle in Settings handles this automatically.
+On a second computer wait until OneDrive has loaded the folder, then choose the same one. The app asks only for the token and shows what is set up already. If the first page says that there are no settings in the folder, see [Usage](docs/usage.md#the-folder-has-no-settings).
 
-### Cross-compiling for Windows (from Linux)
+On Windows and Linux the app goes on when you close the window. Its icon is beside the clock, on Windows perhaps behind the small arrow. To end the app, right-click the icon and choose **Quit Easy Harvest**. On Linux without a tray icon, closing the window ends the app.
 
-Install the target and MinGW toolchain once:
+## Where your data is
 
-```sh
-rustup target add x86_64-pc-windows-gnu
+Your time entries are in Harvest; your start and end times, settings, templates and budgets are files in the folder you chose. If OneDrive or Dropbox syncs this folder, your other computers have them too. The token is in the password store of the system.
 
-# Fedora / RHEL
-sudo dnf install mingw64-gcc
+## More
 
-# Ubuntu / Debian
-sudo apt install gcc-mingw-w64-x86-64
-```
+- [Usage](docs/usage.md): updates, pensum, vacation days, carryover, bookings, team lead mode
+- [For IT](docs/it.md): rollout, addresses, proxy, switching updates off
+- [Uninstall](docs/uninstall.md)
+- [Security](SECURITY.md): what the app stores and sends, and how to report a security problem
+- [Development](docs/development.md): build it yourself, make a release
 
-Then build:
+## Licence
 
-```sh
-cargo build --release --target x86_64-pc-windows-gnu
-```
-
-The binary is produced at `target/x86_64-pc-windows-gnu/release/easy_harvest.exe`.
-
-The first run shows a wizard to set the data folder and connect to Harvest (Personal Access Token + Account ID from harvestapp.com → Settings → Developers).
-
-> **Windows SmartScreen:** Because the binary is not code-signed, Windows may show a "Windows protected your PC" warning on first launch. Click **More info → Run anyway** to proceed. This is expected for unsigned open-source apps.
-
-## Releasing
-
-A release is a pushed tag; nothing else is edited by hand.
-
-- **Stable:** `git tag v1.13.0 && git push origin v1.13.0`
-- **Test version (beta):** `git tag v1.13.0-beta.1 && git push origin v1.13.0-beta.1`; the next one is `-beta.2`.
-
-The release workflow accepts only `vMAJOR.MINOR.PATCH` and `vMAJOR.MINOR.PATCH-beta.N` (N ≥ 1, no leading zeros) and fails on any other tag. It writes the tag's version into `Cargo.toml` and `Cargo.lock` of its own checkout before building (the version in the repository is not bumped), publishes a beta as a GitHub pre-release, and, when a stable `vX.Y.Z` is published, deletes every pre-release of `X.Y.Z` or lower.
-
-The app offers a beta only to users who turned on **Settings → Receive test versions**; everyone else is offered stable releases only. A beta user is moved to the next higher stable release (for `1.13.0-beta.2` that is `1.13.0`); there are no downgrades.
-
-## Data
-
-All state (settings, favorites, work day records, templates, overtime adjustments, project budgets) is stored as JSON in the data folder you choose during setup. Pointing this at a OneDrive or Dropbox folder syncs everything across devices.
-
-Changing the data folder in Settings migrates all existing files to the new location automatically.
-
-## Notes
-
-- Swiss public holidays (central cantons) are used for working day calculations and vacation entry creation.
-- Expected hours per day are calculated from weekly hours × work percentage.
-- Harvest API entries that are locked or billed cannot be edited from the app.
+[GPL-3.0-or-later](LICENSE)

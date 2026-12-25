@@ -1,0 +1,227 @@
+//! The lines of the red banner, each with what it is about.
+
+use std::fmt::Display;
+
+use easy_harvest_core::time::Date;
+use easy_harvest_store::io::{LoadProblem, problem_banner};
+
+use crate::app::work_day_save::DayChange;
+
+/// What a line is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Topic {
+    /// Saved files that could not be read, or were reset.
+    Files,
+    Logging,
+    /// `settings.json` could not be read at startup.
+    SettingsRead,
+    /// Nothing is written into the unread `settings.json`.
+    SettingsUnreadable,
+    SettingsSave,
+    DataFolder,
+    Autostart,
+    /// The saved project list of the account before.
+    ProjectCache,
+    /// What the split at midnight did, or could not do.
+    Midnight,
+    /// This change of this day, which could not be saved.
+    WorkDaySave(Date, DayChange),
+    /// The times typed for a work day.
+    WorkDayInput,
+    /// Nothing was saved over what another computer saved for this work day.
+    WorkDayChanged(Date),
+    Templates,
+    Favorites,
+    Budgets,
+    ProjectLayout,
+    TeamSettings,
+    TeamRoster,
+    /// This member, who could not be removed.
+    MemberRemoval(i64),
+    Adjustments,
+    /// The first work day typed for this member.
+    MemberStartDay(i64),
+    /// The search for this member's first work day.
+    FirstWorkDayDetection(i64),
+    MemberRemoved,
+    Profile,
+    Day,
+    Assignments,
+    Vacation,
+    Billable,
+    Overtime,
+    BudgetHours,
+    ManagedBudgets,
+    /// A change in Harvest of the booking with this id that failed.
+    BookingDeletion(i64),
+    TimerStart(i64),
+    TimerStop(i64),
+    /// What one sent entry, booking or change did not do, by its number: the same words about
+    /// another one are another line.
+    EntrySave(u64),
+    EntryTimer(u64),
+    VacationBooking(u64),
+    Correction,
+    /// A change in Harvest for an account that is no longer in use.
+    LeftAccount(u64),
+    UpdateRuns,
+    OwnCarryover,
+    TeamCarryover,
+    /// A change that the carryover into `into`, taken over from an older version, does not count.
+    NotCounted {
+        into: i32,
+        /// Whether "Recalculate All" counts it.
+        is_calculated: bool,
+    },
+    /// The pensum history cannot be used.
+    History,
+    /// A change of the history that could not be written: one the user made, or the app's own.
+    HistorySave {
+        by_user: bool,
+    },
+    HistoryNotStarted,
+    /// What other computers write into the pensum history does not arrive.
+    HistoryNotRead,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Line {
+    topic: Topic,
+    text: String,
+}
+
+/// The lines of the red banner and those of them the user has closed.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Notices {
+    lines: Vec<Line>,
+    /// Closed since the last thing the user did. Only what the clock tries again asks for them.
+    closed: Vec<Line>,
+    /// The last number given to a failed change that has none of its own.
+    last_number: u64,
+}
+
+/// The closed lines at some moment.
+pub(crate) struct Closed(Vec<Line>);
+
+impl Notices {
+    /// A number for the topic of a failed change.
+    pub(crate) fn next_number(&mut self) -> u64 {
+        self.last_number += 1;
+        self.last_number
+    }
+
+    /// `text` at the end, beside what is there about `topic`; a line that is there stays one.
+    pub(crate) fn add(&mut self, topic: Topic, text: impl Into<String>) {
+        let text = text.into();
+        if !self.is_told(topic, &text) {
+            self.lines.push(Line { topic, text });
+        }
+    }
+
+    /// `text` in the place of the line about `topic`, or at the end without one.
+    pub(crate) fn tell(&mut self, topic: Topic, text: impl Into<String>) {
+        let line = Line {
+            topic,
+            text: text.into(),
+        };
+        let place = self.lines.iter().position(|old| old.topic == topic);
+        self.remove(topic);
+        let place = place.unwrap_or(self.lines.len());
+        self.lines.insert(place, line);
+    }
+
+    /// How something about `topic` ended: a failure is the line "`what`: cause" in the place of an
+    /// earlier one, and a success removes that line. The other lines stay.
+    pub(crate) fn outcome<T, E: Display>(
+        &mut self,
+        topic: Topic,
+        what: &str,
+        result: &Result<T, E>,
+    ) {
+        match result {
+            Ok(_) => self.remove(topic),
+            Err(e) => {
+                let cause = e.to_string().lines().collect::<Vec<_>>().join(" ");
+                self.tell(topic, format!("{what}: {cause}"));
+            }
+        }
+    }
+
+    /// What is said about the `problems` of loads.
+    pub(crate) fn add_problems(&mut self, problems: impl IntoIterator<Item = LoadProblem>) {
+        let problems: Vec<_> = problems.into_iter().collect();
+        for line in problem_banner(&problems)
+            .iter()
+            .flat_map(|text| text.lines())
+        {
+            self.add(Topic::Files, line);
+        }
+    }
+
+    /// [`Self::add`] for each line of `other`.
+    pub(crate) fn append(&mut self, other: Self) {
+        for line in other.lines {
+            self.add(line.topic, line.text);
+        }
+    }
+
+    pub(crate) fn remove(&mut self, topic: Topic) {
+        self.remove_where(|old| old == topic);
+    }
+
+    pub(crate) fn remove_where(&mut self, is_over: impl Fn(Topic) -> bool) {
+        self.lines.retain(|line| !is_over(line.topic));
+    }
+
+    pub(crate) fn is_told(&self, topic: Topic, text: &str) -> bool {
+        let mut lines = self.lines.iter();
+        lines.any(|line| line.topic == topic && line.text == text)
+    }
+
+    /// Removes all lines; what was closed stays closed.
+    pub(crate) fn clear(&mut self) {
+        self.lines.clear();
+    }
+
+    /// All lines, one below the other.
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> Option<String> {
+        self.text_where(|_| true)
+    }
+
+    /// [`Self::text`] of the lines that `is_shown` names.
+    pub(crate) fn text_where(&self, is_shown: impl Fn(Topic) -> bool) -> Option<String> {
+        let shown = self.lines.iter().filter(|line| is_shown(line.topic));
+        let shown: Vec<_> = shown.map(|line| line.text.as_str()).collect();
+        (!shown.is_empty()).then(|| shown.join("\n"))
+    }
+
+    /// The user closes the lines that `is_shown` names.
+    pub(crate) fn close(&mut self, is_shown: impl Fn(Topic) -> bool) {
+        let lines = std::mem::take(&mut self.lines).into_iter();
+        let (shown, left): (Vec<_>, _) = lines.partition(|line| is_shown(line.topic));
+        self.lines = left;
+        self.closed.extend(shown);
+    }
+
+    /// Takes away again what was added although the user closed it.
+    pub(crate) fn hide_closed(&mut self) {
+        self.lines.retain(|line| !self.closed.contains(line));
+    }
+
+    pub(crate) fn forget_closed(&mut self, topic: Topic) {
+        self.closed.retain(|line| line.topic != topic);
+    }
+
+    pub(crate) fn forget_all_closed(&mut self) {
+        self.closed.clear();
+    }
+
+    pub(crate) fn closed(&self) -> Closed {
+        Closed(self.closed.clone())
+    }
+
+    pub(crate) fn set_closed(&mut self, closed: Closed) {
+        self.closed = closed.0;
+    }
+}

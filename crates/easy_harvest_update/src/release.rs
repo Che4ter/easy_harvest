@@ -2,11 +2,15 @@
 
 use serde_json::Value;
 
-use crate::installer::{UpdateAssets, find_update_assets};
+use crate::installer::{UpdateAssets, UpdateError, find_update_assets, http_get};
+
+/// The most bytes read of an answer. The test channel asks for 30 releases, and GitHub takes up to
+/// 125,000 characters of notes for each.
+const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
 
 /// A parsed `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-beta.N` version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Version {
+pub(crate) struct Version {
     pub major: u32,
     pub minor: u32,
     pub patch: u32,
@@ -71,6 +75,11 @@ fn parse_semver(v: &str) -> Option<Version> {
     })
 }
 
+/// Whether `tag` names a stable version, as the stable channel offers them.
+pub fn is_stable_version(tag: &str) -> bool {
+    parse_semver(tag).is_some_and(|version| version.beta.is_none())
+}
+
 /// Which releases an update check offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
@@ -92,9 +101,12 @@ impl Channel {
 }
 
 /// The GitHub API URL to check for releases of `repository` (the app's repository URL,
-/// `https://github.com/owner/repo` with or without `.git`) on `channel`, or `None` when it
-/// names no `owner/repo`.
-pub fn release_url(repository: &str, channel: Channel) -> Option<String> {
+/// `https://github.com/owner/repo` with or without `.git`) on `channel`.
+///
+/// # Errors
+///
+/// - [`UpdateError::Build`] when `repository` names no `owner/repo`.
+pub fn release_url(repository: &str, channel: Channel) -> Result<String, UpdateError> {
     // Turn "https://github.com/owner/repo" or
     // "https://github.com/owner/repo.git" → "owner/repo"
     let slug = repository
@@ -102,12 +114,29 @@ pub fn release_url(repository: &str, channel: Channel) -> Option<String> {
         .trim_end_matches('/')
         .trim_end_matches(".git");
     if slug.is_empty() || !slug.contains('/') || slug.starts_with('/') {
-        return None;
+        return Err(UpdateError::Build("its repository is not on GitHub"));
     }
-    Some(match channel {
+    Ok(match channel {
         Channel::Stable => format!("https://api.github.com/repos/{slug}/releases/latest"),
         Channel::Test => format!("https://api.github.com/repos/{slug}/releases?per_page=30"),
     })
+}
+
+/// The page of the release `tag` of `repository` (as for [`release_url`]), made from the version it
+/// names; without one the page of the latest stable release.
+pub fn release_page(repository: &str, tag: &str) -> String {
+    let releases = format!("{}/releases", repository.trim_end_matches(".git"));
+    let Some(version) = parse_semver(tag) else {
+        return format!("{releases}/latest");
+    };
+    let Version {
+        major,
+        minor,
+        patch,
+        beta,
+    } = version;
+    let beta = beta.map_or_default(|n| format!("-beta.{n}"));
+    format!("{releases}/tag/v{major}.{minor}.{patch}{beta}")
 }
 
 /// The release object's version, unless it is a draft or its tag is not a supported one.
@@ -126,63 +155,58 @@ fn release_version(release: &Value) -> Option<Version> {
 ///
 /// `url` comes from [`release_url`]; `app_version` is the running app's version, which the
 /// `User-Agent` also names. `Stable` reads one release object and never offers a beta; `Test`
-/// reads a list and offers the highest release, stable or beta. Returns `Some((tag, assets))`,
-/// `None` otherwise: all network and parse errors are swallowed.
+/// reads a list and offers the highest release, stable or beta. Returns the tag and the assets,
+/// `None` when there is no newer version.
+///
+/// # Errors
+///
+/// - [`UpdateError::Http`] if the request fails or times out (10 seconds).
+/// - [`UpdateError::Status`] if the status is not a success, for example past GitHub's rate limit.
+/// - [`UpdateError::AnswerTooLarge`] if the answer is longer than 8 MB.
+/// - [`UpdateError::NoJson`] or [`UpdateError::Unexpected`] if the answer is not what the channel reads.
+/// - [`UpdateError::Build`] if `app_version` is not a release version.
 pub async fn newer_release(
     url: &str,
     app_version: &str,
     channel: Channel,
-) -> Option<(String, Option<UpdateAssets>)> {
-    let client = crate::http_client(std::time::Duration::from_secs(10), url).ok()?;
-    let resp = client
-        .get(url)
-        .header("User-Agent", crate::user_agent(app_version))
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .ok()?;
-
-    if !resp.status().is_success() {
-        return None;
+) -> Result<Option<(String, Option<UpdateAssets>)>, UpdateError> {
+    let current = parse_semver(app_version)
+        .ok_or(UpdateError::Build("its version is not a release version"))?;
+    let answer = http_get(url, 10, app_version, "application/vnd.github+json").await?;
+    let body = easy_harvest_http::read_up_to(answer, MAX_ANSWER_BYTES)
+        .await?
+        .ok_or(UpdateError::AnswerTooLarge)?;
+    let json: Value = serde_json::from_slice(&body)?;
+    let releases = match channel {
+        Channel::Stable => json.get("tag_name").map(|_| std::slice::from_ref(&json)),
+        Channel::Test => json.as_array().map(Vec::as_slice),
     }
-
-    let json: Value = resp.json().await.ok()?;
-    let current = parse_semver(app_version)?;
-
-    let (release, latest) = match channel {
-        Channel::Stable => {
-            if json
-                .get("prerelease")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                return None;
-            }
-            let version = release_version(&json).filter(|v| v.beta.is_none())?;
-            (&json, version)
-        }
-        Channel::Test => json
-            .as_array()?
-            .iter()
-            .filter_map(|r| Some((r, release_version(r)?)))
-            .max_by_key(|&(_, version)| version)?,
+    .ok_or(UpdateError::Unexpected)?;
+    let newest = releases
+        .iter()
+        .filter_map(|release| Some((release, release_version(release)?)))
+        .filter(|(release, version)| channel == Channel::Test || is_stable(release, *version))
+        .max_by_key(|&(_, version)| version);
+    let Some((release, _)) = newest.filter(|&(_, version)| version > current) else {
+        return Ok(None);
     };
+    let tag = release.get("tag_name").and_then(Value::as_str);
+    let assets = release.get("assets").and_then(Value::as_array);
+    Ok(tag.map(|tag| {
+        let assets = assets.and_then(|assets| find_update_assets(assets));
+        (tag.to_owned(), assets)
+    }))
+}
 
-    if latest <= current {
-        return None;
-    }
-
-    let assets = release
-        .get("assets")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| find_update_assets(arr));
-
-    Some((release.get("tag_name")?.as_str()?.to_owned(), assets))
+/// Neither marked as a pre-release nor tagged as one.
+fn is_stable(release: &Value, version: Version) -> bool {
+    let is_marked = release.get("prerelease").and_then(Value::as_bool);
+    !is_marked.unwrap_or(false) && version.beta.is_none()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Channel, Version, parse_semver, release_url};
+    use super::{Channel, UpdateError, Version, parse_semver, release_page, release_url};
 
     #[test]
     fn a_stable_tag_parses_with_or_without_the_v() {
@@ -281,14 +305,27 @@ mod tests {
     fn release_url_depends_on_the_channel() {
         let repo = "https://github.com/acme/app.git";
         assert_eq!(
-            release_url(repo, Channel::Stable).as_deref(),
-            Some("https://api.github.com/repos/acme/app/releases/latest")
+            release_url(repo, Channel::Stable).unwrap(),
+            "https://api.github.com/repos/acme/app/releases/latest"
         );
         assert_eq!(
-            release_url(repo, Channel::Test).as_deref(),
-            Some("https://api.github.com/repos/acme/app/releases?per_page=30")
+            release_url(repo, Channel::Test).unwrap(),
+            "https://api.github.com/repos/acme/app/releases?per_page=30"
         );
-        assert_eq!(release_url("nonsense", Channel::Test), None);
+        let error = release_url("nonsense", Channel::Test).unwrap_err();
+        assert!(matches!(error, UpdateError::Build(_)), "{error:?}");
+    }
+
+    /// Nothing of the answer but a checked version gets into the address.
+    #[test]
+    fn the_page_of_a_release_is_made_from_its_version() {
+        let page = |tag| release_page("https://github.com/acme/app.git", tag);
+        let base = "https://github.com/acme/app/releases";
+        assert_eq!(page("v1.14.0"), format!("{base}/tag/v1.14.0"));
+        assert_eq!(page("v1.14.0-beta.2"), format!("{base}/tag/v1.14.0-beta.2"));
+        for tag in ["", "../../evil", "v1.14.0/../v1.15.0-beta.1", "v1.14.0?x"] {
+            assert_eq!(page(tag), format!("{base}/latest"), "{tag:?}");
+        }
     }
 
     #[test]

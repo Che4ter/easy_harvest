@@ -1,26 +1,41 @@
-#[cfg(not(target_os = "macos"))]
 use std::sync::{Arc, Mutex};
 
-#[cfg(not(target_os = "macos"))]
 use tokio::sync::Notify;
 
-#[cfg(not(target_os = "macos"))]
 use easy_harvest_core::state::work_day::WorkPhase;
-#[cfg(not(target_os = "macos"))]
 use easy_harvest_platform::tray::{Tray, TrayAction, TrayError, TrayEvent};
 
-use super::{EasyHarvest, Message, ProjectTrackingMsg, Subscription, WorkDayMsg, keyboard, window};
+use super::{
+    EasyHarvest, Message, ProjectTrackingMsg, SetupMsg, Subscription, WorkDayMsg, keyboard, window,
+};
+
+/// What the app and the tray's subscription share.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TrayLink {
+    phase: Arc<Mutex<Option<WorkPhase>>>,
+    changed: Arc<Notify>,
+}
+
+impl TrayLink {
+    /// Without a phase the tray menu has no work day.
+    pub(super) fn show(&self, phase: Option<WorkPhase>) {
+        if let Ok(mut lock) = self.phase.lock() {
+            *lock = phase;
+        }
+        self.changed.notify_one();
+    }
+
+    pub(super) fn phase(&self) -> Option<WorkPhase> {
+        self.phase.lock().map_or_default(|phase| *phase)
+    }
+}
 
 // ── Subscription ──────────────────────────────────────────────────────────────
 
 impl EasyHarvest {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
-        let tick = if self.window.visible {
-            iced::time::every(std::time::Duration::from_secs(30))
-                .map(|_| Message::WorkDay(WorkDayMsg::Tick))
-        } else {
-            Subscription::none()
-        };
+        let tick = iced::time::every(tick_period(self.window.visible))
+            .map(|_| Message::WorkDay(WorkDayMsg::Tick));
 
         let tab = keyboard::listen().filter_map(|event| match event {
             keyboard::Event::KeyPressed {
@@ -40,6 +55,8 @@ impl EasyHarvest {
             _ => None,
         });
 
+        let drawn = self.first_window_drawn();
+
         // Card drag on the Projects page: release drops, Escape cancels.
         let drag = if self.project_tracking.drag.is_some() {
             iced::event::listen_with(drag_event)
@@ -47,26 +64,52 @@ impl EasyHarvest {
             Subscription::none()
         };
 
-        #[cfg(not(target_os = "macos"))]
-        {
-            let close = window::close_requests().map(Message::WindowCloseRequested);
-            Subscription::batch([
-                tick,
-                tab,
-                rescaled,
-                drag,
-                close,
-                tray_subscription(
-                    std::sync::Arc::clone(&self.tray_phase),
-                    std::sync::Arc::clone(&self.tray_update_notify),
-                ),
-            ])
-        }
-        #[cfg(target_os = "macos")]
-        {
-            Subscription::batch([tick, tab, rescaled, drag])
+        // Without a field in focus: a field hands on its own.
+        let enter = if self.is_next_on_enter() {
+            keyboard::listen().filter_map(|event| next_on_enter(&event))
+        } else {
+            Subscription::none()
+        };
+
+        let close = window::close_requests().map(Message::WindowCloseRequested);
+
+        let tray = match &self.tray {
+            Some(link) => iced::advanced::subscription::from_recipe(TrayRecipe(link.clone())),
+            None => Subscription::none(),
+        };
+
+        Subscription::batch([tick, tab, rescaled, drawn, drag, enter, close, tray])
+    }
+}
+
+impl EasyHarvest {
+    /// Says that a window was drawn, until [`Self::on_window_drawn`] knows it.
+    pub(super) fn first_window_drawn(&self) -> Subscription<Message> {
+        if self.update_schedule.is_window_awaited() {
+            window::frames().map(|_| Message::WindowDrawn)
+        } else {
+            Subscription::none()
         }
     }
+}
+
+/// Enter is the orange button. A key that is held down counts once: it would press the buttons of
+/// the pages after this one too.
+fn next_on_enter(event: &keyboard::Event) -> Option<Message> {
+    match event {
+        keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Enter),
+            repeat: false,
+            ..
+        } => Some(Message::Setup(SetupMsg::Next)),
+        _ => None,
+    }
+}
+
+/// How often the clock is read. While only the tray icon is left, once a minute is enough to
+/// give its menu the new day soon after midnight or a wake-up.
+pub(super) fn tick_period(visible: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(if visible { 30 } else { 60 })
 }
 
 #[expect(
@@ -92,7 +135,6 @@ fn drag_event(
 }
 
 /// The app message for a tray action.
-#[cfg(not(target_os = "macos"))]
 pub(super) fn action_message(action: &TrayAction) -> Message {
     match action {
         TrayAction::ToggleWindow => Message::TrayToggle,
@@ -106,7 +148,6 @@ pub(super) fn action_message(action: &TrayAction) -> Message {
 }
 
 /// The message for a finished tray start, and the tray when it runs.
-#[cfg(not(target_os = "macos"))]
 fn start_outcome<T>(result: Result<T, TrayError>) -> (Message, Option<T>) {
     match result {
         Ok(tray) => (Message::TrayReady, Some(tray)),
@@ -118,7 +159,6 @@ fn start_outcome<T>(result: Result<T, TrayError>) -> (Message, Option<T>) {
 }
 
 /// The message for a tray event; a phase change runs `refresh` first.
-#[cfg(not(target_os = "macos"))]
 fn event_message(event: TrayEvent, refresh: impl FnOnce()) -> Message {
     match event {
         TrayEvent::Action(action) => action_message(&action),
@@ -126,27 +166,23 @@ fn event_message(event: TrayEvent, refresh: impl FnOnce()) -> Message {
             refresh();
             Message::TrayMenuRefreshed
         }
+        TrayEvent::HostFound => Message::TrayReady,
+        TrayEvent::HostGone => Message::TrayHidden,
+        TrayEvent::Ended => {
+            tracing::warn!("the tray has ended");
+            Message::TrayUnavailable
+        }
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 enum TrayState {
-    Bootstrap(Arc<Mutex<WorkPhase>>, Arc<Notify>),
-    Active {
-        tray: Tray,
-        notify: Arc<Notify>,
-        phase: Arc<Mutex<WorkPhase>>,
-    },
+    Bootstrap(TrayLink),
+    Active { tray: Tray, link: TrayLink },
     Failed,
 }
 
-#[cfg(not(target_os = "macos"))]
-struct TrayRecipe {
-    phase: Arc<Mutex<WorkPhase>>,
-    update_notify: Arc<Notify>,
-}
+struct TrayRecipe(TrayLink);
 
-#[cfg(not(target_os = "macos"))]
 impl iced::advanced::subscription::Recipe for TrayRecipe {
     type Output = Message;
 
@@ -162,40 +198,28 @@ impl iced::advanced::subscription::Recipe for TrayRecipe {
         use iced::futures::stream;
 
         Box::pin(stream::unfold(
-            TrayState::Bootstrap(self.phase, self.update_notify),
+            TrayState::Bootstrap(self.0),
             |state| async move {
                 match state {
-                    TrayState::Bootstrap(phase, notify) => {
-                        let initial_phase = phase.lock().map_or_default(|p| *p);
-                        let (msg, tray) = start_outcome(Tray::start(initial_phase).await);
+                    TrayState::Bootstrap(link) => {
+                        let (msg, tray) = start_outcome(Tray::start(link.phase()).await);
                         let next = match tray {
-                            Some(tray) => TrayState::Active {
-                                tray,
-                                notify,
-                                phase,
-                            },
+                            Some(tray) => TrayState::Active { tray, link },
                             None => TrayState::Failed,
                         };
                         Some((msg, next))
                     }
-                    TrayState::Active {
-                        mut tray,
-                        notify,
-                        phase,
-                    } => {
-                        let event = tray.next_event(&notify).await;
-                        let msg = event_message(event, || {
-                            let new_phase = phase.lock().map_or_default(|p| *p);
-                            tray.set_phase(new_phase);
-                        });
-                        Some((
-                            msg,
-                            TrayState::Active {
-                                tray,
-                                notify,
-                                phase,
-                            },
-                        ))
+                    TrayState::Active { mut tray, link } => {
+                        let event = tray.next_event(&link.changed).await;
+                        // Dropping the tray ends the stream after the last message.
+                        let ended = matches!(event, TrayEvent::Ended);
+                        let msg = event_message(event, || tray.set_phase(link.phase()));
+                        let next = if ended {
+                            TrayState::Failed
+                        } else {
+                            TrayState::Active { tray, link }
+                        };
+                        Some((msg, next))
                     }
                     TrayState::Failed => None,
                 }
@@ -204,20 +228,14 @@ impl iced::advanced::subscription::Recipe for TrayRecipe {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-fn tray_subscription(
-    phase: Arc<Mutex<WorkPhase>>,
-    update_notify: Arc<Notify>,
-) -> Subscription<Message> {
-    iced::advanced::subscription::from_recipe(TrayRecipe {
-        phase,
-        update_notify,
-    })
-}
-
-#[cfg(all(test, not(target_os = "macos")))]
+#[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+    use std::hash::Hasher as _;
+
     use super::*;
+    use iced::advanced::subscription::{Hasher, from_recipe, into_recipes};
+    use keyboard::key::{Code, Named, Physical};
 
     #[test]
     fn tray_actions_map_to_their_app_messages() {
@@ -280,5 +298,57 @@ mod tests {
         let msg = event_message(TrayEvent::Action(TrayAction::Quit), || refreshed += 1);
         assert!(matches!(msg, Message::QuitApp));
         assert_eq!(refreshed, 0);
+    }
+
+    #[test]
+    fn enter_counts_once_however_long_it_is_held() {
+        let pressed = |key: Named, repeat| keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key),
+            modified_key: keyboard::Key::Named(key),
+            physical_key: Physical::Code(Code::Enter),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat,
+        };
+        let next = |event| matches!(next_on_enter(&event), Some(Message::Setup(SetupMsg::Next)));
+        assert!(next(pressed(Named::Enter, false)));
+        assert!(!next(pressed(Named::Enter, true)));
+        assert!(!next(pressed(Named::Space, false)));
+    }
+
+    #[test]
+    fn a_tray_that_nobody_can_see_is_told_to_the_app() {
+        let told = |event| event_message(event, || panic!("no phase change"));
+        assert!(matches!(told(TrayEvent::Ended), Message::TrayUnavailable));
+        assert!(matches!(told(TrayEvent::HostGone), Message::TrayHidden));
+        assert!(matches!(told(TrayEvent::HostFound), Message::TrayReady));
+    }
+
+    /// What the app listens to: the identity that iced gives each of its subscriptions.
+    fn listens_to(subscription: Subscription<Message>) -> HashSet<u64> {
+        into_recipes(subscription)
+            .iter()
+            .map(|recipe| {
+                let mut hasher = Hasher::default();
+                recipe.hash(&mut hasher);
+                hasher.finish()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_system_without_a_tray_starts_none_and_still_hears_of_a_closed_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        let link = app.tray.clone().unwrap();
+        let tray = listens_to(from_recipe(TrayRecipe(link)));
+        let closed = listens_to(window::close_requests().map(Message::WindowCloseRequested));
+        let with_tray = listens_to(app.subscription());
+        assert!(tray.is_subset(&with_tray));
+        assert!(closed.is_subset(&with_tray));
+
+        app.tray = None;
+        assert_eq!(listens_to(app.subscription()), &with_tray - &tray);
     }
 }

@@ -1,16 +1,29 @@
-//! Saving the work days of the shown month: the month file is read fresh and
-//! only the days an action changed are put back, so a change another machine
-//! made to another day of that month (OneDrive) stays.
+//! Changing one work day: the month file is read fresh, the change is applied to what it holds,
+//! and only then does the view change. So a day another machine saved (OneDrive) stays, and the
+//! view never shows a change that is not saved.
 
 use std::path::Path;
 
-use super::{EasyHarvest, append_banner, append_corrupt_banner};
+use super::{EasyHarvest, Notices, Topic};
 use easy_harvest_core::time::Date;
 use easy_harvest_store::StoreError;
+use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::persistence::WorkDayStore;
 
 #[cfg(test)]
 mod tests;
+
+/// What the user did to a work day. A change that was not saved stays told until the same one of
+/// that day is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DayChange {
+    Start,
+    StartBreak,
+    EndBreak,
+    End,
+    Resume,
+    Edit,
+}
 
 /// The banner line for a work-day save that failed with `e`.
 pub(super) fn save_failed(e: &StoreError) -> String {
@@ -26,65 +39,87 @@ pub(super) fn not_loaded(store: &WorkDayStore) -> String {
     })
 }
 
-/// Save the `dates` of `in_memory` as they stand there (a date it no longer
-/// holds is removed): its month file is read fresh, each date is replaced in
-/// it, and the saved store becomes `in_memory`. A month file that is missing
-/// or corrupt (already backed up) gets `in_memory` whole. A file that cannot
-/// be read gets nothing, and neither does any file while `in_memory` itself
-/// could not be read when it was loaded: its days were never seen, so a
-/// change to them would replace the real ones. Corrupt-file reports and save
-/// errors are appended to `banner`.
-///
-/// A change that could not be saved stays in `in_memory` only until the next
-/// successful save, which puts back its own `dates` and then shows the fresh
-/// store; the failure banner told the user.
-///
-/// Synchronous in `update`: named exception to RSUI-08, like the work-day
-/// transition's save of today's month.
-pub(super) fn save_changed_days(
+/// The month of `date` as its file holds it now, to change and save. A month file that is
+/// missing or corrupt (and backed up) gives `in_memory` when that is the month, so the file is
+/// written whole again. `None` when the file cannot be read: the banner says so, and nothing
+/// may be saved.
+fn open_month(
     data_dir: &Path,
-    in_memory: &mut WorkDayStore,
-    dates: &[Date],
-    banner: &mut Option<String>,
-) {
-    if !in_memory.is_loaded() {
-        append_banner(banner, not_loaded(in_memory));
-        return;
-    }
-    let (mut fresh, corrupt) = WorkDayStore::load(data_dir, in_memory.year, in_memory.month);
-    append_corrupt_banner(banner, corrupt);
+    in_memory: &WorkDayStore,
+    date: Date,
+    change: DayChange,
+    notices: &mut Notices,
+) -> Option<WorkDayStore> {
+    let (fresh, problem) = WorkDayStore::load(data_dir, date.year(), date.month());
+    // The banner line below reports a file that could not be read.
+    let corrupt = problem.and_then(LoadProblem::into_corrupt);
+    notices.add_problems(corrupt.map(LoadProblem::Corrupt));
     if !fresh.is_loaded() {
-        append_banner(banner, not_loaded(&fresh));
-        return;
+        notices.tell(Topic::WorkDaySave(date, change), not_loaded(&fresh));
+        return None;
     }
-    let target = if fresh.was_read() {
-        for &date in dates {
-            match in_memory.get(date) {
-                Some(day) => fresh.set(day.clone()),
-                None => fresh.remove(date),
-            }
-        }
-        &mut fresh
-    } else {
-        &mut *in_memory
-    };
-    if let Err(e) = target.save(data_dir) {
-        append_banner(banner, save_failed(&e));
-        return;
+    if !fresh.was_read() && holds(in_memory, date) && in_memory.is_loaded() {
+        return Some(in_memory.clone());
     }
-    if fresh.was_read() {
-        *in_memory = fresh;
-    }
+    Some(fresh)
+}
+
+/// Whether `store` is the month of `date`.
+pub(super) fn holds(store: &WorkDayStore, date: Date) -> bool {
+    store.year == date.year() && store.month == date.month()
 }
 
 impl EasyHarvest {
-    /// [`save_changed_days`] on the shown month, into the error banner.
-    pub(super) fn save_work_days(&mut self, dates: &[Date]) {
-        save_changed_days(
+    /// [`open_month`] for the app's data folder and shown month.
+    pub(super) fn open_work_month(
+        &mut self,
+        date: Date,
+        change: DayChange,
+    ) -> Option<WorkDayStore> {
+        open_month(
             &self.settings.data_dir,
-            &mut self.work_day_store,
-            dates,
-            &mut self.error_banner,
-        );
+            &self.work_day_store,
+            date,
+            change,
+            &mut self.notices,
+        )
+    }
+
+    /// Saves the changed `month` and shows it when it is the shown one. After a failure the
+    /// view stays as it was and the banner says why; returns whether it was saved. `changed` is
+    /// the day the user changed and how, and `None` for what the split at midnight takes back:
+    /// that is not tried again, so its failure stays told.
+    pub(super) fn save_work_month(
+        &mut self,
+        month: WorkDayStore,
+        changed: Option<(Date, DayChange)>,
+    ) -> bool {
+        if let Err(e) = month.save(&self.settings.data_dir) {
+            match changed {
+                Some((day, change)) => {
+                    let topic = Topic::WorkDaySave(day, change);
+                    self.notices.tell(topic, save_failed(&e));
+                }
+                None => self.notices.add(Topic::Midnight, save_failed(&e)),
+            }
+            return false;
+        }
+        if let Some((day, change)) = changed {
+            self.notices.remove(Topic::WorkDaySave(day, change));
+            // An open form of this day is not saved by a change from elsewhere.
+            let opened = self.work_day_edit.opened.as_ref();
+            if change == DayChange::Edit || opened.is_none_or(|open| open.date != day) {
+                self.notices.remove(Topic::WorkDayChanged(day));
+            }
+        }
+        self.show_work_month(month);
+        true
+    }
+
+    /// Shows `month`, just read or saved, when it is the shown one.
+    pub(super) fn show_work_month(&mut self, month: WorkDayStore) {
+        if (month.year, month.month) == (self.work_day_store.year, self.work_day_store.month) {
+            self.work_day_store = month;
+        }
     }
 }

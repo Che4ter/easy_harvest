@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — the decision log index (MADR, https://adr.github.io/madr/).
+> **Status (2026-12-23):** current — the decision log index (MADR, https://adr.github.io/madr/).
 
 # Decisions
 
@@ -12,5 +12,6 @@ One record per decision, `NNNN-<slug>.md`, in the MADR 4.0.0 form. Numbers are u
 | [ADR-0004](0004-error-handling.md) | Error handling per layer | quality | accepted | 2026-12-16 |
 | [ADR-0005](0005-time-handling.md) | Time handling: jiff behind a facade, injected clock | architecture | accepted | 2026-12-16 |
 | [ADR-0006](0006-crate-structure.md) | Crate structure: five library crates and the app package | architecture | accepted | 2026-12-17 |
+| [ADR-0007](0007-pensum-history.md) | The pensum is a history by date in a file of its own | data | accepted | 2026-12-23 |
 
 **Category legend**: `architecture`, `security`, `testing`, `process`, `data`, `ops`, `quality`.

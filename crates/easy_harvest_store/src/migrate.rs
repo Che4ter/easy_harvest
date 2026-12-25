@@ -1,117 +1,341 @@
-//! Copying the data files when the data folder changes.
+//! Changing the data folder: whether a folder holds data already, and copying the data files
+//! into one that does not. No existing file is ever overwritten.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::StoreError;
+use super::files::FILES;
+use super::io;
+use super::leftovers::is_temp_name;
+use super::{StoreError, token};
 
-/// Copy all known data files from `old_dir` to `new_dir`.
+const WORK_DAYS: &str = "work_days";
+
+/// What else the app makes in its folder, beside backups and temporary files.
+const OTHERS: [&str; 3] = [WORK_DAYS, "cache", token::LEGACY_FILE];
+
+/// What the system puts into a folder by itself.
+const OF_THE_SYSTEM: [&str; 3] = ["desktop.ini", "Thumbs.db", ".DS_Store"];
+
+/// Whether the app makes files of this `name`: a store, its backup (`settings.json.corrupt-2`), a
+/// temporary file, or one of [`OTHERS`].
+pub(crate) fn is_own_name(name: &str) -> bool {
+    OTHERS.contains(&name) || FILES.iter().any(|file| name.starts_with(file)) || is_temp_name(name)
+}
+
+/// Whether the system puts files of this `name` into folders.
+pub(crate) fn is_of_the_system(name: &str) -> bool {
+    OF_THE_SYSTEM.iter().any(|s| s.eq_ignore_ascii_case(name))
+}
+
+/// Whether `dir` is in use for something else: it holds files, and none of this app. A folder that
+/// a sync program is still filling can hold no data yet, but already an empty `work_days/`.
+#[must_use]
+pub fn is_used_otherwise(dir: &Path) -> bool {
+    let Ok(mut names) = names_in(dir) else {
+        return false;
+    };
+    names.retain(|name| !is_of_the_system(name));
+    !names.is_empty() && !names.iter().any(|name| is_own_name(name))
+}
+
+/// Whether the app has been in `dir` before: it made something there, if only an empty
+/// `work_days/`.
 ///
-/// This makes a folder change non-destructive. Files that do not exist in the
-/// old location are skipped silently. Existing files in `new_dir` are
-/// overwritten so the old data always wins.
+/// # Errors
 ///
-/// Returns one error per data file or `work_days/` entry that could not be
-/// copied, so the caller can surface them to the user. The `cache/` folder is
-/// copied best-effort: a failed copy there is not reported, since the cache is
-/// refilled on the next API call. If `new_dir` cannot be created, the result
-/// is that single error and nothing is copied.
-pub fn migrate_data_files(old_dir: &Path, new_dir: &Path) -> Vec<StoreError> {
-    let mut errors: Vec<StoreError> = Vec::new();
+/// - Returns [`StoreError::Read`] when that cannot be told because the folder cannot be read.
+pub fn was_used(dir: &Path) -> Result<bool, StoreError> {
+    let names = names_in(dir).map_err(|source| StoreError::Read {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    Ok(names.iter().any(|name| is_own_name(name)))
+}
 
-    // Ensure the destination exists before attempting any copies.
-    if let Err(e) = super::io::create_dir(new_dir) {
-        errors.push(e);
-        return errors;
+/// The names of the files and folders in `dir`.
+fn names_in(dir: &Path) -> std::io::Result<Vec<String>> {
+    std::fs::read_dir(dir)?
+        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+        .collect()
+}
+
+/// Whether `a` and `b` are the same folder, also through a link or in another spelling.
+#[must_use]
+pub fn is_same_folder(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Whether `dir` holds data of this app: its settings, one of its stores or a month of work days.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Read`] when that cannot be told because the folder cannot be read.
+pub fn holds_data(dir: &Path) -> Result<bool, StoreError> {
+    let read = |path: &Path| {
+        let path = path.to_path_buf();
+        |source| StoreError::Read { path, source }
+    };
+    for name in FILES {
+        let file = dir.join(name);
+        if file.try_exists().map_err(read(&file))? {
+            return Ok(true);
+        }
+    }
+    Ok(month_files(&dir.join(WORK_DAYS))?
+        .iter()
+        .any(|file| file.extension().is_some_and(|ext| ext == "json")))
+}
+
+/// The files in the `work_days` folder `dir`; none when it does not exist.
+fn month_files(dir: &Path) -> Result<Vec<PathBuf>, StoreError> {
+    let read = |source| StoreError::Read {
+        path: dir.to_path_buf(),
+        source,
+    };
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(read(e)),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(read)?.path();
+        if path.is_file() && path.extension().is_none_or(|ext| ext != "tmp") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// What [`create_writable`] and the copies after it created, so that a move that fails later can take it back.
+#[derive(Debug, Default)]
+#[must_use = "a move that fails later has to call `undo`"]
+pub struct Copied {
+    files: Vec<PathBuf>,
+    folders: Vec<PathBuf>,
+}
+
+impl Copied {
+    /// Creates `dir`, remembering the folders that did not exist before.
+    fn create_dir(&mut self, dir: &Path) -> Result<(), StoreError> {
+        let new: Vec<PathBuf> = dir
+            .ancestors()
+            .take_while(|d| !d.exists())
+            .map(Path::to_path_buf)
+            .collect();
+        // Remembered first: a failure can leave some of them behind.
+        self.folders.extend(new.into_iter().rev());
+        io::create_dir(dir)
     }
 
-    let files = [
-        "favorites.json",
-        "templates.json",
-        "overtime_adjustments.json",
-        "project_budgets.json",
-        "team_settings.json",
-        "project_tracking_layout.json",
-    ];
-    for name in &files {
-        let src = old_dir.join(name);
-        let dst = new_dir.join(name);
-        if src.exists()
-            && let Err(source) = std::fs::copy(&src, &dst)
-        {
-            errors.push(StoreError::Copy {
-                from: src,
-                to: dst,
-                source,
+    /// Removes the copies and the folders created for them, as far as they are empty then. The
+    /// copies would count as data of their own when the user tries again.
+    pub fn undo(self) {
+        for file in self.files {
+            if let Err(e) = std::fs::remove_file(&file)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(path = %file.display(), error = %e, "could not remove a copied file");
+            }
+        }
+        for folder in self.folders.iter().rev() {
+            if let Err(e) = std::fs::remove_dir(folder) {
+                tracing::info!(path = %folder.display(), error = %e, "a new folder was kept");
+            }
+        }
+    }
+}
+
+/// Creates `dir` with its parents, if it does not exist, and checks that files can be created in
+/// it. What it returns takes the copies then.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Write`] when one of the two fails; new folders are removed again then.
+pub fn create_writable(dir: &Path) -> Result<Copied, StoreError> {
+    let mut created = Copied::default();
+    let result = created
+        .create_dir(dir)
+        .and_then(|()| io::check_writable(dir));
+    match result {
+        Ok(()) => Ok(created),
+        Err(e) => {
+            created.undo();
+            Err(e)
+        }
+    }
+}
+
+impl Copied {
+    /// Copies the data files from `old_dir` to `new_dir` and reads each copy back. Files that do
+    /// not exist in the old location are skipped, and so is `cache/`, which is downloaded again.
+    ///
+    /// # Errors
+    ///
+    /// - Returns every [`StoreError`] when a file could not be read or copied; what was copied is removed again then. A file that exists in `new_dir` is such an error, it is never overwritten.
+    pub fn add_data_files(
+        mut self,
+        old_dir: &Path,
+        new_dir: &Path,
+    ) -> Result<Self, Vec<StoreError>> {
+        let mut errors = Vec::new();
+        for name in FILES {
+            self.copy(&old_dir.join(name), &new_dir.join(name), &mut errors);
+        }
+        let new_months = new_dir.join(WORK_DAYS);
+        match month_files(&old_dir.join(WORK_DAYS)) {
+            Ok(files) if files.is_empty() => {}
+            Ok(files) => match self.create_dir(&new_months) {
+                Ok(()) => {
+                    for file in &files {
+                        let name = file.file_name().unwrap_or_default();
+                        self.copy(file, &new_months.join(name), &mut errors);
+                    }
+                }
+                Err(e) => errors.push(e),
+            },
+            Err(e) => errors.push(e),
+        }
+        if errors.is_empty() {
+            Ok(self)
+        } else {
+            self.undo();
+            Err(errors)
+        }
+    }
+
+    /// Copies one file if it exists; a failure is added to `errors`.
+    fn copy(&mut self, from: &Path, to: &Path, errors: &mut Vec<StoreError>) {
+        let failed = |source| StoreError::Copy {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+            source,
+        };
+        let data = match std::fs::read(from) {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => return errors.push(failed(e)),
+        };
+        if to.exists() {
+            return errors.push(failed(std::io::ErrorKind::AlreadyExists.into()));
+        }
+        if let Err(e) = io::write_bytes(to, &data) {
+            return errors.push(e);
+        }
+        self.files.push(to.to_path_buf());
+        if !std::fs::read(to).is_ok_and(|copy| copy == data) {
+            errors.push(StoreError::NotCopied {
+                path: to.to_path_buf(),
             });
         }
     }
-
-    // Copy the work_days/ directory recursively.
-    let src_wd = old_dir.join("work_days");
-    if src_wd.is_dir() {
-        let dst_wd = new_dir.join("work_days");
-        if let Err(e) = super::io::create_dir(&dst_wd) {
-            errors.push(e);
-        } else if let Ok(entries) = std::fs::read_dir(&src_wd) {
-            for entry in entries.flatten() {
-                let src_file = entry.path();
-                if src_file.is_file()
-                    && let Some(name) = src_file.file_name()
-                {
-                    let dst_file = dst_wd.join(name);
-                    if let Err(source) = std::fs::copy(&src_file, &dst_file) {
-                        errors.push(StoreError::Copy {
-                            from: src_file,
-                            to: dst_file,
-                            source,
-                        });
-                    }
-                }
-            }
-        }
-    }
-
-    // Copy the cache/ directory — best-effort, not reported as error since it
-    // is just a download cache that will be refreshed on next API call.
-    let src_cache = old_dir.join("cache");
-    if src_cache.is_dir() {
-        let dst_cache = new_dir.join("cache");
-        if std::fs::create_dir_all(&dst_cache).is_ok()
-            && let Ok(entries) = std::fs::read_dir(&src_cache)
-        {
-            for entry in entries.flatten() {
-                let src_file = entry.path();
-                if src_file.is_file()
-                    && let Some(name) = src_file.file_name()
-                {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "the cache is downloaded again on the next API call"
-                    )]
-                    let _ = std::fs::copy(&src_file, dst_cache.join(name));
-                }
-            }
-        }
-    }
-
-    errors
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn copy_data_files(old_dir: &Path, new_dir: &Path) -> Result<Copied, Vec<StoreError>> {
+        let created = create_writable(new_dir).map_err(|e| vec![e])?;
+        created.add_data_files(old_dir, new_dir)
+    }
+
+    fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// Also a folder where only the copy of a history is left.
     #[test]
-    fn copies_the_project_tracking_layout() {
+    fn a_copy_of_the_history_is_a_file_of_the_app() {
+        let tmp = tempfile::tempdir().unwrap();
+        let history = tmp.path().join("pensum_history.json");
+        write(&history, "{}");
+        let copy = crate::pensum_history::back_up(tmp.path()).unwrap();
+        assert!(copy.is_some());
+        std::fs::remove_file(history).unwrap();
+        assert!(was_used(tmp.path()).unwrap());
+        assert!(!is_used_otherwise(tmp.path()));
+    }
+
+    #[test]
+    fn copies_every_store_and_month() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("a").join("new"));
+        let names: Vec<PathBuf> = FILES
+            .iter()
+            .map(PathBuf::from)
+            .chain([Path::new(WORK_DAYS).join("2025-01.json")])
+            .collect();
+        for name in &names {
+            write(&old.join(name), &name.to_string_lossy());
+        }
+        let _copied = copy_data_files(&old, &new).unwrap();
+        for name in &names {
+            assert_eq!(
+                std::fs::read_to_string(new.join(name)).unwrap(),
+                name.to_string_lossy()
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_copy_overwrites_nothing_and_leaves_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("favorites.json"), "old");
+        write(&old.join("templates.json"), "old");
+        write(&new.join("templates.json"), "there");
+        let errors = copy_data_files(&old, &new).unwrap_err();
+        assert!(matches!(errors.as_slice(), [StoreError::Copy { .. }]));
+        assert!(!new.join("favorites.json").exists());
+        assert_eq!(
+            std::fs::read_to_string(new.join("templates.json")).unwrap(),
+            "there"
+        );
+    }
+
+    #[test]
+    fn undo_removes_the_copies_and_the_new_folders() {
         let tmp = tempfile::tempdir().unwrap();
         let old = tmp.path().join("old");
-        let new = tmp.path().join("new");
-        std::fs::create_dir_all(&old).unwrap();
-        std::fs::write(old.join("project_tracking_layout.json"), "{\"order\":[]}").unwrap();
-        assert!(migrate_data_files(&old, &new).is_empty());
-        assert_eq!(
-            std::fs::read_to_string(new.join("project_tracking_layout.json")).unwrap(),
-            "{\"order\":[]}"
-        );
+        write(&old.join(WORK_DAYS).join("2025-01.json"), "{}");
+        copy_data_files(&old, &tmp.path().join("a").join("b"))
+            .unwrap()
+            .undo();
+        assert!(!tmp.path().join("a").exists());
+        assert!(old.join(WORK_DAYS).join("2025-01.json").exists());
+    }
+
+    #[test]
+    fn a_month_or_a_store_is_data_and_other_files_are_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(!holds_data(&tmp.path().join("missing")).unwrap());
+        write(&tmp.path().join("notes.txt"), "x");
+        assert!(!holds_data(tmp.path()).unwrap());
+        for name in [
+            "settings.json",
+            "team_settings.json",
+            "work_days/2025-01.json",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            write(&dir.path().join(name), "{}");
+            assert!(holds_data(dir.path()).unwrap(), "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_the_same_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, tmp.path().join("link")).unwrap();
+        assert!(is_same_folder(&real, &tmp.path().join("link")));
+        assert!(!is_same_folder(&real, tmp.path()));
     }
 }

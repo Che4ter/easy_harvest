@@ -1,0 +1,183 @@
+//! What is in a data folder during the setup. A look writes nothing there.
+
+use std::path::{Path, PathBuf};
+
+use crate::app::carryover::FoundAdjustments;
+use crate::app::pensum::FoundHistory;
+use easy_harvest_core::state::settings::Settings;
+use easy_harvest_store::{NotTakenOver, migrate, settings as settings_file};
+
+/// What is in a data folder, as far as the setup has to know.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FolderState {
+    /// Nothing of this app; it may not exist yet.
+    Empty,
+    /// Files of this app, but no settings.
+    WithoutSettings,
+    /// `settings.json` is not whole.
+    HalfSettings,
+    /// `settings.json` or the folder cannot be read, for this reason.
+    Unreadable(String),
+    /// The chosen folder is missing.
+    NotThere,
+    /// Somebody has finished the setup here.
+    SetUp,
+}
+
+/// What is in `dir`, with the settings when they are there. Writes nothing, also when a file is
+/// damaged.
+fn state_of(dir: &Path) -> (FolderState, Option<Settings>) {
+    let state = match settings_file::read(dir) {
+        Ok(settings) => return (FolderState::SetUp, Some(settings)),
+        Err(NotTakenOver::Damaged(_)) => FolderState::HalfSettings,
+        Err(NotTakenOver::Unreadable(e)) => FolderState::Unreadable(e.to_string()),
+        Err(NotTakenOver::Missing) if !dir.exists() => FolderState::Empty,
+        Err(NotTakenOver::Missing) => match migrate::was_used(dir) {
+            Ok(true) => FolderState::WithoutSettings,
+            Ok(false) => FolderState::Empty,
+            Err(e) => FolderState::Unreadable(e.to_string()),
+        },
+    };
+    (state, None)
+}
+
+/// A folder to look into.
+pub(super) struct Place {
+    pub dir: PathBuf,
+    /// The user has chosen it before, so it has to be there.
+    pub is_chosen: bool,
+}
+
+impl Place {
+    /// Reads what is there and writes nothing.
+    pub(super) fn look(self) -> Look {
+        let (state, settings) = if self.is_chosen && !self.dir.is_dir() {
+            (FolderState::NotThere, None)
+        } else {
+            state_of(&self.dir)
+        };
+        Look {
+            state,
+            settings,
+            history: FoundHistory::read(&self.dir),
+            adjustments: FoundAdjustments::read(&self.dir),
+            dir: self.dir,
+        }
+    }
+}
+
+/// What a look into a folder has found.
+#[derive(Clone)]
+pub(crate) struct Look {
+    pub(super) dir: PathBuf,
+    pub(super) state: FolderState,
+    pub(super) settings: Option<Settings>,
+    pub(super) history: FoundHistory,
+    pub(super) adjustments: FoundAdjustments,
+}
+
+impl Look {
+    pub(super) fn failed(dir: PathBuf, why: &tokio::task::JoinError) -> Self {
+        tracing::warn!(error = %why, "the data folder was not looked at");
+        Self {
+            state: FolderState::Unreadable(why.to_string()),
+            settings: None,
+            history: FoundHistory::missing(),
+            adjustments: FoundAdjustments::missing(),
+            dir,
+        }
+    }
+}
+
+/// Leaves out what the files say.
+impl std::fmt::Debug for Look {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Look")
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How the user goes on with the folder on page 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum GoOn {
+    /// It is empty or set up already.
+    AsItIs,
+    /// Its settings are gone for good.
+    Anew,
+}
+
+/// The looks on their way. Only the last one counts.
+#[derive(Debug, Default)]
+pub(super) struct Looks {
+    last: u64,
+    pub is_waiting: bool,
+    /// The user has pressed a button of page 1 and goes on when the folder answers.
+    pub goes_on: Option<GoOn>,
+}
+
+impl Looks {
+    pub(super) fn start(&mut self) -> u64 {
+        self.last += 1;
+        self.is_waiting = true;
+        self.last
+    }
+
+    /// The answer of the last one is not wanted any more.
+    pub(super) fn forget(&mut self) {
+        self.is_waiting = false;
+        self.goes_on = None;
+    }
+
+    /// Whether the answer `number` is the one that is waited for; now it is there.
+    pub(super) fn is_over(&mut self, number: u64) -> bool {
+        self.is_waiting && number == self.last && std::mem::take(&mut self.is_waiting)
+    }
+}
+
+/// A folder without settings that the user sets up anew.
+#[derive(Debug)]
+pub(super) struct Anew {
+    dir: PathBuf,
+    /// It had a pensum history then.
+    has_history: bool,
+}
+
+impl Anew {
+    pub(super) fn of(look: &Look) -> Self {
+        Self {
+            dir: look.dir.clone(),
+            has_history: look.history.is_there(),
+        }
+    }
+
+    /// The history in `dir` is known.
+    pub(super) const fn with_history(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            has_history: true,
+        }
+    }
+
+    /// Whether the folder had a pensum history the user knew of.
+    pub(super) const fn has_history(&self) -> bool {
+        self.has_history
+    }
+
+    /// Whether `look` found the same folder, and no history the user did not know of.
+    pub(super) fn covers(&self, look: &Look) -> bool {
+        self.dir == look.dir && (self.has_history || !look.history.is_there())
+    }
+}
+
+/// What is in the folder of the start in place of settings; `None` when there are some, or when
+/// they cannot be read. `is_known` is false when the user may have chosen another folder.
+pub(in crate::app) fn unfinished(dir: &Path, is_known: bool) -> Option<FolderState> {
+    if is_known && !dir.is_dir() {
+        return Some(FolderState::NotThere);
+    }
+    match state_of(dir).0 {
+        FolderState::SetUp | FolderState::Unreadable(_) => None,
+        found => Some(found),
+    }
+}

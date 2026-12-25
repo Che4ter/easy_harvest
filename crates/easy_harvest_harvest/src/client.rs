@@ -8,28 +8,71 @@ use easy_harvest_core::models::{
     TimeEntriesResponse, TimeEntry, UpdateTimeEntry, User, UsersResponse,
 };
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_http::HttpClient;
 
+/// Why a call failed.
+///
+/// `Display` is what the user is shown, so it names no address and no user. A cause is
+/// left out of it too: the log gets it through `source()`.
 #[derive(Debug, thiserror::Error)]
 pub enum HarvestError {
-    #[error("HTTP error: {0}")]
-    Http(#[from] reqwest::Error),
+    /// The request got no whole answer. The address in the error has no query.
+    #[error("{}", easy_harvest_http::no_answer_text("Harvest", .0))]
+    Http(#[source] reqwest::Error),
     #[error("Authentication failed. Please check your API token and Account ID.")]
     Unauthorized,
     /// The response body is not kept: it could carry user data and must never
     /// reach a banner, a `Debug` print or the log.
-    #[error("API error ({status})")]
+    #[error("{}", status_text(*.status))]
     Api { status: u16 },
     #[error("Rate limited — retry after {retry_after_secs}s")]
     RateLimited { retry_after_secs: u64 },
     /// The token or account ID holds a character a header value cannot carry.
-    #[error("Invalid header value (non-ASCII character in token or account ID): {0}")]
+    #[error("Invalid header value (non-ASCII character in token or account ID)")]
     InvalidHeader(#[from] reqwest::header::InvalidHeaderValue),
+    /// The answer is not the expected JSON. Only the position is kept: the parser's text can
+    /// quote values from the body.
+    #[error("Harvest sent an answer the app cannot read (line {line}, column {column})")]
+    Unreadable { line: usize, column: usize },
+    #[error("Harvest sent more data than the app accepts")]
+    TooLarge,
+}
+
+impl From<reqwest::Error> for HarvestError {
+    /// Removes the query of the address: it names the user and the dates asked for.
+    fn from(e: reqwest::Error) -> Self {
+        Self::Http(easy_harvest_http::without_query(e))
+    }
+}
+
+fn status_text(status: u16) -> String {
+    match status {
+        403 => "Your Harvest account has no permission for this.".to_owned(),
+        500..=599 => format!("Harvest reports a problem on its side: error {status}."),
+        _ => format!("API error ({status})"),
+    }
+}
+
+impl HarvestError {
+    /// Whether a request that changes data may have been carried out although it failed: the
+    /// connection broke after it was opened, a server or gateway failed, or the answer could not
+    /// be read. `false` when Harvest refused the request or never received it.
+    #[must_use]
+    pub fn outcome_unknown(&self) -> bool {
+        match self {
+            Self::Http(e) => !easy_harvest_http::nothing_was_sent(e),
+            Self::Api { status } => *status >= 500,
+            Self::Unreadable { .. } | Self::TooLarge => true,
+            Self::Unauthorized | Self::RateLimited { .. } | Self::InvalidHeader(_) => false,
+        }
+    }
 }
 
 #[derive(Clone)]
 pub struct HarvestClient {
-    http: reqwest::Client,
+    http: HttpClient,
     base_url: String,
+    account_id: String,
 }
 
 /// Prints no fields: the HTTP client's default headers carry the API token.
@@ -42,16 +85,16 @@ impl std::fmt::Debug for HarvestClient {
 /// The whole-request limit of every Harvest call.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The limit for opening the connection (TCP and TLS); an unreachable host fails after this
-/// instead of after the whole-request limit.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The builder of every Harvest HTTP client. It follows no redirects: the API sends none, and
+/// following one would hand the body and account ID to another host.
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
+    easy_harvest_http::client_builder(REQUEST_TIMEOUT).redirect(reqwest::redirect::Policy::none())
+}
 
-/// The builder of every Harvest HTTP client: request and connect timeouts, HTTPS only.
-fn client_builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .timeout(REQUEST_TIMEOUT)
-        .connect_timeout(CONNECT_TIMEOUT)
-        .https_only(true)
+/// The builder for a stub server on this computer: plain HTTP, whatever proxy the computer has.
+#[cfg(any(test, feature = "test-utils"))]
+pub(crate) fn stub_builder() -> reqwest::ClientBuilder {
+    client_builder().https_only(false).no_proxy()
 }
 
 /// The longest wait on a 429 `Retry-After` before the next try. The value comes from the
@@ -66,11 +109,69 @@ fn retry_wait(retry_after_secs: u64) -> Duration {
     Duration::from_secs(retry_after_secs).min(MAX_RETRY_WAIT)
 }
 
+/// The largest answer read into memory. A full page holds 2000 entries of about 2 KB each, so
+/// this leaves room for long notes.
+const MAX_BODY_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The most pages one list call follows: 200,000 items at Harvest's page size, far above one
+/// user's or one project's history. The page count comes from the server.
+const MAX_PAGES: i64 = 100;
+
+/// The JSON body of `resp`, read up to `limit` bytes.
+pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
+    resp: reqwest::Response,
+    limit: u64,
+) -> Result<T, HarvestError> {
+    let body = easy_harvest_http::read_up_to(resp, limit)
+        .await?
+        .ok_or(HarvestError::TooLarge)?;
+    serde_json::from_slice(&body).map_err(|e| HarvestError::Unreadable {
+        line: e.line(),
+        column: e.column(),
+    })
+}
+
 /// The `Authorization` header, marked sensitive so `Debug` output omits it.
 fn authorization_header(token: &ApiToken) -> Result<HeaderValue, HarvestError> {
     let mut value = HeaderValue::from_str(&format!("Bearer {}", token.expose()))?;
     value.set_sensitive(true);
     Ok(value)
+}
+
+/// The headers of every request: the token and the name of the app.
+pub(crate) fn headers(token: &ApiToken) -> Result<HeaderMap, HarvestError> {
+    let app = HeaderValue::from_static(concat!("EasyHarvest/", env!("CARGO_PKG_VERSION")));
+    Ok(HeaderMap::from_iter([
+        (AUTHORIZATION, authorization_header(token)?),
+        (USER_AGENT, app),
+    ]))
+}
+
+/// `response` if it has the status of a success.
+pub(crate) fn check_response(
+    response: reqwest::Response,
+) -> Result<reqwest::Response, HarvestError> {
+    let status = response.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(HarvestError::Unauthorized);
+    }
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        let retry_after = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(5);
+        return Err(HarvestError::RateLimited {
+            retry_after_secs: retry_wait(retry_after).as_secs(),
+        });
+    }
+    if !status.is_success() {
+        return Err(HarvestError::Api {
+            status: status.as_u16(),
+        });
+    }
+    Ok(response)
 }
 
 impl HarvestClient {
@@ -84,7 +185,7 @@ impl HarvestClient {
     /// - [`HarvestError::InvalidHeader`] if `token` or `account_id` is not a valid HTTP header value.
     /// - [`HarvestError::Http`] if the HTTP client cannot be built.
     pub fn new(token: &ApiToken, account_id: &str) -> Result<Self, HarvestError> {
-        Self::with_builder(token, account_id, client_builder())
+        Self::with_builder(token, account_id, client_builder)
     }
 
     /// A client for a plain-HTTP stub server at `base_url`, for tests only: the one client
@@ -99,65 +200,45 @@ impl HarvestClient {
         account_id: &str,
         base_url: &str,
     ) -> Result<Self, HarvestError> {
-        Ok(
-            Self::with_builder(token, account_id, client_builder().https_only(false))?
-                .with_base_url(base_url),
-        )
+        Ok(Self::with_builder(token, account_id, stub_builder)?.with_base_url(base_url))
     }
 
     fn with_builder(
         token: &ApiToken,
         account_id: &str,
-        builder: reqwest::ClientBuilder,
+        builder: impl Fn() -> reqwest::ClientBuilder + Send + Sync + 'static,
     ) -> Result<Self, HarvestError> {
-        let mut headers = HeaderMap::new();
-        headers.insert(AUTHORIZATION, authorization_header(token)?);
+        let mut headers = headers(token)?;
         headers.insert("Harvest-Account-Id", HeaderValue::from_str(account_id)?);
-        headers.insert(
-            USER_AGENT,
-            HeaderValue::from_static(concat!("EasyHarvest/", env!("CARGO_PKG_VERSION"))),
-        );
         Ok(Self {
-            http: builder.default_headers(headers).build()?,
+            http: HttpClient::new(move || builder().default_headers(headers.clone()))?,
             base_url: "https://api.harvestapp.com/v2".to_owned(),
+            account_id: account_id.to_owned(),
         })
+    }
+
+    /// The account every request goes to.
+    #[must_use]
+    pub fn account_id(&self) -> &str {
+        &self.account_id
     }
 
     /// Point the client at another base URL. The client still accepts HTTPS only; a test
     /// against a plain-HTTP stub uses `for_stub`.
+    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
-    pub fn with_base_url(mut self, base_url: &str) -> Self {
+    pub(crate) fn with_base_url(mut self, base_url: &str) -> Self {
         base_url.clone_into(&mut self.base_url);
         self
     }
 
-    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        self.http
-            .request(method, format!("{}{path}", self.base_url))
-    }
-
-    fn check_response(response: reqwest::Response) -> Result<reqwest::Response, HarvestError> {
-        let status = response.status();
-        if status == reqwest::StatusCode::UNAUTHORIZED {
-            return Err(HarvestError::Unauthorized);
-        }
-        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            let retry_after = response
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(5);
-            return Err(HarvestError::RateLimited {
-                retry_after_secs: retry_wait(retry_after).as_secs(),
-            });
-        }
-        if !status.is_success() {
-            return Err(HarvestError::Api {
-                status: status.as_u16(),
-            });
-        }
-        Ok(response)
+    fn request(
+        &self,
+        http: &reqwest::Client,
+        method: reqwest::Method,
+        path: &str,
+    ) -> reqwest::RequestBuilder {
+        http.request(method, format!("{}{path}", self.base_url))
     }
 
     /// Send a request with automatic retry on 429 (rate limit).
@@ -165,12 +246,12 @@ impl HarvestClient {
     /// most [`MAX_RETRY_WAIT`].
     async fn send_with_retry(
         &self,
-        build: impl Fn() -> reqwest::RequestBuilder,
+        request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, HarvestError> {
         const MAX_RETRIES: u32 = 3;
         for attempt in 0..=MAX_RETRIES {
-            let resp = build().send().await?;
-            match Self::check_response(resp) {
+            let resp = self.http.send(&request).await?;
+            match check_response(resp) {
                 Ok(resp) => return Ok(resp),
                 // Sleep and retry only when retries remain.
                 Err(HarvestError::RateLimited { retry_after_secs }) if attempt < MAX_RETRIES => {
@@ -191,15 +272,16 @@ impl HarvestClient {
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     pub async fn get_current_user(&self) -> Result<User, HarvestError> {
         let resp = self
-            .send_with_retry(|| self.request(reqwest::Method::GET, "/users/me"))
+            .send_with_retry(|http| self.request(http, reqwest::Method::GET, "/users/me"))
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     // --- Time Entries ---
@@ -214,8 +296,8 @@ impl HarvestClient {
         page: Option<i64>,
     ) -> Result<TimeEntriesResponse, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                let mut req = self.request(reqwest::Method::GET, "/time_entries");
+            .send_with_retry(|http| {
+                let mut req = self.request(http, reqwest::Method::GET, "/time_entries");
                 if let Some(uid) = user_id {
                     req = req.query(&[("user_id", &uid.to_string())]);
                 }
@@ -237,31 +319,31 @@ impl HarvestClient {
                 req
             })
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
-    /// Fetch all time entries for a date range, handling pagination.
+    /// Fetch all time entries of `user_id` for a date range, handling pagination.
     ///
-    /// Pass `user_id: Some(id)` to restrict results to a single user.  This is
-    /// required when the caller has a manager role; without it the Harvest API
-    /// returns entries for every member of the managed projects.
+    /// The user is required: without it the Harvest API returns the entries of every
+    /// member of the projects a manager manages.
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     /// - The first failing page ends the call and its error is returned.
     pub async fn list_all_time_entries(
         &self,
-        user_id: Option<i64>,
+        user_id: i64,
         from: &str,
         to: &str,
     ) -> Result<Vec<TimeEntry>, HarvestError> {
         paginate_all(|page| async move {
             let resp = self
-                .list_time_entries(user_id, Some(from), Some(to), None, None, Some(page))
+                .list_time_entries(Some(user_id), Some(from), Some(to), None, None, Some(page))
                 .await?;
             Ok((resp.time_entries, resp.total_pages))
         })
@@ -272,39 +354,42 @@ impl HarvestClient {
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     pub async fn running_entry(&self, user_id: i64) -> Result<Option<TimeEntry>, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                self.request(reqwest::Method::GET, "/time_entries")
+            .send_with_retry(|http| {
+                self.request(http, reqwest::Method::GET, "/time_entries")
                     .query(&[("is_running", "true"), ("user_id", &user_id.to_string())])
             })
             .await?;
-        let body: TimeEntriesResponse = resp.json().await?;
+        let body: TimeEntriesResponse = read_json(resp, MAX_BODY_BYTES).await?;
         Ok(body.time_entries.into_iter().next())
     }
 
     /// Fetch every time entry (of all users) booked on `project_id`,
-    /// optionally starting at `from` (`YYYY-MM-DD`). Handles pagination.
+    /// optionally from `from` up to and including `to` (`YYYY-MM-DD`). Handles pagination.
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     /// - The first failing page ends the call and its error is returned.
     pub async fn list_all_project_time_entries(
         &self,
         project_id: i64,
         from: Option<&str>,
+        to: Option<&str>,
     ) -> Result<Vec<TimeEntry>, HarvestError> {
         paginate_all(|page| async move {
             let resp = self
-                .list_time_entries(None, from, None, None, Some(project_id), Some(page))
+                .list_time_entries(None, from, to, None, Some(project_id), Some(page))
                 .await?;
             Ok((resp.time_entries, resp.total_pages))
         })
@@ -316,10 +401,11 @@ impl HarvestClient {
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     /// - The first failing page ends the call and its error is returned.
     pub async fn list_unsubmitted_time_entries(
         &self,
@@ -346,43 +432,45 @@ impl HarvestClient {
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     pub async fn create_time_entry(
         &self,
         entry: &CreateTimeEntry,
     ) -> Result<TimeEntry, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                self.request(reqwest::Method::POST, "/time_entries")
+            .send_with_retry(|http| {
+                self.request(http, reqwest::Method::POST, "/time_entries")
                     .json(entry)
             })
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Update the time entry `id`.
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     pub async fn update_time_entry(
         &self,
         id: i64,
         entry: &UpdateTimeEntry,
     ) -> Result<TimeEntry, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                self.request(reqwest::Method::PATCH, &format!("/time_entries/{id}"))
+            .send_with_retry(|http| {
+                self.request(http, reqwest::Method::PATCH, &format!("/time_entries/{id}"))
                     .json(entry)
             })
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Delete the time entry `id`.
@@ -394,8 +482,12 @@ impl HarvestClient {
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
     pub async fn delete_time_entry(&self, id: i64) -> Result<(), HarvestError> {
-        self.send_with_retry(|| {
-            self.request(reqwest::Method::DELETE, &format!("/time_entries/{id}"))
+        self.send_with_retry(|http| {
+            self.request(
+                http,
+                reqwest::Method::DELETE,
+                &format!("/time_entries/{id}"),
+            )
         })
         .await?;
         Ok(())
@@ -406,37 +498,44 @@ impl HarvestClient {
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     pub async fn restart_timer(&self, id: i64) -> Result<TimeEntry, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
+            .send_with_retry(|http| {
                 self.request(
+                    http,
                     reqwest::Method::PATCH,
                     &format!("/time_entries/{id}/restart"),
                 )
             })
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Stop the running timer on a time entry.
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     pub async fn stop_timer(&self, id: i64) -> Result<TimeEntry, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                self.request(reqwest::Method::PATCH, &format!("/time_entries/{id}/stop"))
+            .send_with_retry(|http| {
+                self.request(
+                    http,
+                    reqwest::Method::PATCH,
+                    &format!("/time_entries/{id}/stop"),
+                )
             })
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     // --- Company ---
@@ -445,15 +544,15 @@ impl HarvestClient {
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status (for example 403 for a non-admin account)
     pub async fn get_company(&self) -> Result<Company, HarvestError> {
         let resp = self
-            .send_with_retry(|| self.request(reqwest::Method::GET, "/company"))
+            .send_with_retry(|http| self.request(http, reqwest::Method::GET, "/company"))
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     // --- Project Assignments (projects assigned to current user) ---
@@ -463,25 +562,27 @@ impl HarvestClient {
         page: Option<i64>,
     ) -> Result<ProjectAssignmentsResponse, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                let mut req = self.request(reqwest::Method::GET, "/users/me/project_assignments");
+            .send_with_retry(|http| {
+                let mut req =
+                    self.request(http, reqwest::Method::GET, "/users/me/project_assignments");
                 if let Some(page) = page {
                     req = req.query(&[("page", &page.to_string())]);
                 }
                 req
             })
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Fetch all project assignments for the current user, handling pagination.
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     /// - The first failing page ends the call and its error is returned.
     pub async fn list_all_my_project_assignments(
         &self,
@@ -500,9 +601,9 @@ impl HarvestClient {
         page: Option<i64>,
     ) -> Result<ProjectBudgetReportResponse, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
+            .send_with_retry(|http| {
                 let mut req = self
-                    .request(reqwest::Method::GET, "/reports/project_budget")
+                    .request(http, reqwest::Method::GET, "/reports/project_budget")
                     .query(&[("is_active", "true")]);
                 if let Some(page) = page {
                     req = req.query(&[("page", &page.to_string())]);
@@ -510,17 +611,18 @@ impl HarvestClient {
                 req
             })
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Fetch the budget report of all active projects, handling pagination.
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     /// - The first failing page ends the call and its error is returned.
     pub async fn list_all_project_budget_reports(
         &self,
@@ -538,8 +640,9 @@ impl HarvestClient {
         page: Option<i64>,
     ) -> Result<TaskAssignmentsResponse, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
+            .send_with_retry(|http| {
                 let mut req = self.request(
+                    http,
                     reqwest::Method::GET,
                     &format!("/projects/{project_id}/task_assignments"),
                 );
@@ -549,17 +652,18 @@ impl HarvestClient {
                 req
             })
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Fetch all task assignments (with budgets) of a project, handling pagination.
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     /// - The first failing page ends the call and its error is returned.
     pub async fn list_all_project_task_assignments(
         &self,
@@ -578,15 +682,15 @@ impl HarvestClient {
 
     async fn list_users(&self, page: Option<i64>) -> Result<UsersResponse, HarvestError> {
         let resp = self
-            .send_with_retry(|| {
-                let mut req = self.request(reqwest::Method::GET, "/users");
+            .send_with_retry(|http| {
+                let mut req = self.request(http, reqwest::Method::GET, "/users");
                 if let Some(page) = page {
                     req = req.query(&[("page", &page.to_string())]);
                 }
                 req
             })
             .await?;
-        Ok(resp.json().await?)
+        read_json(resp, MAX_BODY_BYTES).await
     }
 
     /// Fetch every user in the company directory, handling pagination.
@@ -595,10 +699,11 @@ impl HarvestClient {
     ///
     /// # Errors
     ///
-    /// - [`HarvestError::Http`] if the request fails (connection, timeout) or the response body is not the expected JSON
+    /// - [`HarvestError::Http`] if the request fails (connection, timeout)
     /// - [`HarvestError::Unauthorized`] if Harvest answers 401
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
+    /// - [`HarvestError::Unreadable`] or [`HarvestError::TooLarge`] if the answer is not the expected JSON or too long
     /// - The first failing page ends the call and its error is returned.
     pub async fn list_all_users(&self) -> Result<Vec<User>, HarvestError> {
         paginate_all(|page| async move {
@@ -614,7 +719,8 @@ impl HarvestClient {
 /// `fetch_page` is called with 1-based page numbers and must return the
 /// page's items along with the total page count reported by the API;
 /// shared by every `list_all_*` method so the "loop until `page >=
-/// total_pages`" logic exists in exactly one place.
+/// total_pages`" logic exists in exactly one place. More than [`MAX_PAGES`]
+/// pages is an error, never a shortened list.
 ///
 /// Callers deliberately omit `per_page`: Harvest's default is always its
 /// maximum (currently 2000), and an out-of-range value is rejected with a
@@ -629,6 +735,9 @@ where
     let mut page = 1;
     loop {
         let (items, total_pages) = fetch_page(page).await?;
+        if total_pages > MAX_PAGES {
+            return Err(HarvestError::TooLarge);
+        }
         all.extend(items);
         if page >= total_pages {
             break;
@@ -651,6 +760,126 @@ mod tests {
             HarvestError::Api { status: 422 }.to_string(),
             "API error (422)"
         );
+    }
+
+    /// The error of a request for the entries of user 47114711 to `url`.
+    async fn failed_request(url: &str, timeout: Duration) -> HarvestError {
+        let builder = move || stub_builder().timeout(timeout);
+        HarvestClient::with_builder(&ApiToken::new("tok"), "1", builder)
+            .unwrap()
+            .with_base_url(url)
+            .list_all_time_entries(47_114_711, "2025-01-01", "2025-12-31")
+            .await
+            .unwrap_err()
+    }
+
+    /// The user is told what happened; the address stays for the log, without the user in it.
+    #[tokio::test]
+    async fn a_request_without_an_answer_is_told_in_plain_words() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let closing = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let [silent_url, closing_url] =
+            [&silent, &closing].map(|l| format!("http://{}", l.local_addr().unwrap()));
+        std::thread::spawn(move || {
+            use std::io::Read;
+            for mut stream in closing.incoming().flatten() {
+                drop(stream.read(&mut [0_u8; 1024]));
+            }
+        });
+        let long = Duration::from_secs(20);
+        let short = Duration::from_millis(50);
+        for (url, timeout, text) in [
+            (
+                "http://127.0.0.1:9",
+                long,
+                "Harvest cannot be reached. Check your internet connection, VPN or proxy.",
+            ),
+            (&silent_url, short, "Harvest did not answer in time."),
+            (&closing_url, long, "The connection to Harvest broke off."),
+        ] {
+            let e = failed_request(url, timeout).await;
+            assert_eq!(e.to_string(), text);
+            let cause = std::error::Error::source(&e).unwrap().to_string();
+            assert!(cause.contains("/time_entries"), "{cause}");
+            for known in [cause, format!("{e:?}")] {
+                assert!(!known.contains("47114711"), "{known}");
+                assert!(!known.contains("2025-01-01"), "{known}");
+            }
+        }
+    }
+
+    /// The bookings that reach a server which hangs up on every connection, when the app books one
+    /// entry at `<scheme>://` this server.
+    async fn attempts_to_book(scheme: &str) -> usize {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("{scheme}://{}", listener.local_addr().unwrap());
+        let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = std::sync::Arc::clone(&connections);
+        std::thread::spawn(move || {
+            use std::io::Read;
+            for mut stream in listener.incoming().flatten() {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(stream.read(&mut [0_u8; 4096]));
+            }
+        });
+        let entry = CreateTimeEntry {
+            project_id: 1,
+            task_id: 1,
+            spent_date: "2026-12-23".to_owned(),
+            hours: None,
+            notes: None,
+        };
+        HarvestClient::with_builder(&ApiToken::new("tok"), "1", stub_builder)
+            .unwrap()
+            .with_base_url(&url)
+            .create_time_entry(&entry)
+            .await
+            .unwrap_err();
+        connections.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Without TLS the entry is sent and Harvest may have saved it; with TLS the connection
+    /// fails before anything is sent.
+    #[tokio::test]
+    async fn a_booking_is_tried_again_only_while_nothing_was_sent() {
+        assert_eq!(attempts_to_book("https").await, 2);
+        assert_eq!(attempts_to_book("http").await, 1);
+    }
+
+    #[test]
+    fn a_refusal_and_a_failure_of_harvest_have_their_own_texts() {
+        let text = |status| HarvestError::Api { status }.to_string();
+        assert_eq!(
+            text(403),
+            "Your Harvest account has no permission for this."
+        );
+        for status in [500, 503, 599] {
+            assert_eq!(
+                text(status),
+                format!("Harvest reports a problem on its side: error {status}.")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_endless_page_count_ends_with_an_error() {
+        let mut asked = 0;
+        let result = paginate_all(|_| {
+            asked += 1;
+            async { Ok((vec![1], i64::MAX)) }
+        })
+        .await;
+        assert!(matches!(result, Err(HarvestError::TooLarge)), "{result:?}");
+        assert_eq!(asked, 1);
+    }
+
+    #[test]
+    fn only_a_refusal_proves_that_nothing_was_saved() {
+        assert!(HarvestError::Api { status: 502 }.outcome_unknown());
+        let unreadable = HarvestError::Unreadable { line: 1, column: 1 };
+        assert!(unreadable.outcome_unknown());
+        assert!(!HarvestError::Api { status: 422 }.outcome_unknown());
+        assert!(!HarvestError::Unauthorized.outcome_unknown());
     }
 
     /// RSSEC-09: an unreachable host fails after the connect limit, not the request limit.
@@ -706,11 +935,11 @@ mod tests {
         });
         let client = HarvestClient::for_stub(&ApiToken::new("tok"), "1", &url).unwrap();
         let response = client
-            .request(reqwest::Method::GET, "/users/me")
-            .send()
+            .http
+            .send(|http| client.request(http, reqwest::Method::GET, "/users/me"))
             .await
             .unwrap();
-        match HarvestClient::check_response(response) {
+        match check_response(response) {
             Err(HarvestError::RateLimited { retry_after_secs }) => {
                 assert_eq!(retry_after_secs, MAX_RETRY_WAIT.as_secs());
             }

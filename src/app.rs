@@ -1,97 +1,139 @@
-use iced::widget::{Space, button, container, row, text};
-use iced::{self, Color, Element, Subscription, Task, Theme, font, keyboard, window};
+use iced::{self, Element, Subscription, Task, keyboard, window};
 
-use crate::ui::{
-    ACCENT, BACKGROUND, DANGER, SUCCESS, TEXT_PRIMARY, billable_view, day_view,
-    project_tracking_view, settings_view, stats_view, team_view, vacation_view,
-};
 use easy_harvest_core::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, UpdateTimeEntry};
 use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::favorites::{Favorites, ProjectOption};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest_core::state::settings::{Settings, UpdateChannel};
+use easy_harvest_core::state::pensum_history::ComputedCarryover;
+use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::templates::{TemplateChoice, Templates};
-#[cfg(not(target_os = "macos"))]
-use easy_harvest_core::state::work_day::WorkPhase;
-use easy_harvest_core::stats::{HolidayStats, YearBalance};
+use easy_harvest_core::stats::YearBalance;
 use easy_harvest_core::time::{Date, LocalDateTime, Timestamp, Zone};
 use easy_harvest_harvest::client::HarvestClient;
-use easy_harvest_platform::autostart;
-use easy_harvest_store::bootstrap::BootstrapConfig;
+use easy_harvest_platform::{autostart, tray};
+use easy_harvest_store::bootstrap::{BootstrapConfig, company_folder};
 use easy_harvest_store::persistence::WorkDayStore;
-use easy_harvest_store::settings::SettingsFile;
+use easy_harvest_store::{Seen, Tracked};
+#[cfg(test)]
+use easy_harvest_update::installation::Installation;
 use easy_harvest_update::installer::{InstallError, UpdateAssets};
 use easy_harvest_update::release::Channel;
+use std::collections::HashMap;
 
-/// Log an error and return the text to show the user.
-///
-/// Logs with `%e` only: `Display` already holds the cause, so the source chain
-/// would write it twice. A `StoreError` adds the file it was working on as the
-/// `path` field, which `Display` leaves out. Never pass a value that holds a
-/// secret or a response body.
-pub(crate) fn report(e: &(dyn std::error::Error + 'static)) -> String {
-    let path = e
-        .downcast_ref::<easy_harvest_store::StoreError>()
-        .and_then(easy_harvest_store::StoreError::path);
-    if let Some(path) = path {
-        tracing::error!(error = %e, path = %path.display(), "operation failed");
-    } else {
-        tracing::error!(error = %e, "operation failed");
-    }
-    e.to_string()
-}
-
+mod account;
+mod adjustments;
 mod assignments;
+mod banner;
 mod billable;
+mod booked_hours;
+mod bookings;
+mod budget_form;
+mod carryover;
+mod carryover_form;
 mod clock;
+mod connect;
+mod data_folder;
+mod deletion;
+#[cfg(test)]
+mod drawn;
+mod empty_years;
 mod entries;
+mod entry_save;
+#[cfg(test)]
+mod gallery;
+#[cfg(test)]
+mod harvest_stub;
+mod late_booking;
+mod leaving;
+mod load;
+mod managed_budgets;
 mod midnight;
+mod pensum;
+mod pensum_follow_up;
+mod person;
+mod profile;
+mod project_choice;
+mod project_search;
 mod project_tracking;
+mod read_only;
+mod report;
 mod running_timer;
 mod settings;
 mod settings_save;
+mod setup;
+mod startup;
 mod stats;
+mod stores;
 mod subscription;
 
-pub use clock::{Clock, system_now};
+pub(crate) use banner::{Notices, Topic};
+pub(crate) use clock::Clock;
+pub use clock::system_now;
 mod tasks;
 mod team;
 mod unsubmitted_warning;
 mod update;
 mod update_check;
 mod vacation;
+mod vacation_booking;
+mod vacation_task;
 mod view;
+mod web_address;
 mod work_day;
 mod work_day_edit;
 mod work_day_save;
 
-pub use billable::BillableMsg;
-pub use billable::{BillablePageState, BillableSummary};
-pub use entries::EntryForm;
-pub use entries::EntryMsg;
+pub(crate) use account::AccountRequest;
+pub(crate) use adjustments::{AdjustmentList, AdjustmentMsg, OvertimeAdjustmentForm};
+pub(crate) use assignments::AssignmentsLoad;
+pub(crate) use billable::{BillableMsg, BillablePageState, BillableSummary};
+pub(crate) use booked_hours::BookingState;
+pub(crate) use bookings::{BookingsMsg, BookingsPageState, Period, PersonChoice, Whose};
+pub(crate) use budget_form::BudgetForm;
+use connect::Hosts;
+pub(crate) use connect::{ConnectForm, TOKEN_INPUT_ID};
+pub(crate) use connect::{ConnectMsg, CurrentUserInfo};
 pub(crate) use entries::template_choice_message;
-pub use midnight::MidnightState;
-pub use project_tracking::ProjectTrackingMsg;
-pub use project_tracking::{
-    BudgetForm, BudgetSummary, DragState, ProjectTrackingPageState, SplitState,
+pub(crate) use entries::{EntryForm, EntryMsg};
+pub(crate) use entry_save::SaveError;
+pub(crate) use leaving::{Change, LeavingMsg};
+pub(crate) use load::Load;
+pub(crate) use managed_budgets::ManagedLoad;
+pub(crate) use midnight::MidnightState;
+pub(crate) use pensum::{ExtraVacationForm, ListedPensum, PensumEffect, PensumForm};
+pub(crate) use pensum::{ExtraVacationMsg, ListEntry, PensumMsg, PensumState, Row as PensumRow};
+pub(crate) use pensum_follow_up::{CorrectionStep, Group};
+pub(crate) use person::Person;
+pub(crate) use profile::percentage_text;
+pub(crate) use project_choice::{Offered, project_label, project_name};
+pub(crate) use project_tracking::{
+    BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };
-pub(crate) use project_tracking::{budget_preview, managed_card_title, visible_and_hidden_cards};
-pub use running_timer::RunningSince;
-pub use settings::SettingsMsg;
-pub use settings::{
-    SavedNotices, SettingsFormState, TemplateFormState, ValidatedCarryover, ValidatedProfile,
+pub(crate) use project_tracking::{budget_preview, managed_card_title};
+pub(crate) use report::{full_text, report, without_full_stop};
+pub(crate) use running_timer::RunningSince;
+pub(crate) use settings::SettingsMsg;
+pub(crate) use settings::{SettingsFormState, TemplateFormState, ValidatedProfile};
+pub(crate) use settings_save::SettingsWrites;
+pub(crate) use setup::SetupMsg;
+use setup::SetupState;
+pub(crate) use setup::{FolderState, Preview, SetupStep, StartField, VacationTask, Work};
+pub(crate) use setup::{Since, TaskChoice};
+#[cfg(test)]
+use startup::StartupStores;
+use startup::{
+    initial_settings_form, join_notices, load_credentials, load_start, load_startup_stores,
 };
-pub use settings_save::SettingsWrites;
-pub use stats::OvertimeAdjustmentForm;
-pub use stats::StatsMsg;
-pub use team::{TeamMemberForm, TeamMemberStats, TeamMsg, TeamPageState};
-pub use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
-pub use update::DatePickerState;
-pub use update::NavMsg;
-pub use vacation::VacationMsg;
-pub use vacation::{VacationForm, VacationPageState, VacationSummary};
-pub use work_day::WorkDayMsg;
-pub use work_day_edit::WorkDayEditState;
+pub(crate) use stats::{StatsMsg, StatsPageState, YearError};
+use subscription::TrayLink;
+pub(crate) use team::{TeamMsg, TeamPageState};
+pub(crate) use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
+pub(crate) use update::{DatePickerState, NavMsg};
+pub(crate) use update_check::{UpdateCheck, UpdateSchedule, UpdateState};
+pub(crate) use vacation::{VacationForm, VacationMsg, VacationPageState, VacationSummary};
+pub(crate) use vacation_task::{SETTINGS_PAGE_ID, VACATION_TASK_SEARCH_ID};
+pub(crate) use work_day::WorkDayMsg;
+pub(crate) use work_day_edit::WorkDayEditState;
 
 #[cfg(test)]
 mod tests;
@@ -99,71 +141,34 @@ mod tests;
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Page {
+pub(crate) enum Page {
     Settings,
     Day,
     Stats,
     Vacation,
     Billable,
     ProjectTracking,
+    Bookings,
     Team,
 }
-
-// ── Update state ─────────────────────────────────────────────────────────────
-
-#[derive(Debug)]
-pub enum UpdateState {
-    /// No known-newer version (either not checked yet, or check found none).
-    Idle,
-    /// A newer version is available. `assets` is `None` on platforms without
-    /// a self-update binary (macOS) — banner shows the manual link only.
-    Available {
-        tag: String,
-        assets: Option<UpdateAssets>,
-    },
-    Downloading {
-        assets: UpdateAssets,
-    },
-    Installing {
-        assets: UpdateAssets,
-    },
-    /// Download, verification, or install failed before the binary was
-    /// replaced. The "Update now" button stays live to retry.
-    Failed {
-        reason: String,
-        assets: UpdateAssets,
-    },
-    /// The binary was replaced successfully, but relaunching the new
-    /// process failed. No retry — the download is already done and the
-    /// binary is already updated; the user just needs to start it by hand.
-    InstalledNeedsManualRestart(String),
-}
-
-// ── Sub-state structs ────────────────────────────────────────────────────────
-// Moved to their domain modules:
-//   EntryForm          → entries.rs
-//   VacationForm etc.  → vacation.rs
-//   BillablePageState  → billable.rs
-//   SettingsFormState   → settings.rs
-//   WorkDayEditState   → work_day_edit.rs
-//   DatePickerState    → update.rs
 
 // ── Message ───────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub enum Message {
-    // Font loading
-    FontLoaded(Result<(), font::Error>),
-
+pub(crate) enum Message {
     // Navigation / Date picker
     Nav(NavMsg),
 
     // Tray
     TrayToggle,
     TrayReady,
+    /// No icon, and none will come.
     TrayUnavailable,
+    /// The desktop shows no icons at the moment.
+    TrayHidden,
     TrayMenuRefreshed,
     QuitApp,
+    Leaving(LeavingMsg),
 
     // Entries / Timer
     Entry(Box<EntryMsg>),
@@ -173,9 +178,13 @@ pub enum Message {
 
     // Settings
     Settings(SettingsMsg),
+    Connect(ConnectMsg),
+    Setup(SetupMsg),
 
     // Stats
     Stats(StatsMsg),
+    /// The overtime adjustments of one person.
+    Adjustment(Person, AdjustmentMsg),
 
     // Vacation
     Vacation(VacationMsg),
@@ -185,9 +194,21 @@ pub enum Message {
 
     // Project Tracking
     ProjectTracking(ProjectTrackingMsg),
+    Bookings(BookingsMsg),
 
     // Team
     Team(TeamMsg),
+
+    // Pensum history
+    Pensum(PensumMsg),
+    ExtraVacation(ExtraVacationMsg),
+
+    /// The carryovers of a person by the year they go into, with the number of the job.
+    CarryoverComputed(
+        Person,
+        u64,
+        Result<std::collections::BTreeMap<i32, ComputedCarryover>, String>,
+    ),
 
     // Unsubmitted-weeks warning
     Unsubmitted(UnsubmittedMsg),
@@ -201,13 +222,19 @@ pub enum Message {
     WindowCloseRequested(window::Id),
 
     // Current user — fetched on startup so we can filter time-entry requests
+    /// A load needs the user id first.
+    LoadProfile,
     CurrentUserLoaded(Result<CurrentUserInfo, String>),
+    /// The answer to the request of this kind with this number.
+    Answer(AccountRequest, u64, Box<Message>),
+    /// What came of a change in Harvest, in the account with this number.
+    OfAccount(u64, Box<Message>),
 
-    // Update check — Some((tag, assets)); assets is None on platforms
-    // without a self-update binary (macOS).
-    UpdateCheckResult(Channel, Option<(String, Option<UpdateAssets>)>),
+    // How the release check on this channel ended.
+    UpdateCheckResult(Channel, UpdateCheck),
     TestVersionsToggled(bool),
-    // Open the GitHub releases page in the default browser
+    NoticeClosed(banner::Notice),
+    // Open the page of the offered release on GitHub in the default browser
     OpenReleases,
     // User clicked "Update now" (valid from Available or Failed states)
     StartUpdate,
@@ -217,31 +244,50 @@ pub enum Message {
     // spawned and this process should now quit.
     UpdateInstalled(Result<(), InstallError>),
 
+    /// A window was drawn, reported until the first one was.
+    WindowDrawn,
+
     // Focus
     TabPressed {
         shift: bool,
     },
 }
 
-/// Result of resolving `/v2/users/me` — just the fields the app acts on.
-#[derive(Debug, Clone)]
-pub struct CurrentUserInfo {
-    pub id: i64,
-    pub is_admin: bool,
-}
-
 // ── App state ─────────────────────────────────────────────────────────────────
 
 /// Whether the main window is shown and whether a tray icon can bring it back.
 #[derive(Debug, Clone, Copy)]
-pub struct WindowState {
+pub(crate) struct WindowState {
     /// The tray icon exists, so closing the window hides it instead of quitting.
     pub tray_available: bool,
     /// The window is on screen; the clock tick runs faster while it is.
     pub visible: bool,
+    /// The app may bring its window to the front. Wayland leaves that to the user: `winit`
+    /// ignores it there and writes a warning, so a covered window stays covered.
+    pub can_come_to_front: bool,
 }
 
-pub struct EasyHarvest {
+/// Decided by the same variables as in `winit`, which makes the window.
+fn runs_on_wayland() -> bool {
+    let is_set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    cfg!(target_os = "linux")
+        && ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+            .into_iter()
+            .any(is_set)
+}
+
+impl WindowState {
+    /// Assumes that the tray works where there is one, until its subscription says otherwise.
+    fn at_start(has_tray: bool) -> Self {
+        Self {
+            tray_available: has_tray,
+            visible: true,
+            can_come_to_front: !runs_on_wayland(),
+        }
+    }
+}
+
+pub(crate) struct EasyHarvest {
     pub page: Page,
     /// Source of the current time; `now` and `now_stamp` are refreshed from it
     /// at the top of every `update`.
@@ -253,6 +299,8 @@ pub struct EasyHarvest {
     /// The clock's time zone as of the current message; durations and offsets use it.
     pub zone: Zone,
     pub settings: Settings,
+    /// What `settings.json` held when it was last read or written; a save writes the difference.
+    pub settings_seen: Seen,
     /// Whether settings saves may write `settings.json` (not after an unreadable startup load).
     pub settings_writes: SettingsWrites,
     pub client: Option<HarvestClient>,
@@ -262,56 +310,47 @@ pub struct EasyHarvest {
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
     pub harvest_user_id: Option<i64>,
+    /// Requests to stop when the user logs out or changes the account.
+    account_requests: Box<account::AccountRequests>,
     /// Whether the authenticated account has Harvest Administrator access.
     /// Resolved from `/v2/users/me` on each connect; not persisted, since it
     /// depends on the live token rather than a saved preference.
     pub harvest_user_is_admin: bool,
     pub assignments: Vec<ProjectAssignment>,
-    pub favorites: Favorites,
+    /// Whether `assignments` is what Harvest answered.
+    pub assignments_load: AssignmentsLoad,
+    pub favorites: Tracked<Favorites>,
     pub current_date: Date,
     pub entries: Vec<TimeEntry>,
+    /// The day `entries` are the answer for; without entries the page says whether it is the shown one.
+    day_loaded: Option<Date>,
     pub entry_form: Option<EntryForm>,
-    pub pending_delete: Option<i64>,
+    /// Request numbers and the age of the running entry's hours.
+    pub booking: BookingState,
     pub work_day_store: WorkDayStore,
-    pub year_balance: Option<YearBalance>,
-    pub holiday_stats: Option<HolidayStats>,
-    pub month_summaries: Option<Vec<easy_harvest_core::stats::MonthSummary>>,
-    pub loading: bool,
-    pub error_banner: Option<String>,
+    pub(crate) notices: Notices,
     /// Token storage problem (e.g. the token is only held for this session).
-    /// Shown above `error_banner` and kept across page changes; cleared by a
+    /// Shown above the red banner and kept across page changes; cleared by a
     /// successful token save or Disconnect.
     pub token_notice: Option<String>,
+    /// The advice after a plaintext file with a token was found; stays until the user closes it.
+    pub old_token_notice: Option<String>,
     /// `Some(harvest_user_id)` of the `TeamMember` currently being viewed
     /// read-only via the Team tab's "Impersonate" button; `None` when the
     /// team lead is viewing their own data (the normal state).
     pub impersonating: Option<i64>,
 
-    // Generation counters — prevent stale async results from overwriting fresh data
-    pub entries_gen: u64,
     /// A Harvest timer running since an earlier day, shown on today's view.
     pub running_since: Option<RunningSince>,
-    pub assignments_gen: u64,
-    pub vacation_gen: u64,
-    pub billable_gen: u64,
-    pub stats_gen: u64,
-    pub project_tracking_gen: u64,
-    /// Generation for managed project budget loads; separate from
-    /// `project_tracking_gen` so year switches (which reload manual entries)
-    /// don't drop managed results. Lives here, not on the Projects page
-    /// state, so it keeps counting when that state is rebuilt (disconnect,
-    /// data folder change) and stale in-flight results can't match.
-    pub managed_budgets_gen: u64,
-    /// Bumped whenever the personal carryover-sync chain is restarted from
-    /// scratch (`CarryoverReset`/`SaveProfile` with a changed first work
-    /// day). A stale `CarryoverSyncLoaded` from an earlier, superseded chain
-    /// carries the gen it was launched with and is discarded on mismatch —
-    /// otherwise it can silently reinsert a value the newer chain already
-    /// purged, and the chain never revisits that year again.
-    pub carryover_sync_gen: u64,
+    /// Numbers the bookings looked for after a pensum change. Here, not on the pensum state, so
+    /// that it goes on when that state is built again and no late answer can match.
+    follow_up_gen: u64,
+    carryover_jobs: carryover::CarryoverJobs,
 
     // Sub-states
     pub settings_form: SettingsFormState,
+    pub(crate) connect: ConnectForm,
+    hosts: Hosts,
     pub template_form: TemplateFormState,
     pub work_day_edit: WorkDayEditState,
     /// Last-seen date and whether a midnight split is pending.
@@ -319,72 +358,65 @@ pub struct EasyHarvest {
     pub vacation: VacationPageState,
     pub billable: BillablePageState,
     pub project_tracking: ProjectTrackingPageState,
-    pub team_settings: easy_harvest_core::state::team::TeamSettings,
+    pub bookings: Box<BookingsPageState>,
+    pub team_settings: Tracked<easy_harvest_core::state::team::TeamSettings>,
     pub team: TeamPageState,
+    /// The pensum history of the user and the team members, with their computed carryover.
+    pub pensum: PensumState,
     pub date_picker: DatePickerState,
 
     pub window_id: Option<window::Id>,
     pub window: WindowState,
+    leaving: Box<leaving::Leaving>,
     pub update_state: UpdateState,
+    pub update_schedule: UpdateSchedule,
 
     /// Past weeks with unsubmitted time, oldest first (last successful check).
     pub unsubmitted_weeks: Vec<easy_harvest_core::unsubmitted::UnsubmittedWeek>,
     /// When the last check was started — throttles window-reopen checks.
     pub unsubmitted_checked_at: Option<std::time::Instant>,
-    /// ✕ pressed this session; deliberately not persisted.
+    /// × pressed this session; deliberately not persisted.
     pub unsubmitted_dismissed: bool,
 
-    /// 0 = data-folder step, 1 = credentials step (first-run wizard only).
-    pub wizard_step: u8,
+    pub(crate) setup: Box<SetupState>,
 
     // Templates
-    pub templates: Templates,
+    pub templates: Tracked<Templates>,
     /// Searchable "More" list for templates past the visible chips.  Rebuilt
     /// by `refresh_template_overflow` whenever `templates` changes.
     pub template_overflow: iced::widget::combo_box::State<TemplateChoice>,
 
     // Overtime tab
-    pub overtime_year: i32,
-    pub overtime_adjustments: OvertimeAdjustmentStore,
-    pub overtime_adj_form: Option<OvertimeAdjustmentForm>,
+    pub stats: StatsPageState,
+    pub overtime_adjustments: Tracked<OvertimeAdjustmentStore>,
+    /// The open forms, one per person.
+    pub adjustment_forms: HashMap<Person, OvertimeAdjustmentForm>,
 
     // Cached computations
     pub cached_project_options: Vec<ProjectOption>,
     pub cached_expected_hours: f64,
 
-    // Tray phase — shared with the tray thread so the context menu is phase-aware
-    #[cfg(not(target_os = "macos"))]
-    pub tray_phase: std::sync::Arc<std::sync::Mutex<WorkPhase>>,
-    #[cfg(not(target_os = "macos"))]
-    pub tray_update_notify: std::sync::Arc<tokio::sync::Notify>,
-}
-
-// ── Theme ─────────────────────────────────────────────────────────────────────
-
-fn app_theme() -> Theme {
-    Theme::custom(
-        "EasyHarvest".to_string(),
-        iced::theme::Palette {
-            background: BACKGROUND,
-            text: TEXT_PRIMARY,
-            primary: ACCENT,
-            success: SUCCESS,
-            warning: ACCENT,
-            danger: DANGER,
-        },
-    )
+    /// `None` on a system without a tray.
+    pub tray: Option<TrayLink>,
 }
 
 // ── Run ───────────────────────────────────────────────────────────────────────
 
+/// The Inter weights the app uses.
+const FONTS: [&[u8]; 2] = [
+    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+];
+
 fn window_settings() -> window::Settings {
     window::Settings {
         size: iced::Size::new(520.0, 720.0),
+        // Narrower, the rows of the pensum list in the settings run over their card.
+        min_size: Some(iced::Size::new(480.0, 480.0)),
         resizable: true,
         decorations: true,
-        // Intercept close on Linux/Windows so the tray can keep the process
-        // (and tray icon) alive when the window is closed.
-        exit_on_close_request: cfg!(target_os = "macos"),
+        // The app decides: iced would close the window, but a daemon goes on without one.
+        exit_on_close_request: false,
         icon: window_icon(),
         ..Default::default()
     }
@@ -400,38 +432,26 @@ fn window_title(_state: &EasyHarvest, _window: window::Id) -> String {
     "Easy Harvest".to_string()
 }
 
-fn window_theme(_state: &EasyHarvest, _window: window::Id) -> Theme {
-    app_theme()
-}
-
-/// Run the application until its last window closes.
+/// Run the application until its last window closes. `no_guard` is why a second running copy
+/// cannot be noticed, for the log.
 ///
 /// # Errors
 ///
 /// - Returns the [`iced::Error`] if the runtime or the window system cannot be started.
-pub fn run() -> iced::Result {
+pub fn run(no_guard: Option<String>) -> iced::Result {
     // Use `daemon` instead of `application` so the process (and tray icon)
     // stays alive when the window is closed.  The initial window is opened
     // manually inside `EasyHarvest::new`.
-    iced::daemon(EasyHarvest::new, EasyHarvest::update, EasyHarvest::view)
+    let [regular, medium] = FONTS;
+    let boot = move || EasyHarvest::new(no_guard.as_deref());
+    iced::daemon(boot, EasyHarvest::update, EasyHarvest::view)
         .title(window_title)
-        .theme(window_theme)
-        .font(include_bytes!("../assets/fonts/Inter-Regular.ttf").as_slice())
-        .font(include_bytes!("../assets/fonts/Inter-Medium.ttf").as_slice())
+        .theme(view::window_theme)
+        .font(regular)
+        .font(medium)
+        .default_font(view::DEFAULT_FONT)
         .subscription(EasyHarvest::subscription)
         .run()
-}
-
-/// Re-registers the autostart entry with the current executable path, so the registry key stays
-/// correct if the binary is ever renamed or moved.
-/// A no-op on other platforms.
-fn refresh_autostart_entry() {
-    #[cfg(target_os = "windows")]
-    if autostart::is_enabled()
-        && let Err(e) = autostart::enable()
-    {
-        tracing::warn!(error = %e, "could not refresh the autostart entry");
-    }
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
@@ -446,191 +466,37 @@ impl std::fmt::Debug for EasyHarvest {
     }
 }
 
-/// The stores read from the data directory at start-up, with the one banner
-/// naming the backups of every corrupt file found.
-struct StartupStores {
-    settings: Settings,
-    settings_writes: SettingsWrites,
-    work_day_store: WorkDayStore,
-    favorites: Favorites,
-    templates: Templates,
-    project_tracking: ProjectTrackingPageState,
-    overtime_adjustments: OvertimeAdjustmentStore,
-    team_settings: easy_harvest_core::state::team::TeamSettings,
-    banner: Option<String>,
-}
-
-/// Add `banner` to the error banner on a new line, keeping what is there.
-pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
-    *slot = Some(match slot.take() {
-        Some(earlier) => format!("{earlier}\n{banner}"),
-        None => banner,
-    });
-}
-
-/// Append the corrupt-file report for `corrupt` to the error banner, if any.
-pub(crate) fn append_corrupt_banner(
-    slot: &mut Option<String>,
-    corrupt: impl IntoIterator<Item = easy_harvest_store::io::CorruptFile>,
-) {
-    let corrupt: Vec<_> = corrupt.into_iter().collect();
-    if let Some(banner) = easy_harvest_store::io::corrupt_banner(&corrupt) {
-        append_banner(slot, banner);
-    }
-}
-
-/// Load every start-up store below the bootstrap's data directory, record
-/// today as the first day of splitting, then run the midnight split on the
-/// loaded work days at `now` in `zone`. The first day of splitting is saved
-/// only when `settings.json` was read; a missing file gets it with the
-/// wizard's save, and an unreadable or corrupt file is never written here.
-/// `bootstrap_corrupt` is the report of the bootstrap load, which happens
-/// before this (it reads the OS config directory, not the data directory).
-/// `autostart_enabled` is the OS autostart state the settings page shows.
-fn load_startup_stores(
-    bootstrap: &BootstrapConfig,
-    bootstrap_corrupt: Option<easy_harvest_store::io::CorruptFile>,
-    (now, zone): (Timestamp, &Zone),
-    autostart_enabled: bool,
-) -> StartupStores {
-    let today = zone.local(now).date();
-    let mut corrupt = Vec::new();
-    corrupt.extend(bootstrap_corrupt);
-    let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
-    settings.autostart = autostart_enabled;
-    let found = matches!(file, SettingsFile::Found);
-    let settings_writes = SettingsWrites::after(&file);
-    let mut notices = None;
-    match file {
-        SettingsFile::Found | SettingsFile::Missing => {}
-        SettingsFile::Corrupt(c) => corrupt.push(c),
-        SettingsFile::Unreadable(e) => {
-            append_banner(&mut notices, format!("Failed to read settings: {e}"));
-        }
-    }
-    if settings.mark_split_since(today)
-        && found
-        && let Err(e) = easy_harvest_store::settings::save(&settings)
-    {
-        append_banner(&mut notices, format!("Failed to save settings: {e}"));
-    }
-    let (mut work_day_store, c) =
-        WorkDayStore::load(&settings.data_dir, today.year(), today.month());
-    corrupt.extend(c);
-    let (favorites, c) = easy_harvest_store::favorites::load(&settings.data_dir);
-    corrupt.extend(c);
-    let (templates, c) = easy_harvest_store::templates::load(&settings.data_dir);
-    corrupt.extend(c);
-    let (project_tracking, c) =
-        ProjectTrackingPageState::new(&settings.data_dir, today.year(), today);
-    corrupt.extend(c);
-    let (overtime_adjustments, c) =
-        easy_harvest_store::overtime_adjustments::load(&settings.data_dir);
-    corrupt.extend(c);
-    let (team_settings, c) = easy_harvest_store::team::load(&settings.data_dir);
-    corrupt.extend(c);
-    let split = midnight::split_at_startup(&settings, &mut work_day_store, now, zone, &mut corrupt);
-    let mut banner = easy_harvest_store::io::corrupt_banner(&corrupt);
-    for notice in [notices, split].into_iter().flatten() {
-        append_banner(&mut banner, notice);
-    }
-    StartupStores {
-        settings,
-        settings_writes,
-        work_day_store,
-        favorites,
-        templates,
-        project_tracking,
-        overtime_adjustments,
-        team_settings,
-        banner,
-    }
-}
-
-/// The OS credential store and the token loaded from it. Migrates a legacy
-/// plaintext token file; the load is applied by `apply_token_load` (with no
-/// token the Settings page opens).
-fn load_credentials(
-    data_dir: &std::path::Path,
-) -> (
-    Box<dyn easy_harvest_store::token::CredentialStore>,
-    easy_harvest_store::token::TokenLoad,
-) {
-    let credentials: Box<dyn easy_harvest_store::token::CredentialStore> =
-        Box::new(easy_harvest_store::token::OsKeyring);
-    let loaded = easy_harvest_store::token::load(&*credentials, data_dir);
-    (credentials, loaded)
-}
-
-/// The start-up banner: the corrupt-file report and the logging notice, if any.
-fn join_notices(banner: Option<String>, logging_notice: Option<&str>) -> Option<String> {
-    match (banner, logging_notice) {
-        (Some(banner), Some(notice)) => Some(format!("{banner} {notice}")),
-        (Some(text), None) => Some(text),
-        (None, notice) => notice.map(str::to_owned),
-    }
-}
-
-/// Settings-page inputs prefilled from the loaded settings.
-fn initial_settings_form(settings: &Settings, today: Date) -> SettingsFormState {
-    let init_data_dir = settings.data_dir.display().to_string();
-    let init_weekly = settings.total_weekly_hours.to_string();
-    let init_pct = format!("{:.1}", settings.work_percentage * 100.0);
-    let init_holidays = settings.total_holiday_days_per_year.to_string();
-    let init_first_work_day = settings
-        .first_work_day
-        .map_or_default(easy_harvest_core::time::Date::swiss);
-    let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
-    SettingsFormState {
-        weekly_hours_input: init_weekly,
-        percentage_input: init_pct,
-        holidays_input: init_holidays,
-        first_work_day_input: init_first_work_day,
-        holiday_view_year: today.year(),
-        data_dir_input: init_data_dir,
-        web_address_input: init_web_address,
-        ..SettingsFormState::new(today.year())
-    }
-}
-
 impl EasyHarvest {
-    /// Re-read the clock; called at the top of every `update`. The task moves
-    /// the day view when midnight passed while it showed the previous day.
-    pub(super) fn refresh_now(&mut self) -> Task<Message> {
+    /// Re-read the clock; called at the top of every `update`. Returns the date before a forward
+    /// date change.
+    pub(super) fn refresh_now(&mut self) -> Option<Date> {
+        let had_zone = !self.zone.is_unknown();
         (self.now_stamp, self.zone, self.now) = self.clock.read();
+        if had_zone {
+            startup::log_unknown_zone(&self.zone);
+        }
         self.on_clock_read()
     }
 
-    pub(crate) fn new() -> (Self, Task<Message>) {
+    pub(crate) fn new(no_guard: Option<&str>) -> (Self, Task<Message>) {
         #[cfg(debug_assertions)]
         let t0 = std::time::Instant::now();
-        let (bootstrap, boot_corrupt) = BootstrapConfig::load();
-        let mut logging = crate::logging::Logging::start(&bootstrap.data_dir);
-        // After logging starts, so a failed refresh reaches the log.
-        refresh_autostart_entry();
+        let pointer = BootstrapConfig::config_path();
+        let is_chosen = pointer.exists();
+        let (bootstrap, boot_problem) = BootstrapConfig::load();
         let (now_stamp, zone, now) = Clock::System.read();
+        let mut logging = startup::start_log(&bootstrap.data_dir, no_guard, &zone);
         let today = now.date();
         let at = (now_stamp, &zone);
-        let StartupStores {
-            settings,
-            settings_writes,
-            work_day_store,
-            favorites,
-            templates,
-            project_tracking,
-            overtime_adjustments,
-            team_settings,
-            banner: startup_banner,
-        } = load_startup_stores(&bootstrap, boot_corrupt, at, autostart::is_enabled());
+        let autostart = autostart::is_enabled();
+        let (stores, start) = load_start(&bootstrap, boot_problem, at, autostart, is_chosen);
+        let settings = stores.settings;
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
-        let (credentials, loaded_token) = load_credentials(&settings.data_dir);
+        let (credentials, loaded_token) = load_credentials(&settings.data_dir, &start);
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
-
-        #[cfg(not(target_os = "macos"))]
-        let initial_tray_phase = work_day_store.get_or_default(today).phase();
 
         let mut state = Self {
             page: Page::Settings,
@@ -638,76 +504,66 @@ impl EasyHarvest {
             now,
             now_stamp,
             zone,
-            // Both borrow `settings`, so they come before it moves in.
-            error_banner: join_notices(startup_banner, logging.check_data_dir(&settings.data_dir)),
-            settings_form: initial_settings_form(&settings, today),
+            // They borrow `settings`, so they come before it moves in.
+            notices: join_notices(stores.notices, logging.check_data_dir(&settings.data_dir)),
+            settings_form: initial_settings_form(&settings, today, &logging),
+            update_schedule: UpdateSchedule::new(&settings, now_stamp),
+            connect: ConnectForm::new(&settings.account_id),
+            hosts: Hosts::Harvest,
             settings,
-            settings_writes,
+            settings_seen: stores.settings_seen,
+            settings_writes: stores.settings_writes,
             client: None,
             credentials,
             harvest_user_id: None,
+            account_requests: Box::default(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
-            favorites,
+            assignments_load: AssignmentsLoad::Waiting,
+            favorites: stores.favorites,
             current_date: today,
             entries: Vec::new(),
+            day_loaded: None,
             entry_form: None,
-            pending_delete: None,
-            work_day_store,
-            year_balance: None,
-            holiday_stats: None,
-            month_summaries: None,
-            loading: false,
+            booking: BookingState::new(now_stamp),
+            work_day_store: stores.work_day_store,
             token_notice: None,
+            old_token_notice: None,
             impersonating: None,
-            entries_gen: 0,
             running_since: None,
-            assignments_gen: 0,
-            vacation_gen: 0,
-            billable_gen: 0,
-            stats_gen: 0,
-            project_tracking_gen: 0,
-            managed_budgets_gen: 0,
-            carryover_sync_gen: 0,
+            follow_up_gen: 0,
+            carryover_jobs: carryover::CarryoverJobs::default(),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
-            midnight: MidnightState::new(today),
+            midnight: MidnightState::after_startup(today, stores.split_days),
             vacation: VacationPageState::new(today.year()),
             date_picker: DatePickerState::new(today),
             billable: BillablePageState::new(today.year()),
-            project_tracking,
-            team_settings,
+            bookings: Box::default(),
+            project_tracking: stores.project_tracking,
+            team_settings: stores.team_settings,
+            pensum: stores.pensum,
             team: TeamPageState::new(),
             window_id: None,
+            leaving: Box::default(),
             update_state: UpdateState::Idle,
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
-            // Optimistically assume the tray works on Linux/Windows; set to false
-            // only if the tray subscription reports a spawn failure.
-            window: WindowState {
-                tray_available: cfg!(not(target_os = "macos")),
-                visible: true,
-            },
-            // Skip the data-folder step if the user has already configured it.
-            wizard_step: u8::from(BootstrapConfig::config_path().exists()),
-            overtime_year: today.year(),
-            overtime_adjustments,
-            overtime_adj_form: None,
-            templates,
+            window: WindowState::at_start(tray::EXISTS),
+            setup: SetupState::new(pointer, company_folder()),
+            stats: StatsPageState::new(today.year()),
+            overtime_adjustments: stores.overtime_adjustments,
+            adjustment_forms: HashMap::new(),
+            templates: stores.templates,
             template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
-            #[cfg(not(target_os = "macos"))]
-            tray_phase: std::sync::Arc::new(std::sync::Mutex::new(initial_tray_phase)),
-            #[cfg(not(target_os = "macos"))]
-            tray_update_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
+            tray: tray::EXISTS.then(TrayLink::default),
         };
 
-        state.apply_token_load(loaded_token);
-        let initial_page = state.page.clone();
-
-        let task = state.open_window_and_start_load(&initial_page);
+        state.begin(start, loaded_token);
+        let task = state.open_window_and_start_load();
 
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
@@ -715,8 +571,8 @@ impl EasyHarvest {
         (state, task)
     }
 
-    /// Open the first window and queue the startup loads for `initial_page`.
-    fn open_window_and_start_load(&mut self, initial_page: &Page) -> Task<Message> {
+    /// Open the first window and queue the startup loads of the first page.
+    fn open_window_and_start_load(&mut self) -> Task<Message> {
         self.refresh_template_overflow();
         // Open the initial window.  With `iced::daemon` windows must be opened
         // manually; the daemon does not create one automatically.
@@ -724,27 +580,31 @@ impl EasyHarvest {
         let (win_id, open_task) = window::open(window_settings());
         self.window_id = Some(win_id);
 
-        let update_task = EasyHarvest::check_for_update_task(Channel::from_setting(
-            self.settings.update_channel == UpdateChannel::Test,
-        ));
-        if *initial_page == Page::Day {
-            self.loading = true;
+        let update_task = self.check_for_update();
+        if self.page == Page::Day {
+            let user_task = self.load_profile(account::Wait::Shown);
             Task::batch([
-                self.load_current_user_task(),
+                user_task,
                 open_task.map(|id| Message::WindowIdReceived(Some(id))),
                 update_task,
             ])
         } else {
+            let resume = if self.is_setup_open() {
+                self.resume_setup()
+            } else {
+                Task::none()
+            };
             Task::batch([
                 open_task.map(|id| Message::WindowIdReceived(Some(id))),
                 update_task,
+                resume,
             ])
         }
     }
 
     /// Replaces the templates (load, data-folder change, disconnect) and
     /// rebuilds the overflow list.
-    pub(crate) fn set_templates(&mut self, templates: Templates) {
+    pub(crate) fn set_templates(&mut self, templates: Tracked<Templates>) {
         self.templates = templates;
         self.refresh_template_overflow();
     }
@@ -759,35 +619,17 @@ impl EasyHarvest {
     /// `None` both when not impersonating and when `self.impersonating`
     /// points at an id no longer present in the roster (defensive; the
     /// Team tab only ever dispatches `ImpersonationStart` with a live id).
-    pub fn impersonated_member(&self) -> Option<&easy_harvest_core::state::team::TeamMember> {
+    pub(crate) fn impersonated_member(
+        &self,
+    ) -> Option<&easy_harvest_core::state::team::TeamMember> {
         self.impersonating
             .and_then(|id| self.team_settings.member(id))
     }
 
-    /// Whose Harvest data a user-scoped fetch targets: the impersonated
-    /// member when impersonating, otherwise the signed-in user. Used by
-    /// `load_entries_task` and `load_vacation_task` in `tasks.rs` (Stats
-    /// resolves this independently via `impersonated_member()`, since it
-    /// needs the whole `TeamMember`, not just the id). Lives here (next to
-    /// `impersonated_member`) and is unit-tested directly — its call sites
-    /// sit behind a `client.is_none()` early return that no unit test can
-    /// get past.
+    /// Whose Harvest data the Day, Overtime and Vacation pages show: the impersonated
+    /// member's when impersonating, otherwise the signed-in user's.
     fn effective_user_id(&self) -> Option<i64> {
         self.impersonating.or(self.harvest_user_id)
-    }
-
-    /// Apply the token loaded at startup: build the client, pick the first
-    /// page and keep any storage problem as the token notice.
-    fn apply_token_load(&mut self, loaded: easy_harvest_store::token::TokenLoad) {
-        self.token_notice = loaded.notice();
-        self.client = loaded
-            .token
-            .and_then(|t| HarvestClient::new(&t, &self.settings.account_id).ok());
-        self.page = if self.client.is_some() && !self.settings.account_id.is_empty() {
-            Page::Day
-        } else {
-            Page::Settings
-        };
     }
 
     /// Construct a minimal `EasyHarvest` for unit tests.
@@ -805,54 +647,56 @@ impl EasyHarvest {
             ..Default::default()
         };
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
-        let overtime_adjustments = easy_harvest_store::overtime_adjustments::load(data_dir).0;
-        let team_settings = easy_harvest_store::team::load(data_dir).0;
+        let overtime_adjustments = Tracked::<OvertimeAdjustmentStore>::load(data_dir).0;
+        let team_settings =
+            Tracked::<easy_harvest_core::state::team::TeamSettings>::load(data_dir).0;
         // 2025-01-15 12:00:00 UTC.
         let now_stamp = Timestamp::from_unix_seconds(1_736_942_400).unwrap();
         let clock = Clock::Fixed(now_stamp);
         let zone = clock.zone();
+        let program = Installation::at(data_dir.join("program").join("easy_harvest"));
+        let update_schedule = UpdateSchedule::of(Some(program), &settings, now_stamp);
         let mut state = Self {
             page: Page::Day,
             now: zone.local(now_stamp),
             clock,
             now_stamp,
             zone,
+            settings_seen: easy_harvest_store::settings::seen(&settings),
+            pensum: PensumState::load(&settings, true),
             settings,
             settings_writes: SettingsWrites::Allowed,
             client: None,
             credentials: Box::new(easy_harvest_store::token::fake::MemoryStore::default()),
             harvest_user_id: None,
+            account_requests: Box::default(),
             harvest_user_is_admin: false,
             assignments: Vec::new(),
-            favorites: Favorites::default(),
+            assignments_load: AssignmentsLoad::Waiting,
+            favorites: Tracked::default(),
             current_date: today,
             entries: Vec::new(),
+            day_loaded: None,
             entry_form: None,
-            pending_delete: None,
+            booking: BookingState::new(now_stamp),
             work_day_store,
-            year_balance: None,
-            holiday_stats: None,
-            month_summaries: None,
-            loading: false,
-            error_banner: None,
+            notices: Notices::default(),
             token_notice: None,
+            old_token_notice: None,
             impersonating: None,
-            entries_gen: 0,
             running_since: None,
-            assignments_gen: 0,
-            vacation_gen: 0,
-            billable_gen: 0,
-            stats_gen: 0,
-            project_tracking_gen: 0,
-            managed_budgets_gen: 0,
-            carryover_sync_gen: 0,
+            follow_up_gen: 0,
+            carryover_jobs: carryover::CarryoverJobs::default(),
             settings_form: SettingsFormState::new(today.year()),
+            connect: ConnectForm::default(),
+            hosts: Hosts::Stub(harvest_stub::NOBODY.to_owned()),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
             midnight: MidnightState::new(today),
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
-            project_tracking: ProjectTrackingPageState::new(data_dir, today.year(), today).0,
+            bookings: Box::default(),
+            project_tracking: ProjectTrackingPageState::new(data_dir, today.year()).0,
             team_settings,
             team: TeamPageState::new(),
             date_picker: DatePickerState::new(today),
@@ -860,25 +704,26 @@ impl EasyHarvest {
             window: WindowState {
                 tray_available: false,
                 visible: false,
+                can_come_to_front: true,
             },
+            leaving: Box::default(),
             update_state: UpdateState::Idle,
+            update_schedule,
             unsubmitted_weeks: Vec::new(),
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
-            wizard_step: 1,
-            overtime_year: today.year(),
+            setup: SetupState::new(data_dir.join("config").join("bootstrap.json"), None),
+            stats: StatsPageState::new(today.year()),
             overtime_adjustments,
-            overtime_adj_form: None,
-            templates: Templates::default(),
+            adjustment_forms: HashMap::new(),
+            templates: Tracked::default(),
             template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
             cached_expected_hours: 0.0,
-            #[cfg(not(target_os = "macos"))]
-            tray_phase: std::sync::Arc::new(std::sync::Mutex::new(WorkPhase::default())),
-            #[cfg(not(target_os = "macos"))]
-            tray_update_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
+            tray: Some(TrayLink::default()),
         };
         state.recompute_expected_hours();
+        state.sync_tray_phase();
         state
     }
 }

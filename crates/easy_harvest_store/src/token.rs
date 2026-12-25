@@ -9,7 +9,7 @@ use easy_harvest_core::secret::ApiToken;
 
 const SERVICE: &str = "easy_harvest";
 const USER: &str = "harvest_api_token";
-const LEGACY_FILE: &str = "harvest_token";
+pub(crate) const LEGACY_FILE: &str = "harvest_token";
 
 /// The single credential entry holding the Harvest API token.
 pub trait CredentialStore {
@@ -122,6 +122,17 @@ const KEYRING_HINT: &str = "";
 pub struct TokenLoad {
     pub token: Option<ApiToken>,
     pub problems: Vec<TokenStoreError>,
+    /// The plaintext file of an older version, if there was one with a token.
+    pub old_file: Option<OldFile>,
+}
+
+/// What came of the token in the plaintext file of an older version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OldFile {
+    /// It is the token in use now.
+    TakenOver,
+    /// The credential store had one already, or the file could not be read.
+    NotUsed,
 }
 
 impl TokenLoad {
@@ -138,6 +149,30 @@ impl TokenLoad {
                 .join(" "),
         )
     }
+
+    /// What the user is told about the plaintext file of an older version. Copies of it may be out
+    /// of the app's reach, so only a new token helps.
+    pub fn old_file_notice(&self) -> Option<String> {
+        let has = |is_it: fn(&TokenStoreError) -> bool| self.problems.iter().any(is_it);
+        // What became of the token or the file is left out where it would be false; the problem
+        // has a notice of its own.
+        let (found, outcome) = match self.old_file? {
+            OldFile::TakenOver => (
+                "Your Harvest token was stored as plain text in the data folder by an older version.",
+                (!has(|p| matches!(p, TokenStoreError::NotSaved(_))))
+                    .then_some(" It is now in the system's credential store."),
+            ),
+            OldFile::NotUsed => (
+                "An older version stored a Harvest token as plain text in the data folder.",
+                (!has(|p| matches!(p, TokenStoreError::LegacyFileNotRemoved(..))))
+                    .then_some(" The file has been deleted."),
+            ),
+        };
+        Some(format!(
+            "{found}{} Copies may remain in the sync history of the folder: create a new token in Harvest and delete the old one.",
+            outcome.unwrap_or_default()
+        ))
+    }
 }
 
 /// Load the API token from the credential store.
@@ -150,6 +185,14 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
     let mut problems = Vec::new();
     let stored = store.get();
     let legacy = take_legacy_file(data_dir, &mut problems);
+    let is_unreadable = problems
+        .iter()
+        .any(|p| matches!(p, TokenStoreError::LegacyFileUnreadable(..)));
+    let old_file = match (&legacy, &stored) {
+        (Some(_), Err(_)) => Some(OldFile::TakenOver),
+        (Some(_), Ok(_)) => Some(OldFile::NotUsed),
+        (None, _) => is_unreadable.then_some(OldFile::NotUsed),
+    };
     let token = match stored {
         Ok(token) => Some(token),
         // The keyring read error is dropped when a legacy token exists: the
@@ -169,7 +212,26 @@ pub fn load(store: &dyn CredentialStore, data_dir: &Path) -> TokenLoad {
             }
         }
     };
-    TokenLoad { token, problems }
+    TokenLoad {
+        token,
+        problems,
+        old_file,
+    }
+}
+
+/// The API token of the credential store alone: the data folder is not looked at, so a plaintext
+/// file there stays until [`load`].
+pub fn load_stored(store: &dyn CredentialStore) -> TokenLoad {
+    let (token, problems) = match store.get() {
+        Ok(token) => (Some(token), Vec::new()),
+        Err(keyring::Error::NoEntry) => (None, Vec::new()),
+        Err(e) => (None, vec![TokenStoreError::NotLoaded(e)]),
+    };
+    TokenLoad {
+        token,
+        problems,
+        old_file: None,
+    }
 }
 
 /// Read and delete the legacy plaintext token file, if any.
@@ -199,6 +261,15 @@ fn remove_if_exists(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// [`save`], without a look at the data folder.
+///
+/// # Errors
+///
+/// - [`TokenStoreError::NotSaved`] if the credential store refuses the token.
+pub fn save_stored(store: &dyn CredentialStore, token: &ApiToken) -> Result<(), TokenStoreError> {
+    store.set(token).map_err(TokenStoreError::NotSaved)
+}
+
 /// Save the API token in the credential store. Nothing is written to disk.
 ///
 /// On success any legacy plaintext token file in `data_dir` is removed.
@@ -212,7 +283,7 @@ pub fn save(
     token: &ApiToken,
     data_dir: &Path,
 ) -> Result<(), TokenStoreError> {
-    store.set(token).map_err(TokenStoreError::NotSaved)?;
+    save_stored(store, token)?;
     let path = legacy_file_path(data_dir);
     remove_if_exists(&path).map_err(|e| TokenStoreError::LegacyFileNotRemoved(path, e))
 }
@@ -379,6 +450,45 @@ mod tests {
         assert!(!legacy_file_path(dir.path()).exists());
     }
 
+    /// The setup writes nothing into the data folder before its end.
+    #[test]
+    fn the_credential_store_alone_leaves_a_plaintext_file_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        write_legacy(dir.path(), "GLaDOS-0");
+        let store = MemoryStore::default();
+        let loaded = load_stored(&store);
+        assert!(loaded.token.is_none() && loaded.problems.is_empty());
+        save_stored(&store, &ApiToken::new("GLaDOS-1")).unwrap();
+        let loaded = load_stored(&store);
+        assert_eq!(
+            loaded.token.as_ref().map(ApiToken::expose),
+            Some("GLaDOS-1")
+        );
+        assert!(legacy_file_path(dir.path()).exists());
+
+        let broken = MemoryStore::broken();
+        let problems = load_stored(&broken).problems;
+        assert!(matches!(problems[..], [TokenStoreError::NotLoaded(_)]));
+        let refused = save_stored(&broken, &ApiToken::new("GLaDOS-1"));
+        assert!(matches!(refused, Err(TokenStoreError::NotSaved(_))));
+    }
+
+    /// Another name would lose the saved token of every user.
+    #[test]
+    fn the_name_of_the_keyring_entry_stays() {
+        assert_eq!((SERVICE, USER), ("easy_harvest", "harvest_api_token"));
+    }
+
+    #[test]
+    fn save_removes_a_legacy_plaintext_file() {
+        let dir = tempfile::tempdir().unwrap();
+        write_legacy(dir.path(), "old");
+        let store = MemoryStore::default();
+        save(&store, &ApiToken::new("new"), dir.path()).unwrap();
+        assert_eq!(store.stored().as_deref(), Some("new"));
+        assert!(!legacy_file_path(dir.path()).exists());
+    }
+
     #[test]
     fn load_migrates_legacy_file_into_working_store() {
         let dir = tempfile::tempdir().unwrap();
@@ -392,6 +502,13 @@ mod tests {
             Some("legacy-token")
         );
         assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        assert_eq!(
+            loaded.old_file_notice().as_deref(),
+            Some(
+                "Your Harvest token was stored as plain text in the data folder by an older version. It is now in the system's credential store. Copies may remain in the sync history of the folder: create a new token in Harvest and delete the old one."
+            )
+        );
+        assert_eq!(load(&store, dir.path()).old_file_notice(), None, "once");
         assert_eq!(store.stored().as_deref(), Some("legacy-token"));
         assert!(
             !legacy_file_path(dir.path()).exists(),
@@ -426,6 +543,9 @@ mod tests {
                 .unwrap()
                 .contains("only valid until the app is closed")
         );
+        let old_file = loaded.old_file_notice().unwrap();
+        assert!(old_file.contains("create a new token"), "{old_file}");
+        assert!(!old_file.contains("credential store"), "{old_file}");
     }
 
     #[test]
@@ -438,7 +558,36 @@ mod tests {
 
         assert_eq!(loaded.token.as_ref().map(ApiToken::expose), Some("current"));
         assert!(loaded.problems.is_empty());
+        assert_eq!(
+            loaded.old_file_notice().as_deref(),
+            Some(
+                "An older version stored a Harvest token as plain text in the data folder. The file has been deleted. Copies may remain in the sync history of the folder: create a new token in Harvest and delete the old one."
+            )
+        );
+        assert_eq!(load(&store, dir.path()).old_file_notice(), None, "once");
         assert!(!legacy_file_path(dir.path()).exists());
+    }
+
+    /// Without the sentence that would be false.
+    #[test]
+    fn an_old_file_that_stays_is_not_called_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder of that name can neither be read nor deleted like a file.
+        std::fs::create_dir(legacy_file_path(dir.path())).unwrap();
+        let loaded = load(&MemoryStore::with_token("current"), dir.path());
+        let notice = loaded.old_file_notice().unwrap();
+        assert!(notice.contains("create a new token"), "{notice}");
+        assert!(!notice.contains("deleted."), "{notice}");
+        assert!(loaded.notice().unwrap().contains("delete it manually"));
+    }
+
+    #[test]
+    fn an_empty_old_file_held_no_token() {
+        let dir = tempfile::tempdir().unwrap();
+        write_legacy(dir.path(), "\n");
+        for store in [MemoryStore::default(), MemoryStore::with_token("current")] {
+            assert_eq!(load(&store, dir.path()).old_file_notice(), None);
+        }
     }
 
     #[test]
@@ -484,6 +633,11 @@ mod tests {
             loaded.problems
         );
         assert!(loaded.notice().unwrap().contains("could not be read"));
+        let old_file = loaded.old_file_notice().unwrap();
+        assert!(
+            old_file.contains("The file has been deleted."),
+            "{old_file}"
+        );
         assert!(
             !legacy_file_path(dir.path()).exists(),
             "legacy file must be deleted anyway"
@@ -505,6 +659,7 @@ mod tests {
         let loaded = TokenLoad {
             token: Some(ApiToken::new("secret-token")),
             problems: Vec::new(),
+            old_file: None,
         };
 
         let debug = format!("{loaded:?}");

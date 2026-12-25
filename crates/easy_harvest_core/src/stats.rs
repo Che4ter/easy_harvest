@@ -1,8 +1,13 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use crate::holidays::PublicHoliday;
 use crate::models::TimeEntry;
+use crate::pensum::WorkHours;
 use crate::time::Date;
+
+mod overview;
+
+pub use overview::{YearOverview, balance_end, balance_until, year_overview};
 
 // ---------------------------------------------------------------------------
 // Result types
@@ -13,7 +18,7 @@ use crate::time::Date;
 pub struct PeriodStats {
     /// Sum of all entry hours.
     pub total_hours: f64,
-    /// Expected hours = working days × `hours_per_day` − public holiday credits.
+    /// Expected hours = the daily hours of each working day − public holiday credits.
     pub expected_hours: f64,
     /// `total_hours` − `expected_hours`. Positive = overtime, negative = undertime.
     pub balance_hours: f64,
@@ -26,11 +31,11 @@ pub struct PeriodStats {
 /// Holiday usage for a calendar year.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HolidayStats {
-    /// Fractional days taken (holiday hours ÷ `hours_per_day`).
+    /// Fractional days taken (holiday hours ÷ the daily hours of their date).
     pub days_taken: f64,
     /// `total_days` − `days_taken`.
     pub days_remaining: f64,
-    /// Effective total (base × `work_percentage` + carryover).
+    /// Entitlement of the year plus the carried days.
     pub total_days: f64,
 }
 
@@ -41,14 +46,6 @@ pub struct MonthSummary {
     pub total_hours: f64,
     pub expected_hours: f64,
     pub balance_hours: f64,
-}
-
-/// Hours summary for a single day.
-#[derive(Debug, Clone)]
-pub struct DailySummary {
-    pub date: Date,
-    pub total_hours: f64,
-    pub entry_count: usize,
 }
 
 /// Year-to-date balance including overtime carryover from the previous year.
@@ -78,7 +75,7 @@ pub fn period_stats(
     entries: &[TimeEntry],
     from: Date,
     to: Date,
-    expected_hours_per_day: f64,
+    hours: &WorkHours,
     public_holidays: &[PublicHoliday],
     as_of: Date,
 ) -> PeriodStats {
@@ -92,17 +89,7 @@ pub fn period_stats(
     let total_hours: f64 = in_range.iter().map(|e| e.hours).sum();
     let working_days_expected = working_days_in_range(from, effective_to);
 
-    // Subtract public holiday credits that fall on weekdays within the range.
-    let holiday_credit: f64 = public_holidays
-        .iter()
-        .filter(|h| {
-            h.date >= from && h.date <= effective_to && h.date.weekday().days_from_monday() < 5
-        })
-        .map(|h| h.credit_hours(expected_hours_per_day))
-        .sum();
-
-    let expected_hours =
-        (f64::from(working_days_expected) * expected_hours_per_day - holiday_credit).max(0.0);
+    let expected_hours = hours.expected(from, effective_to, public_holidays);
 
     let distinct_dates: HashSet<&str> = in_range.iter().map(|e| e.spent_date.as_str()).collect();
     let days_with_entries = u32::try_from(distinct_dates.len()).unwrap_or(u32::MAX);
@@ -117,28 +104,34 @@ pub fn period_stats(
 }
 
 /// Calculate holiday usage for entries in `year` whose task ID is in
-/// `holiday_task_ids`. Hours are converted to days using `hours_per_day`.
+/// `holiday_task_ids`. Hours are converted to days with the daily hours of their date.
 pub fn holiday_stats(
     entries: &[TimeEntry],
     year: i32,
     holiday_task_ids: &[i64],
     total_days: f64,
-    hours_per_day: f64,
+    hours: &WorkHours,
 ) -> HolidayStats {
-    let holiday_hours: f64 = entries
-        .iter()
-        .filter(|e| {
-            let in_year = parse_date(&e.spent_date).is_some_and(|d| d.year() == year);
-            in_year && holiday_task_ids.contains(&e.task.id)
-        })
-        .map(|e| e.hours)
-        .sum();
-
-    let days_taken = if hours_per_day > 0.0 {
-        holiday_hours / hours_per_day
-    } else {
-        0.0
+    let hours_between = |from: Date, to: Date| -> f64 {
+        entries
+            .iter()
+            .filter(|e| {
+                let in_range = parse_date(&e.spent_date).is_some_and(|d| d >= from && d <= to);
+                in_range && holiday_task_ids.contains(&e.task.id)
+            })
+            .map(|e| e.hours)
+            .sum()
     };
+    // Divided once per part between two changes, not per entry: without a change the result
+    // stays bit-identical to that of a single daily target. No date lies in an impossible year.
+    let days_taken = Date::year_bounds(year).map_or(0.0, |(first, last)| {
+        hours
+            .pensum
+            .parts(first, last)
+            .into_iter()
+            .map(|(from, to)| hours.days(hours_between(from, to), from))
+            .sum()
+    });
 
     HolidayStats {
         days_taken,
@@ -147,17 +140,17 @@ pub fn holiday_stats(
     }
 }
 
-/// Inputs of [`year_to_date_balance`].
+/// Inputs of [`balance_until`] and [`year_overview`].
 #[derive(Debug, Clone, Copy)]
 pub struct YearBalanceInput<'a> {
     /// Time entries; only those inside the period count.
     pub entries: &'a [TimeEntry],
     /// The calendar year.
     pub year: i32,
-    /// Overrides the Jan 1 lower bound, see [`year_to_date_balance`].
+    /// The first work day: nothing is expected and nothing counts before it. `None` is 1 January.
     pub effective_start: Option<Date>,
-    /// Expected hours per working day.
-    pub expected_hours_per_day: f64,
+    /// The hours the person works.
+    pub hours: &'a WorkHours,
     /// Public holidays that reduce the expected hours.
     pub public_holidays: &'a [PublicHoliday],
     /// Hours carried over from the previous year.
@@ -170,14 +163,14 @@ pub struct YearBalanceInput<'a> {
 
 /// Year-to-date balance: period stats from `effective_start` (or Jan 1) to `as_of`, plus carryover.
 ///
-/// `effective_start` overrides the Jan 1 lower bound — pass `Some(first_work_day)` when the
-/// employee did not work the full year so expected hours are prorated from their start date.
-pub fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
+/// `effective_start` overrides the Jan 1 lower bound — pass the first work day, so expected hours
+/// are prorated from it. A year that ended before it has no expected hours and no entries.
+pub(crate) fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
     let YearBalanceInput {
         entries,
         year,
         effective_start,
-        expected_hours_per_day,
+        hours,
         public_holidays,
         carryover_hours,
         manual_adjustments_hours,
@@ -199,38 +192,15 @@ pub fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
         };
     };
     let from = effective_start
-        .filter(|d| d.year() == year && *d > year_start)
+        .filter(|d| *d > year_start)
         .unwrap_or(year_start);
-    let period = period_stats(
-        entries,
-        from,
-        to,
-        expected_hours_per_day,
-        public_holidays,
-        as_of,
-    );
+    let period = period_stats(entries, from, to, hours, public_holidays, as_of);
     YearBalance {
         carryover_hours,
         manual_adjustments_hours,
         total_balance: carryover_hours + period.balance_hours + manual_adjustments_hours,
         period,
     }
-}
-
-/// Find the earliest year whose *next* year's carryover has not yet been
-/// computed, searching from `start_year` (inclusive) up to `current_year`
-/// (exclusive).
-///
-/// Carryover chains sequentially — `carryover[N]` is derived from the
-/// computed balance of year `N-1` — so only one gap should ever be fetched
-/// at a time; the caller re-invokes this after each fetch completes to walk
-/// forward until every year is caught up.
-pub fn first_missing_carryover_year(
-    carryover: &std::collections::BTreeMap<i32, crate::holidays::YearCarryover>,
-    start_year: i32,
-    current_year: i32,
-) -> Option<i32> {
-    (start_year..current_year).find(|&y| !carryover.contains_key(&(y + 1)))
 }
 
 /// Per-month breakdown for all 12 months of `year`.
@@ -241,11 +211,11 @@ pub fn first_missing_carryover_year(
 ///
 /// Months entirely in the future (after `as_of`) will have `expected_hours = 0`
 /// but still reflect any entries that were booked early.
-pub fn month_summaries(
+pub(crate) fn month_summaries(
     entries: &[TimeEntry],
     year: i32,
     effective_start: Option<Date>,
-    expected_hours_per_day: f64,
+    hours: &WorkHours,
     public_holidays: &[PublicHoliday],
     as_of: Date,
 ) -> Vec<MonthSummary> {
@@ -266,14 +236,7 @@ pub fn month_summaries(
                 Some(start) if start > first => start,
                 _ => first,
             };
-            let stats = period_stats(
-                entries,
-                from,
-                to,
-                expected_hours_per_day,
-                public_holidays,
-                as_of,
-            );
+            let stats = period_stats(entries, from, to, hours, public_holidays, as_of);
             MonthSummary {
                 month,
                 total_hours: stats.total_hours,
@@ -284,34 +247,12 @@ pub fn month_summaries(
         .collect()
 }
 
-/// Group entries by date and return sorted daily summaries.
-pub fn daily_summaries(entries: &[TimeEntry]) -> Vec<DailySummary> {
-    let mut by_date: BTreeMap<Date, (f64, usize)> = BTreeMap::new();
-
-    for e in entries {
-        if let Some(date) = parse_date(&e.spent_date) {
-            let slot = by_date.entry(date).or_insert((0.0, 0));
-            slot.0 += e.hours;
-            slot.1 += 1;
-        }
-    }
-
-    by_date
-        .into_iter()
-        .map(|(date, (total_hours, entry_count))| DailySummary {
-            date,
-            total_hours,
-            entry_count,
-        })
-        .collect()
-}
-
 // ---------------------------------------------------------------------------
 // Date helpers
 // ---------------------------------------------------------------------------
 
 /// Count working days (Monday–Friday) in [from, to] inclusive.
-pub fn working_days_in_range(from: Date, to: Date) -> u32 {
+pub(crate) fn working_days_in_range(from: Date, to: Date) -> u32 {
     if from > to {
         return 0;
     }
@@ -335,18 +276,6 @@ pub fn working_days_in_range(from: Date, to: Date) -> u32 {
     total - full_weeks * 2 - weekend_in_remainder
 }
 
-/// Monday of the ISO week containing `date`.
-pub fn week_start(date: Date) -> Date {
-    date.add_days(-i64::from(date.weekday().days_from_monday()))
-        .unwrap_or(date)
-}
-
-/// Monday and Sunday (inclusive) of the week containing `date`.
-pub fn week_bounds(date: Date) -> (Date, Date) {
-    let start = week_start(date);
-    (start, start.add_days(6).unwrap_or(start))
-}
-
 /// First and last day of a calendar month.
 ///
 /// `None` for a month outside 1..=12 or a year outside the supported range.
@@ -368,23 +297,22 @@ fn parse_date(s: &str) -> Option<Date> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::holidays::swiss_public_holidays;
     use crate::models::{ClientRef, ProjectRef, TaskRef, UserRef};
-    use crate::time::Weekday;
+    use crate::pensum::{Pensum, PensumChange, Percentage};
+    use std::collections::BTreeMap;
 
-    fn entry(date: &str, hours: f64, task_id: i64, locked: bool) -> TimeEntry {
+    pub(super) fn entry(date: &str, hours: f64, task_id: i64, locked: bool) -> TimeEntry {
         TimeEntry {
             id: 0,
             spent_date: date.to_string(),
             hours,
-            hours_without_timer: None,
-            rounded_hours: None,
             notes: None,
             is_locked: locked,
             is_running: false,
             is_billed: false,
             approval_status: None,
             billable: false,
-            timer_started_at: None,
             project: ProjectRef {
                 id: 1,
                 name: "Proj".into(),
@@ -399,8 +327,26 @@ mod tests {
                 name: "Client".into(),
             },
             user: UserRef { id: 1, name: None },
-            created_at: "2025-01-01T00:00:00Z".into(),
-            updated_at: "2025-01-01T00:00:00Z".into(),
+        }
+    }
+
+    /// Full time with `hours` a day.
+    pub(super) fn daily(hours: f64) -> WorkHours {
+        WorkHours {
+            weekly: hours * 5.0,
+            pensum: Pensum::constant(Percentage::FULL),
+        }
+    }
+
+    /// 41 hours a week, 100 % and from `date` on 80 %: 8.2 h a day, then 6.56 h.
+    pub(super) fn reduced_from(date: Date) -> WorkHours {
+        let percentage = Percentage::new(0.8).unwrap();
+        WorkHours {
+            weekly: 41.0,
+            pensum: Pensum {
+                initial: Percentage::FULL,
+                changes: BTreeMap::from([(date, PensumChange { percentage })]),
+            },
         }
     }
 
@@ -464,7 +410,7 @@ mod tests {
         ];
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 10).unwrap();
-        let stats = period_stats(&entries, from, to, 8.0, &[], far_future());
+        let stats = period_stats(&entries, from, to, &daily(8.0), &[], far_future());
 
         assert_eq!(stats.total_hours, 23.5);
         assert_eq!(stats.expected_hours, 40.0); // 5 working days × 8h
@@ -482,8 +428,9 @@ mod tests {
             entry("2025-01-09", 10.0, 1, false),
             entry("2025-01-10", 10.0, 1, false),
         ];
-        let (from, to) = week_bounds(Date::new(2025, 1, 6).unwrap());
-        let stats = period_stats(&entries, from, to, 8.0, &[], far_future());
+        let from = Date::new(2025, 1, 6).unwrap();
+        let to = Date::new(2025, 1, 12).unwrap();
+        let stats = period_stats(&entries, from, to, &daily(8.0), &[], far_future());
 
         assert_eq!(stats.total_hours, 50.0);
         assert_eq!(stats.expected_hours, 40.0);
@@ -499,7 +446,7 @@ mod tests {
         ];
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 10).unwrap();
-        let stats = period_stats(&entries, from, to, 8.0, &[], far_future());
+        let stats = period_stats(&entries, from, to, &daily(8.0), &[], far_future());
 
         assert_eq!(stats.total_hours, 8.0);
         assert_eq!(stats.days_with_entries, 1);
@@ -515,7 +462,7 @@ mod tests {
         ];
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 12).unwrap();
-        let stats = period_stats(&entries, from, to, 8.0, &[], far_future());
+        let stats = period_stats(&entries, from, to, &daily(8.0), &[], far_future());
 
         assert_eq!(stats.total_hours, 12.0);
         assert_eq!(stats.days_with_entries, 2);
@@ -536,7 +483,7 @@ mod tests {
         let to = Date::new(2025, 1, 10).unwrap();
         // as_of is Wednesday — only 3 working days expected
         let as_of = Date::new(2025, 1, 8).unwrap();
-        let stats = period_stats(&entries, from, to, 8.0, &[], as_of);
+        let stats = period_stats(&entries, from, to, &daily(8.0), &[], as_of);
 
         assert_eq!(stats.working_days_expected, 3);
         assert_eq!(stats.expected_hours, 24.0);
@@ -552,7 +499,7 @@ mod tests {
         let from = Date::new(2025, 2, 3).unwrap();
         let to = Date::new(2025, 2, 7).unwrap();
         let as_of = Date::new(2025, 1, 31).unwrap();
-        let stats = period_stats(&entries, from, to, 8.0, &[], as_of);
+        let stats = period_stats(&entries, from, to, &daily(8.0), &[], as_of);
 
         assert_eq!(stats.working_days_expected, 0);
         assert_eq!(stats.expected_hours, 0.0);
@@ -578,7 +525,7 @@ mod tests {
             name: "Test".into(),
             half_day: false,
         }];
-        let stats = period_stats(&entries, from, to, 8.0, &holidays, far_future());
+        let stats = period_stats(&entries, from, to, &daily(8.0), &holidays, far_future());
 
         assert_eq!(stats.working_days_expected, 5);
         assert_eq!(stats.expected_hours, 32.0); // 5 × 8 − 8 = 32
@@ -600,7 +547,7 @@ mod tests {
             name: "Half Day".into(),
             half_day: true,
         }];
-        let stats = period_stats(&entries, from, to, 8.0, &holidays, far_future());
+        let stats = period_stats(&entries, from, to, &daily(8.0), &holidays, far_future());
 
         assert_eq!(stats.expected_hours, 12.0); // 2 × 8 − 4 = 12
         assert_eq!(stats.total_hours, 12.0);
@@ -618,7 +565,7 @@ mod tests {
             name: "Sat Holiday".into(),
             half_day: false,
         }];
-        let stats = period_stats(&entries, from, to, 8.0, &holidays, far_future());
+        let stats = period_stats(&entries, from, to, &daily(8.0), &holidays, far_future());
 
         assert_eq!(stats.expected_hours, 40.0); // unchanged — Sat holiday has no effect
     }
@@ -633,7 +580,7 @@ mod tests {
             name: "Out of Range".into(),
             half_day: false,
         }];
-        let stats = period_stats(&entries, from, to, 8.0, &holidays, far_future());
+        let stats = period_stats(&entries, from, to, &daily(8.0), &holidays, far_future());
 
         assert_eq!(stats.expected_hours, 40.0);
     }
@@ -655,7 +602,7 @@ mod tests {
             entries: &entries,
             year: 2025,
             effective_start: None,
-            expected_hours_per_day: 8.0,
+            hours: &daily(8.0),
             public_holidays: &[],
             carryover_hours: 5.5,
             manual_adjustments_hours: 0.0,
@@ -683,7 +630,7 @@ mod tests {
             entries: &entries,
             year: 2025,
             effective_start: None,
-            expected_hours_per_day: 8.0,
+            hours: &daily(8.0),
             public_holidays: &[],
             carryover_hours: -10.0,
             manual_adjustments_hours: 0.0,
@@ -692,72 +639,6 @@ mod tests {
 
         // total = −10 + (40 − 64) = −34
         assert!((ytd.total_balance - (-34.0)).abs() < 1e-9);
-    }
-
-    // --- first_missing_carryover_year ---
-
-    fn yc() -> crate::holidays::YearCarryover {
-        crate::holidays::YearCarryover::default()
-    }
-
-    #[test]
-    fn first_missing_carryover_year_full_history_returns_none() {
-        let mut carryover = std::collections::BTreeMap::new();
-        carryover.insert(2024, yc());
-        carryover.insert(2025, yc());
-        carryover.insert(2026, yc());
-        assert_eq!(first_missing_carryover_year(&carryover, 2023, 2026), None);
-    }
-
-    #[test]
-    fn first_missing_carryover_year_empty_history_returns_start_year() {
-        let carryover = std::collections::BTreeMap::new();
-        assert_eq!(
-            first_missing_carryover_year(&carryover, 2023, 2026),
-            Some(2023)
-        );
-    }
-
-    #[test]
-    fn first_missing_carryover_year_multi_year_gap_returns_earliest() {
-        // Employee started in 2023; no carryover has ever been computed.
-        // The gap spans three years (2024, 2025, 2026 all missing) — the
-        // earliest one (2023 → yields 2024) must be picked first so the
-        // chain always advances one year at a time.
-        let carryover = std::collections::BTreeMap::new();
-        assert_eq!(
-            first_missing_carryover_year(&carryover, 2023, 2026),
-            Some(2023)
-        );
-
-        // Once 2024 is filled, the next gap (2025) becomes earliest.
-        let mut carryover = std::collections::BTreeMap::new();
-        carryover.insert(2024, yc());
-        assert_eq!(
-            first_missing_carryover_year(&carryover, 2023, 2026),
-            Some(2024)
-        );
-
-        // Once 2024 and 2025 are filled, only 2026 remains.
-        let mut carryover = std::collections::BTreeMap::new();
-        carryover.insert(2024, yc());
-        carryover.insert(2025, yc());
-        assert_eq!(
-            first_missing_carryover_year(&carryover, 2023, 2026),
-            Some(2025)
-        );
-    }
-
-    #[test]
-    fn first_missing_carryover_year_skips_gap_in_middle_at_earliest_hole() {
-        // A hole earlier in the range must win even if later years exist
-        // (e.g. from a manually entered future carryover).
-        let mut carryover = std::collections::BTreeMap::new();
-        carryover.insert(2027, yc()); // manually entered far-future entry
-        assert_eq!(
-            first_missing_carryover_year(&carryover, 2023, 2026),
-            Some(2023)
-        );
     }
 
     #[test]
@@ -787,7 +668,7 @@ mod tests {
             entries: &entries,
             year: 2025,
             effective_start: None,
-            expected_hours_per_day: 8.0,
+            hours: &daily(8.0),
             public_holidays: &holidays,
             carryover_hours: 0.0,
             manual_adjustments_hours: 0.0,
@@ -818,7 +699,7 @@ mod tests {
             entries: &entries,
             year: 2025,
             effective_start: None,
-            expected_hours_per_day: 8.0,
+            hours: &daily(8.0),
             public_holidays: &[],
             carryover_hours: 5.0,
             manual_adjustments_hours: 10.0,
@@ -844,7 +725,7 @@ mod tests {
             entries: &entries,
             year: 2025,
             effective_start: None,
-            expected_hours_per_day: 8.0,
+            hours: &daily(8.0),
             public_holidays: &[],
             carryover_hours: 0.0,
             manual_adjustments_hours: -8.0,
@@ -865,7 +746,7 @@ mod tests {
             entry("2025-01-07", 8.0, holiday_task, false),
             entry("2025-01-08", 8.0, 1, false), // not holiday
         ];
-        let stats = holiday_stats(&entries, 2025, &[holiday_task], 30.0, 8.0);
+        let stats = holiday_stats(&entries, 2025, &[holiday_task], 30.0, &daily(8.0));
 
         assert_eq!(stats.days_taken, 2.0);
         assert_eq!(stats.days_remaining, 28.0);
@@ -876,7 +757,7 @@ mod tests {
     fn test_holiday_stats_partial_day() {
         let holiday_task = 999;
         let entries = vec![entry("2025-06-01", 4.0, holiday_task, false)];
-        let stats = holiday_stats(&entries, 2025, &[holiday_task], 25.0, 8.0);
+        let stats = holiday_stats(&entries, 2025, &[holiday_task], 25.0, &daily(8.0));
 
         assert_eq!(stats.days_taken, 0.5);
         assert_eq!(stats.days_remaining, 24.5);
@@ -889,7 +770,7 @@ mod tests {
             entry("2024-12-31", 8.0, holiday_task, false), // wrong year
             entry("2025-01-02", 8.0, holiday_task, false),
         ];
-        let stats = holiday_stats(&entries, 2025, &[holiday_task], 25.0, 8.0);
+        let stats = holiday_stats(&entries, 2025, &[holiday_task], 25.0, &daily(8.0));
 
         assert_eq!(stats.days_taken, 1.0);
     }
@@ -897,38 +778,31 @@ mod tests {
     #[test]
     fn test_holiday_stats_zero_hours_per_day() {
         let entries = vec![entry("2025-01-06", 8.0, 999, false)];
-        let stats = holiday_stats(&entries, 2025, &[999], 25.0, 0.0);
+        let stats = holiday_stats(&entries, 2025, &[999], 25.0, &daily(0.0));
         assert_eq!(stats.days_taken, 0.0);
     }
 
-    // --- daily_summaries ---
-
     #[test]
-    fn test_daily_summaries_groups_same_day() {
-        let entries = vec![
-            entry("2025-01-06", 3.0, 1, false),
-            entry("2025-01-06", 4.5, 2, false),
-            entry("2025-01-07", 8.0, 1, false),
-        ];
-        let summaries = daily_summaries(&entries);
-
-        assert_eq!(summaries.len(), 2);
-        assert_eq!(summaries[0].date, Date::new(2025, 1, 6).unwrap());
-        assert_eq!(summaries[0].total_hours, 7.5);
-        assert_eq!(summaries[0].entry_count, 2);
-        assert_eq!(summaries[1].total_hours, 8.0);
+    fn a_vacation_day_is_one_day_before_and_after_a_change() {
+        let hours = reduced_from(Date::new(2026, 7, 1).unwrap());
+        let booked = [("2026-06-30", 8.2, 1.0), ("2026-07-01", 6.56, 1.0)];
+        for (date, hours_booked, days) in booked {
+            let stats = holiday_stats(
+                &[entry(date, hours_booked, 999, false)],
+                2026,
+                &[999],
+                25.0,
+                &hours,
+            );
+            assert!((stats.days_taken - days).abs() < 1e-9, "{date}: {stats:?}");
+        }
+        let both = booked.map(|(date, hours_booked, _)| entry(date, hours_booked, 999, false));
+        let stats = holiday_stats(&both, 2026, &[999], 25.0, &hours);
+        assert!((stats.days_taken - 2.0).abs() < 1e-9, "{stats:?}");
+        assert!((stats.days_remaining - 23.0).abs() < 1e-9, "{stats:?}");
     }
 
-    // --- week / month / year bounds ---
-
-    #[test]
-    fn test_week_bounds() {
-        let wed = Date::new(2025, 1, 8).unwrap();
-        let (mon, sun) = week_bounds(wed);
-        assert_eq!(mon.weekday(), Weekday::Monday);
-        assert_eq!(sun.weekday(), Weekday::Sunday);
-        assert_eq!(mon.days_until(sun), 6);
-    }
+    // --- month bounds ---
 
     #[test]
     fn test_month_bounds() {
@@ -951,7 +825,7 @@ mod tests {
 
     #[test]
     fn test_month_summaries_returns_12_months() {
-        let summaries = month_summaries(&[], 2025, None, 8.0, &[], far_future());
+        let summaries = month_summaries(&[], 2025, None, &daily(8.0), &[], far_future());
         assert_eq!(summaries.len(), 12);
         assert_eq!(summaries[0].month, 1);
         assert_eq!(summaries[11].month, 12);
@@ -964,7 +838,7 @@ mod tests {
             entry("2025-01-07", 6.5, 1, false),
             entry("2025-03-03", 7.0, 1, false),
         ];
-        let summaries = month_summaries(&entries, 2025, None, 8.0, &[], far_future());
+        let summaries = month_summaries(&entries, 2025, None, &daily(8.0), &[], far_future());
 
         assert!((summaries[0].total_hours - 14.5).abs() < 1e-9); // January
         assert!((summaries[1].total_hours - 0.0).abs() < 1e-9); // February
@@ -976,7 +850,7 @@ mod tests {
         // January 2025: 23 working days × 8h = 184h expected
         // Book exactly one day (8h) and check balance = 8 - 184 = -176
         let single = vec![entry("2025-01-06", 8.0, 1, false)];
-        let summaries = month_summaries(&single, 2025, None, 8.0, &[], far_future());
+        let summaries = month_summaries(&single, 2025, None, &daily(8.0), &[], far_future());
         let jan = &summaries[0];
         assert!((jan.total_hours - 8.0).abs() < 1e-9);
         assert!((jan.expected_hours - 184.0).abs() < 1e-9); // 23 days × 8h
@@ -987,7 +861,7 @@ mod tests {
     fn test_month_summaries_future_months_have_zero_expected() {
         // as_of = end of January: February onwards should have 0 expected hours.
         let as_of = Date::new(2025, 1, 31).unwrap();
-        let summaries = month_summaries(&[], 2025, None, 8.0, &[], as_of);
+        let summaries = month_summaries(&[], 2025, None, &daily(8.0), &[], as_of);
 
         // January has working days up to as_of
         assert!(summaries[0].expected_hours > 0.0);
@@ -1009,7 +883,7 @@ mod tests {
             name: "New Year".into(),
             half_day: false,
         }];
-        let summaries = month_summaries(&[], 2025, None, 8.0, &holidays, far_future());
+        let summaries = month_summaries(&[], 2025, None, &daily(8.0), &holidays, far_future());
         let jan = &summaries[0];
         // 23 working days × 8h − 8h holiday = 176h
         assert!((jan.expected_hours - 176.0).abs() < 1e-9);
@@ -1025,7 +899,7 @@ mod tests {
             entry("2026-01-02", 8.0, 1, false), // next year
             entry("2025-06-02", 5.0, 1, false), // correct year
         ];
-        let summaries = month_summaries(&entries, 2025, None, 8.0, &[], far_future());
+        let summaries = month_summaries(&entries, 2025, None, &daily(8.0), &[], far_future());
         let total: f64 = summaries.iter().map(|m| m.total_hours).sum();
         assert!((total - 5.0).abs() < 1e-9);
     }
@@ -1036,7 +910,7 @@ mod tests {
             entry("2025-04-07", 10.0, 1, false),
             entry("2025-04-08", 10.0, 1, false),
         ];
-        let summaries = month_summaries(&entries, 2025, None, 8.0, &[], far_future());
+        let summaries = month_summaries(&entries, 2025, None, &daily(8.0), &[], far_future());
         let apr = &summaries[3];
         assert!((apr.balance_hours - (apr.total_hours - apr.expected_hours)).abs() < 1e-9);
     }
@@ -1045,7 +919,7 @@ mod tests {
     fn test_month_summaries_effective_start_clamps_expected() {
         // Employee starts June 15 — Jan–May should have 0 expected hours.
         let start = Date::new(2025, 6, 15).unwrap();
-        let summaries = month_summaries(&[], 2025, Some(start), 8.0, &[], far_future());
+        let summaries = month_summaries(&[], 2025, Some(start), &daily(8.0), &[], far_future());
 
         // Months before June: 0 expected hours
         for m in &summaries[..5] {
@@ -1073,10 +947,39 @@ mod tests {
         // the behaviour of year_to_date_balance which uses the same clamped from.
         let start = Date::new(2025, 6, 1).unwrap();
         let entries = vec![entry("2025-03-10", 8.0, 1, false)];
-        let summaries = month_summaries(&entries, 2025, Some(start), 8.0, &[], far_future());
+        let summaries =
+            month_summaries(&entries, 2025, Some(start), &daily(8.0), &[], far_future());
         let mar = &summaries[2];
         assert_eq!(mar.total_hours, 0.0);
         assert_eq!(mar.expected_hours, 0.0);
+    }
+
+    #[test]
+    fn the_months_add_up_to_the_year_with_a_change_in_mid_month() {
+        let hours = reduced_from(Date::new(2026, 7, 15).unwrap());
+        let holidays = swiss_public_holidays(2026);
+        let entries = [
+            entry("2026-07-14", 9.0, 1, false),
+            entry("2026-07-15", 9.0, 1, false),
+        ];
+        let months = month_summaries(&entries, 2026, None, &hours, &holidays, far_future());
+        // 10 days at 8.2 h and 13 days at 6.56 h.
+        assert!((months[6].expected_hours - 167.28).abs() < 1e-9);
+
+        let year = year_to_date_balance(YearBalanceInput {
+            entries: &entries,
+            year: 2026,
+            effective_start: None,
+            hours: &hours,
+            public_holidays: &holidays,
+            carryover_hours: 0.0,
+            manual_adjustments_hours: 0.0,
+            as_of: far_future(),
+        });
+        let expected: f64 = months.iter().map(|m| m.expected_hours).sum();
+        let balance: f64 = months.iter().map(|m| m.balance_hours).sum();
+        assert!((expected - year.period.expected_hours).abs() < 1e-9);
+        assert!((balance - year.total_balance).abs() < 1e-9);
     }
 
     // --- year_to_date_balance: part-time and combined scenarios ---
@@ -1099,7 +1002,7 @@ mod tests {
             entries: &entries,
             year: 2025,
             effective_start: None,
-            expected_hours_per_day: epd,
+            hours: &daily(epd),
             public_holidays: &[],
             carryover_hours: 0.0,
             manual_adjustments_hours: 0.0,
@@ -1140,7 +1043,7 @@ mod tests {
             entries: &entries,
             year: 2025,
             effective_start: None,
-            expected_hours_per_day: epd,
+            hours: &daily(epd),
             public_holidays: &[],
             carryover_hours: carryover,
             manual_adjustments_hours: adj_total,

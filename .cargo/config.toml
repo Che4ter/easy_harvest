@@ -2,6 +2,10 @@
 linker = "x86_64-w64-mingw32-gcc"
 ar = "x86_64-w64-mingw32-ar"
 
+# Link the C runtime into the executable: a fresh Windows does not ship VCRUNTIME140.dll.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
 # Supply-chain cooldown: ignore crate versions published in the last 3 days
 # (most hijacked/malicious releases are yanked within that window).
 # Override once: CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update ...

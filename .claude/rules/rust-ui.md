@@ -5,6 +5,7 @@ paths:
   - "src/app/**"
   - "src/ui.rs"
   - "crates/easy_harvest_platform/src/tray.rs"
+  - "crates/easy_harvest_platform/src/tray/**"
 ---
 <!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on the iced app layer and the tray thread -->
 # iced app layer, tasks and threads
@@ -15,11 +16,13 @@ paths:
 
 - **RSUI-01** A view function reads only its arguments and state: no clock, file system or keyring, and it builds no `Task`. *(review: does the view read anything outside its state?)*
 - **RSUI-02** A `Message` variant carrying an async result carries the error as the `Display` string built at the `Task` boundary by `app::report` (ADR-0004); a small `#[derive(Debug, Clone)]` error enum only where the receiver matches on its variants. *(review: is the error string built anywhere but the `Task` boundary, or does a `Clone` enum cross where nobody matches on it?)*
-- **RSUI-03** Input validation returns a domain error enum with a user-facing `Display`, shown through `to_string()` in one place. *(review: does a validator return a string error?)*
-- **RSUI-04** Each page is a module with its own `State`, `Message`, `update` returning an `Action` or `Task`, and `view`; the root forwards with `Element::map` and `Task::map`. *(review: does a page's update mutate another page's state?)*
-- **RSUI-05** The root state holds only cross-page state; a field used by one page lives in that page's `State`. *(review: is the new root field used by more than one page?)*
-- **RSUI-06** `(policy)` A `Task` whose result can be superseded carries a generation token, and its handler drops a result whose token is stale. *(test: a stale result does not overwrite newer state)*
+- **RSUI-03** Input validation returns a domain error enum with a user-facing `Display`, shown through `to_string()` in one place. *(check: tests/structure, `errors-as-text`; review: is the text made in one place?)*
+- **RSUI-04** Each page is a module with its own `State`, `Message`, `update` returning an `Action` or `Task`, and `view`; the root forwards with `Element::map` and `Task::map`. *(check: tests/structure, `whole-app-in-views`; `root-functions` is only reported; review: does a page's update mutate another page's state, or does a struct carry the whole app into a view or function, `struct Context { app: &mut EasyHarvest }`?)*
+- **RSUI-05** The root state holds only cross-page state; a field used by one page lives in that page's `State`. *(check: tests/structure, `root-fields`; review: is the new root field used by more than one page?)*
+- **RSUI-06** `(policy)` The result of a `Task` that a newer one supersedes is dropped. `for_account` and `for_user` stop the earlier request of a kind and `on_answer` drops its answer; "Loading…" follows from the request that runs (`is_loading`), nobody sets it. Where more than one may run, or the answer must match what is shown, the `Task` carries a number and the state it fills keeps the last one, one per kind of request. *(test: a stale result does not overwrite newer state)*
 - **RSUI-07** Box a large `Message` variant. *(check: clippy::large_enum_variant)*
+- **RSUI-17** What the user changes in a store goes through `change_store`, in the settings through `change_settings`, in the pensum history through `change_history`: a copy is changed and saved, and only then taken over. When the second save of a change over two files fails, `take_back` takes back what the first one wrote, never a copy made before it: what another computer had written stays. *(test: after a failed save the store is as before and the form still open; review: does a handler write to a store in memory before the save, or go on after a failed second save?)*
+- **RSUI-18** `is_from_user` (`src/app/read_only.rs`) alone decides what is held back while a member is viewed; an answer from Harvest always passes. The lead changes the adjustments and the extra vacation days of a member too: `Message::Adjustment` says whose it is, the extra days ask themselves. *(check: its matches have no `_`, so a new message does not compile unsorted; review: does a handler ask `impersonating` to hold back an action?)*
 
 ## Tasks and threads
 

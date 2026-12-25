@@ -19,27 +19,28 @@ use tracing_subscriber::{Layer, fmt, registry};
 
 /// Daily log files kept: two weeks cover the time between a problem and its
 /// bug report, and the files stay small because the app logs little.
-pub const LOG_FILES_KEPT: usize = 14;
+pub(crate) const LOG_FILES_KEPT: usize = 14;
 
-/// The notice `error_banner` shows when the log folder is inside the data folder.
-pub const LOGGING_OFF_NOTICE: &str = "Logging is off: the log folder is inside the data folder.";
+/// The line the red banner shows when the log folder is inside the data folder.
+pub(crate) const LOGGING_OFF_NOTICE: &str =
+    "Logging is off: the log folder is inside the data folder.";
 
 /// The operating system families that keep their logs in different places.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Os {
+pub(crate) enum Os {
     Linux,
     Windows,
-    MacOs,
+    Mac,
 }
 
 impl Os {
     /// The family this binary was built for.
     #[must_use]
-    pub const fn current() -> Self {
+    pub(crate) const fn current() -> Self {
         if cfg!(target_os = "windows") {
             Self::Windows
         } else if cfg!(target_os = "macos") {
-            Self::MacOs
+            Self::Mac
         } else {
             Self::Linux
         }
@@ -53,7 +54,7 @@ impl Os {
 /// roaming one), macOS the cache directory (it has no state directory, and its
 /// local data directory is the parent of the default data directory).
 #[must_use]
-pub fn log_dir_for(
+pub(crate) fn log_dir_for(
     os: Os,
     state_dir: Option<PathBuf>,
     data_local_dir: Option<PathBuf>,
@@ -62,14 +63,14 @@ pub fn log_dir_for(
     let base = match os {
         Os::Linux => state_dir,
         Os::Windows => data_local_dir,
-        Os::MacOs => cache_dir,
+        Os::Mac => cache_dir,
     }?;
     Some(base.join("easy_harvest").join("logs"))
 }
 
 /// The log directory of this machine.
 #[must_use]
-pub fn log_dir() -> Option<PathBuf> {
+pub(crate) fn log_dir() -> Option<PathBuf> {
     log_dir_for(
         Os::current(),
         dirs::state_dir(),
@@ -84,7 +85,7 @@ pub fn log_dir() -> Option<PathBuf> {
 /// not exist yet (the log folder on first run) is resolved through its nearest
 /// existing ancestor. On Windows the comparison ignores case.
 #[must_use]
-pub fn is_inside(log_dir: &Path, data_dir: &Path) -> bool {
+pub(crate) fn is_inside(log_dir: &Path, data_dir: &Path) -> bool {
     fn resolved(path: &Path) -> PathBuf {
         let mut rest = Vec::new();
         let mut head = path;
@@ -114,7 +115,7 @@ pub fn is_inside(log_dir: &Path, data_dir: &Path) -> bool {
 
 /// A writer factory that drops everything once its switch is turned off.
 #[derive(Debug, Clone)]
-pub struct Switchable<M> {
+pub(crate) struct Switchable<M> {
     inner: M,
     on: Arc<AtomicBool>,
 }
@@ -122,14 +123,14 @@ pub struct Switchable<M> {
 impl<M> Switchable<M> {
     /// Wraps `inner`; writes go through while `on` holds `true`.
     #[must_use]
-    pub const fn new(inner: M, on: Arc<AtomicBool>) -> Self {
+    pub(crate) const fn new(inner: M, on: Arc<AtomicBool>) -> Self {
         Self { inner, on }
     }
 }
 
 /// The writer [`Switchable`] hands out.
 #[derive(Debug)]
-pub enum Gated<W> {
+pub(crate) enum Gated<W> {
     On(W),
     Off,
 }
@@ -164,11 +165,26 @@ impl<'a, M: MakeWriter<'a>> MakeWriter<'a> for Switchable<M> {
 
 /// The running log setup: where the file is and whether it is still written.
 #[derive(Debug)]
-pub struct Logging {
+pub(crate) struct Logging {
     dir: Option<PathBuf>,
     on: Arc<AtomicBool>,
     /// The log folder is inside the data folder: the notice is due.
     inside_data_dir: bool,
+    /// Why no log was started, unless it is for that reason.
+    failed: Option<LogError>,
+}
+
+/// Why there is no log. `Display` is the text for the settings page.
+#[derive(Debug, thiserror::Error)]
+enum LogError {
+    #[error("the system names no folder for it")]
+    NoFolder,
+    #[error("{0}")]
+    Folder(#[source] easy_harvest_store::StoreError),
+    #[error("{0}")]
+    File(#[source] tracing_appender::rolling::InitError),
+    #[error("another one is set up already")]
+    Taken(#[source] tracing_subscriber::util::TryInitError),
 }
 
 impl Logging {
@@ -176,30 +192,50 @@ impl Logging {
     /// (the data folder from the bootstrap config) or cannot be written. Never
     /// panics: without a file the app runs without a log.
     #[must_use]
-    pub fn start(data_dir: &Path) -> Self {
+    pub(crate) fn start(data_dir: &Path) -> Self {
         Self::start_in(log_dir(), data_dir)
     }
 
     /// [`Self::start`] with the log directory given.
-    fn start_in(dir: Option<PathBuf>, data_dir: &Path) -> Self {
+    pub(crate) fn start_in(dir: Option<PathBuf>, data_dir: &Path) -> Self {
         let on = Arc::new(AtomicBool::new(false));
         let inside_data_dir = dir.as_deref().is_some_and(|d| is_inside(d, data_dir));
-        if let Some(dir) = dir.as_deref().filter(|_| !inside_data_dir)
-            && install(dir, Arc::clone(&on))
-        {
-            on.store(true, Ordering::Relaxed);
-        }
+        let failed = if inside_data_dir {
+            None
+        } else {
+            dir.as_deref()
+                .ok_or(LogError::NoFolder)
+                .and_then(|dir| install(dir, Arc::clone(&on)))
+                .err()
+        };
+        on.store(!inside_data_dir && failed.is_none(), Ordering::Relaxed);
         Self {
             dir,
             on,
             inside_data_dir,
+            failed,
         }
+    }
+
+    /// The line for the settings page when no log could be started.
+    #[must_use]
+    pub(crate) fn problem(&self) -> Option<String> {
+        let reason = self.failed.as_ref()?;
+        let place = self
+            .dir
+            .as_ref()
+            .map_or_default(|dir| format!(" in {}", dir.display()));
+        let reason = reason.to_string();
+        Some(format!(
+            "There is no log file{place}: {}.",
+            reason.trim_end_matches('.')
+        ))
     }
 
     /// Checks the log directory against the data folder the settings name and
     /// switches the log off if it lies inside. Returns the notice to show when
     /// the log is off for that reason (now or at the first check).
-    pub fn check_data_dir(&mut self, data_dir: &Path) -> Option<&'static str> {
+    pub(crate) fn check_data_dir(&mut self, data_dir: &Path) -> Option<&'static str> {
         if self.dir.as_deref().is_some_and(|d| is_inside(d, data_dir)) {
             self.inside_data_dir = true;
             self.on.store(false, Ordering::Relaxed);
@@ -208,34 +244,32 @@ impl Logging {
     }
 }
 
-/// Sets up the global subscriber and the panic hook; `false` when the log
-/// file cannot be created or a subscriber is already set.
-fn install(dir: &Path, on: Arc<AtomicBool>) -> bool {
+/// Sets up the global subscriber and the panic hook.
+///
+/// # Errors
+///
+/// - [`LogError::Folder`] or [`LogError::File`] if the folder or the log file cannot be created.
+/// - [`LogError::Taken`] if a subscriber is already set.
+fn install(dir: &Path, on: Arc<AtomicBool>) -> Result<(), LogError> {
     // The appender prunes old files before it creates the directory, and on a
     // missing one prints an error to stderr: create the directory first.
-    if std::fs::create_dir_all(dir).is_err() {
-        return false;
-    }
-    let Ok(appender) = tracing_appender::rolling::RollingFileAppender::builder()
+    easy_harvest_store::io::create_dir(dir).map_err(LogError::Folder)?;
+    let appender = tracing_appender::rolling::RollingFileAppender::builder()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
         .filename_prefix("easy_harvest")
         .filename_suffix("log")
         .max_log_files(LOG_FILES_KEPT)
         .build(dir)
-    else {
-        return false;
-    };
+        .map_err(LogError::File)?;
     // A blocking writer loses nothing at exit.
     let writer = Switchable::new(appender, on);
     let layer = fmt::layer()
         .with_writer(writer)
         .with_ansi(false)
         .with_filter(targets());
-    if registry().with(layer).try_init().is_err() {
-        return false;
-    }
+    registry().with(layer).try_init().map_err(LogError::Taken)?;
     install_panic_hook();
-    true
+    Ok(())
 }
 
 /// `easy_harvest` at `info`, every other target at `warn`.
@@ -271,8 +305,10 @@ fn install_panic_hook() {
 #[cfg(test)]
 pub(crate) mod capture {
     use std::io;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, LazyLock, Mutex};
 
+    use tracing::Dispatch;
+    use tracing::subscriber::NoSubscriber;
     use tracing_subscriber::fmt::MakeWriter;
 
     #[derive(Clone, Default)]
@@ -297,9 +333,14 @@ pub(crate) mod capture {
         }
     }
 
+    /// A second registered subscriber. With only one, `tracing` decides whether a log line is
+    /// wanted by the thread that reaches it first; a parallel test would turn it off for all.
+    static SECOND: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(NoSubscriber::default()));
+
     /// Runs `f` under a subscriber that writes every event into a buffer and
     /// returns the text written.
     pub(crate) fn capture_log(f: impl FnOnce()) -> String {
+        LazyLock::force(&SECOND);
         let buffer = Buffer::default();
         let subscriber = tracing_subscriber::fmt()
             .with_writer(buffer.clone())
@@ -336,7 +377,7 @@ mod tests {
             p!("/local/easy_harvest/logs")
         );
         assert_eq!(
-            log_dir_for(Os::MacOs, state, local, cache),
+            log_dir_for(Os::Mac, state, local, cache),
             p!("/cache/easy_harvest/logs")
         );
     }
@@ -344,7 +385,7 @@ mod tests {
     #[test]
     fn log_dir_is_none_when_the_needed_directory_is_unknown() {
         // Only the directory of the OS counts: macOS has no state directory.
-        assert_eq!(log_dir_for(Os::MacOs, None, p!("/l"), None), None);
+        assert_eq!(log_dir_for(Os::Mac, None, p!("/l"), None), None);
         assert_eq!(log_dir_for(Os::Linux, None, p!("/l"), p!("/c")), None);
         assert_eq!(log_dir_for(Os::Windows, p!("/s"), None, p!("/c")), None);
     }
@@ -381,6 +422,7 @@ mod tests {
             logging.check_data_dir(Path::new("/elsewhere")),
             Some(LOGGING_OFF_NOTICE)
         );
+        assert_eq!(logging.problem(), None, "the notice says it");
     }
 
     #[test]
@@ -388,6 +430,10 @@ mod tests {
         let mut logging = Logging::start_in(None, Path::new("/data/sync"));
         assert!(!logging.on.load(Ordering::Relaxed));
         assert_eq!(logging.check_data_dir(Path::new("/data/sync")), None);
+        assert_eq!(
+            logging.problem().as_deref(),
+            Some("There is no log file: the system names no folder for it.")
+        );
     }
 
     #[test]
@@ -396,8 +442,12 @@ mod tests {
         let file = tmp.path().join("a_file");
         std::fs::write(&file, b"x").expect("write");
         // A directory below a regular file can never be created.
-        let on = Arc::new(AtomicBool::new(true));
-        assert!(!install(&file.join("logs"), on));
+        let logs = file.join("logs");
+        let logging = Logging::start_in(Some(logs.clone()), Path::new("/data/sync"));
+        assert!(!logging.on.load(Ordering::Relaxed));
+        let told = logging.problem().unwrap();
+        assert!(told.starts_with("There is no log file in "), "{told}");
+        assert!(told.contains(&logs.display().to_string()), "{told}");
     }
 
     /// Names the missing log directory the child test installs into.
@@ -412,7 +462,7 @@ mod tests {
         let Some(dir) = std::env::var_os(FIRST_RUN_DIR).map(PathBuf::from) else {
             return;
         };
-        assert!(install(&dir, Arc::new(AtomicBool::new(true))));
+        install(&dir, Arc::new(AtomicBool::new(true))).unwrap();
         assert!(dir.is_dir());
     }
 
@@ -461,6 +511,7 @@ mod tests {
             dir: p!("/data/sync/logs"),
             on: Arc::new(AtomicBool::new(true)),
             inside_data_dir: false,
+            failed: None,
         };
         assert_eq!(logging.check_data_dir(Path::new("/elsewhere")), None);
         assert!(logging.on.load(Ordering::Relaxed));
@@ -470,6 +521,19 @@ mod tests {
             Some(LOGGING_OFF_NOTICE)
         );
         assert!(!logging.on.load(Ordering::Relaxed));
+    }
+
+    /// The first thread to reach a log line has no subscriber, as in a parallel test.
+    #[test]
+    fn a_line_another_thread_reached_first_is_captured() {
+        fn line() {
+            tracing::warn!("reached twice");
+        }
+        let log = super::capture::capture_log(|| {
+            std::thread::spawn(line).join().expect("thread");
+            line();
+        });
+        assert_eq!(log.matches("reached twice").count(), 1, "{log}");
     }
 
     #[test]

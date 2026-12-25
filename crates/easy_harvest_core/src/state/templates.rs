@@ -14,7 +14,7 @@ pub struct EntryTemplate {
 }
 
 /// Number of template chips shown in the entry form; the rest go into a list.
-pub const MAX_TEMPLATE_CHIPS: usize = 8;
+pub(crate) const MAX_TEMPLATE_CHIPS: usize = 8;
 
 /// Splits templates (in stored order) into the chips shown directly and the
 /// overflow that goes into the "More" list.
@@ -43,7 +43,7 @@ impl std::fmt::Display for TemplateChoice {
 }
 
 /// Collection of entry templates, persisted to `<data_dir>/templates.json`.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Templates {
     pub entries: Vec<EntryTemplate>,
 }

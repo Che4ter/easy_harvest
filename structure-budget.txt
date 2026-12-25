@@ -1,0 +1,24 @@
+# How far the structure is from where it shall be: `<name> <now> <target>`, see tests/structure.
+# `now` is the exact count. Lower the lines that fell, also after a merge, where the higher of two
+# numbers is the one to take:
+#   cargo test --test structure -- --ignored lower_the_budget
+# A line that has to rise says why: `<name> <now> <target>  # <why>` (scripts/check-budgets.sh);
+# one that rose on both sides of a merge says both. The reason stays as long as its number does.
+# Every place: cargo test --test structure -- --ignored --nocapture every_place
+root-fields 60 12
+second-names-of-the-root 0 0
+whole-app-in-views 107 0
+ui-in-logic 0 0
+open-modules 0 0
+errors-as-text 6 0
+bool-structs 6 1
+bool-functions 9 0
+many-arguments 8 0
+long-functions 2 0
+long-files 117 0  # took the place of file-size-budget.txt
+dates-as-text 13 0
+system-branches 12 10
+unused-public 8 0
+empty-spaces 0 0
+sizes-in-pages 146 25  # the first count of a new limit
+looks-in-pages 54 5  # the first count of a new limit

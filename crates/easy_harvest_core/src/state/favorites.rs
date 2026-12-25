@@ -1,3 +1,4 @@
+use crate::search::{Search, SearchText};
 use serde::{Deserialize, Serialize};
 
 use crate::models::ProjectAssignment;
@@ -8,16 +9,16 @@ use crate::models::ProjectAssignment;
 
 /// Per project+task usage record.  Serialised into `favorites.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UsageEntry {
+pub(crate) struct UsageEntry {
     pub project_id: i64,
     pub task_id: i64,
-    /// Pinned entries always appear at the top of the project picker.
-    pub is_pinned: bool,
+    /// Says nothing. It stays in the file because v1.13.0 cannot read an entry without it.
+    is_pinned: bool,
     pub use_count: u32,
 }
 
-/// Usage frequency store and pin list, persisted at `<data_dir>/favorites.json`.
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// Usage frequency store, persisted at `<data_dir>/favorites.json`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Favorites {
     entries: Vec<UsageEntry>,
 }
@@ -29,9 +30,8 @@ pub struct Favorites {
 /// A fully resolved, display-ready entry for the project/task picker.
 ///
 /// Produced by [`Favorites::sorted_options`], sorted so that:
-/// 1. Pinned entries come first (within that group: by `use_count` desc, then alphabetical).
-/// 2. Used-but-unpinned entries next (same sub-sort).
-/// 3. Never-used entries last (alphabetical).
+/// 1. Used entries come first (by `use_count` desc, then alphabetical).
+/// 2. Never-used entries last (alphabetical).
 #[derive(Debug, Clone)]
 pub struct ProjectOption {
     pub project_id: i64,
@@ -39,29 +39,20 @@ pub struct ProjectOption {
     pub client_name: String,
     pub project_name: String,
     pub task_name: String,
-    pub is_pinned: bool,
     pub use_count: u32,
     /// Pre-formatted for search: `"ClientName > ProjectName — TaskName"`.
     pub search_text: String,
-    /// Lowercase of `search_text`, pre-computed to avoid per-keystroke allocations.
+    /// Lowercase of `search_text`, pre-computed for the order of the suggestions.
     pub search_text_lower: String,
+    /// `search_text` made ready for a [`Search`], so that no key press does it again.
+    pub search: SearchText,
 }
 
 impl ProjectOption {
-    /// Multi-token case-insensitive match against the formatted search text.
-    ///
-    /// Splits `query` on whitespace; ALL tokens must appear somewhere in `search_text`.
-    /// An empty query (or a query of only whitespace) matches everything.
-    ///
-    /// Example: "base service dev" matches
-    /// "baseVISION AG > IR Retainer … Service Dev (SOC) — Service Development"
-    pub fn matches_query(&self, query: &str) -> bool {
-        if query.trim().is_empty() {
-            return true;
-        }
-        query
-            .split_whitespace()
-            .all(|token| self.search_text_lower.contains(&*token.to_lowercase()))
+    /// Whether `search` finds the search text: every word, in any order, whatever its case and
+    /// accents. An empty one matches everything.
+    pub fn matches_query(&self, search: &Search) -> bool {
+        search.matches(&self.search)
     }
 }
 
@@ -91,20 +82,6 @@ impl Favorites {
         }
     }
 
-    /// Toggle the pinned state.  Creates a new pinned entry if none exists.
-    pub fn toggle_pin(&mut self, project_id: i64, task_id: i64) {
-        if let Some(e) = self.find_mut(project_id, task_id) {
-            e.is_pinned = !e.is_pinned;
-        } else {
-            self.entries.push(UsageEntry {
-                project_id,
-                task_id,
-                is_pinned: true,
-                use_count: 0,
-            });
-        }
-    }
-
     /// Return all active project+task combos as sorted [`ProjectOption`]s.
     ///
     /// Only active project assignments and active task assignments are included.
@@ -127,6 +104,7 @@ impl Favorites {
                             pa.client.name, pa.project.name, ta.task.name
                         );
                         let search_text_lower = search_text.to_lowercase();
+                        let search = SearchText::new([search_text.as_str()]);
 
                         ProjectOption {
                             project_id: pa.project.id,
@@ -134,21 +112,19 @@ impl Favorites {
                             client_name: pa.client.name.clone(),
                             project_name: pa.project.name.clone(),
                             task_name: ta.task.name.clone(),
-                            is_pinned: usage.is_some_and(|e| e.is_pinned),
                             use_count: usage.map_or(0, |e| e.use_count),
                             search_text,
                             search_text_lower,
+                            search,
                         }
                     })
             })
             .collect();
 
         options.sort_by(|a, b| {
-            // Pinned before unpinned (descending bool)
-            b.is_pinned
-                .cmp(&a.is_pinned)
-                // Higher use_count first
-                .then_with(|| b.use_count.cmp(&a.use_count))
+            // Higher use_count first
+            b.use_count
+                .cmp(&a.use_count)
                 // Alphabetical tiebreak
                 .then_with(|| a.search_text.cmp(&b.search_text))
         });
@@ -247,32 +223,33 @@ mod tests {
         assert_eq!(fav.entries[0].use_count, 3);
     }
 
+    /// No version could set a pin, so it counts for nothing. The key stays in the file: v1.13.0
+    /// takes a file without it for a damaged one.
     #[test]
-    fn test_toggle_pin_creates_and_flips() {
-        let mut fav = Favorites::default();
-        fav.toggle_pin(10, 200);
-        assert!(fav.entries[0].is_pinned);
-        fav.toggle_pin(10, 200);
-        assert!(!fav.entries[0].is_pinned);
-    }
+    fn a_pin_in_a_file_is_kept_and_changes_no_order() {
+        let mut file = serde_json::json!({"entries": [
+            {"project_id": 10, "task_id": 200, "is_pinned": true, "use_count": 1},
+            {"project_id": 11, "task_id": 202, "is_pinned": false, "use_count": 2},
+        ]});
+        let mut fav: Favorites = serde_json::from_value(file.clone()).unwrap();
+        let opts = fav.sorted_options(&make_assignments());
+        let names: Vec<&str> = opts.iter().map(|o| o.task_name.as_str()).collect();
+        assert_eq!(names, ["Dev", "Backend", "Frontend"]);
 
-    #[test]
-    fn test_sorted_options_pinned_first() {
-        let assignments = make_assignments();
-        let mut fav = Favorites::default();
-        // Use "Dev" once; pin "Backend"
-        fav.record_use(11, 202);
-        fav.toggle_pin(10, 200);
-
-        let opts = fav.sorted_options(&assignments);
-        assert_eq!(opts[0].task_name, "Backend", "pinned should be first");
+        assert_eq!(serde_json::to_value(&fav).unwrap(), file);
+        fav.record_use(10, 201);
+        let added = serde_json::json!(
+            {"project_id": 10, "task_id": 201, "is_pinned": false, "use_count": 1}
+        );
+        file["entries"].as_array_mut().unwrap().push(added);
+        assert_eq!(serde_json::to_value(&fav).unwrap(), file);
     }
 
     #[test]
     fn test_sorted_options_use_count_before_alphabetical() {
         let assignments = make_assignments();
         let mut fav = Favorites::default();
-        // "Dev" used twice; "Frontend" used once — both unpinned
+        // "Dev" used twice; "Frontend" used once
         fav.record_use(11, 202);
         fav.record_use(11, 202);
         fav.record_use(10, 201);
@@ -289,7 +266,7 @@ mod tests {
         let assignments = make_assignments();
         let fav = Favorites::default();
         let opts = fav.sorted_options(&assignments);
-        // All use_count=0 and none pinned → alphabetical by search_text
+        // All use_count=0 → alphabetical by search_text
         let texts: Vec<&str> = opts.iter().map(|o| o.search_text.as_str()).collect();
         let mut sorted = texts.clone();
         sorted.sort_unstable();
@@ -304,15 +281,15 @@ mod tests {
             client_name: "Acme".into(),
             project_name: "Website".into(),
             task_name: "Backend".into(),
-            is_pinned: false,
             use_count: 0,
             search_text: "Acme > Website — Backend".into(),
             search_text_lower: "acme > website — backend".into(),
+            search: SearchText::new(["Acme > Website — Backend"]),
         };
-        assert!(opt.matches_query("acme"));
-        assert!(opt.matches_query("BACKEND"));
-        assert!(opt.matches_query(""));
-        assert!(!opt.matches_query("xyz"));
+        assert!(opt.matches_query(&Search::new("acme")));
+        assert!(opt.matches_query(&Search::new("BACKEND")));
+        assert!(opt.matches_query(&Search::new("")));
+        assert!(!opt.matches_query(&Search::new("xyz")));
     }
 
     #[test]
@@ -353,17 +330,17 @@ mod tests {
             client_name: "Acme".into(),
             project_name: "Website".into(),
             task_name: "Backend".into(),
-            is_pinned: false,
             use_count: 0,
             search_text: "Acme > Website — Backend".into(),
             search_text_lower: "acme > website — backend".into(),
+            search: SearchText::new(["Acme > Website — Backend"]),
         };
         // Both tokens present → match.
-        assert!(opt.matches_query("acme backend"));
+        assert!(opt.matches_query(&Search::new("acme backend")));
         // Only one of two tokens present → no match.
-        assert!(!opt.matches_query("acme xyz"));
+        assert!(!opt.matches_query(&Search::new("acme xyz")));
         // Three tokens, all present → match.
-        assert!(opt.matches_query("acme website backend"));
+        assert!(opt.matches_query(&Search::new("acme website backend")));
     }
 
     #[test]
@@ -374,14 +351,14 @@ mod tests {
             client_name: "Acme".into(),
             project_name: "Website".into(),
             task_name: "Backend".into(),
-            is_pinned: false,
             use_count: 0,
             search_text: "Acme > Website — Backend".into(),
             search_text_lower: "acme > website — backend".into(),
+            search: SearchText::new(["Acme > Website — Backend"]),
         };
         // Partial / substring match is supported.
-        assert!(opt.matches_query("acm"));
-        assert!(opt.matches_query("ack")); // "Backend" contains "ack"
-        assert!(!opt.matches_query("acmez")); // no match when substring not present
+        assert!(opt.matches_query(&Search::new("acm")));
+        assert!(opt.matches_query(&Search::new("ack"))); // "Backend" contains "ack"
+        assert!(!opt.matches_query(&Search::new("acmez"))); // no match when substring not present
     }
 }

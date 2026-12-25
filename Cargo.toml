@@ -13,17 +13,23 @@ license = "GPL-3.0-or-later"
 # Internal crates (ADR-0006).
 easy_harvest_core = { path = "crates/easy_harvest_core" }
 easy_harvest_harvest = { path = "crates/easy_harvest_harvest" }
+easy_harvest_http = { path = "crates/easy_harvest_http" }
 easy_harvest_platform = { path = "crates/easy_harvest_platform" }
 easy_harvest_store = { path = "crates/easy_harvest_store" }
 easy_harvest_update = { path = "crates/easy_harvest_update" }
 
 # Async runtime + HTTP
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
-reqwest = { version = "0.13.2", features = ["json", "rustls", "query"], default-features = false }
+# `system-proxy`: the proxy set in Windows or macOS counts, not only the one in HTTPS_PROXY.
+reqwest = { version = "0.13.2", features = ["json", "rustls", "query", "system-proxy"], default-features = false }
+# The TLS library behind reqwest, named only to recognise its error for an untrusted certificate.
+rustls = { version = "0.23", default-features = false, features = ["std"] }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# `preserve_order`: a file keeps the order of its fields when a save changes one of them.
+# `float_roundtrip`: a number is read back exactly as it was saved.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
 # Date/Time
 # Behind the facade `easy_harvest_core::time` only (ADR-0005). Defaults minus `tzdb-concatenated`
@@ -40,13 +46,16 @@ dirs = "7"
 # UI
 iced = { version = "0.14", features = ["tokio", "image", "advanced"] }
 
+# Test-only: runs an iced `Task` to its messages. The same crate `iced` is built on.
+iced_runtime = "0.14"
+
 # Native file/folder picker dialogs
 rfd = "0.18"
 
 # Open URLs in the default browser
-open = "5"
+# On Windows through the shell API, not a hidden PowerShell (which security software flags).
+open = { version = "5", features = ["shellexecute-on-windows"] }
 sha2 = "0.11.1"
-self-replace = "1.5.1"
 
 # Structured log events, the file subscriber and the daily rolling file writer (ADR-0004)
 tracing = { version = "0.1", default-features = false, features = ["std"] }
@@ -62,6 +71,10 @@ windows-sys = { version = "0.101", features = ["Win32_System_Threading", "Win32_
 # Build script (Windows resource embedding) and dev-only test helper.
 winresource = "0.1"
 tempfile = "3"
+
+# Test-only: `tests/structure` reads the sources with them. `span-locations`: where a token stands.
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "3", default-features = false, features = ["clone-impls", "extra-traits", "full", "parsing", "printing", "visit"] }
 
 [workspace.lints.rust]
 # Microsoft Rust Guidelines, M-STATIC-VERIFICATION (2026-11-30). Decisions: docs/decisions/0002-lint-profile.md
@@ -210,15 +223,27 @@ minimum_system_version = "12.0"
 winresource = { workspace = true }
 
 [dev-dependencies]
-# The in-memory credential store; also enables core's test-only `Default` for `Settings`.
+# The in-memory credential store and the whole load and save of the settings; also enables core's
+# test-only `Default` for `Settings`.
 easy_harvest_store = { workspace = true, features = ["test-utils"] }
 # The Harvest client for a plain-HTTP stub server.
 easy_harvest_harvest = { workspace = true, features = ["test-utils"] }
 # The update download and release check against a plain-HTTP stub server on 127.0.0.1.
 easy_harvest_update = { workspace = true, features = ["test-utils"] }
+# Runs a handler's task against the stub server.
+iced_runtime = { workspace = true }
+serde_json = { workspace = true }
 # The live keyring check in tests/harvest_api.rs.
 keyring = { workspace = true }
 tempfile = { workspace = true }
+# The counts of tests/structure.
+proc-macro2 = { workspace = true }
+syn = { workspace = true }
+
+# The tests draw pages, ten times slower with unoptimized libraries. "*" leaves out the crates of
+# the workspace.
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.release]
 opt-level = "z"

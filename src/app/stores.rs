@@ -1,0 +1,126 @@
+//! Reading and saving the stores of the data folder on behalf of the pages.
+
+use crate::app::Notices;
+use crate::app::Topic;
+use std::path::Path;
+
+use super::{
+    BillablePageState, EasyHarvest, Favorites, OvertimeAdjustmentStore, ProjectTrackingPageState,
+    Templates, VacationPageState, WorkDayStore,
+};
+use easy_harvest_core::state::team::TeamSettings;
+use easy_harvest_store::io::LoadProblem;
+use easy_harvest_store::tracked::Stored;
+use easy_harvest_store::{Replaced, StoreError, Tracked};
+
+#[cfg(test)]
+mod tests;
+
+/// Saves what changed in `store`; when its file was corrupt, `banner` names the backup.
+///
+/// # Errors
+///
+/// As [`Tracked::save`]: nothing was written, and `store` still holds the change.
+pub(super) fn save_store<T: Stored>(
+    store: &mut Tracked<T>,
+    data_dir: &Path,
+    notices: &mut Notices,
+) -> Result<(), StoreError> {
+    save_store_for_now(store, data_dir, notices).map(|_| ())
+}
+
+/// [`save_store`] as the first of two saves; the result takes it back when the other one fails.
+///
+/// # Errors
+///
+/// As [`save_store`].
+pub(super) fn save_store_for_now<T: Stored>(
+    store: &mut Tracked<T>,
+    data_dir: &Path,
+    notices: &mut Notices,
+) -> Result<Replaced<T>, StoreError> {
+    let (corrupt, replaced) = store.save_for_now(data_dir)?;
+    notices.add_problems(corrupt.map(LoadProblem::Corrupt));
+    Ok(replaced)
+}
+
+impl EasyHarvest {
+    /// The one way a store changes: `change` is made on a copy, which is saved and only then takes
+    /// the place of the one in memory. After an error the store stays as it was, and the banner
+    /// has the line "`what`: cause" about `topic`, which goes with the next save that works.
+    /// Returns whether it was saved.
+    pub(super) fn change_store<T: Stored + Clone>(
+        &mut self,
+        store: fn(&mut Self) -> &mut Tracked<T>,
+        (topic, what): (Topic, &str),
+        change: impl FnOnce(&mut T),
+    ) -> bool {
+        let mut next = store(self).clone();
+        change(&mut next);
+        let saved = save_store(&mut next, &self.settings.data_dir, &mut self.notices);
+        self.note_outcome(topic, what, &saved);
+        let is_saved = saved.is_ok();
+        if is_saved {
+            *store(self) = next;
+        }
+        is_saved
+    }
+
+    /// [`Self::change_store`] for the templates, whose overflow list follows. A question about one
+    /// closes: it names a place, and the save can take in the list of another computer.
+    pub(super) fn change_templates(&mut self, change: impl FnOnce(&mut Templates)) -> bool {
+        self.close_template_question();
+        let line = (Topic::Templates, "Failed to save templates");
+        let is_saved = self.change_store(|app| &mut app.templates, line, change);
+        self.refresh_template_overflow();
+        is_saved
+    }
+
+    /// Replace every folder-backed store except the pensum history with the one read from `dir`
+    /// and append a banner for any file that could not be used. The history needs these stores
+    /// and the settings; the caller loads it afterwards, before anything is saved.
+    pub(super) fn reload_stores_from(&mut self, dir: &Path) {
+        let mut problems = Vec::new();
+        let (store, problem) =
+            WorkDayStore::load(dir, self.current_date.year(), self.current_date.month());
+        self.work_day_store = store;
+        problems.extend(problem);
+        let (favorites, problem) = Tracked::<Favorites>::load(dir);
+        self.favorites = favorites;
+        problems.extend(problem);
+        let (templates, problem) = Tracked::<Templates>::load(dir);
+        self.set_templates(templates);
+        problems.extend(problem);
+        // Clear stale API-fetched data
+        self.forget_assignments();
+        self.entries.clear();
+        self.day_loaded = None;
+        self.vacation = VacationPageState {
+            // It goes on; a change of the account has already cleared it.
+            booking: self.vacation.booking,
+            ..VacationPageState::new(self.current_date.year())
+        };
+        self.billable = BillablePageState::new(self.current_date.year());
+        let (project_tracking, found) =
+            ProjectTrackingPageState::new(dir, self.current_date.year());
+        self.project_tracking = ProjectTrackingPageState {
+            search: std::mem::take(&mut self.project_tracking.search),
+            ..project_tracking
+        };
+        problems.extend(found);
+        self.empty_overtime();
+        // What is typed about a year is meant for the figures of the old folder.
+        self.empty_carryover_form();
+        // Forms, typed days and figures of members are about the people of the old folder.
+        self.adjustment_forms.clear();
+        self.team.first_work_day_inputs.clear();
+        self.team.stats.clear();
+        let (overtime_adjustments, problem) = Tracked::<OvertimeAdjustmentStore>::load(dir);
+        self.overtime_adjustments = overtime_adjustments;
+        problems.extend(problem);
+        let (team_settings, problem) = Tracked::<TeamSettings>::load(dir);
+        self.team_settings = team_settings;
+        problems.extend(problem);
+        self.notices.add_problems(problems);
+    }
+}

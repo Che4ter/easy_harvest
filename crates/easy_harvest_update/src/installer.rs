@@ -1,5 +1,7 @@
 use serde_json::Value;
 
+use crate::installation::Installation;
+
 // ── Update assets ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,11 +12,14 @@ pub struct UpdateAssets {
     pub size: Option<u64>,
 }
 
+const LINUX_ASSET: &str = "easy_harvest-linux-x86_64";
+const WINDOWS_ASSET: &str = "easy_harvest-windows-x86_64.exe";
+
 fn platform_asset_name() -> Option<&'static str> {
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        Some("easy_harvest-linux-x86_64")
+        Some(LINUX_ASSET)
     } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-        Some("easy_harvest-windows-x86_64.exe")
+        Some(WINDOWS_ASSET)
     } else {
         None
     }
@@ -54,7 +59,7 @@ fn find_update_assets_for(assets: &[Value], binary_name: &str) -> Option<UpdateA
 /// Find this platform's binary in a release's `assets[]` array. Returns
 /// `None` on platforms with no self-update binary (macOS), or if the asset
 /// or its digest is missing/malformed.
-pub fn find_update_assets(assets: &[Value]) -> Option<UpdateAssets> {
+pub(crate) fn find_update_assets(assets: &[Value]) -> Option<UpdateAssets> {
     find_update_assets_for(assets, platform_asset_name()?)
 }
 
@@ -74,58 +79,71 @@ pub fn verify_checksum(bytes: &[u8], expected_hex: &str) -> bool {
 
 // ── Download ──────────────────────────────────────────────────────────────────
 
-/// Why a download failed.
+/// Why a release check or a download failed.
 ///
-/// Each variant's text is what the user is shown: the cause text, or for a
-/// non-success status the URL and status.
+/// `Display` is what the user is shown, so it names no address. The cause is left out of it too:
+/// the log gets it through `source()`.
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateError {
-    /// The HTTP client cannot be built.
-    #[error("{0}")]
-    Client(#[source] reqwest::Error),
-    /// The request fails or times out.
-    #[error("{0}")]
-    Request(#[source] reqwest::Error),
+    /// The request got no whole answer. The address in the error has no query.
+    #[error("{}", easy_harvest_http::no_answer_text("GitHub", .0))]
+    Http(#[source] reqwest::Error),
     /// The server answers with a non-success status.
-    #[error("request to {url} failed: HTTP {status}")]
-    Status {
-        url: String,
-        status: reqwest::StatusCode,
-    },
-    /// The response body cannot be read.
-    #[error("{0}")]
-    Body(#[source] reqwest::Error),
+    #[error("GitHub answered with an error ({}).", .status.as_u16())]
+    Status { status: reqwest::StatusCode },
     /// The body grows past `limit` bytes, the expected size; the download stops there.
     #[error("the download is larger than the expected {limit} bytes")]
     TooLarge { limit: u64 },
+    /// The answer to a release check grows past what is read of one.
+    #[error("GitHub sent more data than the app accepts.")]
+    AnswerTooLarge,
+    /// The answer to a release check is no JSON.
+    #[error("{UNREADABLE}")]
+    NoJson(#[from] serde_json::Error),
+    /// The answer to a release check is neither a release nor a list of releases.
+    #[error("{UNREADABLE}")]
+    Unexpected,
+    /// The app was built with values that allow no check; `0` says which.
+    #[error("This build of the app cannot look for updates: {0}.")]
+    Build(&'static str),
+}
+
+const UNREADABLE: &str = "GitHub sent an answer the app cannot read.";
+
+impl From<reqwest::Error> for UpdateError {
+    /// Removes the query of the address: GitHub signs the one a download is redirected to.
+    fn from(e: reqwest::Error) -> Self {
+        Self::Http(easy_harvest_http::without_query(e))
+    }
 }
 
 /// The most bytes a download may have when the release lists no size, and the most it may
 /// have at all. The release binaries are about 16 MB; a body past this is not one of them.
-pub const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The most bytes a download may have: the release's `expected_size`, at most
-/// [`MAX_DOWNLOAD_BYTES`].
+/// `MAX_DOWNLOAD_BYTES`.
 fn download_limit(expected_size: Option<u64>) -> u64 {
     expected_size.map_or(MAX_DOWNLOAD_BYTES, |size| size.min(MAX_DOWNLOAD_BYTES))
 }
 
-async fn http_get(
+/// The answer to a request for `url` that takes `accept`, once its status is a success.
+pub(crate) async fn http_get(
     url: &str,
     timeout_secs: u64,
     app_version: &str,
+    accept: &str,
 ) -> Result<reqwest::Response, UpdateError> {
-    let client = crate::http_client(std::time::Duration::from_secs(timeout_secs), url)
-        .map_err(UpdateError::Client)?;
+    let client = crate::http_client(std::time::Duration::from_secs(timeout_secs), url)?;
     let resp = client
-        .get(url)
-        .header("User-Agent", crate::user_agent(app_version))
-        .send()
-        .await
-        .map_err(UpdateError::Request)?;
+        .send(|http| {
+            http.get(url)
+                .header("User-Agent", crate::user_agent(app_version))
+                .header("Accept", accept)
+        })
+        .await?;
     if !resp.status().is_success() {
         return Err(UpdateError::Status {
-            url: url.to_owned(),
             status: resp.status(),
         });
     }
@@ -137,14 +155,12 @@ async fn http_get(
 /// `User-Agent`.
 ///
 /// The body is read in chunks and never held past the limit: `expected_size`, at most
-/// [`MAX_DOWNLOAD_BYTES`].
+/// `MAX_DOWNLOAD_BYTES`.
 ///
 /// # Errors
 ///
-/// - [`UpdateError::Client`] if the HTTP client cannot be built.
-/// - [`UpdateError::Request`] if the request fails or times out (300 seconds).
-/// - [`UpdateError::Status`] if the status is not a success (names the URL and status).
-/// - [`UpdateError::Body`] if the body cannot be read.
+/// - [`UpdateError::Http`] if the request fails, times out (300 seconds) or its body cannot be read.
+/// - [`UpdateError::Status`] if the status is not a success.
 /// - [`UpdateError::TooLarge`] if the body is longer than the limit.
 pub async fn download_bytes(
     url: &str,
@@ -152,20 +168,10 @@ pub async fn download_bytes(
     app_version: &str,
 ) -> Result<Vec<u8>, UpdateError> {
     let limit = download_limit(expected_size);
-    let mut resp = http_get(url, 300, app_version).await?;
-    // A declared length past the limit is refused before any byte is read.
-    if resp.content_length().is_some_and(|length| length > limit) {
-        return Err(UpdateError::TooLarge { limit });
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(UpdateError::Body)? {
-        let length = u64::try_from(body.len() + chunk.len()).unwrap_or(u64::MAX);
-        if length > limit {
-            return Err(UpdateError::TooLarge { limit });
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
+    let resp = http_get(url, 300, app_version, "*/*").await?;
+    easy_harvest_http::read_up_to(resp, limit)
+        .await?
+        .ok_or(UpdateError::TooLarge { limit })
 }
 
 // ── Install + relaunch ───────────────────────────────────────────────────────
@@ -176,51 +182,96 @@ pub async fn download_bytes(
 /// retrying a download would be pointless — the new binary is already in place.
 #[derive(Debug, Clone)]
 pub enum InstallError {
+    /// The system does not let the user replace the program, although its folder takes new files.
+    /// Nothing has changed.
+    NotAllowed,
     ReplaceFailed(String),
     RelaunchFailed(String),
 }
 
-/// Logs the cause, then flattens it into the `Clone` string the app matches on.
-fn replace_failed(e: impl std::error::Error) -> InstallError {
+/// Logs the cause, then flattens it into what the app matches on.
+fn replace_failed(e: &std::io::Error) -> InstallError {
     tracing::warn!(error = %e, "could not replace the running executable");
-    InstallError::ReplaceFailed(e.to_string())
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        InstallError::NotAllowed
+    } else {
+        InstallError::ReplaceFailed(e.to_string())
+    }
 }
+
+/// How long the new version is watched after it started. A binary the system cannot load ends
+/// at once. One that loads waits for this process to end before it does anything else, so what
+/// fails later is not seen here; [`remove_replaced_version`] is for that.
+const START_WATCH: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Install `bytes` as the running executable and relaunch it.
 ///
-/// Writes `bytes` to a temp file next to the running executable, swaps it into
-/// place via `self_replace`, then spawns a new process from the (now-updated)
-/// executable path. `self_replace` preserves the running exe's permission
-/// bits onto the replacement itself, so no manual chmod is needed here; it
-/// also copies from (rather than consumes) the temp file, so it must be
-/// cleaned up here regardless of whether the replace succeeded.
+/// The new file is staged next to the executable and swapped in by renaming.
+/// If the new version cannot be started, or fails within three seconds, the previous one is
+/// put back. Otherwise it stays beside the new one until [`remove_replaced_version`].
 ///
 /// # Errors
 ///
-/// - [`InstallError::ReplaceFailed`] if the executable path cannot be determined or has no parent directory, if the temporary file cannot be written, or if `self_replace` cannot swap it in.
-/// - [`InstallError::RelaunchFailed`] if the binary was replaced but the new process cannot be started.
+/// - [`InstallError::NotAllowed`] if the user has no right to replace the executable.
+/// - [`InstallError::ReplaceFailed`] if the executable path cannot be determined, if the new file cannot be written or swapped in, or if the new version did not start and the previous one was put back.
+/// - [`InstallError::RelaunchFailed`] if the new version did not start and the previous one could not be put back.
 pub fn install_and_relaunch(bytes: &[u8]) -> Result<(), InstallError> {
-    let current_exe = std::env::current_exe().map_err(replace_failed)?;
-    let dir = current_exe.parent().ok_or_else(|| {
-        InstallError::ReplaceFailed("executable has no parent directory".to_string())
-    })?;
-    let tmp_path = dir.join(format!(".easy_harvest-update-{}.tmp", std::process::id()));
-
-    std::fs::write(&tmp_path, bytes).map_err(replace_failed)?;
-
-    let replace_result = self_replace::self_replace(&tmp_path).map_err(replace_failed);
-    if let Err(e) = std::fs::remove_file(&tmp_path) {
-        tracing::warn!(error = %e, "could not remove the temporary update file");
+    let installation = Installation::current().map_err(|e| replace_failed(&e))?;
+    let exe = installation.program();
+    crate::swap::replace(exe, bytes).map_err(|e| replace_failed(&e))?;
+    if let Err(e) = start_and_watch(exe, START_WATCH) {
+        tracing::warn!(error = %e, "the new version did not start");
+        return Err(match crate::swap::roll_back(exe) {
+            Ok(()) => InstallError::ReplaceFailed(format!(
+                "the new version did not start ({e}); the previous version was kept"
+            )),
+            Err(back) => {
+                tracing::warn!(error = %back, "could not put the previous version back");
+                InstallError::RelaunchFailed(e.to_string())
+            }
+        });
     }
-    replace_result?;
-
-    std::process::Command::new(&current_exe)
-        .spawn()
-        .map_err(|e| {
-            tracing::warn!(error = %e, "could not relaunch after the update");
-            InstallError::RelaunchFailed(e.to_string())
-        })?;
     Ok(())
+}
+
+/// Starts `exe`, and tries again for a second while the file is busy: on Linux another thread that
+/// starts a program just then still holds the freshly written file open for a moment.
+fn start(exe: &std::path::Path) -> std::io::Result<std::process::Child> {
+    for _ in 0..20 {
+        match std::process::Command::new(exe).spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::park_timeout(std::time::Duration::from_millis(50));
+            }
+            started => return started,
+        }
+    }
+    std::process::Command::new(exe).spawn()
+}
+
+/// Starts `exe`; an error if it cannot be started or exits with a failure within `watch`.
+fn start_and_watch(exe: &std::path::Path, watch: std::time::Duration) -> std::io::Result<()> {
+    let mut child = start(exe)?;
+    let (exited, exit) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("update-watch".to_owned())
+        .spawn(move || exited.send(child.wait()))?;
+    match exit.recv_timeout(watch) {
+        Ok(status) => {
+            let status = status?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err(std::io::Error::other(status.to_string()))
+            }
+        }
+        Err(_) => Ok(()),
+    }
+}
+
+/// Deletes the version an earlier update of `installation` replaced. Call it once the running
+/// version has shown that it works: until then the replaced one is the only way back.
+pub fn remove_replaced_version(installation: &Installation) {
+    crate::swap::remove_previous(installation.program());
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -242,44 +293,113 @@ mod tests {
         ]
     }
 
-    /// A real `reqwest::Error`, produced without any network access.
-    fn reqwest_error() -> reqwest::Error {
-        reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(1))
-            .build()
-            .expect("client builds")
-            .get("https://")
-            .build()
-            .expect_err("an empty host is not a valid URL")
+    /// Another name than the release's would end the updates of that platform without a word.
+    #[test]
+    fn asset_names_are_those_the_release_workflow_uploads() {
+        let workflow = include_str!("../../../.github/workflows/release.yml");
+        let uploaded = |platform: &str| {
+            workflow
+                .lines()
+                .map(str::trim)
+                .skip_while(|line| *line != format!("- name: {platform}"))
+                .find_map(|line| line.strip_prefix("asset: "))
+        };
+        assert_eq!(uploaded("Linux x86_64"), Some(LINUX_ASSET));
+        assert_eq!(uploaded("Windows x86_64"), Some(WINDOWS_ASSET));
     }
 
     #[test]
-    fn update_error_display_is_the_cause_text() {
-        let text = reqwest_error().to_string();
-        assert_eq!(UpdateError::Client(reqwest_error()).to_string(), text);
-        assert_eq!(UpdateError::Request(reqwest_error()).to_string(), text);
-        assert_eq!(UpdateError::Body(reqwest_error()).to_string(), text);
-    }
-
-    #[test]
-    fn update_error_status_names_url_and_status() {
+    fn update_error_status_names_the_status() {
         let err = UpdateError::Status {
-            url: "https://example.com/bin".into(),
             status: reqwest::StatusCode::NOT_FOUND,
         };
-        assert_eq!(
-            err.to_string(),
-            "request to https://example.com/bin failed: HTTP 404 Not Found"
+        assert_eq!(err.to_string(), "GitHub answered with an error (404).");
+    }
+
+    /// A new file can be written, but the program belongs to somebody else: another try fails too.
+    #[test]
+    fn a_program_that_may_not_be_replaced_has_its_own_error() {
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(matches!(replace_failed(&denied), InstallError::NotAllowed));
+    }
+
+    /// As in the Harvest client: the second try reads the proxy settings anew.
+    #[tokio::test]
+    async fn a_failed_connection_is_tried_once_more() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/bin", listener.local_addr().unwrap());
+        let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = std::sync::Arc::clone(&connections);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+        let e = download_bytes(&url, None, "1.0.0").await.unwrap_err();
+        assert!(
+            matches!(&e, UpdateError::Http(e) if e.is_connect()),
+            "{e:?}"
         );
+        assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
     #[test]
     fn install_error_keeps_the_cause_text_in_its_string() {
-        let InstallError::ReplaceFailed(text) = replace_failed(std::io::Error::other("nope"))
+        let InstallError::ReplaceFailed(text) = replace_failed(&std::io::Error::other("nope"))
         else {
             panic!("expected ReplaceFailed");
         };
         assert_eq!(text, "nope");
+    }
+
+    #[cfg(unix)]
+    mod start {
+        use super::super::*;
+        use std::os::unix::fs::PermissionsExt as _;
+
+        fn script(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+            let dir = tempfile::tempdir().unwrap();
+            let exe = dir.path().join("app");
+            std::fs::write(&exe, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+            (dir, exe)
+        }
+
+        #[test]
+        fn a_version_that_fails_at_once_is_an_error() {
+            let (_dir, exe) = script("exit 127");
+            let err = start_and_watch(&exe, START_WATCH).unwrap_err();
+            assert!(err.to_string().contains("127"), "{err}");
+        }
+
+        #[test]
+        fn a_version_that_keeps_running_is_good() {
+            let (_dir, exe) = script("exec sleep 2");
+            start_and_watch(&exe, std::time::Duration::from_millis(100)).unwrap();
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_file_that_is_still_open_elsewhere_is_started_once_it_is_closed() {
+            let (_dir, exe) = script("exit 0");
+            let open = std::fs::OpenOptions::new().write(true).open(&exe).unwrap();
+            let busy = std::process::Command::new(&exe).spawn().unwrap_err();
+            assert_eq!(busy.kind(), std::io::ErrorKind::ExecutableFileBusy);
+            let closer = std::thread::spawn(move || {
+                std::thread::park_timeout(std::time::Duration::from_millis(120));
+                drop(open);
+            });
+            start_and_watch(&exe, START_WATCH).unwrap();
+            closer.join().unwrap();
+        }
+
+        #[test]
+        fn a_file_that_cannot_run_is_an_error() {
+            let dir = tempfile::tempdir().unwrap();
+            let err = start_and_watch(&dir.path().join("missing"), START_WATCH).unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        }
     }
 
     #[test]

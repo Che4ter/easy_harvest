@@ -1,19 +1,21 @@
 use std::time::{Duration, Instant};
 
+use super::account::{AccountRequest, Wait};
 use super::settings_save::SettingsSaveError;
-use super::{EasyHarvest, Message, NavMsg, Page, Task};
+use super::{EasyHarvest, Message, Task};
 use easy_harvest_core::unsubmitted::{
-    UnsubmittedWeek, normalize_web_address, submission_cutoff, unsubmitted_weeks, week_url,
+    UnsubmittedWeek, harvest_site, normalize_web_address, submission_cutoff, unsubmitted_weeks,
+    week_url,
 };
 
 /// Minimum gap between non-forced checks (window re-opened from the tray).
 /// Widget id of the Settings web-address field, focused by the banner button.
-pub const WEB_ADDRESS_INPUT_ID: &str = "web_address_input";
+pub(crate) const WEB_ADDRESS_INPUT_ID: &str = "web_address_input";
 
 pub(super) const CHECK_INTERVAL: Duration = Duration::from_mins(5);
 
 #[derive(Debug, Clone)]
-pub enum UnsubmittedMsg {
+pub(crate) enum UnsubmittedMsg {
     /// Run the check unless throttled; `force` bypasses the throttle.
     Check {
         force: bool,
@@ -27,18 +29,21 @@ pub enum UnsubmittedMsg {
 }
 
 impl EasyHarvest {
-    /// Forget everything tied to the signed-in account, including the web
-    /// address, so a different company gets its own banner and link.
-    /// Caller persists settings.
-    pub(super) fn reset_unsubmitted(&mut self) {
+    /// Forgets the weeks of the signed-in user.
+    pub(super) fn forget_unsubmitted_weeks(&mut self) {
         self.unsubmitted_weeks.clear();
         self.unsubmitted_checked_at = None;
         self.unsubmitted_dismissed = false;
-        self.settings.harvest_web_address = None;
-        self.settings_form.web_address_input.clear();
     }
 
-    pub fn show_unsubmitted_banner(&self) -> bool {
+    /// Forgets the web address, so a different company gets its own link. Caller persists settings.
+    pub(super) fn forget_web_address(&mut self) {
+        self.settings.harvest_web_address = None;
+        self.settings_form.web_address_input.clear();
+        self.settings_form.web_address_error = None;
+    }
+
+    pub(crate) fn show_unsubmitted_banner(&self) -> bool {
         !self.unsubmitted_dismissed && !self.unsubmitted_weeks.is_empty()
     }
 
@@ -64,7 +69,9 @@ impl EasyHarvest {
                 self.unsubmitted_checked_at = Some(now);
                 let today = self.now.date();
                 let to = submission_cutoff(today).iso();
-                Task::perform(
+                self.for_account(
+                    AccountRequest::Unsubmitted,
+                    Wait::Quiet,
                     async move {
                         client
                             .list_unsubmitted_time_entries(user_id, &to)
@@ -101,14 +108,16 @@ impl EasyHarvest {
             }
             UnsubmittedMsg::OpenInHarvest => {
                 let (Some(base), Some(oldest)) = (
-                    &self.settings.harvest_web_address,
+                    self.settings
+                        .harvest_web_address
+                        .as_deref()
+                        .and_then(harvest_site),
                     self.unsubmitted_weeks.first(),
                 ) else {
-                    // No address known (non-admins can't look it up): ask for it.
-                    return Task::done(Message::Nav(NavMsg::PageChanged(Page::Settings)))
-                        .chain(iced::widget::operation::focus(WEB_ADDRESS_INPUT_ID));
+                    // No usable address (non-admins can't look it up): ask for it.
+                    return self.open_settings_at(WEB_ADDRESS_INPUT_ID);
                 };
-                if let Err(e) = open::that_detached(week_url(base, oldest.monday)) {
+                if let Err(e) = open::that_detached(week_url(&base, oldest.monday)) {
                     tracing::warn!(error = %e, "could not open Harvest in the browser");
                 }
                 Task::none()
@@ -121,14 +130,16 @@ impl EasyHarvest {
     }
 
     /// Admins without a configured web address: look it up once.
-    pub(super) fn load_company_task(&self) -> Task<Message> {
+    pub(super) fn load_company(&mut self) -> Task<Message> {
         if !self.harvest_user_is_admin || self.settings.harvest_web_address.is_some() {
             return Task::none();
         }
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        Task::perform(
+        self.for_account(
+            AccountRequest::Company,
+            Wait::Quiet,
             async move {
                 client
                     .get_company()

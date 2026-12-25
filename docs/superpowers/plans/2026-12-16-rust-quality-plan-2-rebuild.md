@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — plan 2 of the Rust quality rebuild: rebuild themes (not started)
+> **Status (2026-12-23):** history — plan 2 of the Rust quality rebuild: rebuild themes and crate split (done, released with v1.13.0)
 
 # Rust quality, plan 2: rebuild themes — Implementation Plan
 

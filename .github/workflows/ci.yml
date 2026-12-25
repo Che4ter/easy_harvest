@@ -22,8 +22,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # scripts/check-budgets.sh compares with main.
+          fetch-depth: 0
 
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           # Pinned; bump deliberately with rust-version in Cargo.toml.
           toolchain: 1.100.1
@@ -42,7 +44,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libdbus-1-dev
 
       # Same steps as scripts/quality-gate.sh, minus the Windows clippy line (the
-      # `windows` job lints that target natively), minus cargo-deny (job `deny`) and minus zizmor (job `zizmor`).
+      # `windows` job lints that target natively), minus cargo-deny (deny.yml),
+      # minus the license texts and the SBOM (job `documents`) and minus zizmor (job `zizmor`).
       - name: cargo fmt --check
         run: cargo fmt --check
 
@@ -51,6 +54,12 @@ jobs:
         env:
           CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: cargo check without the tests
+        # `--all-targets` turns the `test-utils` features on, which hides what only tests use.
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo check --workspace --locked
 
       - name: cargo doc
         # Same as scripts/quality-gate.sh: a rustdoc warning fails the step.
@@ -67,8 +76,14 @@ jobs:
       - name: Core dependency boundary (host and Windows target)
         run: scripts/check-core-deps.sh
 
+      - name: deny.toml, about.toml and sbom.sh name the same licenses and platforms
+        run: scripts/check-license-lists.sh
+
       - name: cargo test
         run: cargo test --workspace --locked --no-fail-fast
+
+      - name: A budget line rises only with its reason
+        run: scripts/check-budgets.sh
 
       - name: clippy-feedback hook test
         run: scripts/test-clippy-feedback.sh
@@ -97,7 +112,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           # Pinned; bump deliberately with rust-version in Cargo.toml.
           toolchain: 1.100.1
@@ -118,30 +133,43 @@ jobs:
           CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: cargo check without the tests
+        # As in the job `linux`; code for this system alone is compiled only here.
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo check --workspace --locked
+
       - name: cargo test
         run: cargo test --workspace --locked --no-fail-fast
 
-  deny:
-    name: cargo-deny
+  # The release makes the same files. Here a crate without a license text shows with the change
+  # that adds it, not after a tag was pushed.
+  documents:
+    name: License texts and SBOM
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
-          command: check
+          # Pinned; bump deliberately with rust-version in Cargo.toml.
+          toolchain: 1.100.1
 
-      # The probe crate has its own lockfile; cargo-deny finds deny.toml in the repo root (the
-      # working directory). `arguments` replaces the action's default `--all-features`, as in the gate.
-      - name: cargo-deny (scripts/clippy-probe lockfile)
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          manifest-path: scripts/clippy-probe/Cargo.toml
-          arguments: --config deny.toml
-          command: check
+      # The same versions as in release.yml. cargo-about 0.9.3 was published to crates.io on
+      # 2026-10-26, cargo-cyclonedx 0.5.10 on 2026-11-06.
+      - name: Install cargo-about and cargo-cyclonedx
+        run: |
+          cargo install cargo-about --version 0.9.3 --locked --features cli
+          cargo install cargo-cyclonedx --version 0.5.10 --locked
+
+      - name: License texts
+        run: scripts/third-party-licenses.sh "$RUNNER_TEMP/documents"
+
+      - name: SBOM (CycloneDX)
+        run: scripts/sbom.sh "$RUNNER_TEMP/documents"
 
   docs:
     name: Docs check (buenzli)
@@ -191,7 +219,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           # Pinned; bump deliberately with rust-version in Cargo.toml.
           toolchain: 1.100.1
@@ -211,3 +239,9 @@ jobs:
         env:
           CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: cargo check without the tests
+        # As in the job `linux`; code for this system alone is compiled only here.
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo check --workspace --locked

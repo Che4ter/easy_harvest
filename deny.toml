@@ -1,4 +1,4 @@
-# cargo-deny policy. Run: cargo deny check   (the probe crate's lockfile also: cargo deny --manifest-path scripts/clippy-probe/Cargo.toml check --config deny.toml; CI: .github/workflows/ci.yml, job `deny`)
+# cargo-deny policy. Run: cargo deny check   (the probe crate's lockfile also: cargo deny --manifest-path scripts/clippy-probe/Cargo.toml check --config deny.toml; CI: .github/workflows/deny.yml, also weekly)
 
 [graph]
 # The release builds these platforms; target-specific dependencies must pass too.

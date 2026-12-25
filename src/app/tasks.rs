@@ -1,12 +1,18 @@
+use super::account::{AccountRequest, Wait};
+use super::person::{Person, YearInputs};
+use super::project_tracking::EntriesKnown;
 use super::{
-    BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, Message, ProjectCache,
-    SettingsMsg, StatsMsg, Task, TeamMsg, VacationMsg, VacationSummary, WorkDayStore,
+    BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient, Message,
+    ProjectCache, Task, TeamMsg, VacationMsg, WorkDayStore, YearBalance, YearError,
 };
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
+use easy_harvest_core::models::TimeEntry;
+use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_core::state::project_budgets::BudgetScope;
-use easy_harvest_core::stats::{YearBalanceInput, year_to_date_balance};
+use easy_harvest_core::stats::{HolidayStats, balance_end, balance_until};
 use easy_harvest_core::time::Date;
+use easy_harvest_harvest::client::HarvestError;
 use easy_harvest_update::installer::UpdateError;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
@@ -52,52 +58,25 @@ pub(super) async fn save_project_cache(cache: ProjectCache, data_dir: std::path:
     }
 }
 
-/// Book every entry. When one fails, delete the ones already created so no
-/// partial booking stays behind. The error is the booking error; when a
-/// deletion fails too, it also says that some days remain in Harvest.
-pub(super) async fn book_all_or_undo(
-    client: &easy_harvest_harvest::client::HarvestClient,
-    entries: Vec<easy_harvest_core::models::CreateTimeEntry>,
-) -> Result<Vec<easy_harvest_core::models::TimeEntry>, String> {
-    let mut created = Vec::new();
-    for entry in entries {
-        match client.create_time_entry(&entry).await {
-            Ok(e) => created.push(e),
-            Err(e) => {
-                let mut undone = true;
-                for created_entry in &created {
-                    if client.delete_time_entry(created_entry.id).await.is_err() {
-                        undone = false;
-                    }
-                }
-                let text = super::report(&e);
-                return Err(if undone {
-                    text
-                } else {
-                    format!("{text} — some days could not be removed again; check Harvest.")
-                });
-            }
-        }
-    }
-    Ok(created)
-}
-
 impl EasyHarvest {
     /// Fetch the current user's Harvest ID and store it in `harvest_user_id`.
     /// This must be resolved before any time-entry listing task so that
     /// manager-role accounts do not receive other users' entries.
-    pub(super) fn load_current_user_task(&self) -> Task<Message> {
+    pub(super) fn load_current_user(&mut self, wait: Wait) -> Task<Message> {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        Task::perform(
+        self.for_account(
+            AccountRequest::User,
+            wait,
             async move {
                 client
                     .get_current_user()
                     .await
                     .map(|u| CurrentUserInfo {
                         id: u.id,
-                        is_admin: u.is_admin,
+                        is_admin: u.is_administrator(),
+                        name: super::connect::full_name(&u),
                     })
                     .map_err(|e| super::report(&e))
             },
@@ -105,289 +84,110 @@ impl EasyHarvest {
         )
     }
 
-    pub(super) fn load_entries_task(&self) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
+    /// The client and user id a time-entry request needs. Without a known user the message that
+    /// loads the profile comes back instead: Harvest answers a request without a user id with
+    /// everybody's entries. The profile's arrival loads the open page and the carryover again.
+    pub(super) fn own_requests(
+        &self,
+        user_id: Option<i64>,
+    ) -> Result<(HarvestClient, i64), Task<Message>> {
+        match (self.client.clone(), user_id) {
+            (Some(client), Some(user_id)) => Ok((client, user_id)),
+            (Some(_), None) => Err(Task::done(Message::LoadProfile)),
+            (None, _) => Err(Task::none()),
+        }
+    }
+
+    /// Loads the entries of the shown day.
+    pub(super) fn load_day(&mut self, wait: Wait) -> Task<Message> {
+        // It is looked for again after the answer.
+        self.account_requests
+            .reads
+            .stop(AccountRequest::RunningTimer);
         let date = self.current_date.iso();
-        let r#gen = self.entries_gen;
-        let user_id = self.effective_user_id();
-        Task::perform(
-            async move {
+        let task = self.for_user(
+            AccountRequest::Day,
+            wait,
+            move |client, user_id| async move {
                 client
                     .list_all_time_entries(user_id, &date, &date)
                     .await
                     .map_err(|e| super::report(&e))
             },
-            move |result| Message::Entry(Box::new(EntryMsg::Loaded(r#gen, result))),
-        )
+            |result| Message::Entry(Box::new(EntryMsg::Loaded(result))),
+        );
+        if self.is_running(AccountRequest::Day) {
+            self.account_requests.day_asked_at = Some(self.now_stamp);
+        }
+        task
     }
 
-    pub(super) fn load_assignments_task(&self) -> Task<Message> {
-        self.load_assignments_task_inner(false)
-    }
-
-    pub(super) fn force_load_assignments_task(&self) -> Task<Message> {
-        self.load_assignments_task_inner(true)
-    }
-
-    fn load_assignments_task_inner(&self, force: bool) -> Task<Message> {
+    /// The request replaces the one that runs, so after a refresh by hand it may not take the
+    /// cache either.
+    pub(super) fn load_assignments_task(&mut self) -> Task<Message> {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
+        let force = self.account_requests.is_refresh_awaited;
         let data_dir = self.settings.data_dir.clone();
-        let assignments_gen = self.assignments_gen;
         let now = self.now_stamp;
-        Task::perform(
-            super::assignments::from_cache_or_api(client, data_dir, now, force),
-            // pass the generation counter so stale responses are discarded.
-            move |result| {
-                Message::Entry(Box::new(EntryMsg::AssignmentsLoaded(
-                    assignments_gen,
-                    result,
-                )))
-            },
-        )
-    }
-
-    pub(super) fn load_stats_task(&self) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-        let today = self.now.date();
-        let year = self.overtime_year;
-        let from = format!("{year}-01-01");
-        let to = format!("{year}-12-31");
-        let balance_end = balance_end_for_year(year, today);
-        let (
+        // The account of the client: the one in the settings may come from another computer.
+        // During the setup there is no cache: nothing is written into the data folder.
+        let user_id = self.harvest_user_id.filter(|_| !self.is_setup_open());
+        let owner = user_id.map(|user_id| CacheOwner {
+            account_id: client.account_id().to_owned(),
             user_id,
-            expected_per_day,
-            carryover,
-            holiday_task_ids,
-            total_holiday_days,
-            first_work_day,
-            adj_total,
-        ) = match self.impersonated_member() {
-            Some(member) => (
-                Some(member.harvest_user_id),
-                member.expected_hours_per_day(self.settings.total_weekly_hours),
-                member.overtime_carryover_for(year),
-                member.holiday_task_ids.clone(),
-                member.effective_holiday_days_for(year, self.settings.total_weekly_hours),
-                member.first_work_day,
-                member.overtime_adjustments.adjustments_total(year),
-            ),
-            None => (
-                self.harvest_user_id,
-                self.settings.expected_hours_per_day(),
-                self.settings.overtime_carryover_for(year),
-                self.settings.holiday_task_ids.clone(),
-                self.settings.effective_holiday_days_for(year),
-                self.settings.first_work_day,
-                self.overtime_adjustments.adjustments_total(year),
-            ),
-        };
-        let public_holidays = swiss_public_holidays(year);
-        let r#gen = self.stats_gen;
-
-        Task::perform(
-            async move {
-                let all_entries = client
-                    .list_all_time_entries(user_id, &from, &to)
-                    .await
-                    .map_err(|e| super::report(&e))?;
-
-                // Use first_work_day as effective start when it falls in the target year so
-                // expected hours are not inflated by months the user wasn't employed yet.
-                let effective_start = first_work_day.filter(|d| d.year() == year);
-                let (balance, holidays) = year_balance_and_holidays(YearBalanceRequest {
-                    all_entries: &all_entries,
-                    year,
-                    balance_end,
-                    effective_start,
-                    expected_hours_per_day: expected_per_day,
-                    public_holidays: &public_holidays,
-                    carryover,
-                    adj_total,
-                    holiday_task_ids: &holiday_task_ids,
-                    total_holiday_days,
-                });
-                // month summaries must use ytd_entries (≤ balance_end) so
-                // future entries in the current year don't inflate past-month
-                // balances.  all_entries is used only for holiday stats, which
-                // needs the full year to count booked future vacation.
-                let months = month_summaries_ytd(
-                    &all_entries,
-                    year,
-                    effective_start,
-                    expected_per_day,
-                    &public_holidays,
-                    balance_end,
-                );
-                Ok((balance, holidays, months))
-            },
-            move |result| Message::Stats(StatsMsg::Loaded(r#gen, result)),
+        });
+        self.for_account(
+            AccountRequest::Assignments,
+            Wait::Quiet,
+            super::assignments::from_cache_or_api(client, data_dir, owner, now, force),
+            |result| Message::Entry(Box::new(EntryMsg::AssignmentsLoaded(result))),
         )
     }
 
-    /// Background task: load stats for a specific past `year` to derive carryover into
-    /// `year + 1`.  Does NOT affect `self.overtime_year` or any loading state.
-    pub(super) fn load_carryover_sync_task(&self, year: i32, r#gen: u64) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-        let today = self.now.date();
-        let from = format!("{year}-01-01");
-        let to = format!("{year}-12-31");
-        let balance_end = balance_end_for_year(year, today);
-        let expected_per_day = self.settings.expected_hours_per_day();
-        let public_holidays = swiss_public_holidays(year);
-        let carryover = self.settings.overtime_carryover_for(year);
-        let holiday_task_ids = self.settings.holiday_task_ids.clone();
-        let total_holiday_days = self.settings.effective_holiday_days_for(year);
-        let first_work_day = self.settings.first_work_day;
-        let adj_total = self.overtime_adjustments.adjustments_total(year);
-        let user_id = self.harvest_user_id;
-
-        Task::perform(
-            async move {
-                let all_entries = client
-                    .list_all_time_entries(user_id, &from, &to)
-                    .await
-                    .map_err(|e| super::report(&e))?;
-
-                let effective_start = first_work_day.filter(|d| d.year() == year);
-                let (balance, holidays) = year_balance_and_holidays(YearBalanceRequest {
-                    all_entries: &all_entries,
-                    year,
-                    balance_end,
-                    effective_start,
-                    expected_hours_per_day: expected_per_day,
-                    public_holidays: &public_holidays,
-                    carryover,
-                    adj_total,
-                    holiday_task_ids: &holiday_task_ids,
-                    total_holiday_days,
-                });
-                Ok((balance, holidays))
-            },
-            move |result| Message::Settings(SettingsMsg::CarryoverSyncLoaded(r#gen, year, result)),
-        )
-    }
-
-    /// Fetch current-year time entries for one team member and compute their
-    /// overtime/vacation stats via the same `year_balance_and_holidays` helper
-    /// the personal Stats page uses — the calculation is identical, only the
-    /// entries source (this member's Harvest user ID) and config (their
-    /// `TeamMember`) differ from the personal-account version.
-    pub(super) fn load_team_member_stats_task(
-        &self,
-        member: &easy_harvest_core::state::team::TeamMember,
+    /// Loads the bookings of the year of `inputs` and hands them to `calculate`, with what the year
+    /// is calculated from.
+    pub(super) fn load_year_of<T: Send + 'static>(
+        &mut self,
+        kind: AccountRequest,
+        inputs: Option<YearInputs>,
+        calculate: impl FnOnce(&[TimeEntry], &YearInputs) -> T + Send + 'static,
+        to_message: impl FnOnce(Result<T, YearError>) -> Message + Send + 'static,
     ) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
+        let Some(inputs) = inputs else {
+            let Some(notice) = self.history_notice() else {
+                // A member who is gone is not shown any more.
+                self.account_requests.reads.stop(kind);
+                return Task::none();
+            };
+            let missing = std::future::ready(Err(YearError::NoHistory(notice)));
+            return self.for_account(kind, Wait::Shown, missing, to_message);
         };
-        let today = self.now.date();
-        let year = today.year();
-        let from = format!("{year}-01-01");
-        let to = format!("{year}-12-31");
-        let balance_end = balance_end_for_year(year, today);
-        let expected_per_day = member.expected_hours_per_day(self.settings.total_weekly_hours);
-        let public_holidays = swiss_public_holidays(year);
-        let carryover = member.overtime_carryover_for(year);
-        let holiday_task_ids = member.holiday_task_ids.clone();
-        let total_holiday_days =
-            member.effective_holiday_days_for(year, self.settings.total_weekly_hours);
-        let first_work_day = member.first_work_day;
-        let adj_total = member.overtime_adjustments.adjustments_total(year);
-        let r#gen = self.team.r#gen;
-        let user_id = member.harvest_user_id;
-
-        Task::perform(
-            async move {
-                let all_entries = client
-                    .list_all_time_entries(Some(user_id), &from, &to)
+        self.for_user(
+            kind,
+            Wait::Shown,
+            move |client, user_id| async move {
+                load_bookings(&client, user_id, inputs.year)
                     .await
-                    .map_err(|e| super::report(&e))?;
-                let effective_start = first_work_day.filter(|d| d.year() == year);
-                Ok(year_balance_and_holidays(YearBalanceRequest {
-                    all_entries: &all_entries,
-                    year,
-                    balance_end,
-                    effective_start,
-                    expected_hours_per_day: expected_per_day,
-                    public_holidays: &public_holidays,
-                    carryover,
-                    adj_total,
-                    holiday_task_ids: &holiday_task_ids,
-                    total_holiday_days,
-                }))
+                    .map(|entries| calculate(&entries, &inputs))
+                    .map_err(|e| YearError::Load(super::report(&e)))
             },
-            move |result| Message::Team(TeamMsg::MemberStatsLoaded(r#gen, user_id, result)),
+            to_message,
         )
     }
 
-    /// Background task: load stats for a team member's specific past `year`
-    /// to derive their carryover into `year + 1`. Mirrors
-    /// `load_carryover_sync_task` exactly, parameterized by `member` instead
-    /// of `self.settings`/`self.overtime_adjustments`.
-    pub(super) fn load_team_carryover_sync_task(
-        &self,
-        member: &easy_harvest_core::state::team::TeamMember,
-        year: i32,
-        r#gen: u64,
-    ) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
+    /// Loads the current year of a team member, for their card on the team page.
+    pub(super) fn load_team_member_stats(&mut self, id: i64) -> Task<Message> {
         let today = self.now.date();
-        let from = format!("{year}-01-01");
-        let to = format!("{year}-12-31");
-        let balance_end = balance_end_for_year(year, today);
-        let expected_per_day = member.expected_hours_per_day(self.settings.total_weekly_hours);
-        let public_holidays = swiss_public_holidays(year);
-        let carryover = member.overtime_carryover_for(year);
-        let holiday_task_ids = member.holiday_task_ids.clone();
-        let total_holiday_days =
-            member.effective_holiday_days_for(year, self.settings.total_weekly_hours);
-        let first_work_day = member.first_work_day;
-        let adj_total = member.overtime_adjustments.adjustments_total(year);
-        let user_id = member.harvest_user_id;
-
-        Task::perform(
-            async move {
-                let all_entries = client
-                    .list_all_time_entries(Some(user_id), &from, &to)
-                    .await
-                    .map_err(|e| super::report(&e))?;
-                let effective_start = first_work_day.filter(|d| d.year() == year);
-                Ok(year_balance_and_holidays(YearBalanceRequest {
-                    all_entries: &all_entries,
-                    year,
-                    balance_end,
-                    effective_start,
-                    expected_hours_per_day: expected_per_day,
-                    public_holidays: &public_holidays,
-                    carryover,
-                    adj_total,
-                    holiday_task_ids: &holiday_task_ids,
-                    total_holiday_days,
-                }))
+        self.load_year_of(
+            AccountRequest::Member(id),
+            self.year_inputs(Person::Member(id), today.year()),
+            move |entries, inputs| calculate_year(entries, inputs, today),
+            move |result| {
+                let result = result.map_err(|e| e.to_string());
+                Message::Team(TeamMsg::MemberStatsLoaded(id, result))
             },
-            move |result| Message::Team(TeamMsg::CarryoverSyncLoaded(user_id, r#gen, year, result)),
-        )
-    }
-
-    /// Fetch the full company user directory (`GET /v2/users`) for the
-    /// roster picker. Administrator-only endpoint — callers must check
-    /// `self.harvest_user_is_admin` before dispatching this.
-    pub(super) fn load_team_directory_task(&self) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-        Task::perform(
-            async move { client.list_all_users().await.map_err(|e| super::report(&e)) },
-            |result| Message::Team(TeamMsg::DirectoryLoaded(result)),
         )
     }
 
@@ -395,15 +195,14 @@ impl EasyHarvest {
     /// time entry, so newly added members don't start out accruing negative
     /// overtime for days before they actually started. `Ok(None)` (no entries
     /// yet) is expected for a brand-new hire and is not an error.
-    pub(super) fn detect_member_first_work_day_task(&self, user_id: i64) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
+    pub(super) fn detect_member_first_work_day(&mut self, id: i64) -> Task<Message> {
         let today = self.now.date().iso();
-        Task::perform(
-            async move {
+        self.for_user(
+            AccountRequest::FirstWorkDay(id),
+            Wait::Quiet,
+            move |client, user_id| async move {
                 let entries = client
-                    .list_all_time_entries(Some(user_id), "2000-01-01", &today)
+                    .list_all_time_entries(user_id, "2000-01-01", &today)
                     .await
                     .map_err(|e| super::report(&e))?;
                 Ok(entries
@@ -412,38 +211,31 @@ impl EasyHarvest {
                     .min())
             },
             move |result: Result<Option<Date>, String>| {
-                Message::Team(TeamMsg::FirstWorkDayDetected(user_id, result))
+                Message::Team(TeamMsg::FirstWorkDayDetected(id, result))
             },
         )
     }
 
-    pub(super) fn load_vacation_task(&self) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
+    /// Loads the entries of the shown year of the Vacation page.
+    pub(super) fn load_vacation(&mut self, wait: Wait) -> Task<Message> {
         let year = self.vacation.year;
-        let from = format!("{year}-01-01");
-        let to = format!("{year}-12-31");
-        let r#gen = self.vacation_gen;
-        let user_id = self.effective_user_id();
-        Task::perform(
-            async move {
-                client
-                    .list_all_time_entries(user_id, &from, &to)
+        self.for_user(
+            AccountRequest::Vacation,
+            wait,
+            move |client, user_id| async move {
+                load_bookings(&client, user_id, year)
                     .await
                     .map_err(|e| super::report(&e))
             },
-            move |result| Message::Vacation(VacationMsg::EntriesLoaded(r#gen, result)),
+            |result| Message::Vacation(VacationMsg::EntriesLoaded(result)),
         )
     }
 
-    pub(super) fn load_billable_task(&self) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
+    /// Loads the entries of the shown year and month of the Billable page.
+    pub(super) fn load_billable(&mut self) -> Task<Message> {
         let year = self.billable.year;
         let (from, to) = match self.billable.month {
-            None => (format!("{year}-01-01"), format!("{year}-12-31")),
+            None => year_range(year),
             Some(m) => {
                 // An impossible month or year has no range to load.
                 let (Some(first), Some(last)) =
@@ -454,29 +246,16 @@ impl EasyHarvest {
                 (first.iso(), last.iso())
             }
         };
-        let r#gen = self.billable_gen;
-        let user_id = self.harvest_user_id;
-        Task::perform(
-            async move {
+        self.for_user(
+            AccountRequest::Billable,
+            Wait::Shown,
+            move |client, user_id| async move {
                 client
                     .list_all_time_entries(user_id, &from, &to)
                     .await
                     .map_err(|e| super::report(&e))
             },
-            move |result| Message::Billable(BillableMsg::EntriesLoaded(r#gen, result)),
-        )
-    }
-
-    pub(super) fn submit_vacation_task(
-        &self,
-        entries: Vec<easy_harvest_core::models::CreateTimeEntry>,
-    ) -> Task<Message> {
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-        Task::perform(
-            async move { book_all_or_undo(&client, entries).await },
-            |result| Message::Vacation(VacationMsg::EntriesCreated(result)),
+            |result| Message::Billable(BillableMsg::EntriesLoaded(result)),
         )
     }
 
@@ -485,15 +264,21 @@ impl EasyHarvest {
         let y = self.current_date.year();
         let m = self.current_date.month();
         if self.work_day_store.year != y || self.work_day_store.month != m {
-            let (store, corrupt) = WorkDayStore::load(&self.settings.data_dir, y, m);
+            let (store, problem) = WorkDayStore::load(&self.settings.data_dir, y, m);
             self.work_day_store = store;
-            super::append_corrupt_banner(&mut self.error_banner, corrupt);
+            self.notices.add_problems(problem);
         }
     }
 
     /// Update the tray's phase so the context menu shows the correct actions.
-    #[cfg(not(target_os = "macos"))]
     pub(super) fn sync_tray_phase(&self) {
+        let Some(tray) = &self.tray else {
+            return;
+        };
+        if self.is_setup_open() {
+            tray.show(None);
+            return;
+        }
         let today = self.now.date();
         // work_day_store is scoped to whatever month the Day view's
         // current_date is showing, which may not be today's month (e.g.
@@ -509,17 +294,16 @@ impl EasyHarvest {
                 .0
                 .get_or_default(today)
         };
-        if let Ok(mut lock) = self.tray_phase.lock() {
-            *lock = day.phase();
-        }
-        self.tray_update_notify.notify_one();
+        tray.show(Some(day.phase()));
     }
 
     pub(super) fn recompute_billable_summary(&mut self) {
         use std::collections::HashMap;
         let entries = &self.billable.entries;
-        let total_hours: f64 = entries.iter().map(|e| e.hours).sum();
-        let billable_hours: f64 = entries.iter().filter(|e| e.billable).map(|e| e.hours).sum();
+        // The sum of nothing would be -0, which reads "-0.0".
+        let total = |sum, e: &easy_harvest_core::models::TimeEntry| sum + e.hours;
+        let total_hours = entries.iter().fold(0.0, total);
+        let billable_hours = entries.iter().filter(|e| e.billable).fold(0.0, total);
         let non_billable_hours = total_hours - billable_hours;
         let billable_pct = if total_hours > 0.0 {
             billable_hours / total_hours
@@ -545,7 +329,6 @@ impl EasyHarvest {
         projects.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
 
         self.billable.summary = Some(BillableSummary {
-            total_hours,
             billable_hours,
             non_billable_hours,
             billable_pct,
@@ -553,122 +336,39 @@ impl EasyHarvest {
         });
     }
 
-    pub(super) fn recompute_vacation_summary(&mut self) {
-        let year = self.vacation.year;
-        let (expected_per_day, task_ids, total_holiday_days, carryover) =
-            match self.impersonated_member() {
-                Some(member) => (
-                    member.expected_hours_per_day(self.settings.total_weekly_hours),
-                    member.holiday_task_ids.clone(),
-                    member.effective_holiday_days_for(year, self.settings.total_weekly_hours),
-                    member.carryover.get(&year).cloned(),
-                ),
-                None => (
-                    self.settings.expected_hours_per_day(),
-                    self.settings.holiday_task_ids.clone(),
-                    self.settings.effective_holiday_days_for(year),
-                    self.settings.carryover.get(&year).cloned(),
-                ),
-            };
-        let today = self.now.date();
-
-        // Single pass: parse the date once per entry and bucket into used vs booked.
-        let entries = &self.vacation.entries;
-        let (used_days, booked_days) = entries
-            .iter()
-            .filter(|e| task_ids.contains(&e.task.id))
-            .filter_map(|e| {
-                Date::parse_iso(&e.spent_date)
-                    // guard against divide-by-zero when expected_per_day is 0
-                    // (e.g. 0% work percentage) — return 0 days rather than Infinity.
-                    .map(|d| {
-                        (
-                            d,
-                            if expected_per_day > 0.0 {
-                                e.hours / expected_per_day
-                            } else {
-                                0.0
-                            },
-                        )
-                    })
-            })
-            .fold((0.0_f64, 0.0_f64), |(used, booked), (d, days)| {
-                if d <= today {
-                    (used + days, booked)
-                } else {
-                    (used, booked + days)
-                }
-            });
-
-        let total_days = total_holiday_days;
-        let days_remaining = total_days - used_days - booked_days;
-        let carryover_days = carryover.map_or(0.0, |c| {
-            if expected_per_day > 0.0 {
-                c.holiday_hours / expected_per_day
-            } else {
-                0.0
-            }
-        });
-
-        self.vacation.summary = Some(VacationSummary {
-            used_days,
-            booked_days,
-            days_remaining,
-            total_days,
-            carryover_days,
-        });
-    }
-
     pub(super) fn recompute_project_options(&mut self) {
         self.cached_project_options = self.favorites.sorted_options(&self.assignments);
     }
 
+    /// The day target of the shown date for the shown person.
     pub(super) fn recompute_expected_hours(&mut self) {
-        let d = self.current_date;
-        let wd = d.weekday().days_from_monday();
-        if wd >= 5 {
-            self.cached_expected_hours = 0.0;
-            return;
-        }
-        let epd = self.settings.expected_hours_per_day();
-        for h in &swiss_public_holidays(d.year()) {
-            if h.date == d {
-                self.cached_expected_hours = epd - h.credit_hours(epd);
-                return;
-            }
-        }
-        self.cached_expected_hours = epd;
+        let date = self.current_date;
+        self.cached_expected_hours = self
+            .work_hours(self.shown_person())
+            .target(date, &swiss_public_holidays(date.year()));
     }
 
-    pub(super) fn recompute_task_list(&mut self) {
-        let mut tasks: Vec<(i64, String, String)> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for pa in self.assignments.iter().filter(|p| p.is_active) {
-            for ta in pa.task_assignments.iter().filter(|t| t.is_active) {
-                if seen.insert(ta.task.id) {
-                    tasks.push((
-                        ta.task.id,
-                        ta.task.name.clone(),
-                        format!("{} — {}", pa.client.name, pa.project.name),
-                    ));
-                }
-            }
-        }
-        tasks.sort_by(|a, b| a.1.cmp(&b.1));
-        self.settings_form.cached_task_list = tasks;
-    }
-
-    pub(super) fn load_project_tracking_task(&self) -> Task<Message> {
+    /// Loads the entries that count for the manual budgets of the shown year. Without a budget there
+    /// is nothing to ask for.
+    pub(super) fn load_project_entries(&mut self) -> Task<Message> {
         use super::project_tracking::ProjectTrackingMsg;
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
+        if self.project_tracking.entries_known == EntriesKnown::OldTeam {
+            self.project_tracking.entries_known = EntriesKnown::Nothing;
+        }
         let year = self.project_tracking.year;
-        let r#gen = self.project_tracking_gen;
+        if self.project_tracking.budgets.budgets_for(year).is_empty() {
+            self.account_requests.reads.stop(AccountRequest::Projects);
+            return Task::none();
+        }
 
-        let from = format!("{year}-01-01");
+        let (from, end) = year_range(year);
         let today = self.now.date();
-        let to = balance_end_for_year(year, today).iso();
+        // Another year in full: bookings planned for next year count against its budgets.
+        let to = if year == today.year() {
+            today.iso()
+        } else {
+            end
+        };
 
         // Collect all project IDs from this year's budgets.
         let all_project_ids: std::collections::HashSet<i64> = self
@@ -679,7 +379,6 @@ impl EasyHarvest {
             .flat_map(|b| b.project_ids.iter().copied())
             .collect();
 
-        let user_id = self.harvest_user_id;
         let member_ids: Vec<i64> = if self.team_scope_active()
             && self
                 .project_tracking
@@ -692,20 +391,22 @@ impl EasyHarvest {
                 .members
                 .iter()
                 .map(|m| m.harvest_user_id)
-                .filter(|id| Some(*id) != user_id)
+                .filter(|id| Some(*id) != self.harvest_user_id)
                 .collect()
         } else {
             Vec::new()
         };
-        Task::perform(
-            async move {
+        self.for_user(
+            AccountRequest::Projects,
+            Wait::Shown,
+            move |client, user_id| async move {
                 let mut all_entries = client
                     .list_all_time_entries(user_id, &from, &to)
                     .await
                     .map_err(|e| super::report(&e))?;
                 for member_id in member_ids {
                     let theirs = client
-                        .list_all_time_entries(Some(member_id), &from, &to)
+                        .list_all_time_entries(member_id, &from, &to)
                         .await
                         .map_err(|e| super::report(&e))?;
                     all_entries.extend(theirs);
@@ -716,23 +417,19 @@ impl EasyHarvest {
                     .collect();
                 Ok(filtered)
             },
-            move |result| {
-                Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(r#gen, result))
-            },
+            |result| Message::ProjectTracking(ProjectTrackingMsg::EntriesLoaded(result)),
         )
     }
 
     /// Fetches the user's project assignments and the budget report. A 403 on
     /// either (no permission for reports) yields `Ok(None)`.
-    pub(super) fn load_managed_budgets_task(&self) -> Task<Message> {
+    pub(super) fn load_managed_budgets(&mut self) -> Task<Message> {
         use super::project_tracking::ProjectTrackingMsg;
-        use easy_harvest_harvest::client::HarvestError;
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-        let r#gen = self.managed_budgets_gen;
-        Task::perform(
-            async move {
+        // A personal budget counts the user's own hours only, so who that is must be known.
+        self.for_user(
+            AccountRequest::Budgets,
+            Wait::Quiet,
+            |client, _| async move {
                 let fetched = async {
                     let assignments = client.list_all_my_project_assignments().await?;
                     // Users without manager rights get a 403 on the report; they
@@ -750,34 +447,29 @@ impl EasyHarvest {
                     Err(e) => Err(super::report(&e)),
                 }
             },
-            move |result| {
-                Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(r#gen, result))
-            },
+            |result| Message::ProjectTracking(ProjectTrackingMsg::ManagedLoaded(result)),
         )
     }
 
     /// One task per managed budget computing its per-person split; at most
     /// three run their Harvest requests concurrently.
-    pub(super) fn load_managed_splits_task(&self) -> Task<Message> {
+    pub(super) fn load_managed_splits(&mut self) -> Task<Message> {
         use super::project_tracking::ProjectTrackingMsg;
-        let Some(client) = self.client.clone() else {
-            return Task::none();
-        };
-        let r#gen = self.managed_budgets_gen;
-        let user_id = self.harvest_user_id;
         let today = self.now.date();
         let month_start = today.shift_month(0).unwrap_or(today).iso();
         let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(3));
-        Task::batch(self.project_tracking.managed.iter().map(|m| {
-            let client = client.clone();
+        let managed = self.project_tracking.managed.clone();
+        let splits = managed.into_iter().map(|m| {
             let permits = std::sync::Arc::clone(&permits);
             let project_id = m.project_id;
             let by_task = m.budget_by == "task";
             let from = m.is_monthly.then(|| month_start.clone());
             let spent = m.spent_hours;
             let personal = m.personal;
-            Task::perform(
-                async move {
+            self.for_user(
+                AccountRequest::Split(project_id),
+                Wait::Quiet,
+                move |client, user_id| async move {
                     let _permit = permits.acquire().await.map_err(|e| super::report(&e))?;
                     let counted_tasks: Option<std::collections::HashSet<i64>> = if by_task {
                         let tas = client
@@ -794,35 +486,40 @@ impl EasyHarvest {
                         None
                     };
                     let mut entries = client
-                        .list_all_project_time_entries(project_id, from.as_deref())
+                        .list_all_project_time_entries(project_id, from.as_deref(), None)
                         .await
                         .map_err(|e| super::report(&e))?;
                     if personal {
                         // Only the user's own hours count against a personal
                         // budget; there is no Harvest total to scale to.
-                        entries.retain(|e| user_id.is_none_or(|id| e.user.id == id));
-                        return Ok(compute_person_split(&entries, None, None, user_id, 4));
+                        entries.retain(|e| e.user.id == user_id);
+                        return Ok(compute_person_split(&entries, None, None, Some(user_id), 4));
                     }
                     Ok(compute_person_split(
                         &entries,
                         counted_tasks.as_ref(),
                         Some(spent),
-                        user_id,
+                        Some(user_id),
                         4,
                     ))
                 },
                 move |result| {
-                    Message::ProjectTracking(ProjectTrackingMsg::SplitLoaded(
-                        r#gen, project_id, result,
-                    ))
+                    Message::ProjectTracking(ProjectTrackingMsg::SplitLoaded(project_id, result))
                 },
             )
-        }))
+        });
+        Task::batch(splits.collect::<Vec<_>>())
     }
 
+    /// Counts the entries for the manual budgets of the year; without the entries of that year
+    /// there is no summary, because nothing booked and nothing known are not the same.
     pub(super) fn recompute_project_tracking_summaries(&mut self) {
         let year = self.project_tracking.year;
         let entries = &self.project_tracking.entries;
+        if entries.is_empty() && self.project_tracking.entries_known != EntriesKnown::Year(year) {
+            self.project_tracking.summaries.clear();
+            return;
+        }
         // Me + team falls back to Me when team mode is off or there are no
         // members; the stored scope is left untouched.
         let mut budgets = self.project_tracking.budgets.budgets_for(year).to_vec();
@@ -835,10 +532,12 @@ impl EasyHarvest {
             compute_budget_summaries(&budgets, entries, self.harvest_user_id);
     }
 
-    /// Drops loaded manual-budget entries and summaries after a team setting
-    /// changed (team lead mode, member list), so "Me + team" budgets reload
-    /// with the current members the next time the Projects page opens.
+    /// Drops the entries and summaries of the manual budgets, also those on their way: for another
+    /// year, before a load, or for another team.
     pub(super) fn invalidate_project_tracking_entries(&mut self) {
+        self.account_requests.reads.stop(AccountRequest::Projects);
+        self.project_tracking.entries_known = EntriesKnown::Nothing;
+        self.project_tracking.entries_failed = None;
         self.project_tracking.entries.clear();
         self.project_tracking.entries.shrink_to_fit();
         self.project_tracking.summaries.clear();
@@ -879,13 +578,9 @@ pub(super) fn compute_budget_summaries(
                 .collect();
             let used_hours: f64 = counted
                 .iter()
-                .filter(|e| budget.task_ids.is_empty() || budget.task_ids.contains(&e.task.id))
-                .map(|e| e.hours)
-                .sum();
-            let task_filter: Option<std::collections::HashSet<i64>> =
-                (!budget.task_ids.is_empty()).then(|| budget.task_ids.iter().copied().collect());
-            let split =
-                compute_person_split(&counted, task_filter.as_ref(), None, current_user_id, 4);
+                // The sum of nothing would be -0, which reads "-0%".
+                .fold(0.0, |sum, e| sum + e.hours);
+            let split = compute_person_split(&counted, None, None, current_user_id, 4);
             let remaining_hours = budget.budget_hours - used_hours;
             let pct_used = if budget.budget_hours > 0.0 {
                 used_hours / budget.budget_hours
@@ -903,166 +598,59 @@ pub(super) fn compute_budget_summaries(
         .collect()
 }
 
-// ── Vacation entry builder (pure, testable) ─────────────────────────────────
-
-/// Why a vacation booking range was rejected. `Display` is the text the form shows.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum VacationEntriesError {
-    #[error("Dates must be in the year {vacation_year}.")]
-    WrongYear { vacation_year: i32 },
-    #[error("From date must be before or equal to To date.")]
-    FromAfterTo,
-    #[error("No workdays in selected range (weekends and holidays excluded).")]
-    NoWorkdays,
+/// Loads the entries of the year of `inputs` and calculates its balance and vacation.
+pub(super) async fn load_year(
+    client: &HarvestClient,
+    user_id: i64,
+    inputs: &YearInputs,
+    today: Date,
+) -> Result<(YearBalance, HolidayStats), HarvestError> {
+    let entries = load_bookings(client, user_id, inputs.year).await?;
+    Ok(calculate_year(&entries, inputs, today))
 }
 
-pub(super) fn build_vacation_entries(
-    from: Date,
-    to: Date,
-    vacation_year: i32,
-    hours: f64,
-    project_id: i64,
-    task_id: i64,
-) -> Result<Vec<easy_harvest_core::models::CreateTimeEntry>, VacationEntriesError> {
-    use easy_harvest_core::time::Weekday;
-
-    if from.year() != vacation_year || to.year() != vacation_year {
-        return Err(VacationEntriesError::WrongYear { vacation_year });
-    }
-    if from > to {
-        return Err(VacationEntriesError::FromAfterTo);
-    }
-
-    let holidays = swiss_public_holidays(from.year());
-    let mut entries = Vec::new();
-    let mut d = from;
-    while d <= to {
-        let is_weekend = matches!(d.weekday(), Weekday::Saturday | Weekday::Sunday);
-        let is_holiday = holidays.iter().any(|h| h.date == d);
-        if !is_weekend && !is_holiday {
-            entries.push(easy_harvest_core::models::CreateTimeEntry {
-                project_id,
-                task_id,
-                spent_date: d.iso(),
-                hours: Some(hours),
-                notes: None,
-            });
-        }
-        let Some(next) = d.add_days(1) else {
-            break;
-        };
-        d = next;
-    }
-    if entries.is_empty() {
-        return Err(VacationEntriesError::NoWorkdays);
-    }
-    Ok(entries)
+/// The first and the last date of `year`, as Harvest takes them.
+fn year_range(year: i32) -> (String, String) {
+    (format!("{year}-01-01"), format!("{year}-12-31"))
 }
 
-/// The last date entries count toward `year`'s balance: `today` for the
-/// current year, since only its elapsed portion has happened, and Dec 31
-/// for any other year — a past year is fully elapsed, and a future year
-/// hasn't started yet so there is no partial "elapsed portion" to clamp to
-/// (using `today`, which isn't even in that year, would wrongly exclude
-/// every entry booked in it, e.g. pre-booked future vacation).
-pub(super) fn balance_end_for_year(year: i32, today: Date) -> Date {
-    if year == today.year() {
-        today
-    } else {
-        Date::new(year, 12, 31).unwrap_or(today)
-    }
+/// Everything `user_id` has booked in `year`.
+///
+/// # Errors
+///
+/// - A [`HarvestError`] when the bookings do not come.
+pub(super) async fn load_bookings(
+    client: &HarvestClient,
+    user_id: i64,
+    year: i32,
+) -> Result<Vec<TimeEntry>, HarvestError> {
+    let (from, to) = year_range(year);
+    client.list_all_time_entries(user_id, &from, &to).await
 }
 
-/// Inputs of [`year_balance_and_holidays`].
-#[derive(Clone, Copy)]
-pub(super) struct YearBalanceRequest<'a> {
-    pub(super) all_entries: &'a [easy_harvest_core::models::TimeEntry],
-    pub(super) year: i32,
-    pub(super) balance_end: Date,
-    pub(super) effective_start: Option<Date>,
-    pub(super) expected_hours_per_day: f64,
-    pub(super) public_holidays: &'a [easy_harvest_core::holidays::PublicHoliday],
-    pub(super) carryover: f64,
-    pub(super) adj_total: f64,
-    pub(super) holiday_task_ids: &'a [i64],
-    pub(super) total_holiday_days: f64,
+/// [`year_balance_and_holidays`] of the year of `inputs` up to `today`.
+pub(super) fn calculate_year(
+    entries: &[TimeEntry],
+    inputs: &YearInputs,
+    today: Date,
+) -> (YearBalance, HolidayStats) {
+    year_balance_and_holidays(entries, balance_end(inputs.year, today), inputs)
 }
 
-/// Shared YTD balance + holiday-stats computation used by both the current
-/// year's stats page (`load_stats_task`) and the background carryover-sync
-/// task (`load_carryover_sync_task`), which had drifted into two
-/// independently-maintained copies of the same calculation.
+/// The balance of the year of `inputs` up to `as_of`, and the vacation of the whole year.
 pub(super) fn year_balance_and_holidays(
-    request: YearBalanceRequest<'_>,
-) -> (
-    easy_harvest_core::stats::YearBalance,
-    easy_harvest_core::stats::HolidayStats,
-) {
-    let YearBalanceRequest {
-        all_entries,
-        year,
-        balance_end,
-        effective_start,
-        expected_hours_per_day,
-        public_holidays,
-        carryover,
-        adj_total,
-        holiday_task_ids,
-        total_holiday_days,
-    } = request;
-    let balance_end_str = balance_end.iso();
-    let ytd_entries: Vec<_> = all_entries
-        .iter()
-        .filter(|e| e.spent_date.as_str() <= balance_end_str.as_str())
-        .cloned()
-        .collect();
-    let balance = year_to_date_balance(YearBalanceInput {
-        entries: &ytd_entries,
-        year,
-        effective_start,
-        expected_hours_per_day,
-        public_holidays,
-        carryover_hours: carryover,
-        manual_adjustments_hours: adj_total,
-        as_of: balance_end,
-    });
+    all_entries: &[TimeEntry],
+    as_of: Date,
+    inputs: &YearInputs,
+) -> (YearBalance, HolidayStats) {
+    let public_holidays = swiss_public_holidays(inputs.year);
+    let balance = balance_until(inputs.balance_input(all_entries, &public_holidays, as_of));
     let holidays = easy_harvest_core::stats::holiday_stats(
         all_entries,
-        year,
-        holiday_task_ids,
-        total_holiday_days,
-        expected_hours_per_day,
+        inputs.year,
+        &inputs.holiday_task_ids,
+        inputs.total_holiday_days(),
+        &inputs.hours,
     );
     (balance, holidays)
-}
-
-/// Compute month summaries using only entries up to `balance_end`
-/// (YTD-capped view).  The caller may pass the full `all_entries` slice;
-/// this function applies the `≤ balance_end` filter internally so that
-/// future entries in the current year do not inflate past-month totals.
-///
-/// Extracted from the `load_stats_task` closure so it can be unit-tested
-/// without an async client.
-pub(super) fn month_summaries_ytd(
-    all_entries: &[easy_harvest_core::models::TimeEntry],
-    year: i32,
-    effective_start: Option<Date>,
-    expected_per_day: f64,
-    public_holidays: &[easy_harvest_core::holidays::PublicHoliday],
-    balance_end: Date,
-) -> Vec<easy_harvest_core::stats::MonthSummary> {
-    let balance_end_str = balance_end.iso();
-    let ytd_entries: Vec<_> = all_entries
-        .iter()
-        .filter(|e| e.spent_date.as_str() <= balance_end_str.as_str())
-        .cloned()
-        .collect();
-    easy_harvest_core::stats::month_summaries(
-        &ytd_entries,
-        year,
-        effective_start,
-        expected_per_day,
-        public_holidays,
-        balance_end,
-    )
 }

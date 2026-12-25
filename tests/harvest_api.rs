@@ -10,14 +10,23 @@
 //!   `HARVEST_TOKEN=<token> HARVEST_ACCOUNT_ID=<id> cargo test test_user -- --ignored`
 
 use easy_harvest_core::models::{CreateTimeEntry, UpdateTimeEntry};
+use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::stats;
-use easy_harvest_core::time::Date;
+use easy_harvest_core::time::{Date, Zone};
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
 use easy_harvest_store::token;
 
 /// Today's date on the local wall clock (live tests need the real day).
 fn today() -> Date {
-    easy_harvest::app::system_now().to_local().date()
+    Zone::system().local(easy_harvest::system_now()).date()
+}
+
+/// 8 hours a day.
+fn full_time() -> WorkHours {
+    WorkHours {
+        weekly: 40.0,
+        pensum: Pensum::constant(Percentage::FULL),
+    }
 }
 
 /// Returns a Monday at least 30 days in the future, safe to use as a test date.
@@ -28,6 +37,15 @@ fn safe_test_date() -> String {
         date = date.add_days(1).expect("a supported date");
     }
     date.iso()
+}
+
+/// The id of the token's own user.
+async fn my_id(client: &HarvestClient) -> i64 {
+    client
+        .get_current_user()
+        .await
+        .expect("get_current_user failed")
+        .id
 }
 
 /// Find an active project + task from assignments, or panic with a clear message.
@@ -126,7 +144,7 @@ async fn test_project_assignments() {
 async fn test_today_entries() {
     let today = today().iso();
     let entries = client()
-        .list_all_time_entries(None, &today, &today)
+        .list_all_time_entries(my_id(&client()).await, &today, &today)
         .await
         .expect("list_all_time_entries failed");
 
@@ -229,7 +247,7 @@ async fn test_create_update_delete_entry() {
 
     // --- Verify deletion ---
     let entries_after = client
-        .list_all_time_entries(None, &test_date, &test_date)
+        .list_all_time_entries(my_id(&client).await, &test_date, &test_date)
         .await
         .expect("list after delete failed");
 
@@ -279,13 +297,13 @@ async fn test_stats_current_month() {
     let (from, to) = stats::month_bounds(today.year(), today.month()).unwrap();
 
     let entries = client()
-        .list_all_time_entries(None, &from.to_string(), &to.to_string())
+        .list_all_time_entries(my_id(&client()).await, &from.to_string(), &to.to_string())
         .await
         .expect("list_all_time_entries failed");
 
     println!("Entries for {from} – {to}: {}", entries.len());
 
-    let period = stats::period_stats(&entries, from, to, 8.0, &[], today);
+    let period = stats::period_stats(&entries, from, to, &full_time(), &[], today);
     println!("  Total hours:    {:.2}h", period.total_hours);
     println!("  Expected hours: {:.2}h", period.expected_hours);
     println!("  Balance:        {:+.2}h", period.balance_hours);
@@ -297,16 +315,6 @@ async fn test_stats_current_month() {
         period.expected_hours > 0.0,
         "should have >0 expected hours in current month"
     );
-
-    // Daily breakdown
-    let daily = stats::daily_summaries(&entries);
-    println!("\nDaily breakdown:");
-    for day in &daily {
-        println!(
-            "  {} {:.2}h ({} entries)",
-            day.date, day.total_hours, day.entry_count
-        );
-    }
 }
 
 #[tokio::test]
@@ -317,7 +325,7 @@ async fn test_stats_holiday_year() {
     let (from, to) = easy_harvest_core::time::Date::year_bounds(year).unwrap();
 
     let entries = client()
-        .list_all_time_entries(None, &from.iso(), &to.iso())
+        .list_all_time_entries(my_id(&client()).await, &from.iso(), &to.iso())
         .await
         .expect("list_all_time_entries failed");
 
@@ -325,7 +333,7 @@ async fn test_stats_holiday_year() {
 
     // Holiday stats require full-year entries and configured holiday task IDs.
     // With no IDs configured the function returns zeros — useful as a smoke test.
-    let holiday = stats::holiday_stats(&entries, year, &[], 25.0, 8.0);
+    let holiday = stats::holiday_stats(&entries, year, &[], 25.0, &full_time());
     println!("  Holiday days taken:     {:.2}", holiday.days_taken);
     println!("  Holiday days remaining: {:.2}", holiday.days_remaining);
     println!("  Holiday total days:     {}", holiday.total_days);
@@ -337,11 +345,11 @@ async fn test_stats_holiday_year() {
     );
 
     // Year-to-date balance with zero carryover
-    let ytd = stats::year_to_date_balance(stats::YearBalanceInput {
+    let ytd = stats::balance_until(stats::YearBalanceInput {
         entries: &entries,
         year,
         effective_start: None,
-        expected_hours_per_day: 8.0,
+        hours: &full_time(),
         public_holidays: &[],
         carryover_hours: 0.0,
         manual_adjustments_hours: 0.0,
@@ -405,7 +413,7 @@ async fn test_date_range_boundaries() {
     let to_str = to.iso();
 
     let entries = client()
-        .list_all_time_entries(None, &from_str, &to_str)
+        .list_all_time_entries(my_id(&client()).await, &from_str, &to_str)
         .await
         .expect("list_all_time_entries failed");
 
@@ -429,7 +437,7 @@ async fn test_single_day_range() {
     let today = today().iso();
 
     let entries = client()
-        .list_all_time_entries(None, &today, &today)
+        .list_all_time_entries(my_id(&client()).await, &today, &today)
         .await
         .expect("list_all_time_entries failed");
 
@@ -457,7 +465,7 @@ async fn test_entry_fields_are_valid() {
     let to_str = today.iso();
 
     let entries = client()
-        .list_all_time_entries(None, &from_str, &to_str)
+        .list_all_time_entries(my_id(&client()).await, &from_str, &to_str)
         .await
         .expect("list_all_time_entries failed");
 
@@ -526,7 +534,7 @@ async fn test_notes_round_trip() {
 
     // Verify the notes survive a round-trip through the list endpoint
     let listed = client
-        .list_all_time_entries(None, &test_date, &test_date)
+        .list_all_time_entries(my_id(&client).await, &test_date, &test_date)
         .await
         .expect("list failed");
 
@@ -631,11 +639,6 @@ async fn test_timer_restart_and_stop() {
         .expect("restart_timer failed");
 
     assert!(running.is_running, "entry should be running after restart");
-    assert!(
-        running.timer_started_at.is_some(),
-        "timer_started_at should be set"
-    );
-    println!("Timer started at: {:?}", running.timer_started_at);
 
     // Stop the timer
     let stopped = client
@@ -676,7 +679,7 @@ async fn test_pagination_total_hours_consistent() {
     let to_str = to.iso();
 
     let entries = client()
-        .list_all_time_entries(None, &from_str, &to_str)
+        .list_all_time_entries(my_id(&client()).await, &from_str, &to_str)
         .await
         .expect("list_all_time_entries failed");
 
@@ -714,8 +717,7 @@ async fn test_pagination_total_hours_consistent() {
 // ---------------------------------------------------------------------------
 
 /// Fetch a full year of entries and verify that the sum of monthly totals
-/// equals the year-to-date total reported by `year_to_date_balance`.
-/// This validates that `month_summaries` and `period_stats` are consistent.
+/// equals the total of the year, both from `year_overview`.
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
 async fn test_month_summaries_match_ytd_total() {
@@ -724,25 +726,25 @@ async fn test_month_summaries_match_ytd_total() {
     let (from, to) = easy_harvest_core::time::Date::year_bounds(year).unwrap();
 
     let entries = client()
-        .list_all_time_entries(None, &from.iso(), &to.iso())
+        .list_all_time_entries(my_id(&client()).await, &from.iso(), &to.iso())
         .await
         .expect("list_all_time_entries failed");
 
-    let months = stats::month_summaries(&entries, year, None, 8.0, &[], today);
-    let month_total: f64 = months.iter().map(|m| m.total_hours).sum();
-
-    // YTD uses the same entries filtered to today, which is the same set
-    // month_summaries uses (entries past today are simply not fetched yet).
-    let ytd = stats::year_to_date_balance(stats::YearBalanceInput {
+    let overview = stats::year_overview(stats::YearBalanceInput {
         entries: &entries,
         year,
         effective_start: None,
-        expected_hours_per_day: 8.0,
+        hours: &full_time(),
         public_holidays: &[],
         carryover_hours: 0.0,
         manual_adjustments_hours: 0.0,
         as_of: today,
     });
+    let stats::YearOverview {
+        balance: ytd,
+        months,
+    } = overview;
+    let month_total: f64 = months.iter().map(|m| m.total_hours).sum();
 
     println!("Month-by-month total: {month_total:.2}h");
     println!("YTD period total:     {:.2}h", ytd.period.total_hours);
@@ -750,7 +752,7 @@ async fn test_month_summaries_match_ytd_total() {
     for (month, m) in (1_u32..).zip(months.iter()) {
         println!(
             "  {:>3}: booked={:.2}h  expected={:.2}h  delta={:+.2}h",
-            easy_harvest::ui::month_abbr(month),
+            easy_harvest_core::show::month_abbr(month),
             m.total_hours,
             m.expected_hours,
             m.balance_hours
@@ -794,10 +796,6 @@ async fn test_create_without_hours_starts_timer() {
     assert!(
         created.is_running,
         "entry created without hours should be running"
-    );
-    assert!(
-        created.timer_started_at.is_some(),
-        "timer_started_at should be set"
     );
 
     client

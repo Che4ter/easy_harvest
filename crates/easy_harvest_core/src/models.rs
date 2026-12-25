@@ -21,13 +21,44 @@ pub struct ClientRef {
     pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct UserRef {
     pub id: i64,
     pub name: Option<String>,
 }
 
+/// Leaves out the name.
+impl std::fmt::Debug for UserRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserRef")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
 // --- Time Entries ---
+
+/// Where the timesheet of an entry stands in the approval workflow of Harvest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", rename_all = "lowercase")]
+pub enum ApprovalStatus {
+    Unsubmitted,
+    Submitted,
+    Approved,
+    /// A word this version does not know, or an empty one: it counts as none of the others.
+    Unknown,
+}
+
+impl From<String> for ApprovalStatus {
+    fn from(word: String) -> Self {
+        match word.as_str() {
+            "unsubmitted" => Self::Unsubmitted,
+            "submitted" => Self::Submitted,
+            "approved" => Self::Approved,
+            _ => Self::Unknown,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[expect(
@@ -38,26 +69,21 @@ pub struct TimeEntry {
     pub id: i64,
     pub spent_date: String,
     pub hours: f64,
-    pub hours_without_timer: Option<f64>,
-    pub rounded_hours: Option<f64>,
     pub notes: Option<String>,
     pub is_locked: bool,
     pub is_running: bool,
     pub is_billed: bool,
-    /// "unsubmitted" | "submitted" | "approved" — None on accounts without approval workflows.
+    /// `None` on accounts without approval workflows.
     #[serde(default)]
-    pub approval_status: Option<String>,
+    pub approval_status: Option<ApprovalStatus>,
     /// Whether this entry counts as billable (project/task is set to billable in Harvest).
     /// Defaults to false for old API responses that pre-date this field.
     #[serde(default)]
     pub billable: bool,
-    pub timer_started_at: Option<String>,
     pub project: ProjectRef,
     pub task: TaskRef,
     pub client: ClientRef,
     pub user: UserRef,
-    pub created_at: String,
-    pub updated_at: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -94,17 +120,37 @@ pub struct UpdateTimeEntry {
 
 // --- User ---
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct User {
     pub id: i64,
     pub first_name: String,
     pub last_name: String,
     pub email: String,
-    pub weekly_capacity: Option<i64>,
+    /// The older sign of an administrator; Harvest documents only `access_roles`.
     #[serde(default)]
     pub is_admin: bool,
     #[serde(default)]
+    pub access_roles: Option<Vec<String>>,
+    #[serde(default)]
     pub is_active: bool,
+}
+
+/// Leaves out the name and the e-mail address.
+impl std::fmt::Debug for User {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("User")
+            .field("id", &self.id)
+            .field("is_active", &self.is_active)
+            .finish_non_exhaustive()
+    }
+}
+
+impl User {
+    #[must_use]
+    pub fn is_administrator(&self) -> bool {
+        let mut roles = self.access_roles.iter().flatten();
+        self.is_admin || roles.any(|role| role == "administrator")
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -192,7 +238,43 @@ pub struct TaskAssignmentsResponse {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_approval_status_of_harvest() {
+        for (json, status) in [
+            (r#""unsubmitted""#, Some(ApprovalStatus::Unsubmitted)),
+            (r#""submitted""#, Some(ApprovalStatus::Submitted)),
+            (r#""approved""#, Some(ApprovalStatus::Approved)),
+            (r#""Submitted""#, Some(ApprovalStatus::Unknown)),
+            (r#""rejected""#, Some(ApprovalStatus::Unknown)),
+            (r#""""#, Some(ApprovalStatus::Unknown)),
+            ("null", None),
+        ] {
+            let read: Option<ApprovalStatus> = serde_json::from_str(json).unwrap();
+            assert_eq!(read, status, "{json}");
+        }
+        serde_json::from_str::<ApprovalStatus>("1").unwrap_err();
+    }
+
     const REPORT: &str = r#"{"results":[{"project_id":1,"project_name":"Alpha","client_id":2,"client_name":"X","budget_is_monthly":false,"budget_by":"project","is_active":true,"budget":400.0,"budget_spent":312.0,"budget_remaining":88.0}],"per_page":2000,"total_pages":1}"#;
+
+    /// They are in the messages of the app, which somebody may log.
+    #[test]
+    fn debug_texts_of_a_user_name_nobody() {
+        let user = UserRef {
+            id: 11,
+            name: Some("Chell".into()),
+        };
+        let profile: User = serde_json::from_str(
+            r#"{"id":11,"first_name":"Chell","last_name":"Johnson","email":"chell@aperture.example"}"#,
+        )
+        .unwrap();
+        for debug in [format!("{user:?}"), format!("{profile:?}")] {
+            assert!(debug.contains("11"), "{debug}");
+            for part in ["Chell", "Johnson", "aperture"] {
+                assert!(!debug.contains(part), "{part}: {debug}");
+            }
+        }
+    }
 
     #[test]
     fn budget_report_deserializes() {

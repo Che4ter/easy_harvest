@@ -5,26 +5,32 @@ on:
     tags:
       - 'v*'
 
-# Default to read-only. The upload job explicitly elevates to contents:write.
+# Default to read-only. Only the jobs that publish or prune get contents:write; they compile nothing.
 permissions:
   contents: read
 
 # A stable tag pushed minutes after its beta must not prune the beta's release while the
-# beta's build jobs are still uploading to it.
+# beta is still being published. `queue: max`: with the default, a third tag would cancel the
+# run that waits, and that version would never be built.
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   test:
-    name: Test
-    runs-on: ubuntu-latest
+    name: Test — ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           # Pinned; bump deliberately with rust-version in Cargo.toml.
           toolchain: 1.100.1
@@ -47,6 +53,7 @@ jobs:
           fi
 
       - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libdbus-1-dev
 
       - name: Run tests
@@ -56,27 +63,33 @@ jobs:
     name: Build — ${{ matrix.name }}
     needs: test
     runs-on: ${{ matrix.runner }}
+    # The SHA-256 of each file; every platform sets its own one. The publish job checks them.
+    outputs:
+      linux: ${{ steps.hash.outputs.linux }}
+      windows: ${{ steps.hash.outputs.windows }}
+      macos: ${{ steps.hash.outputs.macos }}
     strategy:
       fail-fast: false
       matrix:
         include:
+          # Not ubuntu-latest: the binary needs at least the glibc it was linked against, so the
+          # oldest supported runner sets which distributions can start it (check-glibc.sh below).
           - name: Linux x86_64
-            runner: ubuntu-latest
+            runner: ubuntu-22.04
             asset: easy_harvest-linux-x86_64
+            output: linux
 
           - name: Windows x86_64
             runner: windows-latest
             asset: easy_harvest-windows-x86_64.exe
+            output: windows
 
           - name: macOS (Apple Silicon)
             runner: macos-latest
             asset: easy_harvest-macos-aarch64.zip
+            output: macos
 
-    # contents:write is scoped to this job only so only the upload step can
-    # create/modify the release.  All other jobs stay read-only.
-    permissions:
-      contents: write
-
+    # Read-only: every build script and proc macro of the dependencies runs in this job.
     steps:
       # No actions/cache here: a release publishes what this job builds, and a cache entry
       # restored from another ref could poison it (zizmor cache-poisoning).
@@ -87,10 +100,9 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           # Pinned; bump deliberately with rust-version in Cargo.toml.
           toolchain: 1.100.1
@@ -144,6 +156,11 @@ jobs:
         if: runner.os == 'Linux'
         run: strip target/release/easy_harvest
 
+      # A binary that needs a newer glibc breaks installs through the self-update (v1.13.0 did).
+      - name: Check the glibc the binary needs (Linux)
+        if: runner.os == 'Linux'
+        run: bash scripts/check-glibc.sh target/release/easy_harvest 2.35
+
       # ── Package ─────────────────────────────────────────────────────────────
       # No separate .sha256 sidecar is generated here — GitHub computes and
       # serves a `digest` field for every uploaded release asset, and the
@@ -157,43 +174,201 @@ jobs:
         shell: pwsh
         run: Copy-Item target\release\easy_harvest.exe ${{ matrix.asset }}
 
-      - name: Package (macOS)
+      # An ad-hoc signature (`-`): no certificate, nobody's name. It only seals the bundle. Without
+      # it macOS can call a downloaded app "damaged" instead of offering "Open Anyway". The unpacked
+      # copy is checked, because that is what a user gets.
+      - name: Sign ad hoc and package (macOS)
         if: runner.os == 'macOS'
+        env:
+          ASSET: ${{ matrix.asset }}
         run: |
           cd "target/release/bundle/osx"
-          zip -r "${{ github.workspace }}/${{ matrix.asset }}" "Easy Harvest.app"
+          codesign --force --deep --sign - "Easy Harvest.app"
+          codesign --verify --deep --strict --verbose=2 "Easy Harvest.app"
+          zip -r "$GITHUB_WORKSPACE/$ASSET" "Easy Harvest.app"
+          unzip -q "$GITHUB_WORKSPACE/$ASSET" -d "$RUNNER_TEMP/unpacked"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/unpacked/Easy Harvest.app"
 
-      # ── Generate release notes ──────────────────────────────────────────────────
-      - name: Generate release notes from commit log (Linux only)
-        if: runner.os == 'Linux'
+      # The static C runtime (.cargo/config.toml): a fresh Windows does not ship VCRUNTIME140.dll.
+      - name: Check that the binary needs no Visual C++ runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
         run: |
-          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
-          if [ -n "$PREV_TAG" ]; then
-            git log "$PREV_TAG"..HEAD --pretty='format:- %s'
-          else
-            git log --pretty='format:- %s'
-          fi | { grep -vi '^- bump version$' || true; } > release-notes.md
+          if grep -qai 'vcruntime140' "$ASSET"; then
+            echo "$ASSET needs VCRUNTIME140.dll" >&2
+            exit 1
+          fi
 
-      # ── Upload to the GitHub release created by the tag push ─────────────────
-      # `gh release` could replace the action below; that changes how a release is published, so the owner decides (zizmor superfluous-actions).
-      - name: Upload to release
+      - name: SHA-256 for the publish job
+        id: hash
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+          OUTPUT: ${{ matrix.output }}
+        run: |
+          # Not every macOS has sha256sum.
+          if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
+          hash=$("${sum[@]}" < "$ASSET" | cut -d' ' -f1)
+          echo "$OUTPUT=$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the file to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # What is built in and under which licenses. No build here, so one runner does all platforms.
+  documents:
+    name: Licenses and SBOM
+    needs: test
+    runs-on: ubuntu-latest
+    # Read-only, like `build`: the code of the two tools and their dependencies runs in this job.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          # Pinned; bump deliberately with rust-version in Cargo.toml.
+          toolchain: 1.100.1
+
+      # Both documents name the version; the jobs above check that it is the tag.
+      - name: Set the version from the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/apply-release-version.sh "$TAG"
+
+      # The same versions as in ci.yml. cargo-about 0.9.3 was published to crates.io on
+      # 2026-10-26, cargo-cyclonedx 0.5.10 on 2026-11-06.
+      - name: Install cargo-about and cargo-cyclonedx
+        run: |
+          cargo install cargo-about --version 0.9.3 --locked --features cli
+          cargo install cargo-cyclonedx --version 0.5.10 --locked
+
+      - name: License texts
+        run: bash scripts/third-party-licenses.sh documents
+
+      - name: SBOM (CycloneDX)
+        run: bash scripts/sbom.sh documents
+
+      - name: Hand the files to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: documents
+          path: documents
+          if-no-files-found: error
+          retention-days: 7
+
+  # Known vulnerabilities, licenses and sources of the dependencies.
+  deny:
+    name: cargo-deny
+    uses: $/.github/workflows/deny.yml
+
+  # One job for all platforms: nothing is published before every file is there, and no code of a
+  # dependency runs with the write token.
+  publish:
+    name: Publish
+    needs: [build, documents, deny]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The history is for the release notes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: easy_harvest-linux-x86_64
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: easy_harvest-windows-x86_64.exe
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: easy_harvest-macos-aarch64.zip
+          path: dist
+
+      # In a folder of its own: what the tools of the job `documents` write can never take the
+      # place of a program, which the app would install.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: documents
+          path: documents
+
+      - name: The programs are the ones the build jobs made
+        shell: bash
+        env:
+          LINUX: ${{ needs.build.outputs.linux }}
+          WINDOWS: ${{ needs.build.outputs.windows }}
+          MACOS: ${{ needs.build.outputs.macos }}
+        run: |
+          cd dist
+          sha256sum --check --strict - <<EOF
+          ${LINUX:?}  easy_harvest-linux-x86_64
+          ${WINDOWS:?}  easy_harvest-windows-x86_64.exe
+          ${MACOS:?}  easy_harvest-macos-aarch64.zip
+          EOF
+
+      - name: Release notes and "Latest"
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          bash scripts/prepare-release.sh "$TAG" release-notes.md >> "$GITHUB_OUTPUT"
+
+      # A draft: nobody sees it, and the app offers nothing, until the last step. If an upload fails,
+      # the draft stays, and a second run completes the same one. A release that is public already
+      # stays public in a second run.
+      # `gh release` could replace it; that changes how a release is published, so the owner decides (zizmor superfluous-actions).
+      - name: Upload the files to a draft of the release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6 # zizmor: ignore[superfluous-actions]
         with:
-          files: ${{ matrix.asset }}
+          # Named one by one, so that a missing platform or document fails the job.
+          files: |
+            dist/easy_harvest-linux-x86_64
+            dist/easy_harvest-windows-x86_64.exe
+            dist/easy_harvest-macos-aarch64.zip
+            documents/THIRD-PARTY-LICENSES.txt
+            documents/RUST-LIBRARY-LICENSES.html
+            documents/easy_harvest-linux-x86_64.cdx.json
+            documents/easy_harvest-windows-x86_64.cdx.json
+            documents/easy_harvest-macos-aarch64.cdx.json
+          fail_on_unmatched_files: true
+          draft: true
           # Tag suffix is the single source of truth: a tag containing '-'
           # (e.g. v1.6.0-beta.1) is published as a prerelease. The app offers
           # -beta.N tags only to users who turned on test versions; it never
           # offers other pre-release tags.
           prerelease: ${{ contains(github.ref_name, '-') }}
-          # Only the Linux job sets the release body; the other two jobs just
-          # upload their assets to the same release without overwriting it.
-          body_path: ${{ runner.os == 'Linux' && 'release-notes.md' || '' }}
+          body_path: release-notes.md
+
+      - name: Make the release public
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          LATEST: ${{ steps.release.outputs.latest }}
+        run: gh release edit "$TAG" --draft=false --latest="$LATEST"
 
   # A stable release supersedes every beta up to its own version: delete those
   # pre-releases and their tags. Betas of a later version are kept.
   prune-prereleases:
     name: Delete superseded pre-releases
-    needs: build
+    needs: publish
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     permissions:

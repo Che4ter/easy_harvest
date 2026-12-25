@@ -183,8 +183,16 @@ Rules:
 
 ### How the app reports
 
-* A failed background action sets `error_banner`, as today; the banner is transient.
+* A failed background action adds a line to the red banner (`Notices`, each line with a `Topic`), as today; the banner is transient.
 * A failed form action sets that form's own error field, as today.
+* A store changes on a copy (`EasyHarvest::change_store`), which is saved and only then taken over. After a
+  failed save the page shows what the file holds, and a form stays open with its text. The settings do
+  the same (`change_settings`): a switch jumps back. What the app has learned and goes on with stays in
+  memory, for example the account id, the day the midnight split began or a member's first work day
+  found in Harvest; the next save writes it.
+* A change over two files saves the pensum history first. When the other file cannot be saved, `take_back`
+  takes the change back in the history: the file is again what the save had found there, with what another
+  computer had written. A copy made before the save would undo that too.
 * A Disconnect failure is shown in the persistent token notice, not the
   transient banner (owner decision 2).
 * `HarvestError::Api { status: u16 }` keeps no response body and displays
@@ -192,7 +200,7 @@ Rules:
   the log (decision C, a named user-visible change).
 * A persisted file that `load_json` or `load_json_checked` finds corrupt is
   backed up to `<file>.json.corrupt`, the load falls back to defaults, the
-  event is logged at `warn`, and the app shows it once in `error_banner`
+  event is logged at `warn`, and the app shows it once in the banner
   (decision D, a named new user-visible report). `EasyHarvest::new` collects
   the corrupt-file reports of all its loads and sets one banner: `Some saved
   data could not be read and was reset. Backups: <path1>, <path2>`, where a
@@ -205,11 +213,11 @@ Rules:
   file stays as it is, so the next kept load reports it.
 * When `settings.json` could not be read at startup (`SettingsFile::Unreadable`),
   the app runs on defaults and never writes the file that session: every
-  settings save, which goes through `EasyHarvest::save_settings`, and every
-  data-folder change (in Settings or the setup wizard's first step, which then
-  stays on that step) writes nothing and appends, once, `Settings file could
+  settings save, which goes through `EasyHarvest::change_settings`, and every
+  data-folder change (in Settings or on the setup's first page after a log
+  out, which then stays open) writes nothing and appends, once, `Settings file could
   not be read: changes are not saved. Restart the app once the file is
-  available.` to `error_banner`.
+  available.` to the banner.
 * When a vacation booking fails part-way, the bookings already created are
   deleted again. If they are all deleted, the form's error text stays the
   booking error as today; if a deletion fails, it reads `{e} — some days could
@@ -261,7 +269,7 @@ Rules:
   module checks that the resolved log directory is not `settings.data_dir` or
   `BootstrapConfig::data_dir` and not under either (the user-chosen data
   directory defaults to the OneDrive folder on Windows); if it is, logging is
-  off for that run and the app shows one notice in `error_banner`: "Logging is
+  off for that run and the app shows one notice in the banner: "Logging is
   off: the log folder is inside the data folder." So two machines never share a
   log.
 * If the log directory cannot be created or written, or `dirs` returns `None`
@@ -328,7 +336,7 @@ in all.
 | `main`, `main` | `autostart::enable` that refreshes the autostart entry | Windows | log |
 | `update_installer`, `install_and_relaunch` | `std::fs::remove_file` of the temporary binary | both | log |
 | `app/update`, `Message::OpenReleases` | `open::that_detached` of the releases page | both | log |
-| `app/tasks`, `load_assignments_task_inner` | `ProjectCache::save` | both | log |
+| `app/tasks`, `save_project_cache` | `easy_harvest_store::cache::save_projects` | both | log |
 | `app/tasks`, `submit_vacation_task` | `delete_time_entry` while undoing a failed booking | both | handle: the error result reports a partial undo, with the text given above under "How the app reports" (a named user-visible change) |
 | `app/settings`, `migrate_data_files` | `std::fs::copy` of a `cache/` file | both | `#[expect]`: the cache is downloaded again on the next API call |
 
@@ -382,3 +390,20 @@ different logging stack.
 Sources: `thiserror` 2 documentation; `tracing-subscriber` and
 `tracing-appender` documentation; the rust stack research for agent-buenzli
 (2026-12-16). Related: [ADR-0002](0002-lint-profile.md), theme `errors`.
+
+## Amendment 1 (2026-12-23): texts of failed requests
+
+A banner showed the whole address of a failed request, with the user id and the dates in its
+query, and so did the log. Changed, for `HarvestError` and `UpdateError` only:
+
+* `Display` is a plain text without address and cause: a certificate this computer does not
+  trust, no connection, no answer in time, a connection that broke off, no permission (403), a
+  failure of the server (5xx). `easy_harvest_http::no_answer_text` decides the first four for both
+  services. The certificate has its own text because only the IT of a company can help there; a
+  proxy that refuses looks like no connection, so that text names VPN and proxy. The other texts
+  stay, and so does every other error type.
+* The query is removed from the address when the `reqwest::Error` is taken over, so neither
+  `Display`, `Debug` nor `source()` holds it.
+* The cause is reached through `source()`. `report` writes the chain to the log for these two
+  types; for all others `Display` still holds the cause and is logged alone.
+* `UpdateError` has one variant for a request without a whole answer (`Http`) instead of three.

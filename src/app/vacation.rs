@@ -1,23 +1,31 @@
-use super::tasks::build_vacation_entries;
-use super::{EasyHarvest, Message, Task, TimeEntry};
+use super::account::Wait;
+use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
+use super::{
+    AccountRequest, EasyHarvest, ListEntry, Message, Person, SaveError, Task, TimeEntry,
+    VACATION_TASK_SEARCH_ID,
+};
+use crate::app::Topic;
 use easy_harvest_core::time::Date;
+use easy_harvest_core::typed;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub struct VacationForm {
+pub(crate) struct VacationForm {
     pub from_input: String,
     pub to_input: String,
     /// true = full day, false = half day
     pub full_day: bool,
-    /// Which holiday task to book against (relevant when multiple are configured).
+    /// Which vacation task to book against (relevant when multiple are configured).
     pub selected_task_id: Option<i64>,
     pub error: Option<String>,
     pub submitting: bool,
+    /// The user saw which days are booked already; the next submit books them again.
+    pub allow_double: bool,
 }
 
 impl VacationForm {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             from_input: String::new(),
             to_input: String::new(),
@@ -25,7 +33,24 @@ impl VacationForm {
             selected_task_id: None,
             error: None,
             submitting: false,
+            allow_double: false,
         }
+    }
+
+    /// The first day of the range, if it is a date.
+    pub(crate) fn first_day(&self) -> Option<Date> {
+        typed::day_or_iso(&self.from_input).ok()
+    }
+
+    /// The range, if both ends are dates; an empty "To" is a single day.
+    pub(super) fn range(&self) -> Option<(Date, Date)> {
+        let from = self.first_day()?;
+        let to = if self.to_input.trim().is_empty() {
+            from
+        } else {
+            typed::day_or_iso(&self.to_input).ok()?
+        };
+        Some((from, to))
     }
 }
 
@@ -35,30 +60,44 @@ impl Default for VacationForm {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct VacationSummary {
+#[derive(Debug, Clone, Default)]
+pub(crate) struct VacationSummary {
     pub used_days: f64,
+    /// The hours of the used days as they are booked.
+    pub used_hours: f64,
     pub booked_days: f64,
+    /// The hours of the planned days as they are booked.
+    pub booked_hours: f64,
     pub days_remaining: f64,
     pub total_days: f64,
     pub carryover_days: f64,
+    pub extra_days: f64,
 }
 
 #[derive(Debug, Clone)]
-pub struct VacationPageState {
+pub(crate) struct VacationPageState {
     pub entries: Vec<TimeEntry>,
+    /// Whether `entries` are the last answer; without entries the page says which it is.
+    pub is_loaded: bool,
     pub year: i32,
     pub form: Option<VacationForm>,
     pub summary: Option<VacationSummary>,
+    /// Something was booked since the entries were loaded.
+    pub stale: bool,
+    /// A booking request is running, whether or not its form is still open.
+    pub booking: bool,
 }
 
 impl VacationPageState {
-    pub fn new(year: i32) -> Self {
+    pub(crate) fn new(year: i32) -> Self {
         Self {
             entries: Vec::new(),
+            is_loaded: false,
             year,
             form: None,
             summary: None,
+            stale: false,
+            booking: false,
         }
     }
 }
@@ -72,11 +111,13 @@ impl Default for VacationPageState {
 // ── Vacation messages ────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub enum VacationMsg {
+pub(crate) enum VacationMsg {
     Refresh,
     YearPrev,
     YearNext,
-    EntriesLoaded(u64, Result<Vec<TimeEntry>, String>),
+    EntriesLoaded(Result<Vec<TimeEntry>, String>),
+    /// Go to the settings, where the vacation task is chosen.
+    ChooseTask,
     ShowForm,
     HideForm,
     FromChanged(String),
@@ -85,23 +126,24 @@ pub enum VacationMsg {
     DayTypeHalf,
     TaskSelected(i64),
     FormSubmit,
-    EntriesCreated(Result<Vec<TimeEntry>, String>),
+    EntriesCreated(Result<Vec<TimeEntry>, VacationBookingError>),
     DeleteEntry(i64),
-    EntryDeleted(Result<i64, String>),
+    /// The entry with this id was deleted, or why it was not.
+    EntryDeleted(i64, Result<(), SaveError>),
 }
 
 impl EasyHarvest {
     pub(super) fn update_vacation(&mut self, msg: VacationMsg) -> Task<Message> {
         match msg {
-            VacationMsg::YearPrev => self.on_vacation_year_prev(),
+            VacationMsg::YearPrev => self.step_vacation_year(-1),
 
-            VacationMsg::YearNext => self.on_vacation_year_next(),
+            VacationMsg::YearNext => self.step_vacation_year(1),
 
             VacationMsg::Refresh => self.on_vacation_refresh(),
 
-            VacationMsg::EntriesLoaded(r#gen, result) => {
-                self.on_vacation_entries_loaded(r#gen, result)
-            }
+            VacationMsg::EntriesLoaded(result) => self.on_vacation_entries_loaded(result),
+
+            VacationMsg::ChooseTask => self.open_settings_at(VACATION_TASK_SEARCH_ID),
 
             VacationMsg::ShowForm => self.on_vacation_show_form(),
 
@@ -123,40 +165,25 @@ impl EasyHarvest {
 
             VacationMsg::DeleteEntry(id) => self.on_vacation_delete_entry(id),
 
-            VacationMsg::EntryDeleted(result) => self.on_vacation_entry_deleted(result),
+            VacationMsg::EntryDeleted(id, result) => self.on_vacation_entry_deleted(id, result),
         }
     }
 
-    /// Steps to the previous year and reloads its vacation entries.
-    fn on_vacation_year_prev(&mut self) -> Task<Message> {
-        self.vacation.year -= 1;
+    /// Shows `year`, with nothing of the year before. The caller loads its entries.
+    pub(super) fn show_vacation_year(&mut self, year: i32) {
+        self.vacation.year = year;
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;
         self.vacation.form = None;
-        if self.client.is_some() {
-            self.loading = true;
-            self.vacation_gen += 1;
-            self.load_vacation_task()
-        } else {
-            Task::none()
-        }
+        self.account_requests.reads.stop(AccountRequest::Vacation);
     }
 
-    /// Steps to the next year and reloads its vacation entries.
-    fn on_vacation_year_next(&mut self) -> Task<Message> {
-        self.vacation.year += 1;
-        self.vacation.entries.clear();
-        self.vacation.entries.shrink_to_fit();
-        self.vacation.summary = None;
-        self.vacation.form = None;
-        if self.client.is_some() {
-            self.loading = true;
-            self.vacation_gen += 1;
-            self.load_vacation_task()
-        } else {
-            Task::none()
-        }
+    /// Moves the page by `years` and loads the entries of that year.
+    fn step_vacation_year(&mut self, years: i32) -> Task<Message> {
+        self.show_vacation_year(self.vacation.year + years);
+        self.pensum.close_lists();
+        self.load_vacation(Wait::Shown)
     }
 
     /// Clears the vacation entries and reloads them.
@@ -164,39 +191,27 @@ impl EasyHarvest {
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;
-        if self.client.is_some() {
-            self.loading = true;
-            self.vacation_gen += 1;
-            self.load_vacation_task()
-        } else {
-            Task::none()
-        }
+        self.load_vacation(Wait::Shown)
     }
 
     fn on_vacation_entries_loaded(
         &mut self,
-        r#gen: u64,
         result: Result<Vec<TimeEntry>, String>,
     ) -> Task<Message> {
-        if r#gen != self.vacation_gen {
-            return Task::none();
-        }
-        self.loading = false;
+        self.vacation.is_loaded = result.is_ok();
+        self.note_outcome(Topic::Vacation, "Could not load the vacation", &result);
         match result {
             Ok(entries) => {
                 self.vacation.entries = entries;
                 self.recompute_vacation_summary();
             }
-            Err(e) => self.error_banner = Some(e),
+            Err(_) => self.vacation.stale = true,
         }
         Task::none()
     }
 
-    /// Opens the form with the first holiday task preselected.
+    /// Opens the form with the first vacation task preselected.
     fn on_vacation_show_form(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         let mut form = VacationForm::new();
         form.selected_task_id = self.settings.holiday_task_ids.first().copied();
         self.vacation.form = Some(form);
@@ -204,7 +219,8 @@ impl EasyHarvest {
     }
 
     fn on_vacation_hide_form(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
+        // A running booking goes on; its form stays to show the result.
+        if self.vacation.form.as_ref().is_some_and(|f| f.submitting) {
             return Task::none();
         }
         self.vacation.form = None;
@@ -212,103 +228,82 @@ impl EasyHarvest {
     }
 
     fn on_vacation_from_changed(&mut self, v: String) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.vacation.form {
             f.from_input = v;
             f.error = None;
+            f.allow_double = false;
         }
         Task::none()
     }
 
     fn on_vacation_to_changed(&mut self, v: String) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.vacation.form {
             f.to_input = v;
             f.error = None;
+            f.allow_double = false;
         }
         Task::none()
     }
 
     fn on_vacation_day_type_full(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.vacation.form {
             f.full_day = true;
+            f.allow_double = false;
         }
         Task::none()
     }
 
     fn on_vacation_day_type_half(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.vacation.form {
             f.full_day = false;
+            f.allow_double = false;
         }
         Task::none()
     }
 
     fn on_vacation_task_selected(&mut self, task_id: i64) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.vacation.form {
             f.selected_task_id = Some(task_id);
             f.error = None;
+            f.allow_double = false;
         }
         Task::none()
     }
 
-    /// Validates the dates and holiday task, then creates the vacation entries in Harvest.
+    /// Validates the dates and vacation task, then creates the vacation entries in Harvest.
     fn on_vacation_form_submit(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
+        let work_hours = self.work_hours(Person::Own);
+        let history_notice = self.history_notice();
         let Some(form) = &mut self.vacation.form else {
             return Task::none();
         };
-        let parse = |s: &str| Date::parse_swiss(s.trim()).or_else(|| Date::parse_iso(s.trim()));
-        let from = parse(&form.from_input.clone());
-        let to_str = if form.to_input.trim().is_empty() {
-            form.from_input.clone()
-        } else {
-            form.to_input.clone()
-        };
-        let to = parse(&to_str);
-        if let (Some(from), Some(to)) = (from, to) {
-            let full_day = form.full_day;
-            let hours_full = self.settings.expected_hours_per_day();
-            let hours = if full_day {
-                hours_full
-            } else {
-                hours_full / 2.0
-            };
+        if form.submitting {
+            return Task::none();
+        }
+        if let Some(notice) = history_notice {
+            form.error = Some(notice.to_owned());
+            return Task::none();
+        }
+        if let Some((from, to)) = form.range() {
+            let rule = DayRule::new(&self.settings, &work_hours, form.full_day);
             // find project_id + task_id from assignments
             let Some(task_id) = form.selected_task_id else {
-                form.error = Some("Please select a holiday task.".into());
+                form.error = Some("Please select a vacation task.".into());
                 return Task::none();
             };
-            // when a holiday task is assigned to more than one
+            // when a vacation task is assigned to more than one
             // project, prefer the non-billable one via the extracted
             // helper so the selection logic is unit-testable.
             let project_id = select_holiday_project_id(&self.assignments, task_id);
             let Some(project_id) = project_id else {
                 form.error = Some(
-                    "Could not find project for holiday task. Try syncing assignments.".into(),
+                    "Could not find project for vacation task. Try syncing assignments.".into(),
                 );
                 return Task::none();
             };
-            match build_vacation_entries(from, to, self.vacation.year, hours, project_id, task_id) {
-                Ok(entries_to_create) => {
-                    form.submitting = true;
-                    form.error = None;
-                    self.submit_vacation_task(entries_to_create)
-                }
+            let year = self.vacation.year;
+            match build_vacation_entries(from, to, year, &rule, project_id, task_id) {
+                Ok(entries_to_create) => self.start_vacation_booking(entries_to_create),
                 Err(e) => {
                     form.error = Some(e.to_string());
                     Task::none()
@@ -327,17 +322,19 @@ impl EasyHarvest {
     /// Adds the created entries that belong to the shown year, skipping ones already listed.
     fn on_vacation_entries_created(
         &mut self,
-        result: Result<Vec<TimeEntry>, String>,
+        result: Result<Vec<TimeEntry>, VacationBookingError>,
     ) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
-        if let Some(f) = &mut self.vacation.form {
-            f.submitting = false;
-        }
+        self.vacation.booking = false;
+        self.mark_booked_pages_stale();
+        // They are all in one year.
+        let booked = result.as_ref().map(|new| new.first());
+        let booked = booked.ok().flatten();
+        let booked = booked.and_then(|e| Date::parse_iso(&e.spent_date));
         match result {
+            Ok(_) if self.impersonating.is_some() => {}
             Ok(new_entries) => {
-                self.vacation.form = None;
+                // Another form may be open by now.
+                self.vacation.form.take_if(|f| f.submitting);
                 // Only apply entries that match the currently displayed year;
                 // discard stale results that arrived after a year navigation.
                 // Also drop any entry whose id we already have: if a
@@ -363,48 +360,87 @@ impl EasyHarvest {
                     self.recompute_vacation_summary();
                 }
             }
-            Err(e) => {
-                if let Some(f) = &mut self.vacation.form {
-                    f.error = Some(e);
-                }
-            }
+            Err(e) => return self.on_vacation_booking_failed(&e),
         }
-        Task::none()
+        booked.map_or_else(Task::none, |date| self.follow_own_booking(date))
     }
 
     /// Sends the delete request to Harvest.
     fn on_vacation_delete_entry(&mut self, id: i64) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
+        self.close_delete_question(Person::Own, ListEntry::Booking(id));
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
-        Task::perform(
-            async move {
-                client
-                    .delete_time_entry(id)
-                    .await
-                    .map(|()| id)
-                    .map_err(|e| super::report(&e))
-            },
-            |result| Message::Vacation(VacationMsg::EntryDeleted(result)),
-        )
+        let entry = self.vacation.entries.iter().find(|e| e.id == id);
+        let Some(date) = entry.and_then(|e| Date::parse_iso(&e.spent_date)) else {
+            return Task::none();
+        };
+        if !self.booking.start_deletion(id, date) {
+            return Task::none();
+        }
+        self.answer_for_account(Task::perform(
+            async move { client.delete_time_entry(id).await.map_err(Into::into) },
+            move |result| Message::Vacation(VacationMsg::EntryDeleted(id, result)),
+        ))
     }
 
     /// Removes the entry and recomputes the vacation summary.
-    fn on_vacation_entry_deleted(&mut self, result: Result<i64, String>) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
+    fn on_vacation_entry_deleted(
+        &mut self,
+        id: i64,
+        result: Result<(), SaveError>,
+    ) -> Task<Message> {
+        let date = self.booking.end_deletion(id, &result);
+        let what = "A booking was not deleted";
+        if self
+            .take_own_answer(Topic::BookingDeletion(id), what, result)
+            .is_some()
+        {
+            self.close_delete_question(Person::Own, ListEntry::Booking(id));
+            self.vacation.entries.retain(|e| e.id != id);
+            self.recompute_vacation_summary();
         }
-        match result {
-            Ok(id) => {
-                self.vacation.entries.retain(|e| e.id != id);
-                self.recompute_vacation_summary();
-            }
-            Err(e) => self.error_banner = Some(e),
+        date.map_or_else(Task::none, |date| self.follow_own_booking(date))
+    }
+
+    /// Counts the year's vacation of the shown person; none while their pensum is not known.
+    pub(super) fn recompute_vacation_summary(&mut self) {
+        let Some(inputs) = self.year_inputs(self.shown_person(), self.vacation.year) else {
+            self.vacation.summary = None;
+            return;
+        };
+        let today = self.now.date();
+
+        // Days and hours of what is used and of what is planned.
+        let mut used = (0.0_f64, 0.0_f64);
+        let mut booked = (0.0_f64, 0.0_f64);
+        let entries = self.vacation.entries.iter();
+        for entry in entries.filter(|e| inputs.holiday_task_ids.contains(&e.task.id)) {
+            let Some(date) = Date::parse_iso(&entry.spent_date) else {
+                continue;
+            };
+            let sum = if date <= today {
+                &mut used
+            } else {
+                &mut booked
+            };
+            sum.0 += inputs.hours.days(entry.hours, date);
+            sum.1 += entry.hours;
         }
-        Task::none()
+        let ((used_days, used_hours), (booked_days, booked_hours)) = (used, booked);
+
+        let total_days = inputs.total_holiday_days();
+        let days_remaining = total_days - used_days - booked_days;
+        self.vacation.summary = Some(VacationSummary {
+            used_days,
+            used_hours,
+            booked_days,
+            booked_hours,
+            days_remaining,
+            total_days,
+            carryover_days: inputs.carried.vacation_days,
+            extra_days: inputs.extra_days,
+        });
     }
 }
 

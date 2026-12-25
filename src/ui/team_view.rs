@@ -1,30 +1,26 @@
-use iced::widget::{Space, column, container, row, scrollable, text};
-use iced::{Alignment, Element, Length};
+use easy_harvest_core::show::{Decimals, signed, unsigned};
+use iced::widget::{Space, column, container, row, text};
+use iced::{Alignment, Color, Element, Length};
 
-use super::{
-    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_PRIMARY,
-    WARNING, caption, card_style, outline_btn_sm, section_heading, stat_chip,
+use super::amount::balance_color;
+use super::kit::{self, Ground, caption, error_line, outline_btn, page, section_heading};
+use super::theme::{
+    FIGURE, FONT_SEMIBOLD, HEADING, ITEM_GAP, LINE_GAP, SECTION_GAP, TEXT_PRIMARY, WARNING,
 };
-use crate::app::{EasyHarvest, Message, TeamMsg};
+use crate::app::{AccountRequest, EasyHarvest, Message, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
 
-pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
+pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year = state.now.date().year();
 
     if state.team_settings.members.is_empty() {
-        return scrollable(
-            column![
-                section_heading("Team"),
-                caption(
-                    "No team members yet. Add teammates in Settings → Team \
-                     to see their overtime and vacation here.",
-                ),
-            ]
-            .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING_END),
-        )
-        .height(Length::Fill)
-        .into();
+        return page(column![
+            section_heading("Team"),
+            caption(
+                "No team members yet. Add teammates in Settings → Team \
+                 to see their overtime and vacation here.",
+            ),
+        ]);
     }
 
     let cards: Vec<Element<Message>> = state
@@ -34,21 +30,15 @@ pub fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .map(|m| member_card(state, m, year))
         .collect();
 
-    scrollable(
-        column![
-            row![
-                section_heading("Team"),
-                Space::new().width(Length::Fill),
-                outline_btn_sm("↻ Refresh").on_press(Message::Team(TeamMsg::Refresh)),
-            ]
-            .align_y(Alignment::Center),
-            column(cards).spacing(SECTION_GAP),
+    page(column![
+        row![
+            section_heading("Team"),
+            Space::new().width(Length::Fill),
+            outline_btn("↻ Refresh", Ground::Page).on_press(Message::Team(TeamMsg::Refresh)),
         ]
-        .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING_END),
-    )
-    .height(Length::Fill)
-    .into()
+        .align_y(Alignment::Center),
+        column(cards).spacing(SECTION_GAP),
+    ])
 }
 
 fn member_card<'a>(
@@ -58,78 +48,81 @@ fn member_card<'a>(
 ) -> Element<'a, Message> {
     let member_stats = state.team.stats.get(&member.harvest_user_id);
 
-    let warn: Element<Message> = if member.missing_carryover_for(year) {
-        text("⚠").size(14).color(WARNING).into()
-    } else {
-        Space::new().into()
-    };
+    let is_missing = member.missing_carryover_for(year);
+    let warn = is_missing.then(|| text("⚠").size(HEADING).color(WARNING));
 
+    let name = section_heading(&member.display_name).wrapping(text::Wrapping::WordOrGlyph);
+    let impersonate = outline_btn("Impersonate", Ground::Card).on_press(Message::Team(
+        TeamMsg::ImpersonationStart(member.harvest_user_id),
+    ));
+    // The name takes the width that is left and wraps, so a long one never pushes the button out.
     let name_row = row![
-        text(member.display_name.clone())
-            .font(FONT_SEMIBOLD)
-            .size(15)
-            .color(TEXT_PRIMARY),
-        warn,
-        Space::new().width(Length::Fill),
+        container(
+            row![name, warn]
+                .spacing(ITEM_GAP)
+                .align_y(Alignment::Center)
+                .wrap()
+        )
+        .width(Length::Fill),
+        impersonate,
     ]
-    .spacing(6)
+    .spacing(SECTION_GAP)
     .align_y(Alignment::Center);
 
     let body: Element<Message> = match member_stats {
+        _ if state.is_running(AccountRequest::Member(member.harvest_user_id)) => {
+            caption("Loading…").into()
+        }
         None => caption("Not loaded yet — press Refresh.").into(),
-        Some(s) if s.loading => caption("Loading…").into(),
         Some(s) => {
             if let Some(err) = &s.error {
-                text(err.clone())
-                    .font(FONT_REGULAR)
-                    .size(12)
-                    .color(DANGER)
-                    .into()
+                error_line(err).into()
             } else {
                 let balance = s.year_balance.as_ref();
                 let holidays = s.holiday_stats.as_ref();
                 let total_balance = balance.map_or(0.0, |b| b.total_balance);
-                let ot_color = if total_balance >= 0.0 {
-                    SUCCESS
-                } else {
-                    DANGER
-                };
+                let days_booked = holidays.map_or(0.0, |h| h.days_taken);
+                let days_remaining = holidays.map_or(0.0, |h| h.days_remaining);
                 row![
-                    stat_chip(
+                    figure(
                         "Overtime",
-                        format!("{total_balance:+.1}h"),
-                        String::new(),
-                        ot_color,
+                        format!("{}h", signed(total_balance, Decimals::Two)),
+                        balance_color(total_balance, Decimals::Two),
                     ),
-                    stat_chip(
-                        "Vacation taken",
-                        format!("{:.1}d", holidays.map_or(0.0, |h| h.days_taken)),
-                        String::new(),
+                    // Planned days too: "remaining" is without them.
+                    figure(
+                        "Vacation booked",
+                        format!("{}d", unsigned(days_booked, Decimals::Two)),
                         TEXT_PRIMARY,
                     ),
-                    stat_chip(
+                    figure(
                         "Vacation remaining",
-                        format!("{:.1}d", holidays.map_or(0.0, |h| h.days_remaining)),
-                        String::new(),
+                        format!("{}d", unsigned(days_remaining, Decimals::Two)),
                         TEXT_PRIMARY,
                     ),
                 ]
-                .spacing(8)
+                .spacing(ITEM_GAP)
                 .into()
             }
         }
     };
 
-    let impersonate_btn = outline_btn_sm("Impersonate").on_press(Message::Team(
-        TeamMsg::ImpersonationStart(member.harvest_user_id),
-    ));
+    let mut card = column![name_row, body].spacing(ITEM_GAP);
+    let who = Person::Member(member.harvest_user_id);
+    if let Some(note) = super::pensum_view::carryover_note(state, who) {
+        card = card.push(note);
+    }
 
-    let actions_row =
-        row![Space::new().width(Length::Fill), impersonate_btn].align_y(Alignment::Center);
+    kit::card(card).into()
+}
 
-    container(column![name_row, body, actions_row].spacing(10))
-        .style(card_style)
-        .padding(12)
-        .width(Length::Fill)
-        .into()
+/// One of the three equally wide columns of a card, a number above its label.
+fn figure(label: &str, value: String, color: Color) -> Element<'_, Message> {
+    column![
+        text(value).font(FONT_SEMIBOLD).size(FIGURE).color(color),
+        caption(label),
+    ]
+    .spacing(LINE_GAP)
+    .width(Length::Fill)
+    .into()
 }

@@ -1,13 +1,9 @@
 use super::*;
-use crate::app::{Message, WorkDayMsg};
+use crate::app::{Clock, Message, WorkDayMsg};
 use easy_harvest_core::state::work_day::{DayEnd, WorkDay};
-use easy_harvest_core::time::{Time, UtcOffset};
-// Only the tray test below needs them; it does not run on macOS.
-#[cfg(not(target_os = "macos"))]
-use {crate::app::Clock, easy_harvest_core::time::Timestamp};
+use easy_harvest_core::time::{Time, Timestamp, UtcOffset};
 
 /// 2025-01-15 12:00 UTC, the test instance's clock.
-#[cfg(not(target_os = "macos"))]
 const JAN15_1200: i64 = 1_736_942_400;
 
 fn d(day: u32) -> Date {
@@ -76,7 +72,7 @@ fn an_edit_keeps_another_machines_day() {
     );
     // The view shows what is on disk.
     assert!(app.work_day_store.get(d(10)).is_some());
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -95,25 +91,9 @@ fn clearing_a_day_keeps_another_machines_day() {
     assert_eq!(hours(saved.get(d(15))), (None, None));
 }
 
-#[test]
-fn a_removed_day_is_removed_and_another_machines_day_stays() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut in_memory = disk(dir.path());
-    other_machine_writes(dir.path(), ended(d(10), 8, 17));
-    other_machine_writes(dir.path(), ended(d(15), 8, 12));
-    let mut banner = None;
-    save_changed_days(dir.path(), &mut in_memory, &[d(15)], &mut banner);
-
-    assert_eq!(banner, None);
-    let saved = disk(dir.path());
-    assert!(saved.get(d(10)).is_some());
-    assert!(saved.get(d(15)).is_none());
-    assert!(in_memory.get(d(10)).is_some());
-}
-
 /// Pins unchanged behaviour, not a revert check (the whole-month save before
 /// this module did the same): a missing month file gets the in-memory month
-/// whole, through the missing-file branch of `save_changed_days`.
+/// whole, through the missing-file branch of `open_month`.
 #[test]
 fn a_missing_month_file_gets_the_in_memory_month() {
     let dir = tempfile::tempdir().unwrap();
@@ -135,12 +115,12 @@ fn an_unreadable_month_is_not_saved() {
     let mut app = EasyHarvest::test_instance(dir.path());
     let file = dir.path().join("work_days").join("2025-01.json");
     std::fs::create_dir_all(&file).unwrap();
-    app.error_banner = Some("earlier".into());
+    app.notices.add(Topic::Files, "earlier");
     send(&mut app, Message::WorkDay(WorkDayMsg::Start));
 
     assert!(file.is_dir());
     assert_eq!(
-        app.error_banner.as_deref(),
+        app.notices.text().as_deref(),
         Some(
             "earlier\nFailed to save work day: not saving 2025-01: the existing file could not be read earlier in this session"
         )
@@ -167,18 +147,18 @@ fn an_unreadable_month_file_keeps_its_bytes() {
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), before);
     assert!(
-        app.error_banner
+        app.notices
+            .text()
             .as_deref()
             .unwrap_or_default()
             .starts_with("Failed to save work day: not saving 2025-01"),
         "{:?}",
-        app.error_banner
+        app.notices.text()
     );
 }
 
 /// Start in the window and end in the tray, then the other way round: each
 /// transition keeps the day another machine wrote in between.
-#[cfg(not(target_os = "macos"))]
 #[test]
 fn transitions_keep_another_machines_day() {
     use easy_harvest_platform::tray::TrayAction;
@@ -212,45 +192,182 @@ fn transitions_keep_another_machines_day() {
         hours(saved.get(d(15))),
         (Some(t(12, 0)), Some(DayEnd::At(t(15, 0))))
     );
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// The month file could not be read when the app loaded it, then comes back
-/// with a real day: the app never saw that day, so neither End (tray, or the
-/// window on macOS) nor an edit save writes anything over it.
+/// with a real, ended day: the app never saw that day, so End does not touch
+/// it but shows it, and an edit then starts from it.
 #[test]
-fn a_month_unreadable_at_load_is_never_saved() {
+fn a_month_that_comes_back_is_shown_before_it_is_changed() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("work_days").join("2025-01.json");
     std::fs::create_dir_all(&file).unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     assert!(!app.work_day_store.is_loaded());
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditStart));
     std::fs::remove_dir(&file).unwrap();
-    let utc = UtcOffset::from_seconds(0).unwrap();
-    let mut real = WorkDay::new(d(15));
-    real.start(t(8, 0), utc);
-    real.start_break(t(10, 0), utc);
-    real.end_break(t(10, 30), utc);
-    real.end(t(11, 0), utc);
-    other_machine_writes(dir.path(), real);
+    other_machine_writes(dir.path(), ended(d(15), 8, 11));
     let before = std::fs::read(&file).unwrap();
-    let refused = "earlier\nFailed to save work day: not saving 2025-01: the existing file could not be read earlier in this session";
 
-    app.error_banner = Some("earlier".into());
-    #[cfg(not(target_os = "macos"))]
+    app.notices.clear();
     send(
         &mut app,
-        super::super::subscription::action_message(
-            &easy_harvest_platform::tray::TrayAction::EndDay,
-        ),
+        Message::WorkDay(WorkDayMsg::StartInputChanged("07:00".into())),
     );
-    #[cfg(target_os = "macos")]
-    send(&mut app, Message::WorkDay(WorkDayMsg::End));
+    send(
+        &mut app,
+        Message::WorkDay(WorkDayMsg::EndInputChanged("12:00".into())),
+    );
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditSave));
     assert_eq!(std::fs::read(&file).unwrap(), before);
-    assert_eq!(app.error_banner.as_deref(), Some(refused));
+    assert_eq!(
+        app.notices.text().as_deref(),
+        Some(
+            "Nothing was saved: this work day has changed in the meantime. Its times are shown now; correct them and save again."
+        )
+    );
+    assert!(app.work_day_edit.edit_mode);
+    assert_eq!(app.work_day_edit.start.input, "08:00");
 
-    app.error_banner = Some("earlier".into());
-    edit_day(&mut app, "07:00", "12:00");
-    assert_eq!(std::fs::read(&file).unwrap(), before);
-    assert_eq!(app.error_banner.as_deref(), Some(refused));
+    send(
+        &mut app,
+        Message::WorkDay(WorkDayMsg::EndInputChanged("12:00".into())),
+    );
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditSave));
+    assert!(!app.work_day_edit.edit_mode);
+    assert_eq!(
+        hours(disk(dir.path()).get(d(15))),
+        (Some(t(8, 0)), Some(DayEnd::At(t(12, 0))))
+    );
+}
+
+/// The tray menu changes the day while its form is open, here twice.
+#[test]
+fn an_edit_does_not_undo_what_the_tray_menu_did_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let work_day = |app: &mut EasyHarvest, msg| send(app, Message::WorkDay(msg));
+    work_day(&mut app, WorkDayMsg::Start);
+    let told = "Nothing was saved: this work day has changed in the meantime. Its times are shown now; correct them and save again.";
+    let ends = [(13, DayEnd::At(t(13, 0))), (14, DayEnd::At(t(14, 0)))];
+    for (hour, end) in ends {
+        work_day(&mut app, WorkDayMsg::EditStart);
+        let now = JAN15_1200 + (hour - 12) * 3600;
+        app.clock = Clock::Fixed(Timestamp::from_unix_seconds(now).unwrap());
+        work_day(&mut app, WorkDayMsg::Resume);
+        work_day(&mut app, WorkDayMsg::End);
+        // What the form was told stays true while it is open: it was not saved.
+        let before = (hour == 14).then_some(told);
+        assert_eq!(app.notices.text().as_deref(), before);
+        let typed = WorkDayMsg::StartInputChanged("11:00".into());
+        work_day(&mut app, typed);
+        work_day(&mut app, WorkDayMsg::EditSave);
+
+        let saved = (Some(t(12, 0)), Some(end));
+        assert_eq!(hours(disk(dir.path()).get(d(15))), saved);
+        assert_eq!(app.notices.text().as_deref(), Some(told));
+        assert_eq!(app.work_day_edit.end.input, format!("{hour}:00"));
+    }
+
+    // The form knows the day as it is now, so it can be saved. Its line goes then, the one
+    // about another day stays.
+    app.notices
+        .add(Topic::WorkDayChanged(d(14)), "About the 14th.");
+    let typed = WorkDayMsg::StartInputChanged("11:00".into());
+    work_day(&mut app, typed);
+    work_day(&mut app, WorkDayMsg::EditSave);
+    assert!(!app.work_day_edit.edit_mode);
+    let saved = (Some(t(11, 0)), Some(DayEnd::At(t(14, 0))));
+    assert_eq!(hours(disk(dir.path()).get(d(15))), saved);
+    assert_eq!(app.notices.text().as_deref(), Some("About the 14th."));
+}
+
+/// The other computer started today before this one: its start stays, and the
+/// view shows it.
+#[test]
+fn a_start_from_another_machine_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let utc = UtcOffset::from_seconds(0).unwrap();
+    let mut theirs = WorkDay::new(d(15));
+    theirs.start(t(7, 0), utc);
+    other_machine_writes(dir.path(), theirs.clone());
+
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert_eq!(disk(dir.path()).get(d(15)), Some(&theirs));
+    assert_eq!(app.work_day_store.get(d(15)), Some(&theirs));
+    assert_eq!(
+        app.notices.text().as_deref(),
+        Some(
+            "Nothing was saved: today's work day was changed on another computer. Check it and try again."
+        )
+    );
+    // What still fits is applied to that record.
+    send(&mut app, Message::WorkDay(WorkDayMsg::End));
+    assert_eq!(
+        hours(disk(dir.path()).get(d(15))),
+        (Some(t(7, 0)), Some(DayEnd::At(t(12, 0))))
+    );
+    assert_eq!(app.notices.text(), None);
+}
+
+/// The view does not show a start that is not saved, so it can be pressed again.
+#[test]
+fn a_failed_transition_leaves_the_view_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    // A file where the folder of the months belongs: nothing can be saved there.
+    let blocked = dir.path().join("work_days");
+    std::fs::write(&blocked, "x").unwrap();
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert!(app.work_day_store.get(d(15)).is_none());
+    assert!(app.notices.text().is_some());
+
+    std::fs::remove_file(&blocked).unwrap();
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert!(disk(dir.path()).get(d(15)).is_some());
+}
+
+/// Sends `msg` while the month file cannot be read, so that its change is lost.
+fn send_while_unreadable(app: &mut EasyHarvest, dir: &Path, msg: WorkDayMsg) {
+    let file = dir.join("work_days").join("2025-01.json");
+    let aside = dir.join("aside.json");
+    std::fs::rename(&file, &aside).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    send(app, Message::WorkDay(msg));
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::rename(&aside, &file).unwrap();
+}
+
+/// Another change of the day says nothing about the one that was lost.
+#[test]
+fn a_lost_change_stays_told_until_it_is_made_again() {
+    use WorkDayMsg::{End, EndBreak, Resume, Start, StartBreak};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let lost = |app: &EasyHarvest| {
+        let banner = app.notices.text().unwrap_or_default();
+        banner.matches("Failed to save work day").count()
+    };
+    send(&mut app, Message::WorkDay(Start));
+    send_while_unreadable(&mut app, dir.path(), StartBreak);
+    assert_eq!(lost(&app), 1);
+    send(&mut app, Message::WorkDay(End));
+    assert_eq!(lost(&app), 1);
+    send_while_unreadable(&mut app, dir.path(), Resume);
+    assert_eq!(lost(&app), 2);
+    send(&mut app, Message::WorkDay(Resume));
+    assert_eq!(lost(&app), 1);
+    send(&mut app, Message::WorkDay(StartBreak));
+    assert_eq!(lost(&app), 0, "{:?}", app.notices.text());
+
+    // An edit is one kind of change: its form says the whole day.
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditStart));
+    send_while_unreadable(&mut app, dir.path(), WorkDayMsg::EditSave);
+    send(&mut app, Message::WorkDay(EndBreak));
+    assert_eq!(lost(&app), 1);
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditStart));
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditSave));
+    assert_eq!(lost(&app), 0, "{:?}", app.notices.text());
 }

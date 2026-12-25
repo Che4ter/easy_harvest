@@ -1,10 +1,9 @@
-//! The download caches in `cache/` of the data folder: `project_assignments.json` and
-//! `company_users.json`.
+//! The download cache in `cache/` of the data folder: `project_assignments.json`.
 
 use std::path::Path;
 
 use super::StoreError;
-use easy_harvest_core::state::cache::{ProjectCache, UserDirectoryCache};
+use easy_harvest_core::state::cache::ProjectCache;
 
 /// Load `cache/project_assignments.json` from `data_dir`. Returns `None` if the file is missing
 /// or cannot be parsed.
@@ -26,32 +25,25 @@ pub fn save_projects(cache: &ProjectCache, data_dir: &Path) -> Result<(), StoreE
     super::io::atomic_write(&path, &json)
 }
 
-/// Load `cache/company_users.json` from `data_dir`. Returns `None` if the file is missing or
-/// cannot be parsed.
-pub fn load_user_directory(data_dir: &Path) -> Option<UserDirectoryCache> {
-    let path = data_dir.join("cache").join("company_users.json");
-    super::io::load_json(&path).into_parts().0
-}
-
-/// Persist to `<data_dir>/cache/company_users.json`.
+/// Remove the cache: it holds what the account that is logged out could see.
 ///
 /// # Errors
 ///
-/// - Returns [`StoreError::Write`] from creating the directory or the atomic write of the file, or [`StoreError::Serialize`] when the value cannot be turned into JSON.
-pub fn save_user_directory(cache: &UserDirectoryCache, data_dir: &Path) -> Result<(), StoreError> {
-    let dir = data_dir.join("cache");
-    super::io::create_dir(&dir)?;
-    let path = dir.join("company_users.json");
-    let json = super::io::to_json(&path, cache)?;
-    super::io::atomic_write(&path, &json)
+/// - Returns [`StoreError::Write`] if the file exists and cannot be removed.
+pub fn clear(data_dir: &Path) -> Result<(), StoreError> {
+    let path = data_dir.join("cache").join("project_assignments.json");
+    match std::fs::remove_file(&path) {
+        Err(source) if source.kind() != std::io::ErrorKind::NotFound => {
+            Err(StoreError::Write { path, source })
+        }
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use easy_harvest_core::state::cache::test_data::{
-        assignments as dummy_assignments, users as dummy_users,
-    };
+    use easy_harvest_core::state::cache::test_data::{assignments as dummy_assignments, owner};
     use easy_harvest_core::time::Timestamp;
 
     fn at(seconds: i64) -> Timestamp {
@@ -61,13 +53,13 @@ mod tests {
     #[test]
     fn test_save_and_load_roundtrip() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let cache = ProjectCache::new(dummy_assignments(), at(1_000_000));
+        let cache = ProjectCache::new(dummy_assignments(), owner(), at(1_000_000));
         save_projects(&cache, dir.path()).expect("save failed");
 
         let loaded = load_projects(dir.path()).expect("load returned None");
         assert_eq!(loaded.assignments.len(), 1);
         assert_eq!(loaded.assignments[0].project.name, "Alpha");
-        assert!(loaded.is_valid(at(1_000_000)));
+        assert!(loaded.is_valid(&owner(), at(1_000_000)));
     }
 
     #[test]
@@ -76,21 +68,32 @@ mod tests {
         assert!(load_projects(dir.path()).is_none());
     }
 
+    /// Versions before 1.14 neither write whose list it is nor know the field.
     #[test]
-    fn test_user_directory_cache_save_and_load_roundtrip() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let cache = UserDirectoryCache::new(dummy_users(), at(2_000_000));
-        save_user_directory(&cache, dir.path()).expect("save failed");
+    fn test_older_versions_and_this_one_read_each_others_file() {
+        #[derive(serde::Deserialize)]
+        struct OlderCache {
+            assignments: Vec<easy_harvest_core::models::ProjectAssignment>,
+            fetched_at: Timestamp,
+        }
 
-        let loaded = load_user_directory(dir.path()).expect("load returned None");
-        assert_eq!(loaded.users.len(), 1);
-        assert_eq!(loaded.users[0].email, "ada@example.com");
-        assert!(loaded.is_valid(at(2_000_000)));
-    }
-
-    #[test]
-    fn test_user_directory_cache_load_returns_none_for_missing_file() {
         let dir = tempfile::tempdir().expect("tempdir");
-        assert!(load_user_directory(dir.path()).is_none());
+        let mut cache = ProjectCache::new(dummy_assignments(), owner(), at(1_000_000));
+        save_projects(&cache, dir.path()).expect("save failed");
+        let path = dir.path().join("cache").join("project_assignments.json");
+        let text = std::fs::read_to_string(&path).expect("no file");
+        assert!(text.contains("\"owner\""));
+        let older: OlderCache =
+            serde_json::from_str(&text).expect("an older version cannot read it");
+        assert_eq!(older.assignments[0].project.name, "Alpha");
+        assert_eq!(older.fetched_at, cache.fetched_at);
+
+        cache.owner = None;
+        save_projects(&cache, dir.path()).expect("save failed");
+        let text = std::fs::read_to_string(&path).expect("no file");
+        assert!(!text.contains("owner"));
+        let loaded = load_projects(dir.path()).expect("load returned None");
+        assert_eq!(loaded.owner, None);
+        assert_eq!(loaded.assignments.len(), 1);
     }
 }

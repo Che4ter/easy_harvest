@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::models::TimeEntry;
+use crate::models::{ApprovalStatus, TimeEntry};
 use crate::time::Date;
 
 /// Weeks named in the banner before the rest collapse into "+N more".
@@ -49,7 +49,7 @@ pub fn unsubmitted_weeks(entries: &[TimeEntry], today: Date) -> Vec<UnsubmittedW
     let cutoff = submission_cutoff(today);
     let mut by_week: BTreeMap<Date, f64> = BTreeMap::new();
     for e in entries {
-        if e.approval_status.as_deref() != Some("unsubmitted") {
+        if e.approval_status != Some(ApprovalStatus::Unsubmitted) {
             continue;
         }
         let Some(date) = Date::parse_iso(&e.spent_date) else {
@@ -100,7 +100,7 @@ pub fn banner_text(weeks: &[UnsubmittedWeek], today: Date) -> String {
     match weeks {
         [] => String::new(),
         [w] => format!(
-            "Week {} ({}) has {:.1}h unsubmitted",
+            "Week {} ({}) has {:.2}h unsubmitted",
             week_number(w.monday, today),
             date_range(w.monday, w.through),
             w.hours,
@@ -146,6 +146,39 @@ pub fn normalize_web_address(input: &str) -> Option<String> {
     }
 }
 
+/// The site a person means who types `text`: the whole address, one with a path, or only the
+/// company's name before `.harvestapp.com`. `None` when it is no Harvest site.
+pub fn harvest_address(text: &str) -> Option<String> {
+    let text = text.trim().to_ascii_lowercase();
+    let address = text
+        .strip_prefix("https://")
+        .or_else(|| text.strip_prefix("http://"))
+        .unwrap_or(&text);
+    let host = address.split(['/', '?', '#']).next()?;
+    let company = host.strip_suffix(".harvestapp.com").unwrap_or(host);
+    let is_name = |part: &str| !part.is_empty() && !part.starts_with('-') && !part.ends_with('-');
+    if !company.split('.').all(is_name) || (company == host && host.contains('.')) {
+        return None;
+    }
+    harvest_site(&format!("{company}.harvestapp.com"))
+}
+
+/// The address if it is a Harvest site, `None` otherwise.
+///
+/// A site is `https` with the host `harvestapp.com` or a name below it, and nothing else. The
+/// stored address comes from a file other machines can write, so it is checked before use.
+pub fn harvest_site(address: &str) -> Option<String> {
+    let address = normalize_web_address(address)?.to_ascii_lowercase();
+    let host = address
+        .strip_prefix("https://")
+        .or_else(|| address.strip_prefix("http://"))?;
+    let plain = host
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'));
+    (plain && (host == "harvestapp.com" || host.ends_with(".harvestapp.com")))
+        .then(|| format!("https://{host}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,15 +193,12 @@ mod tests {
             id: 0,
             spent_date: date.to_string(),
             hours,
-            hours_without_timer: None,
-            rounded_hours: None,
             notes: None,
             is_locked: false,
             is_running: false,
             is_billed: false,
-            approval_status: status.map(str::to_string),
+            approval_status: status.map(|word| ApprovalStatus::from(word.to_owned())),
             billable: false,
-            timer_started_at: None,
             project: ProjectRef {
                 id: 1,
                 name: "P".into(),
@@ -183,8 +213,6 @@ mod tests {
                 name: "C".into(),
             },
             user: UserRef { id: 1, name: None },
-            created_at: String::new(),
-            updated_at: String::new(),
         }
     }
 
@@ -275,7 +303,7 @@ mod tests {
     fn banner_text_single_week() {
         assert_eq!(
             banner_text(&[week(d(2026, 7, 6), 8.0)], d(2026, 10, 7)),
-            "Week 28 (6–12 Jul) has 8.0h unsubmitted",
+            "Week 28 (6–12 Jul) has 8.00h unsubmitted",
         );
     }
 
@@ -283,7 +311,7 @@ mod tests {
     fn banner_text_single_week_spanning_months() {
         assert_eq!(
             banner_text(&[week(d(2026, 6, 29), 1.5)], d(2026, 10, 7)),
-            "Week 27 (29 Jun–5 Jul) has 1.5h unsubmitted",
+            "Week 27 (29 Jun–5 Jul) has 1.50h unsubmitted",
         );
     }
 
@@ -309,7 +337,7 @@ mod tests {
         );
         assert_eq!(
             banner_text(&[week(d(2025, 12, 22), 2.0)], d(2026, 10, 7)),
-            "Week 52/2025 (22–28 Dec) has 2.0h unsubmitted",
+            "Week 52/2025 (22–28 Dec) has 2.00h unsubmitted",
         );
     }
 
@@ -334,6 +362,60 @@ mod tests {
             week_url("https://acme.harvestapp.com/", d(2026, 7, 6)),
             "https://acme.harvestapp.com/time/week/2026/07/06",
         );
+    }
+
+    #[test]
+    fn harvest_site_accepts_harvest_addresses_only() {
+        let want = Some("https://acme.harvestapp.com".to_string());
+        assert_eq!(harvest_site("https://acme.harvestapp.com"), want);
+        assert_eq!(harvest_site("http://Acme.harvestapp.com/"), want);
+        assert_eq!(harvest_site("acme.harvestapp.com"), want);
+        for bad in [
+            "",
+            r"\\host.example\share",
+            "https://acme.harvestapp.com.evil.example",
+            "https://evilharvestapp.com",
+            "https://acme.harvestapp.com@evil.example",
+            "https://evil.example/acme.harvestapp.com",
+            "https://evil.example#.harvestapp.com",
+            "file:///etc/passwd",
+        ] {
+            assert_eq!(harvest_site(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_typed_address_is_completed_to_a_harvest_site() {
+        for text in [
+            "acme",
+            "acme.harvestapp.com",
+            " https://acme.harvestapp.com/time ",
+            "HTTP://Acme.harvestapp.com/time/week?from=1#top",
+        ] {
+            let site = harvest_address(text);
+            assert_eq!(
+                site.as_deref(),
+                Some("https://acme.harvestapp.com"),
+                "{text}"
+            );
+        }
+        for text in [
+            "",
+            "acme corp",
+            "http://",
+            "https:///time",
+            ".harvestapp.com",
+            "acme..harvestapp.com",
+            "acme.example",
+            "ftp://acme",
+            "https://acme@evil.example",
+            "harvestapp.com",
+            "-acme",
+            "acme-",
+            "acme.-eu.harvestapp.com",
+        ] {
+            assert_eq!(harvest_address(text), None, "{text}");
+        }
     }
 
     #[test]
@@ -387,7 +469,7 @@ mod tests {
         let weeks = [partial(d(2026, 9, 28), d(2026, 9, 30), 6.0)];
         assert_eq!(
             banner_text(&weeks, d(2026, 10, 1)),
-            "Week 40 (28–30 Sep) has 6.0h unsubmitted"
+            "Week 40 (28–30 Sep) has 6.00h unsubmitted"
         );
     }
 
@@ -397,7 +479,7 @@ mod tests {
         let weeks = unsubmitted_weeks(&[entry("2026-08-31", 4.0, U)], d(2026, 9, 1));
         assert_eq!(
             banner_text(&weeks, d(2026, 9, 1)),
-            "Week 36 (31 Aug) has 4.0h unsubmitted"
+            "Week 36 (31 Aug) has 4.00h unsubmitted"
         );
     }
 }

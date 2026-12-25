@@ -1,21 +1,21 @@
-use super::{EasyHarvest, Message, ProjectAssignment, Task, TimeEntry};
+use super::budget_form::{BudgetError, BudgetForm};
+use super::{EasyHarvest, ListEntry, Message, Page, Person, ProjectAssignment, Task, TimeEntry};
+use crate::app::Topic;
 use std::collections::HashMap;
 use std::path::Path;
 
-use easy_harvest_core::budget_split::{
-    ManagedBudget, PersonSplit, managed_hour_budgets, personal_hour_budgets,
-};
+use super::managed_budgets::ManagedLoad;
+use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit};
 use easy_harvest_core::models::ProjectBudgetReport;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
 use easy_harvest_core::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
-use easy_harvest_core::time::Date;
-use easy_harvest_store::io::CorruptFile;
-use easy_harvest_store::{project_budgets as budget_file, project_tracking_layout as layout_file};
+use easy_harvest_store::Tracked;
+use easy_harvest_store::io::LoadProblem;
 
 // ── Page state ──────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
-pub struct BudgetSummary {
+pub(crate) struct BudgetSummary {
     pub budget: ProjectBudget,
     pub used_hours: f64,
     pub remaining_hours: f64,
@@ -23,82 +23,13 @@ pub struct BudgetSummary {
     pub split: PersonSplit,
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct BudgetForm {
-    pub name_input: String,
-    pub budget_hours_input: String,
-    pub project_query: String,
-    /// Selected (`project_id`, `project_name`, `client_name`) tuples.
-    pub selected_projects: Vec<(i64, String, String)>,
-    pub editing_id: Option<u64>,
-    pub scope: BudgetScope,
-    pub error: Option<String>,
-}
-
-#[derive(Debug)]
-pub struct ValidatedBudget {
-    pub name: String,
-    pub budget_hours: f64,
-    pub project_ids: Vec<i64>,
-    pub scope: BudgetScope,
-    pub editing_id: Option<u64>,
-}
-
-/// Why a budget form was rejected. `Display` is the text the form shows.
-#[derive(Debug, thiserror::Error)]
-pub enum BudgetError {
-    #[error("Name is required.")]
-    Name,
-    #[error("Enter a valid positive number for budget hours.")]
-    Hours,
-    #[error("Select at least one project.")]
-    NoProject,
-}
-
-impl BudgetForm {
-    /// Check the form and return the validated budget.
-    ///
-    /// # Errors
-    ///
-    /// - A message if the name is empty, the budget hours are not a positive finite number (a comma is accepted as decimal separator), or no project is selected.
-    pub fn validate(&self) -> Result<ValidatedBudget, BudgetError> {
-        let name = self.name_input.trim().to_string();
-        if name.is_empty() {
-            return Err(BudgetError::Name);
-        }
-        let budget_hours: f64 = self
-            .budget_hours_input
-            .replace(',', ".")
-            .parse()
-            .ok()
-            // also exclude non-finite values (Infinity, NaN) — they pass the
-            // `v > 0.0` check but corrupt budget-remaining calculations downstream.
-            .filter(|&v: &f64| v.is_finite() && v > 0.0)
-            .ok_or(BudgetError::Hours)?;
-        if self.selected_projects.is_empty() {
-            return Err(BudgetError::NoProject);
-        }
-        let project_ids = self
-            .selected_projects
-            .iter()
-            .map(|(id, _, _)| *id)
-            .collect();
-        Ok(ValidatedBudget {
-            name,
-            budget_hours,
-            project_ids,
-            scope: self.scope,
-            editing_id: self.editing_id,
-        })
-    }
-}
-
-/// Per-person split of a managed budget card, loaded separately from totals.
+/// Per-person split of a managed budget card, loaded separately from totals. A card without one
+/// waits for it.
 #[derive(Debug, Clone)]
-pub enum SplitState {
-    Loading,
+pub(crate) enum SplitState {
     Ready(PersonSplit),
-    Failed,
+    /// Why it could not be loaded.
+    Failed(String),
 }
 
 /// An in-progress card drag.
@@ -107,32 +38,52 @@ pub enum SplitState {
 /// it); `over` is the insertion slot in the visible ordered card list
 /// (0..=len), `None` while outside the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DragState {
+pub(crate) struct DragState {
     pub from: CardKey,
     pub over: Option<usize>,
 }
 
+/// What `entries` of the Projects page stand for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum EntriesKnown {
+    /// Harvest has not given any.
+    #[default]
+    Nothing,
+    /// Harvest has given those of this year: without one of them, nothing was booked in it.
+    Year(i32),
+    /// The team changed, so they were dropped, and nobody has asked for the new ones yet.
+    OldTeam,
+}
+
 #[derive(Debug, Clone, Default)]
-pub struct ProjectTrackingPageState {
-    pub budgets: ProjectBudgetStore,
+pub(crate) struct ProjectTrackingPageState {
+    pub budgets: Tracked<ProjectBudgetStore>,
     pub year: i32,
     pub entries: Vec<TimeEntry>,
+    pub(super) entries_known: EntriesKnown,
+    /// Why the entries could not be loaded.
+    pub entries_failed: Option<String>,
     pub summaries: Vec<BudgetSummary>,
     pub form: Option<BudgetForm>,
     /// Harvest hour budgets of projects the user manages (year-independent).
     pub managed: Vec<ManagedBudget>,
     pub managed_splits: HashMap<i64, SplitState>,
-    pub managed_loading: bool,
-    pub layout: ProjectTrackingLayout,
+    /// What came of the last load of `managed`, which may be of a load before.
+    pub managed_load: ManagedLoad,
+    pub layout: Tracked<ProjectTrackingLayout>,
     pub show_hidden: bool,
+    /// What the search field holds; kept while the app runs, never saved.
+    pub search: String,
     pub drag: Option<DragState>,
+    /// Something was booked since the entries and budgets were loaded.
+    pub stale: bool,
 }
 
 impl ProjectTrackingPageState {
-    /// The second value holds the corrupt-file reports of the budgets and layout files.
-    pub fn new(data_dir: &Path, year: i32, today: Date) -> (Self, Vec<CorruptFile>) {
-        let (budgets, backup) = budget_file::load(data_dir, today);
-        let (layout, layout_backup) = layout_file::load(data_dir);
+    /// The second value holds what was wrong with the budgets and layout files.
+    pub(crate) fn new(data_dir: &Path, year: i32) -> (Self, Vec<LoadProblem>) {
+        let (budgets, backup) = Tracked::<ProjectBudgetStore>::load(data_dir);
+        let (layout, layout_backup) = Tracked::<ProjectTrackingLayout>::load(data_dir);
         let state = Self {
             budgets,
             year,
@@ -204,17 +155,18 @@ pub(crate) fn full_list_move(
 pub(crate) type ManagedData = (Vec<ProjectAssignment>, Vec<ProjectBudgetReport>);
 
 #[derive(Debug, Clone)]
-pub enum ProjectTrackingMsg {
+pub(crate) enum ProjectTrackingMsg {
     Refresh,
     YearPrev,
     YearNext,
-    EntriesLoaded(u64, Result<Vec<TimeEntry>, String>),
+    EntriesLoaded(Result<Vec<TimeEntry>, String>),
     /// `Ok(None)`: the user may not read budget reports (HTTP 403).
-    ManagedLoaded(u64, Result<Option<ManagedData>, String>),
-    SplitLoaded(u64, i64, Result<PersonSplit, String>),
+    ManagedLoaded(Result<Option<ManagedData>, String>),
+    SplitLoaded(i64, Result<PersonSplit, String>),
     HideCard(CardKey),
     UnhideCard(CardKey),
     ToggleShowHidden,
+    SearchChanged(String),
     /// Drag of this card started (handle pressed).
     DragStart(CardKey),
     /// Cursor entered insertion slot (0..=visible len) during a drag.
@@ -232,7 +184,7 @@ pub enum ProjectTrackingMsg {
     NameChanged(String),
     BudgetHoursChanged(String),
     ProjectQueryChanged(String),
-    ProjectSelected(usize),
+    ProjectSelected(i64),
     ProjectRemoved(i64),
     ScopeChanged(BudgetScope),
     FormSubmit,
@@ -243,22 +195,22 @@ pub enum ProjectTrackingMsg {
 impl EasyHarvest {
     pub(super) fn update_project_tracking(&mut self, msg: ProjectTrackingMsg) -> Task<Message> {
         match msg {
-            ProjectTrackingMsg::YearPrev => self.on_project_tracking_year_prev(),
+            ProjectTrackingMsg::YearPrev => self.step_projects_year(-1),
 
-            ProjectTrackingMsg::YearNext => self.on_project_tracking_year_next(),
+            ProjectTrackingMsg::YearNext => self.step_projects_year(1),
 
             ProjectTrackingMsg::Refresh => self.on_project_tracking_refresh(),
 
-            ProjectTrackingMsg::EntriesLoaded(r#gen, result) => {
-                self.on_project_tracking_entries_loaded(r#gen, result)
+            ProjectTrackingMsg::EntriesLoaded(result) => {
+                self.on_project_tracking_entries_loaded(result)
             }
 
-            ProjectTrackingMsg::ManagedLoaded(r#gen, result) => {
-                self.on_project_tracking_managed_loaded(r#gen, result)
+            ProjectTrackingMsg::ManagedLoaded(result) => {
+                self.on_project_tracking_managed_loaded(result)
             }
 
-            ProjectTrackingMsg::SplitLoaded(r#gen, project_id, result) => {
-                self.on_project_tracking_split_loaded(r#gen, project_id, result)
+            ProjectTrackingMsg::SplitLoaded(project_id, result) => {
+                self.on_project_tracking_split_loaded(project_id, result)
             }
 
             ProjectTrackingMsg::HideCard(key) => {
@@ -276,8 +228,13 @@ impl EasyHarvest {
                 Task::none()
             }
 
+            ProjectTrackingMsg::SearchChanged(text) => {
+                self.on_project_search_changed(text);
+                Task::none()
+            }
+
             ProjectTrackingMsg::DragStart(from) => {
-                self.project_tracking.drag = Some(DragState { from, over: None });
+                self.on_project_tracking_drag_start(from);
                 Task::none()
             }
 
@@ -316,8 +273,8 @@ impl EasyHarvest {
                 self.on_project_tracking_project_query_changed(v)
             }
 
-            ProjectTrackingMsg::ProjectSelected(idx) => {
-                self.on_project_tracking_project_selected(idx)
+            ProjectTrackingMsg::ProjectSelected(id) => {
+                self.on_project_tracking_project_selected(id)
             }
 
             ProjectTrackingMsg::ProjectRemoved(pid) => {
@@ -332,125 +289,77 @@ impl EasyHarvest {
         }
     }
 
-    /// Steps to the previous year and reloads that year's entries.
-    fn on_project_tracking_year_prev(&mut self) -> Task<Message> {
-        self.project_tracking.year -= 1;
-        self.project_tracking.entries.clear();
-        self.project_tracking.entries.shrink_to_fit();
-        self.project_tracking.summaries.clear();
+    /// Shows the budgets of `year`, with no entry of the year before. The caller loads its entries.
+    pub(super) fn show_projects_year(&mut self, year: i32) {
+        self.project_tracking.year = year;
+        self.invalidate_project_tracking_entries();
         self.project_tracking.form = None;
-        let year = self.project_tracking.year;
-        if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
-            self.loading = true;
-            self.project_tracking_gen += 1;
-            self.load_project_tracking_task()
+        self.recompute_project_tracking_summaries();
+    }
+
+    /// The team is another one now (team lead mode, member list): the entries, also those on their
+    /// way, are of the old one.
+    pub(super) fn drop_entries_of_old_team(&mut self) {
+        self.invalidate_project_tracking_entries();
+        self.project_tracking.entries_known = EntriesKnown::OldTeam;
+    }
+
+    /// The open page asks again after a change of the team, which any message can find: another
+    /// computer may have removed a member. Called after every message; a closed page asks when it
+    /// opens.
+    pub(super) fn follow_changed_team(&mut self) -> Task<Message> {
+        let is_old = self.project_tracking.entries_known == EntriesKnown::OldTeam;
+        if is_old && self.page == Page::ProjectTracking {
+            self.load_project_entries()
         } else {
-            self.recompute_project_tracking_summaries();
             Task::none()
         }
     }
 
-    /// Steps to the next year and reloads that year's entries.
-    fn on_project_tracking_year_next(&mut self) -> Task<Message> {
-        self.project_tracking.year += 1;
-        self.project_tracking.entries.clear();
-        self.project_tracking.entries.shrink_to_fit();
-        self.project_tracking.summaries.clear();
-        self.project_tracking.form = None;
-        let year = self.project_tracking.year;
-        if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
-            self.loading = true;
-            self.project_tracking_gen += 1;
-            self.load_project_tracking_task()
-        } else {
-            self.recompute_project_tracking_summaries();
-            Task::none()
-        }
+    /// Moves the page by `years` and loads the entries of that year.
+    fn step_projects_year(&mut self, years: i32) -> Task<Message> {
+        self.show_projects_year(self.project_tracking.year + years);
+        self.load_project_entries()
     }
 
     /// Clears the cached entries and reloads both the personal and the managed budgets.
     fn on_project_tracking_refresh(&mut self) -> Task<Message> {
-        self.project_tracking.entries.clear();
-        self.project_tracking.entries.shrink_to_fit();
-        self.project_tracking.summaries.clear();
-        let year = self.project_tracking.year;
-        let manual = if self.client.is_some()
-            && !self.project_tracking.budgets.budgets_for(year).is_empty()
-        {
-            self.loading = true;
-            self.project_tracking_gen += 1;
-            self.load_project_tracking_task()
-        } else {
-            self.recompute_project_tracking_summaries();
-            Task::none()
-        };
+        self.invalidate_project_tracking_entries();
+        let manual = self.load_project_entries();
         Task::batch([manual, self.start_managed_budgets_load()])
     }
 
     fn on_project_tracking_entries_loaded(
         &mut self,
-        r#gen: u64,
         result: Result<Vec<TimeEntry>, String>,
     ) -> Task<Message> {
-        if r#gen != self.project_tracking_gen {
-            return Task::none();
-        }
-        self.loading = false;
+        self.note_outcome(
+            Topic::BudgetHours,
+            "Could not load the hours of your manual budgets",
+            &result,
+        );
         match result {
             Ok(entries) => {
                 self.project_tracking.entries = entries;
+                self.project_tracking.entries_known =
+                    EntriesKnown::Year(self.project_tracking.year);
+                self.project_tracking.entries_failed = None;
                 self.recompute_project_tracking_summaries();
             }
-            Err(e) => self.error_banner = Some(e),
+            Err(e) => {
+                self.project_tracking.stale = true;
+                self.project_tracking.entries_failed = Some(e);
+            }
         }
         Task::none()
-    }
-
-    /// Builds the managed and personal hour budgets and starts loading each one's person split.
-    fn on_project_tracking_managed_loaded(
-        &mut self,
-        r#gen: u64,
-        result: Result<Option<ManagedData>, String>,
-    ) -> Task<Message> {
-        if r#gen != self.managed_budgets_gen {
-            return Task::none();
-        }
-        self.project_tracking.managed_loading = false;
-        match result {
-            Ok(Some((assignments, reports))) => {
-                let mut managed = managed_hour_budgets(&assignments, &reports);
-                let managed_ids: Vec<i64> = managed.iter().map(|m| m.project_id).collect();
-                managed.extend(personal_hour_budgets(&assignments, &managed_ids));
-                self.project_tracking.managed_splits = managed
-                    .iter()
-                    .map(|m| (m.project_id, SplitState::Loading))
-                    .collect();
-                self.project_tracking.managed = managed;
-                self.prune_project_tracking_layout();
-                self.load_managed_splits_task()
-            }
-            Ok(None) => {
-                self.project_tracking.managed.clear();
-                self.project_tracking.managed_splits.clear();
-                Task::none()
-            }
-            Err(e) => {
-                self.error_banner = Some(e);
-                Task::none()
-            }
-        }
     }
 
     /// Stores a budget's person split; for a personal budget it also derives spent and remaining hours.
     fn on_project_tracking_split_loaded(
         &mut self,
-        r#gen: u64,
         project_id: i64,
         result: Result<PersonSplit, String>,
     ) -> Task<Message> {
-        if r#gen != self.managed_budgets_gen {
-            return Task::none();
-        }
         // Personal budgets get spent/remaining from the user's own hours.
         if let (Ok(split), Some(m)) = (
             &result,
@@ -459,17 +368,24 @@ impl EasyHarvest {
                 .iter_mut()
                 .find(|m| m.project_id == project_id && m.personal),
         ) {
-            m.spent_hours = split.segments.iter().map(|s| s.hours).sum();
+            m.spent_hours = split.segments.iter().fold(0.0, |sum, s| sum + s.hours);
             m.remaining_hours = m.budget_hours - m.spent_hours;
         }
         let state = match result {
             Ok(split) => SplitState::Ready(split),
-            Err(_) => SplitState::Failed,
+            Err(e) => SplitState::Failed(e),
         };
         self.project_tracking
             .managed_splits
             .insert(project_id, state);
         Task::none()
+    }
+
+    /// With something in the search field not all cards are there, so none can be moved.
+    fn on_project_tracking_drag_start(&mut self, from: CardKey) {
+        if self.project_tracking.search.is_empty() {
+            self.project_tracking.drag = Some(DragState { from, over: None });
+        }
     }
 
     fn on_project_tracking_drag_over(&mut self, slot: usize) -> Task<Message> {
@@ -509,17 +425,7 @@ impl EasyHarvest {
             .iter()
             .find(|b| b.id == id)
         {
-            let selected_projects: Vec<(i64, String, String)> = budget
-                .project_ids
-                .iter()
-                .filter_map(|&pid| {
-                    self.assignments
-                        .iter()
-                        .find(|a| a.project.id == pid)
-                        .map(|a| (a.project.id, a.project.name.clone(), a.client.name.clone()))
-                })
-                .collect();
-
+            let selected_projects = self.budget_form_projects(&budget.project_ids);
             self.project_tracking.form = Some(BudgetForm {
                 name_input: budget.name.clone(),
                 budget_hours_input: format!("{}", budget.budget_hours),
@@ -533,31 +439,17 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Deletes the budget and saves the budgets file, restoring it if the save fails.
+    /// Deletes the budget, and closes its form.
     fn on_project_tracking_delete_budget(&mut self, id: u64) -> Task<Message> {
         let year = self.project_tracking.year;
-        // Stash the item before removing so we can roll back on save failure.
-        let removed: Vec<_> = self
-            .project_tracking
-            .budgets
-            .budgets_for(year)
-            .iter()
-            .filter(|b| b.id == id)
-            .cloned()
-            .collect();
-        self.project_tracking
-            .budgets
-            .budgets_for_mut(year)
-            .retain(|b| b.id != id);
-        if let Err(e) = budget_file::save(&self.project_tracking.budgets, &self.settings.data_dir) {
-            // Roll back so displayed data matches disk.
-            self.project_tracking
-                .budgets
-                .budgets_for_mut(year)
-                .extend(removed);
-            self.error_banner = Some(format!("Failed to save budgets: {e}"));
+        let is_saved =
+            self.change_budgets(|budgets| budgets.budgets_for_mut(year).retain(|b| b.id != id));
+        self.close_delete_question(Person::Own, ListEntry::Budget(id));
+        if !is_saved {
             return Task::none();
         }
+        let form = &mut self.project_tracking.form;
+        form.take_if(|form| form.editing_id == Some(id));
         self.recompute_project_tracking_summaries();
         Task::none()
     }
@@ -585,17 +477,12 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn on_project_tracking_project_selected(&mut self, idx: usize) -> Task<Message> {
-        if let Some(f) = &mut self.project_tracking.form {
-            if let Some(a) = self.assignments.iter().filter(|a| a.is_active).nth(idx) {
-                let pid = a.project.id;
-                if !f.selected_projects.iter().any(|(id, _, _)| *id == pid) {
-                    f.selected_projects
-                        .push((pid, a.project.name.clone(), a.client.name.clone()));
-                }
-            }
-            f.project_query.clear();
-            f.error = None;
+    fn on_project_tracking_project_selected(&mut self, id: i64) -> Task<Message> {
+        if let Some(mut form) = self.project_tracking.form.take() {
+            form.selected_projects = self.with_project(form.selected_projects, id);
+            form.project_query.clear();
+            form.error = None;
+            self.project_tracking.form = Some(form);
         }
         Task::none()
     }
@@ -620,7 +507,13 @@ impl EasyHarvest {
             return Task::none();
         };
 
-        let validated = match form.validate() {
+        let year = self.project_tracking.year;
+        let mut of_year = self.project_tracking.budgets.budgets_for(year).iter();
+        let is_there = form.editing_id.is_none_or(|id| of_year.any(|b| b.id == id));
+        let checked = form
+            .validate()
+            .and_then(|v| is_there.then_some(v).ok_or(BudgetError::Deleted));
+        let validated = match checked {
             Ok(v) => v,
             Err(e) => {
                 if let Some(f) = &mut self.project_tracking.form {
@@ -630,61 +523,16 @@ impl EasyHarvest {
             }
         };
 
-        let year = self.project_tracking.year;
-        let is_new = validated.editing_id.is_none();
-
-        if let Some(id) = validated.editing_id {
-            if let Some(budget) = self
-                .project_tracking
-                .budgets
-                .budgets_for_mut(year)
-                .iter_mut()
-                .find(|b| b.id == id)
-            {
-                budget.name = validated.name;
-                budget.budget_hours = validated.budget_hours;
-                budget.project_ids = validated.project_ids;
-                budget.scope = validated.scope;
-            }
-        } else {
-            let id = self.project_tracking.budgets.next_id;
-            self.project_tracking.budgets.next_id += 1;
-            self.project_tracking
-                .budgets
-                .budgets_for_mut(year)
-                .push(ProjectBudget {
-                    id,
-                    name: validated.name,
-                    budget_hours: validated.budget_hours,
-                    project_ids: validated.project_ids,
-                    task_ids: Vec::new(),
-                    scope: validated.scope,
-                });
-        }
-
-        if let Err(e) = budget_file::save(&self.project_tracking.budgets, &self.settings.data_dir) {
-            // Roll back in-memory change and keep the form open so the user can retry.
-            if is_new {
-                self.project_tracking.budgets.budgets_for_mut(year).pop();
-                self.project_tracking.budgets.next_id -= 1;
-            }
-            // For edits the budget fields were mutated in-place; we can't easily
-            // restore them without cloning the old state up-front, so we surface the
-            // error and let the user correct via the still-open form.
-            self.error_banner = Some(format!("Failed to save budgets: {e}"));
+        if !self.change_budgets(|budgets| validated.put_into(budgets, year)) {
             return Task::none();
         }
 
         self.project_tracking.form = None;
 
-        if self.client.is_some() && !self.project_tracking.budgets.budgets_for(year).is_empty() {
-            self.loading = true;
-            self.project_tracking_gen += 1;
-            self.load_project_tracking_task()
-        } else {
+        if self.client.is_none() {
             self.recompute_project_tracking_summaries();
-            Task::none()
         }
+        self.load_project_entries()
     }
 }
 
@@ -699,13 +547,12 @@ pub(crate) struct BudgetPreview {
     pub remaining_after: f64,
 }
 
-/// Budgets covering `(project_id, task_id)`: managed/personal cards (personal
+/// Budgets covering `project_id`: managed/personal cards (personal
 /// only once their own hours have loaded) and manual budgets of the page's
 /// year. Returns the one with the least room left after adding `delta` hours.
 pub(crate) fn budget_preview(
     state: &ProjectTrackingPageState,
     project_id: i64,
-    task_id: i64,
     delta: f64,
 ) -> Option<BudgetPreview> {
     let managed = state
@@ -724,7 +571,6 @@ pub(crate) fn budget_preview(
         .summaries
         .iter()
         .filter(|s| s.budget.project_ids.contains(&project_id))
-        .filter(|s| s.budget.task_ids.is_empty() || s.budget.task_ids.contains(&task_id))
         .map(|s| (s.budget.name.clone(), s.budget.budget_hours, s.used_hours));
     managed
         .chain(manual)
@@ -790,20 +636,14 @@ impl EasyHarvest {
         self.recompute_project_tracking_summaries();
     }
 
-    /// Bumps the managed generation and starts loading managed budgets when a
-    /// client is configured. Manual budgets are irrelevant to this load.
-    pub(super) fn start_managed_budgets_load(&mut self) -> Task<Message> {
-        if self.client.is_none() {
-            return Task::none();
-        }
-        self.managed_budgets_gen += 1;
-        self.project_tracking.managed_loading = true;
-        self.load_managed_budgets_task()
+    fn change_budgets(&mut self, change: impl FnOnce(&mut ProjectBudgetStore)) -> bool {
+        let line = (Topic::Budgets, "Failed to save budgets");
+        self.change_store(|app| &mut app.project_tracking.budgets, line, change)
     }
 
     /// Drops layout keys of cards that no longer exist: managed projects plus
     /// manual budgets of every year (so other years keep their order/hidden).
-    fn prune_project_tracking_layout(&mut self) {
+    pub(super) fn prune_project_tracking_layout(&mut self) {
         let pt = &mut self.project_tracking;
         let present: Vec<CardKey> = pt
             .managed
@@ -846,15 +686,9 @@ impl EasyHarvest {
         self.update_layout(|layout| layout.set_hidden(key, hidden));
     }
 
-    /// Applies `change` to the layout and saves it. A failed save restores
-    /// the previous layout so the display matches disk, and raises the banner.
     fn update_layout(&mut self, change: impl FnOnce(&mut ProjectTrackingLayout)) {
-        let previous = self.project_tracking.layout.clone();
-        change(&mut self.project_tracking.layout);
-        if let Err(e) = layout_file::save(&self.project_tracking.layout, &self.settings.data_dir) {
-            self.project_tracking.layout = previous;
-            self.error_banner = Some(format!("Failed to save project layout: {e}"));
-        }
+        let line = (Topic::ProjectLayout, "Failed to save project layout");
+        self.change_store(|app| &mut app.project_tracking.layout, line, change);
     }
 }
 

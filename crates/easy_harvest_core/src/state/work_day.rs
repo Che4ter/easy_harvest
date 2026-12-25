@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::later_fields::LaterFields;
 use crate::time::{Date, Duration, Time, Timestamp, UtcOffset, Zone};
 
 /// Convert decimal hours to whole minutes, rounding to the nearest minute
@@ -137,7 +138,7 @@ fn span(from: Option<Timestamp>, to: Option<Timestamp>) -> Duration {
 ///
 /// Write the end through [`Break::set_end`], which keeps `ends_at_midnight`
 /// set only while `end` is `Some`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Break {
     pub start: Time,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,6 +150,8 @@ pub struct Break {
     // their old shape.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ends_at_midnight: bool,
+    #[serde(flatten)]
+    pub later: LaterFields,
 }
 
 impl Break {
@@ -160,6 +163,7 @@ impl Break {
             end: None,
             end_offset: None,
             ends_at_midnight: false,
+            later: LaterFields::default(),
         };
         this.set_end(end);
         this
@@ -200,7 +204,7 @@ impl Break {
 /// `store::persistence::WorkDayStore`. Each time carries the UTC offset it
 /// was recorded at when known; write times through the setters, which keep
 /// `ends_at_midnight` set only while `end_time` is `Some`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkDay {
     pub date: Date,
     pub start_time: Option<Time>,
@@ -214,6 +218,8 @@ pub struct WorkDay {
     // their old shape.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ends_at_midnight: bool,
+    #[serde(flatten)]
+    pub later: LaterFields,
 }
 
 impl WorkDay {
@@ -226,6 +232,7 @@ impl WorkDay {
             end_time: None,
             end_offset: None,
             ends_at_midnight: false,
+            later: LaterFields::default(),
         }
     }
 
@@ -344,7 +351,7 @@ impl WorkDay {
     /// does not inflate the count), else `now` — except that an open record
     /// dated before `now`'s date in `zone` counts up to its own 24:00. Returns
     /// zero if the day has not started yet.
-    pub fn worked_duration(&self, now: Timestamp, zone: &Zone) -> Duration {
+    pub(crate) fn worked_duration(&self, now: Timestamp, zone: &Zone) -> Duration {
         let Some(start) = self.start_stamp() else {
             return Duration::ZERO;
         };
@@ -416,6 +423,14 @@ mod tests {
     }
 
     // --- hours_to_minutes ---
+
+    /// A month file is shared by computers that are not updated at the same moment.
+    #[test]
+    fn fields_of_a_later_version_survive_a_load_and_a_save() {
+        let json = r#"{"date":"2026-11-20","start_time":"08:00:00","breaks":[{"start":"12:00:00","end":"12:30:00","place":"Test Chamber 17"}],"end_time":"17:00:00","cake":{"is_a_lie":true,"portions":[1,-2,0.5,null]},"site":"Enrichment Center"}"#;
+        let day: WorkDay = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&day).unwrap(), json);
+    }
 
     #[test]
     fn hours_to_minutes_rounds_to_nearest_minute() {
@@ -631,7 +646,7 @@ mod tests {
         day.start(t(9, 0), off(0));
         day.start_break(t(12, 0), off(0));
         day.end_break(t(13, 30), off(0));
-        assert_eq!(day.break_duration(&utc()), Duration::from_minutes(90));
+        assert_eq!(day.break_duration(&utc()), Duration::from_seconds(90 * 60));
     }
 
     #[test]
@@ -642,7 +657,7 @@ mod tests {
         day.end_break(t(10, 15), off(0)); // 15 min
         day.start_break(t(12, 0), off(0));
         day.end_break(t(13, 0), off(0)); // 60 min
-        assert_eq!(day.break_duration(&utc()), Duration::from_minutes(75));
+        assert_eq!(day.break_duration(&utc()), Duration::from_seconds(75 * 60));
     }
 
     // --- instants, offsets and 24:00 ---
