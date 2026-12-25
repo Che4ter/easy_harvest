@@ -8,8 +8,8 @@ use crate::ui::theme::{
     TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
 use crate::ui::{
-    billable_view, bookings_view, day_view, project_tracking_view, settings_view, stats_view,
-    team_view, vacation_view,
+    billable_view, bookings_view, carryover_view, day_view, pensum_view, project_tracking_view,
+    settings_view, stats_view, team_view, vacation_view,
 };
 use iced::widget::{button, container, row, text};
 use iced::{Color, Theme};
@@ -50,7 +50,7 @@ impl EasyHarvest {
         let content: Element<Message> = match &self.page {
             Page::Settings => settings_view::view(self),
             Page::Day => day_view::view(self),
-            Page::Stats => stats_view::view(self),
+            Page::Stats => self.stats_page(),
             Page::Vacation => vacation_view::view(self),
             Page::Billable => billable_view::view(self),
             Page::ProjectTracking => project_tracking_view::view(self),
@@ -136,6 +136,18 @@ impl EasyHarvest {
             .width(iced::Length::Fill)
             .height(iced::Length::Fill)
             .into()
+    }
+}
+
+impl EasyHarvest {
+    fn stats_page(&self) -> Element<'_, Message> {
+        let who = self.shown_person();
+        let notes = [
+            pensum_view::carryover_note(self, who),
+            carryover_view::empty_years_note(self, who),
+        ];
+        let adjustments = self.adjustment_list(who, self.stats.year());
+        stats_view::view(self.overtime(), notes, adjustments)
     }
 }
 

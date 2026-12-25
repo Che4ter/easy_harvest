@@ -490,7 +490,7 @@ fn manual_header<'a>(
     place: Place,
 ) -> Element<'a, Message> {
     let deletion = Deletion::new(
-        state,
+        state.delete_question(),
         Person::Own,
         ListEntry::Budget(id),
         DeleteButton::Card,

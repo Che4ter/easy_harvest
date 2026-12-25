@@ -359,7 +359,7 @@ fn vacation_row<'a>(
         is_future && state.impersonating.is_none() && !state.is_deleting_entry(entry.id);
     let deletion = can_delete.then(|| {
         Deletion::new(
-            state,
+            state.delete_question(),
             Person::Own,
             ListEntry::Booking(entry.id),
             DeleteButton::Chip,

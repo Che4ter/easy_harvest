@@ -63,7 +63,7 @@ fn deletion_of(
 ) -> Deletion {
     let delete = Message::ExtraVacation(ExtraVacationMsg::Delete(who, entry.id));
     Deletion::new(
-        state,
+        state.delete_question(),
         who,
         ListEntry::ExtraVacation(entry.id),
         button,

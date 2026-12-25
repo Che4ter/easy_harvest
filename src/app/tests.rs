@@ -1684,7 +1684,7 @@ fn adj_delete_removes_entry_by_id() {
     );
 }
 
-/// If the team-settings save fails, `AdjSubmit` must roll back the in-memory
+/// If the team-settings save fails, `AdjustmentMsg::Save` must roll back the in-memory
 /// push so the lead doesn't see an adjustment applied that wasn't persisted,
 /// and must leave the form open (not silently dismissed) so they can retry.
 #[test]
@@ -1717,7 +1717,7 @@ fn adj_submit_rolls_back_on_save_failure() {
     assert!(app.notices.text().is_some());
 }
 
-/// Same rollback guarantee for `AdjDelete`: a failed save must restore the
+/// Same rollback guarantee for `AdjustmentMsg::Delete`: a failed save must restore the
 /// removed adjustment rather than leave it silently gone from disk-truth.
 #[test]
 fn adj_delete_rolls_back_on_save_failure() {

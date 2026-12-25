@@ -83,7 +83,7 @@ mod work_day_edit;
 mod work_day_save;
 
 pub(crate) use account::AccountRequest;
-pub(crate) use adjustments::{AdjustmentMsg, OvertimeAdjustmentForm};
+pub(crate) use adjustments::{AdjustmentList, AdjustmentMsg, OvertimeAdjustmentForm};
 pub(crate) use assignments::AssignmentsLoad;
 pub(crate) use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub(crate) use booked_hours::BookingState;

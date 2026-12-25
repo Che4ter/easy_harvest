@@ -329,6 +329,6 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
     Some(notice.into())
 }
 
-pub(super) fn carryover_note(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
+pub(crate) fn carryover_note(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
     state.carryover_note(who).map(|note| caption(note).into())
 }

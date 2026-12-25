@@ -402,9 +402,14 @@ impl EasyHarvest {
         }
     }
 
+    /// The open question before something is deleted, and of whom.
+    pub(crate) const fn delete_question(&self) -> Option<(Person, ListEntry)> {
+        self.pensum.question
+    }
+
     /// Whether the question before `entry` of `who` is deleted is open.
     pub(crate) fn is_asking_to_delete(&self, who: Person, entry: ListEntry) -> bool {
-        self.pensum.question == Some((who, entry))
+        self.delete_question() == Some((who, entry))
     }
 
     /// Closes the question before `entry` of `who` is deleted: it is answered.

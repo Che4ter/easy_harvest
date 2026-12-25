@@ -5,6 +5,7 @@ use super::{
     EasyHarvest, ListEntry, Message, OvertimeAdjustmentStore, Person, StatsMsg, Task, TeamMsg,
     Topic,
 };
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed::{self, DayError};
 
@@ -93,6 +94,17 @@ impl OvertimeAdjustmentForm {
     }
 }
 
+/// The adjustments of one person and year, as a page or a card shows them.
+#[derive(Clone, Copy)]
+pub(crate) struct AdjustmentList<'a> {
+    pub(crate) who: Person,
+    pub(crate) year: i32,
+    pub(crate) entries: &'a [OvertimeAdjustment],
+    pub(crate) form: Option<&'a OvertimeAdjustmentForm>,
+    /// The open question before something is deleted, of whatever list.
+    pub(crate) question: Option<(Person, ListEntry)>,
+}
+
 impl EasyHarvest {
     pub(super) fn update_adjustment(&mut self, who: Person, msg: AdjustmentMsg) -> Task<Message> {
         match msg {
@@ -134,18 +146,29 @@ impl EasyHarvest {
 
     /// The year of the list in which `who` can be changed: the one of the Overtime page, on the
     /// card of a member this one, also when their form was opened last year.
-    fn adjusted_year(&self, who: Person) -> i32 {
+    pub(crate) fn adjusted_year(&self, who: Person) -> i32 {
         match who {
             Person::Own => self.stats.year(),
             Person::Member(_) => self.now.date().year(),
         }
     }
 
-    /// Whether the entry `id` is in that list.
-    pub(super) fn lists_adjustment(&self, who: Person, id: u64) -> bool {
-        let year = self.adjusted_year(who);
+    /// The list of `who` in `year`: the Overtime page shows a viewed member in any year.
+    pub(crate) fn adjustment_list(&self, who: Person, year: i32) -> AdjustmentList<'_> {
         let all = self.adjustments(who);
-        all.is_some_and(|all| all.adjustments_for(year).iter().any(|one| one.id == id))
+        AdjustmentList {
+            who,
+            year,
+            entries: all.map_or(&[], |all| all.adjustments_for(year)),
+            form: self.adjustment_forms.get(&who),
+            question: self.delete_question(),
+        }
+    }
+
+    /// Whether the entry `id` is in the list in which `who` can be changed.
+    pub(super) fn lists_adjustment(&self, who: Person, id: u64) -> bool {
+        let list = self.adjustment_list(who, self.adjusted_year(who));
+        list.entries.iter().any(|entry| entry.id == id)
     }
 
     /// Saves `change` of the adjustments of `who`. Without a save nothing changes, and the banner

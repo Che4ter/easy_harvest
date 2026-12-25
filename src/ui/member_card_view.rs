@@ -12,10 +12,8 @@ use super::kit::{
     Ground, caption, error_line, field_label, inner_card, input, outline_btn, section_heading,
 };
 use super::theme::{ITEM_GAP, LIST_ROW_SPACING, SMALL_GAP, SURFACE, WARNING};
-use super::{extra_vacation_view, pensum_view};
-use crate::app::{
-    AdjustmentMsg, EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, TeamMsg,
-};
+use super::{adjustment_view, extra_vacation_view, pensum_view};
+use crate::app::{EasyHarvest, ListEntry, Message, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::Date;
 
@@ -25,18 +23,12 @@ pub(super) fn member_card<'a>(
     member: &'a TeamMember,
 ) -> Element<'a, Message> {
     let id = member.harvest_user_id;
-    let year = state.now.date().year();
+    let who = Person::Member(id);
+    let adjustments = state.adjustment_list(who, state.adjusted_year(who));
+    let [title, adjustments, new_adjustment] = adjustment_view::member_section(adjustments);
 
     let recalc_btn = outline_btn("↺ Recalculate All", Ground::Card)
         .on_press(Message::Team(TeamMsg::CarryoverReset(id)));
-
-    let new_adjustment = match state.adjustment_forms.get(&Person::Member(id)) {
-        Some(form) => member_adjustment_form(form, id),
-        None => at_the_end(
-            outline_btn("+ Add Adjustment", Ground::Card)
-                .on_press(Message::Adjustment(Person::Member(id), AdjustmentMsg::Open)),
-        ),
-    };
 
     // While a figure of this year is carried without a start day, only a year that cannot be
     // calculated asks for the day: 1 January would remove the figure.
@@ -70,8 +62,8 @@ pub(super) fn member_card<'a>(
         member_first_work_day_row(state, member, id),
         carryovers,
         at_the_end(recalc_btn),
-        caption(format!("Manual overtime adjustments ({year})")),
-        member_adjustment_list(state, member, year),
+        title,
+        adjustments,
         new_adjustment,
         extra_vacation_view::member_section(state, id),
     ]
@@ -91,7 +83,7 @@ fn member_header<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Element<'a,
     let id = member.harvest_user_id;
     let who = Person::Member(id);
     let deletion = Deletion::new(
-        state,
+        state.delete_question(),
         who,
         ListEntry::Member,
         DeleteButton::Chip,
@@ -155,7 +147,7 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
                 .spacing(ITEM_GAP)
                 .wrap();
                 let deletion = Deletion::new(
-                    state,
+                    state.delete_question(),
                     who,
                     ListEntry::Carryover(year),
                     DeleteButton::Chip,
@@ -178,92 +170,4 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
     } else {
         column(carryover_rows).spacing(LIST_ROW_SPACING).into()
     }
-}
-
-/// The manual overtime adjustments of the year, or a hint when there are none.
-fn member_adjustment_list<'a>(
-    state: &EasyHarvest,
-    member: &'a TeamMember,
-    year: i32,
-) -> Element<'a, Message> {
-    let id = member.harvest_user_id;
-    let adjustments = member.overtime_adjustments.adjustments_for(year);
-    let adj_rows: Vec<Element<Message>> = adjustments
-        .iter()
-        .map(|a| {
-            let date = Date::parse_iso(&a.date).map_or_else(|| a.date.clone(), Date::swiss);
-            let deletion = Deletion::new(
-                state,
-                Person::Member(id),
-                ListEntry::Adjustment(a.id),
-                DeleteButton::Chip,
-                Message::Adjustment(Person::Member(id), AdjustmentMsg::Delete(a.id)),
-            );
-            let row = row![
-                caption(date),
-                field_label(format!("{}h", signed(a.hours, Decimals::Two)))
-                    .color(balance_color(a.hours, Decimals::Two)),
-                caption(&a.reason).width(Length::Fill),
-                deletion.button(),
-            ]
-            .spacing(ITEM_GAP)
-            .align_y(Alignment::Center);
-            deletion.over(row, SURFACE)
-        })
-        .collect();
-
-    if adj_rows.is_empty() {
-        caption("No manual adjustments.").into()
-    } else {
-        column(adj_rows).spacing(LIST_ROW_SPACING).into()
-    }
-}
-
-/// The inline add-adjustment form with its error line.
-fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_, Message> {
-    let err = form.error.as_ref().map(error_line);
-    let save = || Message::Adjustment(Person::Member(id), AdjustmentMsg::Save);
-    column![
-        row![
-            input("DD.MM.YYYY", &form.date_input)
-                .on_input(move |v| Message::Adjustment(
-                    Person::Member(id),
-                    AdjustmentMsg::DateChanged(v)
-                ))
-                .on_submit(save())
-                .padding([6, 10])
-                .width(Length::FillPortion(1)),
-            input("Hours (+/-)", &form.hours_input)
-                .on_input(move |v| Message::Adjustment(
-                    Person::Member(id),
-                    AdjustmentMsg::HoursChanged(v)
-                ))
-                .on_submit(save())
-                .padding([6, 10])
-                .width(Length::FillPortion(1)),
-            input("Reason", &form.reason_input)
-                .on_input(move |v| Message::Adjustment(
-                    Person::Member(id),
-                    AdjustmentMsg::ReasonChanged(v)
-                ))
-                .on_submit(save())
-                .padding([6, 10])
-                .width(Length::FillPortion(2)),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center),
-        err,
-        at_the_end(
-            row![
-                outline_btn("Cancel", Ground::Card).on_press(Message::Adjustment(
-                    Person::Member(id),
-                    AdjustmentMsg::Cancel
-                )),
-                outline_btn("Save", Ground::Card).on_press(save()),
-            ]
-            .spacing(ITEM_GAP)
-        ),
-    ]
-    .spacing(ITEM_GAP)
-    .into()
 }

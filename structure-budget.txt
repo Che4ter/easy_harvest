@@ -7,7 +7,7 @@
 # Every place: cargo test --test structure -- --ignored --nocapture every_place
 root-fields 60 12
 second-names-of-the-root 0 0
-whole-app-in-views 112 0
+whole-app-in-views 107 0
 ui-in-logic 0 0
 open-modules 0 0
 errors-as-text 6 0
@@ -20,5 +20,5 @@ dates-as-text 13 0
 system-branches 12 10
 unused-public 8 0
 empty-spaces 0 0
-sizes-in-pages 150 25  # the first count of a new limit
+sizes-in-pages 146 25  # the first count of a new limit
 looks-in-pages 54 5  # the first count of a new limit

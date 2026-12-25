@@ -138,7 +138,7 @@ pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
                 .map(|opt| caption(format!("{} › {}", opt.project_name, opt.task_name)));
 
             let deletion = Deletion::new(
-                state,
+                state.delete_question(),
                 Person::Own,
                 ListEntry::Template(idx),
                 DeleteButton::Chip,

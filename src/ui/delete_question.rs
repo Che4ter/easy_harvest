@@ -8,7 +8,7 @@ use super::kit::{CONTROL_LINE, Ground, delete_chip_btn, outline_btn, small_btn};
 use super::theme::{
     DANGER, FONT_MEDIUM, FONT_SEMIBOLD, ITEM_GAP, SMALL, SMALL_GAP, TEXT_MUTED, with_alpha,
 };
-use crate::app::{EasyHarvest, ListEntry, Message, PensumMsg, Person};
+use crate::app::{ListEntry, Message, PensumMsg, Person};
 
 /// [`question_with`] in a row of small buttons.
 pub(super) fn delete_question<'a>(
@@ -73,9 +73,9 @@ pub(super) struct Deletion {
 }
 
 impl Deletion {
-    /// `delete` is the answer that deletes.
+    /// `open` is the question that is open now, `delete` the answer that deletes.
     pub(super) fn new(
-        state: &EasyHarvest,
+        open: Option<(Person, ListEntry)>,
         who: Person,
         entry: ListEntry,
         button: DeleteButton,
@@ -84,7 +84,7 @@ impl Deletion {
         Self {
             who,
             entry,
-            is_asking: state.is_asking_to_delete(who, entry),
+            is_asking: open == Some((who, entry)),
             button,
             delete,
         }

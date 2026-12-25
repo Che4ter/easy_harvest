@@ -1,7 +1,8 @@
+mod adjustment_view;
 mod amount;
 pub(crate) mod billable_view;
 pub(crate) mod bookings_view;
-mod carryover_view;
+pub(crate) mod carryover_view;
 mod connect_view;
 pub(crate) mod data_folder_view;
 mod day_check;
@@ -10,7 +11,7 @@ mod delete_question;
 mod extra_vacation_view;
 mod kit;
 mod member_card_view;
-mod pensum_view;
+pub(crate) mod pensum_view;
 mod project_picker;
 pub(crate) mod project_tracking_view;
 mod running_notice;

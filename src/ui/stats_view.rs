@@ -3,26 +3,23 @@ use iced::alignment::Horizontal;
 use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Length};
 
+use super::adjustment_view::year_section;
 use super::amount::balance_color;
-use super::delete_question::{DeleteButton, Deletion};
-use super::kit::{
-    Ground, amount, body, caption, card, error_line, field_label, form_buttons, input, low_row,
-    muted, outline_btn, primary_btn, refresh_btn, section_heading, year_switch,
-};
+use super::kit::{amount, body, caption, card, muted, refresh_btn, section_heading, year_switch};
 use super::theme::{
-    FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY, with_alpha,
+    FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_MUTED, TEXT_PRIMARY,
+    with_alpha,
 };
-use crate::app::{
-    AdjustmentMsg, EasyHarvest, ListEntry, Load, Message, OvertimeAdjustmentForm, Person, StatsMsg,
-};
-use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
+use crate::app::{AdjustmentList, Load, Message, StatsMsg};
 use easy_harvest_core::stats::{MonthSummary, YearBalance, YearOverview};
-use easy_harvest_core::time::Date;
 
-pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
-    let year = state.stats.year();
-    let overtime = state.overtime();
+/// `notes` say what is wrong with the figures below them. The year is that of `adjustments`.
+pub(crate) fn view<'a>(
+    overtime: Load<&'a YearOverview>,
+    notes: [Option<Element<'a, Message>>; 2],
+    adjustments: AdjustmentList<'a>,
+) -> Element<'a, Message> {
+    let year = adjustments.year;
     let is_loading = matches!(overtime, Load::Loading);
     let parts = match overtime {
         Load::Loading => None,
@@ -34,17 +31,11 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     };
 
     let content: Element<Message> = if let Some((balance_card, monthly_section)) = parts {
-        let adjustments_section = build_adjustments_section(state, year);
-
+        let [outdated, empty_years] = notes;
         // One part: what comes with an answer must not move the form of the adjustments.
-        let figures = column![
-            super::pensum_view::carryover_note(state, state.shown_person()),
-            super::carryover_view::empty_years_note(state, state.shown_person()),
-            balance_card,
-            monthly_section,
-        ]
-        .spacing(SECTION_GAP);
-        let sections = column![figures, adjustments_section].spacing(SECTION_GAP);
+        let figures =
+            column![outdated, empty_years, balance_card, monthly_section,].spacing(SECTION_GAP);
+        let sections = column![figures, year_section(adjustments)].spacing(SECTION_GAP);
         scrollable(sections).height(Length::Fill).into()
     } else {
         container(muted("Loading overtime…"))
@@ -170,108 +161,6 @@ fn breakdown_row<'a>(m: &MonthSummary, status: f64) -> Element<'a, Message> {
     ]
     .spacing(8)
     .align_y(Alignment::Center)
-    .into()
-}
-
-fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
-    let adjustments = match state.impersonated_member() {
-        Some(member) => member.overtime_adjustments.adjustments_for(year),
-        None => state.overtime_adjustments.adjustments_for(year),
-    };
-
-    // "Cancel" is in the form: here the second click of a double click would close it again.
-    let form = state.adjustment_forms.get(&Person::Own);
-    let may_open = state.impersonating.is_none() && form.is_none();
-    let button = may_open.then(|| {
-        outline_btn("+ Add Adjustment", Ground::Page)
-            .on_press(Message::Adjustment(Person::Own, AdjustmentMsg::Open))
-    });
-    let heading_row = row![
-        section_heading("Adjustments"),
-        Space::new().width(Length::Fill),
-        button,
-    ]
-    .align_y(Alignment::Center);
-
-    let mut content = column![heading_row].spacing(8);
-
-    // Form
-    if let Some(form) = form {
-        content = content.push(adjustment_form(form));
-    }
-
-    // List
-    if adjustments.is_empty() {
-        content = content.push(muted("No adjustments for this year."));
-    } else {
-        let rows: Vec<Element<Message>> = adjustments
-            .iter()
-            .map(|adj| adjustment_row(state, adj))
-            .collect();
-        content = content.push(column(rows).spacing(4));
-    }
-
-    container(content).width(Length::Fill).into()
-}
-
-fn adjustment_row<'a>(state: &EasyHarvest, adj: &'a OvertimeAdjustment) -> Element<'a, Message> {
-    // Format date for display: YYYY-MM-DD → DD.MM.YYYY
-    let display_date = Date::parse_iso(&adj.date).map_or_else(|| adj.date.clone(), Date::swiss);
-
-    let id = adj.id;
-    let deletion = Deletion::new(
-        state,
-        Person::Own,
-        ListEntry::Adjustment(id),
-        DeleteButton::Card,
-        Message::Adjustment(Person::Own, AdjustmentMsg::Delete(id)),
-    );
-    let delete = if state.impersonating.is_some() {
-        outline_btn("Delete", Ground::Card).into()
-    } else {
-        deletion.button()
-    };
-    let row = row![
-        muted(display_date).width(90),
-        amount(
-            hours_text(adj.hours),
-            balance_color(adj.hours, Decimals::Two)
-        )
-        .width(80)
-        .align_x(Horizontal::Right),
-        body(adj.reason.clone()).width(Length::Fill),
-        delete,
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-    low_row(deletion.over(row, SURFACE_RAISED)).into()
-}
-
-fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
-    let save = || Message::Adjustment(Person::Own, AdjustmentMsg::Save);
-    card(
-        column![
-            field_label("Date (DD.MM.YYYY)"),
-            input("DD.MM.YYYY", &form.date_input)
-                .on_input(|v| Message::Adjustment(Person::Own, AdjustmentMsg::DateChanged(v)))
-                .on_submit(save()),
-            field_label("Hours (negative to subtract)"),
-            input("e.g. -8 or 4.5", &form.hours_input)
-                .on_input(|v| Message::Adjustment(Person::Own, AdjustmentMsg::HoursChanged(v)))
-                .on_submit(save()),
-            field_label("Reason"),
-            input("e.g. Hours payout", &form.reason_input)
-                .on_input(|v| Message::Adjustment(Person::Own, AdjustmentMsg::ReasonChanged(v)))
-                .on_submit(save()),
-            form.error.as_ref().map(error_line),
-            form_buttons(
-                primary_btn("Add Adjustment").on_press(save()),
-                outline_btn("Cancel", Ground::Card)
-                    .on_press(Message::Adjustment(Person::Own, AdjustmentMsg::Cancel)),
-            ),
-        ]
-        .spacing(8),
-    )
     .into()
 }
 

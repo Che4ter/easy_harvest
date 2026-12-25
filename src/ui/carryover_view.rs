@@ -75,7 +75,7 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
 
 /// Says that hours are missing in years without bookings; the user can count from the year after
 /// them.
-pub(super) fn empty_years_note(
+pub(crate) fn empty_years_note(
     state: &EasyHarvest,
     who: Person,
 ) -> Option<Element<'static, Message>> {
@@ -109,7 +109,7 @@ fn carryover_row<'a>(
     entry: &YearCarryover,
 ) -> Element<'a, Message> {
     let deletion = Deletion::new(
-        state,
+        state.delete_question(),
         Person::Own,
         ListEntry::Carryover(year),
         DeleteButton::Chip,
