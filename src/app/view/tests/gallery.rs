@@ -213,12 +213,19 @@ async fn gallery_vacation() {
     save(&super::rows::vacation(dir.path()), "vacation-both-forms").await;
 }
 
-#[tokio::test]
-#[ignore = "writes pictures, for scripts/gallery.sh"]
-async fn gallery_overtime() {
-    let dir = folder("overtime");
-    let mut app = opened(dir.path(), &Page::Stats);
-    save(&app, "overtime-loading").await;
+/// Two rows for the list of the year in which `who` is changed.
+fn add_adjustments(app: &mut EasyHarvest, who: Person) {
+    let year = app.adjusted_year(who);
+    let store = match who {
+        Person::Own => &mut *app.overtime_adjustments,
+        Person::Member(_) => &mut app.team_settings.members[0].overtime_adjustments,
+    };
+    let date = |day| Date::new(year, 1, day).unwrap();
+    store.add(date(6), 4.5, "Turret calibration overnight".into());
+    store.add(date(20), -2.0, "Left early for cake".into());
+}
+
+fn overtime_answer(app: &EasyHarvest) -> Message {
     let january = MonthSummary {
         month: 1,
         total_hours: 90.0,
@@ -230,7 +237,17 @@ async fn gallery_overtime() {
         months: vec![january],
     });
     let loaded = Message::Stats(StatsMsg::Loaded(answer));
-    let loaded = answer_to(&app, AccountRequest::Overtime, loaded);
+    answer_to(app, AccountRequest::Overtime, loaded)
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_overtime() {
+    let dir = folder("overtime");
+    let mut app = opened(dir.path(), &Page::Stats);
+    add_adjustments(&mut app, Person::Own);
+    save(&app, "overtime-loading").await;
+    let loaded = overtime_answer(&app);
     save_after(&mut app, "overtime", [loaded]).await;
     let own = |msg| Message::Adjustment(Person::Own, msg);
     save_after(&mut app, "overtime-form", [own(AdjustmentMsg::Open)]).await;
@@ -239,6 +256,13 @@ async fn gallery_overtime() {
         AdjustmentMsg::Save,
     ];
     save_after(&mut app, "overtime-form-wrong", wrong.map(own)).await;
+
+    let mut app = with_wheatley(dir.path());
+    add_adjustments(&mut app, Person::Member(9));
+    drop(app.update(Message::Team(TeamMsg::ImpersonationStart(9))));
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
+    let loaded = overtime_answer(&app);
+    save_after(&mut app, "overtime-member", [loaded]).await;
 }
 
 #[tokio::test]
@@ -334,6 +358,7 @@ async fn gallery_settings() {
 
     let mut app = with_wheatley(dir.path());
     app.templates.entries = vec![template(), template()];
+    add_adjustments(&mut app, Person::Member(9));
     save(&app, "settings-team").await;
     let member = [
         Message::Adjustment(Person::Member(9), AdjustmentMsg::Open),
