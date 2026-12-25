@@ -159,3 +159,58 @@ fn a_carryover_whose_deletion_was_not_saved_stays_everywhere() {
         assert_ne!(left.get(&year), before.get(&year), "{who:?} {year}");
     }
 }
+
+#[test]
+fn a_start_day_of_a_member_that_was_not_saved_stays_only_in_its_field() {
+    let (dir, mut here, mut there) = two_computers();
+    plan_on(&mut there, SAM);
+    let planned = read(dir.path(), HISTORY);
+    let typed = TeamMsg::FirstWorkDayInputChanged(9, "01.03.2024".into());
+    send(&mut here, Message::Team(typed));
+    let sam = |app: &EasyHarvest| app.team_settings.member(9).unwrap().clone();
+    let before = sam(&here);
+    while_locked(dir.path(), "team_settings.json", || {
+        send(&mut here, Message::Team(TeamMsg::FirstWorkDaySave(9)));
+    });
+    let told = here.notices.text().unwrap();
+    assert!(told.contains("Failed to save team settings"), "{told}");
+    assert_eq!(sam(&here).first_work_day, before.first_work_day);
+    assert_eq!(sam(&here).carryover, before.carryover);
+    let field = here.team.first_work_day_inputs.get(&9);
+    assert_eq!(field.map(String::as_str), Some("01.03.2024"));
+    assert_history(dir.path(), &here, &planned);
+
+    send(&mut here, Message::Team(TeamMsg::FirstWorkDaySave(9)));
+    assert_eq!(sam(&here).first_work_day, Some(d(2024, 3, 1)));
+    assert!(here.team.first_work_day_inputs.is_empty());
+    let team = &json(dir.path(), "team_settings.json")["members"][0];
+    assert_eq!(team["first_work_day"], "2024-03-01");
+    assert_eq!(here.notices.text(), None);
+}
+
+/// What Harvest says is known for as long as the app runs, and goes with the next save.
+#[test]
+fn a_detected_start_day_that_was_not_saved_stays_in_memory() {
+    let dir = old_folder();
+    edit(dir.path(), "team_settings.json", |team| {
+        let sam = team["members"][0].as_object_mut().unwrap();
+        sam.remove("first_work_day");
+    });
+    drop(started(dir.path()));
+    let mut app = started(dir.path());
+    let typed = TeamMsg::FirstWorkDayInputChanged(9, "01.0".into());
+    send(&mut app, Message::Team(typed));
+    let day = d(2023, 7, 1);
+    while_locked(dir.path(), "team_settings.json", || {
+        // `update` would look at the team file first and find nothing.
+        drop(app.handle(Message::Team(TeamMsg::FirstWorkDayDetected(
+            9,
+            Ok(Some(day)),
+        ))));
+    });
+    assert_eq!(app.first_work_day(SAM), Some(day));
+    assert_eq!(app.team.first_work_day_inputs[&9], "01.0");
+    app.save_team_or_warn();
+    let team = &json(dir.path(), "team_settings.json")["members"][0];
+    assert_eq!(team["first_work_day"], "2023-07-01");
+}

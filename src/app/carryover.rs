@@ -10,7 +10,7 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use super::pensum::{
-    AdjustmentsFile, Arrived, HistorySaveError, entry_mut, is_same, old_carryover,
+    AdjustmentsFile, Arrived, HistoryBefore, HistorySaveError, entry_mut, is_same, old_carryover,
     remove_before_start, stale_from, stale_years_of, start_over, typed_years,
 };
 use super::person::YearInputs;
@@ -431,34 +431,63 @@ impl EasyHarvest {
         self.start_carryover_job(who)
     }
 
-    /// Sets a member's first work day and calculates their carryovers again when it is another
-    /// one.
+    /// Sets the first work day the user typed for a member and calculates their carryovers again
+    /// when it is another one. When one of the two files cannot be saved, the day stays only in its
+    /// field.
     pub(super) fn set_member_first_work_day(
         &mut self,
         id: i64,
         date: Option<Date>,
     ) -> Task<Message> {
-        let who = Person::Member(id);
-        let Some(member) = self.team_settings.member_mut(id) else {
+        let Some(member) = self.team_settings.member(id).cloned() else {
             return Task::none();
         };
-        let before = std::mem::replace(&mut member.first_work_day, date);
-        let is_ready = before == date || {
-            let saved = self.change_history_with_files(|history, files| {
-                remove_before_start(history, who, files);
-            });
-            self.warn_history_not_saved(saved).is_some()
+        if member.first_work_day != date {
+            self.by_user();
+        }
+        let Some(before) = self.enter_first_work_day(id, date) else {
+            return Task::none();
         };
-        if !is_ready {
-            if let Some(member) = self.team_settings.member_mut(id) {
-                member.first_work_day = before;
+        if !self.save_old_fields_of(Person::Member(id)) {
+            if let Some(entered) = self.team_settings.member_mut(id) {
+                *entered = member;
             }
+            self.take_back(before);
             return Task::none();
         }
-        self.mark_old_fields_unsaved(who);
-        self.copy_pensum_to_old_fields();
         self.team.first_work_day_inputs.remove(&id);
-        self.start_carryover_job(who)
+        self.start_carryover_job(Person::Member(id))
+    }
+
+    /// [`Self::set_member_first_work_day`] for the day found in Harvest. The app has learned it: it
+    /// stays in memory when the team cannot be saved, and what the user is typing in its field.
+    pub(super) fn learn_member_first_work_day(&mut self, id: i64, date: Date) -> Task<Message> {
+        if self.enter_first_work_day(id, Some(date)).is_none() {
+            return Task::none();
+        }
+        self.save_old_fields_of(Person::Member(id));
+        self.start_carryover_job(Person::Member(id))
+    }
+
+    /// Puts a member's first work day into the team in memory and saves the history that goes with
+    /// it. Returns what [`Self::take_back`] needs, `None` when that could not be saved; the day is
+    /// as before then.
+    fn enter_first_work_day(&mut self, id: i64, date: Option<Date>) -> Option<HistoryBefore> {
+        let member = self.team_settings.member_mut(id)?;
+        let before = std::mem::replace(&mut member.first_work_day, date);
+        if before == date {
+            return Some(HistoryBefore::default());
+        }
+        let saved = self.change_history_with_files(|history, files| {
+            remove_before_start(history, Person::Member(id), files);
+        });
+        let saved = self.warn_history_not_saved(saved);
+        if saved.is_none()
+            && let Some(member) = self.team_settings.member_mut(id)
+        {
+            member.first_work_day = before;
+        }
+        saved
     }
 
     /// Starts the job of the user and, in team lead mode, of every member; for the time when the
