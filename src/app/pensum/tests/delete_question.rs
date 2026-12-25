@@ -11,6 +11,8 @@ use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::state::templates::EntryTemplate;
 use iced::Rectangle;
 
+mod other_computers;
+
 /// A note that needs more lines beside a question than without one.
 const LONG: &str = "Ten years of watching ten thousand test subjects, most of them asleep, without a single day off";
 

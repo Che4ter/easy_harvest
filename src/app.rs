@@ -33,6 +33,7 @@ mod carryover_form;
 mod clock;
 mod connect;
 mod data_folder;
+mod deletion;
 #[cfg(test)]
 mod drawn;
 mod empty_years;

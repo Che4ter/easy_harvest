@@ -132,6 +132,10 @@ pub(crate) struct PensumState {
     /// The entry of such a list or of the overtime page that is deleted once the user confirms
     /// it. Beside `edit`, so that asking closes no form.
     pub(in crate::app) question: Option<(Person, ListEntry)>,
+    /// What the entry of the last question said when it was asked. It stays when the question
+    /// closes: the second click of a double click, and the first one of a new day, arrive after
+    /// that and are compared too.
+    pub(in crate::app) asked: Option<(Person, ListEntry, Option<String>)>,
     /// What was found after the last change of each person. Goes with the history that changed.
     pub(in crate::app) follow_ups: HashMap<Person, FollowUp>,
     /// Which part of a day the bookings are that the user had corrected. Not stored.
@@ -175,6 +179,7 @@ impl PensumState {
             gone: BTreeSet::new(),
             edit: None,
             question: None,
+            asked: None,
             follow_ups: HashMap::new(),
             booked_parts: BookedParts::new(),
             corrected_since: None,

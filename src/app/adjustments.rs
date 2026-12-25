@@ -266,7 +266,7 @@ impl EasyHarvest {
 }
 
 /// Reads the figures again that count the adjustments of `who`.
-const fn refresh_of(who: Person) -> Message {
+pub(super) const fn refresh_of(who: Person) -> Message {
     match who {
         Person::Own => Message::Stats(StatsMsg::Refresh),
         Person::Member(_) => Message::Team(TeamMsg::Refresh),

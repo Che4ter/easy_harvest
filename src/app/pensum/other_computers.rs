@@ -167,6 +167,16 @@ impl EasyHarvest {
             .collect()
     }
 
+    /// The history with what its file holds now; nothing is taken over.
+    pub(in crate::app) fn history_in_file(&self) -> PensumHistory {
+        let Ok(history) = &self.pensum.history else {
+            return PensumHistory::default();
+        };
+        let mut history = history.clone();
+        drop(history.take_over(&self.settings.data_dir));
+        (*history).clone()
+    }
+
     /// Takes over what other computers wrote into the history file, without writing it.
     ///
     /// # Errors

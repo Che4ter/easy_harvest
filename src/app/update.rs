@@ -91,6 +91,13 @@ impl EasyHarvest {
         if self.impersonating.is_some() && message.is_from_user() {
             return Task::none();
         }
+        if let Some(deleted) = message.deletes() {
+            return self.delete_as_asked(deleted, message);
+        }
+        self.dispatch(message)
+    }
+
+    pub(super) fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
             // ── Navigation / Date ──
             Message::Nav(msg) => {

@@ -119,7 +119,7 @@ pub(super) fn is_same(a: f64, b: f64) -> bool {
     (a - b).abs() <= TOLERANCE
 }
 
-fn entry(history: &PensumHistory, who: Person) -> Option<&PersonPensum> {
+pub(super) fn entry(history: &PensumHistory, who: Person) -> Option<&PersonPensum> {
     match who {
         Person::Own => history.own.as_ref(),
         Person::Member(id) => history.members.get(&id),
@@ -457,6 +457,7 @@ impl EasyHarvest {
             PensumMsg::DeleteCancel => self.pensum.question = None,
             PensumMsg::DeleteAsk(who, entry) => {
                 self.pensum.question = Some((who, entry));
+                self.pensum.asked = Some((who, entry, self.as_listed(who, entry)));
             }
             PensumMsg::Delete(who, date) => return self.delete_pensum_change(who, date),
             PensumMsg::TryAgain => {

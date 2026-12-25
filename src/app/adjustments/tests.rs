@@ -303,6 +303,51 @@ fn a_number_that_another_year_has_now_deletes_nothing() {
     assert_eq!(json(dir, OWN_FILE)["years"]["2024"][0]["id"], 1);
 }
 
+/// Another computer's file gives the number of the asked entry to another one, of the same year or
+/// of another, also before the first click of a new day.
+#[test]
+fn a_number_that_means_another_entry_now_deletes_nothing() {
+    for (who, year, day) in [Person::Own, SAM].into_iter().flat_map(|who| {
+        [
+            (who, 2025, 15),
+            (who, 2024, 15),
+            (who, 2025, 16),
+            (who, 2024, 16),
+        ]
+    }) {
+        let what = format!("{who:?} {year} on the {day}th");
+        let dir = old_folder();
+        let dir = dir.path();
+        let mut app = both_with_cake(dir, 2025);
+        let asked = PensumMsg::DeleteAsk(who, ListEntry::Adjustment(1));
+        drop(app.update(Message::Pensum(asked)));
+        let date = format!("{year}-01-10");
+        let other = serde_json::json!({ "next_id": 2, "years": {
+            (year.to_string()): [{ "id": 1, "date": date, "hours": 2.0, "reason": "portal gun" }],
+        } });
+        let name = match who {
+            Person::Own => {
+                std::fs::write(dir.join(OWN_FILE), other.to_string()).unwrap();
+                OWN_FILE
+            }
+            Person::Member(_) => {
+                let mut team = json(dir, TEAM_FILE);
+                team["members"][0]["overtime_adjustments"] = other;
+                std::fs::write(dir.join(TEAM_FILE), team.to_string()).unwrap();
+                TEAM_FILE
+            }
+        };
+        let noon = Time::new(12, 0, 0).unwrap();
+        let now = Zone::utc().instant(d(2025, 1, day), noon, None).unwrap();
+        app.clock = Clock::Fixed(now);
+        drop(app.update(delete(who, 1)));
+        assert_eq!(reasons(stored(&app, who), year), ["portal gun"], "{what}");
+        let file = String::from_utf8(read(dir, name)).unwrap();
+        assert!(file.contains("portal gun"), "{what}: {file}");
+        assert_eq!(app.pensum.question, None, "{what}");
+    }
+}
+
 fn form_with([date, hours, reason]: [&str; 3]) -> OvertimeAdjustmentForm {
     OvertimeAdjustmentForm {
         date_input: date.into(),
