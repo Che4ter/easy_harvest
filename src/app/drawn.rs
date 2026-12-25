@@ -441,7 +441,7 @@ pub(super) async fn texts_of(app: &EasyHarvest, width: f32) -> Vec<(String, Rect
 
 /// What `app` shows in a new window.
 pub(super) async fn shown(app: &EasyHarvest) -> Vec<String> {
-    let texts = texts_in(app.view(window::Id::unique()), 520.0).await;
+    let texts = texts_of(app, 520.0).await;
     texts.into_iter().map(|(text, _)| text).collect()
 }
 

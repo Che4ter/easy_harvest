@@ -117,6 +117,7 @@ async fn another_day_has_no_question() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = day_page(dir.path(), false);
     click(&mut app, "Delete").await;
+    assert!(is_asked(&app).await);
     drop(app.update(Message::Nav(NavMsg::DatePrev)));
     assert!(app.pensum.question.is_none());
 }
