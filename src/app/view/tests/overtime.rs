@@ -2,7 +2,7 @@
 
 use super::member_card::with_wheatley;
 use super::not_loaded::{opened, overtime};
-use crate::app::drawn::{fields, said_by, shown};
+use crate::app::drawn::{fields, shown};
 use crate::app::harvest_stub::{overtime_arrives, show_overtime_of, type_adjustment};
 use crate::app::tests::zero_year;
 use crate::app::{EasyHarvest, Message, NavMsg, Page, Person, TeamMsg, YearBalance};
@@ -74,8 +74,7 @@ async fn the_form_on_the_card_of_a_member_is_not_on_their_overtime_page() {
     let texts = shown(&app).await;
     assert!(texts.iter().any(|text| text == "space"), "{texts:?}");
     assert!(!texts.iter().any(|text| text == "+ Add Adjustment"));
-    let said = said_by(&app, "Delete").await;
-    assert!(said.is_empty(), "{said:?}");
+    assert!(!texts.iter().any(|text| text == "Delete"), "{texts:?}");
 
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
     let on_card = fields(&app).await;

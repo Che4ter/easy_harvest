@@ -83,15 +83,11 @@ fn year_row<'a>(list: AdjustmentList<'a>, entry: &'a OvertimeAdjustment) -> Elem
     let (date, hours, color) = figures_of(entry);
     let deletion =
         (list.who == Person::Own).then(|| deletion_of(list, entry.id, DeleteButton::Card));
-    let delete = deletion.as_ref().map_or_else(
-        || outline_btn("Delete", Ground::Card).into(),
-        Deletion::button,
-    );
     let row = row![
         muted(date).width(90),
         amount(hours, color).width(80).align_x(Horizontal::Right),
         body(&entry.reason).width(Length::Fill),
-        delete,
+        deletion.as_ref().map(Deletion::button),
     ]
     .spacing(ITEM_GAP)
     .align_y(Alignment::Center);
