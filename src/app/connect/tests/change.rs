@@ -4,15 +4,18 @@
 use super::*;
 use crate::app::Topic;
 use crate::app::entry_save::{CreatedEntry, SaveError, SaveRequest};
-use crate::app::harvest_stub::{assignment, entry, entry_json, entry_list, entry_msg, finish};
+use crate::app::harvest_stub::{
+    answer_to, assignment, entry, entry_json, entry_list, entry_msg, finish,
+};
 use crate::app::tests::team_member;
 use crate::app::vacation_booking::VacationBookingError;
 use crate::app::{
-    AdjustmentMsg, EntryMsg, ExtraVacationMsg, Group, ListEntry, PensumMsg, Person, VacationMsg,
+    AccountRequest, AdjustmentMsg, Clock, EntryMsg, ExtraVacationMsg, Group, ListEntry, PensumMsg,
+    Person, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
-use easy_harvest_core::time::Date;
+use easy_harvest_core::time::{Date, Timestamp};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -508,4 +511,36 @@ async fn nothing_is_open_or_on_its_way_after_a_change() {
             assert!(!app.is_deleting_entry(5), "{what}");
         }
     }
+}
+
+/// The day failed with the old token. While Harvest takes its time to say who the new one belongs
+/// to, the clock does not ask again.
+#[tokio::test]
+async fn the_clock_leaves_a_running_profile_request_alone() {
+    let mut case = renewed_by(7);
+    let app = &mut case.app;
+    app.harvest_user_id = Some(7);
+    let day = || Message::Nav(NavMsg::PageChanged(Page::Day));
+    drop(app.update(day()));
+    let failed = entry_msg(EntryMsg::Loaded(Err("The token has expired.".into())));
+    drop(app.update(answer_to(app, AccountRequest::Day, failed)));
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
+    let mut waiting = vec![Message::Connect(ConnectMsg::Submit)];
+    while let Some(message) = waiting.pop() {
+        let task = app.update(message);
+        if !app.is_running(AccountRequest::User) {
+            waiting.extend(messages(task).await);
+        }
+    }
+    drop(app.update(day()));
+
+    let number = app.account_requests.reads.number_of(AccountRequest::User);
+    assert!(number.is_some());
+    let mut tick = |minute: i64| {
+        let now = 1_736_942_400 + minute * 60;
+        app.clock = Clock::Fixed(Timestamp::from_unix_seconds(now).unwrap());
+        drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+        app.account_requests.reads.number_of(AccountRequest::User)
+    };
+    assert_eq!([1, 2, 3].map(&mut tick), [number; 3]);
 }
