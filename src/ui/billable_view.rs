@@ -1,12 +1,13 @@
 use easy_harvest_core::show::{h_mm, month_abbr, percent};
 use iced::alignment::Horizontal;
-use iced::widget::{Space, button, column, container, row, scrollable, text};
+use iced::widget::{Space, column, row};
 use iced::{Alignment, Color, Element, Length};
 
+use super::kit::{
+    amount, caption, list_row, muted, name, page, refresh_btn, stat_chip, tab, year_switch,
+};
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
-    SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, list_row_style, nav_arrow_btn,
-    progress_bar, refresh_btn, stat_chip, toggle_active_style, toggle_inactive_style,
+    ACCENT, DANGER, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SUCCESS, TEXT_MUTED, progress_bar,
 };
 use crate::app::{BillableMsg, BillableSummary, EasyHarvest, Message, Page};
 
@@ -38,65 +39,45 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .map(|(name, client, b, t)| project_row(name, client, *b, *t))
         .collect();
 
-    scrollable(
-        column![
-            year_row,
-            month_row,
-            summary_row,
-            progress_bar(billable_pct, tint, 6),
-            caption(format!(
-                "{} of all hours are billable",
-                percent(billable_pct, 1)
-            )),
-            column(rows).spacing(LIST_ROW_SPACING),
-        ]
-        .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING_END),
-    )
-    .height(Length::Fill)
-    .into()
+    page(column![
+        year_row,
+        month_row,
+        summary_row,
+        progress_bar(billable_pct, tint, 6),
+        caption(format!(
+            "{} of all hours are billable",
+            percent(billable_pct, 1)
+        )),
+        column(rows).spacing(LIST_ROW_SPACING),
+    ])
 }
 
 /// Builds the year selector row with the refresh button.
 fn year_selector(state: &EasyHarvest) -> Element<'_, Message> {
-    let year = state.billable.year;
-
-    row![
-        nav_arrow_btn("‹").on_press(Message::Billable(BillableMsg::YearPrev)),
-        Space::new().width(10).height(10),
-        text(year.to_string())
-            .font(FONT_SEMIBOLD)
-            .size(18)
-            .color(TEXT_PRIMARY),
-        Space::new().width(10).height(10),
-        nav_arrow_btn("›").on_press(Message::Billable(BillableMsg::YearNext)),
-        Space::new().width(Length::Fill),
-        refresh_btn("↻  Refresh").on_press_maybe(if state.is_loading(&Page::Billable) {
-            None
-        } else {
-            Some(Message::Billable(BillableMsg::Refresh))
-        }),
-    ]
-    .align_y(Alignment::Center)
+    let can_refresh = !state.is_loading(&Page::Billable);
+    let refresh = can_refresh.then_some(Message::Billable(BillableMsg::Refresh));
+    year_switch(
+        state.billable.year,
+        Message::Billable(BillableMsg::YearPrev),
+        Message::Billable(BillableMsg::YearNext),
+    )
+    .push(Space::new().width(Length::Fill))
+    .push(refresh_btn("↻  Refresh").on_press_maybe(refresh))
     .into()
 }
 
 /// Builds the month tab row ("All" plus Jan to Dec).
 fn month_selector<'a>(selected_month: Option<u32>) -> Element<'a, Message> {
-    let month_cells: Vec<Element<Message>> = std::iter::once({
-        let active = selected_month.is_none();
-        month_tab_btn("All", active, Message::Billable(BillableMsg::MonthClear))
-    })
-    .chain((1..=12).map(|m| {
-        let active = selected_month == Some(m);
-        month_tab_btn(
-            month_abbr(m),
-            active,
-            Message::Billable(BillableMsg::MonthSelected(m)),
-        )
-    }))
-    .collect();
-    row(month_cells).spacing(2).into()
+    let all = tab(
+        "All",
+        selected_month.is_none(),
+        Message::Billable(BillableMsg::MonthClear),
+    );
+    let months = (1..=12).map(|month| {
+        let select = Message::Billable(BillableMsg::MonthSelected(month));
+        tab(month_abbr(month), selected_month == Some(month), select).into()
+    });
+    row![all].extend(months).spacing(LINE_GAP).into()
 }
 
 /// Builds the page showing only the selectors and a muted status message.
@@ -105,20 +86,10 @@ fn message_page<'a>(
     month_row: Element<'a, Message>,
     message: &'a str,
 ) -> Element<'a, Message> {
-    scrollable(
-        column![
-            year_row,
-            month_row,
-            text(message).font(FONT_REGULAR).size(13).color(TEXT_MUTED),
-        ]
-        .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING_END),
-    )
-    .height(Length::Fill)
-    .into()
+    page(column![year_row, month_row, muted(message)])
 }
 
-/// Colour of the billable percentage chip and progress bar.
+/// Colour of a billable share and its progress bar.
 fn pct_color(billable_pct: f64) -> Color {
     if billable_pct >= 0.8 {
         SUCCESS
@@ -140,21 +111,22 @@ fn summary_chips<'a>(summary: &BillableSummary, tint: Color) -> Element<'a, Mess
             format!("({billable_hours:.2}h)"),
             ACCENT
         ),
-        Space::new().width(8).height(8),
         stat_chip(
             "Non-billable",
             h_mm(non_billable_hours),
             format!("({non_billable_hours:.2}h)"),
             TEXT_MUTED
         ),
-        Space::new().width(8).height(8),
         pct_chip(summary.billable_pct, tint),
     ]
+    .spacing(ITEM_GAP)
     .into()
 }
 
+const HOURS_WIDTH: f32 = 120.0;
+
 fn project_row<'a>(
-    name: &str,
+    project: &str,
     client: &str,
     billable_h: f64,
     total_h: f64,
@@ -164,42 +136,26 @@ fn project_row<'a>(
     } else {
         0.0
     };
-    let bar_color = if pct >= 0.8 {
-        SUCCESS
-    } else if pct >= 0.5 {
-        ACCENT
-    } else {
-        DANGER
-    };
-
-    container(
+    let bar_color = pct_color(pct);
+    let hours = format!("{} / {}", h_mm(billable_h), h_mm(total_h));
+    let share = format!("{} billable", percent(pct, 0));
+    list_row(
         column![
             row![
+                column![name(project.to_owned()), caption(client)]
+                    .spacing(LINE_GAP)
+                    .width(Length::Fill),
                 column![
-                    text(name.to_owned())
-                        .font(FONT_MEDIUM)
-                        .size(13)
-                        .color(TEXT_PRIMARY),
-                    caption(client.to_owned()),
-                ]
-                .spacing(2)
-                .width(Length::Fill),
-                column![
-                    text(format!("{} / {}", h_mm(billable_h), h_mm(total_h)))
-                        .font(FONT_SEMIBOLD)
-                        .size(13)
-                        .color(ACCENT)
+                    amount(hours, ACCENT)
                         .width(Length::Fill)
                         .align_x(Horizontal::Right),
-                    text(format!("{} billable", percent(pct, 0)))
-                        .font(FONT_REGULAR)
-                        .size(12)
+                    caption(share)
                         .color(bar_color)
                         .width(Length::Fill)
                         .align_x(Horizontal::Right),
                 ]
-                .spacing(2)
-                .width(120)
+                .spacing(LINE_GAP)
+                .width(HOURS_WIDTH)
                 .align_x(Alignment::End),
             ]
             .align_y(Alignment::Center),
@@ -207,9 +163,6 @@ fn project_row<'a>(
         ]
         .spacing(6),
     )
-    .style(list_row_style)
-    .padding([10, 12])
-    .width(Length::Fill)
     .into()
 }
 
@@ -222,24 +175,4 @@ fn pct_chip(pct: f64, color: Color) -> Element<'static, Message> {
         "of all hours".to_owned(),
         color,
     )
-}
-
-fn month_tab_btn(label: &str, active: bool, msg: Message) -> Element<'static, Message> {
-    button(
-        text(label.to_owned())
-            .font(FONT_MEDIUM)
-            .size(12)
-            .align_x(Alignment::Center),
-    )
-    .style(move |_, _: iced::widget::button::Status| {
-        if active {
-            toggle_active_style(5.0)
-        } else {
-            toggle_inactive_style(5.0)
-        }
-    })
-    .padding([4, 6])
-    .width(Length::FillPortion(1))
-    .on_press(msg)
-    .into()
 }

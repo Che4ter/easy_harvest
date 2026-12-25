@@ -1,7 +1,7 @@
-//! The app's fonts and colour palette, shared by every view and the iced theme.
+//! The app's fonts, colour palette and sizes, shared by every view and the iced theme.
 
 use iced::font::Family;
-use iced::{Color, Font};
+use iced::{Color, Font, Padding};
 
 // ── Fonts ────────────────────────────────────────────────────────────────────
 
@@ -102,3 +102,44 @@ pub(crate) const BACKGROUND: Color = Color {
     b: 0.145,
     a: 1.0,
 };
+
+/// Return `c` with its alpha channel replaced by `a`.
+pub(crate) fn with_alpha(c: Color, a: f32) -> Color {
+    Color { a, ..c }
+}
+
+// ── Sizes ────────────────────────────────────────────────────────────────────
+
+/// Captions, field labels and the labels of most buttons.
+pub(crate) const SMALL: f32 = 12.0;
+pub(crate) const BODY: f32 = 13.0;
+pub(crate) const HEADING: f32 = 14.0;
+/// The year or the day a page shows.
+pub(crate) const TITLE: f32 = 18.0;
+/// The figures a page is about.
+pub(crate) const FIGURE: f32 = 20.0;
+
+/// Page padding with 0 on the bottom: for pages whose last element is not a card/row
+/// that could touch the window edge (otherwise use `PAGE_PADDING_END`).
+pub(crate) const PAGE_PADDING: Padding = Padding {
+    top: 12.0,
+    right: 12.0,
+    bottom: 0.0,
+    left: 12.0,
+};
+/// Page padding for a page whose content ends the scroll area: the bottom
+/// keeps the last block off the window edge.
+pub(crate) const PAGE_PADDING_END: Padding = Padding {
+    bottom: 12.0,
+    ..PAGE_PADDING
+};
+/// Standard section gap between major content blocks.
+pub(crate) const SECTION_GAP: f32 = 12.0;
+/// Standard gap between list rows.
+pub(crate) const LIST_ROW_SPACING: f32 = 4.0;
+/// Spacing between a field label and its input in paired `column![label, input]` patterns.
+pub(crate) const FORM_FIELD_GAP: f32 = 4.0;
+/// Between the lines of one text.
+pub(crate) const LINE_GAP: f32 = 2.0;
+/// Between things that belong together: the lines of a form, the buttons of a row.
+pub(crate) const ITEM_GAP: f32 = 8.0;

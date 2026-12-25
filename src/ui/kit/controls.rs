@@ -1,0 +1,167 @@
+//! What the user clicks or types into.
+
+use iced::widget::text::{IntoFragment, Text};
+use iced::widget::{Button, Row, Space, button, row, text, text_input};
+use iced::{Alignment, Border, Color, Length};
+
+use crate::app::Message;
+use crate::ui::theme::{
+    ACCENT, BACKGROUND, BODY, FONT_MEDIUM, FONT_SEMIBOLD, HEADING, SMALL, SURFACE_RAISED,
+    TEXT_MUTED, TEXT_PRIMARY, TITLE, with_alpha,
+};
+
+/// The button of a page that asks Harvest again.
+pub(crate) fn refresh_btn<'a>(label: impl IntoFragment<'a>) -> Button<'a, Message> {
+    ghost_btn(quiet(label, BODY))
+}
+
+/// `‹ 2026 ›` at the top of a page; what the page has beside it is pushed behind.
+pub(crate) fn year_switch<'a>(year: i32, previous: Message, next: Message) -> Row<'a, Message> {
+    let arrow = |sign, turn| ghost_btn(quiet(sign, HEADING)).on_press(turn);
+    let title = text(year.to_string()).font(FONT_SEMIBOLD).size(TITLE);
+    row![
+        arrow("‹", previous),
+        Space::new().width(10),
+        title.color(TEXT_PRIMARY),
+        Space::new().width(10),
+        arrow("›", next),
+    ]
+    .align_y(Alignment::Center)
+}
+
+/// One of many answers of which one is chosen; they share the width of the page.
+pub(crate) fn tab<'a>(
+    label: impl IntoFragment<'a>,
+    is_on: bool,
+    press: Message,
+) -> Button<'a, Message> {
+    toggle_of(text(label).align_x(Alignment::Center), 5.0, is_on, press)
+        .padding([4, 6])
+        .width(Length::Fill)
+}
+
+fn toggle_of(label: Text<'_>, radius: f32, is_on: bool, press: Message) -> Button<'_, Message> {
+    button(label.font(FONT_MEDIUM).size(SMALL))
+        .style(move |_, _| {
+            if is_on {
+                toggle_active_style(radius)
+            } else {
+                toggle_inactive_style(radius)
+            }
+        })
+        .on_press(press)
+}
+
+fn quiet<'a>(label: impl IntoFragment<'a>, size: f32) -> Text<'a> {
+    text(label).font(FONT_MEDIUM).size(size).color(TEXT_MUTED)
+}
+
+/// A button that is seen only under the pointer.
+fn ghost_btn(label: Text<'_>) -> Button<'_, Message> {
+    button(label).style(ghost_btn_style).padding([4, 10])
+}
+
+pub(crate) fn input_style(theme: &iced::Theme, status: text_input::Status) -> text_input::Style {
+    let palette = theme.extended_palette();
+    let base = text_input::default(theme, status);
+    text_input::Style {
+        background: iced::Background::Color(BACKGROUND),
+        border: Border {
+            color: if matches!(status, text_input::Status::Focused { .. }) {
+                ACCENT
+            } else {
+                palette.background.strong.color
+            },
+            width: 1.5,
+            radius: 8.0.into(),
+        },
+        value: base.value,
+        placeholder: base.placeholder,
+        selection: base.selection,
+        icon: base.icon,
+    }
+}
+
+pub(crate) fn accent_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+    let alpha = match status {
+        button::Status::Hovered => 0.85,
+        button::Status::Pressed => 0.7,
+        _ => 1.0,
+    };
+    button::Style {
+        background: Some(iced::Background::Color(with_alpha(ACCENT, alpha))),
+        text_color: Color::WHITE,
+        border: Border {
+            radius: 8.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+pub(crate) fn ghost_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+    button::Style {
+        background: Some(iced::Background::Color(match status {
+            button::Status::Hovered => Color {
+                r: SURFACE_RAISED.r + 0.04,
+                g: SURFACE_RAISED.g + 0.04,
+                b: SURFACE_RAISED.b + 0.04,
+                a: 1.0,
+            },
+            _ => Color::TRANSPARENT,
+        })),
+        text_color: TEXT_MUTED,
+        border: Border {
+            radius: 6.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+pub(crate) fn outline_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+    let hovered = matches!(status, button::Status::Hovered);
+    button::Style {
+        background: Some(iced::Background::Color(if hovered {
+            Color {
+                r: SURFACE_RAISED.r + 0.03,
+                g: SURFACE_RAISED.g + 0.03,
+                b: SURFACE_RAISED.b + 0.03,
+                a: 1.0,
+            }
+        } else {
+            Color::TRANSPARENT
+        })),
+        text_color: TEXT_MUTED,
+        border: Border {
+            color: SURFACE_RAISED,
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+pub(crate) fn toggle_active_style(radius: f32) -> button::Style {
+    button::Style {
+        background: Some(iced::Background::Color(ACCENT)),
+        text_color: Color::WHITE,
+        border: Border {
+            radius: radius.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+pub(crate) fn toggle_inactive_style(radius: f32) -> button::Style {
+    button::Style {
+        background: Some(iced::Background::Color(SURFACE_RAISED)),
+        text_color: TEXT_MUTED,
+        border: Border {
+            radius: radius.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}

@@ -8,6 +8,7 @@ mod day_check;
 pub(crate) mod day_view;
 mod delete_question;
 mod extra_vacation_view;
+mod kit;
 mod member_card_view;
 mod pensum_view;
 mod project_picker;
@@ -25,133 +26,24 @@ pub(crate) mod update_channel_view;
 mod vacation_tasks_view;
 pub(crate) mod vacation_view;
 
+pub(crate) use kit::{
+    accent_btn_style, caption, card_style, card_style_bordered, field_label, ghost_btn_style,
+    input_style, list_row_style, outline_btn_style, raised_container_style, section_heading,
+    stat_chip, toggle_active_style, toggle_inactive_style,
+};
 pub(crate) use theme::{
-    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, SUCCESS, SURFACE,
-    SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING,
+    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, FORM_FIELD_GAP, ITEM_GAP,
+    LINE_GAP, LIST_ROW_SPACING, PAGE_PADDING, PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE,
+    SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, with_alpha,
 };
 
 use amount::balance_color;
-use iced::widget::{Space, button, column, container, row, stack, text, text_input};
-use iced::{Alignment, Border, Color, Element, Length, Padding};
+use iced::widget::{Space, button, container, row, stack, text};
+use iced::{Alignment, Border, Color, Element, Length};
 
 use crate::app::Message;
 
-// ── Layout constants ────────────────────────────────────────────────────────
-
-/// Page padding with 0 on the bottom: for pages whose last element is not a card/row
-/// that could touch the window edge (otherwise use `PAGE_PADDING_END`).
-pub(crate) const PAGE_PADDING: Padding = Padding {
-    top: 12.0,
-    right: 12.0,
-    bottom: 0.0,
-    left: 12.0,
-};
-/// Page padding for a page whose content ends the scroll area: the bottom
-/// keeps the last block off the window edge.
-pub(crate) const PAGE_PADDING_END: Padding = Padding {
-    bottom: 12.0,
-    ..PAGE_PADDING
-};
-/// Standard section gap between major content blocks.
-pub(crate) const SECTION_GAP: f32 = 12.0;
-/// Standard gap between list rows.
-pub(crate) const LIST_ROW_SPACING: f32 = 4.0;
-/// Spacing between a field label and its input in paired `column![label, input]` patterns.
-pub(crate) const FORM_FIELD_GAP: f32 = 4.0;
-
-// ── Shared style functions ────────────────────────────────────────────────────
-
-/// Return `c` with its alpha channel replaced by `a`.
-pub(crate) fn with_alpha(c: Color, a: f32) -> Color {
-    Color { a, ..c }
-}
-
-pub(crate) fn field_label<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    text(label)
-        .font(FONT_MEDIUM)
-        .size(12)
-        .color(TEXT_MUTED)
-        .into()
-}
-
-pub(crate) fn caption<'a>(content: impl std::fmt::Display) -> iced::widget::Text<'a> {
-    text(content.to_string())
-        .font(FONT_REGULAR)
-        .size(12)
-        .color(TEXT_MUTED)
-}
-
-/// Standard `SURFACE_RAISED` container background with the given corner radius.
-pub(crate) fn raised_container_style(radius: f32) -> container::Style {
-    container::Style {
-        background: Some(iced::Background::Color(SURFACE_RAISED)),
-        border: Border {
-            radius: radius.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
-pub(crate) fn input_style(theme: &iced::Theme, status: text_input::Status) -> text_input::Style {
-    let palette = theme.extended_palette();
-    let base = text_input::default(theme, status);
-    text_input::Style {
-        background: iced::Background::Color(BACKGROUND),
-        border: Border {
-            color: if matches!(status, text_input::Status::Focused { .. }) {
-                ACCENT
-            } else {
-                palette.background.strong.color
-            },
-            width: 1.5,
-            radius: 8.0.into(),
-        },
-        value: base.value,
-        placeholder: base.placeholder,
-        selection: base.selection,
-        icon: base.icon,
-    }
-}
-
-pub(crate) fn accent_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
-    let alpha = match status {
-        button::Status::Hovered => 0.85,
-        button::Status::Pressed => 0.7,
-        _ => 1.0,
-    };
-    button::Style {
-        background: Some(iced::Background::Color(with_alpha(ACCENT, alpha))),
-        text_color: Color::WHITE,
-        border: Border {
-            radius: 8.0.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
 // ── Shared widgets ────────────────────────────────────────────────────────────
-
-pub(crate) fn ghost_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
-    button::Style {
-        background: Some(iced::Background::Color(match status {
-            button::Status::Hovered => Color {
-                r: SURFACE_RAISED.r + 0.04,
-                g: SURFACE_RAISED.g + 0.04,
-                b: SURFACE_RAISED.b + 0.04,
-                a: 1.0,
-            },
-            _ => Color::TRANSPARENT,
-        })),
-        text_color: TEXT_MUTED,
-        border: Border {
-            radius: 6.0.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
 
 /// Completely transparent button — no border, no bg, no padding side-effects.
 pub(crate) fn plain_btn_style(_: &iced::Theme, _: button::Status) -> button::Style {
@@ -458,29 +350,6 @@ pub(crate) fn suggestion_btn_style(_: &iced::Theme, status: button::Status) -> b
 
 // ── Shared button styles ─────────────────────────────────────────────────────
 
-pub(crate) fn outline_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
-    let hovered = matches!(status, button::Status::Hovered);
-    button::Style {
-        background: Some(iced::Background::Color(if hovered {
-            Color {
-                r: SURFACE_RAISED.r + 0.03,
-                g: SURFACE_RAISED.g + 0.03,
-                b: SURFACE_RAISED.b + 0.03,
-                a: 1.0,
-            }
-        } else {
-            Color::TRANSPARENT
-        })),
-        text_color: TEXT_MUTED,
-        border: Border {
-            color: SURFACE_RAISED,
-            width: 1.0,
-            radius: 6.0.into(),
-        },
-        ..Default::default()
-    }
-}
-
 pub(crate) fn danger_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     let alpha = match status {
         button::Status::Hovered => 0.85,
@@ -498,31 +367,8 @@ pub(crate) fn danger_btn_style(_: &iced::Theme, status: button::Status) -> butto
     }
 }
 
-pub(crate) fn toggle_active_style(radius: f32) -> button::Style {
-    button::Style {
-        background: Some(iced::Background::Color(ACCENT)),
-        text_color: Color::WHITE,
-        border: Border {
-            radius: radius.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
-pub(crate) fn toggle_inactive_style(radius: f32) -> button::Style {
-    button::Style {
-        background: Some(iced::Background::Color(SURFACE_RAISED)),
-        text_color: TEXT_MUTED,
-        border: Border {
-            radius: radius.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
 // ── Button factories ─────────────────────────────────────────────────────────
+// For the pages that do not take their controls from `kit` yet.
 
 /// Regular primary — `FONT_SEMIBOLD` 13, white on accent, padding [8, 18].
 pub(crate) fn primary_btn<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
@@ -601,15 +447,6 @@ fn on_card(button: button::Button<'_, Message>) -> button::Button<'_, Message> {
     })
 }
 
-/// Section heading — `FONT_SEMIBOLD` 14, `TEXT_PRIMARY`.
-pub(crate) fn section_heading<'a>(title: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    text(title)
-        .font(FONT_SEMIBOLD)
-        .size(14)
-        .color(TEXT_PRIMARY)
-        .into()
-}
-
 /// Suggestion dropdown container style — SURFACE bg, 8px radius, 1px border.
 pub(crate) fn dropdown_container_style(_: &iced::Theme) -> container::Style {
     container::Style {
@@ -623,34 +460,6 @@ pub(crate) fn dropdown_container_style(_: &iced::Theme) -> container::Style {
                 a: 1.0,
             },
             width: 1.0,
-        },
-        ..Default::default()
-    }
-}
-
-/// Card container style — `SURFACE_RAISED` bg, rounded.
-///
-/// Nothing has a shadow: without a graphics card it is drawn wrongly
-/// (`tests/software_renderer.rs`).
-pub(crate) fn card_style(_: &iced::Theme) -> container::Style {
-    container::Style {
-        background: Some(iced::Background::Color(SURFACE_RAISED)),
-        border: Border {
-            radius: 10.0.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
-/// Card style with an additional coloured border — used for highlighted form cards.
-pub(crate) fn card_style_bordered(border_color: Color) -> container::Style {
-    container::Style {
-        background: Some(iced::Background::Color(SURFACE_RAISED)),
-        border: Border {
-            color: border_color,
-            width: 1.0,
-            radius: 10.0.into(),
         },
         ..Default::default()
     }
@@ -681,42 +490,6 @@ pub(crate) fn strip_style(_: &iced::Theme) -> container::Style {
         },
         ..Default::default()
     }
-}
-
-/// List row container style — `SURFACE_RAISED` bg, 8px radius.
-pub(crate) fn list_row_style(_: &iced::Theme) -> container::Style {
-    container::Style {
-        background: Some(iced::Background::Color(SURFACE_RAISED)),
-        border: Border {
-            radius: 8.0.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
-// ── Shared widget builders ───────────────────────────────────────────────────
-
-/// A compact stats chip with a coloured value, subtitle, and muted label.
-pub(crate) fn stat_chip(
-    label: &str,
-    value: String,
-    subtitle: String,
-    color: Color,
-) -> Element<'_, Message> {
-    container(
-        column![
-            text(value).font(FONT_SEMIBOLD).size(20).color(color),
-            text(subtitle).font(FONT_REGULAR).size(12).color(color),
-            caption(label),
-        ]
-        .spacing(2)
-        .align_x(Alignment::Center),
-    )
-    .style(|_| raised_container_style(8.0))
-    .padding([10, 16])
-    .center_x(Length::Fill)
-    .into()
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
