@@ -95,7 +95,7 @@ fn date_header(state: &EasyHarvest) -> Element<'_, Message> {
     .padding([0, 0])
     .on_press(Message::Nav(NavMsg::DatePickerToggle));
 
-    let date_label: Element<Message> = column![date_btn, today_link].spacing(1).into();
+    let date_label: Element<Message> = column![date_btn, today_link].spacing(2).into();
 
     let prev_btn: Element<Message> = nav_arrow_btn("‹")
         .on_press(Message::Nav(NavMsg::DatePrev))
@@ -203,7 +203,7 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
             // The tick is the daily target, where more than that is worked.
             progress_bar_with_marker(share_of_target(booked), color, share_of_target(expected), 6)
         ]
-        .spacing(6),
+        .spacing(8),
     )
     .style(super::strip_style)
     .padding([8, 12])
@@ -283,16 +283,16 @@ fn work_day_strip(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     // Status row: dot + phase + [timeline] + [Edit] + controls
     let status_row: Element<Message> = row![
         dot,
-        Space::new().width(7).height(7),
+        Space::new().width(8).height(8),
         text(phase_label)
             .font(FONT_MEDIUM)
             .size(12)
             .color(phase_color),
         Space::new().width(Length::Fill),
         timeline,
-        Space::new().width(6).height(6),
+        Space::new().width(8).height(8),
         edit_btn,
-        Space::new().width(10).height(10),
+        Space::new().width(8).height(8),
         controls,
     ]
     .align_y(Alignment::Center)
@@ -318,7 +318,7 @@ fn work_day_controls<'a>(
     if in_edit {
         let buttons = row![
             wd_secondary_btn("Cancel", Message::WorkDay(WorkDayMsg::EditCancel)),
-            Space::new().width(6).height(6),
+            Space::new().width(8).height(8),
             wd_primary_btn("Save", SUCCESS, Message::WorkDay(WorkDayMsg::EditSave)),
         ]
         .align_y(Alignment::Center);
@@ -330,7 +330,7 @@ fn work_day_controls<'a>(
             }
             WorkPhase::Working => row![
                 wd_secondary_btn("Start Break", Message::WorkDay(WorkDayMsg::StartBreak)),
-                Space::new().width(6).height(6),
+                Space::new().width(8).height(8),
                 wd_primary_btn("End Day", DANGER, Message::WorkDay(WorkDayMsg::End)),
             ]
             .align_y(Alignment::Center)
@@ -422,7 +422,7 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
             .width(58)
             .style(super::input_style),
     ]
-    .spacing(6)
+    .spacing(8)
     .align_y(Alignment::Center)
     .into();
 
@@ -454,7 +454,7 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
                 .style(super::input_style),
             del_btn,
         ]
-        .spacing(6)
+        .spacing(8)
         .align_y(Alignment::Center)
         .into();
         rows.push(row_el);
@@ -471,80 +471,97 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
             .width(58)
             .style(super::input_style),
     ]
-    .spacing(6)
+    .spacing(8)
     .align_y(Alignment::Center)
     .into();
     rows.push(end_row);
 
     // + Add Break button
-    let add_break_btn: Element<Message> =
-        button(text("+ Add Break").font(FONT_MEDIUM).size(12).color(ACCENT))
-            .on_press(Message::WorkDay(WorkDayMsg::BreakAdd))
-            .padding([3, 8])
-            .style(|_, status| button::Style {
-                background: Some(iced::Background::Color(match status {
-                    button::Status::Hovered => with_alpha(ACCENT, 0.1),
-                    _ => Color::TRANSPARENT,
-                })),
-                text_color: ACCENT,
-                border: iced::Border {
-                    color: with_alpha(ACCENT, 0.4),
-                    width: 1.0,
-                    radius: 4.0.into(),
-                },
-                ..Default::default()
-            })
-            .into();
+    let add_break_btn: Element<Message> = button(
+        text("+ Add Break")
+            .font(FONT_MEDIUM)
+            .size(12)
+            .line_height(CONTROL_LINE)
+            .color(ACCENT),
+    )
+    .on_press(Message::WorkDay(WorkDayMsg::BreakAdd))
+    .padding([2, 8])
+    .style(|_, status| button::Style {
+        background: Some(iced::Background::Color(match status {
+            button::Status::Hovered => with_alpha(ACCENT, 0.1),
+            _ => Color::TRANSPARENT,
+        })),
+        text_color: ACCENT,
+        border: iced::Border {
+            color: with_alpha(ACCENT, 0.4),
+            width: 1.0,
+            radius: 4.0.into(),
+        },
+        ..Default::default()
+    })
+    .into();
     rows.push(add_break_btn);
 
-    column![Space::new().height(6), column(rows).spacing(5),]
+    column![Space::new().height(8), column(rows).spacing(4),]
         .spacing(0)
         .into()
 }
 
 fn wd_primary_btn(label: &'static str, color: Color, msg: Message) -> Element<'static, Message> {
-    button(text(label).font(FONT_SEMIBOLD).size(12).color(Color::WHITE))
-        .style(move |_, status| {
-            let alpha = match status {
-                button::Status::Hovered => 0.85,
-                button::Status::Pressed => 0.70,
-                _ => 1.0,
-            };
-            button::Style {
-                background: Some(iced::Background::Color(Color { a: alpha, ..color })),
-                text_color: Color::WHITE,
-                border: iced::Border {
-                    radius: 6.0.into(),
-                    ..Default::default()
-                },
+    button(
+        text(label)
+            .font(FONT_SEMIBOLD)
+            .size(12)
+            .line_height(CONTROL_LINE)
+            .color(Color::WHITE),
+    )
+    .style(move |_, status| {
+        let alpha = match status {
+            button::Status::Hovered => 0.85,
+            button::Status::Pressed => 0.70,
+            _ => 1.0,
+        };
+        button::Style {
+            background: Some(iced::Background::Color(Color { a: alpha, ..color })),
+            text_color: Color::WHITE,
+            border: iced::Border {
+                radius: 6.0.into(),
                 ..Default::default()
-            }
-        })
-        .padding([5, 12])
-        .on_press(msg)
-        .into()
+            },
+            ..Default::default()
+        }
+    })
+    .padding([4, 12])
+    .on_press(msg)
+    .into()
 }
 
 fn wd_secondary_btn(label: &'static str, msg: Message) -> Element<'static, Message> {
-    button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_PRIMARY))
-        .style(|_, status| {
-            let bg = match status {
-                button::Status::Hovered => SURFACE_HOVER,
-                _ => SURFACE_RAISED,
-            };
-            button::Style {
-                background: Some(iced::Background::Color(bg)),
-                text_color: TEXT_PRIMARY,
-                border: iced::Border {
-                    radius: 6.0.into(),
-                    ..Default::default()
-                },
+    button(
+        text(label)
+            .font(FONT_MEDIUM)
+            .size(12)
+            .line_height(CONTROL_LINE)
+            .color(TEXT_PRIMARY),
+    )
+    .style(|_, status| {
+        let bg = match status {
+            button::Status::Hovered => SURFACE_HOVER,
+            _ => SURFACE_RAISED,
+        };
+        button::Style {
+            background: Some(iced::Background::Color(bg)),
+            text_color: TEXT_PRIMARY,
+            border: iced::Border {
+                radius: 6.0.into(),
                 ..Default::default()
-            }
-        })
-        .padding([5, 10])
-        .on_press(msg)
-        .into()
+            },
+            ..Default::default()
+        }
+    })
+    .padding([4, 12])
+    .on_press(msg)
+    .into()
 }
 
 // ── Entry list ────────────────────────────────────────────────────────────────
@@ -591,7 +608,7 @@ fn entry_list(state: &EasyHarvest) -> Element<'_, Message> {
                 .size(12)
                 .color(super::with_alpha(TEXT_MUTED, 0.6)),
             ]
-            .spacing(6)
+            .spacing(8)
             .align_x(Alignment::Center),
         )
         .padding([40, 0])
@@ -601,14 +618,9 @@ fn entry_list(state: &EasyHarvest) -> Element<'_, Message> {
     } else {
         let rows: Vec<Element<Message>> =
             state.entries.iter().map(|e| entry_row(state, e)).collect();
-        scrollable(
-            column(rows)
-                .spacing(LIST_ROW_SPACING)
-                .width(Length::Fill)
-                .padding([0, 2]),
-        )
-        .height(Length::Fill)
-        .into()
+        scrollable(column(rows).spacing(LIST_ROW_SPACING).width(Length::Fill))
+            .height(Length::Fill)
+            .into()
     };
 
     container(column![header, entries].spacing(0))
@@ -827,9 +839,9 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
                 heading,
                 // What comes and goes above a field is one part with its label, so that the
                 // field keeps its focus.
-                column![templates_section, project_label].spacing(6),
+                column![templates_section, project_label].spacing(8),
                 project_input,
-                column![suggestion_list, budget_preview_view(state, form), hours].spacing(6),
+                column![suggestion_list, budget_preview_view(state, form), hours].spacing(8),
                 hours_input,
                 notes_label,
                 notes_input,
@@ -843,7 +855,7 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
                 .spacing(8),
                 super::day_check::view(state, form),
             ]
-            .spacing(6),
+            .spacing(8),
         )
         .padding(12)
         .width(Length::Fill),
@@ -863,19 +875,25 @@ fn template_chips<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Option<Elemen
         .enumerate()
         .map(|(idx, tpl)| {
             let label = tpl.label.clone();
-            button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_PRIMARY))
-                .style(|_, status| button::Style {
-                    background: Some(iced::Background::Color(match status {
-                        button::Status::Hovered => with_alpha(ACCENT, 0.1),
-                        _ => SURFACE_RAISED,
-                    })),
-                    text_color: TEXT_PRIMARY,
-                    border: template_chip_border(),
-                    ..Default::default()
-                })
-                .padding([5, 10])
-                .on_press(Message::Entry(Box::new(EntryMsg::TemplateApply(idx))))
-                .into()
+            button(
+                text(label)
+                    .font(FONT_MEDIUM)
+                    .size(12)
+                    .line_height(CONTROL_LINE)
+                    .color(TEXT_PRIMARY),
+            )
+            .style(|_, status| button::Style {
+                background: Some(iced::Background::Color(match status {
+                    button::Status::Hovered => with_alpha(ACCENT, 0.1),
+                    _ => SURFACE_RAISED,
+                })),
+                text_color: TEXT_PRIMARY,
+                border: template_chip_border(),
+                ..Default::default()
+            })
+            .padding([4, 10])
+            .on_press(Message::Entry(Box::new(EntryMsg::TemplateApply(idx))))
+            .into()
         })
         .collect();
 
@@ -890,7 +908,8 @@ fn template_chips<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Option<Elemen
             )
             .font(FONT_MEDIUM)
             .size(12)
-            .padding([5, 10])
+            .line_height(CONTROL_LINE)
+            .padding([4, 10])
             .width(Length::Fixed(150.0))
             .input_style(|_, status| text_input::Style {
                 background: iced::Background::Color(match status {
@@ -958,7 +977,7 @@ fn project_suggestions<'a>(
         .collect();
 
     let list = container(
-        scrollable(column(items).spacing(1))
+        scrollable(column(items).spacing(2))
             .direction(scrollable::Direction::Vertical(
                 scrollable::Scrollbar::new().width(4).scroller_width(4),
             ))
@@ -1076,8 +1095,8 @@ fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
         })
         .collect();
 
-    let weeks = column(week_rows).spacing(3);
-    let grid = column![header, row(dow_cells), weeks].spacing(6);
+    let weeks = column(week_rows).spacing(2);
+    let grid = column![header, row(dow_cells), weeks].spacing(8);
 
     container(grid)
         .style(|_| container::Style {
@@ -1257,7 +1276,7 @@ fn budget_preview_view<'a>(
             .color(DANGER),
         );
     }
-    Some(container(col).padding([4, 2]).into())
+    Some(container(col).padding([4, 0]).into())
 }
 
 #[cfg(test)]

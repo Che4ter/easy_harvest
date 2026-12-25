@@ -30,6 +30,6 @@ pub(super) fn view(state: &EasyHarvest) -> Option<Element<'_, Message>> {
         .align_y(Alignment::Center),
     )
     .width(Length::Fill)
-    .padding([6, 12]);
+    .padding([8, 12]);
     Some(notice.into())
 }
