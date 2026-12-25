@@ -118,10 +118,8 @@ fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
     }
 }
 
-fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
-    let Some(months) = &state.month_summaries else {
-        return Space::new().into();
-    };
+fn build_monthly_breakdown(state: &EasyHarvest) -> Option<Element<'_, Message>> {
+    let months = state.month_summaries.as_ref()?;
 
     let header = breakdown_header();
 
@@ -151,10 +149,10 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
         .collect();
 
     if rows.is_empty() {
-        return Space::new().into();
+        return None;
     }
 
-    container(
+    let table = container(
         column![
             section_heading("Monthly Breakdown"),
             header,
@@ -165,8 +163,8 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Element<'_, Message> {
     )
     .style(card_style)
     .padding(12)
-    .width(Length::Fill)
-    .into()
+    .width(Length::Fill);
+    Some(table.into())
 }
 
 /// Builds the column header row of the monthly breakdown table.
@@ -335,15 +333,10 @@ fn adjustment_row<'a>(state: &EasyHarvest, adj: &'a OvertimeAdjustment) -> Eleme
 }
 
 fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
-    let error_el: Element<Message> = if let Some(err) = &form.error {
-        text(err.clone())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(DANGER)
-            .into()
-    } else {
-        Space::new().into()
-    };
+    let error_el = form
+        .error
+        .as_ref()
+        .map(|err| text(err.clone()).font(FONT_REGULAR).size(12).color(DANGER));
 
     container(
         column![
