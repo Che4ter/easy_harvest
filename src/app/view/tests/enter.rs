@@ -26,6 +26,8 @@ fn opened(dir: &std::path::Path, page: Page, messages: Vec<Message>) -> EasyHarv
     for message in messages {
         drop(app.update(message));
     }
+    // After the messages: a typed token puts the account field away again.
+    app.connect.needs_account_id = true;
     app
 }
 
@@ -144,6 +146,13 @@ fn page_forms() -> Vec<Form> {
 fn settings_forms() -> Vec<Form> {
     let settings = Message::Settings;
     vec![
+        // The token is secret: its field shows a dot for each letter.
+        form(
+            Page::Settings,
+            connecting(),
+            &["••••", "4711"],
+            |m| matches!(m, Message::Connect(ConnectMsg::Submit)),
+        ),
         form(
             Page::Settings,
             [
@@ -352,21 +361,27 @@ async fn enter_does_nothing_in_a_search_or_filter_field() {
 /// Enter is the button: where that one is switched off or not there, it does nothing.
 #[tokio::test]
 async fn enter_does_nothing_where_the_button_is_off() {
-    type Case = (&'static str, Page, Vec<Message>, fn(&mut EasyHarvest));
+    type Case = (
+        &'static [&'static str],
+        Page,
+        Vec<Message>,
+        fn(&mut EasyHarvest),
+    );
     let cases: [Case; 4] = [
         (
-            "11.11.2025",
+            &["11.11.2025", "12.11.2025"],
             Page::Vacation,
             [
                 VacationMsg::ShowForm,
                 VacationMsg::FromChanged("11.11.2025".into()),
+                VacationMsg::ToChanged("12.11.2025".into()),
             ]
             .map(Message::Vacation)
             .into(),
             |app| app.vacation.form.as_mut().unwrap().submitting = true,
         ),
         (
-            "cake",
+            &["cake"],
             Page::Day,
             vec![entry_msg(EntryMsg::NotesChanged("cake".into()))],
             |app| {
@@ -375,25 +390,32 @@ async fn enter_does_nothing_where_the_button_is_off() {
                 app.entry_form = Some(form);
             },
         ),
-        ("4711", Page::Settings, connecting(), |app| {
-            app.connect.connecting = true;
-        }),
-        ("4711", Page::Settings, connecting(), |app| {
-            app.connect.choices = vec![account()];
-        }),
+        (
+            &["••••", "4711"],
+            Page::Settings,
+            connecting(),
+            |app| {
+                app.connect.connecting = true;
+            },
+        ),
+        (
+            &["••••", "4711"],
+            Page::Settings,
+            connecting(),
+            |app| {
+                app.connect.choices = vec![account()];
+            },
+        ),
     ];
     let mut said_all = Vec::new();
-    for (field, page, messages, switch_off) in cases {
+    for (fields, page, messages, switch_off) in cases {
         let dir = tempfile::tempdir().unwrap();
-        let mut app = opened(dir.path(), page.clone(), Vec::new());
-        for message in messages {
-            drop(app.update(message));
-        }
-        // After the token, which puts the account field away again.
-        app.connect.needs_account_id = true;
+        let mut app = opened(dir.path(), page.clone(), messages);
         switch_off(&mut app);
-        let said = entered(&app, field).await;
-        said_all.extend((!said.is_empty()).then(|| format!("{page:?}, {field}: {said:?}")));
+        for field in fields {
+            let said = entered(&app, field).await;
+            said_all.extend((!said.is_empty()).then(|| format!("{page:?}, {field}: {said:?}")));
+        }
     }
     assert!(said_all.is_empty(), "{}", said_all.join("\n"));
 }

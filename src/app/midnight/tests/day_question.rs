@@ -113,6 +113,15 @@ async fn leaving_the_day_page_closes_the_question() {
 }
 
 #[tokio::test]
+async fn another_day_has_no_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = day_page(dir.path(), false);
+    click(&mut app, "Delete").await;
+    drop(app.update(Message::Nav(NavMsg::DatePrev)));
+    assert!(app.pensum.question.is_none());
+}
+
+#[tokio::test]
 async fn confirm_answers_the_question() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = day_page(dir.path(), false);
