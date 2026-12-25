@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::banner::Notice;
+use crate::app::drawn::said_by;
 
 /// How the history of a folder that had one cannot be used.
 pub(super) const WAYS: [&str; 3] = ["missing", "damaged", "unreadable"];
@@ -481,6 +482,17 @@ fn the_page_that_shows_the_notice_has_no_banner_with_it() {
     // It is not on any other page.
     app.page = Page::Stats;
     assert!(app.banner_text().unwrap().contains(HISTORY_UNUSABLE));
+}
+
+/// Its form would ask for vacation days, and those are not known.
+#[tokio::test]
+async fn a_typed_carryover_cannot_be_edited() {
+    let dir = folder("missing");
+    let mut app = started(dir.path());
+    app.page = Page::Settings;
+    let texts = shown(&app).await;
+    assert_eq!(texts.iter().filter(|text| *text == "Edit").count(), 1);
+    assert!(said_by(&app, "Edit").await.is_empty());
 }
 
 #[test]

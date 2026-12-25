@@ -1,5 +1,6 @@
 //! The buttons that open a form.
 
+use super::focus::entry_form;
 use super::not_loaded;
 use crate::app::drawn::{double_click, draw, said_by, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, answer_to, connected};
@@ -65,6 +66,20 @@ async fn the_buttons_of_a_running_vacation_booking_are_switched_off() {
     }
     app.vacation.form.as_mut().unwrap().submitting = true;
     for label in ["Adding…", "Cancel"] {
+        assert!(said_by(&app, label).await.is_empty(), "{label}");
+    }
+}
+
+#[tokio::test]
+async fn the_buttons_of_an_entry_that_is_being_saved_are_switched_off() {
+    const BUTTONS: [&str; 3] = ["Cancel", "▶  Start Timer", "Add Entry"];
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = entry_form(dir.path(), true);
+    for label in BUTTONS {
+        assert_eq!(said_by(&app, label).await.len(), 1, "{label}");
+    }
+    app.entry_form.as_mut().unwrap().submitting = true;
+    for label in BUTTONS {
         assert!(said_by(&app, label).await.is_empty(), "{label}");
     }
 }
