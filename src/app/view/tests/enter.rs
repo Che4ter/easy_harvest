@@ -6,9 +6,10 @@ use crate::app::drawn::{enter_in, press_in};
 use crate::app::harvest_stub::entry_msg;
 use crate::app::tests::team_member;
 use crate::app::{
-    BookingsMsg, EntryMsg, PensumMsg, ProjectTrackingMsg, SettingsMsg, StatsMsg, VacationMsg,
-    WorkDayMsg,
+    BookingsMsg, EntryForm, EntryMsg, PensumMsg, ProjectTrackingMsg, SettingsMsg, StatsMsg,
+    VacationMsg, WorkDayMsg,
 };
+use easy_harvest_core::secret::ApiToken;
 use iced::keyboard::Key;
 use iced::keyboard::key::Code;
 
@@ -348,18 +349,66 @@ async fn enter_does_nothing_in_a_search_or_filter_field() {
     }
 }
 
-/// Enter is the button: where that one is switched off, it does nothing.
+/// Enter is the button: where that one is switched off or not there, it does nothing.
 #[tokio::test]
-async fn enter_does_nothing_while_a_vacation_is_booked() {
-    let dir = tempfile::tempdir().unwrap();
-    let typed = [
-        VacationMsg::ShowForm,
-        VacationMsg::FromChanged("11.11.2025".into()),
+async fn enter_does_nothing_where_the_button_is_off() {
+    type Case = (&'static str, Page, Vec<Message>, fn(&mut EasyHarvest));
+    let cases: [Case; 4] = [
+        (
+            "11.11.2025",
+            Page::Vacation,
+            [
+                VacationMsg::ShowForm,
+                VacationMsg::FromChanged("11.11.2025".into()),
+            ]
+            .map(Message::Vacation)
+            .into(),
+            |app| app.vacation.form.as_mut().unwrap().submitting = true,
+        ),
+        (
+            "cake",
+            Page::Day,
+            vec![entry_msg(EntryMsg::NotesChanged("cake".into()))],
+            |app| {
+                let mut form = EntryForm::new();
+                (form.notes_input, form.submitting) = ("cake".into(), true);
+                app.entry_form = Some(form);
+            },
+        ),
+        ("4711", Page::Settings, connecting(), |app| {
+            app.connect.connecting = true;
+        }),
+        ("4711", Page::Settings, connecting(), |app| {
+            app.connect.choices = vec![account()];
+        }),
     ];
-    let typed = typed.map(Message::Vacation).into();
-    let mut app = opened(dir.path(), Page::Vacation, typed);
-    app.vacation.form.as_mut().unwrap().submitting = true;
-    assert!(entered(&app, "11.11.2025").await.is_empty());
+    let mut said_all = Vec::new();
+    for (field, page, messages, switch_off) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = opened(dir.path(), page.clone(), Vec::new());
+        for message in messages {
+            drop(app.update(message));
+        }
+        // After the token, which puts the account field away again.
+        app.connect.needs_account_id = true;
+        switch_off(&mut app);
+        let said = entered(&app, field).await;
+        said_all.extend((!said.is_empty()).then(|| format!("{page:?}, {field}: {said:?}")));
+    }
+    assert!(said_all.is_empty(), "{}", said_all.join("\n"));
+}
+
+fn connecting() -> Vec<Message> {
+    let token = ConnectMsg::TokenChanged(ApiToken::new("cake"));
+    let account = ConnectMsg::AccountChanged("4711".into());
+    [token, account].map(Message::Connect).into()
+}
+
+fn account() -> easy_harvest_harvest::accounts::HarvestAccount {
+    easy_harvest_harvest::accounts::HarvestAccount {
+        id: 1,
+        name: "Aperture".into(),
+    }
 }
 
 fn bookings(msg: BookingsMsg) -> Message {

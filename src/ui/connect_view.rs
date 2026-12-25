@@ -10,7 +10,7 @@ use super::kit::{
 };
 use super::setup_view::main_button;
 use super::theme::{DANGER, FORM_FIELD_GAP, ITEM_GAP, LINE_GAP, SECTION_GAP, SUCCESS, with_alpha};
-use crate::app::{ConnectMsg, EasyHarvest, Message, SettingsMsg, TOKEN_INPUT_ID};
+use crate::app::{ConnectForm, ConnectMsg, EasyHarvest, Message, SettingsMsg, TOKEN_INPUT_ID};
 
 /// The steps to the token and its field, and below it what is asked or wrong. The button that
 /// connects is [`connect_button`]: the setup has another one beside it. `note` stands above the
@@ -36,7 +36,7 @@ pub(super) fn form<'a>(
     let form = &state.connect;
     let token = input("Paste your token here…", form.token_input.expose())
         .on_input(|v| Message::Connect(ConnectMsg::TokenChanged(ApiToken::new(v))))
-        .on_submit(Message::Connect(ConnectMsg::Submit))
+        .on_submit_maybe(submit(form))
         .id(iced::widget::Id::new(TOKEN_INPUT_ID))
         .secure(true);
     let error = form.error.as_ref().map(error_line);
@@ -44,7 +44,7 @@ pub(super) fn form<'a>(
         column![note, steps.spacing(ITEM_GAP)].spacing(SECTION_GAP),
         column![token, error].spacing(SECTION_GAP),
         form.needs_account_id
-            .then(|| account_id(&form.account_input)),
+            .then(|| account_id(&form.account_input, submit(form))),
         choices(state),
     ]
     .spacing(SECTION_GAP)
@@ -52,10 +52,10 @@ pub(super) fn form<'a>(
 }
 
 /// The field for the account ID, when the app could not find the account.
-fn account_id(typed: &str) -> Element<'_, Message> {
+fn account_id(typed: &str, submit: Option<Message>) -> Element<'_, Message> {
     let input = input("e.g. 123456", typed)
         .on_input(|v| Message::Connect(ConnectMsg::AccountChanged(v)))
-        .on_submit(Message::Connect(ConnectMsg::Submit));
+        .on_submit_maybe(submit);
     column![field_label("Account ID"), input]
         .spacing(FORM_FIELD_GAP)
         .into()
@@ -80,6 +80,13 @@ fn choices(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     })
 }
 
+/// What "Connect" says, and Enter in the fields: nothing while it connects, and nothing while
+/// the accounts are listed.
+fn submit(form: &ConnectForm) -> Option<Message> {
+    let is_offered = form.choices.is_empty() && !form.connecting;
+    is_offered.then_some(Message::Connect(ConnectMsg::Submit))
+}
+
 /// The button that connects. While the accounts are listed, their buttons do it.
 pub(super) fn connect_button(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let form = &state.connect;
@@ -88,8 +95,7 @@ pub(super) fn connect_button(state: &EasyHarvest) -> Option<Element<'_, Message>
     } else {
         "Connect"
     };
-    let submit = Message::Connect(ConnectMsg::Submit);
-    let button = main_button(label, (!form.connecting).then_some(submit));
+    let button = main_button(label, submit(form));
     form.choices.is_empty().then(|| button.into())
 }
 

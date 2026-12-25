@@ -647,12 +647,15 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
         .on_input(|v| Message::Entry(Box::new(EntryMsg::HoursChanged(v))))
         .on_submit(Message::Entry(Box::new(EntryMsg::FocusNotes)));
 
+    // Nothing while a request is in flight: nothing is sent twice.
+    let submit = (!form.submitting).then(|| Message::Entry(Box::new(EntryMsg::Submit)));
+
     // Notes
     let notes_label = field_label("Notes (optional)");
     let notes_input = large_input("What did you work on?", &form.notes_input)
         .id(iced::widget::Id::new("form_notes"))
         .on_input(|v| Message::Entry(Box::new(EntryMsg::NotesChanged(v))))
-        .on_submit(Message::Entry(Box::new(EntryMsg::Submit)));
+        .on_submit_maybe(submit.clone());
 
     let error = form.error.as_ref().map(error_line);
 
@@ -662,10 +665,7 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
     } else {
         "Add Entry"
     };
-    // omit on_press while a request is in flight — disables the button
-    // and prevents double-submit (same guard as VacationForm::submitting).
-    let submit_btn = large_primary_btn(submit_label)
-        .on_press_maybe((!form.submitting).then(|| Message::Entry(Box::new(EntryMsg::Submit))));
+    let submit_btn = large_primary_btn(submit_label).on_press_maybe(submit);
 
     let cancel_btn = large_quiet_btn("Cancel")
         .on_press_maybe((!form.submitting).then(|| Message::Entry(Box::new(EntryMsg::CancelForm))));
