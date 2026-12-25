@@ -119,7 +119,9 @@ impl EasyHarvest {
                     Person::Own => &lists.settings.carryover,
                     Person::Member(id) => &member(id)?.carryover,
                 };
-                list.get(&year).map(|one| format!("{one:?}"))
+                // The vacation days are typed into the history, which arrives on its own.
+                let days = person().and_then(|person| person.typed_vacation.get(&year));
+                list.get(&year).map(|one| format!("{one:?} {days:?}"))
             }
             ListEntry::Budget(id) => {
                 let list = lists.budgets.budgets_for(self.project_tracking.year);

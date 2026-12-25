@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::harvest_stub::messages;
 use crate::app::project_tracking::EntriesKnown;
+use easy_harvest_core::state::pensum_history::TypedVacation;
 use easy_harvest_core::state::templates::Templates;
 
 /// Another computer changed the entry the open question is about: it is not the one that was asked
@@ -200,4 +201,37 @@ fn a_refused_carryover_shows_their_figures_while_the_history_is_missing() {
     ask(&mut app, &own, 0);
     send(&mut app, (own.delete)(0));
     assert!(!app.settings.carryover.contains_key(&2025));
+}
+
+/// The other computer's typed days are in the history, which can arrive before its settings.
+#[test]
+fn a_carryover_whose_typed_days_another_computer_changed_is_not_deleted() {
+    let [_, _, _, own, ..] = lists();
+    let dir = old_folder();
+    let dir = dir.path();
+    let mut app = opened(dir, &own);
+    ask(&mut app, &own, 0);
+    started(dir)
+        .change_history(|history| {
+            let person = entry_mut(history, Person::Own).unwrap();
+            let typed = TypedVacation {
+                vacation_days: 7.0,
+                holiday_hours: 57.4,
+                overtime_hours: Some(1.0),
+            };
+            person.typed_vacation.insert(2025, typed);
+        })
+        .unwrap();
+    send(&mut app, (own.delete)(0));
+    assert!(app.settings.carryover.contains_key(&2025));
+    let days = |app: &EasyHarvest| {
+        let person = app.person_pensum(Person::Own).unwrap();
+        person
+            .typed_vacation
+            .get(&2025)
+            .map(|one| one.vacation_days)
+    };
+    assert_eq!(days(&app), Some(7.0));
+    assert_eq!(days(&started(dir)), Some(7.0));
+    assert!(app.pensum.question.is_none());
 }
