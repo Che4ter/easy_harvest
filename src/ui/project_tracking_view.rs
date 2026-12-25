@@ -659,15 +659,10 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
         "New Budget"
     };
 
-    let error_el: Element<Message> = if let Some(err) = &form.error {
-        text(err.clone())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(DANGER)
-            .into()
-    } else {
-        Space::new().into()
-    };
+    let error_el = form
+        .error
+        .as_ref()
+        .map(|err| text(err.clone()).font(FONT_REGULAR).size(12).color(DANGER));
 
     let offered = state.offered_projects(&form.project_query, &form.selected_projects);
     let suggestions = project_picker::suggestions(&offered, |id| {
@@ -693,8 +688,9 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
                 .style(input_style)
                 .size(13)
                 .padding([8, 10]),
-            scope_toggle(state, form),
-            field_label("Projects"),
+            // The toggle comes with the team: in one part with the label, so that the search
+            // keeps its focus.
+            column![scope_toggle(state, form), field_label("Projects")].spacing(8),
             text_input("Search projects…", &form.project_query)
                 .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::ProjectQueryChanged(v)))
                 .style(input_style)
@@ -721,7 +717,7 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
 }
 
 /// Budget form: the Me / Me + team toggle, only for team leads who have members.
-fn scope_toggle<'a>(state: &EasyHarvest, form: &BudgetForm) -> Element<'a, Message> {
+fn scope_toggle<'a>(state: &EasyHarvest, form: &BudgetForm) -> Option<Element<'a, Message>> {
     if state.settings.team_lead_mode && !state.team_settings.members.is_empty() {
         let btn = |label: &'static str, scope: BudgetScope| {
             let active = form.scope == scope;
@@ -744,7 +740,7 @@ fn scope_toggle<'a>(state: &EasyHarvest, form: &BudgetForm) -> Element<'a, Messa
                 scope,
             )))
         };
-        column![
+        let toggle = column![
             field_label("Count hours of"),
             row![
                 btn("Me", BudgetScope::Me),
@@ -752,10 +748,10 @@ fn scope_toggle<'a>(state: &EasyHarvest, form: &BudgetForm) -> Element<'a, Messa
             ]
             .spacing(4),
         ]
-        .spacing(8)
-        .into()
+        .spacing(8);
+        Some(toggle.into())
     } else {
-        Space::new().into()
+        None
     }
 }
 
