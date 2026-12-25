@@ -84,13 +84,16 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         None => Space::new().into(),
     };
 
+    // Parts that come with an answer are grouped, so that the fields of both forms keep their
+    // places.
+    let note = super::pensum_view::carryover_note(state, state.shown_person());
+    let figures = column![note, figures].spacing(SECTION_GAP);
+    let own_days = column![figures, form_el, entries].spacing(SECTION_GAP);
+
     scrollable(
         column![
             year_row,
-            super::pensum_view::carryover_note(state, state.shown_person()),
-            figures,
-            form_el,
-            entries,
+            own_days,
             super::extra_vacation_view::year_section(state, year),
         ]
         .spacing(SECTION_GAP)

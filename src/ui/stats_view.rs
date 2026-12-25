@@ -33,18 +33,15 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         let monthly_section = build_monthly_breakdown(state);
         let adjustments_section = build_adjustments_section(state, year);
 
-        let mut sections = column![].spacing(SECTION_GAP);
-        if let Some(note) = super::pensum_view::carryover_note(state, state.shown_person()) {
-            sections = sections.push(note);
-        }
-        sections = sections
-            .push(super::carryover_view::empty_years_note(
-                state,
-                state.shown_person(),
-            ))
-            .push(balance_card)
-            .push(monthly_section)
-            .push(adjustments_section);
+        // One part: what comes with an answer must not move the form of the adjustments.
+        let figures = column![
+            super::pensum_view::carryover_note(state, state.shown_person()),
+            super::carryover_view::empty_years_note(state, state.shown_person()),
+            balance_card,
+            monthly_section,
+        ]
+        .spacing(SECTION_GAP);
+        let sections = column![figures, adjustments_section].spacing(SECTION_GAP);
         scrollable(sections).height(Length::Fill).into()
     };
 

@@ -42,17 +42,13 @@ fn message(msg: BookingsMsg) -> Message {
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let page = &state.bookings;
-    let mut content = column![project_field(state)].spacing(SECTION_GAP);
-    if let Some(offered) = offered_projects(state) {
-        content = content.push(offered);
-    }
     let chips = project_picker::chips(&page.projects, |id| {
         message(BookingsMsg::ProjectRemoved(id))
     });
-    if let Some(chips) = chips {
-        content = content.push(chips);
-    }
-    content = content.push(period_choice(page.period));
+    // One part: the list of projects comes and goes, and the fields below keep their places.
+    let chosen =
+        column![offered_projects(state), chips, period_choice(page.period)].spacing(SECTION_GAP);
+    let mut content = column![project_field(state), chosen].spacing(SECTION_GAP);
     if page.period == Period::FromTo {
         content = content.push(date_fields(page));
     }

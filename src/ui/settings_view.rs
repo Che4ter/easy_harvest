@@ -1,5 +1,5 @@
-use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
-use iced::{Alignment, Element, Length};
+use iced::widget::{Column, Space, button, column, container, row, scrollable, text, text_input};
+use iced::{Alignment, Element, Length, Padding};
 
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
@@ -22,41 +22,37 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         return setup_view::view(state, step);
     }
 
-    let mut sections = column![connect_view::first_section(state)].spacing(SECTION_GAP);
-
+    // Parts that come, go or move are grouped so that the fields of the others keep their places
+    // among their neighbours, and with them their focus.
     // The vacation page sends people here for it.
     let task_missing = state.settings.holiday_task_ids.is_empty();
-    if task_missing {
-        sections = sections.push(vacation_tasks_view::section(state));
-    }
-
     // The banner's "Open in Harvest" button sends people here when no address
     // is saved; keep the field in view instead of buried below the fold.
     let address_missing = state.settings.harvest_web_address.is_none();
-    if address_missing {
-        sections = sections.push(unsubmitted_section(state));
-    }
+    let top = column![
+        slot(connect_view::first_section(state)),
+        slot(task_missing.then(|| vacation_tasks_view::section(state))),
+        slot(address_missing.then(|| unsubmitted_section(state))),
+    ];
 
-    sections = sections.push(
-        column![
-            sync_section(state),
-            profile_section(state),
-            card(pensum_view::pensum_section(state, Person::Own)),
-            carryover_view::carryover_section(state),
-            holidays_section(state),
-        ]
-        .spacing(SECTION_GAP),
-    );
+    let mut own = column![
+        sync_section(state),
+        profile_section(state),
+        card(pensum_view::pensum_section(state, Person::Own)),
+        carryover_view::carryover_section(state),
+        holidays_section(state),
+    ]
+    .spacing(SECTION_GAP);
     if !task_missing {
-        sections = sections.push(vacation_tasks_view::section(state));
+        own = own.push(vacation_tasks_view::section(state));
     }
-    sections = sections.push(templates_view::templates_section(state));
 
+    let mut team = column![templates_view::templates_section(state)].spacing(SECTION_GAP);
     if state.harvest_user_is_admin
         && !state.settings.team_lead_mode
         && !state.settings.admin_hint_dismissed
     {
-        sections = sections.push(admin_hint_section());
+        team = team.push(admin_hint_section());
     }
 
     // Team Lead Mode is an admin feature: only offer the toggle to accounts
@@ -64,18 +60,18 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     // has it turned on (even if their admin status was revoked or hasn't been
     // re-resolved yet) so it's never a one-way switch they can't turn off.
     if state.harvest_user_is_admin || state.settings.team_lead_mode {
-        sections = sections.push(team_lead_mode_section(state));
+        team = team.push(team_lead_mode_section(state));
     }
 
     if state.settings.team_lead_mode {
-        sections = sections.push(team_management_section(state));
+        team = team.push(team_management_section(state));
     }
 
-    sections = sections.push(data_folder_view::section(state));
+    let mut data = column![data_folder_view::section(state)].spacing(SECTION_GAP);
     if !address_missing {
-        sections = sections.push(unsubmitted_section(state));
+        data = data.push(unsubmitted_section(state));
     }
-    sections = sections.extend([startup_section(state), connect_view::last_section(state)]);
+    data = data.push(startup_section(state));
     let version_footer: Element<'_, Message> = container(caption(concat!(
         "Easy Harvest v",
         env!("CARGO_PKG_VERSION")
@@ -83,9 +79,17 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     .width(Length::Fill)
     .center_x(Length::Fill)
     .into();
-    sections = sections.extend([update_channel_view::section(state), version_footer]);
+    let rest = column![
+        own,
+        team,
+        data,
+        connect_view::last_section(state),
+        update_channel_view::section(state),
+        version_footer,
+    ]
+    .spacing(SECTION_GAP);
 
-    scrollable(sections.padding(PAGE_PADDING_END))
+    scrollable(column![top, rest].padding(PAGE_PADDING_END))
         .id(iced::widget::Id::new(SETTINGS_PAGE_ID))
         .height(Length::Fill)
         .into()
@@ -431,14 +435,13 @@ fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
          (found in their profile URL in Harvest's web UI)."
     };
 
-    let mut content = column![section_heading("Team"), caption(caption_text),];
-
+    // The picker comes with the answer about the admin: in one part with the text above, so that
+    // the fields below keep their places.
+    let mut intro = column![caption(caption_text)].spacing(SECTION_GAP);
     if state.harvest_user_is_admin {
-        content = content.push(roster_picker_el(state));
+        intro = intro.push(roster_picker_el(state));
     }
-
-    content = content.push(add_row);
-    content = content.push(members_list);
+    let content = column![section_heading("Team"), intro, add_row, members_list];
 
     container(content.spacing(SECTION_GAP))
         .style(card_style)
@@ -656,6 +659,12 @@ fn card(content: Element<'_, Message>) -> Element<'_, Message> {
         .padding(12)
         .width(Length::Fill)
         .into()
+}
+
+/// The place of a part above everything else: empty without it, else the part with its gap.
+fn slot<'a>(part: Option<Element<'a, Message>>) -> Column<'a, Message> {
+    let gap = Padding::ZERO.bottom(SECTION_GAP);
+    column![part.map(|part| container(part).padding(gap))]
 }
 
 /// A button on a card that shows whether something is on.

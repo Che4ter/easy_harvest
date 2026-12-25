@@ -68,7 +68,8 @@ fn found(person: &PersonPensum, typed: &[i32]) -> Option<RangeInclusive<i32>> {
 }
 
 /// Nothing is booked in 2022 and 2023, and exactly what is expected in 2024.
-const TWO_EMPTY: [(f64, f64); 3] = [(-2058.2, 0.0), (-4104.1, 0.0), (-4104.1, 0.0)];
+pub(in crate::app) const TWO_EMPTY: [(f64, f64); 3] =
+    [(-2058.2, 0.0), (-4104.1, 0.0), (-4104.1, 0.0)];
 
 #[test]
 fn years_below_five_percent_are_empty() {
@@ -248,7 +249,7 @@ fn a_year_without_expected_hours_is_skipped() {
 }
 
 /// Chell on 23 December 2026, at 41 hours a week since 2022, with Wheatley in her team.
-fn chell(dir: &Path) -> EasyHarvest {
+pub(in crate::app) fn chell(dir: &Path) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
     let zone = Zone::utc();
     let noon = Time::new(12, 0, 0).unwrap();
@@ -269,7 +270,7 @@ fn chell(dir: &Path) -> EasyHarvest {
     app
 }
 
-fn give(app: &mut EasyHarvest, who: Person, years: [(f64, f64); 3]) {
+pub(in crate::app) fn give(app: &mut EasyHarvest, who: Person, years: [(f64, f64); 3]) {
     app.change_history(|history| {
         entry_mut(history, who).unwrap().carryover = results(years);
     })

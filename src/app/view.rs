@@ -43,22 +43,24 @@ impl EasyHarvest {
         // There are no other pages before the setup is finished.
         let is_setup = self.is_setup_open();
         let nav = (!is_setup).then_some(nav);
-        let mut col = column![nav].spacing(0).height(iced::Length::Fill);
+        // One part: a banner that comes or goes must not move the page, whose fields would lose
+        // their focus.
+        let mut above = column![nav];
 
         if let Some(id) = self.impersonating {
             let name = self
                 .team_settings
                 .member(id)
                 .map_or_else(|| "member".to_string(), |m| m.display_name.clone());
-            col = col.push(impersonation_banner(&name));
+            above = above.push(impersonation_banner(&name));
         }
 
         if let Some(notice) = &self.token_notice {
-            col = col.push(action_banner(notice, DANGER, Vec::new()));
+            above = above.push(action_banner(notice, DANGER, Vec::new()));
         }
 
         if let Some(notice) = &self.old_token_notice {
-            col = col.push(action_banner(
+            above = above.push(action_banner(
                 notice,
                 WARNING,
                 vec![banner_btn("×", Message::NoticeClosed(Notice::OldToken))],
@@ -66,28 +68,28 @@ impl EasyHarvest {
         }
 
         if !is_setup && self.is_account_changed_elsewhere() {
-            col = col.push(account_changed_banner());
+            above = above.push(account_changed_banner());
         }
 
         if self.asks_for_start() {
-            col = col.push(start_day_banner());
+            above = above.push(start_day_banner());
         }
 
         if let Some(notice) = self.leaving_notice() {
-            col = col.push(action_banner(&notice, ACCENT, Vec::new()));
+            above = above.push(action_banner(&notice, ACCENT, Vec::new()));
         }
 
         if self.zone.is_unknown() {
-            col = col.push(action_banner(UNKNOWN_ZONE_NOTICE, WARNING, Vec::new()));
+            above = above.push(action_banner(UNKNOWN_ZONE_NOTICE, WARNING, Vec::new()));
         }
 
         if let Some(err) = self.banner_text() {
             let close = banner_btn("×", Message::NoticeClosed(Notice::Errors));
-            col = col.push(action_banner(&err, DANGER, vec![close]));
+            above = above.push(action_banner(&err, DANGER, vec![close]));
         }
 
         if self.show_unsubmitted_banner() {
-            col = col.push(unsubmitted_banner(self));
+            above = above.push(unsubmitted_banner(self));
         }
 
         let update = if self.is_update_ready() {
@@ -97,10 +99,10 @@ impl EasyHarvest {
             update_banner(&self.update_state)
         };
         if let Some(banner) = update {
-            col = col.push(banner);
+            above = above.push(banner);
         }
 
-        col = col.push(content);
+        let col = column![above, content].height(iced::Length::Fill);
 
         container(col)
             .style(|_| container::Style {

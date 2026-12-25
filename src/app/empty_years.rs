@@ -12,7 +12,7 @@ use easy_harvest_core::state::pensum_history::PersonPensum;
 use easy_harvest_core::time::Date;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// The share of the expected hours below which a year counts as empty: somebody may have tried
 /// Harvest for a few days.

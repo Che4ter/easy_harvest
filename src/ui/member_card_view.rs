@@ -50,15 +50,21 @@ pub(super) fn member_card<'a>(
             )
         })
     };
-    let body = column![
-        member_header(state, member),
-        pensum_view::pensum_section(state, Person::Member(id)),
-        member_first_work_day_row(state, member, id),
+    // The notes come and go: in one part with the carryovers, so that the fields below keep their
+    // places.
+    let carryovers = column![
         about_start,
         caption("Carryover"),
         pensum_view::carryover_note(state, Person::Member(id)),
         empty_years_note(state, Person::Member(id)),
         member_carryover_list(state, member),
+    ]
+    .spacing(8);
+    let body = column![
+        member_header(state, member),
+        pensum_view::pensum_section(state, Person::Member(id)),
+        member_first_work_day_row(state, member, id),
+        carryovers,
         at_the_end(recalc_btn),
         caption(format!("Manual overtime adjustments ({year})")),
         member_adjustment_list(state, member, year),

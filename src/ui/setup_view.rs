@@ -160,8 +160,7 @@ fn folder(state: &EasyHarvest) -> Element<'_, Message> {
 
 fn connect(state: &EasyHarvest) -> Element<'_, Message> {
     column![
-        data_folder_view::note(state),
-        connect_view::form(state),
+        connect_view::form(state, data_folder_view::note(state)),
         buttons(Some(back()), connect_view::connect_button(state)),
     ]
     .spacing(SECTION_GAP)
@@ -226,10 +225,15 @@ fn work(state: &EasyHarvest) -> Element<'_, Message> {
     // The button says it again, in the place of an error.
     let folder = state.setup_folder_problem();
     let folder = folder.filter(|problem| state.setup.error.as_ref() != Some(problem));
-    column![
+    // What can appear above the fields is one part with the line above it.
+    let above = column![
         connected_as(state),
         folder.map(|problem| caption(problem).color(WARNING)),
         pensum_view::problem_notice(state),
+    ]
+    .spacing(SECTION_GAP);
+    column![
+        above,
         values,
         vacation_task(state),
         caption(
@@ -278,14 +282,14 @@ fn fields(state: &EasyHarvest) -> Element<'_, Message> {
             SetupMsg::PensumChanged,
         )
     });
+    let week = field(
+        "Full-time hours a week",
+        &setup.week_input,
+        "h",
+        SetupMsg::WeekChanged,
+    );
     column![
-        field(
-            "Full-time hours a week",
-            &setup.week_input,
-            "h",
-            SetupMsg::WeekChanged
-        ),
-        pensum,
+        column![week, pensum].spacing(8),
         field(
             "Vacation days a year",
             &setup.days_input,

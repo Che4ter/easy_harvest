@@ -44,8 +44,9 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
     };
     let error = state.settings_form.carryover_error.as_deref();
     let error = error.map(|e| text(e).font(FONT_REGULAR).size(12).color(DANGER));
-    let content = column![
-        section_heading("Carryover"),
+    // The notes come and go: in one part with what is around them, so that the form keeps its
+    // place.
+    let above = column![
         caption(
             "What a year leaves goes into the next one. The app calculates it. \
              Do you have an official figure? Enter it here, then it counts.",
@@ -53,6 +54,11 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
         pensum_view::carryover_note(state, Person::Own),
         empty_years_note(state, Person::Own),
         list,
+    ]
+    .spacing(SECTION_GAP);
+    let content = column![
+        section_heading("Carryover"),
+        above,
         form(state),
         error,
         row![

@@ -46,9 +46,9 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
     }
     let rows = state.pensum_rows(who).into_iter();
     let rows = rows.map(|listed| pensum_row(state, who, listed));
-    section = section
-        .push(outside_notice(state, who))
-        .push(Column::with_children(rows).spacing(LIST_ROW_SPACING));
+    // The notice comes and goes: in one part with the list, so that the form keeps its place.
+    let list = Column::with_children(rows).spacing(LIST_ROW_SPACING);
+    section = section.push(column![outside_notice(state, who), list].spacing(8));
     section = match state.pensum_form(who) {
         Some(form) => section.push(form_view(state, form)),
         None => section.push(

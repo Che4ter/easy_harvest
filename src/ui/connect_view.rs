@@ -12,8 +12,12 @@ use super::{
 use crate::app::{ConnectMsg, EasyHarvest, Message, SettingsMsg, TOKEN_INPUT_ID};
 
 /// The steps to the token and its field, and below it what is asked or wrong. The button that
-/// connects is [`connect_button`]: the setup has another one beside it.
-pub(super) fn form(state: &EasyHarvest) -> Element<'_, Message> {
+/// connects is [`connect_button`]: the setup has another one beside it. `note` stands above the
+/// steps, in one part with them so that the fields keep their places.
+pub(super) fn form<'a>(
+    state: &'a EasyHarvest,
+    note: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
     let open =
         card_btn_sm("Open the Harvest page").on_press(Message::Connect(ConnectMsg::OpenHarvest));
     let first = column![
@@ -37,10 +41,10 @@ pub(super) fn form(state: &EasyHarvest) -> Element<'_, Message> {
         .size(13)
         .padding([8, 10])
         .style(input_style);
+    let error = form.error.as_ref().map(|e| caption(e).color(DANGER));
     column![
-        steps.spacing(8),
-        token,
-        form.error.as_ref().map(|e| caption(e).color(DANGER)),
+        column![note, steps.spacing(8)].spacing(SECTION_GAP),
+        column![token, error].spacing(SECTION_GAP),
         form.needs_account_id
             .then(|| account_id(&form.account_input)),
         choices(state),
@@ -146,9 +150,8 @@ fn section(state: &EasyHarvest) -> Element<'_, Message> {
     container(
         column![
             section_heading("Connection"),
-            status_row,
-            other_account_button(state),
-            form(state),
+            column![status_row, other_account_button(state)].spacing(SECTION_GAP),
+            form(state, None),
             connect_button(state),
         ]
         .spacing(SECTION_GAP),
