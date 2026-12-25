@@ -38,6 +38,28 @@ impl std::fmt::Debug for UserRef {
 
 // --- Time Entries ---
 
+/// Where the timesheet of an entry stands in the approval workflow of Harvest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", rename_all = "lowercase")]
+pub enum ApprovalStatus {
+    Unsubmitted,
+    Submitted,
+    Approved,
+    /// A word this version does not know, or an empty one: it counts as none of the others.
+    Unknown,
+}
+
+impl From<String> for ApprovalStatus {
+    fn from(word: String) -> Self {
+        match word.as_str() {
+            "unsubmitted" => Self::Unsubmitted,
+            "submitted" => Self::Submitted,
+            "approved" => Self::Approved,
+            _ => Self::Unknown,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -51,9 +73,9 @@ pub struct TimeEntry {
     pub is_locked: bool,
     pub is_running: bool,
     pub is_billed: bool,
-    /// "unsubmitted" | "submitted" | "approved" — None on accounts without approval workflows.
+    /// `None` on accounts without approval workflows.
     #[serde(default)]
-    pub approval_status: Option<String>,
+    pub approval_status: Option<ApprovalStatus>,
     /// Whether this entry counts as billable (project/task is set to billable in Harvest).
     /// Defaults to false for old API responses that pre-date this field.
     #[serde(default)]
@@ -215,6 +237,23 @@ pub struct TaskAssignmentsResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_approval_status_of_harvest() {
+        for (json, status) in [
+            (r#""unsubmitted""#, Some(ApprovalStatus::Unsubmitted)),
+            (r#""submitted""#, Some(ApprovalStatus::Submitted)),
+            (r#""approved""#, Some(ApprovalStatus::Approved)),
+            (r#""Submitted""#, Some(ApprovalStatus::Unknown)),
+            (r#""rejected""#, Some(ApprovalStatus::Unknown)),
+            (r#""""#, Some(ApprovalStatus::Unknown)),
+            ("null", None),
+        ] {
+            let read: Option<ApprovalStatus> = serde_json::from_str(json).unwrap();
+            assert_eq!(read, status, "{json}");
+        }
+        assert!(serde_json::from_str::<ApprovalStatus>("1").is_err());
+    }
 
     const REPORT: &str = r#"{"results":[{"project_id":1,"project_name":"Alpha","client_id":2,"client_name":"X","budget_is_monthly":false,"budget_by":"project","is_active":true,"budget":400.0,"budget_spent":312.0,"budget_remaining":88.0}],"per_page":2000,"total_pages":1}"#;
 

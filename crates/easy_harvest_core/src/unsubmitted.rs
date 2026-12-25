@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::models::TimeEntry;
+use crate::models::{ApprovalStatus, TimeEntry};
 use crate::time::Date;
 
 /// Weeks named in the banner before the rest collapse into "+N more".
@@ -49,7 +49,7 @@ pub fn unsubmitted_weeks(entries: &[TimeEntry], today: Date) -> Vec<UnsubmittedW
     let cutoff = submission_cutoff(today);
     let mut by_week: BTreeMap<Date, f64> = BTreeMap::new();
     for e in entries {
-        if e.approval_status.as_deref() != Some("unsubmitted") {
+        if e.approval_status != Some(ApprovalStatus::Unsubmitted) {
             continue;
         }
         let Some(date) = Date::parse_iso(&e.spent_date) else {
@@ -197,7 +197,7 @@ mod tests {
             is_locked: false,
             is_running: false,
             is_billed: false,
-            approval_status: status.map(str::to_string),
+            approval_status: status.map(|word| ApprovalStatus::from(word.to_owned())),
             billable: false,
             project: ProjectRef {
                 id: 1,

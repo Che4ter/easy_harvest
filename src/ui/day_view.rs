@@ -7,7 +7,7 @@ use iced::{Alignment, Color, Element, Length, Padding};
 use crate::app::{
     EasyHarvest, EntryForm, EntryMsg, Message, NavMsg, WorkDayMsg, template_choice_message,
 };
-use easy_harvest_core::models::TimeEntry;
+use easy_harvest_core::models::{ApprovalStatus, TimeEntry};
 use easy_harvest_core::search::Search;
 use easy_harvest_core::state::favorites::ProjectOption;
 use easy_harvest_core::state::templates::split_chips;
@@ -682,9 +682,9 @@ fn entry_row<'a>(state: &EasyHarvest, entry: &'a TimeEntry) -> Element<'a, Messa
 fn entry_status_badge(entry: &TimeEntry) -> Element<'_, Message> {
     if entry.is_billed {
         status_badge("Billed", TEXT_MUTED)
-    } else if entry.approval_status.as_deref() == Some("submitted") {
+    } else if entry.approval_status == Some(ApprovalStatus::Submitted) {
         status_badge("Pending", ACCENT)
-    } else if entry.approval_status.as_deref() == Some("approved") {
+    } else if entry.approval_status == Some(ApprovalStatus::Approved) {
         status_badge("Approved", SUCCESS)
     } else if entry.is_locked {
         status_badge("Locked", ACCENT)
@@ -717,7 +717,7 @@ fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Element<'a,
                 (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStop(entry.id)))),
             )
             .into()
-    } else if !entry.is_locked && entry.approval_status.as_deref() != Some("submitted") {
+    } else if !entry.is_locked && entry.approval_status != Some(ApprovalStatus::Submitted) {
         compact_ghost_btn("▶  Start", TEXT_MUTED)
             .on_press_maybe(
                 (!impersonating)
@@ -735,7 +735,7 @@ fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Element<'a, Mess
     let can_delete = !impersonating && !state.is_deleting_entry(entry.id);
     let timer_btn = entry_timer_button(entry, impersonating);
     let locked_or_pending =
-        entry.is_locked || entry.approval_status.as_deref() == Some("submitted");
+        entry.is_locked || entry.approval_status == Some(ApprovalStatus::Submitted);
     if locked_or_pending {
         Space::new().into()
     } else if state.pending_delete == Some(entry.id) {
