@@ -280,3 +280,34 @@ async fn a_month_without_billable_hours_shows_no_minus() {
     let wrong: Vec<_> = texts.iter().filter(|text| text.contains("-0")).collect();
     assert!(wrong.is_empty(), "{wrong:?}");
 }
+
+/// The picker of the day page and of a template finds what every other search finds.
+#[tokio::test]
+async fn a_project_is_found_with_and_without_its_accent() {
+    for (name, typed) in [("Z\u{fc}rich", "zurich t1"), ("Zurich", "Z\u{dc}RICH")] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        app.assignments = vec![crate::app::harvest_stub::assignment(10, name, 1)];
+        app.recompute_project_options();
+        app.settings_form.cached_task_list = vec![(1, "T1".into(), name.into())];
+        let found = format!("C > {name} \u{2014} T1");
+        for msg in [
+            crate::app::EntryMsg::ShowForm,
+            crate::app::EntryMsg::ProjectQueryChanged(typed.into()),
+        ] {
+            drop(app.update(crate::app::harvest_stub::entry_msg(msg)));
+        }
+        let texts = shown(&app).await;
+        assert!(texts.contains(&found), "entry, {typed}: {texts:?}");
+
+        app.page = Page::Settings;
+        for msg in [
+            crate::app::SettingsMsg::TemplateAddOpen,
+            crate::app::SettingsMsg::TemplateAddProjectQueryChanged(typed.into()),
+        ] {
+            drop(app.update(Message::Settings(msg)));
+        }
+        let texts = shown(&app).await;
+        assert!(texts.contains(&found), "template, {typed}: {texts:?}");
+    }
+}

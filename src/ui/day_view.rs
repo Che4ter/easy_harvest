@@ -936,11 +936,10 @@ fn template_chips<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, M
 /// Builds the project / task suggestion dropdown below the search field.
 fn project_suggestions<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, Message> {
     let options = &state.cached_project_options;
-    let query = form.project_query.to_lowercase();
     let mut suggestions: Vec<(usize, &ProjectOption)> = options
         .iter()
         .enumerate()
-        .filter(|(_, o)| o.matches_query(&query))
+        .filter(|(_, o)| o.matches_query(&form.project_query))
         .collect();
     // sort_by_cached_key computes the key once per element instead of on every comparison.
     suggestions.sort_by(|(_, a), (_, b)| a.search_text_lower.cmp(&b.search_text_lower));

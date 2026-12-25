@@ -1,3 +1,4 @@
+use crate::search::{Search, SearchText};
 use serde::{Deserialize, Serialize};
 
 use crate::models::ProjectAssignment;
@@ -41,24 +42,15 @@ pub struct ProjectOption {
     pub use_count: u32,
     /// Pre-formatted for search: `"ClientName > ProjectName — TaskName"`.
     pub search_text: String,
-    /// Lowercase of `search_text`, pre-computed to avoid per-keystroke allocations.
+    /// Lowercase of `search_text`, pre-computed for the order of the suggestions.
     pub search_text_lower: String,
 }
 
 impl ProjectOption {
-    /// Multi-token case-insensitive match against the formatted search text.
-    ///
-    /// Splits `query` on whitespace; ALL tokens must appear somewhere in `search_text`.
-    /// An empty query (or a query of only whitespace) matches everything.
-    ///
-    /// Example: "acme shop dev" matches "Acme Ltd > Web Shop 2025 — Development"
+    /// Whether a [`Search`] for `query` finds the search text: every word, in any order,
+    /// whatever its case and accents. An empty query matches everything.
     pub fn matches_query(&self, query: &str) -> bool {
-        if query.trim().is_empty() {
-            return true;
-        }
-        query
-            .split_whitespace()
-            .all(|token| self.search_text_lower.contains(&*token.to_lowercase()))
+        Search::new(query).matches(&SearchText::new([self.search_text.as_str()]))
     }
 }
 
