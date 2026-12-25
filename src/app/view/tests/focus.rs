@@ -14,11 +14,13 @@ use crate::app::{
     NavMsg, Page, PensumMsg, Period, Person, RunningSince, SettingsMsg, SetupMsg, SetupStep,
     StatsMsg, TeamMsg, VacationMsg,
 };
+use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::templates::EntryTemplate;
 use easy_harvest_core::stats::MonthSummary;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::unsubmitted::UnsubmittedWeek;
+use easy_harvest_harvest::client::HarvestClient;
 
 /// Lets a part appear or go.
 type Change<'a> = &'a dyn Fn(&mut EasyHarvest, bool);
@@ -463,6 +465,26 @@ async fn typing_goes_on_when_the_connection_form_grows_or_shrinks() {
     account(&mut app, false);
     wrong.push(typing_goes_on("choices, account ID", &mut app, "12", part, account).await);
     all_kept(wrong);
+}
+
+/// A client of a start whose settings name no account: the card has no status row, and it comes
+/// with the client of an account. The answer that brings one also takes the account ID field away,
+/// so the client is replaced here.
+#[tokio::test]
+async fn typing_goes_on_when_the_account_in_use_becomes_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = settings(dir.path());
+    let account = |app: &mut EasyHarvest, is_there: bool| {
+        let id = if is_there { "77" } else { "" };
+        let token = ApiToken::new("t".to_owned());
+        app.client = Some(HarvestClient::for_stub(&token, id, NOBODY).unwrap());
+    };
+    account(&mut app, false);
+    assert!(app.setup_step().is_none(), "the settings are shown");
+    app.connect.account_input = "12".into();
+    app.connect.needs_account_id = true;
+    let part = "Connected · Account 77";
+    all_kept([typing_goes_on("account ID", &mut app, "12", part, account).await]);
 }
 
 fn harvest_account() -> easy_harvest_harvest::accounts::HarvestAccount {
