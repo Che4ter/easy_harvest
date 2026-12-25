@@ -1,20 +1,26 @@
 //! Another computer changed what an open question is about.
 
 use super::*;
+use crate::app::harvest_stub::messages;
+use crate::app::project_tracking::EntriesKnown;
 use easy_harvest_core::state::templates::Templates;
 
 /// Another computer changed the entry the open question is about: it is not the one that was asked
 /// about any more.
-#[test]
-fn an_entry_that_another_computer_changed_is_not_deleted() {
+#[tokio::test]
+async fn an_entry_that_another_computer_changed_is_not_deleted() {
     const THEIRS: &str = "9.25";
     let set = |value: &mut serde_json::Value| *value = 9.25.into();
     let mut deleted = Vec::new();
+    let mut left_behind = Vec::new();
+    let mut loaded_again = Vec::new();
     for list in lists() {
         let dir = old_folder();
         let dir = dir.path();
         let mut app = opened(dir, &list);
         app.project_tracking.budgets.save(dir).unwrap();
+        // As after a load that found no hours, so that the budgets have their rows.
+        app.project_tracking.entries_known = EntriesKnown::Year(2025);
         ask(&mut app, &list, 0);
         let file = match list.name {
             "extra vacation days" => {
@@ -62,7 +68,12 @@ fn an_entry_that_another_computer_changed_is_not_deleted() {
             _ => continue,
         };
         // Twice, as a double click sends it.
-        send(&mut app, (list.delete)(0));
+        let answered = messages(app.update((list.delete)(0))).await;
+        loaded_again.extend(answered.iter().filter_map(|message| match message {
+            Message::Stats(StatsMsg::Refresh) => Some((list.name, "Overtime")),
+            Message::Team(TeamMsg::Refresh) => Some((list.name, "Team")),
+            _ => None,
+        }));
         send(&mut app, (list.delete)(0));
         let text = String::from_utf8(read(dir, file)).unwrap();
         // Reading the other files can add a year nothing was carried into.
@@ -70,8 +81,30 @@ fn an_entry_that_another_computer_changed_is_not_deleted() {
         if !is_there || app.pensum.question.is_some() {
             deleted.push(list.name);
         }
+        // What is there now is in memory, and asked about again it is deleted.
+        let entry = (list.entry)(0);
+        let held = app.as_listed(list.who, entry);
+        if list.name == "manual budgets" {
+            let shown = app.project_tracking.summaries.iter();
+            let hours = shown.map(|summary| summary.budget.budget_hours.to_string());
+            assert_eq!(hours.collect::<Vec<_>>(), [THEIRS, "50"]);
+        }
+        ask(&mut app, &list, 0);
+        send(&mut app, (list.delete)(0));
+        if !held.is_some_and(|held| held.contains(THEIRS))
+            || app.as_listed(list.who, entry).is_some()
+        {
+            left_behind.push(list.name);
+        }
     }
     assert_eq!(deleted, Vec::<&str>::new());
+    assert_eq!(left_behind, Vec::<&str>::new());
+    // The adjustments are in no file whose changes load the figures again.
+    let figures = [
+        ("own adjustments", "Overtime"),
+        ("adjustments of a member", "Team"),
+    ];
+    assert_eq!(loaded_again, figures);
 }
 
 #[test]
