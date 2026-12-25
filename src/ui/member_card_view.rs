@@ -9,8 +9,8 @@ use super::carryover_view::{carried_vacation_color, empty_years_note};
 use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
-    DANGER, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE, TEXT_PRIMARY, WARNING,
-    balance_color, caption, card_btn_sm, field_label, input, input_style,
+    CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE, TEXT_PRIMARY,
+    WARNING, balance_color, caption, card_btn_sm, field_label, input, input_style,
 };
 use super::{extra_vacation_view, pensum_view};
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, TeamMsg};
@@ -238,18 +238,21 @@ fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_,
             text_input("DD.MM.YYYY", &form.date_input)
                 .on_input(move |v| Message::Team(TeamMsg::AdjDateChanged(id, v)))
                 .size(13)
+                .line_height(CONTROL_LINE)
                 .padding([6, 10])
                 .style(input_style)
                 .width(Length::FillPortion(1)),
             text_input("Hours (+/-)", &form.hours_input)
                 .on_input(move |v| Message::Team(TeamMsg::AdjHoursChanged(id, v)))
                 .size(13)
+                .line_height(CONTROL_LINE)
                 .padding([6, 10])
                 .style(input_style)
                 .width(Length::FillPortion(1)),
             text_input("Reason", &form.reason_input)
                 .on_input(move |v| Message::Team(TeamMsg::AdjReasonChanged(id, v)))
                 .size(13)
+                .line_height(CONTROL_LINE)
                 .padding([6, 10])
                 .style(input_style)
                 .width(Length::FillPortion(2)),

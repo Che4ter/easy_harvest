@@ -8,8 +8,8 @@ use iced::{Alignment, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
 use super::kit::{
-    Ground, amount, body, caption, card, error_line, field_label, form_buttons, input, low_row,
-    muted, outline_btn, primary_btn, section_heading,
+    CONTROL_LINE, Ground, amount, body, caption, card, error_line, field_label, form_buttons,
+    input, low_row, muted, outline_btn, primary_btn, section_heading,
 };
 use super::member_card_view::at_the_end;
 use super::{
@@ -171,6 +171,7 @@ fn member_form(form: &ExtraVacationForm) -> Element<'_, Message> {
             .on_submit(Message::ExtraVacation(ExtraVacationMsg::Save))
             .style(input_style)
             .size(13)
+            .line_height(CONTROL_LINE)
             .padding([6, 10]);
         column![field_label(label), input].spacing(4)
     };

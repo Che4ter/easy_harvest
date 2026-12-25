@@ -28,7 +28,7 @@ const LABEL_WIDTH: f32 = 52.0;
 
 /// Fits `Vacation -10.00d (-82.00h)`, so that "Overtime" begins at the same place in each row;
 /// longer figures take more.
-const VACATION_WIDTH: f32 = 156.0;
+const VACATION_WIDTH: f32 = 157.0;
 
 /// Kept free in a row without the button, so that all are in one column.
 const EDIT_WIDTH: f32 = 40.0;
@@ -130,7 +130,7 @@ fn carryover_row<'a>(
 
     let value = |label, content, color| {
         let content = text(content).font(FONT_SEMIBOLD).size(12).color(color);
-        row![caption(label).width(LABEL_WIDTH), content].spacing(3)
+        row![caption(label).width(LABEL_WIDTH), content].spacing(4)
     };
     let vacation = state.carried_vacation_text(Person::Own, year, entry);
     let overtime = format!("{}h", signed(entry.overtime_hours, Decimals::Two));
@@ -144,7 +144,7 @@ fn carryover_row<'a>(
         ],
         value("Overtime", overtime, color),
     ]
-    .spacing(7)
+    .spacing(8)
     .wrap()
     .vertical_spacing(2);
     let typed = entry.is_user_defined.then(|| caption("entered by you"));
@@ -165,17 +165,16 @@ fn carryover_row<'a>(
     .align_y(Alignment::Center);
     container(deletion.over(row, SURFACE))
         .style(|_| surface_style())
-        .padding([8, 10])
+        .padding([8, 12])
         .width(Length::Fill)
         .into()
 }
 
-/// "Edit" in the size of the "×" beside it.
 fn edit_btn(edit: Option<Message>) -> button::Button<'static, Message> {
-    let label = text("Edit").font(FONT_MEDIUM).size(13).color(TEXT_MUTED);
+    let label = text("Edit").font(FONT_MEDIUM).size(12).color(TEXT_MUTED);
     button(label.line_height(CONTROL_LINE))
         .style(ghost_btn_style)
-        .padding([2, 7])
+        .padding([2, 8])
         .on_press_maybe(edit)
 }
 

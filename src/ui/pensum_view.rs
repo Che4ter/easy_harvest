@@ -7,9 +7,9 @@ use iced::{Alignment, Element, Length};
 
 use super::delete_question::{DeleteButton, delete_question, question_with};
 use super::{
-    DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, TEXT_MUTED, TEXT_PRIMARY, WARNING, badge,
-    caption, card_btn_sm, card_btn_sm_wide, compact_ghost_btn, field_label, input_style,
-    primary_btn, section_heading,
+    CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, TEXT_MUTED, TEXT_PRIMARY,
+    WARNING, badge, caption, card_btn_sm, card_btn_sm_wide, compact_ghost_btn, field_label,
+    input_style, primary_btn, section_heading,
 };
 use crate::app::{
     EasyHarvest, Group, ListEntry, ListedPensum, Message, PensumEffect, PensumForm, PensumMsg,
@@ -134,6 +134,7 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
                 .on_input(|v| Message::Pensum(PensumMsg::DateChanged(v)))
                 .on_submit(Message::Pensum(PensumMsg::Save))
                 .size(13)
+                .line_height(CONTROL_LINE)
                 .padding([6, 10])
                 .style(input_style)
                 .width(110),
@@ -150,6 +151,7 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
             .on_input(|v| Message::Pensum(PensumMsg::PercentageChanged(v)))
             .on_submit(Message::Pensum(PensumMsg::Save))
             .size(13)
+            .line_height(CONTROL_LINE)
             .padding([6, 10])
             .align_x(Alignment::End)
             .style(input_style)
@@ -221,7 +223,7 @@ pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>
             .spacing(8)
             .align_y(Alignment::Center),
     ]
-    .spacing(6);
+    .spacing(8);
     Some(notice.into())
 }
 
