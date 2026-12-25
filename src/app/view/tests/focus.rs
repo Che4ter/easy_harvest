@@ -596,6 +596,25 @@ fn adjustment_form(dir: &std::path::Path) -> EasyHarvest {
     app
 }
 
+/// As when a carryover job ends: the figures are read again while the form is open.
+#[tokio::test]
+async fn typing_goes_on_while_the_overtime_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = adjustment_form(dir.path());
+    drop(app.on_stats_refresh());
+    overtime_arrives(&mut app, zero_year());
+
+    let change = |app: &mut EasyHarvest, is_there: bool| {
+        if is_there {
+            drop(app.on_stats_refresh());
+        } else {
+            overtime_arrives(app, zero_year());
+        }
+    };
+    let part = "Loading overtime";
+    all_kept([typing_goes_on("overtime page", &mut app, "cake", part, change).await]);
+}
+
 #[tokio::test]
 async fn typing_goes_on_in_the_budget_form() {
     let dir = tempfile::tempdir().unwrap();

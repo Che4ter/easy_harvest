@@ -21,29 +21,20 @@ pub(crate) fn view<'a>(
 ) -> Element<'a, Message> {
     let year = adjustments.year;
     let is_loading = matches!(overtime, Load::Loading);
-    let parts = match overtime {
-        Load::Loading => None,
-        Load::NotLoaded => Some((empty_card("Overtime Balance", "Not loaded."), None)),
-        Load::Loaded(figures) => Some((
-            build_balance_card(&figures.balance, year),
-            build_monthly_breakdown(figures),
-        )),
-    };
-
-    let content: Element<Message> = if let Some((balance_card, monthly_section)) = parts {
-        let [outdated, empty_years] = notes;
-        // One part: what comes with an answer must not move the form of the adjustments.
-        let figures =
-            column![outdated, empty_years, balance_card, monthly_section].spacing(SECTION_GAP);
-        let sections = column![figures, year_section(adjustments)].spacing(SECTION_GAP);
-        scrollable(sections).height(Length::Fill).into()
-    } else {
-        container(muted("Loading overtime…"))
+    let figures: Element<Message> = match overtime {
+        Load::Loading => container(muted("Loading overtime…"))
             .center_x(Length::Fill)
             .padding([60, 0])
-            .width(Length::Fill)
-            .into()
+            .into(),
+        Load::NotLoaded => figures_of(notes, empty_card("Overtime Balance", "Not loaded."), None),
+        Load::Loaded(figures) => {
+            let balance_card = build_balance_card(&figures.balance, year);
+            figures_of(notes, balance_card, build_monthly_breakdown(figures))
+        }
     };
+    // The adjustments stay in their place while the overtime is read, so the form stays as typed.
+    let sections = column![figures, year_section(adjustments)].spacing(SECTION_GAP);
+    let content = scrollable(sections).height(Length::Fill);
 
     let refresh_label = if is_loading {
         "Syncing…"
@@ -63,6 +54,19 @@ pub(crate) fn view<'a>(
         .padding(PAGE_PADDING_END)
         .width(Length::Fill)
         .height(Length::Fill)
+        .into()
+}
+
+/// What an answer says, below the notes about it. One part: what comes with an answer must not
+/// move the form of the adjustments.
+fn figures_of<'a>(
+    notes: [Option<Element<'a, Message>>; 2],
+    balance_card: Element<'a, Message>,
+    monthly_section: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let [outdated, empty_years] = notes;
+    column![outdated, empty_years, balance_card, monthly_section]
+        .spacing(SECTION_GAP)
         .into()
 }
 
