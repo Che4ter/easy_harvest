@@ -1,4 +1,5 @@
-use crate::app::{EasyHarvest, Message, SettingsMsg, TemplateFormState};
+use crate::app::harvest_stub::{NOBODY, assignment, connected, entry_msg};
+use crate::app::{EasyHarvest, EntryMsg, Message, SettingsMsg, TemplateFormState};
 use easy_harvest_core::state::templates::EntryTemplate;
 
 /// A folder in the place of the file: it can neither be read nor saved.
@@ -94,4 +95,34 @@ fn a_list_of_templates_that_could_not_be_saved_stays_as_it_was() {
             "{name}"
         );
     }
+}
+
+/// The list of projects is sorted by how often each was booked.
+#[test]
+fn a_booking_that_could_not_be_counted_leaves_the_order_of_the_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.assignments = vec![assignment(10, "Alpha", 1), assignment(20, "Beta", 1)];
+    app.recompute_project_options();
+    let book_second = |app: &mut EasyHarvest| {
+        for msg in [
+            EntryMsg::ShowForm,
+            EntryMsg::ProjectSelected(1),
+            EntryMsg::HoursChanged("1:00".into()),
+            EntryMsg::Submit,
+        ] {
+            drop(app.update(entry_msg(msg)));
+        }
+        app.cached_project_options[0].project_id
+    };
+    block(&app, "favorites.json");
+    assert_eq!(book_second(&mut app), 10);
+    let told = banner(&app);
+    assert!(told.starts_with("Failed to save favorites: "), "{told}");
+    assert!(app.entry_form.as_ref().unwrap().submitting, "it is booked");
+
+    unblock(&app, "favorites.json");
+    app.entry_form = None;
+    assert_eq!(book_second(&mut app), 20);
+    assert_eq!(app.notices.text(), None);
 }

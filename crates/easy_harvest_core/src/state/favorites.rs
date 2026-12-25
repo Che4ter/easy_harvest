@@ -17,7 +17,7 @@ pub(crate) struct UsageEntry {
 }
 
 /// Usage frequency store, persisted at `<data_dir>/favorites.json`.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Favorites {
     entries: Vec<UsageEntry>,
 }
