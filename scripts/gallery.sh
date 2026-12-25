@@ -36,9 +36,7 @@ write() {
         exit 1
     }
     trap 'rm -rf "$FOLDERS"' EXIT
-    # Drawing without optimization takes ten times as long; the libraries are built for it once.
-    TMPDIR=$FOLDERS EASY_HARVEST_GALLERY=$target cargo test --locked --config 'profile.dev.package."*".opt-level=2' \
-        --lib gallery_ -- --ignored
+    TMPDIR=$FOLDERS EASY_HARVEST_GALLERY=$target cargo test --locked --lib gallery_ -- --ignored
     [ -n "$(ls -A "$target")" ] || { echo "no picture was written" >&2; exit 1; }
 }
 

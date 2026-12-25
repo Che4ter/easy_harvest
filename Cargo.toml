@@ -240,6 +240,11 @@ tempfile = { workspace = true }
 proc-macro2 = { workspace = true }
 syn = { workspace = true }
 
+# The tests draw pages, ten times slower with unoptimized libraries. "*" leaves out the crates of
+# the workspace.
+[profile.dev.package."*"]
+opt-level = 2
+
 [profile.release]
 opt-level = "z"
 lto = true
