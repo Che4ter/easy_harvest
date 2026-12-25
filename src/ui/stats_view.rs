@@ -3,6 +3,7 @@ use iced::alignment::Horizontal;
 use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Length};
 
+use super::amount::balance_color;
 use super::delete_question::{DeleteButton, Deletion};
 use super::kit::{
     Ground, amount, body, caption, card, error_line, field_label, form_buttons, input, low_row,
@@ -10,7 +11,7 @@ use super::kit::{
 };
 use super::{
     FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY, balance_color,
+    TEXT_PRIMARY,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Page, Person, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;

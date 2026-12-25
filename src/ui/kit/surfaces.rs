@@ -2,7 +2,7 @@
 //! see [`super::Ground`] for controls on a card.
 
 use iced::widget::text::IntoFragment;
-use iced::widget::{Column, Container, column, container, scrollable, text};
+use iced::widget::{Column, Container, Space, column, container, scrollable, text};
 use iced::{Alignment, Border, Color, Element, Length};
 
 use super::caption;
@@ -98,6 +98,17 @@ fn badge_in<'a>(label: impl IntoFragment<'a>, color: Color) -> Element<'a, Messa
         .into()
 }
 
+/// The mark in front of a state: `color` says which.
+pub(crate) fn dot<'a>(color: Color) -> Element<'a, Message> {
+    let round = Border::default().rounded(4);
+    let style = container::Style::default().background(color).border(round);
+    container(Space::new())
+        .style(move |_| style)
+        .width(8)
+        .height(8)
+        .into()
+}
+
 /// What fits to the text in the field above it, as a list of [`super::suggestion`].
 pub(crate) fn dropdown<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
     let list = container(content).style(dropdown_container_style);
@@ -137,7 +148,7 @@ fn card_style_bordered(border_color: Color) -> container::Style {
     container::Style { border, ..style }
 }
 
-pub(crate) fn list_row_style(_: &iced::Theme) -> container::Style {
+fn list_row_style(_: &iced::Theme) -> container::Style {
     raised_container_style(8.0)
 }
 
@@ -159,7 +170,7 @@ fn inner_style(_: &iced::Theme) -> container::Style {
 }
 
 /// Suggestion dropdown container style — SURFACE bg, 8px radius, 1px border.
-pub(crate) fn dropdown_container_style(_: &iced::Theme) -> container::Style {
+fn dropdown_container_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(iced::Background::Color(SURFACE)),
         border: Border {

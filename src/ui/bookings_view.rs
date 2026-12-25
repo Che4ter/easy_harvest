@@ -5,10 +5,9 @@ use iced::widget::text::{Text, Wrapping};
 use iced::widget::{Space, button, column, container, pick_list, row, text};
 use iced::{Alignment, Border, Element, Length, Padding};
 
-use super::day_view::running_dot;
 use super::kit::{
-    self, CONTROL_LINE, Ground, amount, body, caption, error_line, input, low_row, muted, name,
-    outline_btn, refresh_btn, toggle, toggle_active_style, toggle_inactive_style,
+    self, CONTROL_LINE, Ground, amount, body, caption, dot, error_line, input, low_row, muted,
+    name, outline_btn, refresh_btn, toggle, toggle_active_style, toggle_inactive_style,
 };
 use super::project_picker;
 use super::search_field::search_field;
@@ -393,7 +392,7 @@ fn what(booking: &Booking, has_many_projects: bool) -> Element<'_, Message> {
         lines = lines.push(in_card(caption(project_name(&booking.project))));
     }
     if booking.is_running {
-        let mark = row![running_dot(), caption("Timer is running").color(SUCCESS)];
+        let mark = row![dot(SUCCESS), caption("Timer is running").color(SUCCESS)];
         lines = lines.push(mark.spacing(ITEM_GAP).align_y(Alignment::Center));
     }
     lines = lines.push(match &booking.note {

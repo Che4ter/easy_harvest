@@ -39,6 +39,21 @@ pub(crate) fn primary_btn<'a>(label: impl IntoFragment<'a>) -> Button<'a, Messag
     control(label).style(accent_btn_style).padding([8, 18])
 }
 
+/// [`primary_btn`] beside a [`large_input`].
+pub(crate) fn large_primary_btn<'a>(label: impl IntoFragment<'a>) -> Button<'a, Message> {
+    let label = text(label)
+        .font(FONT_SEMIBOLD)
+        .size(HEADING)
+        .color(Color::WHITE);
+    control(label).style(accent_btn_style).padding([10, 20])
+}
+
+/// What else can be done beside [`large_primary_btn`]; seen only under the pointer.
+pub(crate) fn large_quiet_btn<'a>(label: impl IntoFragment<'a>) -> Button<'a, Message> {
+    let label = quiet(label, HEADING);
+    control(label).style(ghost_btn_style).padding([10, 16])
+}
+
 /// Everything else that can be done, as high as [`primary_btn`].
 pub(crate) fn outline_btn<'a>(label: impl IntoFragment<'a>, ground: Ground) -> Button<'a, Message> {
     outlined(quiet(label, SMALL), ground)
@@ -130,6 +145,16 @@ pub(crate) fn input<'a>(example: &str, value: &str) -> TextInput<'a, Message> {
         .size(BODY)
         .line_height(CONTROL_LINE)
         .padding([8, 10])
+}
+
+/// The field of a form that is all the page shows, 37 px high.
+pub(crate) fn large_input<'a>(example: &str, value: &str) -> TextInput<'a, Message> {
+    input(example, value).size(HEADING).padding([10, 12])
+}
+
+/// A field in a list of them, as high as [`small_btn`].
+pub(crate) fn small_input<'a>(example: &str, value: &str) -> TextInput<'a, Message> {
+    input(example, value).size(SMALL).padding([2, 6])
 }
 
 /// The height a row keeps free for [`delete_chip_btn`], also when it has none.
@@ -225,7 +250,7 @@ pub(crate) fn accent_btn_style(_: &iced::Theme, status: button::Status) -> butto
     }
 }
 
-pub(crate) fn ghost_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+fn ghost_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     button::Style {
         background: Some(iced::Background::Color(match status {
             button::Status::Hovered => Color {
@@ -292,7 +317,7 @@ pub(crate) fn toggle_inactive_style(radius: f32) -> button::Style {
     }
 }
 
-pub(crate) fn suggestion_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+fn suggestion_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     let bg = match status {
         button::Status::Hovered => SURFACE_HOVER,
         _ => Color::TRANSPARENT,

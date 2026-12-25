@@ -2,9 +2,10 @@ use easy_harvest_core::show::{Decimals, signed, unsigned};
 use iced::widget::{Space, column, container, row, text};
 use iced::{Alignment, Color, Element, Length};
 
+use super::amount::balance_color;
 use super::kit::{self, Ground, caption, error_line, outline_btn, page, section_heading};
 use super::theme::{FIGURE, HEADING};
-use super::{FONT_SEMIBOLD, ITEM_GAP, LINE_GAP, SECTION_GAP, TEXT_PRIMARY, WARNING, balance_color};
+use super::{FONT_SEMIBOLD, ITEM_GAP, LINE_GAP, SECTION_GAP, TEXT_PRIMARY, WARNING};
 use crate::app::{AccountRequest, EasyHarvest, Message, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
 

@@ -26,62 +26,8 @@ pub(crate) mod update_channel_view;
 mod vacation_tasks_view;
 pub(crate) mod vacation_view;
 
-pub(crate) use kit::{
-    CONTROL_LINE, accent_btn_style, caption, delete_chip_btn, dropdown_container_style,
-    field_label, ghost_btn_style, input_style, list_row_style, nav_arrow_btn,
-    progress_bar_with_marker, section_heading, suggestion_btn_style,
-};
 pub(crate) use theme::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, FORM_FIELD_GAP, ITEM_GAP,
     LINE_GAP, LIST_ROW_SPACING, PAGE_PADDING, PAGE_PADDING_END, SECTION_GAP, SMALL_GAP, SUCCESS,
     SURFACE, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, with_alpha,
 };
-
-use amount::balance_color;
-use iced::widget::{button, container, text};
-use iced::{Border, Color};
-
-use crate::app::Message;
-
-// ── Shared widgets ────────────────────────────────────────────────────────────
-
-/// Completely transparent button — no border, no bg, no padding side-effects.
-pub(crate) fn plain_btn_style(_: &iced::Theme, _: button::Status) -> button::Style {
-    button::Style {
-        background: None,
-        ..Default::default()
-    }
-}
-
-// ── Button factories ─────────────────────────────────────────────────────────
-// For the pages that do not take their controls from `kit` yet.
-
-/// Large primary — `FONT_SEMIBOLD` 14, white on accent, padding [10, 20].
-pub(crate) fn primary_btn_lg(label: &str) -> button::Button<'_, Message> {
-    let label = text(label).font(FONT_SEMIBOLD).size(14).color(Color::WHITE);
-    button(label.line_height(CONTROL_LINE))
-        .style(accent_btn_style)
-        .padding([10, 20])
-}
-
-/// Large ghost — `FONT_MEDIUM` 14, `TEXT_MUTED`, padding [10, 16].
-pub(crate) fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
-    let label = text(label).font(FONT_MEDIUM).size(14).color(TEXT_MUTED);
-    button(label.line_height(CONTROL_LINE))
-        .style(ghost_btn_style)
-        .padding([10, 16])
-}
-
-/// Flat `SURFACE` strip with a subtle `SURFACE_RAISED` border — used for day-view
-/// progress/work-day panels.
-pub(crate) fn strip_style(_: &iced::Theme) -> container::Style {
-    container::Style {
-        background: Some(iced::Background::Color(SURFACE)),
-        border: Border {
-            color: SURFACE_RAISED,
-            width: 1.0,
-            radius: 0.0.into(),
-        },
-        ..Default::default()
-    }
-}
