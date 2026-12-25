@@ -10,9 +10,9 @@ use crate::app::{EasyHarvest, EntryForm, Message};
 use super::{FONT_REGULAR, TEXT_PRIMARY, caption, field_label};
 
 /// Nothing unless the form's last create request is unconfirmed.
-pub(super) fn view<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, Message> {
+pub(super) fn view<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Option<Element<'a, Message>> {
     if !form.check_day {
-        return iced::widget::Space::new().into();
+        return None;
     }
     let mut list = column![field_label("Booked on this day")].spacing(4);
     if state.entries.is_empty() {
@@ -31,5 +31,5 @@ pub(super) fn view<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, 
             .color(TEXT_PRIMARY),
         );
     }
-    list.into()
+    Some(list.into())
 }

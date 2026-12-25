@@ -638,10 +638,8 @@ fn entry_row<'a>(state: &EasyHarvest, entry: &'a TimeEntry) -> Element<'a, Messa
         .size(12)
         .color(TEXT_MUTED);
 
-    let notes: Element<Message> = match entry.notes.as_deref() {
-        Some(n) if !n.is_empty() => text(n).font(FONT_REGULAR).size(12).color(TEXT_MUTED).into(),
-        _ => Space::new().into(),
-    };
+    let notes = entry.notes.as_deref().filter(|n| !n.is_empty());
+    let notes = notes.map(|n| text(n).font(FONT_REGULAR).size(12).color(TEXT_MUTED));
 
     let hours = text(h_mm(state.live_hours(entry)))
         .font(FONT_SEMIBOLD)
@@ -673,17 +671,17 @@ fn entry_row<'a>(state: &EasyHarvest, entry: &'a TimeEntry) -> Element<'a, Messa
 }
 
 /// Builds the billed / pending / approved / locked badge of an entry row.
-fn entry_status_badge(entry: &TimeEntry) -> Element<'_, Message> {
+fn entry_status_badge(entry: &TimeEntry) -> Option<Element<'_, Message>> {
     if entry.is_billed {
-        status_badge("Billed", TEXT_MUTED)
+        Some(status_badge("Billed", TEXT_MUTED))
     } else if entry.approval_status == Some(ApprovalStatus::Submitted) {
-        status_badge("Pending", ACCENT)
+        Some(status_badge("Pending", ACCENT))
     } else if entry.approval_status == Some(ApprovalStatus::Approved) {
-        status_badge("Approved", SUCCESS)
+        Some(status_badge("Approved", SUCCESS))
     } else if entry.is_locked {
-        status_badge("Locked", ACCENT)
+        Some(status_badge("Locked", ACCENT))
     } else {
-        Space::new().into()
+        None
     }
 }
 
@@ -721,15 +719,16 @@ fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Option<Elem
 }
 
 /// Builds the confirm-delete row or the timer / edit / delete buttons of an entry row.
-fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Element<'a, Message> {
+fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Option<Element<'a, Message>> {
     let impersonating = state.impersonating.is_some();
     let can_delete = !impersonating && !state.is_deleting_entry(entry.id);
     let timer_btn = entry_timer_button(entry, impersonating);
     let locked_or_pending =
         entry.is_locked || entry.approval_status == Some(ApprovalStatus::Submitted);
     if locked_or_pending {
-        Space::new().into()
-    } else if state.pending_delete == Some(entry.id) {
+        return None;
+    }
+    let actions = if state.pending_delete == Some(entry.id) {
         delete_question(
             Some("Delete?"),
             compact_ghost_btn("Cancel", TEXT_MUTED)
@@ -750,7 +749,8 @@ fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Element<'a, Mess
         ]
         .align_y(Alignment::Center)
         .into()
-    }
+    };
+    Some(actions)
 }
 
 // ── Entry form ────────────────────────────────────────────────────────────────
@@ -783,7 +783,7 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
     };
 
     let suggestion_list = super::vacation_tasks_view::missing_tasks(state)
-        .unwrap_or_else(|| project_suggestions(state, form));
+        .or_else(|| project_suggestions(state, form));
 
     let hours = hours_label(state);
     let hours_input = text_input("e.g. 2:30", &form.hours_input)
@@ -829,12 +829,11 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
         container(
             column![
                 heading,
-                templates_section,
-                project_label,
+                // What comes and goes above a field is one part with its label, so that the
+                // field keeps its focus.
+                column![templates_section, project_label].spacing(6),
                 project_input,
-                suggestion_list,
-                budget_preview_view(state, form),
-                hours,
+                column![suggestion_list, budget_preview_view(state, form), hours].spacing(6),
                 hours_input,
                 notes_label,
                 notes_input,
@@ -858,7 +857,7 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
 }
 
 /// Builds the template quick-select chips shown above the form for new entries.
-fn template_chips<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, Message> {
+fn template_chips<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Option<Element<'a, Message>> {
     if form.editing_id.is_none() && !state.templates.entries.is_empty() {
         let (visible, overflow) = split_chips(&state.templates.entries);
         let mut chips: Vec<Element<Message>> = visible
@@ -912,19 +911,22 @@ fn template_chips<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, M
             );
         }
 
-        column![
+        let section = column![
             caption("Quick fill from template"),
             row(chips).spacing(6).wrap().vertical_spacing(6),
         ]
-        .spacing(4)
-        .into()
+        .spacing(4);
+        Some(section.into())
     } else {
-        Space::new().into()
+        None
     }
 }
 
 /// Builds the project / task suggestion dropdown below the search field.
-fn project_suggestions<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, Message> {
+fn project_suggestions<'a>(
+    state: &'a EasyHarvest,
+    form: &EntryForm,
+) -> Option<Element<'a, Message>> {
     let options = &state.cached_project_options;
     let search = Search::new(&form.project_query);
     let mut suggestions: Vec<(usize, &ProjectOption)> = options
@@ -958,7 +960,7 @@ fn project_suggestions<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<
             })
             .collect();
 
-        container(
+        let list = container(
             scrollable(column(items).spacing(1))
                 .direction(scrollable::Direction::Vertical(
                     scrollable::Scrollbar::new().width(4).scroller_width(4),
@@ -966,10 +968,10 @@ fn project_suggestions<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<
                 .height(Length::Fixed(210.0)),
         )
         .style(dropdown_container_style)
-        .width(Length::Fill)
-        .into()
+        .width(Length::Fill);
+        Some(list.into())
     } else {
-        Space::new().into()
+        None
     }
 }
 
@@ -1195,10 +1197,11 @@ fn status_badge(label: &str, color: Color) -> Element<'static, Message> {
 
 /// Remaining budget of the selected project under the picker, with a live
 /// warning once the typed hours would push it over.
-fn budget_preview_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'a, Message> {
-    let Some((project_id, _)) = form.selected_project_key else {
-        return Space::new().into();
-    };
+fn budget_preview_view<'a>(
+    state: &'a EasyHarvest,
+    form: &'a EntryForm,
+) -> Option<Element<'a, Message>> {
+    let (project_id, _) = form.selected_project_key?;
     let typed = easy_harvest_core::typed::hours(&form.hours_input)
         .unwrap_or(0.0)
         .max(0.0);
@@ -1207,9 +1210,7 @@ fn budget_preview_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Eleme
         Some((pid, hours)) if pid == project_id => typed - hours,
         _ => typed,
     };
-    let Some(p) = crate::app::budget_preview(&state.project_tracking, project_id, delta) else {
-        return Space::new().into();
-    };
+    let p = crate::app::budget_preview(&state.project_tracking, project_id, delta)?;
     let left_now = p.budget_hours - p.used_hours;
     let pct = if p.budget_hours > 0.0 {
         (p.used_hours / p.budget_hours).clamp(0.0, 1.0)
@@ -1262,7 +1263,7 @@ fn budget_preview_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Eleme
             .color(DANGER),
         );
     }
-    container(col).padding([4, 2]).into()
+    Some(container(col).padding([4, 2]).into())
 }
 
 #[cfg(test)]
