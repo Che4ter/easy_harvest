@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 
 mod by_hand;
 mod changed_settings;
+mod gallery;
 mod interrupted;
 mod random;
 

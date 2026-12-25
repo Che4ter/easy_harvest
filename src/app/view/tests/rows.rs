@@ -58,7 +58,8 @@ fn after(mut app: EasyHarvest, messages: impl IntoIterator<Item = Message>) -> E
     app
 }
 
-fn settings(dir: &std::path::Path) -> EasyHarvest {
+/// Every form open, as an administrator who leads a team.
+pub(super) fn settings(dir: &std::path::Path) -> EasyHarvest {
     let mut app = super::settings_page(dir);
     app.settings.team_lead_mode = true;
     app.harvest_user_is_admin = true;

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 mod directory;
 mod removed;
 
-use directory::DirectoryUser;
+pub(super) use directory::DirectoryUser;
 
 // ── Sub-state ────────────────────────────────────────────────────────────────
 

@@ -24,9 +24,18 @@ async fn gallery_setup() {
     send(&mut app, SetupMsg::WeekChanged("cake".into())).await;
     send(&mut app, SetupMsg::Next).await;
     save(&app, "setup-3-wrong").await;
+    let none = SetupMsg::TaskPicked(TaskChoice::NotInTheList);
+    send(&mut app, none).await;
+    save(&app, "setup-3-no-task").await;
     app.setup.step = Some(SetupStep::Folder);
     with_every_notice(&mut app);
     save(&app, "setup-1-notices").await;
+    app.setup.step = Some(SetupStep::Work);
+    app.setup.task = TaskChoice::Open;
+    app.assignments.clear();
+    app.settings_form.cached_task_list.clear();
+    app.assignments_load = AssignmentsLoad::Failed("The lift is stuck.".into());
+    save(&app, "setup-3-no-list").await;
 }
 
 #[tokio::test]

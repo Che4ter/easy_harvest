@@ -1,21 +1,27 @@
 //! The pages behind the tabs for `scripts/gallery.sh`.
 
+use super::focus::{budgets, entry_form};
 use super::member_card::with_wheatley;
 use super::not_loaded::{self, opened};
 use super::projects::{budget, manual_budget, projects_page};
 use super::team::team_page;
 use super::*;
 use crate::app::gallery::{folder, save, save_after};
-use crate::app::harvest_stub::{answer_to, client, entry_msg};
+use crate::app::harvest_stub::{answer_to, assignment, client, entry_msg};
+use crate::app::running_timer::RunningSince;
+use crate::app::team::DirectoryUser;
 use crate::app::tests::zero_balance;
 use crate::app::{
-    AccountRequest, BillableMsg, EntryMsg, PensumMsg, ProjectTrackingMsg, SettingsMsg, StatsMsg,
-    VacationMsg, WorkDayMsg,
+    AccountRequest, AssignmentsLoad, BillableMsg, EntryMsg, PensumMsg, ProjectTrackingMsg,
+    SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::budget_split::{PersonSplit, Segment};
+use easy_harvest_core::models::ApprovalStatus;
 use easy_harvest_core::state::project_tracking_layout::CardKey;
 use easy_harvest_core::state::templates::EntryTemplate;
 use easy_harvest_core::stats::MonthSummary;
+use easy_harvest_core::time::{Date, Time};
+use easy_harvest_harvest::accounts::HarvestAccount;
 
 const STUCK: &str = "The lift is stuck.";
 
@@ -92,6 +98,53 @@ async fn gallery_entry_form() {
     save_after(&mut app, "entry-form-wrong", wrong.map(entry_msg)).await;
     let edit = [EntryMsg::CancelForm, EntryMsg::Edit(2)];
     save_after(&mut app, "entry-edit", edit.map(entry_msg)).await;
+    save(&with_budget(dir.path()), "entry-form-budget").await;
+}
+
+/// An entry that is more than the project has left, on a day with work time that is not booked.
+fn with_budget(dir: &std::path::Path) -> EasyHarvest {
+    let mut app = entry_form(dir, true);
+    budgets(&mut app, true);
+    let too_many = entry_msg(EntryMsg::HoursChanged("40".into()));
+    drop(app.update(too_many));
+    app.templates.entries = vec![template(); 10];
+    let mut day = app.work_day_store.get_or_default(app.current_date);
+    day.start_time = Time::new(0, 0, 0);
+    day.end_time = Time::new(4, 0, 0);
+    app.work_day_store.set(day);
+    app
+}
+
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_locked_entries() {
+    let dir = folder("locked-entries");
+    let mut app = opened(dir.path(), &Page::Day);
+    app.assignments = vec![assignment(10, "Alpha", 1), assignment(20, "Alps", 2)];
+    app.recompute_project_options();
+    let mut entries: Vec<_> = (1..=4)
+        .map(|id| entry(id, "2025-01-15", 1.0, 1, false))
+        .collect();
+    entries[0].is_billed = true;
+    entries[1].approval_status = Some(ApprovalStatus::Submitted);
+    entries[2].approval_status = Some(ApprovalStatus::Approved);
+    for entry in &mut entries {
+        entry.is_locked = true;
+    }
+    let loaded = not_loaded::day(&app, Ok(entries));
+    drop(app.update(loaded));
+    app.running_since = Some(RunningSince {
+        date: Date::new(2025, 1, 2).unwrap(),
+        project: "Alpha".into(),
+        task: "T1".into(),
+    });
+    app.assignments_load = AssignmentsLoad::Loaded;
+    save(&app, "day-locked").await;
+    let search = [
+        EntryMsg::ShowForm,
+        EntryMsg::ProjectQueryChanged("Al".into()),
+    ];
+    save_after(&mut app, "entry-form-list", search.map(entry_msg)).await;
 }
 
 #[tokio::test]
@@ -284,4 +337,25 @@ async fn gallery_settings() {
     let extra = ExtraVacationMsg::Open(Person::Member(9));
     let extra = [Message::ExtraVacation(extra)];
     save_after(&mut app, "settings-team-extra", extra).await;
+
+    let mut app = super::rows::settings(dir.path());
+    let user = |id, name: &str| DirectoryUser {
+        id,
+        name: name.into(),
+        email: format!("{}@aperture.example", name.to_lowercase()),
+    };
+    app.team.directory = Some(vec![user(11, "Chell"), user(12, "GLaDOS")]);
+    app.team.directory_query = "e".into();
+    app.settings.holiday_task_ids = vec![1];
+    app.settings_form.holiday_task_query = "a".into();
+    app.connect.needs_account_id = true;
+    let account = |id, name: &str| HarvestAccount {
+        id,
+        name: name.into(),
+    };
+    app.connect.choices = vec![account(1, "Aperture Science"), account(2, "Black Mesa")];
+    save(&app, "settings-lists").await;
+    app.settings.team_lead_mode = false;
+    app.settings.holiday_task_ids.clear();
+    save(&app, "settings-hint").await;
 }
