@@ -49,7 +49,7 @@ Chosen: (B). The owner approved the design on 2026-12-22.
 * **A past year keeps its number of vacation days.** Each computed carryover holds the number it was
   calculated with, so a raise from this year on credits nothing for past years. One taken over from the
   old files holds the number set at that moment, because no file says later which one it was.
-  "Recalculate All" uses today's number for all years. This point was added after the approval and is to be confirmed by the owner.
+  "Recalculate All" uses today's number for all years. This point was added after the approval; the owner confirmed it on 23 December 2026.
 * **An entry without a member stays.** The history of a new member may be synced before the team file. An
   entry is removed only when the member is removed in this app, or was in the team this session knew and is
   gone from a team file that was really read.
