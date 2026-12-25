@@ -21,13 +21,7 @@ mod start_view;
 pub(crate) mod stats_view;
 pub(crate) mod team_view;
 mod templates_view;
-mod theme;
+pub(crate) mod theme;
 pub(crate) mod update_channel_view;
 mod vacation_tasks_view;
 pub(crate) mod vacation_view;
-
-pub(crate) use theme::{
-    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, FORM_FIELD_GAP, ITEM_GAP,
-    LINE_GAP, LIST_ROW_SPACING, PAGE_PADDING, PAGE_PADDING_END, SECTION_GAP, SMALL_GAP, SUCCESS,
-    SURFACE, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, with_alpha,
-};

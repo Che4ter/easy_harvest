@@ -7,7 +7,7 @@ use super::kit::{
     Ground, amount, caption, list_row, muted, name, page, progress_bar, refresh_btn, stat_chip,
     tab, year_switch,
 };
-use super::{ACCENT, DANGER, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SUCCESS, TEXT_MUTED};
+use super::theme::{ACCENT, DANGER, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SUCCESS, TEXT_MUTED};
 use crate::app::{BillableMsg, BillableSummary, EasyHarvest, Message, Page};
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {

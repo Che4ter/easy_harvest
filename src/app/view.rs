@@ -3,10 +3,13 @@ use super::{
     ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, SetupMsg, TeamMsg, UnsubmittedMsg,
     UpdateState, window, without_full_stop,
 };
-use crate::ui::{
+use crate::ui::theme::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, SUCCESS, SURFACE, SURFACE_RAISED,
-    TEXT_MUTED, TEXT_PRIMARY, WARNING, billable_view, bookings_view, day_view,
-    project_tracking_view, settings_view, stats_view, team_view, vacation_view,
+    TEXT_MUTED, TEXT_PRIMARY, WARNING,
+};
+use crate::ui::{
+    billable_view, bookings_view, day_view, project_tracking_view, settings_view, stats_view,
+    team_view, vacation_view,
 };
 use iced::widget::{button, container, row, text};
 use iced::{Color, Theme};

@@ -5,7 +5,7 @@ use iced::{Color, Rectangle, Size, window};
 use crate::app::EasyHarvest;
 use crate::app::drawn::draw;
 use crate::app::harvest_stub::entry;
-use crate::ui::{DANGER, SUCCESS, WARNING};
+use crate::ui::theme::{DANGER, SUCCESS, WARNING};
 use easy_harvest_core::time::{Date, Time};
 
 const WORK: i64 = 17;

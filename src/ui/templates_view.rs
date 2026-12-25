@@ -8,9 +8,8 @@ use super::kit::{
     CONTROL_LINE, Ground, body, caption, card, dropdown, error_line, field_label, form_buttons,
     input, name, outline_btn, primary_btn, section_heading, suggestion,
 };
-use super::theme::BODY;
-use super::{
-    ACCENT, FONT_MEDIUM, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SECTION_GAP, SURFACE_RAISED,
+use super::theme::{
+    ACCENT, BODY, FONT_MEDIUM, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SECTION_GAP, SURFACE_RAISED,
     TEXT_MUTED, with_alpha,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};

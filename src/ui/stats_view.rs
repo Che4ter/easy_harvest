@@ -9,9 +9,9 @@ use super::kit::{
     Ground, amount, body, caption, card, error_line, field_label, form_buttons, input, low_row,
     muted, outline_btn, primary_btn, refresh_btn, section_heading, year_switch,
 };
-use super::{
+use super::theme::{
     FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY,
+    TEXT_PRIMARY, with_alpha,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Page, Person, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -325,7 +325,7 @@ fn stat_row_owned(
 
 fn divider() -> Element<'static, Message> {
     // The colour of the outlines on a card: the card's own would not show.
-    let line = super::with_alpha(TEXT_MUTED, 0.35);
+    let line = with_alpha(TEXT_MUTED, 0.35);
     container(Space::new())
         .style(move |_| container::Style {
             background: Some(line.into()),

@@ -12,7 +12,7 @@ use iced::{Color, Element, Event, Pixels, Rectangle, Size, Vector, mouse, window
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 use super::{EasyHarvest, Message};
-use crate::ui::FONT_REGULAR;
+use crate::ui::theme::FONT_REGULAR;
 
 /// The fonts text is drawn with, those of the app among them.
 pub(super) fn fonts() -> RwLockWriteGuard<'static, FontSystem> {

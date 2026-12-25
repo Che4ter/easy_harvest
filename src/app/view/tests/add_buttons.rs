@@ -4,7 +4,7 @@ use super::not_loaded;
 use crate::app::drawn::{double_click, draw, said_by, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, answer_to, connected};
 use crate::app::{AccountRequest, EasyHarvest, Message, Page, ProjectTrackingMsg};
-use crate::ui::FONT_REGULAR;
+use crate::ui::theme::FONT_REGULAR;
 use crate::ui::vacation_view::TO_EXAMPLE;
 
 /// A page, the button that opens its form, and whether that is open.

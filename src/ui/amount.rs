@@ -1,7 +1,7 @@
 //! The colour of an amount that can be negative. How it is written says
 //! [`easy_harvest_core::show`].
 
-use super::{DANGER, SUCCESS};
+use super::theme::{DANGER, SUCCESS};
 use easy_harvest_core::show::{Decimals, is_negative};
 use iced::Color;
 

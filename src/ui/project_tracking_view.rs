@@ -13,10 +13,9 @@ use super::kit::{
 };
 use super::project_picker;
 use super::search_field::search_field;
-use super::theme::{OTHERS_COLOR, SPLIT_PALETTE};
-use super::{
-    ACCENT, BACKGROUND, DANGER, FONT_REGULAR, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, PAGE_PADDING,
-    SECTION_GAP, SMALL_GAP, SUCCESS, SURFACE_RAISED, TEXT_MUTED,
+use super::theme::{
+    ACCENT, BACKGROUND, DANGER, FONT_REGULAR, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, OTHERS_COLOR,
+    PAGE_PADDING, SECTION_GAP, SMALL_GAP, SPLIT_PALETTE, SUCCESS, SURFACE_RAISED, TEXT_MUTED,
 };
 use crate::app::{
     AccountRequest, BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad,

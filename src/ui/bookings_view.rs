@@ -11,11 +11,10 @@ use super::kit::{
 };
 use super::project_picker;
 use super::search_field::search_field;
-use super::theme::{BODY, SMALL};
-use super::{
-    ACCENT, BACKGROUND, FONT_MEDIUM, FONT_REGULAR, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING,
-    SECTION_GAP, SMALL_GAP, SUCCESS, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY,
-    WARNING, with_alpha,
+use super::theme::{
+    ACCENT, BACKGROUND, BODY, FONT_MEDIUM, FONT_REGULAR, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING,
+    SECTION_GAP, SMALL, SMALL_GAP, SUCCESS, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED,
+    TEXT_PRIMARY, WARNING, with_alpha,
 };
 use crate::app::{
     AccountRequest, AssignmentsLoad, BookingsMsg, BookingsPageState, EasyHarvest, Load, Message,

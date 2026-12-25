@@ -191,7 +191,7 @@ fn is_off_with_border(drawn: &Drawn, label: &str) -> bool {
     let [x, y] = [button.x + 4.0, button.center_y()].map(f32::floor);
     let at = Rectangle::with_size(Size::new(x, y)).snap().unwrap();
     let [x, y] = [at.width, at.height].map(|pixel| usize::try_from(pixel).unwrap());
-    let is_orange = drawn.picture[y][x] == crate::ui::ACCENT.into_rgba8()[..3];
+    let is_orange = drawn.picture[y][x] == crate::ui::theme::ACCENT.into_rgba8()[..3];
     !is_orange && has_border(&drawn.picture, button)
 }
 

@@ -1,7 +1,7 @@
 //! Every weight the app draws text with is one of the fonts that come with it.
 
 use crate::app::FONTS;
-use crate::ui::{FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD};
+use crate::ui::theme::{FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD};
 use iced::Font;
 use iced::advanced::graphics::text::cosmic_text::fontdb::Database;
 use iced::advanced::graphics::text::to_attributes;
