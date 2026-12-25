@@ -3,10 +3,10 @@ use crate::app::entry_save::SaveRequest;
 use crate::app::harvest_stub::{NOBODY, connected, entry, entry_msg};
 use crate::app::tests::team_member;
 use crate::app::{
-    AccountRequest, BillableMsg, BookingsMsg, ConnectMsg, CorrectionStep, EasyHarvest, EntryForm,
-    EntryMsg, ExtraVacationMsg, Group, LeavingMsg, ListEntry, Message, NavMsg, PensumMsg,
-    PensumRow, Person, ProjectTrackingMsg, SaveError, SettingsMsg, SetupMsg, StatsMsg, TeamMsg,
-    UnsubmittedMsg, UpdateCheck, VacationMsg, WorkDayMsg, YearError,
+    AccountRequest, BillableMsg, BookingsMsg, ConnectMsg, CorrectionStep, EasyHarvest, EntryMsg,
+    ExtraVacationMsg, Group, LeavingMsg, ListEntry, Message, NavMsg, PensumMsg, PensumRow, Person,
+    ProjectTrackingMsg, SaveError, SettingsMsg, SetupMsg, StatsMsg, TeamMsg, UnsubmittedMsg,
+    UpdateCheck, VacationMsg, WorkDayMsg, YearError,
 };
 use easy_harvest_core::time::Date;
 use easy_harvest_update::installer::InstallError;
@@ -253,22 +253,30 @@ fn a_question_about_an_own_booking_is_closed_by_the_view_of_a_member() {
     }
 }
 
-/// The booking was sent before the member was opened.
+/// The booking is not sent from the view of the member, and was sent before the member was opened.
 #[test]
 fn an_answer_that_arrives_while_a_member_is_viewed_ends_the_own_booking() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = with_chell(dir.path());
+    for msg in [
+        EntryMsg::ShowForm,
+        EntryMsg::ProjectSelected(0),
+        EntryMsg::HoursChanged("1:00".into()),
+    ] {
+        drop(app.update(entry_msg(msg)));
+    }
     app.impersonating = Some(9);
-    app.entry_form = Some(EntryForm {
-        submitting: true,
-        ..EntryForm::new()
-    });
+    drop(app.update(entry_msg(EntryMsg::Submit)));
+    assert!(!app.entry_form.as_ref().unwrap().submitting);
+    app.impersonating = None;
+    drop(app.update(entry_msg(EntryMsg::Submit)));
+    let form = app.entry_form.as_ref().unwrap();
+    assert!(form.submitting);
     let request = SaveRequest {
-        number: app.entry_form.as_ref().unwrap().request,
+        number: form.request,
         date: app.current_date,
     };
-    drop(app.update(entry_msg(EntryMsg::Submit)));
-    assert!(app.entry_form.as_ref().unwrap().submitting);
+    app.impersonating = Some(9);
     let answer = EntryMsg::Created(request, Err(refused()));
     drop(app.update(entry_msg(answer)));
     assert!(!app.entry_form.as_ref().unwrap().submitting);

@@ -1655,18 +1655,18 @@ fn entry_edit_no_ops_while_impersonating() {
 #[test]
 fn entry_submit_no_ops_while_impersonating() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = EasyHarvest::test_instance(dir.path());
+    let mut app = connected(dir.path(), NOBODY);
+    drop(app.handle(entry_msg(EntryMsg::ShowForm)));
+    drop(app.handle(entry_msg(EntryMsg::ProjectSelected(0))));
+    drop(app.handle(entry_msg(EntryMsg::HoursChanged("1:00".into()))));
     app.impersonating = Some(9);
-    app.entry_form = Some(EntryForm::new());
-    let before = app.entries.clone();
 
     drop(app.handle(entry_msg(EntryMsg::Submit)));
+    assert!(!app.entry_form.as_ref().unwrap().submitting);
 
-    assert_eq!(app.entries.len(), before.len());
-    assert!(
-        app.entry_form.is_some(),
-        "guard must return before touching the form"
-    );
+    app.impersonating = None;
+    drop(app.handle(entry_msg(EntryMsg::Submit)));
+    assert!(app.entry_form.as_ref().unwrap().submitting, "it was ready");
 }
 
 #[test]
