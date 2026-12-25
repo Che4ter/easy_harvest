@@ -366,11 +366,14 @@ impl EasyHarvest {
         date.map_or_else(Task::none, |date| self.follow_own_booking(date))
     }
 
-    /// Asks Harvest to restart the entry's timer.
+    /// Asks Harvest to restart the entry's timer, once until it has answered.
     fn on_timer_start(&mut self, id: i64) -> Task<Message> {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
+        if !self.booking.timers_under_way.insert(id) {
+            return Task::none();
+        }
         self.answer_for_account(Task::perform(
             async move {
                 client
@@ -382,11 +385,14 @@ impl EasyHarvest {
         ))
     }
 
-    /// Asks Harvest to stop the entry's timer.
+    /// Asks Harvest to stop the entry's timer, once until it has answered.
     fn on_timer_stop(&mut self, id: i64) -> Task<Message> {
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
+        if !self.booking.timers_under_way.insert(id) {
+            return Task::none();
+        }
         self.answer_for_account(Task::perform(
             async move { client.stop_timer(id).await.map_err(|e| super::report(&e)) },
             move |result| Message::Entry(Box::new(EntryMsg::TimerStopped(id, result))),
@@ -395,6 +401,7 @@ impl EasyHarvest {
 
     /// Stores the started entry as the only running one; ignores responses for another date.
     fn on_timer_started(&mut self, id: i64, result: Result<TimeEntry, String>) -> Task<Message> {
+        self.booking.timers_under_way.remove(&id);
         let what = "The timer was not started";
         let Some(updated) = self.take_own_answer(Topic::TimerStart(id), what, result) else {
             return Task::none();
@@ -411,6 +418,7 @@ impl EasyHarvest {
 
     /// Stores the stopped entry; ignores responses for another date.
     fn on_timer_stopped(&mut self, id: i64, result: Result<TimeEntry, String>) -> Task<Message> {
+        self.booking.timers_under_way.remove(&id);
         let date = result.as_ref().map(|e| Date::parse_iso(&e.spent_date));
         let date = date.ok().flatten();
         // The user may have moved to another day while the request was in flight.

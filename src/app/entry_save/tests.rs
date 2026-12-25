@@ -296,27 +296,25 @@ fn a_template_of_an_unknown_project_keeps_no_earlier_project() {
 #[test]
 fn viewing_a_member_sends_no_change() {
     use crate::app::VacationMsg;
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = connected(dir.path(), NOBODY);
-    app.entries = vec![entry(5, TODAY, 1.0, 1, false)];
-    app.vacation.entries = vec![entry(6, TODAY, 8.0, 1, false)];
-    let changes = || {
-        [
-            entry_msg(EntryMsg::Delete(5)),
-            entry_msg(EntryMsg::TimerStart(5)),
-            entry_msg(EntryMsg::TimerStop(5)),
-            Message::Vacation(VacationMsg::DeleteEntry(6)),
-        ]
-    };
-    for change in changes() {
-        assert!(app.update(change).units() > 0, "the lead's own entry");
-    }
-    let sam = crate::app::tests::team_member(9, "Sam");
-    app.team_settings.members.push(sam);
-    app.impersonating = Some(9);
-    for change in changes() {
-        let name = format!("{change:?}");
-        assert_eq!(app.update(change).units(), 0, "{name}");
+    for change in [
+        entry_msg(EntryMsg::Delete(5)),
+        entry_msg(EntryMsg::TimerStart(5)),
+        entry_msg(EntryMsg::TimerStop(5)),
+        Message::Vacation(VacationMsg::DeleteEntry(6)),
+    ] {
+        for member in [None, Some(9)] {
+            // A new app each time: a change under way holds back a second one of the same entry.
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = connected(dir.path(), NOBODY);
+            app.entries = vec![entry(5, TODAY, 1.0, 1, false)];
+            app.vacation.entries = vec![entry(6, TODAY, 8.0, 1, false)];
+            let sam = crate::app::tests::team_member(9, "Sam");
+            app.team_settings.members.push(sam);
+            app.impersonating = member;
+            let name = format!("{change:?}, member: {member:?}");
+            let is_sent = app.update(change.clone()).units() > 0;
+            assert_eq!(is_sent, member.is_none(), "{name}");
+        }
     }
 }
 

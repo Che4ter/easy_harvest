@@ -1,5 +1,8 @@
+use crate::app::drawn::said_by;
 use crate::app::entry_save::{CreatedEntry, SaveRequest};
-use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry, entry_msg, numbers_of};
+use crate::app::harvest_stub::{
+    NOBODY, answer_to, connected, entry, entry_json, entry_msg, messages, numbers_of, stub,
+};
 use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, BillableMsg, Clock, EasyHarvest, EntryMsg, Message, NavMsg, Page,
@@ -349,4 +352,62 @@ fn another_timer_ends_the_notice_about_the_one_of_an_earlier_day() {
         drop(app.update(entry_msg(answer)));
         assert_eq!(app.running_since, None, "new entry: {is_new}");
     }
+}
+
+/// The answers to what two clicks on the button of a timer send, before the first one arrives.
+async fn sent_by_two_clicks(app: &mut EasyHarvest, label: &str) -> Vec<Message> {
+    let mut sent = Vec::new();
+    for _ in 0..2 {
+        for message in said_by(app, label).await {
+            sent.extend(messages(app.update(message)).await);
+        }
+    }
+    sent
+}
+
+#[tokio::test]
+async fn a_second_click_on_a_timer_waits_for_the_answer_to_the_first() {
+    for is_refused in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, log) = stub(move |request, _| {
+            if is_refused {
+                return (422, r#"{"message":"The project is archived."}"#.into());
+            }
+            let is_running = request.path.ends_with("/restart");
+            (200, entry_json(5, TODAY, 1.0, 1, is_running))
+        });
+        let mut app = connected(dir.path(), &url);
+        app.page = Page::Day;
+        loaded(&mut app, vec![entry(5, TODAY, 1.0, 1, false)]);
+        app.account_requests.reads.stop_all();
+        let second = if is_refused {
+            "▶  Start"
+        } else {
+            "■  Stop"
+        };
+        // The last click finds the entry free again after each kind of answer.
+        for (at, label) in ["▶  Start", second, "▶  Start"].into_iter().enumerate() {
+            let answers = sent_by_two_clicks(&mut app, label).await;
+            assert_eq!(answers.len(), 1, "{label}, refused: {is_refused}");
+            assert_eq!(log.count("PATCH"), at + 1);
+            for answer in answers {
+                drop(app.update(answer));
+            }
+            assert_eq!(app.notices.text().is_some(), is_refused);
+        }
+    }
+}
+
+/// Another entry has a timer of its own, and so has the same id in another account.
+#[test]
+fn a_timer_under_way_holds_back_no_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let start = |id| entry_msg(EntryMsg::TimerStart(id));
+    for (id, requests) in [(5, 1), (5, 0), (6, 1)] {
+        assert_eq!(app.update(start(id)).units(), requests, "{id}");
+    }
+    app.forget_account();
+    app.client = Some(crate::app::harvest_stub::client(NOBODY));
+    assert_eq!(app.update(start(5)).units(), 1);
 }

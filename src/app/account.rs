@@ -314,7 +314,7 @@ impl EasyHarvest {
         self.empty_overtime();
         self.adjustment_forms.clear();
         self.entry_form = None;
-        self.booking.forget_deletions();
+        self.booking.forget_changes();
         self.pensum.close_lists();
         self.pensum.follow_ups.clear();
         self.pensum.booked_parts.clear();

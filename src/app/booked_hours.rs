@@ -5,7 +5,7 @@ use super::entry_save::SaveError;
 use super::{EasyHarvest, Message, Page, Task, TimeEntry};
 use crate::app::Topic;
 use easy_harvest_core::time::{Date, Timestamp};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
 #[cfg(test)]
@@ -20,6 +20,8 @@ pub(crate) struct BookingState {
     pub hours_read_at: Timestamp,
     /// The entries whose deletion Harvest has not answered yet, with their dates.
     deleting: BTreeMap<i64, Date>,
+    /// The entries whose timer Harvest was asked to start or stop and has not answered yet.
+    pub(super) timers_under_way: BTreeSet<i64>,
 }
 
 impl BookingState {
@@ -29,6 +31,7 @@ impl BookingState {
             last_request: 0,
             hours_read_at: now,
             deleting: BTreeMap::new(),
+            timers_under_way: BTreeSet::new(),
         }
     }
 
@@ -44,9 +47,10 @@ impl BookingState {
         date.filter(|_| !matches!(result, Err(SaveError::Refused(_))))
     }
 
-    /// Forgets the deletions of the account that was left: their answers do not count any more.
-    pub(super) fn forget_deletions(&mut self) {
+    /// Forgets the changes of the account that was left: their answers do not count any more.
+    pub(super) fn forget_changes(&mut self) {
         self.deleting.clear();
+        self.timers_under_way.clear();
     }
 }
 
