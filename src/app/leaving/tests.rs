@@ -16,6 +16,7 @@ use iced_runtime::Action;
 use iced_runtime::window::Action as Window;
 
 mod fields;
+mod unread_failure;
 
 const NOTICE: &str = "Booking your vacation. The app closes when it is done.";
 const SAVING: &str = "Saving your entry. The app closes when it is done.";
@@ -523,16 +524,23 @@ async fn a_change_that_the_exit_waits_for_makes_the_bookings_page_stale() {
 /// The SHA-256 of `cake`.
 const CAKE: &str = "32cdb619196200050ab0af581a10fb83cfc63b1a20f58d4bafb6313d55a3f0e9";
 
-pub(in crate::app) fn download(app: &mut EasyHarvest) {
-    let bytes = b"cake".to_vec();
-    let assets = UpdateAssets {
+fn version() -> UpdateAssets {
+    UpdateAssets {
         binary_url: String::new(),
         size: Some(4),
         expected_sha256: CAKE.into(),
-    };
+    }
+}
+
+fn downloaded() -> Message {
+    Message::UpdateDownloaded(Ok(b"cake".to_vec()))
+}
+
+pub(in crate::app) fn download(app: &mut EasyHarvest) {
     let tag = "v1.13.0".into();
+    let assets = version();
     app.update_state = UpdateState::Downloading { tag, assets };
-    drop(app.update(Message::UpdateDownloaded(Ok(bytes))));
+    drop(app.update(downloaded()));
 }
 
 #[tokio::test]

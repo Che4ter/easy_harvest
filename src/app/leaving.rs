@@ -91,8 +91,9 @@ pub(super) struct Leaving {
     last_wish: u64,
     /// A downloaded version that is installed afterwards.
     update: Option<Vec<u8>>,
-    /// Only the user installs it now: the restart would take away what the banner says has failed.
-    is_update_left_to_user: bool,
+    /// Only the user installs it now: the restart would take away what the banner says has failed
+    /// since the download was started.
+    pub(super) is_update_left_to_user: bool,
     /// What to tell about a change that has failed since the last message.
     failure: Option<(Topic, String)>,
     pub(super) steps: Steps,
@@ -110,7 +111,6 @@ impl Leaving {
     /// finished.
     pub(super) fn keep_update(&mut self, bytes: Vec<u8>) {
         self.update = Some(bytes);
-        self.is_update_left_to_user = false;
     }
 }
 
@@ -127,11 +127,12 @@ impl EasyHarvest {
         first.or_else(|| self.is_correcting_bookings().then_some(Change::Correction))
     }
 
-    /// Whether a downloaded version has to wait: for a change under way, or for a form or the first
-    /// setup, because the restart takes away what is typed there.
+    /// Whether a downloaded version has to wait: for a change under way, for a form or the first
+    /// setup, because the restart takes away what is typed there, or for the user after a failure.
     pub(super) fn must_update_wait(&self) -> bool {
         let is_typed = self.page_with_form().is_some() || self.has_unsaved_field();
-        self.change_under_way().is_some() || self.is_setup_open() || is_typed
+        let is_held = self.is_setup_open() || self.leaving.is_update_left_to_user;
+        self.change_under_way().is_some() || is_held || is_typed
     }
 
     /// The page on which a form is open that can be closed. The forms of members are on the
@@ -244,7 +245,7 @@ impl EasyHarvest {
         if self.leaving.wish.is_some() {
             return iced::exit();
         }
-        if self.must_update_wait() || self.leaving.is_update_left_to_user {
+        if self.must_update_wait() {
             return Task::none();
         }
         match self.leaving.update.take() {
@@ -255,10 +256,10 @@ impl EasyHarvest {
 
     /// Gives up quitting; who wanted to is told the `failure`. A downloaded version stays ready:
     /// it waits for the form that shows the failure. When the banner shows it, it waits for the user,
-    /// also if another form is open: a restart takes the banner away.
+    /// also if another form is open or shows a later failure: a restart takes the banner away.
     fn stay_open(&mut self, topic: Topic, failure: &str) -> Task<Message> {
         let is_in_banner = self.notices.is_told(topic, failure);
-        self.leaving.is_update_left_to_user = is_in_banner || self.page_with_form().is_none();
+        self.leaving.is_update_left_to_user |= is_in_banner || self.page_with_form().is_none();
         if self.leaving.wish.take().is_some() {
             self.notices.add(topic, failure);
             self.show_window()

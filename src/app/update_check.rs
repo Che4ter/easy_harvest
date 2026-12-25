@@ -324,6 +324,7 @@ impl EasyHarvest {
             tag: tag.clone(),
             assets: assets.clone(),
         };
+        self.leaving.is_update_left_to_user = false;
         let channel = channel_of(&self.settings);
         Task::future(async move {
             if is_switched_off(&installation).await {
