@@ -35,7 +35,7 @@ pub(super) fn question_with<'a>(
     };
     let question = question.map(|question| {
         let question = text(question).font(FONT_MEDIUM).size(12).color(DANGER);
-        row![question, Space::new().width(6)]
+        row![question, Space::new().width(8)]
     });
     let confirm = text("Confirm")
         .font(FONT_SEMIBOLD)
