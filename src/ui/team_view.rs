@@ -64,7 +64,7 @@ fn member_card<'a>(
 
     let name = text(member.display_name.clone())
         .font(FONT_SEMIBOLD)
-        .size(15)
+        .size(14)
         .color(TEXT_PRIMARY)
         .wrapping(text::Wrapping::WordOrGlyph);
     let impersonate = card_btn_sm("Impersonate").on_press(Message::Team(
@@ -74,7 +74,7 @@ fn member_card<'a>(
     let name_row = row![
         container(
             row![name, warn]
-                .spacing(6)
+                .spacing(8)
                 .align_y(Alignment::Center)
                 .wrap()
         )
