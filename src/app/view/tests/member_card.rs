@@ -1,10 +1,10 @@
 //! The card of a team member in the settings.
 
-use crate::app::drawn::{place, room_on_the_right, shown, texts_in};
+use crate::app::drawn::{all, place, room_on_the_right, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::pensum::entry_mut;
 use crate::app::tests::team_member;
-use crate::app::{EasyHarvest, Message, Page, Person, TeamMsg};
+use crate::app::{EasyHarvest, Message, Page, PensumMsg, Person, TeamMsg};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
@@ -141,4 +141,35 @@ async fn the_date_of_an_adjustment_is_written_as_everywhere() {
     let texts = shown(&app).await;
     assert_eq!(count(&texts, "10.01.2025"), 1, "{texts:?}");
     assert_eq!(count(&texts, "2025-01-10"), 0, "{texts:?}");
+}
+
+/// Full time of 50 hours a week is the first day with two digits before the point. The widest row
+/// has a date, "planned" and both buttons.
+#[tokio::test]
+async fn ten_hours_a_day_stay_on_one_line_of_the_pensum_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_wheatley(dir.path());
+    app.settings.total_weekly_hours = 50.0;
+    let who = Person::Member(9);
+    let planned = [
+        PensumMsg::AddOpen(who),
+        PensumMsg::DateChanged("01.02.2025".into()),
+        PensumMsg::PercentageChanged("100".into()),
+        PensumMsg::Save,
+    ];
+    for message in planned {
+        drop(app.update(Message::Pensum(message)));
+    }
+    for width in [480.0, 520.0] {
+        let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
+        let one_line = place(&texts, "100 %").height;
+        let hours = all(&texts, "10.00 h/day");
+        assert_eq!(hours.len(), 3, "own, and two of Wheatley: {texts:?}");
+        let row = ["from 01.02.2025", "planned"].map(|text| place(&texts, text));
+        for at in hours.into_iter().chain(row) {
+            assert!(at.height < one_line + 0.5, "{width}: {at:?}");
+        }
+        let delete = place(&texts, "Delete");
+        assert!(room_on_the_right(delete, 0.0, width), "{width}: {delete:?}");
+    }
 }

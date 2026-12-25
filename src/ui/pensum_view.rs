@@ -19,7 +19,7 @@ use crate::app::{
 // Fixed widths, so the columns line up whatever buttons a row has. Together with a date and the
 // mark "planned" they fit into the member card of the smallest window.
 const PERCENTAGE_WIDTH: f32 = 52.0;
-const HOURS_WIDTH: f32 = 64.0;
+const HOURS_WIDTH: f32 = 68.0;
 const EDIT_WIDTH: f32 = 42.0;
 const DELETE_WIDTH: f32 = 56.0;
 const ROW_GAP: f32 = 6.0;
