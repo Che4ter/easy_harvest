@@ -16,7 +16,7 @@ pub struct ProjectBudget {
     pub name: String,
     pub budget_hours: f64,
     pub project_ids: Vec<i64>,
-    /// No version's form fills this and nothing reads it; the key stays in the file.
+    /// No form fills this; only older versions read it, so the key stays in the file.
     #[serde(default)]
     pub task_ids: Vec<i64>,
     #[serde(default)]
