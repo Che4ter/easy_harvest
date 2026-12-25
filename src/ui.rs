@@ -31,12 +31,11 @@ pub(crate) use kit::{
     delete_chip_btn, dropdown_container_style, field_label, ghost_btn_style, input, input_style,
     list_row_style, nav_arrow_btn, outline_btn, outline_btn_style, outline_color, primary_btn,
     progress_bar_with_marker, refresh_btn, section_heading, suggestion_btn_style, toggle,
-    toggle_active_style, toggle_inactive_style,
 };
 pub(crate) use theme::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, FORM_FIELD_GAP, ITEM_GAP,
-    LINE_GAP, LIST_ROW_SPACING, PAGE_PADDING, PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE,
-    SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, with_alpha,
+    LINE_GAP, LIST_ROW_SPACING, PAGE_PADDING, PAGE_PADDING_END, SECTION_GAP, SMALL_GAP, SUCCESS,
+    SURFACE, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, with_alpha,
 };
 
 use amount::balance_color;

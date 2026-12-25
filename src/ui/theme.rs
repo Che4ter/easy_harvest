@@ -178,5 +178,7 @@ pub(crate) const LIST_ROW_SPACING: f32 = 4.0;
 pub(crate) const FORM_FIELD_GAP: f32 = 4.0;
 /// Between the lines of one text.
 pub(crate) const LINE_GAP: f32 = 2.0;
+/// Between a mark and its word, and between the buttons of one choice.
+pub(crate) const SMALL_GAP: f32 = 4.0;
 /// Between things that belong together: the lines of a form, the buttons of a row.
 pub(crate) const ITEM_GAP: f32 = 8.0;

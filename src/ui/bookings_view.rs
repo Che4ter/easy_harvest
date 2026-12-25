@@ -1,18 +1,22 @@
 //! The Bookings page: what is booked on the chosen projects, by day.
 
 use easy_harvest_core::show::h_mm;
-use iced::widget::{Space, button, column, container, pick_list, row, scrollable, text};
+use iced::widget::text::{Text, Wrapping};
+use iced::widget::{Space, button, column, container, pick_list, row, text};
 use iced::{Alignment, Border, Element, Length, Padding};
 
 use super::day_view::running_dot;
-use super::kit::{Ground, toggle};
+use super::kit::{
+    self, CONTROL_LINE, Ground, amount, body, caption, error_line, input, low_row, muted, name,
+    outline_btn, refresh_btn, toggle, toggle_active_style, toggle_inactive_style,
+};
 use super::project_picker;
 use super::search_field::search_field;
+use super::theme::{BODY, SMALL};
 use super::{
-    ACCENT, BACKGROUND, CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD,
-    LIST_ROW_SPACING, PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE_HOVER, SURFACE_RAISED,
-    TEXT_MUTED, TEXT_PRIMARY, WARNING, caption, card_btn_sm, input, list_row_style, refresh_btn,
-    toggle_active_style, toggle_inactive_style, with_alpha,
+    ACCENT, BACKGROUND, FONT_MEDIUM, FONT_REGULAR, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING,
+    SECTION_GAP, SMALL_GAP, SUCCESS, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY,
+    WARNING, with_alpha,
 };
 use crate::app::{
     AccountRequest, AssignmentsLoad, BookingsMsg, BookingsPageState, EasyHarvest, Load, Message,
@@ -47,20 +51,18 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     // One part: the list of projects comes and goes, and the fields below keep their places.
     let chosen =
         column![offered_projects(state), chips, period_choice(page.period)].spacing(SECTION_GAP);
-    let mut content = column![project_field(state), chosen].spacing(SECTION_GAP);
+    let mut content = column![project_field(state), chosen];
     if page.period == Period::FromTo {
         content = content.push(date_fields(page));
     }
     content = if page.projects.is_empty() {
         content.push(caption("Choose one or more projects."))
     } else if let Err(problem) = page.days(state.now.date()) {
-        content.push(caption(problem).color(DANGER))
+        content.push(error_line(problem))
     } else {
         found(state, content.push(filters(page)))
     };
-    scrollable(content.padding(PAGE_PADDING_END))
-        .height(Length::Fill)
-        .into()
+    kit::page(content)
 }
 
 /// The search for a project to add, and "Refresh".
@@ -77,7 +79,7 @@ fn project_field(state: &EasyHarvest) -> Element<'_, Message> {
             .padding([8, 10])
             .on_press_maybe(can_refresh.then_some(message(BookingsMsg::Refresh))),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .align_y(Alignment::Center)
     .into()
 }
@@ -111,7 +113,7 @@ fn period_choice<'a>(chosen: Period) -> Element<'a, Message> {
         ("From – to", Period::FromTo),
     ];
     let buttons = periods.map(|(label, period)| {
-        let label = text(label).font(FONT_MEDIUM).size(12);
+        let label = text(label).font(FONT_MEDIUM).size(SMALL);
         button(container(label).center_x(Length::Fill))
             .style(move |_, _| {
                 if period == chosen {
@@ -125,7 +127,7 @@ fn period_choice<'a>(chosen: Period) -> Element<'a, Message> {
             .on_press(message(BookingsMsg::PeriodChosen(period)))
             .into()
     });
-    row(buttons).spacing(4).into()
+    row(buttons).spacing(SMALL_GAP).into()
 }
 
 fn date_fields(page: &BookingsPageState) -> Element<'_, Message> {
@@ -138,7 +140,7 @@ fn date_fields(page: &BookingsPageState) -> Element<'_, Message> {
         caption("to"),
         field(&page.to_input, BookingsMsg::ToChanged),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .align_y(Alignment::Center)
     .into()
 }
@@ -148,7 +150,7 @@ fn filters(page: &BookingsPageState) -> Element<'_, Message> {
     let field = search_field("Search notes and tasks…", &page.search, |text| {
         message(BookingsMsg::SearchChanged(text))
     });
-    column![field, person_choice(page)].spacing(8).into()
+    column![field, person_choice(page)].spacing(ITEM_GAP).into()
 }
 
 fn person_choice(page: &BookingsPageState) -> Element<'_, Message> {
@@ -157,7 +159,7 @@ fn person_choice(page: &BookingsPageState) -> Element<'_, Message> {
         message(BookingsMsg::PersonChosen(choice.whose))
     })
     .font(FONT_REGULAR)
-    .text_size(13)
+    .text_size(BODY)
     .text_line_height(CONTROL_LINE)
     .padding([8, 10])
     .width(Length::Fill)
@@ -219,9 +221,7 @@ fn found<'a>(
     let failed = page.failed();
     if !failed.is_empty() {
         let reasons = failed.iter().map(|failed| {
-            caption(format!("{}: {}", failed.projects.join(", "), failed.reason))
-                .color(DANGER)
-                .into()
+            error_line(format!("{}: {}", failed.projects.join(", "), failed.reason)).into()
         });
         content = content.push(try_again(reasons));
     }
@@ -232,7 +232,7 @@ fn found<'a>(
         content = content.push(nothing_listed(state));
     }
     if page.listing.bookings > page.shown {
-        let more = card_btn_sm("Show more").on_press(message(BookingsMsg::ShowMore));
+        let more = outline_btn("Show more", Ground::Card).on_press(message(BookingsMsg::ShowMore));
         content = content.push(container(more).center_x(Length::Fill));
     }
     content
@@ -272,17 +272,13 @@ fn sums(page: &BookingsPageState) -> Element<'_, Message> {
             message(BookingsMsg::OnlyWithoutNote(!is_on))
         ),
         container(caption(count)).align_right(Length::Fill),
-        hours(listing.hours).font(FONT_SEMIBOLD),
+        amount(h_mm(listing.hours), TEXT_PRIMARY),
         Space::new().width(ARROW_WIDTH),
     ]
     .spacing(COLUMN_GAP)
     .align_y(Alignment::Center)
     .padding(Padding::ZERO.right(ROW_PADDING))
     .into()
-}
-
-fn hours<'a>(hours: f64) -> text::Text<'a, iced::Theme, iced::Renderer> {
-    text(h_mm(hours)).size(13).color(TEXT_PRIMARY)
 }
 
 /// What went wrong, and the button to load again.
@@ -297,8 +293,8 @@ fn with_button<'a>(
     pressed: Message,
 ) -> Element<'a, Message> {
     row![
-        column(lines).spacing(4).width(Length::Fill),
-        card_btn_sm(label).on_press(pressed),
+        column(lines).spacing(SMALL_GAP).width(Length::Fill),
+        outline_btn(label, Ground::Card).on_press(pressed),
     ]
     .spacing(COLUMN_GAP)
     .align_y(Alignment::Center)
@@ -332,12 +328,8 @@ fn days(state: &EasyHarvest) -> Element<'_, Message> {
 fn day_heading<'a>(day: &Day) -> Element<'a, Message> {
     let date = format!("{}, {}", day.date.weekday().name(), day.date.swiss());
     row![
-        text(date)
-            .font(FONT_SEMIBOLD)
-            .size(13)
-            .color(TEXT_PRIMARY)
-            .width(Length::Fill),
-        hours(day.hours).font(FONT_SEMIBOLD),
+        amount(date, TEXT_PRIMARY).width(Length::Fill),
+        amount(h_mm(day.hours), TEXT_PRIMARY),
         Space::new().width(ARROW_WIDTH),
     ]
     .spacing(COLUMN_GAP)
@@ -349,34 +341,25 @@ fn day_heading<'a>(day: &Day) -> Element<'a, Message> {
 fn booking_row<'a>(state: &'a EasyHarvest, booking: &'a Booking) -> Element<'a, Message> {
     let page = &state.bookings;
     let is_own = state.harvest_user_id == Some(booking.user_id);
-    let person = text(if is_own {
+    let person = muted(if is_own {
         "You"
     } else {
         page.name_of(booking.user_id)
     })
-    .font(FONT_REGULAR)
-    .size(13)
-    .color(TEXT_MUTED)
-    .wrapping(text::Wrapping::WordOrGlyph)
+    .wrapping(Wrapping::WordOrGlyph)
     .width(PERSON_WIDTH);
-    let arrow = text(if is_own { "›" } else { "" })
-        .font(FONT_MEDIUM)
-        .size(13)
+    let arrow = name(if is_own { "›" } else { "" })
         .color(TEXT_MUTED)
         .width(ARROW_WIDTH);
     let content = row![
         person,
         what(booking, page.projects.len() > 1),
-        container(hours(booking.hours).font(FONT_MEDIUM)).align_right(HOURS_WIDTH),
+        container(name(h_mm(booking.hours))).align_right(HOURS_WIDTH),
         arrow,
     ]
     .spacing(COLUMN_GAP);
-    let padding = [8.0, ROW_PADDING];
     if !is_own {
-        return container(content)
-            .style(list_row_style)
-            .padding(padding)
-            .into();
+        return low_row(content).into();
     }
     button(content)
         .style(|_, status| {
@@ -392,36 +375,30 @@ fn booking_row<'a>(state: &'a EasyHarvest, booking: &'a Booking) -> Element<'a, 
                 ..button::Style::default()
             }
         })
-        .padding(padding)
+        .padding([ITEM_GAP, ROW_PADDING])
         .on_press(message(BookingsMsg::DayOpened(booking.date)))
         .into()
 }
 
 /// The task, the project when there are several, a running timer, and the whole note.
 fn what(booking: &Booking, has_many_projects: bool) -> Element<'_, Message> {
-    let line = |content: &'_ str| {
-        text(content.to_owned())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .wrapping(text::Wrapping::WordOrGlyph)
-    };
+    let in_card = |line: Text<'static>| line.wrapping(Wrapping::WordOrGlyph);
     let task = if booking.task.trim().is_empty() {
         "Unnamed task"
     } else {
         &booking.task
     };
-    let mut lines = column![line(task).font(FONT_MEDIUM).size(13).color(TEXT_PRIMARY)];
+    let mut lines = column![in_card(name(task.to_owned()))];
     if has_many_projects {
-        lines = lines.push(line(project_name(&booking.project)));
+        lines = lines.push(in_card(caption(project_name(&booking.project))));
     }
     if booking.is_running {
-        let mark = row![running_dot(), line("Timer is running").color(SUCCESS)];
-        lines = lines.push(mark.spacing(8).align_y(Alignment::Center));
+        let mark = row![running_dot(), caption("Timer is running").color(SUCCESS)];
+        lines = lines.push(mark.spacing(ITEM_GAP).align_y(Alignment::Center));
     }
     lines = lines.push(match &booking.note {
-        Some(note) => line(note.trim()).size(13).color(TEXT_PRIMARY),
-        None => line("No note").color(WARNING),
+        Some(note) => in_card(body(note.trim().to_owned())),
+        None => caption("No note").color(WARNING),
     });
-    lines.spacing(2).width(Length::Fill).into()
+    lines.spacing(LINE_GAP).width(Length::Fill).into()
 }
