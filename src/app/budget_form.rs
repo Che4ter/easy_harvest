@@ -2,7 +2,7 @@
 //! budget.
 
 use super::EasyHarvest;
-use easy_harvest_core::state::project_budgets::BudgetScope;
+use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct BudgetForm {
@@ -23,6 +23,32 @@ pub(crate) struct ValidatedBudget {
     pub project_ids: Vec<i64>,
     pub scope: BudgetScope,
     pub editing_id: Option<u64>,
+}
+
+impl ValidatedBudget {
+    /// Changes the edited budget of `year`, or adds a new one.
+    pub(super) fn put_into(self, budgets: &mut ProjectBudgetStore, year: i32) {
+        if let Some(id) = self.editing_id {
+            let mut of_year = budgets.budgets_for_mut(year).iter_mut();
+            if let Some(budget) = of_year.find(|b| b.id == id) {
+                budget.name = self.name;
+                budget.budget_hours = self.budget_hours;
+                budget.project_ids = self.project_ids;
+                budget.scope = self.scope;
+            }
+            return;
+        }
+        let id = budgets.next_id;
+        budgets.next_id += 1;
+        budgets.budgets_for_mut(year).push(ProjectBudget {
+            id,
+            name: self.name,
+            budget_hours: self.budget_hours,
+            project_ids: self.project_ids,
+            task_ids: Vec::new(),
+            scope: self.scope,
+        });
+    }
 }
 
 /// Why a budget form was rejected. `Display` is the text the form shows.

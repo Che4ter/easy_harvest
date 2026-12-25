@@ -1,11 +1,17 @@
 //! Members who are in the team here and were removed on another computer: a change saved for them
 //! would bring them back.
 
-use super::super::stores::save_store;
 use super::{EasyHarvest, Message, Person, Task};
 use crate::app::AccountRequest;
 use crate::app::Topic;
-use easy_harvest_store::StoreError;
+use easy_harvest_core::state::team::TeamSettings;
+
+fn member_names(team: &TeamSettings) -> Vec<(i64, String)> {
+    let members = team.members.iter();
+    members
+        .map(|m| (m.harvest_user_id, m.display_name.clone()))
+        .collect()
+}
 
 impl EasyHarvest {
     /// Whether `who` is in the team file too. Asked before a change of theirs is made, because a
@@ -40,7 +46,7 @@ impl EasyHarvest {
 
     /// Takes over what other computers wrote into the team file. Returns whether it could be read.
     pub(in crate::app) fn take_over_team(&mut self) -> bool {
-        let before = self.member_names();
+        let before = member_names(&self.team_settings);
         let read = self.team_settings.take_over(&self.settings.data_dir);
         if let Err(e) = &read {
             // Without a team there is no file.
@@ -51,23 +57,25 @@ impl EasyHarvest {
         read.is_ok()
     }
 
-    /// Saves the team, which also takes over what other computers wrote.
-    pub(super) fn save_team(&mut self) -> Result<(), StoreError> {
-        let before = self.member_names();
-        save_store(
-            &mut self.team_settings,
-            &self.settings.data_dir,
-            &mut self.notices,
-        )?;
-        self.forget_removed_members(before);
-        Ok(())
-    }
-
-    fn member_names(&self) -> Vec<(i64, String)> {
-        let members = self.team_settings.members.iter();
-        members
-            .map(|m| (m.harvest_user_id, m.display_name.clone()))
-            .collect()
+    /// [`Self::change_store`] for the team, which also takes over what other computers wrote.
+    pub(super) fn change_team(
+        &mut self,
+        line: (Topic, &str),
+        change: impl FnOnce(&mut TeamSettings),
+    ) -> bool {
+        let mut known = Vec::new();
+        let is_saved = self.change_store(
+            |app| &mut app.team_settings,
+            line,
+            |team| {
+                change(team);
+                known = member_names(team);
+            },
+        );
+        if is_saved {
+            self.forget_removed_members(known);
+        }
+        is_saved
     }
 
     /// Lets go of everyone in `before` who is not in the team any more, also in the history: this

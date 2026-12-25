@@ -1,5 +1,4 @@
 use super::budget_form::BudgetForm;
-use super::stores::save_store;
 use super::{EasyHarvest, ListEntry, Message, Page, Person, ProjectAssignment, Task, TimeEntry};
 use crate::app::Topic;
 use std::collections::HashMap;
@@ -10,8 +9,8 @@ use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit};
 use easy_harvest_core::models::ProjectBudgetReport;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
 use easy_harvest_core::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
+use easy_harvest_store::Tracked;
 use easy_harvest_store::io::LoadProblem;
-use easy_harvest_store::{StoreError, Tracked};
 
 // ── Page state ──────────────────────────────────────────────────────────────
 
@@ -440,20 +439,13 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Deletes the budget and saves the budgets file, restoring it if the save fails.
+    /// Deletes the budget.
     fn on_project_tracking_delete_budget(&mut self, id: u64) -> Task<Message> {
         let year = self.project_tracking.year;
-        let previous = self.project_tracking.budgets.clone();
-        self.project_tracking
-            .budgets
-            .budgets_for_mut(year)
-            .retain(|b| b.id != id);
-        let saved = self.save_budgets();
-        self.note_outcome(Topic::Budgets, "Failed to save budgets", &saved);
+        let is_saved =
+            self.change_budgets(|budgets| budgets.budgets_for_mut(year).retain(|b| b.id != id));
         self.close_delete_question(Person::Own, ListEntry::Budget(id));
-        if saved.is_err() {
-            // Roll back so displayed data matches disk.
-            self.project_tracking.budgets = previous;
+        if !is_saved {
             return Task::none();
         }
         self.recompute_project_tracking_summaries();
@@ -524,42 +516,7 @@ impl EasyHarvest {
         };
 
         let year = self.project_tracking.year;
-        let previous = self.project_tracking.budgets.clone();
-
-        if let Some(id) = validated.editing_id {
-            if let Some(budget) = self
-                .project_tracking
-                .budgets
-                .budgets_for_mut(year)
-                .iter_mut()
-                .find(|b| b.id == id)
-            {
-                budget.name = validated.name;
-                budget.budget_hours = validated.budget_hours;
-                budget.project_ids = validated.project_ids;
-                budget.scope = validated.scope;
-            }
-        } else {
-            let id = self.project_tracking.budgets.next_id;
-            self.project_tracking.budgets.next_id += 1;
-            self.project_tracking
-                .budgets
-                .budgets_for_mut(year)
-                .push(ProjectBudget {
-                    id,
-                    name: validated.name,
-                    budget_hours: validated.budget_hours,
-                    project_ids: validated.project_ids,
-                    task_ids: Vec::new(),
-                    scope: validated.scope,
-                });
-        }
-
-        let saved = self.save_budgets();
-        self.note_outcome(Topic::Budgets, "Failed to save budgets", &saved);
-        if saved.is_err() {
-            // Roll back in-memory change and keep the form open so the user can retry.
-            self.project_tracking.budgets = previous;
+        if !self.change_budgets(|budgets| validated.put_into(budgets, year)) {
             return Task::none();
         }
 
@@ -672,12 +629,9 @@ impl EasyHarvest {
         self.recompute_project_tracking_summaries();
     }
 
-    fn save_budgets(&mut self) -> Result<(), StoreError> {
-        save_store(
-            &mut self.project_tracking.budgets,
-            &self.settings.data_dir,
-            &mut self.notices,
-        )
+    fn change_budgets(&mut self, change: impl FnOnce(&mut ProjectBudgetStore)) -> bool {
+        let line = (Topic::Budgets, "Failed to save budgets");
+        self.change_store(|app| &mut app.project_tracking.budgets, line, change)
     }
 
     /// Drops layout keys of cards that no longer exist: managed projects plus
@@ -725,24 +679,9 @@ impl EasyHarvest {
         self.update_layout(|layout| layout.set_hidden(key, hidden));
     }
 
-    /// Applies `change` to the layout and saves it. A failed save restores
-    /// the previous layout so the display matches disk, and raises the banner.
     fn update_layout(&mut self, change: impl FnOnce(&mut ProjectTrackingLayout)) {
-        let previous = self.project_tracking.layout.clone();
-        change(&mut self.project_tracking.layout);
-        let saved = save_store(
-            &mut self.project_tracking.layout,
-            &self.settings.data_dir,
-            &mut self.notices,
-        );
-        self.note_outcome(
-            Topic::ProjectLayout,
-            "Failed to save project layout",
-            &saved,
-        );
-        if saved.is_err() {
-            self.project_tracking.layout = previous;
-        }
+        let line = (Topic::ProjectLayout, "Failed to save project layout");
+        self.change_store(|app| &mut app.project_tracking.layout, line, change);
     }
 }
 

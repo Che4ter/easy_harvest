@@ -7,8 +7,7 @@ use super::{
 };
 use crate::app::Topic;
 use easy_harvest_core::pensum::Percentage;
-use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
-use easy_harvest_core::state::team::TeamMember;
+use easy_harvest_core::state::team::{TeamMember, TeamSettings};
 use easy_harvest_core::stats::HolidayStats;
 use easy_harvest_core::time::Date;
 use std::collections::{BTreeMap, HashMap};
@@ -135,16 +134,18 @@ impl std::fmt::Debug for TeamMsg {
 }
 
 impl EasyHarvest {
-    /// Returns `true` on success, so mutating handlers that need to roll
-    /// back an in-memory change on failure (rather than leave displayed data
-    /// diverged from disk) can check it.
+    /// Saves what the app changed in the team in memory. Returns whether it was saved.
     pub(super) fn save_team_or_warn(&mut self) -> bool {
-        let saved = self.save_team();
-        self.note_outcome(Topic::TeamSettings, "Failed to save team settings", &saved);
-        if saved.is_ok() {
+        self.change_team_settings(|_| {})
+    }
+
+    fn change_team_settings(&mut self, change: impl FnOnce(&mut TeamSettings)) -> bool {
+        let line = (Topic::TeamSettings, "Failed to save team settings");
+        let is_saved = self.change_team(line, change);
+        if is_saved {
             self.reread_history_if_changed_outside();
         }
-        saved.is_ok()
+        is_saved
     }
 
     pub(super) fn update_team(&mut self, msg: TeamMsg) -> Task<Message> {
@@ -300,7 +301,7 @@ impl EasyHarvest {
         if !self.add_member_pensum(harvest_user_id, start) {
             return Task::none();
         }
-        self.team_settings.members.push(TeamMember {
+        let member = TeamMember {
             harvest_user_id,
             display_name: name,
             work_percentage: start.share(),
@@ -309,13 +310,9 @@ impl EasyHarvest {
             first_work_day: None,
             carryover: BTreeMap::new(),
             overtime_adjustments: OvertimeAdjustmentStore::default(),
-        });
-        let saved = self.save_team();
-        self.note_outcome(Topic::TeamRoster, "Failed to save team roster", &saved);
-        if saved.is_err() {
-            self.team_settings
-                .members
-                .retain(|m| m.harvest_user_id != harvest_user_id);
+        };
+        let line = (Topic::TeamRoster, "Failed to save team roster");
+        if !self.change_team(line, |team| team.members.push(member)) {
             self.remove_entries_of([harvest_user_id]);
             return Task::none();
         }
@@ -483,7 +480,16 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Saves an overtime adjustment on the member, undoing it if the save fails, and refreshes the team.
+    fn change_member(&mut self, id: i64, change: impl FnOnce(&mut TeamMember)) -> bool {
+        self.change_team_settings(|team| {
+            if let Some(member) = team.member_mut(id) {
+                change(member);
+            }
+        })
+    }
+
+    /// Saves an overtime adjustment on the member and refreshes the team; the form closes with the
+    /// save.
     fn on_team_adj_submit(&mut self, id: i64) -> Task<Message> {
         let current_year = self.now.date().year();
         let Some(form) = self.team.adjustment_forms.get(&id).cloned() else {
@@ -505,30 +511,11 @@ impl EasyHarvest {
         if !self.stale_adjusted_year(Person::Member(id), adj_year) {
             return Task::none();
         }
-        if let Some(member) = self.team_settings.member_mut(id) {
-            let adj_id = member.overtime_adjustments.next_id;
-            member.overtime_adjustments.next_id += 1;
-            member
-                .overtime_adjustments
-                .adjustments_for_mut(adj_year)
-                .push(OvertimeAdjustment {
-                    id: adj_id,
-                    date: validated.date.iso(),
-                    hours: validated.hours,
-                    reason: validated.reason,
-                });
-            if !self.save_team_or_warn() {
-                // Roll back so displayed data matches disk, and leave the
-                // form open so the lead can retry instead of it silently
-                // closing on a failed save.
-                if let Some(member) = self.team_settings.member_mut(id) {
-                    member
-                        .overtime_adjustments
-                        .adjustments_for_mut(adj_year)
-                        .retain(|a| a.id != adj_id);
-                }
-                return Task::none();
-            }
+        if !self.change_member(id, |member| {
+            let adjustments = &mut member.overtime_adjustments;
+            adjustments.add(validated.date, validated.hours, validated.reason);
+        }) {
+            return Task::none();
         }
         self.team.adjustment_forms.remove(&id);
         self.follow_adjusted_year(
@@ -538,8 +525,8 @@ impl EasyHarvest {
         )
     }
 
-    /// Deletes the member's overtime adjustment, restoring it if the save fails, and refreshes the
-    /// team. Right after midnight on 31 December the card still shows those of last year.
+    /// Deletes the member's overtime adjustment and refreshes the team. Right after midnight on
+    /// 31 December the card still shows those of last year.
     fn on_team_adj_delete(&mut self, id: i64, adj_id: u64) -> Task<Message> {
         if !self.is_still_in_team_or_warn(Person::Member(id)) {
             return Task::none();
@@ -549,31 +536,21 @@ impl EasyHarvest {
             .team_settings
             .member(id)
             .map(|m| &m.overtime_adjustments.years);
-        let found = years.into_iter().flatten().rev().find_map(|(&year, all)| {
-            let adjustment = all.iter().find(|a| a.id == adj_id)?;
-            Some((year, adjustment.clone()))
-        });
-        let Some((year, removed)) = found else {
+        let found = years
+            .into_iter()
+            .flatten()
+            .rev()
+            .find_map(|(&year, all)| all.iter().any(|a| a.id == adj_id).then_some(year));
+        let Some(year) = found else {
             // Another computer deleted it.
             return Task::done(Message::Team(TeamMsg::Refresh));
         };
         if !self.stale_adjusted_year(Person::Member(id), year) {
             return Task::none();
         }
-        if let Some(member) = self.team_settings.member_mut(id) {
-            member
-                .overtime_adjustments
-                .adjustments_for_mut(year)
-                .retain(|a| a.id != adj_id);
-        }
-        if !self.save_team_or_warn() {
-            // Roll back so displayed data matches disk.
-            if let Some(member) = self.team_settings.member_mut(id) {
-                member
-                    .overtime_adjustments
-                    .adjustments_for_mut(year)
-                    .push(removed);
-            }
+        if !self.change_member(id, |member| {
+            member.overtime_adjustments.remove(year, adj_id);
+        }) {
             return Task::none();
         }
         self.follow_adjusted_year(Person::Member(id), year, Message::Team(TeamMsg::Refresh))

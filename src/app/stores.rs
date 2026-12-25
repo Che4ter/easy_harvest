@@ -29,6 +29,27 @@ pub(super) fn save_store<T: Stored>(
 }
 
 impl EasyHarvest {
+    /// The one way a store changes: `change` is made on a copy, which is saved and only then takes
+    /// the place of the one in memory. After an error the store stays as it was, and the banner
+    /// has the line "`what`: cause" about `topic`, which goes with the next save that works.
+    /// Returns whether it was saved.
+    pub(super) fn change_store<T: Stored + Clone>(
+        &mut self,
+        store: fn(&mut Self) -> &mut Tracked<T>,
+        (topic, what): (Topic, &str),
+        change: impl FnOnce(&mut T),
+    ) -> bool {
+        let mut next = store(self).clone();
+        change(&mut next);
+        let saved = save_store(&mut next, &self.settings.data_dir, &mut self.notices);
+        self.note_outcome(topic, what, &saved);
+        let is_saved = saved.is_ok();
+        if is_saved {
+            *store(self) = next;
+        }
+        is_saved
+    }
+
     /// Saves the templates and rebuilds their overflow list, also after a failure; the banner
     /// says why nothing was saved.
     pub(super) fn save_templates_or_warn(&mut self) {
