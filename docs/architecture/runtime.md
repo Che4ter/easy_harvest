@@ -530,8 +530,10 @@ whether it is shown.
    button "Restart now" does not wait for it (`page_with_form`, `on_update_pressed` in
    `src/app/leaving.rs`). The pages that ask for the start day count as a form. The forms of members
    count in team lead mode only: without it nobody finds them.
-   After an entry, a vacation booking or a correction that failed since "Update now", and that only
-   the banner names, the version waits for "Restart now", because the restart would take the banner away (`stay_open`).
+   After a change in Harvest that failed since "Update now", and that only the banner names, the
+   version waits for "Restart now", because the restart would take the banner away
+   (`is_update_left_to_user`). That goes for a deletion and a timer too, although nothing waits for
+   their answer.
    The first setup holds the version back until it is finished (`must_update_wait`); the
    banner names no page then.
    So does a field that is always there in the settings while it says something else than what

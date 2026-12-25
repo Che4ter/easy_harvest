@@ -142,6 +142,7 @@ impl EasyHarvest {
     ) -> Option<T> {
         self.mark_booked_pages_stale();
         self.note_outcome(topic, what, &result);
+        self.leaving.is_update_left_to_user |= result.is_err();
         result.ok().filter(|_| self.impersonating.is_none())
     }
 

@@ -63,6 +63,42 @@ async fn a_failure_while_the_update_is_loaded_outlives_another_form() {
     assert_left_to_the_user(&mut app).await;
 }
 
+/// Nothing waits for a change of one request, but its failure is in the banner only as well.
+#[tokio::test]
+async fn a_failed_deletion_or_timer_leaves_the_restart_to_the_user() {
+    let archived = || "The project is archived.".to_owned();
+    let refused = || Err(SaveError::Refused(archived()));
+    for failed in [
+        entry_msg(EntryMsg::Deleted(1, refused())),
+        Message::Vacation(VacationMsg::EntryDeleted(1, refused())),
+        entry_msg(EntryMsg::TimerStarted(1, Err(archived()))),
+        entry_msg(EntryMsg::TimerStopped(1, Err(archived()))),
+    ] {
+        for is_account_left in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = connected(dir.path(), NOBODY);
+            press_update_now(&mut app).await;
+            if is_account_left {
+                app.on_answer_of_left_account(0, &failed);
+            } else {
+                send(&mut app, failed.clone());
+            }
+            send(&mut app, downloaded());
+            assert_left_to_the_user(&mut app).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_deletion_that_works_does_not_hold_the_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    press_update_now(&mut app).await;
+    send(&mut app, entry_msg(EntryMsg::Deleted(1, Ok(()))));
+    send(&mut app, downloaded());
+    assert!(app.is_installing());
+}
+
 /// The form of the second failure says it itself, but the banner still says the first.
 #[tokio::test]
 async fn a_failure_in_a_form_does_not_make_one_in_the_banner_read() {

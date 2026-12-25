@@ -183,6 +183,7 @@ impl EasyHarvest {
         };
         let topic = Topic::LeftAccount(self.notices.next_number());
         self.notices.add(topic, text.clone());
+        self.leaving.is_update_left_to_user = true;
         if is_waited_for(answer) {
             self.leaving.note_failure(topic, text);
         }

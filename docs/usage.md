@@ -12,7 +12,7 @@
 
 The app asks GitHub for a newer version at the start and once a day while it runs. If GitHub could not be reached, it asks again an hour later. It installs nothing on its own.
 
-- Windows and Linux: a banner offers the version. **Update now** downloads it, compares its SHA-256 checksum with the one GitHub names for the file, replaces the program and restarts it. If a form is open, the update waits until you close it, and the banner names the page. It also waits during the first setup, and while something typed in the settings is not saved. **Restart now** does not wait, and what you typed is lost. If an entry, a vacation booking or a correction could not be saved in Harvest while the update was loading, the app does not restart by itself, so that you can read why.
+- Windows and Linux: a banner offers the version. **Update now** downloads it, compares its SHA-256 checksum with the one GitHub names for the file, replaces the program and restarts it. If a form is open, the update waits until you close it, and the banner names the page. It also waits during the first setup, and while something typed in the settings is not saved. **Restart now** does not wait, and what you typed is lost. If a change could not be made in Harvest while the update was loading, the app does not restart by itself, so that you can read why.
 - macOS: a banner links to the page of the new version. Install it by hand, as [the first time](../README.md#macos).
 - Write-protected folder: if the app may not write to its program folder, the banner says so and links to the page of the new version. Your IT, or you with the needed rights, replaces the program.
 
