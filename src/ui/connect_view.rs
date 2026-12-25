@@ -1,7 +1,7 @@
 //! Connecting to Harvest: the way to the token and its field, for the setup and the settings.
 
 use easy_harvest_core::secret::ApiToken;
-use iced::widget::{Space, button, column, container, row, text, text_input};
+use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use super::setup_view::main_button;
@@ -123,7 +123,7 @@ fn section(state: &EasyHarvest) -> Element<'_, Message> {
     let account = state.account_id_in_use();
     let connected = !account.is_empty();
 
-    let status_row: Element<Message> = if connected {
+    let status_row = connected.then(|| {
         let status = match &state.connect.connected_as {
             Some(names) => format!("Connected as {names} · Account {account}"),
             None => format!("Connected · Account {account}"),
@@ -142,22 +142,20 @@ fn section(state: &EasyHarvest) -> Element<'_, Message> {
         ]
         .spacing(8)
         .align_y(Alignment::Center)
-        .into()
-    } else {
-        Space::new().into()
-    };
+    });
 
-    container(
-        column![
-            section_heading("Connection"),
-            column![status_row, other_account_button(state)].spacing(SECTION_GAP),
-            form(state, None),
-            connect_button(state),
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
-    .into()
+    // The status and the button come and go: in one part with the heading, so that the fields
+    // below keep their focus.
+    let head = column![
+        section_heading("Connection"),
+        status_row,
+        other_account_button(state),
+    ]
+    .spacing(SECTION_GAP);
+
+    container(column![head, form(state, None), connect_button(state),].spacing(SECTION_GAP))
+        .style(card_style)
+        .padding(12)
+        .width(Length::Fill)
+        .into()
 }

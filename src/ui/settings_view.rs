@@ -593,9 +593,9 @@ fn unsubmitted_section(state: &EasyHarvest) -> Element<'_, Message> {
 
 // ── Autostart section ─────────────────────────────────────────────────────────
 
-fn startup_section(state: &EasyHarvest) -> Element<'_, Message> {
+fn startup_section(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     if !cfg!(any(target_os = "linux", target_os = "windows")) {
-        return Space::new().into();
+        return None;
     }
 
     let enabled = state.settings.autostart;
@@ -629,11 +629,11 @@ fn startup_section(state: &EasyHarvest) -> Element<'_, Message> {
         ));
     }
 
-    container(col)
+    let section = container(col)
         .style(card_style)
         .padding(12)
-        .width(Length::Fill)
-        .into()
+        .width(Length::Fill);
+    Some(section.into())
 }
 
 // ── Layout helpers ────────────────────────────────────────────────────────────
