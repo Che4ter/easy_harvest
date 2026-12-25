@@ -6,8 +6,8 @@ use iced::{Alignment, Color, Element, Length};
 use super::delete_question::{DeleteButton, Deletion};
 use super::{
     DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY, balance_color, card_btn_sm, card_style, field_label, input, nav_arrow_btn,
-    outline_btn_sm, primary_btn, refresh_btn, section_heading,
+    TEXT_PRIMARY, balance_color, card_btn_sm, card_style, field_label, input, list_row_style,
+    nav_arrow_btn, outline_btn_sm, primary_btn, refresh_btn, section_heading,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Page, Person, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -48,12 +48,12 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
     let year_nav = row![
         nav_arrow_btn("‹").on_press(Message::Stats(StatsMsg::YearPrev)),
-        Space::new().width(10).height(10),
+        Space::new().width(8).height(8),
         text(year.to_string())
             .font(FONT_SEMIBOLD)
             .size(18)
             .color(TEXT_PRIMARY),
-        Space::new().width(10).height(10),
+        Space::new().width(8).height(8),
         nav_arrow_btn("›").on_press(Message::Stats(StatsMsg::YearNext)),
     ]
     .align_y(Alignment::Center);
@@ -326,7 +326,7 @@ fn adjustment_row<'a>(state: &EasyHarvest, adj: &'a OvertimeAdjustment) -> Eleme
     .spacing(8)
     .align_y(Alignment::Center);
     container(deletion.over(row, SURFACE_RAISED))
-        .style(card_style)
+        .style(list_row_style)
         .padding([8, 12])
         .width(Length::Fill)
         .into()
@@ -360,7 +360,7 @@ fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
         .spacing(8),
     )
     .style(card_style)
-    .padding(14)
+    .padding(12)
     .width(Length::Fill)
     .into()
 }
