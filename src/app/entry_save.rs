@@ -333,6 +333,8 @@ impl EasyHarvest {
         // mark the form as submitting before the async call so the
         // view can disable the submit button and prevent double-submit.
         if let Some(f) = &mut self.entry_form {
+            // Who wanted to quit was told in the banner that the last try has failed.
+            self.notices.remove(Topic::EntrySave(f.request));
             f.submitting = true;
             f.request = request.number;
             f.error = None;

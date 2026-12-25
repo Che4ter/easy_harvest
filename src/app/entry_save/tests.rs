@@ -4,7 +4,7 @@ use crate::app::harvest_stub::{
     messages, no_entries, run, stub,
 };
 use crate::app::tests::team_member;
-use crate::app::{EntryForm, NavMsg, Page, TeamMsg};
+use crate::app::{EntryForm, LeavingMsg, NavMsg, Page, TeamMsg};
 use easy_harvest_core::state::templates::EntryTemplate;
 
 const TODAY: &str = "2025-01-15";
@@ -414,5 +414,37 @@ fn a_page_without_a_connection_is_not_loading() {
         for page in [Page::Day, Page::Stats, Page::Vacation] {
             assert!(!app.is_loading(&page), "{view:?}: {page:?}");
         }
+    }
+}
+
+/// Who wants to quit is told in the banner too that the save has failed. That is over with the next
+/// save of the same form, but not with one of another.
+#[test]
+fn a_failure_told_to_who_quits_goes_with_the_next_try_of_that_form() {
+    let refused = || Err(SaveError::Refused("The project is archived.".into()));
+    let told = "The entry of 15.01.2025 was not saved: The project is archived.";
+    for is_same_form in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        fill_form(&mut app, "1:00");
+        // Two failures, each with a wish to quit.
+        for _ in 0..2 {
+            drop(app.update(entry_msg(EntryMsg::Submit)));
+            drop(app.update(Message::QuitApp));
+            let failed = EntryMsg::Created(sent(&app), refused());
+            drop(app.update(entry_msg(failed)));
+            drop(app.update(Message::Leaving(LeavingMsg::Finished(Change::Entry))));
+            assert_eq!(app.notices.text().as_deref(), Some(told));
+        }
+        if !is_same_form {
+            drop(app.update(entry_msg(EntryMsg::CancelForm)));
+            fill_form(&mut app, "2:00");
+        }
+        drop(app.update(entry_msg(EntryMsg::Submit)));
+        let saved = EntryMsg::Created(sent(&app), Ok(created(1)));
+        drop(app.update(entry_msg(saved)));
+        assert!(app.entry_form.is_none());
+        let left = (!is_same_form).then_some(told);
+        assert_eq!(app.notices.text().as_deref(), left);
     }
 }
