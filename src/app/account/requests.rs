@@ -1,7 +1,6 @@
 //! The requests that only read from Harvest. One of each kind runs at a time; its answer is taken,
 //! and the request ended, at one place: [`EasyHarvest::on_answer`].
 
-use crate::app::setup::is_for_setup;
 use crate::app::{EasyHarvest, Message, Page, Task};
 use easy_harvest_harvest::client::HarvestClient;
 use iced::task::Handle;
@@ -222,7 +221,7 @@ impl EasyHarvest {
     ) -> Task<Message> {
         let is_newest = self.account_requests.reads.end(kind, number);
         // The pages are not there during the setup.
-        let is_wanted = !self.is_setup_open() || is_for_setup(&answer);
+        let is_wanted = !self.is_setup_open() || answer.is_for_setup();
         if is_newest && is_wanted {
             self.handle(answer)
         } else {

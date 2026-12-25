@@ -37,6 +37,7 @@ pub(crate) use work::{VacationTask, Work};
 
 mod finish;
 mod folder;
+mod gate;
 mod look;
 mod preview;
 mod question;
@@ -229,35 +230,6 @@ pub(super) fn first_step(is_connected: bool, is_unfinished: bool) -> Option<Setu
     }
 }
 
-/// Whether `message` counts while the setup is open. Everything else belongs to a page that is not
-/// shown, to the work day in the tray menu, or is a late answer for one of them.
-pub(super) fn is_for_setup(message: &Message) -> bool {
-    match message {
-        Message::Entry(msg) => matches!(**msg, EntryMsg::AssignmentsLoaded(..)),
-        Message::Settings(msg) => matches!(
-            msg,
-            SettingsMsg::DataDirChanged(_)
-                | SettingsMsg::PickDataDir
-                | SettingsMsg::DataDirPicked(_)
-        ),
-        Message::Pensum(msg) => matches!(msg, PensumMsg::TryAgain | PensumMsg::StartNew),
-        Message::Unsubmitted(msg) => matches!(msg, UnsubmittedMsg::CompanyLoaded(_)),
-        Message::Nav(_)
-        | Message::WorkDay(_)
-        | Message::Stats(_)
-        | Message::Adjustment(..)
-        | Message::Vacation(_)
-        | Message::Billable(_)
-        | Message::ProjectTracking(_)
-        | Message::Bookings(_)
-        | Message::Team(_)
-        | Message::ExtraVacation(_)
-        | Message::CarryoverComputed(..)
-        | Message::TestVersionsToggled(_) => false,
-        _ => true,
-    }
-}
-
 impl EasyHarvest {
     /// The token of the credential store. Before the setup is finished a plaintext one in the data
     /// folder stays where it is.
@@ -380,7 +352,7 @@ impl EasyHarvest {
             let look = self.look_into_folder();
             return Task::batch([look, self.check_for_update_when_due()]);
         }
-        if is_for_setup(&message) {
+        if message.is_for_setup() {
             self.handle(message)
         } else {
             Task::none()
