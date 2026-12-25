@@ -566,7 +566,7 @@ fn roster_suggestions(state: &EasyHarvest) -> Element<'_, Message> {
     }
 }
 
-// ── Autostart section ─────────────────────────────────────────────────────────
+// ── Harvest web address ──────────────────────────────────────────────────────
 
 fn unsubmitted_section(state: &EasyHarvest) -> Element<'_, Message> {
     let error = state.settings_form.web_address_error.as_ref();
@@ -601,6 +601,8 @@ fn unsubmitted_section(state: &EasyHarvest) -> Element<'_, Message> {
     .width(Length::Fill)
     .into()
 }
+
+// ── Autostart section ─────────────────────────────────────────────────────────
 
 fn startup_section(state: &EasyHarvest) -> Element<'_, Message> {
     if !cfg!(any(target_os = "linux", target_os = "windows")) {

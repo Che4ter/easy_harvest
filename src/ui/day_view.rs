@@ -1036,8 +1036,6 @@ fn start_timer_button<'a>(state: &EasyHarvest, form: &EntryForm) -> Element<'a, 
     }
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
 // ── Date picker calendar ──────────────────────────────────────────────────────
 
 fn date_picker_view(state: &EasyHarvest) -> Element<'_, Message> {
@@ -1207,8 +1205,6 @@ fn status_badge(label: &str, color: Color) -> Element<'static, Message> {
     .padding([1, 5])
     .into()
 }
-
-// end of day_view
 
 /// Remaining budget of the selected project under the picker, with a live
 /// warning once the typed hours would push it over.

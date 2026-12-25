@@ -400,10 +400,10 @@ fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Element<'a, M
     }
 }
 
-/// Vacation form: the From / To date inputs.
 /// What the field "To" shows while it is empty.
 pub(crate) const TO_EXAMPLE: &str = "DD.MM.YYYY, empty for one day";
 
+/// Vacation form: the From / To date inputs.
 fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
     row![
         column![
