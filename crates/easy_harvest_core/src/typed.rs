@@ -1,6 +1,48 @@
 //! What somebody types into a form, read the same way in every form. Each form has its own limits.
 //! Persisted files and Harvest have their own readers.
 
+use crate::time::Date;
+
+/// The first year with four digits.
+const FOUR_DIGITS: i32 = 1000;
+
+/// Why a text is not a day somebody means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DayError {
+    /// It is no date.
+    NotADay,
+    /// Its year has less than four digits, so "1.5.25" is this day of the year 25.
+    ShortYear(Date),
+}
+
+/// A day typed as `DD.MM.YYYY`.
+///
+/// # Errors
+///
+/// - [`DayError::NotADay`] when it is no such date.
+/// - [`DayError::ShortYear`] when its year has less than four digits.
+pub fn day(text: &str) -> Result<Date, DayError> {
+    four_digits(Date::parse_swiss(text.trim()))
+}
+
+/// [`day`], or typed as `YYYY-MM-DD`.
+///
+/// # Errors
+///
+/// As [`day`].
+pub fn day_or_iso(text: &str) -> Result<Date, DayError> {
+    let text = text.trim();
+    four_digits(Date::parse_swiss(text).or_else(|| Date::parse_iso(text)))
+}
+
+fn four_digits(date: Option<Date>) -> Result<Date, DayError> {
+    let date = date.ok_or(DayError::NotADay)?;
+    if date.year() < FOUR_DIGITS {
+        return Err(DayError::ShortYear(date));
+    }
+    Ok(date)
+}
+
 /// What sets thousands apart: the straight and the curly apostrophe, and the thin and the
 /// unbreakable spaces of Word and Excel.
 const THOUSANDS: [char; 5] = ['\'', '\u{2019}', '\u{2009}', '\u{202f}', '\u{a0}'];
@@ -87,6 +129,23 @@ mod tests {
             (" 1:30 ", 1.5),
         ] {
             assert_eq!(hours(typed), Some(expected), "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_day_has_four_digits_in_its_year_and_iso_only_where_it_is_asked_for() {
+        let may = Date::new(2025, 5, 1).unwrap();
+        let short = Date::new(25, 5, 1).unwrap();
+        for typed in ["01.05.2025", " 1.5.2025 "] {
+            assert_eq!(day(typed), Ok(may), "{typed}");
+            assert_eq!(day_or_iso(typed), Ok(may), "{typed}");
+        }
+        assert_eq!(day_or_iso(" 2025-05-01 "), Ok(may));
+        assert_eq!(day("2025-05-01"), Err(DayError::NotADay));
+        assert_eq!(day("1.5.25"), Err(DayError::ShortYear(short)));
+        assert_eq!(day_or_iso("25-05-01"), Err(DayError::ShortYear(short)));
+        for typed in ["", "1.5.", "31.02.2025", "soon"] {
+            assert_eq!(day_or_iso(typed), Err(DayError::NotADay), "{typed}");
         }
     }
 

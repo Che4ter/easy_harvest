@@ -10,7 +10,7 @@ use super::{EasyHarvest, Message, Person, Task, ValidatedProfile};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::pensum_history::{PensumHistory, TypedVacation};
 use easy_harvest_core::time::Date;
-use easy_harvest_core::typed;
+use easy_harvest_core::typed::{self, DayError};
 use easy_harvest_store::StoreError;
 
 /// The years a typed first work day, pensum change or extra vacation day can be in; anything else
@@ -50,9 +50,6 @@ pub(super) fn is_plausible_year(date: Date) -> bool {
     PLAUSIBLE_YEARS.contains(&date.year())
 }
 
-/// The first year with four digits.
-const FOUR_DIGITS: i32 = 1000;
-
 /// A day typed as `DD.MM.YYYY`, `None` for an empty field.
 ///
 /// # Errors
@@ -60,15 +57,13 @@ const FOUR_DIGITS: i32 = 1000;
 /// - [`ProfileError::FirstWorkDay`] when it is no such date.
 /// - [`ProfileError::FirstWorkDayYear`] when its year has less than four digits.
 pub(super) fn parse_day(text: &str) -> Result<Option<Date>, ProfileError> {
-    let text = text.trim();
-    if text.is_empty() {
+    if text.trim().is_empty() {
         return Ok(None);
     }
-    let date = Date::parse_swiss(text).ok_or(ProfileError::FirstWorkDay)?;
-    if date.year() < FOUR_DIGITS {
-        return Err(ProfileError::FirstWorkDayYear);
-    }
-    Ok(Some(date))
+    typed::day(text).map(Some).map_err(|error| match error {
+        DayError::NotADay => ProfileError::FirstWorkDay,
+        DayError::ShortYear(_) => ProfileError::FirstWorkDayYear,
+    })
 }
 
 /// [`parse_day`] for a first work day.

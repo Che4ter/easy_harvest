@@ -263,7 +263,7 @@ impl Date {
     /// Parses `DD.MM.YYYY` (single-digit day and month accepted; chrono's
     /// `%d.%m.%Y`).
     #[must_use]
-    pub fn parse_swiss(s: &str) -> Option<Self> {
+    pub(crate) fn parse_swiss(s: &str) -> Option<Self> {
         let mut scan = Scan(s);
         let day = scan.number(2)?;
         scan.literal(".")?;

@@ -7,6 +7,7 @@ use super::{AssignmentsLoad, EasyHarvest, HarvestClient, Message, Page, Task};
 use easy_harvest_core::bookings::{self, Booking, Filter, Listing};
 use easy_harvest_core::search::Search;
 use easy_harvest_core::time::Date;
+use easy_harvest_core::typed;
 use easy_harvest_harvest::client::HarvestError;
 use iced::futures::{StreamExt, stream};
 use iced::task::Handle;
@@ -25,9 +26,6 @@ const SHOWN_AT_ONCE: usize = 200;
 
 /// The projects asked for at the same time: Harvest takes 100 requests in 15 seconds.
 const AT_THE_SAME_TIME: usize = 3;
-
-/// A smaller year is one that is still being typed, like the 202 of 2026.
-const FIRST_YEAR: i32 = 1000;
 
 /// The days the bookings are from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -245,7 +243,7 @@ impl BookingsPageState {
 }
 
 fn typed_date(input: &str) -> Option<Date> {
-    Date::parse_swiss(input.trim()).filter(|date| date.year() >= FIRST_YEAR)
+    typed::day(input).ok()
 }
 
 #[derive(Debug, Clone)]

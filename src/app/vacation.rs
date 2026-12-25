@@ -6,6 +6,7 @@ use super::{
 };
 use crate::app::Topic;
 use easy_harvest_core::time::Date;
+use easy_harvest_core::typed;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
 
@@ -38,7 +39,7 @@ impl VacationForm {
 
     /// The first day of the range, if it is a date.
     pub(crate) fn first_day(&self) -> Option<Date> {
-        parse_day(&self.from_input)
+        typed::day_or_iso(&self.from_input).ok()
     }
 
     /// The range, if both ends are dates; an empty "To" is a single day.
@@ -47,15 +48,10 @@ impl VacationForm {
         let to = if self.to_input.trim().is_empty() {
             from
         } else {
-            parse_day(&self.to_input)?
+            typed::day_or_iso(&self.to_input).ok()?
         };
         Some((from, to))
     }
-}
-
-/// A day typed as `DD.MM.YYYY` or `YYYY-MM-DD`.
-fn parse_day(text: &str) -> Option<Date> {
-    Date::parse_swiss(text.trim()).or_else(|| Date::parse_iso(text.trim()))
 }
 
 impl Default for VacationForm {

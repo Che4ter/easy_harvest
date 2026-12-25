@@ -11,6 +11,7 @@ use super::{
 use crate::ui::month_name;
 use easy_harvest_core::pensum::{ChangedPeriod, Pensum, PensumChange, Percentage, WorkHours};
 use easy_harvest_core::time::Date;
+use easy_harvest_core::typed::{self, DayError};
 
 /// A row of the list: what holds before the first change, or from a date on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,7 +251,11 @@ impl PensumForm {
         if self.is_start() {
             return Ok(Row::Start);
         }
-        let date = Date::parse_swiss(self.date_input.trim()).ok_or(PensumFormError::Date)?;
+        // A short year is refused below, unless it is the date of the row that is edited.
+        let date = match typed::day(&self.date_input) {
+            Ok(date) | Err(DayError::ShortYear(date)) => date,
+            Err(DayError::NotADay) => return Err(PensumFormError::Date),
+        };
         let row = Row::From(date);
         if self.edited_row() == Some(row) {
             return Ok(row);

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::app::Topic;
 use easy_harvest_core::time::Date;
-use easy_harvest_core::typed;
+use easy_harvest_core::typed::{self, DayError};
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
 
@@ -46,9 +46,11 @@ impl OvertimeAdjustmentForm {
         &self,
         expected_year: i32,
     ) -> Result<ValidatedAdjustment, AdjustmentError> {
-        let date = Date::parse_swiss(self.date_input.trim())
-            .or_else(|| Date::parse_iso(self.date_input.trim()))
-            .ok_or(AdjustmentError::Date)?;
+        // A year of less than four digits is not the expected one either.
+        let date = match typed::day_or_iso(&self.date_input) {
+            Ok(date) | Err(DayError::ShortYear(date)) => date,
+            Err(DayError::NotADay) => return Err(AdjustmentError::Date),
+        };
         if date.year() != expected_year {
             return Err(AdjustmentError::Year { expected_year });
         }

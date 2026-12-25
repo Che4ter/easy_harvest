@@ -377,6 +377,35 @@ fn assert_booked(log: &Log, expected: &[(&str, f64)]) {
     }
 }
 
+/// "20.01.26" would be a day of the year 26.
+#[tokio::test]
+async fn a_day_has_a_year_with_four_digits() {
+    const NO_DAY: &str = "Enter valid dates in DD.MM.YYYY format. From must be \u{2264} To.";
+    for typed in ["20.01.26", "26-01-20"] {
+        for (from, to) in [(typed, ""), ("19.01.2026", typed)] {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut app, log) = form_2026(dir.path(), from, to, &[]);
+            assert!(app.planned_vacation().is_none(), "{from} {to}");
+            run(&mut app, Message::Vacation(VacationMsg::FormSubmit)).await;
+            let error = app.vacation.form.as_ref().and_then(|f| f.error.clone());
+            assert_eq!(error.as_deref(), Some(NO_DAY), "{from} {to}");
+            assert_booked(&log, &[]);
+        }
+    }
+}
+
+/// Both forms of a day, with spaces around.
+#[test]
+fn the_vacation_form_takes_both_forms_of_a_day() {
+    for typed in ["20.01.2026", " 20.1.2026 ", "2026-01-20", " 2026-1-20 "] {
+        let form = VacationForm {
+            from_input: typed.into(),
+            ..VacationForm::new()
+        };
+        assert_eq!(form.first_day(), Some(d("2026-01-20")), "{typed}");
+    }
+}
+
 #[tokio::test]
 async fn a_half_holiday_is_booked_with_half_a_day() {
     let dir = tempfile::tempdir().unwrap();
