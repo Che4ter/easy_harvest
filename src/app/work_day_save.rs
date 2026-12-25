@@ -106,6 +106,11 @@ impl EasyHarvest {
         }
         if let Some((day, change)) = changed {
             self.notices.remove(Topic::WorkDaySave(day, change));
+            // An open form of this day is not saved by a change from elsewhere.
+            let opened = self.work_day_edit.opened.as_ref();
+            if change == DayChange::Edit || opened.is_none_or(|open| open.date != day) {
+                self.notices.remove(Topic::WorkDayChanged(day));
+            }
         }
         self.show_work_month(month);
         true
