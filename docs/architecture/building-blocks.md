@@ -153,6 +153,21 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `installer` | picks the platform asset of a release, verifies its SHA-256, downloads it, swaps the executable (`swap`: by renaming, the previous version is put back if the new one does not start) and relaunches | `UpdateAssets`, `UpdateError`, `InstallError` |
 | `release` | checks GitHub for a newer release on a channel: `Stable` reads `/releases/latest` and never offers a pre-release; `Test` reads the release list and offers the highest `vX.Y.Z` or `vX.Y.Z-beta.N` tag. `Version` orders a beta below its own stable release. The crate reads no `env!`; the app passes its version and repository URL | `Version` (`parse_semver`), `Channel`, `release_url`, `newer_release`, `is_stable_version` |
 
+## How hours are shown
+
+Each place keeps one form, and the two forms are on purpose: the figures can be compared directly
+with a report outside of the app, which shows both. No change gives a place another form, another
+rounding, another number of decimals or another unit.
+
+| Form | Places |
+|---|---|
+| `5:30` | the Day page (worked, booked, to book, Fill, the entries, the budget preview), Bookings, Projects, the hours per day and week on the Settings page |
+| `5.5` | Overtime, Vacation, the team page, carryovers and adjustments, the pensum list and its form, the holidays, the setup, the lines of bookings with old hours, the banner about unsubmitted weeks |
+| both | Billable |
+| as typed | the default hours of a template in its list |
+
+`src/app/view/tests/hour_forms.rs` holds the exact texts, and what each field for hours takes.
+
 ## Invariants
 
 Each is an absence rule with its check.

@@ -14,6 +14,7 @@ mod buttons;
 mod day;
 mod fonts;
 mod gallery;
+mod hour_forms;
 mod member_card;
 mod not_loaded;
 mod overtime;
