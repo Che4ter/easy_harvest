@@ -84,7 +84,7 @@ impl EasyHarvest {
             self.settings = next;
             return Ok(());
         }
-        let profile = profile_of(&next);
+        let (profile, was_lead) = (profile_of(&next), next.team_lead_mode);
         let mut seen = self.settings_seen.clone();
         let corrupt = easy_harvest_store::settings::save_changes(&mut next, &mut seen)?;
         self.settings = next;
@@ -92,7 +92,7 @@ impl EasyHarvest {
         self.notices.remove(Topic::SettingsSave);
         self.notices.add_problems(corrupt.map(LoadProblem::Corrupt));
         self.reread_history_if_changed_outside();
-        self.follow_other_profile(profile);
+        self.follow_other_settings(profile, was_lead);
         Ok(())
     }
 
@@ -104,18 +104,22 @@ impl EasyHarvest {
         if self.settings_writes == SettingsWrites::Blocked || self.is_setup_open() {
             return false;
         }
-        let profile = profile_of(&self.settings);
+        let (profile, was_lead) = (profile_of(&self.settings), self.settings.team_lead_mode);
         let read =
             easy_harvest_store::settings::take_over(&mut self.settings, &mut self.settings_seen);
         if let Err(e) = &read {
             tracing::warn!(error = %e, "could not read the settings again");
         }
-        self.follow_other_profile(profile);
+        self.follow_other_settings(profile, was_lead);
         read.is_ok()
     }
 
-    /// Shows and uses the profile in the settings when another computer changed it from `before`.
-    fn follow_other_profile(&mut self, before: Profile) {
+    /// Shows and uses what another computer changed in the settings: the profile, which was
+    /// `before`, and team lead mode, which counts other people on the Projects page.
+    fn follow_other_settings(&mut self, before: Profile, was_lead: bool) {
+        if self.settings.team_lead_mode != was_lead {
+            self.drop_entries_of_old_team();
+        }
         if profile_of(&self.settings) != before {
             self.fill_profile_form();
             self.recompute_expected_hours();

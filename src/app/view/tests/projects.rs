@@ -359,3 +359,58 @@ async fn the_open_page_loads_again_when_the_team_changes_elsewhere() {
         assert!(says(&texts, &told), "{is_loaded}: {texts:?}");
     }
 }
+
+/// Another computer adds a member or switches team lead mode. It is found by the look at the
+/// files, or by a save here that reads them first.
+#[tokio::test]
+async fn what_another_computer_changes_in_the_team_counts_on_the_open_page() {
+    for (change, by_save) in [
+        ("member", false),
+        ("member", true),
+        ("lead on", false),
+        ("lead on", true),
+        ("lead off", false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = page_with_a_team(dir.path());
+        app.settings.team_lead_mode = change != "lead on";
+        assert!(app.save_settings_or_warn(), "{change}");
+        let first = entries_answer(&app, Ok(hours_of_the_team()));
+        drop(app.update(first));
+        let texts = shown(&app).await;
+        assert!(says(&texts, "8:00 of 50:00 used"), "{change}: {texts:?}");
+
+        let mut there = EasyHarvest::test_instance(dir.path());
+        there.settings = app.settings.clone();
+        there.settings_seen = easy_harvest_store::settings::seen(&there.settings);
+        let message = if change == "member" {
+            there.team.add_form.name_input = "GLaDOS".into();
+            there.team.add_form.id_input = "10".into();
+            Message::Team(TeamMsg::AddMember)
+        } else {
+            Message::Settings(SettingsMsg::TeamLeadModeToggle)
+        };
+        drop(there.update(message));
+        if by_save {
+            assert!(app.save_team_or_warn() && app.save_settings_or_warn());
+        }
+        drop(app.update(Message::TrayToggle));
+        let texts = shown(&app).await;
+        let is_loading = says(&texts, "Budget: 50:00 — loading…");
+        assert!(is_loading, "{change}, {by_save}: {texts:?}");
+    }
+}
+
+/// A look that finds the team as it was asks for nothing again.
+#[tokio::test]
+async fn a_team_that_stays_is_not_loaded_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = page_with_a_team(dir.path());
+    assert!(app.save_settings_or_warn());
+    let first = entries_answer(&app, Ok(hours_of_the_team()));
+    drop(app.update(first));
+    drop(app.update(Message::TrayToggle));
+    assert_eq!(numbers_of(&app, [AccountRequest::Projects]), [None]);
+    let texts = shown(&app).await;
+    assert!(says(&texts, "8:00 of 50:00 used"), "{texts:?}");
+}

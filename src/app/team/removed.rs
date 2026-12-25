@@ -52,7 +52,7 @@ impl EasyHarvest {
             // Without a team there is no file.
             tracing::debug!(error = %e, "the team file was not taken over");
         }
-        self.forget_removed_members(before);
+        self.follow_other_members(&before);
         self.reread_history_if_changed_outside();
         read.is_ok()
     }
@@ -73,21 +73,31 @@ impl EasyHarvest {
             },
         );
         if is_saved {
-            self.forget_removed_members(known);
+            self.follow_other_members(&known);
         }
         is_saved
     }
 
-    /// Lets go of everyone in `before` who is not in the team any more, also in the history: this
-    /// computer may have written their entry back. When its file cannot be read now, the next look
-    /// at the team does that.
-    fn forget_removed_members(&mut self, before: Vec<(i64, String)>) {
-        for (id, name) in before {
+    /// Follows the team of another computer since it was `before`. Lets go of everyone who is not
+    /// in it any more, also in the history: this computer may have written their entry back. When
+    /// its file cannot be read now, the next look at the team does that. The entries of the
+    /// Projects page do not have the hours of someone who is new.
+    fn follow_other_members(&mut self, before: &[(i64, String)]) {
+        let was_there = |id| before.iter().any(|&(known, _)| known == id);
+        if self
+            .team_settings
+            .members
+            .iter()
+            .any(|m| !was_there(m.harvest_user_id))
+        {
+            self.drop_entries_of_old_team();
+        }
+        for &(id, ref name) in before {
             if self.team_settings.member(id).is_some() {
                 continue;
             }
             if self.forget_member(id) {
-                self.warn_member_removed(&name);
+                self.warn_member_removed(name);
             }
             self.pensum.gone.insert(id);
         }
