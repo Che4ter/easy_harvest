@@ -381,7 +381,7 @@ fn a_change_of_the_data_folder_empties_the_form_and_the_new_folder_keeps_its_fig
     assert_eq!(press_save(&mut app), None);
     send(&mut app, SettingsMsg::CarryoverEdit(2025));
     let new = new.path().display().to_string();
-    send(&mut app, SettingsMsg::DataDirChanged(new));
+    send(&mut app, SettingsMsg::DataDirChanged(new.clone()));
     send(&mut app, SettingsMsg::SaveDataDir);
     assert_eq!(typed(&app, 2025), Some((7.0, 8.0)));
     assert_eq!(press_save(&mut app), None);
@@ -394,5 +394,9 @@ fn a_change_of_the_data_folder_empties_the_form_and_the_new_folder_keeps_its_fig
     send(&mut app, SettingsMsg::DataDirChanged(old));
     send(&mut app, SettingsMsg::SaveDataDir);
     assert_eq!(app.settings_form.carryover_error, None);
+    assert!(save(&mut app, ["2025", "4", "2"]).is_some());
+    assert!(app.settings_form.carryover_overwrite_confirm.is_some());
+    send(&mut app, SettingsMsg::DataDirChanged(new));
+    send(&mut app, SettingsMsg::SaveDataDir);
     assert_eq!(app.settings_form.carryover_overwrite_confirm, None);
 }
