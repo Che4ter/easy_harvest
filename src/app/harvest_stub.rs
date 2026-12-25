@@ -2,11 +2,12 @@
 //! handler's task to its messages.
 
 use super::{
-    AccountRequest, EasyHarvest, EntryMsg, HarvestClient, Message, Person, ProjectAssignment, Task,
-    TimeEntry, VacationMsg,
+    AccountRequest, EasyHarvest, EntryMsg, HarvestClient, Message, Page, Person, ProjectAssignment,
+    StatsMsg, Task, TeamMsg, TimeEntry, VacationMsg, YearBalance,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
+use easy_harvest_core::stats::MonthSummary;
 use iced::futures::StreamExt;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -235,6 +236,60 @@ pub(super) fn answer_to(app: &EasyHarvest, kind: AccountRequest, answer: Message
     let number = app.account_requests.reads.number_of(kind);
     let number = number.unwrap_or_else(|| panic!("no request of the kind {kind:?} runs"));
     Message::Answer(kind, number, Box::new(answer))
+}
+
+/// The figures of the Overtime page: the balance and the months.
+pub(super) type YearFigures = (YearBalance, Vec<MonthSummary>);
+
+/// Presses the arrows of the Overtime page until it shows `year`. Each press closes the lists and
+/// asks for the entries of the next year.
+pub(super) fn show_overtime_of(app: &mut EasyHarvest, year: i32) {
+    let step = if year < app.overtime_year {
+        StatsMsg::YearPrev
+    } else {
+        StatsMsg::YearNext
+    };
+    for _ in 0..app.overtime_year.abs_diff(year) {
+        drop(app.update(Message::Stats(step.clone())));
+    }
+    assert_eq!(app.overtime_year, year);
+}
+
+/// Harvest answers the request of the Overtime page that runs: these are the figures of the year.
+pub(super) fn overtime_arrives(app: &mut EasyHarvest, figures: YearFigures) {
+    let answer = Message::Stats(StatsMsg::Loaded(Ok(figures)));
+    let answer = answer_to(app, AccountRequest::Overtime, answer);
+    drop(app.update(answer));
+}
+
+/// The figures the Overtime page shows, before they are rounded; `None` while it loads as well.
+pub(super) fn shown_year(app: &EasyHarvest) -> Option<YearFigures> {
+    let figures = app.year_balance.clone().zip(app.month_summaries.clone());
+    figures.filter(|_| !app.is_loading(&Page::Stats))
+}
+
+/// Opens the form for an adjustment of `who` and types the date, the hours and the reason.
+pub(super) fn type_adjustment(app: &mut EasyHarvest, who: Person, typed: [&str; 3]) {
+    let [date, hours, reason] = typed.map(str::to_owned);
+    let messages = match who {
+        Person::Own => [
+            StatsMsg::ShowAdjForm,
+            StatsMsg::AdjDateChanged(date),
+            StatsMsg::AdjHoursChanged(hours),
+            StatsMsg::AdjReasonChanged(reason),
+        ]
+        .map(Message::Stats),
+        Person::Member(id) => [
+            TeamMsg::AdjShowForm(id),
+            TeamMsg::AdjDateChanged(id, date),
+            TeamMsg::AdjHoursChanged(id, hours),
+            TeamMsg::AdjReasonChanged(id, reason),
+        ]
+        .map(Message::Team),
+    };
+    for message in messages {
+        drop(app.update(message));
+    }
 }
 
 /// The numbers of the requests of these kinds that run. One that is asked for again has a higher

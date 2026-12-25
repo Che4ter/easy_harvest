@@ -5,6 +5,7 @@
 use super::people::{assert_figures, on_the_pages};
 use super::*;
 use crate::app::Topic;
+use crate::app::harvest_stub::shown_year;
 use crate::app::pensum::tests::{json, state_of};
 use crate::app::tasks::{balance_end_for_year, calculate_year, year_balance_and_holidays};
 use crate::app::{ExtraVacationMsg, StatsMsg, VacationMsg};
@@ -97,12 +98,13 @@ async fn figures(app: &mut EasyHarvest, year: i32) -> Vec<String> {
     // One that is not there counts as 0, like one that says so.
     let entry = app.settings.carryover.get(&year);
     let entry = entry.cloned().unwrap_or_default();
+    let (balance, months) = shown_year(app).unwrap();
     let found = vec![
         app.carried_vacation_text(Person::Own, year, &entry),
         format!("{:?}", entry.overtime_hours),
-        format!("{:?}", app.year_balance.as_ref().unwrap()),
+        format!("{balance:?}"),
         format!("{holidays:?}"),
-        format!("{:?}", app.month_summaries.as_ref().unwrap()),
+        format!("{months:?}"),
         format!("{:?}", app.vacation.summary.as_ref().unwrap()),
         format!("{:?}", app.vacation_entitlement(Person::Own, year)),
         format!("{:?}", inputs.carried),

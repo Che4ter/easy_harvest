@@ -219,14 +219,13 @@ async fn gallery_overtime() {
     let dir = folder("overtime");
     let mut app = opened(dir.path(), &Page::Stats);
     save(&app, "overtime-loading").await;
-    let months = [(1, 90.0, 82.0), (2, 150.5, 164.0)];
-    let months = months.map(|(month, total_hours, expected_hours)| MonthSummary {
-        month,
-        total_hours,
-        expected_hours,
-        balance_hours: total_hours - expected_hours,
-    });
-    let answer = Ok((zero_balance(), months.into()));
+    let january = MonthSummary {
+        month: 1,
+        total_hours: 90.0,
+        expected_hours: 82.0,
+        balance_hours: 8.0,
+    };
+    let answer = Ok((zero_balance(), vec![january]));
     let loaded = Message::Stats(StatsMsg::Loaded(answer));
     let loaded = answer_to(&app, AccountRequest::Overtime, loaded);
     save_after(&mut app, "overtime", [loaded]).await;

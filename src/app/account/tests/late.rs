@@ -4,7 +4,7 @@ use super::*;
 use crate::app::drawn::shown;
 use crate::app::harvest_stub::{connected, entry_json, entry_list, entry_msg, messages, stub};
 use crate::app::tests::team_member;
-use crate::app::{BillableMsg, NavMsg, ProjectTrackingMsg, StatsMsg, TeamMsg, WorkDayMsg};
+use crate::app::{BillableMsg, ProjectTrackingMsg, StatsMsg, TeamMsg, WorkDayMsg};
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
 const PAGES: [Page; 8] = [

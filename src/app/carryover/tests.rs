@@ -1,6 +1,6 @@
 use super::super::harvest_stub::{
     Log, NOBODY, asked, carryover_answer, connected, entry_json, entry_list, finish, messages, run,
-    stub,
+    show_overtime_of, shown_year, stub, type_adjustment,
 };
 use super::super::pensum::Inputs;
 use super::super::pensum::tests::set_in_force;
@@ -213,9 +213,9 @@ async fn a_change_in_july_of_last_year_leaves_a_balance_of_zero() {
     }
     assert_eq!(app.notices.text(), None);
     // The page shows the same.
-    app.overtime_year = 2024;
+    show_overtime_of(&mut app, 2024);
     run(&mut app, Message::Stats(StatsMsg::Refresh)).await;
-    let balance = app.year_balance.as_ref().unwrap().total_balance;
+    let balance = shown_year(&app).unwrap().0.total_balance;
     assert!(balance.abs() < 1e-6, "{balance}");
 }
 
@@ -960,9 +960,9 @@ async fn the_statistics_page_stores_no_carryover() {
     let mut app = app(dir.path(), &url, 2020);
     for viewed in [None, Some(9)] {
         app.impersonating = viewed;
-        app.overtime_year = 2023;
+        show_overtime_of(&mut app, 2023);
         run(&mut app, Message::Stats(StatsMsg::Refresh)).await;
-        assert!(app.year_balance.is_some());
+        assert!(shown_year(&app).is_some());
         assert!(app.settings.carryover.is_empty());
         assert!(app.team_settings.members[0].carryover.is_empty());
     }

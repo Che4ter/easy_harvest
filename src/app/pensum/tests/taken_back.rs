@@ -4,7 +4,6 @@
 use super::form::{act, fill};
 use super::other_computer::two_computers;
 use super::*;
-use crate::app::OvertimeAdjustmentForm;
 use crate::app::carryover_form::BroughtAlong;
 
 /// Runs `action` while the file `name` can neither be read nor written.
@@ -224,12 +223,6 @@ fn an_adjustment_that_was_not_saved_leaves_the_year_after_it() {
     let cake = serde_json::json!({ "next_id": 1, "years": { "2024": [
         { "id": 0, "date": "2024-12-10", "hours": 2.0, "reason": "Cake" }
     ] } });
-    let typed = || OvertimeAdjustmentForm {
-        date_input: "11.12.2024".into(),
-        hours_input: "3".into(),
-        reason_input: "Turrets".into(),
-        ..OvertimeAdjustmentForm::default()
-    };
     let actions = [
         (FILE, Message::Stats(StatsMsg::AdjSubmit)),
         (FILE, Message::Stats(StatsMsg::AdjDelete(0))),
@@ -247,8 +240,9 @@ fn an_adjustment_that_was_not_saved_leaves_the_year_after_it() {
         drop(started(dir.path()));
         let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
         here.overtime_adjustments = easy_harvest_store::Tracked::load(dir.path()).0;
-        here.overtime_year = 2024;
-        here.overtime_adj_form = Some(typed());
+        show_overtime_of(&mut here, 2024);
+        let typed = ["11.12.2024", "3", "Turrets"];
+        type_adjustment(&mut here, Person::Own, typed);
         plan_on(&mut there, Person::Own);
         let planned = read(dir.path(), HISTORY);
         while_locked(dir.path(), name, || drop(here.handle(action.clone())));

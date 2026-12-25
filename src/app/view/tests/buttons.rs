@@ -3,7 +3,7 @@
 use iced::{Rectangle, Size, window};
 
 use crate::app::drawn::{Drawn, Picture, draw};
-use crate::app::harvest_stub::{NOBODY, connected};
+use crate::app::harvest_stub::{NOBODY, connected, type_adjustment};
 use crate::app::project_tracking::EntriesKnown;
 use crate::app::tests::team_member;
 use crate::app::{
@@ -55,15 +55,9 @@ async fn a_button_on_a_card_has_a_visible_border() {
     app.project_tracking.entries_known = EntriesKnown::Year(year);
     app.recompute_project_tracking_summaries();
     app.settings.holiday_task_ids = vec![99];
-    for msg in [
-        StatsMsg::ShowAdjForm,
-        StatsMsg::AdjDateChanged(app.now.date().swiss()),
-        StatsMsg::AdjHoursChanged("2".into()),
-        StatsMsg::AdjReasonChanged("cake".into()),
-        StatsMsg::AdjSubmit,
-    ] {
-        drop(app.update(Message::Stats(msg)));
-    }
+    let today = app.now.date().swiss();
+    type_adjustment(&mut app, Person::Own, [&today, "2", "cake"]);
+    drop(app.update(Message::Stats(StatsMsg::AdjSubmit)));
     app.vacation.year = app.now.date().year();
     for msg in [
         ExtraVacationMsg::Open(Person::Own),

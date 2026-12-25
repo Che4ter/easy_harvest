@@ -1,7 +1,10 @@
 use super::account::Wait;
 use super::banner::Notice;
 use super::entry_save::{CreatedEntry, SaveRequest};
-use super::harvest_stub::{NOBODY, answer_to, assignment, connected, entry_msg, numbers_of};
+use super::harvest_stub::{
+    NOBODY, answer_to, assignment, connected, entry_msg, numbers_of, overtime_arrives,
+    show_overtime_of, shown_year, type_adjustment,
+};
 use super::project_tracking::visible_and_hidden_cards;
 use super::tasks::{
     compute_budget_summaries, dedup_entries_by_id, load_project_cache, on_blocking_pool,
@@ -1226,9 +1229,8 @@ fn remove_member_clears_stats_and_forms() {
     app.team
         .stats
         .insert(7, crate::app::team::TeamMemberStats::default());
-    app.team
-        .adjustment_forms
-        .insert(7, crate::app::OvertimeAdjustmentForm::default());
+    type_adjustment(&mut app, Person::Member(7), ["15.01.2025", "2", "cake"]);
+    assert!(app.team.adjustment_forms.contains_key(&7));
 
     drop(app.update_team(TeamMsg::RemoveMember(7)));
 
@@ -1422,8 +1424,9 @@ fn impersonation_start_clears_open_forms_and_the_delete_question() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(9, "Sam"));
     app.entry_form = Some(EntryForm::new());
+    type_adjustment(&mut app, Person::Own, ["15.01.2025", "2", "cake"]);
+    assert!(app.overtime_adj_form.is_some());
     app.pensum.question = Some((Person::Own, ListEntry::DayEntry(1)));
-    app.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
     app.vacation.form = Some(VacationForm::new());
 
     drop(app.update_team(TeamMsg::ImpersonationStart(9)));
@@ -1483,9 +1486,16 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
     app.team_settings.members.push(team_member(9, "Sam"));
+    type_adjustment(&mut app, Person::Own, ["15.01.2025", "2", "cake"]);
+    assert!(app.overtime_adj_form.is_some());
     app.impersonating = Some(9);
 
     // Seed the cached state that belongs to the impersonated member.
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
+    overtime_arrives(&mut app, (zero_balance(), Vec::new()));
+    assert!(shown_year(&app).is_some());
+    // The open overtime page would read its year once more.
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Day))));
     app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
     app.vacation.entries = vec![make_entry(2, 10, 1, 8.0, false)];
     app.vacation.summary = Some(crate::app::VacationSummary {
@@ -1495,11 +1505,8 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
         total_days: 25.0,
         ..Default::default()
     });
-    app.year_balance = Some(zero_balance());
-    app.month_summaries = Some(Vec::new());
     app.entry_form = Some(EntryForm::new());
     app.pensum.question = Some((Person::Own, ListEntry::DayEntry(1)));
-    app.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
     app.vacation.form = Some(VacationForm::new());
 
     assert_asks_again(&mut app, TeamMsg::RemoveMember(9));
@@ -1513,8 +1520,12 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     );
     assert!(app.vacation.entries.is_empty());
     assert!(app.vacation.summary.is_none());
-    assert!(app.year_balance.is_none());
-    assert!(app.month_summaries.is_none());
+    // While the own year loads nothing is shown; when that fails, nothing of the member is.
+    let failed = StatsMsg::Loaded(Err(YearError::Load("The lift is stuck.".into())));
+    let failed = answer_to(&app, AccountRequest::Overtime, Message::Stats(failed));
+    drop(app.update(failed));
+    assert!(!app.is_loading(&Page::Stats));
+    assert!(shown_year(&app).is_none());
     assert!(app.entry_form.is_none());
     assert!(app.pensum.question.is_none());
     assert!(app.overtime_adj_form.is_none());
@@ -1759,13 +1770,9 @@ fn stats_show_adj_form_no_ops_while_impersonating() {
 fn stats_adj_submit_no_ops_while_impersonating() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
+    type_adjustment(&mut app, Person::Own, ["01.06.2025", "2", "test"]);
+    assert!(app.overtime_adj_form.is_some());
     app.impersonating = Some(9);
-    app.overtime_adj_form = Some(OvertimeAdjustmentForm {
-        date_input: format!("01.06.{}", app.overtime_year),
-        hours_input: "2".into(),
-        reason_input: "test".into(),
-        error: None,
-    });
     let before = app
         .overtime_adjustments
         .adjustments_for(app.overtime_year)
@@ -1839,15 +1846,8 @@ fn adj_submit_rejects_invalid_form_without_mutating_store() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(9, "Adj"));
-    app.team.adjustment_forms.insert(
-        9,
-        crate::app::OvertimeAdjustmentForm {
-            date_input: "not-a-date".into(),
-            hours_input: "4".into(),
-            reason_input: "test".into(),
-            error: None,
-        },
-    );
+    let typed = ["not-a-date", "4", "test"];
+    type_adjustment(&mut app, Person::Member(9), typed);
 
     drop(app.update_team(TeamMsg::AdjSubmit(9)));
 
@@ -1902,15 +1902,8 @@ fn adj_submit_rolls_back_on_save_failure() {
     app.settings.data_dir = blocked;
     app.team_settings.members.push(team_member(9, "Adj"));
     let year = app.now.date().year();
-    app.team.adjustment_forms.insert(
-        9,
-        crate::app::OvertimeAdjustmentForm {
-            date_input: format!("01.03.{year}"),
-            hours_input: "4".into(),
-            reason_input: "test".into(),
-            error: None,
-        },
-    );
+    let date = format!("01.03.{year}");
+    type_adjustment(&mut app, Person::Member(9), [&date, "4", "test"]);
 
     drop(app.update_team(TeamMsg::AdjSubmit(9)));
 
@@ -4790,7 +4783,7 @@ async fn shown_balance(app: &mut EasyHarvest, entries: &[String]) -> YearBalance
     app.client = Some(client(&url));
     app.harvest_user_id = Some(1);
     run(app, Message::Stats(StatsMsg::Refresh)).await;
-    app.year_balance.clone().unwrap()
+    shown_year(app).unwrap().0
 }
 
 #[tokio::test]
@@ -4843,7 +4836,7 @@ async fn viewing_a_member_loads_their_entries_with_their_pensum() {
         let query = path.split(['?', '&']).any(|part| part == "user_id=9");
         assert!(query, "{path}");
     }
-    assert_eq!(app.year_balance.unwrap().total_balance, 0.0);
+    assert_eq!(shown_year(&app).unwrap().0.total_balance, 0.0);
 }
 
 #[tokio::test]
@@ -4853,11 +4846,11 @@ async fn years_outside_the_employment_have_no_deficit_and_store_none() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.settings.first_work_day = Date::new(2025, 1, 13);
     for year in [2024, 2026] {
-        app.overtime_year = year;
+        show_overtime_of(&mut app, year);
         let vacation = entry_json(1, &format!("{year}-07-01"), 8.2, 1, false);
         let balance = shown_balance(&mut app, &[vacation]).await;
         assert_eq!(balance.total_balance, 0.0, "{year}");
-        let shown = app.month_summaries.as_ref().unwrap();
+        let (_, shown) = shown_year(&app).unwrap();
         assert!(
             shown.iter().all(|m| m.balance_hours.abs() < 1e-9),
             "{year}: {shown:?}"
@@ -4871,7 +4864,7 @@ async fn a_past_year_counts_from_the_first_work_day_and_is_not_stored() {
     use super::harvest_stub::entry_json;
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.overtime_year = 2024;
+    show_overtime_of(&mut app, 2024);
     app.settings.first_work_day = Date::new(2024, 12, 31);
     let entries = [entry_json(1, "2024-12-31", 8.2, 1, false)];
     let balance = shown_balance(&mut app, &entries).await;

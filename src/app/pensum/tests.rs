@@ -1,7 +1,8 @@
 use super::super::carryover::tests::outdated_from;
 use super::super::drawn::shown;
 use super::super::harvest_stub::{
-    NOBODY, carryover_answer, client, entry, finish, no_entries, stub,
+    NOBODY, carryover_answer, client, entry, finish, no_entries, show_overtime_of, stub,
+    type_adjustment,
 };
 use super::super::setup::tests::{open_work, open_work_fields};
 use super::super::tasks::{balance_end_for_year, year_balance_and_holidays};
@@ -667,7 +668,7 @@ fn viewing_a_member_never_mixes_the_two_histories() {
     let own = app.person_pensum(Person::Own).cloned();
     let own_settings = read(dir.path(), "settings.json");
     app.impersonating = Some(9);
-    app.overtime_year = 2024;
+    show_overtime_of(&mut app, 2024);
     app.settings.carryover.remove(&2025);
     let loaded = StatsMsg::Loaded(Ok((year_result(), Vec::new())));
     send(&mut app, Message::Stats(loaded));

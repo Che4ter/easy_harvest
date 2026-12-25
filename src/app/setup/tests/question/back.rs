@@ -7,7 +7,7 @@ use crate::app::harvest_stub::{answer_to, finish as finish_task, messages};
 fn is_loaded(app: &EasyHarvest) -> bool {
     let is_there = match app.page {
         Page::Day => app.day_loaded.is_some(),
-        Page::Stats => app.year_balance.is_some(),
+        Page::Stats => shown_year(app).is_some(),
         Page::Vacation => app.vacation.summary.is_some(),
         _ => false,
     };
@@ -83,7 +83,7 @@ async fn back_shows_what_was_calculated_meanwhile() {
     let dir = computer.root.path().join("Portal");
     write_old_folder(&dir, 0.8, CALCULATED);
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-    let overtime = |app: &EasyHarvest| app.year_balance.as_ref().unwrap().total_balance;
+    let overtime = |app: &EasyHarvest| shown_year(app).unwrap().0.total_balance;
     let open = || Message::Nav(NavMsg::PageChanged(Page::Stats));
     run(&mut app, open()).await;
     let before = overtime(&app);

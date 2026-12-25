@@ -2,7 +2,11 @@
 
 use super::*;
 use crate::app::account::Wait;
-use crate::app::harvest_stub::{NOBODY, answer_to, client, entry, entry_list, finish, stub};
+use crate::app::drawn::shown;
+use crate::app::harvest_stub::{
+    NOBODY, answer_to, client, entry, entry_list, finish, run, show_overtime_of, shown_year, stub,
+    type_adjustment,
+};
 use crate::app::{
     AccountRequest, BillableMsg, ExtraVacationMsg, ListEntry, PensumMsg, Person,
     ProjectTrackingMsg, StatsMsg, VacationMsg,
@@ -21,7 +25,8 @@ fn on_dec31(dir: &Path, page: Page) -> EasyHarvest {
     app.current_date = dec31;
     tick(&mut app);
     app.page = page;
-    (app.vacation.year, app.overtime_year) = (2025, 2025);
+    app.vacation.year = 2025;
+    assert_eq!(app.overtime_year, 2025);
     (app.billable.year, app.project_tracking.year) = (2025, 2025);
     app
 }
@@ -53,7 +58,8 @@ fn pages_on_another_year_stay() {
     for shown in [(2024, 2023), (2026, 2027)] {
         let dir = tempfile::tempdir().unwrap();
         let mut app = on_dec31(dir.path(), Page::Vacation);
-        (app.vacation.year, app.overtime_year) = shown;
+        app.vacation.year = shown.0;
+        show_overtime_of(&mut app, shown.1);
         app.clock = at_utc(d(2026, 1, 1), 0, 1);
         tick(&mut app);
         assert_eq!(years(&app), shown);
@@ -80,7 +86,8 @@ fn an_arrow_clicked_first_is_one_step() {
         ] {
             let dir = tempfile::tempdir().unwrap();
             let mut app = on_dec31(dir.path(), page.clone());
-            (app.vacation.year, app.overtime_year) = (from, from);
+            app.vacation.year = from;
+            show_overtime_of(&mut app, from);
             app.clock = at_utc(d(2026, 1, 1), 8, 0);
             let case = format!("{message:?} from {from}");
             act(&mut app, message);
@@ -117,10 +124,45 @@ async fn the_open_page_loads_the_new_year() {
         let is_asked = requests.iter().any(|r| r.path.contains("from=2026-01-01"));
         assert!(is_asked, "{page:?}: {requests:?}");
         if page == Page::Stats {
-            assert!(app.year_balance.is_some());
+            assert!(shown_year(&app).is_some());
         } else {
             assert_eq!(app.vacation.summary.unwrap().used_days, 0.0);
         }
+    }
+}
+
+/// The table of the months, from its title to the adjustments; empty when there is none.
+async fn months(app: &EasyHarvest) -> Vec<String> {
+    let texts = shown(app).await;
+    let from = texts.iter().skip_while(|t| *t != "Monthly Breakdown");
+    let table = from.take_while(|t| *t != "Adjustments");
+    table.cloned().collect()
+}
+
+/// With a form open the figures of December stay, with all their months. A page that goes on shows
+/// the months that have begun: none on 1 January, a holiday, and one the day after.
+#[tokio::test]
+async fn the_months_belong_to_the_year_that_is_shown() {
+    let (url, _) = stub(|_, _| entry_list(&[]));
+    for (is_open, day, begun) in [(true, 1, 12), (true, 2, 12), (false, 1, 0), (false, 2, 1)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_dec31(dir.path(), Page::Stats);
+        app.client = Some(client(&url));
+        run(&mut app, Message::Stats(StatsMsg::Refresh)).await;
+        let december = months(&app).await;
+        if is_open {
+            type_adjustment(&mut app, Person::Own, ["31.12.2025", "2", "cake"]);
+        }
+        app.clock = at_utc(d(2026, 1, day), 0, 1);
+        run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+        let now = months(&app).await;
+        let names = |table: &[String]| {
+            let names = (1..=12).map(easy_harvest_core::show::month_abbr);
+            names.filter(|name| table.iter().any(|t| t == name)).count()
+        };
+        assert_eq!(names(&december), 12, "{december:?}");
+        assert_eq!(names(&now), begun, "{day} January, open {is_open}: {now:?}");
+        assert!(!is_open || now == december, "{now:?} {december:?}");
     }
 }
 
@@ -380,7 +422,7 @@ fn the_day_and_the_overtime_page_go_on_loading() {
     for page in [Page::Day, Page::Stats] {
         let dir = tempfile::tempdir().unwrap();
         let mut app = on_dec31(dir.path(), Page::Vacation);
-        app.overtime_year = 2024;
+        show_overtime_of(&mut app, 2024);
         act(&mut app, Message::Nav(NavMsg::PageChanged(page.clone())));
         // Keeps the day page on its day.
         app.entries = vec![entry(1, "2025-12-31", 1.0, 1, false)];

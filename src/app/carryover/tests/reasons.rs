@@ -47,15 +47,9 @@ fn start_on(app: &mut EasyHarvest, date: Date) -> Task<Message> {
 
 /// 40 hours paid out in cake, entered on the overtime page.
 fn pay_out(app: &mut EasyHarvest, year: i32) -> Task<Message> {
-    app.overtime_year = year;
-    for message in [
-        StatsMsg::ShowAdjForm,
-        StatsMsg::AdjDateChanged(format!("31.12.{year}")),
-        StatsMsg::AdjHoursChanged("-40".into()),
-        StatsMsg::AdjReasonChanged("Paid out in cake".into()),
-    ] {
-        drop(app.update(Message::Stats(message)));
-    }
+    show_overtime_of(app, year);
+    let date = format!("31.12.{year}");
+    type_adjustment(app, Person::Own, [&date, "-40", "Paid out in cake"]);
     app.update(Message::Stats(StatsMsg::AdjSubmit))
 }
 
@@ -308,7 +302,7 @@ const REASONS: [(&str, Change); 11] = [
     ("a new adjustment", |app, _| pay_out(app, 2022)),
     ("a deleted adjustment", |app, _| {
         let id = adjustments(app, Person::Own).adjustments_for(2021)[0].id;
-        app.overtime_year = 2021;
+        show_overtime_of(app, 2021);
         app.update(Message::Stats(StatsMsg::AdjDelete(id)))
     }),
     ("vacation tasks", |app, _| {

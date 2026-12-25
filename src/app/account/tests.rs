@@ -1,5 +1,6 @@
-use super::super::harvest_stub::answer_to;
-use super::super::{CurrentUserInfo, SettingsMsg};
+use super::super::harvest_stub::{answer_to, overtime_arrives, shown_year};
+use super::super::tests::zero_balance;
+use super::super::{CurrentUserInfo, NavMsg, SettingsMsg};
 use super::*;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
 use easy_harvest_core::state::cache::test_data::owner as cache_owner;
@@ -130,8 +131,10 @@ fn logout_stops_requests_and_forgets_what_the_account_could_see() {
     send(&mut app, user(1, true));
     let company = request(&app, AccountRequest::Company);
     assert!(!company.is_aborted());
+    send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Stats)));
+    overtime_arrives(&mut app, (zero_balance(), Vec::new()));
+    assert!(shown_year(&app).is_some());
     app.impersonating = Some(99);
-    app.month_summaries = Some(Vec::new());
     app.team.directory_query = "someone".into();
     easy_harvest_store::cache::save_projects(
         &super::super::ProjectCache::new(Vec::new(), cache_owner(), app.now_stamp),
@@ -143,7 +146,7 @@ fn logout_stops_requests_and_forgets_what_the_account_could_see() {
     assert!(company.is_aborted());
     assert_eq!(app.impersonating, None);
     assert!(!app.harvest_user_is_admin);
-    assert!(app.month_summaries.is_none());
+    assert!(shown_year(&app).is_none());
     assert!(app.team.directory_query.is_empty());
     let cache = dir.path().join("cache").join("project_assignments.json");
     assert!(!cache.exists());

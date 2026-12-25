@@ -6,9 +6,9 @@ use super::not_loaded;
 use super::projects::budget;
 use crate::app::drawn::{Typing, shown};
 use crate::app::empty_years::tests::{TWO_EMPTY, chell, give};
-use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry_msg};
+use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry_msg, overtime_arrives};
 use crate::app::pensum::entry_mut;
-use crate::app::tests::team_member;
+use crate::app::tests::{team_member, zero_balance};
 use crate::app::{
     AccountRequest, AssignmentsLoad, BookingsMsg, EasyHarvest, EntryMsg, ExtraVacationMsg, Message,
     NavMsg, Page, PensumMsg, Period, Person, RunningSince, SettingsMsg, SetupMsg, SetupStep,
@@ -550,7 +550,9 @@ async fn typing_goes_on_when_the_months_arrive() {
             expected_hours: 82.0,
             balance_hours: 8.5,
         };
-        app.month_summaries = Some(is_there.then_some(month).into_iter().collect());
+        let months = is_there.then_some(month).into_iter().collect();
+        drop(app.load_stats());
+        overtime_arrives(app, (zero_balance(), months));
     };
     let dir = tempfile::tempdir().unwrap();
     let mut app = adjustment_form(dir.path());

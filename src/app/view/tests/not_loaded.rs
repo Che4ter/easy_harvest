@@ -104,6 +104,35 @@ async fn an_overtime_year_that_did_not_load_says_so() {
     assert!(!says(&texts, "Not loaded."), "{texts:?}");
 }
 
+/// Opening the page asks again. When that fails, what was there is shown, beside the reason.
+#[tokio::test]
+async fn an_overtime_page_that_is_opened_again_in_vain_keeps_its_figures() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = opened(dir.path(), &Page::Stats);
+    let loaded = overtime(&app);
+    drop(app.update(loaded));
+    let before = shown(&app).await;
+    assert!(says(&before, "2025 Overtime Balance"), "{before:?}");
+    for page in [Page::Day, Page::Stats] {
+        drop(app.update(Message::Nav(NavMsg::PageChanged(page))));
+    }
+    let texts = shown(&app).await;
+    assert!(says(&texts, "Loading overtime\u{2026}"), "{texts:?}");
+    let failed = StatsMsg::Loaded(Err(YearError::Load("The lift is stuck.".into())));
+    let failed = answer_to(&app, AccountRequest::Overtime, Message::Stats(failed));
+    drop(app.update(failed));
+    let texts = shown(&app).await;
+    let reason = "Could not load the overtime: The lift is stuck.";
+    assert!(says(&texts, reason), "{texts:?}");
+    let page = |texts: &[String]| {
+        let from = texts
+            .iter()
+            .position(|text| text == "2025 Overtime Balance");
+        texts[from.unwrap()..].to_vec()
+    };
+    assert_eq!(page(&texts), page(&before));
+}
+
 /// Then no page asks for its entries at all.
 #[tokio::test]
 async fn a_page_without_a_user_does_not_look_empty() {

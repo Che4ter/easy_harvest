@@ -2,6 +2,7 @@
 //! has to be what the overtime and the vacation page show after "Start".
 
 use super::*;
+use crate::app::harvest_stub::{shown_year, type_adjustment};
 use crate::app::pensum::Row;
 use crate::app::pensum::tests::json;
 use crate::app::tasks::calculate_year;
@@ -25,7 +26,7 @@ pub(super) async fn on_the_pages(app: &mut EasyHarvest) -> (f64, f64) {
         run(app, message).await;
     }
     assert_eq!(app.notices.text(), None);
-    let balance = app.year_balance.as_ref().unwrap().total_balance;
+    let balance = shown_year(app).unwrap().0.total_balance;
     let vacation = app.vacation.summary.as_ref().unwrap().days_remaining;
     let inputs = app.year_inputs(Person::Own, app.vacation.year).unwrap();
     let (_, there) = calculate_year(&app.vacation.entries, &inputs, app.now.date());
@@ -215,15 +216,9 @@ async fn a_second_computer() {
     let (dir, mut app) = long_time_employee(&first).await;
     send(&mut app, SetupMsg::Finish).await;
     run(&mut app, Message::Nav(NavMsg::PageChanged(Page::Stats))).await;
-    for msg in [
-        StatsMsg::ShowAdjForm,
-        StatsMsg::AdjDateChanged("31.03.2026".into()),
-        StatsMsg::AdjHoursChanged("-16".into()),
-        StatsMsg::AdjReasonChanged("Overtime payout (paid in cake)".into()),
-        StatsMsg::AdjSubmit,
-    ] {
-        run(&mut app, Message::Stats(msg)).await;
-    }
+    let payout = ["31.03.2026", "-16", "Overtime payout (paid in cake)"];
+    type_adjustment(&mut app, Person::Own, payout);
+    run(&mut app, Message::Stats(StatsMsg::AdjSubmit)).await;
     for msg in [
         ExtraVacationMsg::Open(Person::Own),
         ExtraVacationMsg::DaysChanged("2".into()),

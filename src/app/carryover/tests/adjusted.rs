@@ -21,7 +21,7 @@ pub(super) fn adjustments(app: &mut EasyHarvest, who: Person) -> &mut OvertimeAd
 /// workaround for a missing history. The statistics show that year.
 async fn adjusted_in_2022(dir: &Path) -> EasyHarvest {
     let mut app = one_hour_a_year(dir).await;
-    app.overtime_year = 2022;
+    show_overtime_of(&mut app, 2022);
     for who in BOTH {
         let store = adjustments(&mut app, who);
         store.next_id = 1;
@@ -64,14 +64,7 @@ async fn deleting_one_calculates_the_years_after_it() {
 }
 
 fn add(app: &mut EasyHarvest, date: &str) -> Task<Message> {
-    for msg in [
-        StatsMsg::ShowAdjForm,
-        StatsMsg::AdjDateChanged(date.into()),
-        StatsMsg::AdjHoursChanged("-3".into()),
-        StatsMsg::AdjReasonChanged("Paid out".into()),
-    ] {
-        drop(app.update(Message::Stats(msg)));
-    }
+    type_adjustment(app, Person::Own, [date, "-3", "Paid out"]);
     app.update(Message::Stats(StatsMsg::AdjSubmit))
 }
 
@@ -79,7 +72,7 @@ fn add(app: &mut EasyHarvest, date: &str) -> Task<Message> {
 async fn adding_one_calculates_the_years_after_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = one_hour_a_year(dir.path()).await;
-    app.overtime_year = 2023;
+    show_overtime_of(&mut app, 2023);
     let job = add(&mut app, "31.12.2023");
     finish(&mut app, job).await;
     assert_years(&app, Person::Own, [1.0, 2.0, 3.0, 1.0, 2.0]);

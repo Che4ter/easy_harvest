@@ -1,10 +1,11 @@
 //! The card of a team member in the settings.
 
-use crate::app::drawn::{all, place, room_on_the_right, shown, texts_in};
-use crate::app::harvest_stub::{NOBODY, connected};
+use super::not_loaded;
+use crate::app::drawn::{all, fields, place, room_on_the_right, shown, texts_in};
+use crate::app::harvest_stub::{NOBODY, connected, type_adjustment};
 use crate::app::pensum::entry_mut;
 use crate::app::tests::team_member;
-use crate::app::{EasyHarvest, Message, Page, PensumMsg, Person, TeamMsg};
+use crate::app::{EasyHarvest, Message, NavMsg, Page, PensumMsg, Person, TeamMsg};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
@@ -124,6 +125,36 @@ async fn overtime_has_two_decimals_on_every_page() {
     let texts = shown(&app).await;
     assert_eq!(count(&texts, "+12.46h"), 1, "{texts:?}");
     assert_eq!(count(&texts, "+12.46h OT"), 1, "{texts:?}");
+}
+
+/// The user's form and those of two members are open at the same time. Closing one leaves the
+/// others.
+#[tokio::test]
+async fn several_open_forms_for_adjustments_keep_their_texts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_wheatley(dir.path());
+    app.team_settings.members.push(team_member(11, "GLaDOS"));
+    let own = ["10.01.2025", "2", "cake"];
+    let wheatley = ["11.01.2025", "-3", "moon"];
+    let glados = ["12.01.2025", "4.5", "neurotoxin"];
+    type_adjustment(&mut app, Person::Own, own);
+    type_adjustment(&mut app, Person::Member(9), wheatley);
+    type_adjustment(&mut app, Person::Member(11), glados);
+    let are_in = |shown: &[String], typed: [&str; 3]| shown.windows(3).any(|three| three == typed);
+
+    let cards = fields(&app).await;
+    assert!(are_in(&cards, wheatley), "{cards:?}");
+    assert!(are_in(&cards, glados), "{cards:?}");
+    assert!(!are_in(&cards, own), "{cards:?}");
+    drop(app.update(Message::Team(TeamMsg::AdjHideForm(9))));
+    let cards = fields(&app).await;
+    assert!(!are_in(&cards, wheatley), "{cards:?}");
+    assert!(are_in(&cards, glados), "{cards:?}");
+
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
+    let loaded = not_loaded::overtime(&app);
+    drop(app.update(loaded));
+    assert_eq!(fields(&app).await, own);
 }
 
 #[tokio::test]
