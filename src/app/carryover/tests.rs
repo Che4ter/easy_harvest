@@ -4,7 +4,9 @@ use super::super::harvest_stub::{
 };
 use super::super::pensum::Inputs;
 use super::super::pensum::tests::set_in_force;
-use super::super::{AccountRequest, Clock, NavMsg, SettingsMsg, StatsMsg, TeamMsg, WorkDayMsg};
+use super::super::{
+    AccountRequest, AdjustmentMsg, Clock, NavMsg, SettingsMsg, StatsMsg, TeamMsg, WorkDayMsg,
+};
 use super::*;
 use easy_harvest_core::holidays::{YearCarryover, swiss_public_holidays};
 use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage, WorkHours};

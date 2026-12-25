@@ -224,11 +224,14 @@ fn an_adjustment_that_was_not_saved_leaves_the_year_after_it() {
         { "id": 0, "date": "2024-12-10", "hours": 2.0, "reason": "Cake" }
     ] } });
     let actions = [
-        (FILE, Message::Stats(StatsMsg::AdjSubmit)),
-        (FILE, Message::Stats(StatsMsg::AdjDelete(0))),
+        (FILE, Message::Adjustment(Person::Own, AdjustmentMsg::Save)),
+        (
+            FILE,
+            Message::Adjustment(Person::Own, AdjustmentMsg::Delete(0)),
+        ),
         (
             "team_settings.json",
-            Message::Team(TeamMsg::AdjDelete(9, 0)),
+            Message::Adjustment(SAM, AdjustmentMsg::Delete(0)),
         ),
     ];
     for (name, action) in actions {

@@ -6,7 +6,7 @@ use crate::app::drawn::{enter_in, press_in};
 use crate::app::harvest_stub::entry_msg;
 use crate::app::tests::team_member;
 use crate::app::{
-    BookingsMsg, EntryForm, EntryMsg, PensumMsg, ProjectTrackingMsg, SettingsMsg, StatsMsg,
+    AdjustmentMsg, BookingsMsg, EntryForm, EntryMsg, PensumMsg, ProjectTrackingMsg, SettingsMsg,
     VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::secret::ApiToken;
@@ -117,15 +117,15 @@ fn page_forms() -> Vec<Form> {
         form(
             Page::Stats,
             [
-                StatsMsg::ShowAdjForm,
-                StatsMsg::AdjDateChanged("11.11.2025".into()),
-                StatsMsg::AdjHoursChanged("7.77".into()),
-                StatsMsg::AdjReasonChanged("cake".into()),
+                AdjustmentMsg::Open,
+                AdjustmentMsg::DateChanged("11.11.2025".into()),
+                AdjustmentMsg::HoursChanged("7.77".into()),
+                AdjustmentMsg::ReasonChanged("cake".into()),
             ]
-            .map(Message::Stats)
+            .map(|msg| Message::Adjustment(Person::Own, msg))
             .into(),
             &["11.11.2025", "7.77", "cake"],
-            |m| matches!(m, Message::Stats(StatsMsg::AdjSubmit)),
+            |m| matches!(m, Message::Adjustment(Person::Own, AdjustmentMsg::Save)),
         ),
         form(
             Page::ProjectTracking,
@@ -239,15 +239,20 @@ fn team_forms() -> Vec<Form> {
         form(
             Page::Settings,
             [
-                TeamMsg::AdjShowForm(7),
-                TeamMsg::AdjDateChanged(7, "11.11.2025".into()),
-                TeamMsg::AdjHoursChanged(7, "7.77".into()),
-                TeamMsg::AdjReasonChanged(7, "cake".into()),
+                AdjustmentMsg::Open,
+                AdjustmentMsg::DateChanged("11.11.2025".into()),
+                AdjustmentMsg::HoursChanged("7.77".into()),
+                AdjustmentMsg::ReasonChanged("cake".into()),
             ]
-            .map(team)
+            .map(|msg| Message::Adjustment(sam, msg))
             .into(),
             &["11.11.2025", "7.77", "cake"],
-            |m| matches!(m, Message::Team(TeamMsg::AdjSubmit(7))),
+            |m| {
+                matches!(
+                    m,
+                    Message::Adjustment(Person::Member(7), AdjustmentMsg::Save)
+                )
+            },
         ),
         form(
             Page::Settings,

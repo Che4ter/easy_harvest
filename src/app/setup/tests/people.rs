@@ -6,7 +6,7 @@ use crate::app::harvest_stub::{shown_year, type_adjustment};
 use crate::app::pensum::Row;
 use crate::app::pensum::tests::json;
 use crate::app::tasks::calculate_year;
-use crate::app::{ExtraVacationMsg, StatsMsg, VacationMsg};
+use crate::app::{AdjustmentMsg, ExtraVacationMsg, StatsMsg, VacationMsg};
 use easy_harvest_core::holidays::YearCarryover;
 
 const JANUARY: (i32, u32, u32) = (2027, 1, 4);
@@ -218,7 +218,11 @@ async fn a_second_computer() {
     run(&mut app, Message::Nav(NavMsg::PageChanged(Page::Stats))).await;
     let payout = ["31.03.2026", "-16", "Overtime payout (paid in cake)"];
     type_adjustment(&mut app, Person::Own, payout);
-    run(&mut app, Message::Stats(StatsMsg::AdjSubmit)).await;
+    run(
+        &mut app,
+        Message::Adjustment(Person::Own, AdjustmentMsg::Save),
+    )
+    .await;
     for msg in [
         ExtraVacationMsg::Open(Person::Own),
         ExtraVacationMsg::DaysChanged("2".into()),

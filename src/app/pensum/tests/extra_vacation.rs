@@ -469,12 +469,12 @@ async fn where_the_button_was_that_opens_the_form_is_nothing_to_click() {
         (
             Page::Stats,
             "+ Add Adjustment",
-            Message::Stats(StatsMsg::ShowAdjForm),
+            Message::Adjustment(Person::Own, AdjustmentMsg::Open),
         ),
         (
             Page::Settings,
             "+ Add Adjustment",
-            Message::Team(TeamMsg::AdjShowForm(9)),
+            Message::Adjustment(SAM, AdjustmentMsg::Open),
         ),
     ] {
         let dir = old_folder();

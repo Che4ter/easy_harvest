@@ -3,10 +3,10 @@ use crate::app::entry_save::SaveRequest;
 use crate::app::harvest_stub::{NOBODY, connected, entry, entry_msg};
 use crate::app::tests::team_member;
 use crate::app::{
-    AccountRequest, BillableMsg, BookingsMsg, ConnectMsg, CorrectionStep, EasyHarvest, EntryMsg,
-    ExtraVacationMsg, Group, LeavingMsg, ListEntry, Message, NavMsg, PensumMsg, PensumRow, Person,
-    ProjectTrackingMsg, SaveError, SettingsMsg, SetupMsg, StatsMsg, TeamMsg, UnsubmittedMsg,
-    UpdateCheck, VacationMsg, WorkDayMsg, YearError,
+    AccountRequest, AdjustmentMsg, BillableMsg, BookingsMsg, ConnectMsg, CorrectionStep,
+    EasyHarvest, EntryMsg, ExtraVacationMsg, Group, LeavingMsg, ListEntry, Message, NavMsg,
+    PensumMsg, PensumRow, Person, ProjectTrackingMsg, SaveError, SettingsMsg, SetupMsg, StatsMsg,
+    TeamMsg, UnsubmittedMsg, UpdateCheck, VacationMsg, WorkDayMsg, YearError,
 };
 use easy_harvest_core::time::Date;
 use easy_harvest_update::installer::InstallError;
@@ -116,26 +116,6 @@ fn vacation() -> (Vec<VacationMsg>, Vec<VacationMsg>) {
     )
 }
 
-fn stats() -> (Vec<StatsMsg>, Vec<StatsMsg>) {
-    table!(StatsMsg:
-        held {
-            StatsMsg::ShowAdjForm => StatsMsg::ShowAdjForm,
-            StatsMsg::HideAdjForm => StatsMsg::HideAdjForm,
-            StatsMsg::AdjDateChanged(_) => StatsMsg::AdjDateChanged(text()),
-            StatsMsg::AdjHoursChanged(_) => StatsMsg::AdjHoursChanged(text()),
-            StatsMsg::AdjReasonChanged(_) => StatsMsg::AdjReasonChanged(text()),
-            StatsMsg::AdjSubmit => StatsMsg::AdjSubmit,
-            StatsMsg::AdjDelete(_) => StatsMsg::AdjDelete(1),
-        }
-        passes {
-            StatsMsg::Refresh => StatsMsg::Refresh,
-            StatsMsg::YearPrev => StatsMsg::YearPrev,
-            StatsMsg::YearNext => StatsMsg::YearNext,
-            StatsMsg::Loaded(_) => StatsMsg::Loaded(Err(YearError::Load(text()))),
-        }
-    )
-}
-
 fn pensum() -> (Vec<PensumMsg>, Vec<PensumMsg>) {
     table!(PensumMsg:
         held {
@@ -172,9 +152,6 @@ fn each_message_of_a_page_with_own_data_is_held_back_or_passes() {
     let (held, passes) = vacation();
     messages.extend(held.into_iter().map(|m| (Message::Vacation(m), true)));
     messages.extend(passes.into_iter().map(|m| (Message::Vacation(m), false)));
-    let (held, passes) = stats();
-    messages.extend(held.into_iter().map(|m| (Message::Stats(m), true)));
-    messages.extend(passes.into_iter().map(|m| (Message::Stats(m), false)));
     let (held, passes) = pensum();
     messages.extend(held.into_iter().map(|m| (Message::Pensum(m), true)));
     messages.extend(passes.into_iter().map(|m| (Message::Pensum(m), false)));
@@ -188,6 +165,24 @@ fn each_message_of_a_page_with_own_data_is_held_back_or_passes() {
             !Message::OfAccount(1, Box::new(message)).is_from_user(),
             "{name}"
         );
+    }
+}
+
+/// The lead changes the adjustments of a member on their card, whoever is viewed.
+#[test]
+fn only_the_own_adjustments_are_held_back() {
+    for msg in [
+        AdjustmentMsg::Open,
+        AdjustmentMsg::Cancel,
+        AdjustmentMsg::DateChanged(text()),
+        AdjustmentMsg::HoursChanged(text()),
+        AdjustmentMsg::ReasonChanged(text()),
+        AdjustmentMsg::Save,
+        AdjustmentMsg::Delete(1),
+    ] {
+        let of = |who| Message::Adjustment(who, msg.clone());
+        assert!(of(OWN).is_from_user());
+        assert!(!of(Person::Member(9)).is_from_user());
     }
 }
 
@@ -210,6 +205,10 @@ fn every_other_message_passes() {
         Message::Billable(BillableMsg::Refresh),
         Message::ProjectTracking(ProjectTrackingMsg::Refresh),
         Message::Bookings(BookingsMsg::Refresh),
+        Message::Stats(StatsMsg::Refresh),
+        Message::Stats(StatsMsg::YearPrev),
+        Message::Stats(StatsMsg::YearNext),
+        Message::Stats(StatsMsg::Loaded(Err(YearError::Load(text())))),
         Message::Team(TeamMsg::AddMember),
         Message::ExtraVacation(ExtraVacationMsg::Save),
         Message::CarryoverComputed(OWN, 1, Err(text())),

@@ -13,7 +13,9 @@ use super::kit::{
 };
 use super::theme::{ITEM_GAP, LIST_ROW_SPACING, SMALL_GAP, SURFACE, WARNING};
 use super::{extra_vacation_view, pensum_view};
-use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, TeamMsg};
+use crate::app::{
+    AdjustmentMsg, EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, TeamMsg,
+};
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::Date;
 
@@ -32,7 +34,7 @@ pub(super) fn member_card<'a>(
         Some(form) => member_adjustment_form(form, id),
         None => at_the_end(
             outline_btn("+ Add Adjustment", Ground::Card)
-                .on_press(Message::Team(TeamMsg::AdjShowForm(id))),
+                .on_press(Message::Adjustment(Person::Member(id), AdjustmentMsg::Open)),
         ),
     };
 
@@ -195,7 +197,7 @@ fn member_adjustment_list<'a>(
                 Person::Member(id),
                 ListEntry::Adjustment(a.id),
                 DeleteButton::Chip,
-                Message::Team(TeamMsg::AdjDelete(id, a.id)),
+                Message::Adjustment(Person::Member(id), AdjustmentMsg::Delete(a.id)),
             );
             let row = row![
                 caption(date),
@@ -220,21 +222,30 @@ fn member_adjustment_list<'a>(
 /// The inline add-adjustment form with its error line.
 fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_, Message> {
     let err = form.error.as_ref().map(error_line);
-    let save = || Message::Team(TeamMsg::AdjSubmit(id));
+    let save = || Message::Adjustment(Person::Member(id), AdjustmentMsg::Save);
     column![
         row![
             input("DD.MM.YYYY", &form.date_input)
-                .on_input(move |v| Message::Team(TeamMsg::AdjDateChanged(id, v)))
+                .on_input(move |v| Message::Adjustment(
+                    Person::Member(id),
+                    AdjustmentMsg::DateChanged(v)
+                ))
                 .on_submit(save())
                 .padding([6, 10])
                 .width(Length::FillPortion(1)),
             input("Hours (+/-)", &form.hours_input)
-                .on_input(move |v| Message::Team(TeamMsg::AdjHoursChanged(id, v)))
+                .on_input(move |v| Message::Adjustment(
+                    Person::Member(id),
+                    AdjustmentMsg::HoursChanged(v)
+                ))
                 .on_submit(save())
                 .padding([6, 10])
                 .width(Length::FillPortion(1)),
             input("Reason", &form.reason_input)
-                .on_input(move |v| Message::Team(TeamMsg::AdjReasonChanged(id, v)))
+                .on_input(move |v| Message::Adjustment(
+                    Person::Member(id),
+                    AdjustmentMsg::ReasonChanged(v)
+                ))
                 .on_submit(save())
                 .padding([6, 10])
                 .width(Length::FillPortion(2)),
@@ -244,8 +255,10 @@ fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_,
         err,
         at_the_end(
             row![
-                outline_btn("Cancel", Ground::Card)
-                    .on_press(Message::Team(TeamMsg::AdjHideForm(id))),
+                outline_btn("Cancel", Ground::Card).on_press(Message::Adjustment(
+                    Person::Member(id),
+                    AdjustmentMsg::Cancel
+                )),
                 outline_btn("Save", Ground::Card).on_press(save()),
             ]
             .spacing(ITEM_GAP)

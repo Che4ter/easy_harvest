@@ -140,6 +140,7 @@ impl EasyHarvest {
 
             // ── Stats ──
             Message::Stats(msg) => self.update_stats(msg),
+            Message::Adjustment(who, msg) => self.update_adjustment(who, msg),
 
             // ── Current user ──
             Message::LoadProfile => self.load_profile(Wait::Quiet),

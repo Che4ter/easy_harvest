@@ -7,8 +7,8 @@ use crate::app::harvest_stub::{NOBODY, connected, type_adjustment};
 use crate::app::project_tracking::EntriesKnown;
 use crate::app::tests::team_member;
 use crate::app::{
-    EasyHarvest, ExtraVacationMsg, Message, Page, PensumMsg, Person, ProjectTrackingMsg, StatsMsg,
-    TeamMsg,
+    AdjustmentMsg, EasyHarvest, ExtraVacationMsg, Message, Page, PensumMsg, Person,
+    ProjectTrackingMsg,
 };
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
@@ -57,7 +57,7 @@ async fn a_button_on_a_card_has_a_visible_border() {
     app.settings.holiday_task_ids = vec![99];
     let today = app.now.date().swiss();
     type_adjustment(&mut app, Person::Own, [&today, "2", "cake"]);
-    drop(app.update(Message::Stats(StatsMsg::AdjSubmit)));
+    drop(app.update(Message::Adjustment(Person::Own, AdjustmentMsg::Save)));
     app.vacation.year = app.now.date().year();
     for msg in [
         ExtraVacationMsg::Open(Person::Own),
@@ -146,7 +146,7 @@ async fn the_buttons_of_a_members_card_have_a_visible_border() {
     for (open, labels) in [
         (None, &closed[..]),
         (
-            Some(Message::Team(TeamMsg::AdjShowForm(11))),
+            Some(Message::Adjustment(Person::Member(11), AdjustmentMsg::Open)),
             &["Cancel", "Save"],
         ),
         (

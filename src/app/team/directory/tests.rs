@@ -7,7 +7,8 @@ use crate::app::startup::StartupStores;
 use crate::app::team::TeamMemberForm;
 use crate::app::tests::team_member;
 use crate::app::{
-    ConnectMsg, EasyHarvest, Message, NavMsg, Page, SettingsMsg, TeamMsg, TeamPageState,
+    AdjustmentMsg, ConnectMsg, EasyHarvest, Message, NavMsg, Page, Person, SettingsMsg, TeamMsg,
+    TeamPageState,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -345,10 +346,12 @@ fn debug_texts_of_the_team_name_nobody() {
         TeamMsg::HarvestIdChanged(email.into()),
         TeamMsg::DirectoryQueryChanged(name.into()),
         TeamMsg::DirectoryLoaded(Ok(vec![user])),
-        TeamMsg::AdjReasonChanged(11, format!("for {name}")),
     ] {
         texts.push(format!("{:?}", Message::Team(msg)));
     }
+    let reason = AdjustmentMsg::ReasonChanged(format!("for {name}"));
+    let reason = Message::Adjustment(Person::Member(11), reason);
+    texts.push(format!("{reason:?}"));
     let named: Vec<_> = texts
         .iter()
         .filter(|text| PARTS.iter().any(|part| text.contains(part)))

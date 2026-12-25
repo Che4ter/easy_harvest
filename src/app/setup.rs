@@ -245,6 +245,7 @@ pub(super) fn is_for_setup(message: &Message) -> bool {
         Message::Nav(_)
         | Message::WorkDay(_)
         | Message::Stats(_)
+        | Message::Adjustment(..)
         | Message::Vacation(_)
         | Message::Billable(_)
         | Message::ProjectTracking(_)

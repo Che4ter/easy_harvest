@@ -12,8 +12,8 @@ use crate::app::running_timer::RunningSince;
 use crate::app::team::DirectoryUser;
 use crate::app::tests::zero_balance;
 use crate::app::{
-    AccountRequest, BillableMsg, EntryMsg, ListEntry, PensumMsg, ProjectTrackingMsg, SettingsMsg,
-    StatsMsg, VacationMsg, WorkDayMsg,
+    AccountRequest, AdjustmentMsg, BillableMsg, EntryMsg, ListEntry, PensumMsg, ProjectTrackingMsg,
+    SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::budget_split::{PersonSplit, Segment};
 use easy_harvest_core::models::ApprovalStatus;
@@ -232,13 +232,13 @@ async fn gallery_overtime() {
     let loaded = Message::Stats(StatsMsg::Loaded(answer));
     let loaded = answer_to(&app, AccountRequest::Overtime, loaded);
     save_after(&mut app, "overtime", [loaded]).await;
-    let form = [StatsMsg::ShowAdjForm];
-    save_after(&mut app, "overtime-form", form.map(Message::Stats)).await;
+    let own = |msg| Message::Adjustment(Person::Own, msg);
+    save_after(&mut app, "overtime-form", [own(AdjustmentMsg::Open)]).await;
     let wrong = [
-        StatsMsg::AdjHoursChanged("cake".into()),
-        StatsMsg::AdjSubmit,
+        AdjustmentMsg::HoursChanged("cake".into()),
+        AdjustmentMsg::Save,
     ];
-    save_after(&mut app, "overtime-form-wrong", wrong.map(Message::Stats)).await;
+    save_after(&mut app, "overtime-form-wrong", wrong.map(own)).await;
 }
 
 #[tokio::test]
@@ -336,7 +336,7 @@ async fn gallery_settings() {
     app.templates.entries = vec![template(), template()];
     save(&app, "settings-team").await;
     let member = [
-        Message::Team(TeamMsg::AdjShowForm(9)),
+        Message::Adjustment(Person::Member(9), AdjustmentMsg::Open),
         Message::Pensum(PensumMsg::AddOpen(Person::Member(9))),
     ];
     save_after(&mut app, "settings-team-forms", member).await;

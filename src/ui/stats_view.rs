@@ -13,7 +13,9 @@ use super::theme::{
     FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED, TEXT_MUTED,
     TEXT_PRIMARY, with_alpha,
 };
-use crate::app::{EasyHarvest, ListEntry, Load, Message, OvertimeAdjustmentForm, Person, StatsMsg};
+use crate::app::{
+    AdjustmentMsg, EasyHarvest, ListEntry, Load, Message, OvertimeAdjustmentForm, Person, StatsMsg,
+};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::stats::{MonthSummary, YearBalance, YearOverview};
 use easy_harvest_core::time::Date;
@@ -181,7 +183,7 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
     let may_open = state.impersonating.is_none() && state.overtime_adj_form.is_none();
     let button = may_open.then(|| {
         outline_btn("+ Add Adjustment", Ground::Page)
-            .on_press(Message::Stats(StatsMsg::ShowAdjForm))
+            .on_press(Message::Adjustment(Person::Own, AdjustmentMsg::Open))
     });
     let heading_row = row![
         section_heading("Adjustments"),
@@ -221,7 +223,7 @@ fn adjustment_row<'a>(state: &EasyHarvest, adj: &'a OvertimeAdjustment) -> Eleme
         Person::Own,
         ListEntry::Adjustment(id),
         DeleteButton::Card,
-        Message::Stats(StatsMsg::AdjDelete(id)),
+        Message::Adjustment(Person::Own, AdjustmentMsg::Delete(id)),
     );
     let delete = if state.impersonating.is_some() {
         outline_btn("Delete", Ground::Card).into()
@@ -245,25 +247,26 @@ fn adjustment_row<'a>(state: &EasyHarvest, adj: &'a OvertimeAdjustment) -> Eleme
 }
 
 fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
-    let save = || Message::Stats(StatsMsg::AdjSubmit);
+    let save = || Message::Adjustment(Person::Own, AdjustmentMsg::Save);
     card(
         column![
             field_label("Date (DD.MM.YYYY)"),
             input("DD.MM.YYYY", &form.date_input)
-                .on_input(|v| Message::Stats(StatsMsg::AdjDateChanged(v)))
+                .on_input(|v| Message::Adjustment(Person::Own, AdjustmentMsg::DateChanged(v)))
                 .on_submit(save()),
             field_label("Hours (negative to subtract)"),
             input("e.g. -8 or 4.5", &form.hours_input)
-                .on_input(|v| Message::Stats(StatsMsg::AdjHoursChanged(v)))
+                .on_input(|v| Message::Adjustment(Person::Own, AdjustmentMsg::HoursChanged(v)))
                 .on_submit(save()),
             field_label("Reason"),
             input("e.g. Hours payout", &form.reason_input)
-                .on_input(|v| Message::Stats(StatsMsg::AdjReasonChanged(v)))
+                .on_input(|v| Message::Adjustment(Person::Own, AdjustmentMsg::ReasonChanged(v)))
                 .on_submit(save()),
             form.error.as_ref().map(error_line),
             form_buttons(
                 primary_btn("Add Adjustment").on_press(save()),
-                outline_btn("Cancel", Ground::Card).on_press(Message::Stats(StatsMsg::HideAdjForm)),
+                outline_btn("Cancel", Ground::Card)
+                    .on_press(Message::Adjustment(Person::Own, AdjustmentMsg::Cancel)),
             ),
         ]
         .spacing(8),

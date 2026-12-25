@@ -8,7 +8,7 @@ use crate::app::harvest_stub::{assignment, entry, entry_json, entry_list, entry_
 use crate::app::tests::team_member;
 use crate::app::vacation_booking::VacationBookingError;
 use crate::app::{
-    EntryMsg, ExtraVacationMsg, Group, ListEntry, PensumMsg, Person, StatsMsg, TeamMsg, VacationMsg,
+    AdjustmentMsg, EntryMsg, ExtraVacationMsg, Group, ListEntry, PensumMsg, Person, VacationMsg,
 };
 use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
@@ -480,8 +480,8 @@ async fn nothing_is_open_or_on_its_way_after_a_change() {
             Message::Pensum(PensumMsg::DeleteAsk(wheatley, ListEntry::Member)),
             Message::Pensum(PensumMsg::AddOpen(wheatley)),
             Message::ExtraVacation(ExtraVacationMsg::Open(Person::Own)),
-            Message::Stats(StatsMsg::ShowAdjForm),
-            Message::Team(TeamMsg::AdjShowForm(42)),
+            Message::Adjustment(Person::Own, AdjustmentMsg::Open),
+            Message::Adjustment(Person::Member(42), AdjustmentMsg::Open),
         ] {
             let what = format!("{open:?}, log out: {is_logout}");
             let (mut case, _) = in_the_old_account().await;

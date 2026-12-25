@@ -116,14 +116,6 @@ pub(crate) enum TeamMsg {
 
     CarryoverDelete(i64, i32),
     CarryoverReset(i64),
-
-    AdjShowForm(i64),
-    AdjHideForm(i64),
-    AdjDateChanged(i64, String),
-    AdjHoursChanged(i64, String),
-    AdjReasonChanged(i64, String),
-    AdjSubmit(i64),
-    AdjDelete(i64, u64),
 }
 
 /// Prints no message: many hold what the user types about a person.
@@ -208,23 +200,6 @@ impl EasyHarvest {
                 }
                 self.on_carryover_reset(who)
             }
-
-            TeamMsg::AdjShowForm(id) => self.on_team_adj_show_form(id),
-
-            TeamMsg::AdjHideForm(id) => {
-                self.team.adjustment_forms.remove(&id);
-                Task::none()
-            }
-
-            TeamMsg::AdjDateChanged(id, v) => self.on_team_adj_date_changed(id, v),
-
-            TeamMsg::AdjHoursChanged(id, v) => self.on_team_adj_hours_changed(id, v),
-
-            TeamMsg::AdjReasonChanged(id, v) => self.on_team_adj_reason_changed(id, v),
-
-            TeamMsg::AdjSubmit(id) => self.on_team_adj_submit(id),
-
-            TeamMsg::AdjDelete(id, adj_id) => self.on_team_adj_delete(id, adj_id),
 
             TeamMsg::DirectoryRefresh => self.load_directory(),
 
@@ -436,14 +411,19 @@ impl EasyHarvest {
         }
     }
 
-    fn on_team_adj_show_form(&mut self, id: i64) -> Task<Message> {
+    pub(super) fn on_team_adj_show_form(&mut self, id: i64) -> Task<Message> {
         self.team
             .adjustment_forms
             .insert(id, OvertimeAdjustmentForm::default());
         Task::none()
     }
 
-    fn on_team_adj_date_changed(&mut self, id: i64, v: String) -> Task<Message> {
+    pub(super) fn on_team_adj_hide_form(&mut self, id: i64) -> Task<Message> {
+        self.team.adjustment_forms.remove(&id);
+        Task::none()
+    }
+
+    pub(super) fn on_team_adj_date_changed(&mut self, id: i64, v: String) -> Task<Message> {
         if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
             f.date_input = v;
             f.error = None;
@@ -451,7 +431,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn on_team_adj_hours_changed(&mut self, id: i64, v: String) -> Task<Message> {
+    pub(super) fn on_team_adj_hours_changed(&mut self, id: i64, v: String) -> Task<Message> {
         if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
             f.hours_input = v;
             f.error = None;
@@ -459,7 +439,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn on_team_adj_reason_changed(&mut self, id: i64, v: String) -> Task<Message> {
+    pub(super) fn on_team_adj_reason_changed(&mut self, id: i64, v: String) -> Task<Message> {
         if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
             f.reason_input = v;
             f.error = None;
@@ -478,7 +458,7 @@ impl EasyHarvest {
 
     /// Saves an overtime adjustment on the member and refreshes the team; the form closes with the
     /// save.
-    fn on_team_adj_submit(&mut self, id: i64) -> Task<Message> {
+    pub(super) fn on_team_adj_submit(&mut self, id: i64) -> Task<Message> {
         let current_year = self.now.date().year();
         let Some(form) = self.team.adjustment_forms.get(&id).cloned() else {
             return Task::none();
@@ -516,7 +496,7 @@ impl EasyHarvest {
 
     /// Deletes the member's overtime adjustment and refreshes the team. Right after midnight on
     /// 31 December the card still shows those of last year.
-    fn on_team_adj_delete(&mut self, id: i64, adj_id: u64) -> Task<Message> {
+    pub(super) fn on_team_adj_delete(&mut self, id: i64, adj_id: u64) -> Task<Message> {
         if !self.is_still_in_team_or_warn(Person::Member(id)) {
             return Task::none();
         }

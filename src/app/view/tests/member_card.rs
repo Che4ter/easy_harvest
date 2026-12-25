@@ -5,7 +5,7 @@ use crate::app::drawn::{all, fields, place, room_on_the_right, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected, type_adjustment};
 use crate::app::pensum::entry_mut;
 use crate::app::tests::team_member;
-use crate::app::{EasyHarvest, Message, NavMsg, Page, PensumMsg, Person, TeamMsg};
+use crate::app::{AdjustmentMsg, EasyHarvest, Message, NavMsg, Page, PensumMsg, Person, TeamMsg};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
@@ -146,7 +146,10 @@ async fn several_open_forms_for_adjustments_keep_their_texts() {
     assert!(are_in(&cards, wheatley), "{cards:?}");
     assert!(are_in(&cards, glados), "{cards:?}");
     assert!(!are_in(&cards, own), "{cards:?}");
-    drop(app.update(Message::Team(TeamMsg::AdjHideForm(9))));
+    drop(app.update(Message::Adjustment(
+        Person::Member(9),
+        AdjustmentMsg::Cancel,
+    )));
     let cards = fields(&app).await;
     assert!(!are_in(&cards, wheatley), "{cards:?}");
     assert!(are_in(&cards, glados), "{cards:?}");

@@ -7,7 +7,8 @@ use super::super::harvest_stub::{
 use super::super::setup::tests::{open_work, open_work_fields};
 use super::super::tasks::year_balance_and_holidays;
 use super::super::{
-    Clock, SettingsMsg, SetupMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg, YearBalance,
+    AdjustmentMsg, Clock, SettingsMsg, SetupMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg,
+    YearBalance,
 };
 use super::*;
 use easy_harvest_core::holidays::YearCarryover;

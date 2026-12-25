@@ -1734,7 +1734,7 @@ fn adj_submit_rejects_invalid_form_without_mutating_store() {
     let typed = ["not-a-date", "4", "test"];
     type_adjustment(&mut app, Person::Member(9), typed);
 
-    drop(app.update_team(TeamMsg::AdjSubmit(9)));
+    drop(app.update_adjustment(Person::Member(9), AdjustmentMsg::Save));
 
     assert!(app.team.adjustment_forms.get(&9).unwrap().error.is_some());
     assert!(
@@ -1763,7 +1763,7 @@ fn adj_delete_removes_entry_by_id() {
     );
     app.team_settings.members.push(m);
 
-    drop(app.update_team(TeamMsg::AdjDelete(9, 1)));
+    drop(app.update_adjustment(Person::Member(9), AdjustmentMsg::Delete(1)));
 
     assert!(
         app.team_settings
@@ -1790,7 +1790,7 @@ fn adj_submit_rolls_back_on_save_failure() {
     let date = format!("01.03.{year}");
     type_adjustment(&mut app, Person::Member(9), [&date, "4", "test"]);
 
-    drop(app.update_team(TeamMsg::AdjSubmit(9)));
+    drop(app.update_adjustment(Person::Member(9), AdjustmentMsg::Save));
 
     assert!(
         app.team_settings
@@ -1832,7 +1832,7 @@ fn adj_delete_rolls_back_on_save_failure() {
     std::fs::write(&blocked, b"not a directory").unwrap();
     app.settings.data_dir = blocked;
 
-    drop(app.update_team(TeamMsg::AdjDelete(9, 1)));
+    drop(app.update_adjustment(Person::Member(9), AdjustmentMsg::Delete(1)));
 
     assert_eq!(
         app.team_settings

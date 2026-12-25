@@ -1,7 +1,7 @@
 //! What the user cannot do while the pages show a member of the team. Every page asks here, once
 //! and before its handler: a new message does not compile until it says which kind it is.
 
-use super::{EntryMsg, ListEntry, Message, PensumMsg, StatsMsg, VacationMsg};
+use super::{EntryMsg, ListEntry, Message, PensumMsg, Person, VacationMsg};
 
 #[cfg(test)]
 mod tests;
@@ -11,14 +11,15 @@ impl Message {
     /// that, on a page that shows the data of a member meanwhile.
     ///
     /// Never an answer from Harvest: it tells what has happened to the user's own data, whoever is
-    /// shown. The settings, the team and the work day in the tray are the user's at any time, and
-    /// the extra vacation days ask themselves, because the lead changes those of members too.
+    /// shown. The settings, the team and the work day in the tray are the user's at any time. The
+    /// lead changes the adjustments and the extra vacation days of members too: an adjustment says
+    /// whose it is, the extra days ask themselves.
     pub(super) fn is_from_user(&self) -> bool {
         match self {
             Self::Entry(msg) => msg.is_from_user(),
             Self::Vacation(msg) => msg.is_from_user(),
-            Self::Stats(msg) => msg.is_from_user(),
             Self::Pensum(msg) => msg.is_from_user(),
+            Self::Adjustment(who, _) => *who == Person::Own,
             Self::Nav(_)
             | Self::TrayToggle
             | Self::TrayReady
@@ -34,6 +35,7 @@ impl Message {
             | Self::Billable(_)
             | Self::ProjectTracking(_)
             | Self::Bookings(_)
+            | Self::Stats(_)
             | Self::Team(_)
             | Self::ExtraVacation(_)
             | Self::CarryoverComputed(..)
@@ -111,21 +113,6 @@ impl VacationMsg {
             | Self::ChooseTask
             | Self::EntriesCreated(_)
             | Self::EntryDeleted(..) => false,
-        }
-    }
-}
-
-impl StatsMsg {
-    const fn is_from_user(&self) -> bool {
-        match self {
-            Self::ShowAdjForm
-            | Self::HideAdjForm
-            | Self::AdjDateChanged(_)
-            | Self::AdjHoursChanged(_)
-            | Self::AdjReasonChanged(_)
-            | Self::AdjSubmit
-            | Self::AdjDelete(_) => true,
-            Self::Refresh | Self::YearPrev | Self::YearNext | Self::Loaded(_) => false,
         }
     }
 }

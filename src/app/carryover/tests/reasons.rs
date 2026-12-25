@@ -50,7 +50,7 @@ fn pay_out(app: &mut EasyHarvest, year: i32) -> Task<Message> {
     show_overtime_of(app, year);
     let date = format!("31.12.{year}");
     type_adjustment(app, Person::Own, [&date, "-40", "Paid out in cake"]);
-    app.update(Message::Stats(StatsMsg::AdjSubmit))
+    app.update(Message::Adjustment(Person::Own, AdjustmentMsg::Save))
 }
 
 /// Nobody can tell yet whether a file with adjustments is still on its way.
@@ -303,7 +303,7 @@ const REASONS: [(&str, Change); 11] = [
     ("a deleted adjustment", |app, _| {
         let id = adjustments(app, Person::Own).adjustments_for(2021)[0].id;
         show_overtime_of(app, 2021);
-        app.update(Message::Stats(StatsMsg::AdjDelete(id)))
+        app.update(Message::Adjustment(Person::Own, AdjustmentMsg::Delete(id)))
     }),
     ("vacation tasks", |app, _| {
         let dir = app.settings.data_dir.clone();

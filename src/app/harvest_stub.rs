@@ -2,8 +2,8 @@
 //! handler's task to its messages.
 
 use super::{
-    AccountRequest, EasyHarvest, EntryMsg, HarvestClient, Load, Message, Person, ProjectAssignment,
-    StatsMsg, Task, TeamMsg, TimeEntry, VacationMsg,
+    AccountRequest, AdjustmentMsg, EasyHarvest, EntryMsg, HarvestClient, Load, Message, Person,
+    ProjectAssignment, StatsMsg, Task, TimeEntry, VacationMsg,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
@@ -270,24 +270,13 @@ pub(super) fn shown_year(app: &EasyHarvest) -> Option<YearOverview> {
 /// Opens the form for an adjustment of `who` and types the date, the hours and the reason.
 pub(super) fn type_adjustment(app: &mut EasyHarvest, who: Person, typed: [&str; 3]) {
     let [date, hours, reason] = typed.map(str::to_owned);
-    let messages = match who {
-        Person::Own => [
-            StatsMsg::ShowAdjForm,
-            StatsMsg::AdjDateChanged(date),
-            StatsMsg::AdjHoursChanged(hours),
-            StatsMsg::AdjReasonChanged(reason),
-        ]
-        .map(Message::Stats),
-        Person::Member(id) => [
-            TeamMsg::AdjShowForm(id),
-            TeamMsg::AdjDateChanged(id, date),
-            TeamMsg::AdjHoursChanged(id, hours),
-            TeamMsg::AdjReasonChanged(id, reason),
-        ]
-        .map(Message::Team),
-    };
-    for message in messages {
-        drop(app.update(message));
+    for msg in [
+        AdjustmentMsg::Open,
+        AdjustmentMsg::DateChanged(date),
+        AdjustmentMsg::HoursChanged(hours),
+        AdjustmentMsg::ReasonChanged(reason),
+    ] {
+        drop(app.update(Message::Adjustment(who, msg)));
     }
 }
 

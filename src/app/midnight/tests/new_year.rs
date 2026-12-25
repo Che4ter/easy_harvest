@@ -8,7 +8,7 @@ use crate::app::harvest_stub::{
     shown_year, stub, type_adjustment,
 };
 use crate::app::{
-    AccountRequest, BillableMsg, ExtraVacationMsg, ListEntry, PensumMsg, Person,
+    AccountRequest, AdjustmentMsg, BillableMsg, ExtraVacationMsg, ListEntry, PensumMsg, Person,
     ProjectTrackingMsg, StatsMsg, VacationMsg,
 };
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
@@ -231,7 +231,7 @@ fn an_open_form_keeps_its_page_on_the_year() {
         ),
         (
             Page::Stats,
-            Message::Stats(StatsMsg::ShowAdjForm),
+            Message::Adjustment(Person::Own, AdjustmentMsg::Open),
             (2026, 2025),
         ),
     ] {

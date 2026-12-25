@@ -44,8 +44,8 @@ async fn adjusted_in_2022(dir: &Path) -> EasyHarvest {
 
 fn delete(who: Person) -> Message {
     match who {
-        Person::Own => Message::Stats(StatsMsg::AdjDelete(0)),
-        Person::Member(id) => Message::Team(TeamMsg::AdjDelete(id, 0)),
+        Person::Own => Message::Adjustment(Person::Own, AdjustmentMsg::Delete(0)),
+        Person::Member(id) => Message::Adjustment(Person::Member(id), AdjustmentMsg::Delete(0)),
     }
 }
 
@@ -65,7 +65,7 @@ async fn deleting_one_calculates_the_years_after_it() {
 
 fn add(app: &mut EasyHarvest, date: &str) -> Task<Message> {
     type_adjustment(app, Person::Own, [date, "-3", "Paid out"]);
-    app.update(Message::Stats(StatsMsg::AdjSubmit))
+    app.update(Message::Adjustment(Person::Own, AdjustmentMsg::Save))
 }
 
 #[tokio::test]

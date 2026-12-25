@@ -20,6 +20,7 @@ use easy_harvest_update::installer::{InstallError, UpdateAssets};
 use easy_harvest_update::release::Channel;
 
 mod account;
+mod adjustments;
 mod assignments;
 mod banner;
 mod billable;
@@ -81,6 +82,7 @@ mod work_day_edit;
 mod work_day_save;
 
 pub(crate) use account::AccountRequest;
+pub(crate) use adjustments::AdjustmentMsg;
 pub(crate) use assignments::AssignmentsLoad;
 pub(crate) use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub(crate) use booked_hours::BookingState;
@@ -179,6 +181,8 @@ pub(crate) enum Message {
 
     // Stats
     Stats(StatsMsg),
+    /// The overtime adjustments of one person.
+    Adjustment(Person, AdjustmentMsg),
 
     // Vacation
     Vacation(VacationMsg),

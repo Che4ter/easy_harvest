@@ -4,8 +4,8 @@ use super::super::harvest_stub::{
 };
 use super::super::vacation_booking::VacationBookingError;
 use super::super::{
-    EntryMsg, ExtraVacationMsg, NavMsg, Person, ProjectTrackingMsg, SaveError, SettingsMsg,
-    StatsMsg, TeamMsg, VacationMsg, WindowState, WorkDayMsg,
+    AdjustmentMsg, EntryMsg, ExtraVacationMsg, NavMsg, Person, ProjectTrackingMsg, SaveError,
+    SettingsMsg, VacationMsg, WindowState, WorkDayMsg,
 };
 use super::*;
 use crate::app::drawn::{click, double_click, shown};
@@ -631,13 +631,13 @@ const FORMS: [Form; 8] = [
     ),
     (
         "Overtime",
-        |app| send(app, Message::Stats(StatsMsg::ShowAdjForm)),
-        |app| send(app, Message::Stats(StatsMsg::HideAdjForm)),
+        |app| adjust(app, Person::Own, AdjustmentMsg::Open),
+        |app| adjust(app, Person::Own, AdjustmentMsg::Cancel),
     ),
     (
         "Settings",
-        |app| send(app, Message::Team(TeamMsg::AdjShowForm(9))),
-        |app| send(app, Message::Team(TeamMsg::AdjHideForm(9))),
+        |app| adjust(app, Person::Member(9), AdjustmentMsg::Open),
+        |app| adjust(app, Person::Member(9), AdjustmentMsg::Cancel),
     ),
     (
         "Vacation",
@@ -661,6 +661,10 @@ const FORMS: [Form; 8] = [
 
 fn send(app: &mut EasyHarvest, message: Message) {
     drop(app.update(message));
+}
+
+fn adjust(app: &mut EasyHarvest, who: Person, msg: AdjustmentMsg) {
+    send(app, Message::Adjustment(who, msg));
 }
 
 fn waits_for_form_on(page: &str) -> String {
@@ -692,7 +696,7 @@ async fn an_update_waits_until_the_open_form_is_closed() {
 #[test]
 fn an_update_waits_for_the_form_of_a_member_in_team_lead_mode_only() {
     let forms = [
-        Message::Team(TeamMsg::AdjShowForm(9)),
+        Message::Adjustment(Person::Member(9), AdjustmentMsg::Open),
         Message::ExtraVacation(ExtraVacationMsg::Open(Person::Member(9))),
     ];
     for form in forms {

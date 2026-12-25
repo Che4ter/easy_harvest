@@ -10,9 +10,9 @@ use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry_msg, overtime
 use crate::app::pensum::entry_mut;
 use crate::app::tests::{team_member, zero_year};
 use crate::app::{
-    AccountRequest, AssignmentsLoad, BookingsMsg, EasyHarvest, EntryMsg, ExtraVacationMsg, Message,
-    NavMsg, Page, PensumMsg, Period, Person, RunningSince, SettingsMsg, SetupMsg, SetupStep,
-    StatsMsg, TeamMsg, VacationMsg,
+    AccountRequest, AdjustmentMsg, AssignmentsLoad, BookingsMsg, EasyHarvest, EntryMsg,
+    ExtraVacationMsg, Message, NavMsg, Page, PensumMsg, Period, Person, RunningSince, SettingsMsg,
+    SetupMsg, SetupStep, VacationMsg,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
@@ -391,8 +391,11 @@ async fn typing_goes_on_when_the_pensum_or_the_carryover_has_something_to_say() 
         with_lead(&mut app);
         app.change_history(|_| {}).unwrap();
         let typed = [
-            Message::Team(TeamMsg::AdjShowForm(9)),
-            Message::Team(TeamMsg::AdjReasonChanged(9, "cake".into())),
+            Message::Adjustment(Person::Member(9), AdjustmentMsg::Open),
+            Message::Adjustment(
+                Person::Member(9),
+                AdjustmentMsg::ReasonChanged("cake".into()),
+            ),
             Message::ExtraVacation(ExtraVacationMsg::Open(who)),
             Message::ExtraVacation(ExtraVacationMsg::NoteChanged("party".into())),
         ];
@@ -421,8 +424,14 @@ async fn typing_goes_on_when_years_without_bookings_are_noted() {
     wrong.push(typing_goes_on("own carryover form", &mut app, "2031", part, change).await);
     open(&mut app, Page::Stats);
     let answer = not_loaded::overtime(&app);
-    send(&mut app, [answer, Message::Stats(StatsMsg::ShowAdjForm)]);
-    let typed = Message::Stats(StatsMsg::AdjReasonChanged("cake".into()));
+    send(
+        &mut app,
+        [
+            answer,
+            Message::Adjustment(Person::Own, AdjustmentMsg::Open),
+        ],
+    );
+    let typed = Message::Adjustment(Person::Own, AdjustmentMsg::ReasonChanged("cake".into()));
     send(&mut app, [typed]);
     let change = years(Person::Own);
     change(&mut app, false);
@@ -575,8 +584,14 @@ fn adjustment_form(dir: &std::path::Path) -> EasyHarvest {
     app.change_history(|_| {}).unwrap();
     open(&mut app, Page::Stats);
     let answer = not_loaded::overtime(&app);
-    send(&mut app, [answer, Message::Stats(StatsMsg::ShowAdjForm)]);
-    let typed = Message::Stats(StatsMsg::AdjReasonChanged("cake".into()));
+    send(
+        &mut app,
+        [
+            answer,
+            Message::Adjustment(Person::Own, AdjustmentMsg::Open),
+        ],
+    );
+    let typed = Message::Adjustment(Person::Own, AdjustmentMsg::ReasonChanged("cake".into()));
     send(&mut app, [typed]);
     app
 }

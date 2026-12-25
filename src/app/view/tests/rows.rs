@@ -10,8 +10,8 @@ use crate::app::harvest_stub::{NOBODY, answer_to, assignment, connected};
 use crate::app::setup::SetupReason;
 use crate::app::tests::team_member;
 use crate::app::{
-    AccountRequest, BookingsMsg, EasyHarvest, EntryMsg, ExtraVacationMsg, Message, Page, PensumMsg,
-    Period, Person, ProjectTrackingMsg, SettingsMsg, SetupMsg, SetupStep, StatsMsg, TeamMsg,
+    AccountRequest, AdjustmentMsg, BookingsMsg, EasyHarvest, EntryMsg, ExtraVacationMsg, Message,
+    Page, PensumMsg, Period, Person, ProjectTrackingMsg, SettingsMsg, SetupMsg, SetupStep, TeamMsg,
     VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::state::templates::EntryTemplate;
@@ -101,7 +101,13 @@ pub(super) fn vacation(dir: &std::path::Path) -> EasyHarvest {
 fn overtime(dir: &std::path::Path) -> EasyHarvest {
     let app = opened(dir, &Page::Stats);
     let loaded = not_loaded::overtime(&app);
-    after(app, [loaded, Message::Stats(StatsMsg::ShowAdjForm)])
+    after(
+        app,
+        [
+            loaded,
+            Message::Adjustment(Person::Own, AdjustmentMsg::Open),
+        ],
+    )
 }
 
 /// With a manual budget, and as a lead who can count the team in.
@@ -193,7 +199,7 @@ const PAGES: [(&str, Open, &[&str]); 16] = [
         "member: adjustment and pensum",
         |dir| {
             let open = [
-                Message::Team(TeamMsg::AdjShowForm(9)),
+                Message::Adjustment(Person::Member(9), AdjustmentMsg::Open),
                 Message::Pensum(PensumMsg::AddOpen(Person::Member(9))),
             ];
             member(dir, open)

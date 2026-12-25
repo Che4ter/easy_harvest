@@ -111,13 +111,13 @@ fn nothing_saved_on_their_card_brings_them_back() {
         }),
         ("add an adjustment", |app| {
             for msg in [
-                TeamMsg::AdjShowForm(9),
-                TeamMsg::AdjDateChanged(9, "10.01.2025".into()),
-                TeamMsg::AdjHoursChanged(9, "2".into()),
-                TeamMsg::AdjReasonChanged(9, "y".into()),
-                TeamMsg::AdjSubmit(9),
+                AdjustmentMsg::Open,
+                AdjustmentMsg::DateChanged("10.01.2025".into()),
+                AdjustmentMsg::HoursChanged("2".into()),
+                AdjustmentMsg::ReasonChanged("y".into()),
+                AdjustmentMsg::Save,
             ] {
-                send(app, Message::Team(msg));
+                send(app, Message::Adjustment(SAM, msg));
             }
         }),
         ("add extra vacation days", |app| {
@@ -138,7 +138,7 @@ fn nothing_saved_on_their_card_brings_them_back() {
             );
         }),
         ("delete an adjustment", |app| {
-            send(app, Message::Team(TeamMsg::AdjDelete(9, 0)));
+            send(app, Message::Adjustment(SAM, AdjustmentMsg::Delete(0)));
         }),
     ];
     for (name, action) in actions {

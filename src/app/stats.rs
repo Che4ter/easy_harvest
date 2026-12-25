@@ -8,9 +8,6 @@ use easy_harvest_core::stats::{YearOverview, balance_end, year_overview};
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed::{self, DayError};
 
-#[cfg(test)]
-mod tests;
-
 // ── The page ────────────────────────────────────────────────────────────────
 
 /// The year the Overtime page shows, and what the last answer said about it. Whether a request
@@ -114,14 +111,6 @@ pub(crate) enum StatsMsg {
     YearPrev,
     YearNext,
     Loaded(Result<YearOverview, YearError>),
-    // Adjustment form
-    ShowAdjForm,
-    HideAdjForm,
-    AdjDateChanged(String),
-    AdjHoursChanged(String),
-    AdjReasonChanged(String),
-    AdjSubmit,
-    AdjDelete(u64),
 }
 
 impl EasyHarvest {
@@ -134,21 +123,6 @@ impl EasyHarvest {
             StatsMsg::YearNext => self.step_overtime_year(1),
 
             StatsMsg::Loaded(result) => self.on_stats_loaded(result),
-
-            // ── Adjustment form ─────────────────────────────────────────────
-            StatsMsg::ShowAdjForm => self.on_stats_show_adj_form(),
-
-            StatsMsg::HideAdjForm => self.on_stats_hide_adj_form(),
-
-            StatsMsg::AdjDateChanged(v) => self.on_stats_adj_date_changed(v),
-
-            StatsMsg::AdjHoursChanged(v) => self.on_stats_adj_hours_changed(v),
-
-            StatsMsg::AdjReasonChanged(v) => self.on_stats_adj_reason_changed(v),
-
-            StatsMsg::AdjSubmit => self.on_stats_adj_submit(),
-
-            StatsMsg::AdjDelete(id) => self.on_stats_adj_delete(id),
         }
     }
 
@@ -212,17 +186,17 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn on_stats_show_adj_form(&mut self) -> Task<Message> {
+    pub(super) fn on_stats_show_adj_form(&mut self) -> Task<Message> {
         self.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
         Task::none()
     }
 
-    fn on_stats_hide_adj_form(&mut self) -> Task<Message> {
+    pub(super) fn on_stats_hide_adj_form(&mut self) -> Task<Message> {
         self.overtime_adj_form = None;
         Task::none()
     }
 
-    fn on_stats_adj_date_changed(&mut self, v: String) -> Task<Message> {
+    pub(super) fn on_stats_adj_date_changed(&mut self, v: String) -> Task<Message> {
         if let Some(f) = &mut self.overtime_adj_form {
             f.date_input = v;
             f.error = None;
@@ -230,7 +204,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn on_stats_adj_hours_changed(&mut self, v: String) -> Task<Message> {
+    pub(super) fn on_stats_adj_hours_changed(&mut self, v: String) -> Task<Message> {
         if let Some(f) = &mut self.overtime_adj_form {
             f.hours_input = v;
             f.error = None;
@@ -238,7 +212,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    fn on_stats_adj_reason_changed(&mut self, v: String) -> Task<Message> {
+    pub(super) fn on_stats_adj_reason_changed(&mut self, v: String) -> Task<Message> {
         if let Some(f) = &mut self.overtime_adj_form {
             f.reason_input = v;
             f.error = None;
@@ -253,7 +227,7 @@ impl EasyHarvest {
 
     /// Saves a new overtime adjustment and refreshes the statistics; the form closes with the save.
     /// One of a past year calculates the years after it again.
-    fn on_stats_adj_submit(&mut self) -> Task<Message> {
+    pub(super) fn on_stats_adj_submit(&mut self) -> Task<Message> {
         let Some(form) = &self.overtime_adj_form else {
             return Task::none();
         };
@@ -284,7 +258,7 @@ impl EasyHarvest {
 
     /// Deletes the overtime adjustment and refreshes the statistics.
     /// One of a past year calculates the years after it again.
-    fn on_stats_adj_delete(&mut self, id: u64) -> Task<Message> {
+    pub(super) fn on_stats_adj_delete(&mut self, id: u64) -> Task<Message> {
         self.close_delete_question(Person::Own, ListEntry::Adjustment(id));
         let year = self.stats.year;
         let Some(before) = self.stale_adjusted_year(Person::Own, year) else {

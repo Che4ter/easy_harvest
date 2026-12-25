@@ -43,7 +43,7 @@ pub(super) fn lists() -> [List; 8] {
             who: Person::Own,
             button: "Delete",
             entry: ListEntry::Adjustment,
-            delete: |id| Message::Stats(StatsMsg::AdjDelete(id)),
+            delete: |id| Message::Adjustment(Person::Own, AdjustmentMsg::Delete(id)),
             left: |app| app.overtime_adjustments.adjustments_for(2025).len(),
         },
         List {
@@ -52,7 +52,7 @@ pub(super) fn lists() -> [List; 8] {
             who: SAM,
             button: "\u{d7}",
             entry: ListEntry::Adjustment,
-            delete: |id| Message::Team(TeamMsg::AdjDelete(9, id)),
+            delete: |id| Message::Adjustment(SAM, AdjustmentMsg::Delete(id)),
             left: |app| {
                 let sam = app.team_settings.member(9).unwrap();
                 sam.overtime_adjustments.adjustments_for(2025).len()

@@ -6,7 +6,9 @@ use super::super::harvest_stub::{
 use super::super::pensum::tests::{HISTORY, d, json, old_folder, read, started_on, state_of};
 use super::super::setup::SetupReason;
 use super::super::tests::team_member;
-use super::super::{NavMsg, SetupStep, TeamMsg};
+use super::super::{
+    AccountRequest, NavMsg, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page, SetupStep,
+};
 use super::*;
 use std::path::Path;
 
@@ -14,18 +16,12 @@ const OWN_FILE: &str = "overtime_adjustments.json";
 const TEAM_FILE: &str = "team_settings.json";
 const SAM: Person = Person::Member(9);
 
-fn save(who: Person) -> Message {
-    match who {
-        Person::Own => Message::Stats(StatsMsg::AdjSubmit),
-        Person::Member(id) => Message::Team(TeamMsg::AdjSubmit(id)),
-    }
+const fn save(who: Person) -> Message {
+    Message::Adjustment(who, AdjustmentMsg::Save)
 }
 
-fn delete(who: Person, id: u64) -> Message {
-    match who {
-        Person::Own => Message::Stats(StatsMsg::AdjDelete(id)),
-        Person::Member(member) => Message::Team(TeamMsg::AdjDelete(member, id)),
-    }
+const fn delete(who: Person, id: u64) -> Message {
+    Message::Adjustment(who, AdjustmentMsg::Delete(id))
 }
 
 /// The open form of `who`.
@@ -254,20 +250,20 @@ fn no_message_about_the_own_adjustments_does_anything_while_a_member_is_viewed()
     let dir = old_folder();
     let dir = dir.path();
     let messages = [
-        StatsMsg::ShowAdjForm,
-        StatsMsg::HideAdjForm,
-        StatsMsg::AdjDateChanged("10.01.2025".into()),
-        StatsMsg::AdjHoursChanged("5".into()),
-        StatsMsg::AdjReasonChanged("neurotoxin".into()),
-        StatsMsg::AdjSubmit,
-        StatsMsg::AdjDelete(1),
+        AdjustmentMsg::Open,
+        AdjustmentMsg::Cancel,
+        AdjustmentMsg::DateChanged("10.01.2025".into()),
+        AdjustmentMsg::HoursChanged("5".into()),
+        AdjustmentMsg::ReasonChanged("neurotoxin".into()),
+        AdjustmentMsg::Save,
+        AdjustmentMsg::Delete(1),
     ];
-    for message in messages {
-        let what = format!("{message:?}");
+    for (nr, message) in messages.into_iter().enumerate() {
+        let what = format!("message {nr}");
         let mut app = both_with_cake(dir, 2025);
         app.impersonating = Some(9);
         let files = state_of(dir);
-        drop(app.handle(Message::Stats(message)));
+        drop(app.handle(Message::Adjustment(Person::Own, message)));
         assert_eq!(reasons(stored(&app, Person::Own), 2025), ["cake"], "{what}");
         let own = form(&app, Person::Own).map(typed);
         assert_eq!(own, Some(new_in(2025)), "{what}");
