@@ -1,6 +1,6 @@
 use super::account::Retry;
 use super::work_day_edit::{BreakFields, apply_edit};
-use super::work_day_save::holds;
+use super::work_day_save::{DayChange, holds};
 use super::{EasyHarvest, Message, Task, UnsubmittedMsg, WorkDayEditState};
 use crate::app::Topic;
 use easy_harvest_core::state::work_day::{Break, DayEnd, Stamp, WorkDay, WorkPhase};
@@ -31,25 +31,26 @@ impl EasyHarvest {
     pub(super) fn update_work_day(&mut self, msg: WorkDayMsg) -> Task<Message> {
         match msg {
             WorkDayMsg::Start => {
-                self.change_today(|p| p == WorkPhase::NotStarted, WorkDay::start);
+                let fits = |p| p == WorkPhase::NotStarted;
+                self.change_today(DayChange::Start, fits, WorkDay::start);
                 Task::none()
             }
 
             WorkDayMsg::StartBreak => {
-                self.change_today(|p| p == WorkPhase::Working, WorkDay::start_break);
+                let fits = |p| p == WorkPhase::Working;
+                self.change_today(DayChange::StartBreak, fits, WorkDay::start_break);
                 Task::none()
             }
 
             WorkDayMsg::EndBreak => {
-                self.change_today(|p| p == WorkPhase::OnBreak, WorkDay::end_break);
+                let fits = |p| p == WorkPhase::OnBreak;
+                self.change_today(DayChange::EndBreak, fits, WorkDay::end_break);
                 Task::none()
             }
 
             WorkDayMsg::End => {
-                self.change_today(
-                    |p| matches!(p, WorkPhase::Working | WorkPhase::OnBreak),
-                    WorkDay::end,
-                );
+                let fits = |p| matches!(p, WorkPhase::Working | WorkPhase::OnBreak);
+                self.change_today(DayChange::End, fits, WorkDay::end);
                 Task::none()
             }
 
@@ -128,6 +129,7 @@ impl EasyHarvest {
     fn on_resume(&mut self) -> Task<Message> {
         let (zone, now_stamp) = (self.zone.clone(), self.now_stamp);
         self.change_today(
+            DayChange::Resume,
             |p| matches!(p, WorkPhase::Ended | WorkPhase::NotStarted),
             |day, now, offset| {
                 if day.start_time.is_none() {
@@ -172,6 +174,7 @@ impl EasyHarvest {
     /// precedent `sync_tray_phase`.
     fn change_today(
         &mut self,
+        kind: DayChange,
         fits: impl FnOnce(WorkPhase) -> bool,
         change: impl FnOnce(&mut WorkDay, Time, UtcOffset),
     ) {
@@ -179,14 +182,14 @@ impl EasyHarvest {
         let now = self.now;
         let today = now.date();
         let offset = self.zone.offset_at(self.now_stamp);
-        if let Some(mut month) = self.open_work_month(today) {
+        if let Some(mut month) = self.open_work_month(today, kind) {
             let mut day = month.get_or_default(today);
             let is_as_shown = holds(&self.work_day_store, today)
                 && self.work_day_store.get_or_default(today) == day;
             if fits(day.phase()) {
                 change(&mut day, now.time(), offset);
                 month.set(day);
-                self.save_work_month(month, Some(today));
+                self.save_work_month(month, Some((today, kind)));
             } else if !is_as_shown {
                 self.show_work_month(month);
                 self.notices.add(
@@ -209,13 +212,14 @@ impl EasyHarvest {
         let Ok(edited) = edited else {
             return Task::none();
         };
-        let Some(mut month) = self.open_work_month(self.current_date) else {
+        let kind = DayChange::Edit;
+        let Some(mut month) = self.open_work_month(self.current_date, kind) else {
             return Task::none();
         };
         let found = month.get_or_default(self.current_date);
         if found == shown {
             month.set(edited);
-            if self.save_work_month(month, Some(self.current_date)) {
+            if self.save_work_month(month, Some((self.current_date, kind))) {
                 self.work_day_edit = WorkDayEditState::default();
             }
         } else {

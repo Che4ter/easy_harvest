@@ -5,6 +5,8 @@ use std::fmt::Display;
 use easy_harvest_core::time::Date;
 use easy_harvest_store::io::{LoadProblem, problem_banner};
 
+use crate::app::work_day_save::DayChange;
+
 /// What a line is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Topic {
@@ -22,8 +24,8 @@ pub(crate) enum Topic {
     ProjectCache,
     /// What the split at midnight did, or could not do.
     Midnight,
-    /// The month file for this day.
-    WorkDaySave(Date),
+    /// This change of this day, which could not be saved.
+    WorkDaySave(Date, DayChange),
     /// The times typed for a work day.
     WorkDayInput,
     /// Nothing was saved over what another computer saved for this work day.

@@ -286,3 +286,46 @@ fn a_failed_transition_leaves_the_view_as_it_was() {
     send(&mut app, Message::WorkDay(WorkDayMsg::Start));
     assert!(disk(dir.path()).get(d(15)).is_some());
 }
+
+/// Sends `msg` while the month file cannot be read, so that its change is lost.
+fn send_while_unreadable(app: &mut EasyHarvest, dir: &Path, msg: WorkDayMsg) {
+    let file = dir.join("work_days").join("2025-01.json");
+    let aside = dir.join("aside.json");
+    std::fs::rename(&file, &aside).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    send(app, Message::WorkDay(msg));
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::rename(&aside, &file).unwrap();
+}
+
+/// Another change of the day says nothing about the one that was lost.
+#[test]
+fn a_lost_change_stays_told_until_it_is_made_again() {
+    use WorkDayMsg::{End, EndBreak, Resume, Start, StartBreak};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let lost = |app: &EasyHarvest| {
+        let banner = app.notices.text().unwrap_or_default();
+        banner.matches("Failed to save work day").count()
+    };
+    send(&mut app, Message::WorkDay(Start));
+    send_while_unreadable(&mut app, dir.path(), StartBreak);
+    assert_eq!(lost(&app), 1);
+    send(&mut app, Message::WorkDay(End));
+    assert_eq!(lost(&app), 1);
+    send_while_unreadable(&mut app, dir.path(), Resume);
+    assert_eq!(lost(&app), 2);
+    send(&mut app, Message::WorkDay(Resume));
+    assert_eq!(lost(&app), 1);
+    send(&mut app, Message::WorkDay(StartBreak));
+    assert_eq!(lost(&app), 0, "{:?}", app.notices.text());
+
+    // An edit is one kind of change: its form says the whole day.
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditStart));
+    send_while_unreadable(&mut app, dir.path(), WorkDayMsg::EditSave);
+    send(&mut app, Message::WorkDay(EndBreak));
+    assert_eq!(lost(&app), 1);
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditStart));
+    send(&mut app, Message::WorkDay(WorkDayMsg::EditSave));
+    assert_eq!(lost(&app), 0, "{:?}", app.notices.text());
+}

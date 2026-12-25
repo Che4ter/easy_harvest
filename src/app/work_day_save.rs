@@ -13,6 +13,18 @@ use easy_harvest_store::persistence::WorkDayStore;
 #[cfg(test)]
 mod tests;
 
+/// What the user did to a work day. A change that was not saved stays told until the same one of
+/// that day is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DayChange {
+    Start,
+    StartBreak,
+    EndBreak,
+    End,
+    Resume,
+    Edit,
+}
+
 /// The banner line for a work-day save that failed with `e`.
 pub(super) fn save_failed(e: &StoreError) -> String {
     format!("Failed to save work day: {e}")
@@ -35,6 +47,7 @@ fn open_month(
     data_dir: &Path,
     in_memory: &WorkDayStore,
     date: Date,
+    change: DayChange,
     notices: &mut Notices,
 ) -> Option<WorkDayStore> {
     let (fresh, problem) = WorkDayStore::load(data_dir, date.year(), date.month());
@@ -42,7 +55,7 @@ fn open_month(
     let corrupt = problem.and_then(LoadProblem::into_corrupt);
     notices.add_problems(corrupt.map(LoadProblem::Corrupt));
     if !fresh.is_loaded() {
-        notices.tell(Topic::WorkDaySave(date), not_loaded(&fresh));
+        notices.tell(Topic::WorkDaySave(date, change), not_loaded(&fresh));
         return None;
     }
     if !fresh.was_read() && holds(in_memory, date) && in_memory.is_loaded() {
@@ -58,29 +71,41 @@ pub(super) fn holds(store: &WorkDayStore, date: Date) -> bool {
 
 impl EasyHarvest {
     /// [`open_month`] for the app's data folder and shown month.
-    pub(super) fn open_work_month(&mut self, date: Date) -> Option<WorkDayStore> {
+    pub(super) fn open_work_month(
+        &mut self,
+        date: Date,
+        change: DayChange,
+    ) -> Option<WorkDayStore> {
         open_month(
             &self.settings.data_dir,
             &self.work_day_store,
             date,
+            change,
             &mut self.notices,
         )
     }
 
     /// Saves the changed `month` and shows it when it is the shown one. After a failure the
-    /// view stays as it was and the banner says why; returns whether it was saved. `day` is the
-    /// one the user changed, and `None` for what the split at midnight takes back: that is not
-    /// tried again, so its failure stays told.
-    pub(super) fn save_work_month(&mut self, month: WorkDayStore, day: Option<Date>) -> bool {
+    /// view stays as it was and the banner says why; returns whether it was saved. `changed` is
+    /// the day the user changed and how, and `None` for what the split at midnight takes back:
+    /// that is not tried again, so its failure stays told.
+    pub(super) fn save_work_month(
+        &mut self,
+        month: WorkDayStore,
+        changed: Option<(Date, DayChange)>,
+    ) -> bool {
         if let Err(e) = month.save(&self.settings.data_dir) {
-            match day {
-                Some(day) => self.notices.tell(Topic::WorkDaySave(day), save_failed(&e)),
+            match changed {
+                Some((day, change)) => {
+                    let topic = Topic::WorkDaySave(day, change);
+                    self.notices.tell(topic, save_failed(&e));
+                }
                 None => self.notices.add(Topic::Midnight, save_failed(&e)),
             }
             return false;
         }
-        if let Some(day) = day {
-            self.notices.remove(Topic::WorkDaySave(day));
+        if let Some((day, change)) = changed {
+            self.notices.remove(Topic::WorkDaySave(day, change));
         }
         self.show_work_month(month);
         true
