@@ -1010,4 +1010,5 @@ fn an_end_that_arrives_removes_the_continuation_in_the_next_month() {
     assert!(app.work_day_store.get(feb1).is_none());
 }
 
+mod day_question;
 mod new_year;
