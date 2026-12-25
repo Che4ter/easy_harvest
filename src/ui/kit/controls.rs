@@ -11,7 +11,7 @@ use crate::ui::theme::{
 };
 
 /// How high the text of every control is, whatever its size: with 2 px above and below a control is
-/// 21 px high, with 4 px 25, with 8 px 33.
+/// 21 px high, with 4 px 25, with 8 px 33, with 10 px 37.
 pub(crate) const CONTROL_LINE: Pixels = Pixels(17.0);
 
 /// What a control stands on. On the page an outline and what is not chosen have the colour of a

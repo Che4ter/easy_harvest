@@ -7,8 +7,8 @@ use super::setup_view::{
     NUMBER_WIDTH, back, buttons, chosen, connected_as, error, main_button, sentence, with_link,
 };
 use super::{
-    DANGER, FONT_MEDIUM, SECTION_GAP, TEXT_PRIMARY, WARNING, caption, card_btn_sm, input_style,
-    on_card,
+    CONTROL_LINE, DANGER, FONT_MEDIUM, SECTION_GAP, TEXT_PRIMARY, WARNING, caption, card_btn_sm,
+    input_style, on_card,
 };
 use crate::app::{EasyHarvest, Message, Preview, SetupMsg, Since, StartField};
 
@@ -55,7 +55,7 @@ pub(super) fn start(state: &EasyHarvest) -> Element<'_, Message> {
 fn answer(label: String, since: Since, is_chosen: bool) -> Element<'static, Message> {
     let label = text(label).font(FONT_MEDIUM).size(14).color(TEXT_PRIMARY);
     let label = label.width(Length::Fill).align_x(Alignment::Center);
-    let answer = on_card(button(label).padding([9, 12]))
+    let answer = on_card(button(label.line_height(CONTROL_LINE)).padding([10, 12]))
         .width(Length::FillPortion(1))
         .on_press(Message::Setup(SetupMsg::Since(since)));
     if is_chosen {

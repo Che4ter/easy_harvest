@@ -557,20 +557,8 @@ fn entry_list(state: &EasyHarvest) -> Element<'_, Message> {
     ]
     .align_y(Alignment::Center);
     if !impersonating {
-        let add_btn = button(
-            row![
-                text("+").font(FONT_SEMIBOLD).size(16).color(Color::WHITE),
-                Space::new().width(6).height(6),
-                text("Add Entry")
-                    .font(FONT_MEDIUM)
-                    .size(14)
-                    .color(Color::WHITE),
-            ]
-            .align_y(Alignment::Center),
-        )
-        .style(super::accent_btn_style)
-        .padding([8, 18])
-        .on_press(Message::Entry(Box::new(EntryMsg::ShowForm)));
+        let add_btn =
+            primary_btn_lg("+ Add Entry").on_press(Message::Entry(Box::new(EntryMsg::ShowForm)));
         header_row = header_row.push(add_btn);
     }
 
@@ -776,6 +764,7 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
         let inp = text_input("Search project or task…", &form.project_query)
             .on_input(|v| Message::Entry(Box::new(EntryMsg::ProjectQueryChanged(v))))
             .size(14)
+            .line_height(CONTROL_LINE)
             .padding([10, 12])
             .style(super::input_style);
         // Advance focus to hours when project is already confirmed
@@ -795,6 +784,7 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
         .on_input(|v| Message::Entry(Box::new(EntryMsg::HoursChanged(v))))
         .on_submit(Message::Entry(Box::new(EntryMsg::FocusNotes)))
         .size(14)
+        .line_height(CONTROL_LINE)
         .padding([10, 12])
         .style(super::input_style);
 
@@ -805,6 +795,7 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
         .on_input(|v| Message::Entry(Box::new(EntryMsg::NotesChanged(v))))
         .on_submit(Message::Entry(Box::new(EntryMsg::Submit)))
         .size(14)
+        .line_height(CONTROL_LINE)
         .padding([10, 12])
         .style(super::input_style);
 

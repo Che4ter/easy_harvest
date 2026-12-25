@@ -59,7 +59,8 @@ pub(crate) fn plain_btn_style(_: &iced::Theme, _: button::Status) -> button::Sty
 
 /// Large primary — `FONT_SEMIBOLD` 14, white on accent, padding [10, 20].
 pub(crate) fn primary_btn_lg(label: &str) -> button::Button<'_, Message> {
-    button(text(label).font(FONT_SEMIBOLD).size(14).color(Color::WHITE))
+    let label = text(label).font(FONT_SEMIBOLD).size(14).color(Color::WHITE);
+    button(label.line_height(CONTROL_LINE))
         .style(accent_btn_style)
         .padding([10, 20])
 }
@@ -74,7 +75,8 @@ pub(crate) fn compact_ghost_btn(label: &str, color: Color) -> button::Button<'_,
 
 /// Large ghost — `FONT_MEDIUM` 14, `TEXT_MUTED`, padding [10, 16].
 pub(crate) fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
-    button(text(label).font(FONT_MEDIUM).size(14).color(TEXT_MUTED))
+    let label = text(label).font(FONT_MEDIUM).size(14).color(TEXT_MUTED);
+    button(label.line_height(CONTROL_LINE))
         .style(ghost_btn_style)
         .padding([10, 16])
 }
