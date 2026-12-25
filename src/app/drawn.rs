@@ -192,12 +192,17 @@ impl Drawn {
         &self.boxes
     }
 
-    /// Whether the innermost list around the text `wanted` has more than it shows.
-    pub(super) fn scrolls(&self, wanted: &str) -> bool {
+    /// What is seen of the innermost list around the text `wanted`, and what there is of it.
+    pub(super) fn list_around(&self, wanted: &str) -> (Rectangle, Rectangle) {
         let at = place(&self.texts, wanted).center();
         let around = self.scrollables.iter().filter(|(_, all)| all.contains(at));
         let innermost = around.min_by(|(a, _), (b, _)| a.height.total_cmp(&b.height));
-        let (seen, all) = innermost.unwrap_or_else(|| panic!("no list around {wanted}"));
+        *innermost.unwrap_or_else(|| panic!("no list around {wanted}"))
+    }
+
+    /// Whether the innermost list around the text `wanted` has more than it shows.
+    pub(super) fn scrolls(&self, wanted: &str) -> bool {
+        let (seen, all) = self.list_around(wanted);
         all.height > seen.height + 0.5
     }
 }

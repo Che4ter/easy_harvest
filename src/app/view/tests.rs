@@ -24,6 +24,7 @@ mod not_loaded;
 mod overtime;
 mod projects;
 mod rows;
+mod suggestions;
 mod symbols;
 mod team;
 
