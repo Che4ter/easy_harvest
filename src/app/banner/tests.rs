@@ -1,4 +1,3 @@
-use crate::app::Topic;
 use crate::app::YearError;
 use crate::app::drawn::{click, texts_in};
 use crate::app::harvest_stub::{
@@ -9,6 +8,7 @@ use crate::app::{
     AccountRequest, BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg,
     Page, ProjectTrackingMsg, SaveError, SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
 };
+use crate::app::{Notices, Topic};
 use easy_harvest_core::pensum::{PensumChange, Percentage};
 use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
 use std::sync::Arc;
@@ -360,6 +360,18 @@ fn a_failure_that_comes_again_is_one_line() {
     }
     let shown = lines(&app);
     assert_eq!(shown.len(), 2, "{shown:?}");
+}
+
+/// What the start reports and that logging is off are two things; each can go without the other.
+#[test]
+fn two_notices_of_the_start_are_two_lines_and_close_alone() {
+    let mut read = Notices::default();
+    read.add(Topic::Files, NOTICE);
+    let off = "Logging is off.";
+    let mut notices = crate::app::join_notices(read, Some(off));
+    assert_eq!(notices.text(), Some(format!("{NOTICE}\n{off}")));
+    notices.close(|topic| topic == Topic::Logging);
+    assert_eq!(notices.text().as_deref(), Some(NOTICE));
 }
 
 /// An app that was started without a network, and the network.

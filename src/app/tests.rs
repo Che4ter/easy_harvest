@@ -4079,7 +4079,7 @@ fn join_notices_keeps_both_texts() {
     assert_eq!(joined(None, None), None);
     assert_eq!(joined(None, Some("off")), Some("off".to_owned()));
     assert_eq!(joined(Some("a"), None), Some("a".to_owned()));
-    assert_eq!(joined(Some("a"), Some("b")), Some("a b".to_owned()));
+    assert_eq!(joined(Some("a"), Some("b")), Some("a\nb".to_owned()));
 }
 
 /// 2025-01-14 23:59:59 UTC, one second before midnight on the test day.

@@ -143,14 +143,6 @@ impl Notices {
         self.lines.extend(other.lines);
     }
 
-    /// `text` at the end of the last line, or as the first one.
-    pub(crate) fn join(&mut self, topic: Topic, text: &str) {
-        match self.lines.last_mut() {
-            Some(last) => last.text = format!("{} {text}", last.text),
-            None => self.add(topic, text),
-        }
-    }
-
     pub(crate) fn remove(&mut self, topic: Topic) {
         self.remove_where(|old| old == topic);
     }

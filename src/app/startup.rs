@@ -299,7 +299,7 @@ fn refresh_desktop_entries() {
 /// The start-up banner: the corrupt-file report and the logging notice, if any.
 pub(super) fn join_notices(mut notices: Notices, logging_notice: Option<&str>) -> Notices {
     if let Some(notice) = logging_notice {
-        notices.join(Topic::Logging, notice);
+        notices.add(Topic::Logging, notice);
     }
     notices
 }
