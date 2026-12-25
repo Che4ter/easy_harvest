@@ -29,12 +29,12 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
     let year_row = row![
         nav_arrow_btn("‹").on_press(Message::ProjectTracking(ProjectTrackingMsg::YearPrev)),
-        Space::new().width(10).height(10),
+        Space::new().width(8).height(8),
         text(year.to_string())
             .font(FONT_SEMIBOLD)
             .size(18)
             .color(TEXT_PRIMARY),
-        Space::new().width(10).height(10),
+        Space::new().width(8).height(8),
         nav_arrow_btn("›").on_press(Message::ProjectTracking(ProjectTrackingMsg::YearNext)),
         Space::new().width(Length::Fill),
         refresh_btn("↻  Refresh").on_press_maybe(if any_loading {
@@ -286,7 +286,7 @@ fn card_shell(
             .on_press(Message::ProjectTracking(ProjectTrackingMsg::DragStart(key)))
             .interaction(iced::mouse::Interaction::Grab);
         row![handle, body.width(Length::Fill)]
-            .spacing(10)
+            .spacing(8)
             .align_y(Alignment::Center)
             .into()
     } else {
@@ -294,7 +294,7 @@ fn card_shell(
     };
     container(content)
         .style(card_style)
-        .padding([12, 14])
+        .padding(12)
         .width(Length::Fill)
         .into()
 }
@@ -426,7 +426,7 @@ fn managed_card<'a>(
         .color(TEXT_PRIMARY);
     let name: Element<Message> = if m.personal {
         row![name, badge("Personal")]
-            .spacing(6)
+            .spacing(8)
             .align_y(Alignment::Center)
             .wrap()
             .into()
@@ -438,7 +438,7 @@ fn managed_card<'a>(
         title = title.push(caption("this month"));
     }
     let header = row![title, visibility_btn(key, place)]
-        .spacing(6)
+        .spacing(8)
         .align_y(Alignment::Center);
 
     let plain_bar = || progress_bar(pct.min(1.0), bar_color, 6);
@@ -539,7 +539,7 @@ fn manual_header<'a>(
                     .color(TEXT_PRIMARY),
                 badge,
             ]
-            .spacing(6)
+            .spacing(8)
             .align_y(Alignment::Center)
             .wrap(),
         )
@@ -548,7 +548,7 @@ fn manual_header<'a>(
         visibility_btn(CardKey::Manual(id), place),
         deletion.button(),
     ]
-    .spacing(6)
+    .spacing(8)
     .align_y(Alignment::Center);
     deletion.over(header, SURFACE_RAISED)
 }
@@ -647,7 +647,7 @@ fn empty_budget_card<'a>(
     let budget = text(budget).font(FONT_REGULAR).size(13).color(TEXT_MUTED);
     let body = column![manual_header(state, id, name, place), budget]
         .push(note.map(caption))
-        .spacing(6);
+        .spacing(8);
     card_shell(body, CardKey::Manual(id), place)
 }
 
@@ -701,7 +701,7 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
         .spacing(8),
     )
     .style(card_style)
-    .padding(14)
+    .padding(12)
     .width(Length::Fill)
     .into()
 }
