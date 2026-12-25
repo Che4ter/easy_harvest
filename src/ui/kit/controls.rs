@@ -10,8 +10,8 @@ use crate::ui::theme::{
     SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, TITLE, with_alpha,
 };
 
-/// How high the text of every control is, whatever its size: with 4 px above and below a control is
-/// 25 px high, with 8 px 33.
+/// How high the text of every control is, whatever its size: with 2 px above and below a control is
+/// 21 px high, with 4 px 25, with 8 px 33.
 pub(crate) const CONTROL_LINE: Pixels = Pixels(17.0);
 
 /// What a control stands on. On the page an outline and what is not chosen have the colour of a
@@ -127,7 +127,7 @@ pub(crate) const DELETE_CHIP_HEIGHT: f32 = 21.0;
 
 /// Small "×" delete button with DANGER hover.
 pub(crate) fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
-    button(text("×").font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
+    control(quiet("×", BODY))
         .style(|_, status| button::Style {
             background: Some(iced::Background::Color(match status {
                 button::Status::Hovered => with_alpha(DANGER, 0.15),

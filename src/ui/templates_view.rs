@@ -5,8 +5,8 @@ use iced::{Alignment, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
 use super::kit::{
-    Ground, body, caption, card, dropdown, error_line, field_label, form_buttons, input, name,
-    outline_btn, primary_btn, section_heading, suggestion,
+    CONTROL_LINE, Ground, body, caption, card, dropdown, error_line, field_label, form_buttons,
+    input, name, outline_btn, primary_btn, section_heading, suggestion,
 };
 use super::theme::BODY;
 use super::{
@@ -75,26 +75,31 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
 
 /// ↑ / ↓ button for reordering templates; `None` renders it disabled.
 fn template_move_btn(label: &str, msg: Option<SettingsMsg>) -> Element<'_, Message> {
-    button(text(label).font(FONT_MEDIUM).size(BODY))
-        .style(|_, status| button::Style {
-            background: Some(iced::Background::Color(match status {
-                button::Status::Hovered => with_alpha(ACCENT, 0.1),
-                _ => iced::Color::TRANSPARENT,
-            })),
-            text_color: match status {
-                button::Status::Hovered => ACCENT,
-                button::Status::Disabled => with_alpha(TEXT_MUTED, 0.35),
-                _ => TEXT_MUTED,
-            },
-            border: iced::Border {
-                radius: 4.0.into(),
-                ..Default::default()
-            },
+    button(
+        text(label)
+            .font(FONT_MEDIUM)
+            .size(BODY)
+            .line_height(CONTROL_LINE),
+    )
+    .style(|_, status| button::Style {
+        background: Some(iced::Background::Color(match status {
+            button::Status::Hovered => with_alpha(ACCENT, 0.1),
+            _ => iced::Color::TRANSPARENT,
+        })),
+        text_color: match status {
+            button::Status::Hovered => ACCENT,
+            button::Status::Disabled => with_alpha(TEXT_MUTED, 0.35),
+            _ => TEXT_MUTED,
+        },
+        border: iced::Border {
+            radius: 4.0.into(),
             ..Default::default()
-        })
-        .padding([2, 7])
-        .on_press_maybe(msg.map(Message::Settings))
-        .into()
+        },
+        ..Default::default()
+    })
+    .padding([2, 7])
+    .on_press_maybe(msg.map(Message::Settings))
+    .into()
 }
 
 pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {

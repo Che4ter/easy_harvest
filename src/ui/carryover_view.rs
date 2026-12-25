@@ -8,10 +8,10 @@ use iced::{Alignment, Color, Element, Length};
 use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SECTION_GAP,
-    SURFACE, TEXT_MUTED, TEXT_PRIMARY, WARNING, accent_chip_style, balance_color, caption,
-    card_btn_sm, card_style, field_label, ghost_btn_style, input, pensum_view, primary_btn,
-    section_heading,
+    ACCENT, CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
+    SECTION_GAP, SURFACE, TEXT_MUTED, TEXT_PRIMARY, WARNING, accent_chip_style, balance_color,
+    caption, card_btn_sm, card_style, field_label, ghost_btn_style, input, pensum_view,
+    primary_btn, section_heading,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg, SetupMsg};
 use easy_harvest_core::holidays::YearCarryover;
@@ -172,7 +172,8 @@ fn carryover_row<'a>(
 
 /// "Edit" in the size of the "×" beside it.
 fn edit_btn(edit: Option<Message>) -> button::Button<'static, Message> {
-    button(text("Edit").font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
+    let label = text("Edit").font(FONT_MEDIUM).size(13).color(TEXT_MUTED);
+    button(label.line_height(CONTROL_LINE))
         .style(ghost_btn_style)
         .padding([2, 7])
         .on_press_maybe(edit)

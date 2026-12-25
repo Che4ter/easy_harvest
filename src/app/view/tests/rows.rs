@@ -160,8 +160,7 @@ fn setup(dir: &std::path::Path, step: SetupStep) -> EasyHarvest {
 
 type Open = fn(&std::path::Path) -> EasyHarvest;
 
-/// Each page with its rows. Those that are not level are how the app looks today; a change of the
-/// look takes the "!" away.
+/// Each page with its rows.
 const PAGES: [(&str, Open, &[&str]); 16] = [
     (
         "account choice",
@@ -286,7 +285,7 @@ const PAGES: [(&str, Open, &[&str]); 16] = [
         &[
             "\u{2039}, \u{203a}",
             "Cancel, Save",
-            "!field, field, \u{00d7} (21.6, 21.6, 20.9)",
+            "field, field, \u{00d7}",
             "Turret QA, Turret QA, Turret QA, Turret QA, Turret QA, Turret QA",
             "Turret QA, Turret QA",
             "Cancel, \u{25b6}  Start Timer, Add Entry",

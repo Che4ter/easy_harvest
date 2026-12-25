@@ -64,11 +64,12 @@ pub(crate) fn primary_btn_lg(label: &str) -> button::Button<'_, Message> {
         .padding([10, 20])
 }
 
-/// Compact ghost — `FONT_MEDIUM` 12, custom color, transparent bg, padding [3, 8].
+/// Compact ghost — `FONT_MEDIUM` 12, custom color, transparent bg, padding [2, 8].
 pub(crate) fn compact_ghost_btn(label: &str, color: Color) -> button::Button<'_, Message> {
-    button(text(label).font(FONT_MEDIUM).size(12).color(color))
+    let label = text(label).font(FONT_MEDIUM).size(12).color(color);
+    button(label.line_height(CONTROL_LINE))
         .style(ghost_btn_style)
-        .padding([3, 8])
+        .padding([2, 8])
 }
 
 /// Large ghost — `FONT_MEDIUM` 14, `TEXT_MUTED`, padding [10, 16].

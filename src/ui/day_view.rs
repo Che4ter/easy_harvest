@@ -15,11 +15,11 @@ use easy_harvest_core::state::work_day::{DayEnd, WorkDay, WorkPhase};
 use easy_harvest_core::time::{Date, Weekday, Zone};
 
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SUCCESS, SURFACE,
-    SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, caption, compact_ghost_btn,
-    delete_question::delete_question, dropdown_container_style, field_label, ghost_btn_lg,
-    list_row_style, nav_arrow_btn, primary_btn_lg, progress_bar_with_marker, section_heading,
-    suggestion_btn_style, with_alpha,
+    ACCENT, CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
+    SUCCESS, SURFACE, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, caption,
+    compact_ghost_btn, delete_question::delete_question, dropdown_container_style, field_label,
+    ghost_btn_lg, list_row_style, nav_arrow_btn, primary_btn_lg, progress_bar_with_marker,
+    section_heading, suggestion_btn_style, with_alpha,
 };
 
 /// Border shared by the template chips and the "More" list.
@@ -416,7 +416,8 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
         text_input("HH:MM", &state.work_day_edit.start.input)
             .on_input(|v| Message::WorkDay(WorkDayMsg::StartInputChanged(v)))
             .size(12)
-            .padding([3, 6])
+            .line_height(CONTROL_LINE)
+            .padding([2, 6])
             .width(58)
             .style(super::input_style),
     ]
@@ -438,14 +439,16 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
             text_input("HH:MM", &bs)
                 .on_input(move |v| Message::WorkDay(WorkDayMsg::BreakStartChanged(idx, v)))
                 .size(12)
-                .padding([3, 6])
+                .line_height(CONTROL_LINE)
+                .padding([2, 6])
                 .width(58)
                 .style(super::input_style),
             arrow(),
             text_input("HH:MM", &be)
                 .on_input(move |v| Message::WorkDay(WorkDayMsg::BreakEndChanged(idx, v)))
                 .size(12)
-                .padding([3, 6])
+                .line_height(CONTROL_LINE)
+                .padding([2, 6])
                 .width(58)
                 .style(super::input_style),
             del_btn,
@@ -462,7 +465,8 @@ fn work_day_edit_panel(state: &EasyHarvest) -> Element<'_, Message> {
         text_input("HH:MM", &state.work_day_edit.end.input)
             .on_input(|v| Message::WorkDay(WorkDayMsg::EndInputChanged(v)))
             .size(12)
-            .padding([3, 6])
+            .line_height(CONTROL_LINE)
+            .padding([2, 6])
             .width(58)
             .style(super::input_style),
     ]
