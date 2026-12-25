@@ -9,8 +9,8 @@ use crate::app::gallery::{folder, save, save_after};
 use crate::app::harvest_stub::{answer_to, client, entry_msg};
 use crate::app::tests::zero_balance;
 use crate::app::{
-    AccountRequest, BillableMsg, EntryMsg, ExtraVacationMsg, PensumMsg, Person, ProjectTrackingMsg,
-    SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
+    AccountRequest, BillableMsg, EntryMsg, PensumMsg, ProjectTrackingMsg, SettingsMsg, StatsMsg,
+    VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::budget_split::{PersonSplit, Segment};
 use easy_harvest_core::state::project_tracking_layout::CardKey;

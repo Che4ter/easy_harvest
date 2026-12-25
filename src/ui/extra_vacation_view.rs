@@ -117,7 +117,7 @@ fn form_card(form: &ExtraVacationForm) -> Element<'_, Message> {
                 .on_press(Message::ExtraVacation(ExtraVacationMsg::Cancel)),
         ),
     ];
-    card(form.spacing(ITEM_GAP)).padding(14).into()
+    card(form.spacing(ITEM_GAP)).into()
 }
 
 /// The part of a member's card: the entries of every year, the newest first. `None` while the

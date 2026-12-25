@@ -1,4 +1,4 @@
-use crate::app::Topic;
+use crate::app::{ExtraVacationMsg, Person, Topic};
 use iced::Rectangle;
 
 use super::*;
@@ -204,6 +204,25 @@ async fn the_lines_of_an_entry_start_below_each_other() {
     let task = bounds_of(&app, |text| text == app.entries[0].task.name).await;
     assert_eq!((title.len(), task.len()), (1, 1));
     assert_eq!(title[0].x, task[0].x);
+}
+
+/// The words of both forms and of the rows below them.
+#[tokio::test]
+async fn the_cards_of_the_vacation_page_have_the_same_margin() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = rows::vacation(dir.path());
+    for message in [
+        ExtraVacationMsg::DaysChanged("5".into()),
+        ExtraVacationMsg::NoteChanged("cake".into()),
+        ExtraVacationMsg::Save,
+        ExtraVacationMsg::Open(Person::Own),
+    ] {
+        drop(app.update(Message::ExtraVacation(message)));
+    }
+    let words = ["From", "Vacation task", "Note", "+5.00 days"];
+    let found = bounds_of(&app, |text| words.contains(&text)).await;
+    let starts: Vec<_> = found.iter().map(|at| at.x).collect();
+    assert_eq!(starts, [starts[0]; 4]);
 }
 
 #[tokio::test]

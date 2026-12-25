@@ -254,7 +254,7 @@ fn vacation_form_view<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Elemen
             outline_btn("Cancel", Ground::Card).on_press_maybe(cancel),
         ),
     ];
-    accent_card(form.spacing(10)).padding(14).into()
+    accent_card(form.spacing(ITEM_GAP)).into()
 }
 
 /// Vacation form: the full-day / half-day toggle.
@@ -314,7 +314,7 @@ fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
             .spacing(FORM_FIELD_GAP)
             .width(Length::FillPortion(2)),
     ]
-    .spacing(10)
+    .spacing(ITEM_GAP)
     .align_y(Alignment::End)
 }
 
