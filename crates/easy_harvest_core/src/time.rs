@@ -428,6 +428,13 @@ impl Timestamp {
         self.0.duration_since(earlier.0).as_secs()
     }
 
+    /// Whether `seconds` have passed since `earlier`. Also when the clock was set back behind it:
+    /// what is due then would else stop for as long.
+    #[must_use]
+    pub fn is_due(self, earlier: Self, seconds: i64) -> bool {
+        !(0..seconds).contains(&self.seconds_since(earlier))
+    }
+
     /// The wall-clock time in UTC.
     #[must_use]
     pub(crate) fn to_utc(self) -> LocalDateTime {

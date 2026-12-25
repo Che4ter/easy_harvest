@@ -5,6 +5,7 @@ use super::*;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
 use easy_harvest_core::state::cache::test_data::owner as cache_owner;
 
+mod clock;
 mod late;
 
 fn signed_in(dir: &std::path::Path) -> EasyHarvest {

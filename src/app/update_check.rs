@@ -153,15 +153,13 @@ impl UpdateSchedule {
         self.is_window_awaited
     }
 
-    /// Also when the clock was set back behind the last check, which would stop them for as long.
     fn is_due(&self, now: Timestamp) -> bool {
-        let passed = now.seconds_since(self.checked_at);
         let interval = if self.has_failed {
             RETRY_INTERVAL_SECS
         } else {
             CHECK_INTERVAL_SECS
         };
-        passed < 0 || passed >= interval + self.spread_secs
+        now.is_due(self.checked_at, interval + self.spread_secs)
     }
 }
 

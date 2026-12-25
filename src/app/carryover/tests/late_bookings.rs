@@ -194,6 +194,12 @@ async fn a_job_that_failed_on_a_new_day_gets_a_second_try_a_little_later() {
         (7, 0, false, 2),
         (7, 6, false, 2),
         (7, 59, false, 0),
+        // The clock is set back after the first try: the wait begins again.
+        (8, 50, false, 2),
+        (8, 10, false, 0),
+        (8, 14, false, 0),
+        (8, 15, true, 2),
+        (8, 30, true, 0),
     ] {
         is_offline.store(!is_back, Ordering::SeqCst);
         let before = log.all().len();

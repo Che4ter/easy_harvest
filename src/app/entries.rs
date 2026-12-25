@@ -270,7 +270,7 @@ impl EasyHarvest {
             && self
                 .account_requests
                 .day_asked_at
-                .is_some_and(|asked| self.now_stamp.seconds_since(asked) >= RETRY_SECS);
+                .is_some_and(|asked| self.now_stamp.is_due(asked, RETRY_SECS));
         let is_shown = self.page == Page::Day && !self.is_asking_about_day_entry();
         if is_due && is_shown && self.client.is_some() && !self.is_setup_open() {
             self.reload_day()

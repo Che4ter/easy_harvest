@@ -22,6 +22,8 @@ impl EasyHarvest {
     pub(in crate::app) fn try_failed_jobs_again(&mut self) -> Task<Message> {
         let now = self.now_stamp;
         let jobs = &mut self.carryover_jobs;
+        // After the clock was set back the wait begins again: the jobs may still run.
+        jobs.new_day_at = jobs.new_day_at.map(|at| at.min(now));
         let is_due = |at: &mut Timestamp| now.seconds_since(*at) >= SECOND_TRY_SECS;
         if jobs.new_day_at.take_if(is_due).is_none() {
             return Task::none();

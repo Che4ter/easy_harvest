@@ -196,7 +196,7 @@ impl EasyHarvest {
         let is_due = retry == Retry::Now
             || requests
                 .user_asked_at
-                .is_none_or(|asked| self.now_stamp.seconds_since(asked) >= RETRY_SECS);
+                .is_none_or(|asked| self.now_stamp.is_due(asked, RETRY_SECS));
         if is_missing && !is_running && is_due && !self.is_setup_open() {
             self.load_profile(Wait::Quiet)
         } else {
