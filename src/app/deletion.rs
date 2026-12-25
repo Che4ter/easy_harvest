@@ -48,8 +48,9 @@ struct Lists<'a> {
 }
 
 impl EasyHarvest {
-    /// What `entry` of `who` says now; `None` when it is not there, and for a list whose entries
-    /// no other computer can change under the same name.
+    /// What `entry` of `who` says now; `None` when it is not there, and for a list that is not
+    /// compared: Harvest's numbers stay, and the question about a template's place closes when the
+    /// templates change.
     pub(super) fn as_listed(&self, who: Person, entry: ListEntry) -> Option<String> {
         let lists = Lists {
             own: &self.overtime_adjustments,

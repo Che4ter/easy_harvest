@@ -66,8 +66,10 @@ impl EasyHarvest {
         is_saved
     }
 
-    /// [`Self::change_store`] for the templates, whose overflow list follows.
+    /// [`Self::change_store`] for the templates, whose overflow list follows. A question about one
+    /// closes: it names a place, and the save can take in the list of another computer.
     pub(super) fn change_templates(&mut self, change: impl FnOnce(&mut Templates)) -> bool {
+        self.close_template_question();
         let line = (Topic::Templates, "Failed to save templates");
         let is_saved = self.change_store(|app| &mut app.templates, line, change);
         self.refresh_template_overflow();

@@ -1,6 +1,7 @@
 //! Another computer changed what an open question is about.
 
 use super::*;
+use easy_harvest_core::state::templates::Templates;
 
 /// Another computer changed the entry the open question is about: it is not the one that was asked
 /// about any more.
@@ -111,4 +112,38 @@ fn a_pensum_change_that_another_computer_changed_is_not_deleted() {
     assert_eq!(changes(&app).get(&date), Some(&theirs));
     assert_eq!(changes(&started(dir)).get(&date), Some(&theirs));
     assert!(app.pensum.question.is_none());
+}
+
+/// A template is asked about by its place, where something else stands once a save has taken in
+/// the list of another computer.
+#[test]
+fn the_question_about_a_template_closes_when_a_new_one_is_saved() {
+    let dir = old_folder();
+    let dir = dir.path();
+    let open = || {
+        let mut app = started(dir);
+        app.set_templates(Tracked::<Templates>::load(dir).0);
+        app
+    };
+    let add = |app: &mut EasyHarvest, label: &str| {
+        send(app, Message::Settings(SettingsMsg::TemplateAddOpen));
+        let typed = SettingsMsg::TemplateAddLabelChanged(label.into());
+        send(app, Message::Settings(typed));
+        app.template_form.project = Some((10, 1));
+        send(app, Message::Settings(SettingsMsg::TemplateAddSave));
+    };
+    let mut app = open();
+    add(&mut app, "Aperture");
+    add(&mut app, "Black Mesa");
+    app.page = Page::Settings;
+    let asked = PensumMsg::DeleteAsk(Person::Own, ListEntry::Template(0));
+    send(&mut app, Message::Pensum(asked));
+    send(
+        &mut open(),
+        Message::Settings(SettingsMsg::TemplateDelete(0)),
+    );
+    add(&mut app, "Cake");
+    let labels = app.templates.entries.iter().map(|one| one.label.as_str());
+    assert_eq!(labels.collect::<Vec<_>>(), ["Black Mesa", "Cake"]);
+    assert_eq!(app.pensum.question, None);
 }

@@ -467,7 +467,6 @@ impl EasyHarvest {
     /// Deletes the template.
     fn on_settings_template_delete(&mut self, idx: usize) -> Task<Message> {
         if idx < self.templates.entries.len() {
-            self.close_template_question();
             self.change_templates(|templates| drop(templates.entries.remove(idx)));
         }
         Task::none()
@@ -481,7 +480,6 @@ impl EasyHarvest {
         };
         // Nothing is saved for one that is at the end already.
         if shift(&mut Templates::clone(&self.templates)) {
-            self.close_template_question();
             self.change_templates(|templates| {
                 shift(templates);
             });
