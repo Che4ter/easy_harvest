@@ -52,6 +52,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `update.rs` | dispatches each message to the file of its area; page changes, the tray and the self-update | `update`, `dispatch_page_load` |
 | `leaving.rs` | quitting and installing an update wait for a change of several requests in Harvest: 60 seconds after its last step, at most 5 minutes | `quit`, `before_leaving`, `leave_when_done` |
 | `managed_budgets.rs` | loads the hour budgets of the managed projects for the Projects page, which says "none" only after a load that succeeded | `ManagedLoad`, `start_managed_budgets_load` |
+| `read_only.rs` | which messages are held back while the pages show a member of the team; asked once, before the dispatch | `is_from_user` |
 | `entries.rs`, `work_day.rs`, `settings.rs`, `stats.rs`, `vacation.rs`, `billable.rs`, `project_tracking.rs`, `team.rs`, `unsubmitted_warning.rs` | one area each: its messages and handlers | |
 | `project_search.rs` | the search on the Projects page: which cards are listed while something is in its field | `listed_cards` |
 | `bookings.rs` | the Bookings page: its choice, its loads and what the filters leave | `BookingsPageState`, `Period`, `BookingsMsg` |

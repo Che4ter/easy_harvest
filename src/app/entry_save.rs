@@ -292,9 +292,6 @@ impl EasyHarvest {
     /// Create or update the entry in the form. With `start_timer` the new
     /// entry is created without hours, so Harvest starts its timer.
     pub(super) fn submit_entry(&mut self, start_timer: bool) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         let Some(form) = &self.entry_form else {
             return Task::none();
         };

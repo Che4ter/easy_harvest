@@ -168,25 +168,16 @@ impl EasyHarvest {
     }
 
     fn on_stats_show_adj_form(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         self.overtime_adj_form = Some(OvertimeAdjustmentForm::default());
         Task::none()
     }
 
     fn on_stats_hide_adj_form(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         self.overtime_adj_form = None;
         Task::none()
     }
 
     fn on_stats_adj_date_changed(&mut self, v: String) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.overtime_adj_form {
             f.date_input = v;
             f.error = None;
@@ -195,9 +186,6 @@ impl EasyHarvest {
     }
 
     fn on_stats_adj_hours_changed(&mut self, v: String) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.overtime_adj_form {
             f.hours_input = v;
             f.error = None;
@@ -206,9 +194,6 @@ impl EasyHarvest {
     }
 
     fn on_stats_adj_reason_changed(&mut self, v: String) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.overtime_adj_form {
             f.reason_input = v;
             f.error = None;
@@ -224,9 +209,6 @@ impl EasyHarvest {
     /// Saves a new overtime adjustment and refreshes the statistics; the form closes with the save.
     /// One of a past year calculates the years after it again.
     fn on_stats_adj_submit(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         let Some(form) = &self.overtime_adj_form else {
             return Task::none();
         };
@@ -257,9 +239,6 @@ impl EasyHarvest {
     /// Deletes the overtime adjustment and refreshes the statistics.
     /// One of a past year calculates the years after it again.
     fn on_stats_adj_delete(&mut self, id: u64) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         self.close_delete_question(Person::Own, ListEntry::Adjustment(id));
         let year = self.overtime_year;
         if !self.stale_adjusted_year(Person::Own, year) {

@@ -373,7 +373,8 @@ shown (once a minute), so the tray menu follows the new day.
    updates the budget figures, clears other running flags when the new entry runs, lists
    the entry if it belongs to the displayed day and closes the form that sent the request; another
    form stays open. An entry whose timer did not start counts as saved, and a banner says so.
-   While impersonating, the entry is not listed.
+   While impersonating, the entry is not listed: `handle` holds back what the user does
+   (`is_from_user` in `src/app/read_only.rs`), but never an answer.
 5. On an error the form is unlocked and shows it. `SaveError` tells a refusal (nothing was
    saved) from an unknown outcome such as a timeout: then the day is loaded again and listed
    below the form, and the text asks the user to check it before a retry. If the form is gone,

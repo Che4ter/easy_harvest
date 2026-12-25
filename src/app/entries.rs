@@ -148,6 +148,10 @@ pub(crate) enum EntryMsg {
     FillRemaining,
 }
 
+fn focus_field(id: &'static str) -> Task<Message> {
+    iced::widget::operation::focus(iced::widget::Id::new(id))
+}
+
 impl EasyHarvest {
     /// The refresh by hand: asks Harvest for the assignments, not the cache.
     fn on_sync_assignments(&mut self) -> Task<Message> {
@@ -169,17 +173,11 @@ impl EasyHarvest {
             EntryMsg::SyncAssignments => self.on_sync_assignments(),
 
             EntryMsg::ShowForm => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
                 self.entry_form = Some(EntryForm::new());
                 Task::none()
             }
 
             EntryMsg::Edit(id) => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
                 if let Some(entry) = self.entries.iter().find(|e| e.id == id) {
                     self.entry_form = Some(EntryForm::for_entry(
                         entry,
@@ -191,9 +189,6 @@ impl EasyHarvest {
             }
 
             EntryMsg::CancelForm => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
                 // A running request creates or changes the entry all the same.
                 if self.entry_form.as_ref().is_some_and(|f| f.submitting) {
                     return Task::none();
@@ -203,9 +198,6 @@ impl EasyHarvest {
             }
 
             EntryMsg::ProjectQueryChanged(q) => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
                 if let Some(form) = &mut self.entry_form {
                     form.project_query = q;
                     form.selected_project_idx = None;
@@ -217,9 +209,6 @@ impl EasyHarvest {
             EntryMsg::ProjectSelected(idx) => self.on_project_selected(idx),
 
             EntryMsg::HoursChanged(h) => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
                 if let Some(form) = &mut self.entry_form {
                     form.hours_input = h;
                 }
@@ -227,18 +216,15 @@ impl EasyHarvest {
             }
 
             EntryMsg::NotesChanged(n) => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
                 if let Some(form) = &mut self.entry_form {
                     form.notes_input = n;
                 }
                 Task::none()
             }
 
-            EntryMsg::FocusHours => self.on_focus("form_hours"),
+            EntryMsg::FocusHours => focus_field("form_hours"),
 
-            EntryMsg::FocusNotes => self.on_focus("form_notes"),
+            EntryMsg::FocusNotes => focus_field("form_notes"),
 
             EntryMsg::Submit => self.submit_entry(false),
 
@@ -249,17 +235,11 @@ impl EasyHarvest {
             EntryMsg::Updated(request, result) => self.on_updated(request, result),
 
             EntryMsg::DeleteRequest(id) => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
                 self.pending_delete = Some(id);
                 Task::none()
             }
 
             EntryMsg::DeleteCancel => {
-                if self.impersonating.is_some() {
-                    return Task::none();
-                }
                 self.pending_delete = None;
                 Task::none()
             }
@@ -328,14 +308,6 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Focuses the form field `id`; read-only while impersonating.
-    fn on_focus(&self, id: &'static str) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
-        iced::widget::operation::focus(iced::widget::Id::new(id))
-    }
-
     /// Rebuilds the project options and task list.
     fn on_assignments_loaded(
         &mut self,
@@ -360,9 +332,6 @@ impl EasyHarvest {
     }
 
     fn on_project_selected(&mut self, idx: usize) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(form) = &mut self.entry_form {
             let options = self.cached_project_options.clone();
             if let Some(opt) = options.get(idx) {
@@ -379,9 +348,6 @@ impl EasyHarvest {
 
     /// Sends the delete request to Harvest.
     fn on_delete(&mut self, id: i64) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         self.pending_delete = None;
         let Some(client) = self.client.clone() else {
             return Task::none();
@@ -412,9 +378,6 @@ impl EasyHarvest {
 
     /// Asks Harvest to restart the entry's timer.
     fn on_timer_start(&mut self, id: i64) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
@@ -431,9 +394,6 @@ impl EasyHarvest {
 
     /// Asks Harvest to stop the entry's timer.
     fn on_timer_stop(&mut self, id: i64) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         let Some(client) = self.client.clone() else {
             return Task::none();
         };
@@ -476,9 +436,6 @@ impl EasyHarvest {
 
     /// Fills the hours input with the gap between the work-day timer and the booked hours.
     fn on_fill_remaining(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if self.entry_form.is_none() {
             return Task::none();
         }
@@ -494,9 +451,6 @@ impl EasyHarvest {
 
     /// Prefills the entry form, opening it if needed, from the template.
     fn on_template_apply(&mut self, idx: usize) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         let Some(tpl) = self.templates.entries.get(idx).cloned() else {
             return Task::none();
         };

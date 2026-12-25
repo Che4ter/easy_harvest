@@ -56,6 +56,7 @@ mod profile;
 mod project_choice;
 mod project_search;
 mod project_tracking;
+mod read_only;
 mod report;
 mod running_timer;
 mod settings;

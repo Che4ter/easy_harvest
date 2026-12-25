@@ -88,6 +88,9 @@ impl EasyHarvest {
     }
 
     pub(super) fn handle(&mut self, message: Message) -> Task<Message> {
+        if self.impersonating.is_some() && message.is_from_user() {
+            return Task::none();
+        }
         match message {
             // ── Navigation / Date ──
             Message::Nav(msg) => {

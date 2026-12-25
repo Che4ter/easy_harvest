@@ -216,9 +216,6 @@ impl EasyHarvest {
 
     /// Opens the form with the first vacation task preselected.
     fn on_vacation_show_form(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         let mut form = VacationForm::new();
         form.selected_task_id = self.settings.holiday_task_ids.first().copied();
         self.vacation.form = Some(form);
@@ -226,9 +223,6 @@ impl EasyHarvest {
     }
 
     fn on_vacation_hide_form(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         // A running booking goes on; its form stays to show the result.
         if self.vacation.form.as_ref().is_some_and(|f| f.submitting) {
             return Task::none();
@@ -238,9 +232,6 @@ impl EasyHarvest {
     }
 
     fn on_vacation_from_changed(&mut self, v: String) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.vacation.form {
             f.from_input = v;
             f.error = None;
@@ -250,9 +241,6 @@ impl EasyHarvest {
     }
 
     fn on_vacation_to_changed(&mut self, v: String) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.vacation.form {
             f.to_input = v;
             f.error = None;
@@ -262,9 +250,6 @@ impl EasyHarvest {
     }
 
     fn on_vacation_day_type_full(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.vacation.form {
             f.full_day = true;
             f.allow_double = false;
@@ -273,9 +258,6 @@ impl EasyHarvest {
     }
 
     fn on_vacation_day_type_half(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.vacation.form {
             f.full_day = false;
             f.allow_double = false;
@@ -284,9 +266,6 @@ impl EasyHarvest {
     }
 
     fn on_vacation_task_selected(&mut self, task_id: i64) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         if let Some(f) = &mut self.vacation.form {
             f.selected_task_id = Some(task_id);
             f.error = None;
@@ -297,9 +276,6 @@ impl EasyHarvest {
 
     /// Validates the dates and vacation task, then creates the vacation entries in Harvest.
     fn on_vacation_form_submit(&mut self) -> Task<Message> {
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         let work_hours = self.work_hours(Person::Own);
         let history_notice = self.history_notice();
         let Some(form) = &mut self.vacation.form else {
@@ -396,9 +372,6 @@ impl EasyHarvest {
     /// Sends the delete request to Harvest.
     fn on_vacation_delete_entry(&mut self, id: i64) -> Task<Message> {
         self.close_delete_question(Person::Own, ListEntry::Booking(id));
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         let Some(client) = self.client.clone() else {
             return Task::none();
         };

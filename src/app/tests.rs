@@ -1640,7 +1640,7 @@ fn entry_show_form_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    drop(app.update_entries(EntryMsg::ShowForm));
+    drop(app.handle(entry_msg(EntryMsg::ShowForm)));
 
     assert!(app.entry_form.is_none());
 }
@@ -1652,7 +1652,7 @@ fn entry_edit_no_ops_while_impersonating() {
     app.impersonating = Some(9);
     app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
 
-    drop(app.update_entries(EntryMsg::Edit(1)));
+    drop(app.handle(entry_msg(EntryMsg::Edit(1))));
 
     assert!(app.entry_form.is_none());
 }
@@ -1665,7 +1665,7 @@ fn entry_submit_no_ops_while_impersonating() {
     app.entry_form = Some(EntryForm::new());
     let before = app.entries.clone();
 
-    drop(app.update_entries(EntryMsg::Submit));
+    drop(app.handle(entry_msg(EntryMsg::Submit)));
 
     assert_eq!(app.entries.len(), before.len());
     assert!(
@@ -1680,7 +1680,7 @@ fn entry_delete_request_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    drop(app.update_entries(EntryMsg::DeleteRequest(1)));
+    drop(app.handle(entry_msg(EntryMsg::DeleteRequest(1))));
 
     assert!(app.pending_delete.is_none());
 }
@@ -1730,7 +1730,7 @@ fn entry_fill_remaining_no_ops_while_impersonating() {
     app.impersonating = Some(9);
     app.entry_form = Some(EntryForm::new());
 
-    drop(app.update_entries(EntryMsg::FillRemaining));
+    drop(app.handle(entry_msg(EntryMsg::FillRemaining)));
 
     assert!(app.entry_form.as_ref().unwrap().hours_input.is_empty());
 }
@@ -1754,7 +1754,7 @@ fn stats_show_adj_form_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    drop(app.update_stats(StatsMsg::ShowAdjForm));
+    drop(app.handle(Message::Stats(StatsMsg::ShowAdjForm)));
 
     assert!(app.overtime_adj_form.is_none());
 }
@@ -1775,7 +1775,7 @@ fn stats_adj_submit_no_ops_while_impersonating() {
         .adjustments_for(app.overtime_year)
         .len();
 
-    drop(app.update_stats(StatsMsg::AdjSubmit));
+    drop(app.handle(Message::Stats(StatsMsg::AdjSubmit)));
 
     assert_eq!(
         app.overtime_adjustments
@@ -1802,7 +1802,7 @@ fn stats_adj_delete_no_ops_while_impersonating() {
     );
     app.impersonating = Some(9);
 
-    drop(app.update_stats(StatsMsg::AdjDelete(id)));
+    drop(app.handle(Message::Stats(StatsMsg::AdjDelete(id))));
 
     assert_eq!(app.overtime_adjustments.adjustments_for(year).len(), 1);
 }
@@ -1993,7 +1993,7 @@ fn vacation_show_form_no_ops_while_impersonating() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
 
-    drop(app.update_vacation(VacationMsg::ShowForm));
+    drop(app.handle(Message::Vacation(VacationMsg::ShowForm)));
 
     assert!(app.vacation.form.is_none());
 }
@@ -2008,7 +2008,7 @@ fn vacation_form_submit_no_ops_while_impersonating() {
     form.selected_task_id = Some(1);
     app.vacation.form = Some(form);
 
-    drop(app.update_vacation(VacationMsg::FormSubmit));
+    drop(app.handle(Message::Vacation(VacationMsg::FormSubmit)));
 
     assert!(!app.vacation.form.as_ref().unwrap().submitting);
     // Without the guard, FormSubmit would still run (assignments are empty in

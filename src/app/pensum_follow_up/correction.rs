@@ -121,9 +121,6 @@ impl EasyHarvest {
     /// in Harvest.
     pub(in crate::app) fn correct_bookings(&mut self, group: &Group) -> Task<Message> {
         let who = Person::Own;
-        if self.impersonating.is_some() {
-            return Task::none();
-        }
         let Some(State::Listed(listed)) = self.follow_up(who).map(|f| &f.state) else {
             return Task::none();
         };
