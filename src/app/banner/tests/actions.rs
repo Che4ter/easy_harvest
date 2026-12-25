@@ -1,12 +1,12 @@
 //! A line about something that was not saved, not booked or left in Harvest, and what takes it away.
 
-use super::lines;
+use super::{NOTICE, lines};
 use crate::app::entry_save::{CreatedEntry, SaveRequest};
 use crate::app::harvest_stub::{NOBODY, connected, entry, entry_msg, finish};
 use crate::app::tests::team_member;
 use crate::app::vacation_booking::VacationBookingError;
 use crate::app::{
-    EasyHarvest, EntryMsg, Message, PensumMsg, SaveError, SettingsMsg, TeamMsg, VacationMsg,
+    EasyHarvest, EntryMsg, Message, PensumMsg, SaveError, SettingsMsg, TeamMsg, Topic, VacationMsg,
     WorkDayMsg,
 };
 use easy_harvest_core::pensum::{PensumChange, Percentage};
@@ -240,4 +240,31 @@ fn two_work_days_that_another_computer_changed_are_two_lines() {
         drop(app.update(Message::WorkDay(WorkDayMsg::EditSave)));
     }
     assert_eq!(lines(&app).len(), 2, "{:?}", lines(&app));
+}
+
+/// The folder in use stays, so what is said about it stays true.
+#[test]
+fn a_data_folder_that_cannot_be_used_keeps_the_other_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a file");
+    std::fs::write(&file, "x").unwrap();
+    let old = dir.path().join("old");
+    std::fs::create_dir(&old).unwrap();
+    let pointer = dir.path().join("bootstrap.json");
+    let mut app = connected(&old, NOBODY);
+    app.notices.add(Topic::EntrySave(1), NOTICE);
+    let mut change_to = |folder: &std::path::Path| {
+        app.settings_form.data_dir_input = folder.display().to_string();
+        let is_changed = app.change_data_folder(&pointer).is_some();
+        (is_changed, lines(&app))
+    };
+    let (is_changed, shown) = change_to(&file);
+    assert!(!is_changed);
+    assert_eq!((shown.len(), shown[0].as_str()), (2, NOTICE), "{shown:?}");
+    let (_, again) = change_to(std::path::Path::new("not absolute"));
+    assert_eq!((again.len(), again[0].as_str()), (2, NOTICE), "{again:?}");
+    assert_ne!(again[1], shown[1]);
+    let (is_changed, shown) = change_to(&dir.path().join("new"));
+    assert!(is_changed);
+    assert!(shown.is_empty(), "{shown:?}");
 }

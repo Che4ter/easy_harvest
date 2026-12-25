@@ -257,8 +257,7 @@ impl EasyHarvest {
                 if let FolderError::NotWritable(cause) = &e {
                     super::report(cause);
                 }
-                self.notices.clear();
-                self.notices.add(Topic::DataFolder, e.to_string());
+                self.notices.tell(Topic::DataFolder, e.to_string());
                 return None;
             }
         };
