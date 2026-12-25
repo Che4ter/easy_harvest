@@ -4,6 +4,7 @@
 use super::form::{act, fill};
 use super::other_computer::two_computers;
 use super::*;
+use crate::app::OvertimeAdjustmentForm;
 use crate::app::carryover_form::BroughtAlong;
 
 /// Runs `action` while the file `name` can neither be read nor written.
@@ -213,4 +214,49 @@ fn a_detected_start_day_that_was_not_saved_stays_in_memory() {
     app.save_team_or_warn();
     let team = &json(dir.path(), "team_settings.json")["members"][0];
     assert_eq!(team["first_work_day"], "2023-07-01");
+}
+
+/// Hours of last year have the carryover into this year calculated again, once they are saved. For a
+/// member those of last year can only be deleted.
+#[test]
+fn an_adjustment_that_was_not_saved_leaves_the_year_after_it() {
+    const FILE: &str = "overtime_adjustments.json";
+    let cake = serde_json::json!({ "next_id": 1, "years": { "2024": [
+        { "id": 0, "date": "2024-12-10", "hours": 2.0, "reason": "Cake" }
+    ] } });
+    let typed = || OvertimeAdjustmentForm {
+        date_input: "11.12.2024".into(),
+        hours_input: "3".into(),
+        reason_input: "Turrets".into(),
+        ..OvertimeAdjustmentForm::default()
+    };
+    let actions = [
+        (FILE, Message::Stats(StatsMsg::AdjSubmit)),
+        (FILE, Message::Stats(StatsMsg::AdjDelete(0))),
+        (
+            "team_settings.json",
+            Message::Team(TeamMsg::AdjDelete(9, 0)),
+        ),
+    ];
+    for (name, action) in actions {
+        let dir = old_folder();
+        std::fs::write(dir.path().join(FILE), cake.to_string()).unwrap();
+        edit(dir.path(), "team_settings.json", |team| {
+            team["members"][0]["overtime_adjustments"] = cake.clone();
+        });
+        drop(started(dir.path()));
+        let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
+        here.overtime_adjustments = easy_harvest_store::Tracked::load(dir.path()).0;
+        here.overtime_year = 2024;
+        here.overtime_adj_form = Some(typed());
+        plan_on(&mut there, Person::Own);
+        let planned = read(dir.path(), HISTORY);
+        while_locked(dir.path(), name, || drop(here.handle(action.clone())));
+        assert!(here.notices.text().is_some(), "{action:?}");
+        assert!(here.overtime_adj_form.is_some());
+        assert_history(dir.path(), &here, &planned);
+
+        drop(here.handle(action));
+        assert_ne!(read(dir.path(), HISTORY), planned, "a saved one counts");
+    }
 }

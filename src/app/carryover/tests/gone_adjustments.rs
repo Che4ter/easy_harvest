@@ -30,7 +30,7 @@ async fn hours_deleted_on_the_other_computer_do_not_come_back() {
     let dir = tempfile::tempdir().unwrap();
     let url = super::two_computers::harvest();
     let [mut here, mut there] = both_with_200_hours(dir.path(), &url).await;
-    assert!(here.stale_adjusted_year(Person::Own, 2021));
+    assert!(here.stale_adjusted_year(Person::Own, 2021).is_some());
     here.overtime_adjustments.adjustments_for_mut(2021).clear();
     here.overtime_adjustments.save(dir.path()).unwrap();
     calculate(&mut here, Person::Own).await;

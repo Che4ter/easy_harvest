@@ -248,7 +248,7 @@ fn the_vacation_follows_a_change_that_came_in_through_a_save() {
         here.recompute_vacation_summary();
         let used = |app: &EasyHarvest| app.vacation.summary.as_ref().unwrap().used_days;
         enter(&mut there, "10.01.2025", "60");
-        assert!(here.stale_adjusted_year(Person::Own, 2024));
+        assert!(here.stale_adjusted_year(Person::Own, 2024).is_some());
         assert_eq!(here.pensum_today(Person::Own).share(), 0.6, "{moment}");
         assert!((used(&here) - 0.75).abs() < 1e-9, "{moment}: not yet");
         follow(&mut here);

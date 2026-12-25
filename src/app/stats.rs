@@ -224,12 +224,13 @@ impl EasyHarvest {
         };
 
         let year = self.overtime_year;
-        if !self.stale_adjusted_year(Person::Own, year) {
+        let Some(before) = self.stale_adjusted_year(Person::Own, year) else {
             return Task::none();
-        }
+        };
         if !self.change_adjustments(|adjustments| {
             adjustments.add(validated.date, validated.hours, validated.reason);
         }) {
+            self.take_back(before);
             return Task::none();
         }
         self.overtime_adj_form = None;
@@ -241,10 +242,11 @@ impl EasyHarvest {
     fn on_stats_adj_delete(&mut self, id: u64) -> Task<Message> {
         self.close_delete_question(Person::Own, ListEntry::Adjustment(id));
         let year = self.overtime_year;
-        if !self.stale_adjusted_year(Person::Own, year) {
+        let Some(before) = self.stale_adjusted_year(Person::Own, year) else {
             return Task::none();
-        }
+        };
         if !self.change_adjustments(|adjustments| adjustments.remove(year, id)) {
+            self.take_back(before);
             return Task::none();
         }
         self.follow_adjusted_year(Person::Own, year, Message::Stats(StatsMsg::Refresh))

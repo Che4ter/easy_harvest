@@ -496,13 +496,14 @@ impl EasyHarvest {
             return Task::none();
         }
         let adj_year = validated.date.year();
-        if !self.stale_adjusted_year(Person::Member(id), adj_year) {
+        let Some(before) = self.stale_adjusted_year(Person::Member(id), adj_year) else {
             return Task::none();
-        }
+        };
         if !self.change_member(id, |member| {
             let adjustments = &mut member.overtime_adjustments;
             adjustments.add(validated.date, validated.hours, validated.reason);
         }) {
+            self.take_back(before);
             return Task::none();
         }
         self.team.adjustment_forms.remove(&id);
@@ -533,12 +534,13 @@ impl EasyHarvest {
             // Another computer deleted it.
             return Task::done(Message::Team(TeamMsg::Refresh));
         };
-        if !self.stale_adjusted_year(Person::Member(id), year) {
+        let Some(before) = self.stale_adjusted_year(Person::Member(id), year) else {
             return Task::none();
-        }
+        };
         if !self.change_member(id, |member| {
             member.overtime_adjustments.remove(year, adj_id);
         }) {
+            self.take_back(before);
             return Task::none();
         }
         self.follow_adjusted_year(Person::Member(id), year, Message::Team(TeamMsg::Refresh))

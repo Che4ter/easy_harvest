@@ -307,13 +307,16 @@ impl EasyHarvest {
     }
 
     /// Before an adjustment of `who` in the past `year` is changed: the results after it are stale,
-    /// also those whose note says nothing of adjustments. Returns `false` when that could not be
-    /// saved, and the banner says why.
-    pub(super) fn stale_adjusted_year(&mut self, who: Person, year: i32) -> bool {
-        year >= self.now.date().year()
-            || self
-                .by_user()
-                .change_history_or_warn(|history| stale_years_of(history, who, Some(year)))
+    /// also those whose note says nothing of adjustments. Returns what [`Self::take_back`] needs
+    /// when the adjustment cannot be saved, `None` when this could not, and the banner says why.
+    pub(super) fn stale_adjusted_year(&mut self, who: Person, year: i32) -> Option<HistoryBefore> {
+        if year >= self.now.date().year() {
+            return Some(HistoryBefore::default());
+        }
+        let saved = self
+            .by_user()
+            .change_history_with_files(|history, _| stale_years_of(history, who, Some(year)));
+        self.warn_history_not_saved(saved)
     }
 
     /// After that change was saved: calculates the years after a past one again and sends

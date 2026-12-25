@@ -262,7 +262,7 @@ fn midnight_after_a_member_was_saved_with_old_settings_outdates_nobody() {
         there.copy_pensum_to_old_fields();
         let calculated = json(dir.path(), HISTORY)["own"].clone();
 
-        assert!(here.stale_adjusted_year(SAM, 2024));
+        assert!(here.stale_adjusted_year(SAM, 2024).is_some());
         assert_eq!(here.settings.first_work_day, Some(d(2023, 3, 1)));
         compare(&mut here);
         assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
@@ -337,7 +337,7 @@ async fn an_app_with_old_settings_calculates_with_those_of_another_computer() {
         };
         let corrected = Some(d(2024, 6, 1));
         // This save takes over the values of `who`, but not what they were calculated with.
-        assert!(here.stale_adjusted_year(somebody_else, 2024));
+        assert!(here.stale_adjusted_year(somebody_else, 2024).is_some());
         assert_ne!(first_work_day(&here), corrected, "{who:?}");
         let job = here.start_carryover_job(who);
         assert_eq!(first_work_day(&here), corrected, "{who:?}");

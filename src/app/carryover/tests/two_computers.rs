@@ -70,7 +70,7 @@ async fn changed_and_taken_back(
 ) {
     let dir = tempfile::tempdir().unwrap();
     let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
-    assert!(here.stale_adjusted_year(who, 2022));
+    assert!(here.stale_adjusted_year(who, 2022).is_some());
     let job = here.start_carryover_job(who);
     let answers = messages(job).await;
 
@@ -244,7 +244,7 @@ async fn the_result_in_place_of_a_typed_carryover_is_not_the_one_of_before() {
 
 /// 200 hours in `year`, as `there` enters them in the app.
 pub(super) fn adjust(app: &mut EasyHarvest, dir: &Path, who: Person, year: i32) {
-    assert!(app.stale_adjusted_year(who, year));
+    assert!(app.stale_adjusted_year(who, year).is_some());
     push_adjustment(app, dir, who, year);
 }
 
@@ -275,7 +275,7 @@ async fn an_adjustment_entered_there_during_a_job_is_calculated_too() {
         for is_finished in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
-            assert!(here.stale_adjusted_year(who, 2022));
+            assert!(here.stale_adjusted_year(who, 2022).is_some());
             let job = here.start_carryover_job(who);
             let answers = messages(job).await;
             adjust(&mut there, dir.path(), who, 2022);
@@ -403,7 +403,7 @@ async fn days_of_this_year_that_arrive_during_a_job_start_no_other_one() {
     let dir = tempfile::tempdir().unwrap();
     let [mut here, mut there] = two_computers(dir.path(), &harvest()).await;
     for who in BOTH {
-        assert!(here.stale_adjusted_year(who, 2022));
+        assert!(here.stale_adjusted_year(who, 2022).is_some());
         let job = here.start_carryover_job(who);
         let number = here.carryover_jobs.last_number;
         let answers = messages(job).await;
