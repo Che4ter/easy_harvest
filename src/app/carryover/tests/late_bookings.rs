@@ -142,7 +142,7 @@ async fn a_new_day_counts_what_was_booked_late_for_last_year() {
     for who in BOTH {
         assert_hours(&app, who, 2026, 8.0);
     }
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     for minute in 1..10 {
         tick(&mut app, d(2026, 1, 5), minute).await;
     }
@@ -200,10 +200,8 @@ async fn a_job_that_failed_on_a_new_day_gets_a_second_try_a_little_later() {
         tick(&mut app, d(2026, 1, day), minute).await;
         let count = years_asked(&log, before).len();
         assert_eq!(count, tries, "{day} January 12:{minute:02}");
-        let is_told = app
-            .error_banner
-            .as_deref()
-            .is_some_and(|b| b.lines().any(is_own_failure));
+        let own = app.notices.text_where(|topic| topic == Topic::OwnCarryover);
+        let is_told = own.is_some();
         assert_eq!(is_told, !is_back, "{day} January 12:{minute:02}");
     }
 }
@@ -258,7 +256,7 @@ async fn an_own_booking_in_an_older_year_reaches_the_carryovers_after_it() {
             assert!((found - hours).abs() < 0.01, "{what} into {year}: {found}");
         }
         assert_eq!(app.carryover_note(Person::Own), None, "{what}");
-        assert_eq!(app.error_banner, None, "{what}");
+        assert_eq!(app.notices.text(), None, "{what}");
         assert_hours(app, SAM, 2026, 0.0);
     };
     book(&mut app, old, "8").await;
@@ -380,7 +378,7 @@ async fn a_carryover_taken_over_stays_and_the_user_is_told_what_does_not_count()
         assert_eq!(outdated_from(&app, Person::Own), None);
     }
     assert_eq!(
-        app.error_banner.as_deref(),
+        app.notices.text().as_deref(),
         Some(
             "Your change in 2024 is not in the carryover into 2025, which was taken over from an older version. \u{201c}Recalculate All\u{201d} in the settings counts it and calculates all years again."
         )
@@ -389,12 +387,12 @@ async fn a_carryover_taken_over_stays_and_the_user_is_told_what_does_not_count()
     tick(&mut app, d(2026, 1, 6), 0).await;
     assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
     book(&mut app, d(2025, 12, 30), "4").await;
-    let banner = app.error_banner.clone().unwrap();
+    let banner = app.notices.text().unwrap();
     assert_eq!(banner.lines().count(), 2, "{banner}");
 
     run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
     assert_hours(&app, Person::Own, 2026, 12.0);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// The calculation that another change starts counts the booking too.
@@ -403,19 +401,19 @@ async fn the_line_about_a_change_that_does_not_count_goes_once_it_does() {
     let (url, _) = harvest(&Late::default());
     let (_dir, mut app) = started_in_2026(&url).await;
     know(&mut app, Person::Own, &[(2026, adopted(4.0, 50.0))]);
-    app.error_banner = Some("Something else is wrong.".into());
+    app.notices.add(Topic::Files, "Something else is wrong.");
     book(&mut app, d(2025, 12, 30), "4").await;
-    assert_eq!(app.error_banner.as_ref().unwrap().lines().count(), 2);
+    assert_eq!(app.notices.text().as_ref().unwrap().lines().count(), 2);
 
     // The years of a member say nothing about it.
     calculate(&mut app, SAM).await;
-    assert_eq!(app.error_banner.as_ref().unwrap().lines().count(), 2);
+    assert_eq!(app.notices.text().as_ref().unwrap().lines().count(), 2);
 
     let delete = SettingsMsg::CarryoverDelete(2026);
     run(&mut app, Message::Settings(delete)).await;
     assert_hours(&app, Person::Own, 2026, 4.0);
-    let banner = app.error_banner.as_deref();
-    assert_eq!(banner, Some("Something else is wrong."));
+    let banner = app.notices.text();
+    assert_eq!(banner.as_deref(), Some("Something else is wrong."));
 }
 
 /// Nothing was changed after 403; after 500 nobody knows.
@@ -440,9 +438,9 @@ async fn a_deletion_that_harvest_refuses_says_nothing_about_the_carryover() {
             entry_msg(EntryMsg::Delete(700)),
             Message::Vacation(VacationMsg::DeleteEntry(700)),
         ] {
-            app.error_banner = None;
+            app.notices.clear();
             run(&mut app, delete).await;
-            let banner = app.error_banner.clone().unwrap();
+            let banner = app.notices.text().unwrap();
             assert!(
                 banner.starts_with("A booking was not deleted: "),
                 "{banner}"
@@ -472,7 +470,7 @@ async fn before_a_typed_carryover_and_in_this_year_nothing_is_calculated() {
         assert_eq!(outdated_from(&app, Person::Own), None, "{date:?}");
     }
     assert_eq!(years_asked(&log, before), []);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// The user typed 5 hours and 2 days into 2026 over what an older version had calculated. Such a
@@ -520,19 +518,19 @@ async fn before_a_typed_figure_nothing_is_said_also_when_only_the_history_has_it
 
         let before = log.all().len();
         book(&mut app, d(2025, 12, 30), "4").await;
-        assert_eq!(app.error_banner, None, "written back: {is_written_back}");
+        assert_eq!(app.notices.text(), None, "written back: {is_written_back}");
         check(&app, &years_asked(&log, before), "last year");
         assert_eq!(years_asked(&log, before), []);
 
         // The figure before it was taken over, and only that one is calculated.
         book(&mut app, d(OLD.0, OLD.1, OLD.2), "4").await;
-        let banner = app.error_banner.clone().unwrap();
+        let banner = app.notices.text().unwrap();
         let line = "Your change in 2024 is not in the carryover into 2025, which was taken over";
         assert!(banner.starts_with(line), "{banner}");
         assert_eq!(banner.lines().count(), 1, "{banner}");
         let before = log.all().len();
         run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
         assert_hours(&app, Person::Own, 2025, 4.0);
         assert_eq!(years_asked(&log, before), [(1, 2024)]);
         check(&app, &years_asked(&log, before), "all years");
@@ -564,8 +562,8 @@ async fn without_a_start_day_the_first_carryover_can_only_be_corrected_by_hand()
     know(&mut app, Person::Own, &[(2026, adopted(4.0, 50.0))]);
     let line = "Your change in 2025 is not in the carryover into 2026, which was taken over from an older version. Enter the right figure in the settings, under Carryover.";
     book(&mut app, d(2025, 12, 30), "4").await;
-    assert_eq!(app.error_banner.as_deref(), Some(line));
+    assert_eq!(app.notices.text().as_deref(), Some(line));
     run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
     assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
-    assert_eq!(app.error_banner.as_deref(), Some(line), "still true");
+    assert_eq!(app.notices.text().as_deref(), Some(line), "still true");
 }

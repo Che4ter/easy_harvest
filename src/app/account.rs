@@ -3,8 +3,7 @@
 use super::entry_save::failed_entry;
 use super::{
     BillablePageState, EasyHarvest, EntryMsg, Message, Page, ProjectTrackingPageState, Task,
-    TeamPageState, TemplateFormState, VacationMsg, VacationPageState, append_banner,
-    append_problem_banner, setup,
+    TeamPageState, TemplateFormState, Topic, VacationMsg, VacationPageState, setup,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::time::Timestamp;
@@ -69,8 +68,6 @@ pub(super) struct AccountRequests {
     user_asked_at: Option<Timestamp>,
     /// When the shown day was asked for, until it is there: a failure is tried again.
     pub(super) day_asked_at: Option<Timestamp>,
-    /// The lines of the red banner that the user closed since the last thing they did.
-    pub(super) closed_lines: Vec<String>,
     /// The first number after the last change of the data folder that led to another account.
     since_folder_change: u64,
 }
@@ -106,10 +103,11 @@ impl EasyHarvest {
             client
                 .map_err(|e| {
                     let reason = super::report(&e);
-                    append_banner(
-                        &mut self.token_notice,
-                        format!("The connection to Harvest could not be set up: {reason}"),
-                    );
+                    let line = format!("The connection to Harvest could not be set up: {reason}");
+                    self.token_notice = Some(match self.token_notice.take() {
+                        Some(earlier) => format!("{earlier}\n{line}"),
+                        None => line,
+                    });
                 })
                 .ok()
         });
@@ -166,9 +164,9 @@ impl EasyHarvest {
         } else {
             format!("This is about the account you used before. {failure}")
         };
-        append_banner(&mut self.error_banner, text.clone());
+        self.notices.add(Topic::LeftAccount, text.clone());
         if is_waited_for(answer) {
-            self.leaving.note_failure(text);
+            self.leaving.note_failure(Topic::LeftAccount, text);
         }
     }
 
@@ -233,14 +231,14 @@ impl EasyHarvest {
             return;
         }
         if let Err(e) = cache::clear(&self.settings.data_dir) {
-            super::append_banner(
-                &mut self.error_banner,
+            self.notices.add(
+                Topic::ProjectCache,
                 format!("The saved project list could not be removed: {e}"),
             );
         }
         easy_harvest_store::leftovers::remove_company_users(&self.settings.data_dir);
         let problems = self.forget_loaded();
-        append_problem_banner(&mut self.error_banner, problems);
+        self.notices.add_problems(problems);
     }
 
     /// [`Self::forget_account`], but what is known about vacation booked with old hours stays: the

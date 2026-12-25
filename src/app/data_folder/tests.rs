@@ -257,7 +257,7 @@ fn the_cause_of_a_refused_folder_is_logged() {
     let log = crate::logging::capture::capture_log(|| {
         assert!(app.change_data_folder(&folders.pointer).is_none());
     });
-    assert_eq!(app.error_banner.as_deref(), Some(NOT_WRITABLE));
+    assert_eq!(app.notices.text().as_deref(), Some(NOT_WRITABLE));
     assert!(log.contains("Permission denied"), "{log}");
     assert!(log.contains(&app.settings_form.data_dir_input), "{log}");
 }
@@ -395,7 +395,7 @@ fn the_app_goes_on_with_the_new_folder_child() {
     };
 
     go(&mut app, &copy, Message::Settings(SettingsMsg::SaveDataDir));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     assert!(app.settings_form.saved.data_dir);
     assert_eq!(app.settings_form.data_dir_note, None);
     assert_eq!(app.settings.data_dir, copy);
@@ -524,7 +524,7 @@ async fn a_booking_that_fails_after_the_change_of_the_folder_is_told_as_such() {
         for message in answer {
             drop(app.update(message));
         }
-        let banner = app.error_banner.unwrap_or_default();
+        let banner = app.notices.text().unwrap_or_default();
         assert!(banner.starts_with(start), "{account}: {banner}");
     }
 }
@@ -630,7 +630,7 @@ fn data_folder_change_writes_nothing_child() {
     assert!(old.join("settings.json").is_dir());
     assert_eq!(std::fs::read_dir(&old).unwrap().count(), 2);
     assert_eq!(app.settings.data_dir, old);
-    assert_eq!(app.error_banner.as_deref(), Some(SETTINGS_UNREADABLE));
+    assert_eq!(app.notices.text().as_deref(), Some(SETTINGS_UNREADABLE));
     assert!(!root.join("config").join("easy_harvest").exists());
 }
 
@@ -657,7 +657,7 @@ fn the_folder_page_writes_nothing_while_the_settings_are_blocked_child() {
     assert!(old.join("settings.json").is_dir());
     assert_eq!(app.settings.data_dir, old);
     assert_eq!(app.setup.step, Some(SetupStep::Folder));
-    assert_eq!(app.error_banner.as_deref(), Some(SETTINGS_UNREADABLE));
+    assert_eq!(app.notices.text().as_deref(), Some(SETTINGS_UNREADABLE));
     assert!(!root.join("config").join("easy_harvest").exists());
 }
 

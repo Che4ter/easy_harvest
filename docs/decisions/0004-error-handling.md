@@ -183,7 +183,7 @@ Rules:
 
 ### How the app reports
 
-* A failed background action sets `error_banner`, as today; the banner is transient.
+* A failed background action adds a line to the red banner (`Notices`, each line with a `Topic`), as today; the banner is transient.
 * A failed form action sets that form's own error field, as today.
 * A Disconnect failure is shown in the persistent token notice, not the
   transient banner (owner decision 2).
@@ -192,7 +192,7 @@ Rules:
   the log (decision C, a named user-visible change).
 * A persisted file that `load_json` or `load_json_checked` finds corrupt is
   backed up to `<file>.json.corrupt`, the load falls back to defaults, the
-  event is logged at `warn`, and the app shows it once in `error_banner`
+  event is logged at `warn`, and the app shows it once in the banner
   (decision D, a named new user-visible report). `EasyHarvest::new` collects
   the corrupt-file reports of all its loads and sets one banner: `Some saved
   data could not be read and was reset. Backups: <path1>, <path2>`, where a
@@ -209,7 +209,7 @@ Rules:
   data-folder change (in Settings or on the setup's first page after a log
   out, which then stays open) writes nothing and appends, once, `Settings file could
   not be read: changes are not saved. Restart the app once the file is
-  available.` to `error_banner`.
+  available.` to the banner.
 * When a vacation booking fails part-way, the bookings already created are
   deleted again. If they are all deleted, the form's error text stays the
   booking error as today; if a deletion fails, it reads `{e} — some days could
@@ -261,7 +261,7 @@ Rules:
   module checks that the resolved log directory is not `settings.data_dir` or
   `BootstrapConfig::data_dir` and not under either (the user-chosen data
   directory defaults to the OneDrive folder on Windows); if it is, logging is
-  off for that run and the app shows one notice in `error_banner`: "Logging is
+  off for that run and the app shows one notice in the banner: "Logging is
   off: the log folder is inside the data folder." So two machines never share a
   log.
 * If the log directory cannot be created or written, or `dirs` returns `None`

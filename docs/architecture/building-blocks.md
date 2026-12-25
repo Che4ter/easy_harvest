@@ -66,7 +66,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `assignments.rs` | the project assignments, from the cache or from Harvest. A cached list of another user or account, or one that does not say whose it is, is ignored | |
 | `entry_save.rs` | the create and update requests of the entry form and their results | |
 | `running_timer.rs` | a Harvest timer running since an earlier day (shown by `ui::running_notice` on today's day view) | `RunningSince` |
-| `banner.rs` | the line of the red banner for each thing that can fail: a new failure replaces its own line, a success removes it, the other lines stay; and which lines the user has closed | `note_outcome`, `note_repeated` |
+| `banner.rs` | the red banner: each line has a topic, by which it is told, replaced and removed, never by its words; and which lines the user has closed | `Notices`, `Topic`, `note_outcome`, `note_repeated` |
 | `booked_hours.rs` | the live hours of a running timer, the deletions Harvest has not answered yet, the answers that come while a member is shown, and the pages to reload after a booking | `take_own_answer` |
 | `vacation_task.rs` | which tasks count as vacation: the list to choose from in the settings, the search in it, and the way there from the vacation page | `vacation_task_matches`, `open_settings_at` |
 | `web_address.rs` | the web address of Harvest the user types in the settings: checked before it is saved | `use_typed_web_address`, `NoHarvestAddress` |

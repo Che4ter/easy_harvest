@@ -2,6 +2,7 @@
 //! all years it needs in one task, and its answer replaces them together. Results are kept in the
 //! pensum history; the settings and the team get a copy.
 
+use crate::app::Topic;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -13,7 +14,6 @@ use super::pensum::{
     remove_before_start, stale_from, stale_years_of, start_over, typed_years,
 };
 use super::person::YearInputs;
-use super::startup::{append_banner_once, remove_banner_lines, replace_banner_line};
 use super::tasks::load_year;
 use super::{EasyHarvest, HarvestClient, ListEntry, Message, Page, Person, Task};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
@@ -28,10 +28,6 @@ pub(super) mod tests;
 
 /// How the banner for the user ends, after the cause.
 const OWN_CARRYOVER_FAILED: &str = ", so your balance is not complete. The app tries again later.";
-
-fn is_own_failure(line: &str) -> bool {
-    line.ends_with(OWN_CARRYOVER_FAILED)
-}
 
 /// The banner for team members; one line for all of them, since one cause fails them all.
 const TEAM_CARRYOVER_FAILED: &str = "The carryover of some team members could not be updated, so their balances are not complete. The app tries again later.";
@@ -236,15 +232,17 @@ impl EasyHarvest {
     /// so the next day and the next start try again.
     fn carryover_failed(&mut self, who: Person, cause: &str) {
         self.carryover_jobs.failed.insert(who);
-        let banner = &mut self.error_banner;
         match who {
             Person::Own => {
                 let line = format!("{cause}{OWN_CARRYOVER_FAILED}");
-                replace_banner_line(banner, is_own_failure, &line);
+                self.notices.tell(Topic::OwnCarryover, line);
             }
-            Person::Member(_) => append_banner_once(banner, TEAM_CARRYOVER_FAILED),
+            Person::Member(_) => {
+                self.notices
+                    .add_once(Topic::TeamCarryover, TEAM_CARRYOVER_FAILED);
+            }
         }
-        self.hide_closed_lines();
+        self.notices.hide_closed();
     }
 
     /// Forgets the last failure of `who` with its line in the banner. The one line of the team
@@ -254,13 +252,12 @@ impl EasyHarvest {
         failed.remove(&who);
         match who {
             Person::Own => {
-                remove_banner_lines(&mut self.error_banner, is_own_failure);
-                self.forget_closed_lines(is_own_failure);
+                self.notices.remove(Topic::OwnCarryover);
+                self.notices.forget_closed(Topic::OwnCarryover);
             }
             Person::Member(_) if failed.iter().all(|who| *who == Person::Own) => {
-                let is_theirs = |line: &str| line == TEAM_CARRYOVER_FAILED;
-                remove_banner_lines(&mut self.error_banner, is_theirs);
-                self.forget_closed_lines(is_theirs);
+                self.notices.remove(Topic::TeamCarryover);
+                self.notices.forget_closed(Topic::TeamCarryover);
             }
             Person::Member(_) => {}
         }

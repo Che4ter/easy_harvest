@@ -1,5 +1,5 @@
-use super::startup::append_banner_once;
 use super::{AccountRequest, EasyHarvest, ListEntry, Message, Person, Task, YearBalance};
+use crate::app::Topic;
 use easy_harvest_core::time::Date;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
@@ -69,12 +69,22 @@ impl OvertimeAdjustmentForm {
 
 // ── Stats messages ──────────────────────────────────────────────────────────
 
+/// Why there are no figures of a year.
+#[derive(Debug, Clone, thiserror::Error)]
+pub(crate) enum YearError {
+    /// The pensum history cannot be used; the text says so.
+    #[error("{0}")]
+    NoHistory(&'static str),
+    #[error("{0}")]
+    Load(String),
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum StatsMsg {
     Refresh,
     YearPrev,
     YearNext,
-    Loaded(Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), String>),
+    Loaded(Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), YearError>),
     // Adjustment form
     ShowAdjForm,
     HideAdjForm,
@@ -139,16 +149,14 @@ impl EasyHarvest {
     /// Shows the loaded statistics.
     fn on_stats_loaded(
         &mut self,
-        result: Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), String>,
+        result: Result<(YearBalance, Vec<easy_harvest_core::stats::MonthSummary>), YearError>,
     ) -> Task<Message> {
         // The banner has the notice about the history already, or gets it as it is elsewhere.
-        if let (Err(e), Some(notice)) = (&result, self.history_notice())
-            && e == notice
-        {
-            append_banner_once(&mut self.error_banner, notice);
+        if let (Err(YearError::NoHistory(_)), Some(notice)) = (&result, self.history_notice()) {
+            self.notices.add_once(Topic::History, notice);
             return Task::none();
         }
-        self.note_outcome("Could not load the overtime", &result);
+        self.note_outcome(Topic::Overtime, "Could not load the overtime", &result);
         if let Ok((balance, months)) = result {
             self.year_balance = Some(balance);
             self.month_summaries = Some(months);
@@ -242,9 +250,9 @@ impl EasyHarvest {
         let saved = super::stores::save_store(
             &mut self.overtime_adjustments,
             &self.settings.data_dir,
-            &mut self.error_banner,
+            &mut self.notices,
         );
-        self.note_outcome("Failed to save adjustments", &saved);
+        self.note_outcome(Topic::Adjustments, "Failed to save adjustments", &saved);
         if saved.is_err() {
             // Roll back the in-memory change so displayed data matches disk,
             // and leave the form open so the user can retry.
@@ -283,9 +291,9 @@ impl EasyHarvest {
         let saved = super::stores::save_store(
             &mut self.overtime_adjustments,
             &self.settings.data_dir,
-            &mut self.error_banner,
+            &mut self.notices,
         );
-        self.note_outcome("Failed to save adjustments", &saved);
+        self.note_outcome(Topic::Adjustments, "Failed to save adjustments", &saved);
         if saved.is_err() {
             // Roll back so displayed data matches disk.
             self.overtime_adjustments

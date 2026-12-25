@@ -3,7 +3,7 @@ use super::person::{Person, YearInputs};
 use super::project_tracking::EntriesKnown;
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient, Message,
-    ProjectCache, StatsMsg, Task, TeamMsg, VacationMsg, WorkDayStore, YearBalance,
+    ProjectCache, StatsMsg, Task, TeamMsg, VacationMsg, WorkDayStore, YearBalance, YearError,
 };
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
@@ -154,7 +154,7 @@ impl EasyHarvest {
         kind: AccountRequest,
         inputs: Option<YearInputs>,
         calculate: impl FnOnce(&[TimeEntry], &YearInputs) -> T + Send + 'static,
-        to_message: impl FnOnce(Result<T, String>) -> Message + Send + 'static,
+        to_message: impl FnOnce(Result<T, YearError>) -> Message + Send + 'static,
     ) -> Task<Message> {
         let Some(inputs) = inputs else {
             let Some(notice) = self.history_notice() else {
@@ -162,7 +162,7 @@ impl EasyHarvest {
                 self.account_requests.reads.stop(kind);
                 return Task::none();
             };
-            let missing = std::future::ready(Err(notice.to_owned()));
+            let missing = std::future::ready(Err(YearError::NoHistory(notice)));
             return self.for_account(kind, Wait::Shown, missing, to_message);
         };
         self.for_user(
@@ -172,7 +172,7 @@ impl EasyHarvest {
                 load_bookings(&client, user_id, inputs.year)
                     .await
                     .map(|entries| calculate(&entries, &inputs))
-                    .map_err(|e| super::report(&e))
+                    .map_err(|e| YearError::Load(super::report(&e)))
             },
             to_message,
         )
@@ -208,7 +208,10 @@ impl EasyHarvest {
             AccountRequest::Member(id),
             self.year_inputs(Person::Member(id), today.year()),
             move |entries, inputs| calculate_year(entries, inputs, today),
-            move |result| Message::Team(TeamMsg::MemberStatsLoaded(id, result)),
+            move |result| {
+                let result = result.map_err(|e| e.to_string());
+                Message::Team(TeamMsg::MemberStatsLoaded(id, result))
+            },
         )
     }
 
@@ -287,7 +290,7 @@ impl EasyHarvest {
         if self.work_day_store.year != y || self.work_day_store.month != m {
             let (store, problem) = WorkDayStore::load(&self.settings.data_dir, y, m);
             self.work_day_store = store;
-            super::append_problem_banner(&mut self.error_banner, problem);
+            self.notices.add_problems(problem);
         }
     }
 

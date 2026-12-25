@@ -1,6 +1,7 @@
 //! What a page says while it has no answer of Harvest.
 
 use super::projects::manual_budget;
+use crate::app::YearError;
 use crate::app::drawn::shown;
 use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry_msg};
 use crate::app::tests::team_member;
@@ -89,7 +90,9 @@ async fn a_failed_load_does_not_look_empty() {
 async fn an_overtime_year_that_did_not_load_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = opened(dir.path(), &Page::Stats);
-    let failed = Message::Stats(StatsMsg::Loaded(Err("The lift is stuck.".into())));
+    let failed = Message::Stats(StatsMsg::Loaded(Err(YearError::Load(
+        "The lift is stuck.".into(),
+    ))));
     let failed = answer_to(&app, AccountRequest::Overtime, failed);
     drop(app.update(failed));
     let texts = shown(&app).await;

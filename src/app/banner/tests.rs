@@ -1,3 +1,5 @@
+use crate::app::Topic;
+use crate::app::YearError;
 use crate::app::drawn::{click, texts_in};
 use crate::app::harvest_stub::{
     Log, NO_ANSWER, NOBODY, connected, entry, entry_json, entry_list, entry_msg, finish,
@@ -47,6 +49,7 @@ const CAUSES: [Cause; 11] = [
         let (balance, _) =
             crate::app::tasks::year_balance_and_holidays(&[], 2025, app.now.date(), &inputs);
         let answer = r.map(|()| (balance, Vec::new()));
+        let answer = answer.map_err(YearError::Load);
         Message::Stats(StatsMsg::Loaded(answer))
     }),
     (
@@ -78,11 +81,9 @@ fn answer(app: &mut EasyHarvest, cause: &Cause, result: Result<(), &str>) {
     drop(app.update(message));
 }
 
-fn lines(app: &EasyHarvest) -> Vec<&str> {
-    app.error_banner
-        .iter()
-        .flat_map(|banner| banner.lines())
-        .collect()
+fn lines(app: &EasyHarvest) -> Vec<String> {
+    let banner = app.notices.text().unwrap_or_default();
+    banner.lines().map(str::to_owned).collect()
 }
 
 #[test]
@@ -90,7 +91,7 @@ fn each_failure_has_its_own_line_until_the_same_thing_works() {
     let dir = tempfile::tempdir().unwrap();
     for (nr, cause) in CAUSES.iter().enumerate() {
         let mut app = connected(dir.path(), NOBODY);
-        app.error_banner = Some(NOTICE.into());
+        app.notices.add(Topic::Files, NOTICE);
         let other = &CAUSES[(nr + 1) % CAUSES.len()];
         answer(&mut app, cause, Err("The lift is stuck."));
         answer(&mut app, other, Err("The lift is stuck."));
@@ -171,7 +172,7 @@ async fn a_start_without_a_network_still_tells_about_the_open_work_day() {
     app.now = Zone::utc().local(monday);
     app.current_date = app.now.date();
     app.midnight = crate::app::MidnightState::after_startup(app.current_date, stores.split_days);
-    app.error_banner = stores.banner;
+    app.notices = stores.notices;
     app.harvest_user_id = None;
     run(&mut app, Message::LoadProfile).await;
     let shown = lines(&app);
@@ -193,7 +194,7 @@ async fn a_day_that_loads_takes_the_error_of_the_night_away() {
     is_online.store(true, Ordering::SeqCst);
     run(&mut app, Message::TrayToggle).await;
     assert_eq!(app.entries.len(), 1);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// The history says itself what is wrong with it, once.
@@ -204,9 +205,9 @@ fn the_overtime_page_does_not_repeat_the_notice_about_the_history() {
     let mut app = connected(dir.path(), NOBODY);
     let notice = app.history_notice().unwrap();
     for _ in 0..2 {
-        let answer = StatsMsg::Loaded(Err(notice.to_owned()));
+        let answer = StatsMsg::Loaded(Err(YearError::NoHistory(notice)));
         drop(app.update(Message::Stats(answer)));
-        assert_eq!(app.error_banner.as_deref(), Some(notice));
+        assert_eq!(app.notices.text().as_deref(), Some(notice));
     }
 }
 
@@ -215,7 +216,7 @@ fn the_overtime_page_does_not_repeat_the_notice_about_the_history() {
 fn a_change_that_is_refused_keeps_the_other_lines() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
-    app.error_banner = Some(NOTICE.into());
+    app.notices.add(Topic::Files, NOTICE);
     drop(app.update(Message::WorkDay(WorkDayMsg::EditStart)));
     drop(app.update(Message::WorkDay(WorkDayMsg::StartInputChanged("x".into()))));
     drop(app.update(Message::WorkDay(WorkDayMsg::EditSave)));
@@ -285,7 +286,7 @@ async fn a_start_without_a_network_recovers_with_the_clock() {
     }
     assert_eq!(asked_for_user(&log), 4, "until it is known");
     assert_eq!((app.harvest_user_id, app.entries.len()), (Some(1), 1));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[tokio::test]
@@ -297,7 +298,7 @@ async fn a_start_without_a_network_recovers_when_the_window_is_opened() {
         is_online.store(true, Ordering::SeqCst);
         run(&mut app, Message::TrayToggle).await;
         assert_eq!((app.harvest_user_id, app.entries.len()), (Some(1), 1));
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
     }
 }
 
@@ -306,7 +307,8 @@ async fn a_start_without_a_network_recovers_when_the_window_is_opened() {
 async fn there_is_a_gap_between_the_lines() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
-    app.error_banner = Some(format!("{NOTICE}\nThe cake is a lie."));
+    app.notices.add(Topic::Files, NOTICE);
+    app.notices.add(Topic::Files, "The cake is a lie.");
     let texts = texts_in(app.view(iced::window::Id::unique()), 520.0).await;
     let place = |wanted: &str| texts.iter().find(|(text, _)| text == wanted).unwrap().1;
     let (first, second) = (place(NOTICE), place("The cake is a lie."));
@@ -320,13 +322,13 @@ async fn a_closed_line_does_not_come_back_with_the_clock() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, log, _) = started_offline(dir.path()).await;
     app.settings.first_work_day = Date::new(2025, 1, 1);
-    let line = lines(&app)[0].to_owned();
+    let line = lines(&app)[0].clone();
     click(&mut app, "\u{d7}").await;
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     for minute in 1..10 {
         app.clock = at(NOON + minute * 60);
         run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
-        assert_eq!(app.error_banner, None, "minute {minute}");
+        assert_eq!(app.notices.text(), None, "minute {minute}");
     }
     assert_eq!(asked_for_user(&log), 10, "it is asked for all the same");
 
@@ -338,9 +340,9 @@ async fn a_closed_line_does_not_come_back_with_the_clock() {
         let name = format!("{action:?}");
         app.window_id = None;
         run(&mut app, action).await;
-        assert_eq!(lines(&app), [&line], "{name}");
+        assert_eq!(lines(&app), std::slice::from_ref(&line), "{name}");
         click(&mut app, "\u{d7}").await;
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
     }
 }
 
@@ -354,13 +356,32 @@ async fn a_closed_line_comes_back_with_another_cause_or_after_a_success() {
         answer(&mut app, cause, Err("The lift is stuck."));
         click(&mut app, "\u{d7}").await;
         answer(&mut app, cause, Err("The lift is stuck."));
-        assert_eq!(app.error_banner, None, "{}", cause.0);
+        assert_eq!(app.notices.text(), None, "{}", cause.0);
         answer(&mut app, cause, Err("The cake is a lie."));
         assert_eq!(lines(&app), [line("The cake is a lie.")]);
         answer(&mut app, cause, Ok(()));
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
         answer(&mut app, cause, Err("The lift is stuck."));
         assert_eq!(lines(&app), [line("The lift is stuck.")]);
+    }
+}
+
+/// Both stay closed: what was read once is not said again by the clock.
+#[tokio::test]
+async fn another_failure_of_the_same_thing_shows_although_one_is_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    for cause in &CAUSES[..2] {
+        let mut app = connected(dir.path(), NOBODY);
+        app.settings.first_work_day = Date::new(2025, 1, 1);
+        answer(&mut app, cause, Err("The lift is stuck."));
+        click(&mut app, "\u{d7}").await;
+        answer(&mut app, cause, Err("The cake is a lie."));
+        assert_eq!(lines(&app), [format!("{}The cake is a lie.", cause.0)]);
+        click(&mut app, "\u{d7}").await;
+        for text in ["The lift is stuck.", "The cake is a lie."] {
+            answer(&mut app, cause, Err(text));
+            assert_eq!(app.notices.text(), None, "{}{text}", cause.0);
+        }
     }
 }
 
@@ -375,7 +396,7 @@ async fn a_closed_line_about_something_the_user_does_comes_back_each_time() {
             answer(&mut app, cause, Err("The lift is stuck."));
             assert_eq!(lines(&app), [format!("{}The lift is stuck.", cause.0)]);
             click(&mut app, "\u{d7}").await;
-            assert_eq!(app.error_banner, None);
+            assert_eq!(app.notices.text(), None);
         }
     }
 }
@@ -401,7 +422,7 @@ fn asked_for_day(log: &Log) -> usize {
 async fn a_day_that_did_not_load_recovers_with_the_clock() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, log, is_online) = day_not_loaded(dir.path()).await;
-    let is_of_day = |line: &&str| line.starts_with("Could not load the day: ");
+    let is_of_day = |line: &String| line.starts_with("Could not load the day: ");
     assert!(lines(&app).iter().any(is_of_day));
     for second in [30, 60, 90, 120] {
         app.clock = at(NOON + second);

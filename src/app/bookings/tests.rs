@@ -8,6 +8,7 @@ use super::super::{
     Clock, EntryMsg, NavMsg, ProjectTrackingMsg, SaveError, SettingsMsg, VacationMsg, WorkDayMsg,
 };
 use super::*;
+use crate::app::Topic;
 use easy_harvest_core::budget_split::ManagedBudget;
 use easy_harvest_core::models::TimeEntry;
 use iced::{Rectangle, Size, window};
@@ -485,9 +486,9 @@ async fn an_unreadable_month_is_told_when_its_day_is_opened() {
     let folder = dir.path().join("work_days");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("2026-05.json"), "cake").unwrap();
-    app.error_banner = Some("an older problem".into());
+    app.notices.add(Topic::Files, "an older problem");
     drop(start(&mut app, BookingsMsg::DayOpened(d(5, 29))));
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(!banner.contains("older"), "{banner}");
     assert_eq!(
         (app.work_day_store.year, app.work_day_store.month),
@@ -539,7 +540,7 @@ async fn a_project_that_fails_is_named_and_the_others_are_shown() {
     for private in ["127.0.0.1", "project_id", "busy"] {
         assert!(!failure.contains(private), "{failure}");
     }
-    assert!(!app.is_loading(&Page::Bookings) && app.error_banner.is_none());
+    assert!(!app.is_loading(&Page::Bookings) && app.notices.text().is_none());
 
     // It is asked for again with the button.
     while !app.bookings.failed().is_empty() {
@@ -662,7 +663,7 @@ async fn an_unknown_user_is_asked_for_first() {
     app.harvest_user_id = None;
     act(&mut app, BookingsMsg::ProjectChosen(CHAMBER)).await;
     assert_eq!(paths(&log), ["/users/me"]);
-    assert!(!app.is_loading(&Page::Bookings) && app.error_banner.is_some());
+    assert!(!app.is_loading(&Page::Bookings) && app.notices.text().is_some());
     assert_eq!(app.bookings.load(), Load::NotLoaded);
 }
 

@@ -31,7 +31,7 @@ pub(super) async fn first_computer() -> tempfile::TempDir {
 /// Everything a start loads and calculates.
 async fn use_all_day(app: &mut EasyHarvest) {
     run(app, Message::LoadProfile).await;
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 pub(super) const SETTINGS: &str = "settings.json";
@@ -97,7 +97,7 @@ async fn a_folder_that_is_set_up_asks_nothing() {
     send(&mut app, SetupMsg::Next).await;
     assert_eq!((step(&app).0, &app.page), (None, &Page::Day));
     assert_first_computer(&app);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     assert_eq!(files(first.path()), before);
 }
 

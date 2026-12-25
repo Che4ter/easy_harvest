@@ -21,7 +21,7 @@ use tracing_subscriber::{Layer, fmt, registry};
 /// bug report, and the files stay small because the app logs little.
 pub(crate) const LOG_FILES_KEPT: usize = 14;
 
-/// The notice `error_banner` shows when the log folder is inside the data folder.
+/// The line the red banner shows when the log folder is inside the data folder.
 pub(crate) const LOGGING_OFF_NOTICE: &str =
     "Logging is off: the log folder is inside the data folder.";
 

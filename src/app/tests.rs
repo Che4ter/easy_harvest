@@ -741,7 +741,7 @@ fn an_answer_to_a_replaced_request_for_the_assignments_is_dropped() {
 // ── EditSave rejects break outside work-day envelope ──────────────────
 
 /// `EditSave` must reject a break whose start time falls before the work
-/// day's `start_time` and set `error_banner` instead of saving.
+/// day's `start_time` and say so in the banner instead of saving.
 #[test]
 fn work_day_break_outside_envelope_rejected() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -759,8 +759,8 @@ fn work_day_break_outside_envelope_rejected() {
     drop(app.update_work_day(WorkDayMsg::EditSave));
 
     assert!(
-        app.error_banner.is_some(),
-        "EditSave must set error_banner when a break starts before the work day start_time"
+        app.notices.text().is_some(),
+        "EditSave must say so in the banner when a break starts before the work day start_time"
     );
 }
 
@@ -1309,13 +1309,13 @@ fn first_work_day_detected_none_leaves_member_unset_without_error() {
 
     assert_eq!(app.team_settings.member(7).unwrap().first_work_day, None);
     assert!(
-        app.error_banner.is_none(),
+        app.notices.text().is_none(),
         "no entries yet is expected, not an error"
     );
 }
 
 #[test]
-fn first_work_day_detected_err_sets_error_banner() {
+fn first_work_day_detected_err_is_told() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(7, "Alex"));
@@ -1323,7 +1323,7 @@ fn first_work_day_detected_err_sets_error_banner() {
     drop(app.update_team(TeamMsg::FirstWorkDayDetected(7, Err("boom".into()))));
 
     assert_eq!(app.team_settings.member(7).unwrap().first_work_day, None);
-    assert!(app.error_banner.is_some());
+    assert!(app.notices.text().is_some());
 }
 
 #[test]
@@ -1521,7 +1521,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     assert!(app.vacation.form.is_none());
 }
 
-// `ImpersonationExit` clears `error_banner`, so the delegation must happen
+// `ImpersonationExit` clears the banner, so the delegation must happen
 // *before* `save_team_or_warn()` — otherwise removing the impersonated member
 // while the team file cannot be written silently swallows the save error.
 #[test]
@@ -1537,7 +1537,7 @@ fn remove_impersonated_member_keeps_save_failure_banner() {
 
     assert_eq!(app.impersonating, None, "the exit still runs");
     assert!(
-        app.error_banner.is_some(),
+        app.notices.text().is_some(),
         "a failed team-settings save must stay visible, not be wiped by the impersonation exit"
     );
 }
@@ -1931,7 +1931,7 @@ fn adj_submit_rolls_back_on_save_failure() {
         app.team.adjustment_forms.contains_key(&9),
         "the form must stay open on a failed save instead of silently closing"
     );
-    assert!(app.error_banner.is_some());
+    assert!(app.notices.text().is_some());
 }
 
 /// Same rollback guarantee for `AdjDelete`: a failed save must restore the
@@ -1970,7 +1970,7 @@ fn adj_delete_rolls_back_on_save_failure() {
         1,
         "the removed adjustment must be restored when the save fails"
     );
-    assert!(app.error_banner.is_some());
+    assert!(app.notices.text().is_some());
 }
 
 // ── Task 6: Page::Team / Message::Team routing, dispatch, startup sync ───────
@@ -2180,7 +2180,7 @@ fn dismiss_survives_later_results() {
 }
 
 #[test]
-fn failed_check_keeps_previous_result_and_error_banner() {
+fn failed_check_keeps_previous_result_and_the_banner() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut app = EasyHarvest::test_instance(dir.path());
     drop(app.update_unsubmitted(UnsubmittedMsg::Loaded(Ok(one_week()))));
@@ -2188,7 +2188,7 @@ fn failed_check_keeps_previous_result_and_error_banner() {
     drop(app.update_unsubmitted(UnsubmittedMsg::Loaded(Err("boom".into()))));
 
     assert_eq!(app.unsubmitted_weeks, one_week());
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -2494,7 +2494,7 @@ fn failed_layout_save_rolls_back_and_raises_the_banner() {
     drop(app.update_project_tracking(ProjectTrackingMsg::HideCard(key)));
 
     assert!(!app.project_tracking.layout.is_hidden(key));
-    let banner = app.error_banner.as_deref().unwrap_or_default();
+    let banner = app.notices.text().unwrap_or_default();
     assert!(
         banner.starts_with("Failed to save project layout"),
         "{banner}"
@@ -2511,7 +2511,7 @@ fn managed_loaded_403_shows_manual_only() {
     assert!(app.project_tracking.managed.is_empty());
     assert!(app.project_tracking.managed_splits.is_empty());
     assert_eq!(app.project_tracking.managed_load, ManagedLoad::Loaded);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -2589,7 +2589,7 @@ fn stale_managed_loaded_ignored() {
 
     assert!(app.is_running(AccountRequest::Budgets));
     assert_eq!(app.project_tracking.managed_load, ManagedLoad::NotLoaded);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// The numbers of the requests must not start again when what is loaded is forgotten (log out,
@@ -2610,7 +2610,7 @@ fn a_late_answer_does_not_match_a_request_after_a_log_out() {
     drop(app.update(stale));
 
     assert!(app.is_running(AccountRequest::Budgets));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -2623,7 +2623,7 @@ fn managed_loaded_error_sets_banner() {
     let failed = ManagedLoad::Failed("boom".into());
     assert_eq!(app.project_tracking.managed_load, failed);
     let told = "Could not load the budgets of your projects: boom";
-    assert_eq!(app.error_banner.as_deref(), Some(told));
+    assert_eq!(app.notices.text().as_deref(), Some(told));
 }
 
 #[test]
@@ -2683,7 +2683,7 @@ fn failed_split_keeps_totals() {
             .iter()
             .any(|m| m.project_id == 42)
     );
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -2808,7 +2808,7 @@ fn drag_drop_reorders_and_saves() {
         Tracked::<ProjectTrackingLayout>::load(dir.path()).0.order,
         expected
     );
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -3093,7 +3093,7 @@ mod token_storage {
 
         connect(&mut app);
 
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
         assert_eq!(app.token_notice, None);
         assert_eq!(store.stored().as_deref(), Some("secret-token"));
         assert!(app.client.is_some());
@@ -3111,7 +3111,7 @@ mod token_storage {
 
         assert_eq!(store.stored(), None);
         assert!(!legacy_file_path(dir.path()).exists());
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
     }
 
     #[test]
@@ -3128,7 +3128,7 @@ mod token_storage {
             "notice: {notice:?}"
         );
         assert!(notice.contains("store locked"), "notice: {notice:?}");
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
     }
 
     #[test]
@@ -3552,7 +3552,8 @@ fn template_move_save_failure_is_reported() {
     app.settings.data_dir = blocker;
     drop(app.update(Message::Settings(SettingsMsg::TemplateMoveDown(0))));
     assert!(
-        app.error_banner
+        app.notices
+            .text()
             .as_deref()
             .is_some_and(|e| e.contains("template"))
     );
@@ -3649,7 +3650,7 @@ fn month_change_with_corrupt_file_sets_one_banner_naming_the_backup() {
     let dir = tempfile::tempdir().unwrap();
     write_corrupt_month(dir.path(), "2025-02.json");
     let mut app = EasyHarvest::test_instance(dir.path());
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 
     app.current_date = Date::new(2025, 2, 3).unwrap();
     app.maybe_reload_work_day_store();
@@ -3657,7 +3658,7 @@ fn month_change_with_corrupt_file_sets_one_banner_naming_the_backup() {
     let backup = dir.path().join("work_days").join("2025-02.json.corrupt");
     assert!(backup.exists());
     assert_eq!(
-        app.error_banner,
+        app.notices.text(),
         Some(format!(
             "Some saved data could not be read and was reset. Backups: {}",
             backup.display()
@@ -3671,7 +3672,7 @@ fn month_change_to_missing_month_sets_no_banner() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.current_date = Date::new(2025, 3, 3).unwrap();
     app.maybe_reload_work_day_store();
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 const CORRUPT_PREFIX: &str = "Some saved data could not be read and was reset. Backups: ";
@@ -3681,10 +3682,10 @@ fn month_change_appends_the_corrupt_banner_to_an_existing_one() {
     let dir = tempfile::tempdir().unwrap();
     write_corrupt_month(dir.path(), "2025-02.json");
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.error_banner = Some("earlier".to_owned());
+    app.notices.add(Topic::Files, "earlier");
     app.current_date = Date::new(2025, 2, 3).unwrap();
     app.maybe_reload_work_day_store();
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(
         banner.starts_with(&format!("earlier\n{CORRUPT_PREFIX}")),
         "{banner}"
@@ -3699,7 +3700,7 @@ fn data_folder_change_with_corrupt_file_sets_the_banner() {
     let mut app = EasyHarvest::test_instance(old.path());
     app.reload_stores_from(new.path());
     assert_eq!(
-        app.error_banner,
+        app.notices.text(),
         Some(format!(
             "{CORRUPT_PREFIX}{}",
             new.path().join("favorites.json.corrupt").display()
@@ -3714,7 +3715,7 @@ fn data_folder_change_reports_a_corrupt_project_tracking_layout() {
     std::fs::write(new.path().join("project_tracking_layout.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(old.path());
     app.reload_stores_from(new.path());
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(
         banner.contains("project_tracking_layout.json.corrupt"),
         "{banner}"
@@ -3727,10 +3728,11 @@ fn data_folder_change_appends_the_corrupt_banner_after_a_migration_banner() {
     let new = tempfile::tempdir().unwrap();
     std::fs::write(new.path().join("templates.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(old.path());
-    app.error_banner = Some("Data folder migration: x".to_owned());
+    app.notices
+        .add(Topic::DataFolder, "Data folder migration: x");
     app.reload_stores_from(new.path());
     assert_eq!(
-        app.error_banner,
+        app.notices.text(),
         Some(format!(
             "Data folder migration: x\n{CORRUPT_PREFIX}{}",
             new.path().join("templates.json.corrupt").display()
@@ -3743,9 +3745,9 @@ fn data_folder_change_with_clean_files_leaves_the_banner_alone() {
     let old = tempfile::tempdir().unwrap();
     let new = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(old.path());
-    app.error_banner = Some("keep".to_owned());
+    app.notices.add(Topic::Files, "keep");
     app.reload_stores_from(new.path());
-    assert_eq!(app.error_banner.as_deref(), Some("keep"));
+    assert_eq!(app.notices.text().as_deref(), Some("keep"));
 }
 
 #[test]
@@ -3757,7 +3759,7 @@ fn disconnect_reports_a_corrupt_budgets_file() {
         "t",
     ));
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
     assert!(banner.contains("project_budgets.json.corrupt"), "{banner}");
 }
@@ -3773,7 +3775,7 @@ fn disconnect_keeps_a_settings_save_error_beside_the_corrupt_report() {
         "t",
     ));
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(banner.contains("Failed to save settings"), "{banner}");
     assert!(banner.contains("project_budgets.json.corrupt"), "{banner}");
 }
@@ -3787,7 +3789,7 @@ fn disconnect_with_a_failing_settings_save_shows_the_save_error() {
         "t",
     ));
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(banner.contains("Failed to save settings"), "{banner}");
 }
 
@@ -3795,7 +3797,7 @@ fn disconnect_with_a_failing_settings_save_shows_the_save_error() {
 fn startup_reports_a_corrupt_project_tracking_layout() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_tracking_layout.json"), b"not json").unwrap();
-    let banner = startup(dir.path()).banner.unwrap();
+    let banner = startup(dir.path()).notices.text().unwrap();
     assert!(
         banner.contains("project_tracking_layout.json.corrupt"),
         "{banner}"
@@ -3816,7 +3818,7 @@ fn disconnect_reports_a_corrupt_project_tracking_layout() {
         "t",
     ));
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(
         banner.contains("project_tracking_layout.json.corrupt"),
         "{banner}"
@@ -3830,7 +3832,7 @@ fn disconnect_keeps_the_removal_error_out_of_the_corrupt_banner() {
     let mut app = EasyHarvest::test_instance(dir.path());
     app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::broken());
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
     assert!(!banner.contains("could not be removed"), "{banner}");
     let notice = app.token_notice.unwrap();
@@ -3904,7 +3906,7 @@ fn startup_settings_show_the_os_autostart_state() {
 fn startup_with_one_corrupt_file_gives_one_banner_naming_its_backup() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("favorites.json"), b"not json").unwrap();
-    let banner = startup(dir.path()).banner;
+    let banner = startup(dir.path()).notices.text();
     let backup = dir.path().join("favorites.json.corrupt");
     assert!(backup.exists());
     assert_eq!(
@@ -3919,7 +3921,7 @@ fn startup_with_one_corrupt_file_gives_one_banner_naming_its_backup() {
 #[test]
 fn startup_with_nothing_saved_gives_no_banner() {
     let dir = tempfile::tempdir().unwrap();
-    assert_eq!(startup(dir.path()).banner, None);
+    assert_eq!(startup(dir.path()).notices.text(), None);
 }
 
 #[test]
@@ -3927,7 +3929,7 @@ fn startup_with_two_corrupt_files_gives_one_banner_listing_both() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("settings.json"), b"not json").unwrap();
     write_corrupt_month(dir.path(), "2026-04.json");
-    let banner = startup(dir.path()).banner.unwrap();
+    let banner = startup(dir.path()).notices.text().unwrap();
     let settings = dir.path().join("settings.json.corrupt");
     let month = dir.path().join("work_days").join("2026-04.json.corrupt");
     assert_eq!(
@@ -3951,8 +3953,9 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
         data_dir: dir.path().to_path_buf(),
     };
     let now = Timestamp::from_unix_seconds(1_775_822_400).unwrap();
-    let banner =
-        load_startup_stores(&bootstrap, Some(report.into()), (now, &Zone::utc()), false).banner;
+    let banner = load_startup_stores(&bootstrap, Some(report.into()), (now, &Zone::utc()), false)
+        .notices
+        .text();
     assert_eq!(
         banner,
         Some(format!(
@@ -4066,19 +4069,17 @@ fn report_logs_a_store_error_at_error_level_with_the_path() {
 
 #[test]
 fn join_notices_keeps_both_texts() {
-    assert_eq!(super::join_notices(None, None), None);
-    assert_eq!(
-        super::join_notices(None, Some("off")),
-        Some("off".to_owned())
-    );
-    assert_eq!(
-        super::join_notices(Some("a".to_owned()), None),
-        Some("a".to_owned())
-    );
-    assert_eq!(
-        super::join_notices(Some("a".to_owned()), Some("b")),
-        Some("a b".to_owned())
-    );
+    let joined = |banner: Option<&str>, logging| {
+        let mut notices = super::Notices::default();
+        if let Some(line) = banner {
+            notices.add(Topic::Files, line);
+        }
+        super::join_notices(notices, logging).text()
+    };
+    assert_eq!(joined(None, None), None);
+    assert_eq!(joined(None, Some("off")), Some("off".to_owned()));
+    assert_eq!(joined(Some("a"), None), Some("a".to_owned()));
+    assert_eq!(joined(Some("a"), Some("b")), Some("a b".to_owned()));
 }
 
 /// 2025-01-14 23:59:59 UTC, one second before midnight on the test day.
@@ -4711,11 +4712,11 @@ fn transition_refuses_to_write_an_unreadable_month() {
     app.maybe_reload_work_day_store();
     let work_days = dir.path().join("work_days");
     std::fs::create_dir_all(work_days.join("2025-01.json")).unwrap();
-    app.error_banner = Some("earlier notice".into());
+    app.notices.add(Topic::Files, "earlier notice");
 
     drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
 
-    let banner = app.error_banner.clone().unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(banner.contains("earlier notice"), "{banner}");
     assert!(
         banner.contains("Failed to save work day: not saving 2025-01"),
@@ -5057,7 +5058,7 @@ fn a_two_digit_year_is_refused_everywhere() {
         .insert(9, "1.5.25".to_owned());
     drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(9))));
     let told = format!("The day was not saved: {text}");
-    assert_eq!(app.error_banner, Some(told));
+    assert_eq!(app.notices.text(), Some(told));
 }
 
 #[test]

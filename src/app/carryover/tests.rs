@@ -211,7 +211,7 @@ async fn a_change_in_july_of_last_year_leaves_a_balance_of_zero() {
         let copied = &old_field(&app, who)[&2025];
         assert!((copied.holiday_hours - 10.0 * 6.56).abs() < 1e-6);
     }
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     // The page shows the same.
     app.overtime_year = 2024;
     run(&mut app, Message::Stats(StatsMsg::Refresh)).await;
@@ -363,7 +363,7 @@ async fn a_failure_is_said_once_per_person_and_once_for_the_team() {
         assert_eq!(jobs.units(), 3, "the next start tries again");
         finish(&mut app, jobs).await;
     }
-    let banner = app.error_banner.clone().unwrap();
+    let banner = app.notices.text().unwrap();
     let lines: Vec<_> = banner.lines().collect();
     assert_eq!(lines.len(), 2, "{banner}");
     assert!(
@@ -652,7 +652,7 @@ fn after_a_failed_job_a_note_stays_as_long_as_a_result_is_wrong() {
             Err("offline".into()),
         )));
         drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
         assert_eq!(app.carryover_note(who), OLD);
         drop(app.start_carryover_job(who));
         let years = BTreeMap::from([(2025, result(1.0, 1.0))]);

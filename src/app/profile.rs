@@ -460,10 +460,10 @@ mod tests {
             }
             Person::Member(id) => {
                 app.team.first_work_day_inputs.insert(id, day.into());
-                app.error_banner = None;
+                app.notices.clear();
                 drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(id))));
                 let start = app.team_settings.members[0].first_work_day;
-                let line = app.error_banner.clone();
+                let line = app.notices.text();
                 let what = "The day was not saved: ";
                 (line.map(|line| line.replace(what, "")), start)
             }

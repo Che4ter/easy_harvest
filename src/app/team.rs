@@ -5,6 +5,7 @@ use super::{
     EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page, Person,
     Task, YearBalance,
 };
+use crate::app::Topic;
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::team::TeamMember;
@@ -139,7 +140,7 @@ impl EasyHarvest {
     /// diverged from disk) can check it.
     pub(super) fn save_team_or_warn(&mut self) -> bool {
         let saved = self.save_team();
-        self.note_outcome("Failed to save team settings", &saved);
+        self.note_outcome(Topic::TeamSettings, "Failed to save team settings", &saved);
         if saved.is_ok() {
             self.reread_history_if_changed_outside();
         }
@@ -310,7 +311,7 @@ impl EasyHarvest {
             overtime_adjustments: OvertimeAdjustmentStore::default(),
         });
         let saved = self.save_team();
-        self.note_outcome("Failed to save team roster", &saved);
+        self.note_outcome(Topic::TeamRoster, "Failed to save team roster", &saved);
         if saved.is_err() {
             self.team_settings
                 .members
@@ -339,7 +340,7 @@ impl EasyHarvest {
         // `self.impersonating` and never reads the roster, so running it
         // here — after the member is gone, before the save — is safe. It
         // must run *before* `save_team_or_warn`, because it clears
-        // `error_banner` and would otherwise swallow a save failure.
+        // the banner and would otherwise swallow a save failure.
         let exit =
             (self.impersonating == Some(id)).then(|| self.update_team(TeamMsg::ImpersonationExit));
         // The history last: a member who comes back because this failed keeps all changes.
@@ -365,13 +366,18 @@ impl EasyHarvest {
     /// Changes whose data is shown, the member's or with `None` the lead's own: closes what was
     /// open for the other person, drops what was loaded and loads it again.
     fn show_data_of(&mut self, member: Option<i64>) -> Task<Message> {
+        self.clear_banner();
+        self.load_data_of(member)
+    }
+
+    /// [`Self::show_data_of`] that keeps the lines of the banner.
+    fn load_data_of(&mut self, member: Option<i64>) -> Task<Message> {
         self.impersonating = member;
         self.recompute_expected_hours();
         self.entry_form = None;
         self.pending_delete = None;
         self.overtime_adj_form = None;
         self.vacation.form = None;
-        self.clear_banner();
         self.entries.clear();
         self.year_balance = None;
         self.month_summaries = None;
@@ -402,7 +408,7 @@ impl EasyHarvest {
                     .map_or_default(Date::swiss)
             });
         let parsed = parse_start_day(&raw, self.now.date());
-        self.note_outcome("The day was not saved", &parsed);
+        self.note_outcome(Topic::MemberStartDay, "The day was not saved", &parsed);
         let Ok(parsed) = parsed else {
             return Task::none();
         };
@@ -419,7 +425,11 @@ impl EasyHarvest {
         id: i64,
         result: &Result<Option<Date>, String>,
     ) -> Task<Message> {
-        self.note_outcome("Auto-detect first work day failed", result);
+        self.note_outcome(
+            Topic::FirstWorkDayDetection,
+            "Auto-detect first work day failed",
+            result,
+        );
         match *result {
             Ok(Some(date)) if self.is_still_in_team(Person::Member(id)) => {
                 let member = self.team_settings.member(id);

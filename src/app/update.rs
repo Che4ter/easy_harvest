@@ -3,6 +3,7 @@ use super::{
     AccountRequest, AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError,
     Message, Page, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
 };
+use crate::app::Topic;
 
 // ── Date picker state ───────────────────────────────────────────────────────
 
@@ -237,7 +238,7 @@ impl EasyHarvest {
 
     /// Stores the user and starts the page load plus the background carryover jobs, unsubmitted check, company and budget loads.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
-        self.note_repeated("Could not load user profile", &result);
+        self.note_repeated(Topic::Profile, "Could not load user profile", &result);
         match result {
             Ok(info) => {
                 let known = self.harvest_user_id == Some(info.id);

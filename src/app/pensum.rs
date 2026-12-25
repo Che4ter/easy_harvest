@@ -19,11 +19,8 @@ use old_fields::{changed_outside, old_share};
 pub(super) use other_computers::Arrived;
 
 use super::profile::percentage_text;
-use super::startup::{append_banner_once, remove_banner_lines};
 use super::stores::save_store;
-use super::{
-    CorrectionStep, EasyHarvest, Group, Message, Page, Person, SetupStep, Task, append_banner,
-};
+use super::{CorrectionStep, EasyHarvest, Group, Message, Page, Person, SetupStep, Task, Topic};
 use easy_harvest_core::pensum::{Percentage, StaleBooking};
 use easy_harvest_core::state::pensum_history::{PensumHistory, PersonPensum};
 use easy_harvest_core::time::Date;
@@ -64,10 +61,6 @@ const HISTORY_MISSING_HERE: &str = history_missing!();
 const HISTORY_UNUSABLE: &str = with_way_out!(history_unusable!());
 /// The same when the file is not there, although this folder had one.
 const HISTORY_MISSING: &str = with_way_out!(history_missing!());
-
-fn is_history_notice(line: &str) -> bool {
-    line == HISTORY_UNUSABLE || line == HISTORY_MISSING
-}
 
 /// How the line begins that says why no new history was started.
 const NOT_STARTED: &str = "No new pensum history was started, because its file cannot be written: ";
@@ -173,15 +166,15 @@ impl EasyHarvest {
         matches!(self.pensum.history, Err(HistoryProblem::Missing))
     }
 
-    /// The problems the banner shows. The setup says itself what is wrong with the history.
-    pub(super) fn banner_text(&self) -> Option<String> {
-        let banner = self.error_banner.as_deref()?;
+    /// Which lines the banner shows. The setup says itself what is wrong with the history.
+    pub(super) fn shows_in_banner(&self) -> impl Fn(Topic) -> bool + use<> {
         let is_in_step = self.page == Page::Settings && self.setup.step == Some(SetupStep::Work);
-        let lines = banner.lines();
-        let shown: Vec<_> = lines
-            .filter(|&line| !(is_in_step && is_history_notice(line)))
-            .collect();
-        (!shown.is_empty()).then(|| shown.join("\n"))
+        move |topic| !(is_in_step && topic == Topic::History)
+    }
+
+    /// The problems the banner shows.
+    pub(super) fn banner_text(&self) -> Option<String> {
+        self.notices.text_where(self.shows_in_banner())
     }
 
     /// Whether carryovers can be changed: that needs the history and real settings.
@@ -225,7 +218,7 @@ impl EasyHarvest {
         let (mut next, followers) = self.changed_history(change)?;
         let history = self.pensum.history.as_ref();
         if history.is_ok_and(|history| *next != **history) {
-            save_store(&mut next, &self.settings.data_dir, &mut self.error_banner)?;
+            save_store(&mut next, &self.settings.data_dir, &mut self.notices)?;
             self.pensum.history = Ok(next);
             self.pensum.in_file = true;
         }
@@ -327,12 +320,15 @@ impl EasyHarvest {
 
     /// Adds an error to the error banner; returns whether there was none.
     pub(super) fn warn_history_not_saved(&mut self, saved: Result<(), HistorySaveError>) -> bool {
-        let text = match saved {
+        let (topic, text) = match saved {
             Ok(()) => return true,
-            Err(e @ HistorySaveError::Unusable(_)) => e.to_string(),
-            Err(e) => format!("Failed to save the pensum history: {e}"),
+            Err(e @ HistorySaveError::Unusable(_)) => (Topic::History, e.to_string()),
+            Err(e) => (
+                Topic::HistorySave,
+                format!("Failed to save the pensum history: {e}"),
+            ),
         };
-        append_banner_once(&mut self.error_banner, &text);
+        self.notices.add_once(topic, text);
         false
     }
 
@@ -413,7 +409,7 @@ impl EasyHarvest {
     /// Uses the history just loaded with `change`, or says that it cannot be used.
     fn use_loaded_history(&mut self, change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>)) {
         if let Some(banner) = self.pensum.banner() {
-            append_banner_once(&mut self.error_banner, banner);
+            self.notices.add_once(Topic::History, banner);
         }
         self.bring_pensum_up_to_date(change);
         self.fill_profile_form();
@@ -472,9 +468,8 @@ impl EasyHarvest {
     /// Removes the lines about a history that cannot be used; what the user tries next says it
     /// again if it is still so.
     fn clear_history_banner(&mut self) {
-        remove_banner_lines(&mut self.error_banner, |line| {
-            is_history_notice(line) || line.starts_with(NOT_STARTED)
-        });
+        self.notices.remove(Topic::History);
+        self.notices.remove(Topic::HistoryNotStarted);
     }
 
     /// The one place that may replace a history file that cannot be used: the user asked for
@@ -493,13 +488,9 @@ impl EasyHarvest {
                 &self.team_settings,
             );
         }
-        if let Err(e) = save_store(
-            &mut history,
-            &self.settings.data_dir,
-            &mut self.error_banner,
-        ) {
-            append_banner(
-                &mut self.error_banner,
+        if let Err(e) = save_store(&mut history, &self.settings.data_dir, &mut self.notices) {
+            self.notices.add(
+                Topic::HistoryNotStarted,
                 format!("{NOT_STARTED}{}", super::report(&e)),
             );
             return;

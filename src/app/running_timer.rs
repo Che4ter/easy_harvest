@@ -169,6 +169,6 @@ mod tests {
         let failed = found(&app, Err("x".into()));
         drop(app.update(failed));
         assert_eq!(app.running_since, None);
-        assert_eq!(app.error_banner, None, "a failed lookup shows no banner");
+        assert_eq!(app.notices.text(), None, "a failed lookup shows no banner");
     }
 }

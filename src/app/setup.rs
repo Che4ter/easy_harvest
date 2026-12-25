@@ -19,7 +19,7 @@ use super::pensum::AdjustmentsFile;
 use super::startup::StartupStores;
 use super::{
     AssignmentsLoad, BootstrapConfig, EasyHarvest, EntryMsg, Message, MidnightState, Page,
-    PensumMsg, SettingsMsg, Task, UnsubmittedMsg, WorkDayMsg, append_banner, load_startup_stores,
+    PensumMsg, SettingsMsg, Task, UnsubmittedMsg, WorkDayMsg, load_startup_stores,
 };
 use look::{GoOn, Look};
 use preview::PreviewInputs;
@@ -511,9 +511,7 @@ impl EasyHarvest {
         self.show_projects_year(today.year());
         let address = self.settings.harvest_web_address.clone();
         self.settings_form.web_address_input = address.unwrap_or_default();
-        if let Some(banner) = stores.banner {
-            append_banner(&mut self.error_banner, banner);
-        }
+        self.notices.append(stores.notices);
     }
 
     /// What the setup needs once the user is known: the tasks, and the web address, which only an

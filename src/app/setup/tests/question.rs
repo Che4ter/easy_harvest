@@ -4,6 +4,7 @@
 
 use super::people::{assert_figures, on_the_pages};
 use super::*;
+use crate::app::Topic;
 use crate::app::pensum::tests::{json, state_of};
 use crate::app::tasks::{balance_end_for_year, calculate_year, year_balance_and_holidays};
 use crate::app::{ExtraVacationMsg, StatsMsg, VacationMsg};
@@ -72,7 +73,7 @@ pub(super) async fn on(computer: &mut Computer, dir: &Path, day: (i32, u32, u32)
     let mut app = computer.begin(dir, true);
     assert_eq!((app.setup.step, &app.page), (None, &Page::Day));
     run(&mut app, Message::LoadProfile).await;
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     app
 }
 
@@ -131,7 +132,7 @@ async fn answer(app: &mut EasyHarvest) {
 async fn finish_question(app: &mut EasyHarvest) {
     send(app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), app.setup.step), (None, None));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 fn typed(app: &EasyHarvest) -> [&str; 2] {
@@ -615,7 +616,7 @@ async fn a_save_that_fails_leaves_the_figures() {
     for msg in [SetupMsg::Back, SetupMsg::Back] {
         send(&mut app, msg).await;
     }
-    app.error_banner = None;
+    app.notices.clear();
     assert_eq!(figures(&mut app, 2026).await, before);
     assert_shown(&app, BAR).await;
 }
@@ -630,7 +631,7 @@ async fn several_bars_leave_room_for_the_page() {
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
     let error = "Could not load the bookings: Harvest does not answer.";
     let is_ready = "The update is ready. Close the form on Settings";
-    app.error_banner = Some(error.into());
+    app.notices.add(Topic::Files, error);
     app.template_form.open = true;
     crate::app::leaving::tests::download(&mut app);
     for (width, height) in [(480.0, 480.0), (520.0, 720.0)] {

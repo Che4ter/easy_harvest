@@ -1,10 +1,10 @@
 //! Members who are in the team here and were removed on another computer: a change saved for them
 //! would bring them back.
 
-use super::super::startup::append_banner_once;
 use super::super::stores::save_store;
 use super::{EasyHarvest, Message, Person, Task};
 use crate::app::AccountRequest;
+use crate::app::Topic;
 use easy_harvest_store::StoreError;
 
 impl EasyHarvest {
@@ -35,7 +35,7 @@ impl EasyHarvest {
     fn warn_member_removed(&mut self, name: &str) {
         let line =
             format!("{name} was removed on another computer, so nothing was changed for them.");
-        append_banner_once(&mut self.error_banner, &line);
+        self.notices.add_once(Topic::MemberRemoved, line);
     }
 
     /// Takes over what other computers wrote into the team file. Returns whether it could be read.
@@ -57,7 +57,7 @@ impl EasyHarvest {
         save_store(
             &mut self.team_settings,
             &self.settings.data_dir,
-            &mut self.error_banner,
+            &mut self.notices,
         )?;
         self.forget_removed_members(before);
         Ok(())
@@ -115,9 +115,8 @@ impl EasyHarvest {
         if viewed.is_none_or(|id| self.team_settings.member(id).is_some()) {
             return Task::none();
         }
-        let banner = self.error_banner.take();
-        let task = self.on_team_impersonation_exit();
-        self.error_banner = banner;
-        task
+        // The lines stay: they say why the member is not shown any more.
+        self.say_closed_lines_again();
+        self.load_data_of(None)
     }
 }

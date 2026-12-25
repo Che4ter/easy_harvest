@@ -2,6 +2,7 @@ use super::account::Retry;
 use super::work_day_edit::{BreakFields, apply_edit};
 use super::work_day_save::holds;
 use super::{EasyHarvest, Message, Task, UnsubmittedMsg, WorkDayEditState};
+use crate::app::Topic;
 use easy_harvest_core::state::work_day::{Break, DayEnd, Stamp, WorkDay, WorkPhase};
 use easy_harvest_core::time::{Time, UtcOffset};
 
@@ -185,11 +186,11 @@ impl EasyHarvest {
             if fits(day.phase()) {
                 change(&mut day, now.time(), offset);
                 month.set(day);
-                self.save_work_month(month);
+                self.save_work_month(month, Topic::WorkDaySave(today));
             } else if !is_as_shown {
                 self.show_work_month(month);
-                super::append_banner(
-                    &mut self.error_banner,
+                self.notices.add(
+                    Topic::WorkDayChanged,
                     "Nothing was saved: today's work day was changed on another computer. Check it and try again.".to_owned(),
                 );
             }
@@ -204,7 +205,7 @@ impl EasyHarvest {
     fn on_edit_save(&mut self) -> Task<Message> {
         let shown = self.work_day_store.get_or_default(self.current_date);
         let edited = apply_edit(&self.work_day_edit, &shown, &self.zone);
-        self.note_outcome("The work day was not saved", &edited);
+        self.note_outcome(Topic::WorkDayInput, "The work day was not saved", &edited);
         let Ok(edited) = edited else {
             return Task::none();
         };
@@ -214,14 +215,14 @@ impl EasyHarvest {
         let found = month.get_or_default(self.current_date);
         if found == shown {
             month.set(edited);
-            if self.save_work_month(month) {
+            if self.save_work_month(month, Topic::WorkDaySave(self.current_date)) {
                 self.work_day_edit = WorkDayEditState::default();
             }
         } else {
             self.show_work_month(month);
             self.work_day_edit = WorkDayEditState::open(&found);
-            super::append_banner(
-                &mut self.error_banner,
+            self.notices.add(
+                Topic::WorkDayChanged,
                 "Nothing was saved: this work day was changed on another computer. Its times are shown now; correct them and save again.".to_owned(),
             );
         }

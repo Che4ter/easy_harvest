@@ -4,8 +4,8 @@
 
 use super::listed::{Group, open_bookings};
 use super::{BTreeMap, NOT_CONNECTED, State};
+use crate::app::Topic;
 use crate::app::pensum::stale_years_of;
-use crate::app::startup::append_banner_once;
 use crate::app::{
     EasyHarvest, HarvestClient, Message, PensumMsg, Person, Task, TimeEntry, UpdateTimeEntry,
 };
@@ -137,7 +137,8 @@ impl EasyHarvest {
             return Task::none();
         };
         if self.is_installing() {
-            append_banner_once(&mut self.error_banner, crate::app::leaving::UPDATE_RUNS);
+            self.notices
+                .add_once(Topic::UpdateRuns, crate::app::leaving::UPDATE_RUNS);
             return Task::none();
         }
         let (client, user_id) = match self.own_requests(self.harvest_user_id) {
@@ -303,6 +304,6 @@ impl EasyHarvest {
         if let Some(follow_up) = self.pensum.follow_ups.get_mut(&Person::Own) {
             follow_up.stopped = Some(text.clone());
         }
-        self.leaving.note_failure(text);
+        self.leaving.note_failure(Topic::Correction, text);
     }
 }

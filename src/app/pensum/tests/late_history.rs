@@ -79,7 +79,7 @@ fn a_look_reads_a_history_that_arrived_after_the_start() {
 
             arrive(dir.path(), &history);
             look(&mut app);
-            assert_eq!(app.error_banner, None, "{way}, {name}");
+            assert_eq!(app.notices.text(), None, "{way}, {name}");
             assert_eq!(app.pensum_today(Person::Own), pct(60.0), "{way}, {name}");
             assert_eq!(app.pensum_today(SAM), pct(40.0), "{way}, {name}");
             for who in [Person::Own, SAM] {
@@ -208,7 +208,7 @@ fn a_missing_history_is_said_to_be_syncing_and_a_damaged_one_not() {
             HISTORY_UNUSABLE
         };
         assert_eq!(
-            app.error_banner.as_deref().unwrap().lines().last(),
+            app.notices.text().as_deref().unwrap().lines().last(),
             Some(shown)
         );
         let problem = app.history_problem().unwrap();
@@ -230,7 +230,7 @@ fn a_missing_history_is_said_to_be_syncing_and_a_damaged_one_not() {
         } else {
             MISSING
         };
-        let banner = app.error_banner.clone().unwrap();
+        let banner = app.notices.text().unwrap();
         assert_eq!(banner.lines().last(), Some(shown), "{way}");
         assert_eq!(
             banner.matches("pensum history").count(),
@@ -246,10 +246,10 @@ fn a_missing_history_is_said_to_be_syncing_and_a_damaged_one_not() {
 fn a_user_of_v1_13_0_gets_no_banner() {
     let dir = old_folder();
     let mut app = started(dir.path());
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     for (name, look) in LOOKS {
         look(&mut app);
-        assert_eq!(app.error_banner, None, "{name}");
+        assert_eq!(app.notices.text(), None, "{name}");
         assert!(app.has_usable_history(), "{name}");
     }
 }

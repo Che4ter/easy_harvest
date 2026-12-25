@@ -624,7 +624,7 @@ fn a_failed_booking_is_told_on_the_page_that_is_open() {
         let failure = VacationBookingError::NotBooked("Harvest did not answer.".into());
         let answer = VacationMsg::EntriesCreated(Err(failure));
         drop(app.update(Message::Vacation(answer)));
-        assert_eq!(app.error_banner.as_deref(), told);
+        assert_eq!(app.notices.text().as_deref(), told);
         let form = app.vacation.form.as_ref().unwrap();
         assert_eq!(form.error.as_deref(), Some(text));
     }

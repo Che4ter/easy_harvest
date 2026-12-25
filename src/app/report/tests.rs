@@ -31,7 +31,7 @@ fn a_banner_without_a_connection_names_no_address_and_the_log_no_user() {
         let dir = tempfile::tempdir().unwrap();
         let (app, log) = after(dir.path(), NOBODY, Page::Settings, open(page));
         let told = format!("Could not load {what}: {NOT_REACHED}");
-        let banner = app.error_banner.unwrap();
+        let banner = app.notices.text().unwrap();
         assert!(banner.lines().any(|line| line == told), "{banner}");
         assert!(log.contains("http://127.0.0.1:9/time_entries"), "{log}");
         assert!(names_refusal(&log), "the cause: {log}");
@@ -44,7 +44,7 @@ fn a_banner_without_a_connection_names_no_address_and_the_log_no_user() {
 fn the_profile_and_the_company_list_say_it_too() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = after(dir.path(), NOBODY, Page::Day, Message::LoadProfile);
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert_eq!(
         banner,
         format!("Could not load user profile: {NOT_REACHED}")
@@ -73,7 +73,7 @@ fn an_error_of_harvest_is_told_by_its_status() {
         let (url, _) = stub(move |_, _| (status, "{}".into()));
         let (app, log) = after(dir.path(), &url, Page::Settings, open(Page::Billable));
         let told = format!("Could not load the billable hours: {text}");
-        assert_eq!(app.error_banner, Some(told));
+        assert_eq!(app.notices.text(), Some(told));
         assert!(log.contains(text), "{log}");
     }
 }

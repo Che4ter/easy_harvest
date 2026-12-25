@@ -66,6 +66,7 @@ mod stats;
 mod stores;
 mod subscription;
 
+pub(crate) use banner::{Notices, Topic};
 pub(crate) use clock::Clock;
 pub use clock::system_now;
 mod tasks;
@@ -118,11 +119,10 @@ pub(crate) use setup::{FolderState, Preview, SetupStep, StartField, VacationTask
 pub(crate) use setup::{Since, TaskChoice};
 #[cfg(test)]
 use startup::StartupStores;
-pub(crate) use startup::{append_banner, append_problem_banner};
 use startup::{
     initial_settings_form, join_notices, load_credentials, load_start, load_startup_stores,
 };
-pub(crate) use stats::{OvertimeAdjustmentForm, StatsMsg};
+pub(crate) use stats::{OvertimeAdjustmentForm, StatsMsg, YearError};
 use subscription::TrayLink;
 pub(crate) use team::{TeamMsg, TeamPageState};
 pub(crate) use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
@@ -327,9 +327,9 @@ pub(crate) struct EasyHarvest {
     pub work_day_store: WorkDayStore,
     pub year_balance: Option<YearBalance>,
     pub month_summaries: Option<Vec<easy_harvest_core::stats::MonthSummary>>,
-    pub error_banner: Option<String>,
+    pub(crate) notices: Notices,
     /// Token storage problem (e.g. the token is only held for this session).
-    /// Shown above `error_banner` and kept across page changes; cleared by a
+    /// Shown above the red banner and kept across page changes; cleared by a
     /// successful token save or Disconnect.
     pub token_notice: Option<String>,
     /// The advice after a plaintext file with a token was found; stays until the user closes it.
@@ -523,7 +523,7 @@ impl EasyHarvest {
             now_stamp,
             zone,
             // They borrow `settings`, so they come before it moves in.
-            error_banner: join_notices(stores.banner, logging.check_data_dir(&settings.data_dir)),
+            notices: join_notices(stores.notices, logging.check_data_dir(&settings.data_dir)),
             settings_form: initial_settings_form(&settings, today, &logging),
             update_schedule: UpdateSchedule::new(&settings, now_stamp),
             connect: ConnectForm::new(&settings.account_id),
@@ -704,7 +704,7 @@ impl EasyHarvest {
             work_day_store,
             year_balance: None,
             month_summaries: None,
-            error_banner: None,
+            notices: Notices::default(),
             token_notice: None,
             old_token_notice: None,
             impersonating: None,

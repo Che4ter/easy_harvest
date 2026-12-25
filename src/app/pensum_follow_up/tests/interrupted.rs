@@ -508,7 +508,7 @@ async fn quitting_waits_for_the_last_booking_of_a_correction() {
         assert_eq!(app.leaving_notice(), None);
         let stopped = "The correction stopped at 10.03.2025: ";
         let is_told = |banner: String| banner.contains(stopped);
-        assert_eq!(app.error_banner.is_some_and(is_told), fault.is_some());
+        assert_eq!(app.notices.text().is_some_and(is_told), fault.is_some());
     }
 }
 
@@ -529,5 +529,5 @@ async fn no_correction_starts_while_an_update_is_installed() {
     press(&mut app).await;
     assert_eq!(sent(&log), []);
     let told = Some(crate::app::leaving::UPDATE_RUNS);
-    assert_eq!(app.error_banner.as_deref(), told);
+    assert_eq!(app.notices.text().as_deref(), told);
 }

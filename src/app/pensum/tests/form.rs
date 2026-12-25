@@ -56,7 +56,7 @@ fn a_new_change_is_saved_and_calculated() {
         // Vacation until then is at the old pensum, the day target of today at the new one.
         add(&mut app, who, " 1.8.2024 ", "62,5");
         assert!(app.pensum_form(who).is_none(), "the form closes");
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
         assert_eq!(changes(dir.path(), who), [("2024-08-01".into(), 0.625)]);
         assert_eq!(first_wrong_year(&app, who), Some(2024));
         assert!(app.is_carryover_updating(who));
@@ -242,7 +242,7 @@ fn a_failed_save_keeps_the_form_and_the_history() {
         PensumMsg::DeleteAsk(Person::Own, ListEntry::PensumChange(date)),
     );
     act(&mut app, PensumMsg::Delete(Person::Own, date));
-    assert!(app.error_banner.unwrap().contains("pensum history"));
+    assert!(app.notices.text().unwrap().contains("pensum history"));
     assert_eq!(state_of(dir.path()), before);
     assert_eq!(app.settings.work_percentage, 0.6);
     let own = app.pensum.history.as_ref().unwrap().own.clone();

@@ -101,7 +101,8 @@ async fn gallery_notices() {
     let mut app = connected(dir.path(), NOBODY);
     app.token_notice = Some("The store is locked.".into());
     app.old_token_notice = Some("Create a new token.".into());
-    app.error_banner = Some("The entry was not saved.".into());
+    app.notices
+        .add(Topic::EntrySave, "The entry was not saved.");
     app.clock = Clock::FixedIn(app.now_stamp, Zone::unknown());
     app.refresh_now();
     let tag = || "v9.0.0".to_owned();

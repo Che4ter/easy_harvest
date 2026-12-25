@@ -24,12 +24,9 @@ fn answering(user: i64) -> (String, Log, Arc<AtomicU16>) {
     (url, log, status)
 }
 
-fn lines(app: &EasyHarvest) -> Vec<&str> {
-    app.error_banner
-        .as_deref()
-        .unwrap_or_default()
-        .lines()
-        .collect()
+fn lines(app: &EasyHarvest) -> Vec<String> {
+    let banner = app.notices.text().unwrap_or_default();
+    banner.lines().map(str::to_owned).collect()
 }
 
 #[tokio::test]
@@ -37,7 +34,7 @@ async fn another_cause_replaces_the_line_and_a_success_removes_only_it() {
     let dir = tempfile::tempdir().unwrap();
     let (url, _, status) = answering(1);
     let mut app = app(dir.path(), &url, 2023);
-    app.error_banner = Some(OTHER.into());
+    app.notices.add(Topic::Files, OTHER);
     calculate(&mut app, Person::Own).await;
     assert!(
         lines(&app)[1].contains("(Harvest reports a problem on its side: error 500), so"),
@@ -48,7 +45,7 @@ async fn another_cause_replaces_the_line_and_a_success_removes_only_it() {
     status.store(401, Ordering::SeqCst);
     read_clock(&mut app, 16).await;
     let shown = lines(&app);
-    assert_eq!((shown.len(), shown[0]), (2, OTHER), "{shown:?}");
+    assert_eq!((shown.len(), shown[0].as_str()), (2, OTHER), "{shown:?}");
     assert!(shown[1].contains("Authentication failed"), "{shown:?}");
 
     status.store(200, Ordering::SeqCst);
@@ -82,7 +79,7 @@ async fn the_line_of_the_team_stays_until_no_member_is_left_with_a_failure() {
     assert_eq!(lines(&app), [TEAM_CARRYOVER_FAILED]);
     // The last one leaves the team instead.
     drop(app.update(Message::Team(TeamMsg::RemoveMember(10))));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// The second try after five minutes and the next days are the clock's; "Recalculate All" is not.
@@ -95,13 +92,13 @@ async fn a_closed_line_stays_closed_until_the_user_calculates_again() {
         calculate(&mut app, who).await;
     }
     assert_eq!(lines(&app).len(), 2);
-    let own = lines(&app)[0].to_owned();
+    let own = lines(&app)[0].clone();
     click(&mut app, "\u{d7}").await;
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     let of_carryovers = |app: &EasyHarvest| {
         let shown = lines(app).into_iter();
         let found = shown.filter(|line| line.contains("carryover"));
-        found.map(ToOwned::to_owned).collect::<Vec<_>>()
+        found.collect::<Vec<_>>()
     };
     for day in [16, 17] {
         read_clock(&mut app, day).await;
@@ -142,6 +139,6 @@ async fn an_answer_that_was_not_saved_is_asked_for_again_the_next_day() {
         read_clock(&mut app, 16).await;
         assert_eq!(years_asked(&log, before), [(id, 2024)]);
         assert!(stored(&app, who).carryover.contains_key(&2025));
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
     }
 }

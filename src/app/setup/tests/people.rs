@@ -24,7 +24,7 @@ pub(super) async fn on_the_pages(app: &mut EasyHarvest) -> (f64, f64) {
     ] {
         run(app, message).await;
     }
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     let balance = app.year_balance.as_ref().unwrap().total_balance;
     let vacation = app.vacation.summary.as_ref().unwrap().days_remaining;
     let inputs = app.year_inputs(Person::Own, app.vacation.year).unwrap();

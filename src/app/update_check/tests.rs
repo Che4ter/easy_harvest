@@ -201,7 +201,7 @@ fn an_offer_stays_when_a_check_fails_and_goes_when_there_is_no_newer_version() {
         app.update_state = state;
         apply(&mut app, UpdateCheck::Failed);
         assert_eq!(format!("{:?}", app.update_state), before);
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
         apply(&mut app, UpdateCheck::NoNewer);
         assert!(matches!(app.update_state, UpdateState::Idle), "{before}");
     }

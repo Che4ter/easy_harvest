@@ -277,7 +277,7 @@ fn a_file_that_cannot_be_deleted_is_logged_and_not_shown() {
     let stuck = dir.path().join("cache").join("company_users.json");
     std::fs::create_dir_all(&stuck).unwrap();
     let mut banner = None;
-    let log = crate::logging::capture::capture_log(|| banner = start(dir.path()).banner);
+    let log = crate::logging::capture::capture_log(|| banner = start(dir.path()).notices.text());
     assert_eq!(banner, None);
     assert!(
         log.contains("could not remove a list of company users"),

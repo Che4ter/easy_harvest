@@ -32,7 +32,7 @@ fn a_save_by_v1_13_0_leaves_them_alone() {
     });
 
     let app = started_on(dir.path(), d(2025, 1, 20));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     assert_eq!(read(dir.path(), HISTORY), history);
     // 25 + 5 carried + 5, and 20 + 3 + 5.
     for (who, days) in [(Person::Own, 35.0), (SAM, 28.0)] {
@@ -149,7 +149,7 @@ fn days_of_this_year_count_at_once_until_they_are_deleted() {
     assert_eq!(in_file(dir.path(), Person::Own, 2025), []);
     assert_eq!(days_on_page(&app), (29.0, 0.0));
     assert_eq!(job.units(), 0);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -246,12 +246,12 @@ fn a_failed_save_changes_nothing_and_says_why() {
     assert!(error.starts_with("Save failed: "), "{error}");
     assert_eq!(app.extra_vacation(Person::Own).cloned(), list);
 
-    app.error_banner = None;
+    app.notices.clear();
     let job = act(&mut app, ExtraVacationMsg::Delete(Person::Own, 0));
     assert_eq!(job.units(), 0);
     assert_eq!(app.extra_vacation(Person::Own).cloned(), list);
     assert_eq!(days_on_page(&app), (35.0, 5.0));
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(
         banner.starts_with("Failed to save the pensum history: "),
         "{banner}"
@@ -338,7 +338,7 @@ fn a_member_removed_elsewhere_gets_no_days() {
         send(&mut there, Message::Team(TeamMsg::RemoveMember(9)));
         change(&mut here);
         assert!(here.pensum.edit.is_none());
-        assert_eq!(here.error_banner.as_deref(), Some(gone));
+        assert_eq!(here.notices.text().as_deref(), Some(gone));
         let history = json(dir.path(), HISTORY);
         assert_eq!(history["members"], serde_json::json!({}));
     }

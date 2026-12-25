@@ -448,7 +448,7 @@ async fn two_computers_settle_and_never_calculate_in_turn() {
             for app in &mut apps {
                 let start = app.start_carryover_jobs();
                 finish(app, start).await;
-                assert_eq!(app.error_banner, None, "{n}");
+                assert_eq!(app.notices.text(), None, "{n}");
                 assert!(state_of(dir.path()) == settled, "{n}: written again");
             }
         }

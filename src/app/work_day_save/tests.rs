@@ -72,7 +72,7 @@ fn an_edit_keeps_another_machines_day() {
     );
     // The view shows what is on disk.
     assert!(app.work_day_store.get(d(10)).is_some());
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -115,12 +115,12 @@ fn an_unreadable_month_is_not_saved() {
     let mut app = EasyHarvest::test_instance(dir.path());
     let file = dir.path().join("work_days").join("2025-01.json");
     std::fs::create_dir_all(&file).unwrap();
-    app.error_banner = Some("earlier".into());
+    app.notices.add(Topic::Files, "earlier");
     send(&mut app, Message::WorkDay(WorkDayMsg::Start));
 
     assert!(file.is_dir());
     assert_eq!(
-        app.error_banner.as_deref(),
+        app.notices.text().as_deref(),
         Some(
             "earlier\nFailed to save work day: not saving 2025-01: the existing file could not be read earlier in this session"
         )
@@ -147,12 +147,13 @@ fn an_unreadable_month_file_keeps_its_bytes() {
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), before);
     assert!(
-        app.error_banner
+        app.notices
+            .text()
             .as_deref()
             .unwrap_or_default()
             .starts_with("Failed to save work day: not saving 2025-01"),
         "{:?}",
-        app.error_banner
+        app.notices.text()
     );
 }
 
@@ -191,7 +192,7 @@ fn transitions_keep_another_machines_day() {
         hours(saved.get(d(15))),
         (Some(t(12, 0)), Some(DayEnd::At(t(15, 0))))
     );
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// The month file could not be read when the app loaded it, then comes back
@@ -209,7 +210,7 @@ fn a_month_that_comes_back_is_shown_before_it_is_changed() {
     other_machine_writes(dir.path(), ended(d(15), 8, 11));
     let before = std::fs::read(&file).unwrap();
 
-    app.error_banner = None;
+    app.notices.clear();
     send(
         &mut app,
         Message::WorkDay(WorkDayMsg::StartInputChanged("07:00".into())),
@@ -221,7 +222,7 @@ fn a_month_that_comes_back_is_shown_before_it_is_changed() {
     send(&mut app, Message::WorkDay(WorkDayMsg::EditSave));
     assert_eq!(std::fs::read(&file).unwrap(), before);
     assert_eq!(
-        app.error_banner.as_deref(),
+        app.notices.text().as_deref(),
         Some(
             "Nothing was saved: this work day was changed on another computer. Its times are shown now; correct them and save again."
         )
@@ -256,7 +257,7 @@ fn a_start_from_another_machine_is_kept() {
     assert_eq!(disk(dir.path()).get(d(15)), Some(&theirs));
     assert_eq!(app.work_day_store.get(d(15)), Some(&theirs));
     assert_eq!(
-        app.error_banner.as_deref(),
+        app.notices.text().as_deref(),
         Some(
             "Nothing was saved: today's work day was changed on another computer. Check it and try again."
         )
@@ -279,7 +280,7 @@ fn a_failed_transition_leaves_the_view_as_it_was() {
     std::fs::write(&blocked, "x").unwrap();
     send(&mut app, Message::WorkDay(WorkDayMsg::Start));
     assert!(app.work_day_store.get(d(15)).is_none());
-    assert!(app.error_banner.is_some());
+    assert!(app.notices.text().is_some());
 
     std::fs::remove_file(&blocked).unwrap();
     send(&mut app, Message::WorkDay(WorkDayMsg::Start));

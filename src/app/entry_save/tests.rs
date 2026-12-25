@@ -71,7 +71,7 @@ async fn a_timer_with_typed_hours_is_started_after_the_entry() {
     );
     assert_eq!(log.all()[0].json()["hours"], 1.5);
     assert!(app.entries[0].is_running);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[tokio::test]
@@ -104,7 +104,7 @@ async fn a_failed_timer_start_shows_the_saved_entry_and_does_not_book_again() {
     assert_eq!(log.count("POST"), 1);
     assert!(app.entry_form.is_none());
     assert_eq!(app.entries.len(), 1);
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(
         banner.contains("saved, but its timer did not start"),
         "{banner}"
@@ -173,7 +173,7 @@ fn an_old_failure_is_named_in_the_banner_and_unlocks_no_other_form() {
     drop(app.update(entry_msg(EntryMsg::Created(first, failed))));
     assert!(form(&app).submitting);
     assert_eq!(form(&app).error, None);
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(banner.contains("15.01.2025"), "{banner}");
     assert!(banner.contains("may already be saved"), "{banner}");
 }

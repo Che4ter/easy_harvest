@@ -1,9 +1,9 @@
 //! What other computers wrote into the history file, taken over while the app runs: on each new
 //! day, when a page is opened and when the window is shown from the tray.
 
+use crate::app::Topic;
 use std::collections::{BTreeSet, HashMap};
 
-use super::super::startup::{append_banner_once, remove_banner_lines};
 use super::super::{Message, Task};
 use super::due::{JustRead, complete_notes, remove_before_start, stale_years_of};
 use super::{EasyHarvest, Person, entry, everyone};
@@ -147,7 +147,7 @@ impl EasyHarvest {
         if now != before {
             self.clear_history_banner();
             if let Some(notice) = now {
-                append_banner_once(&mut self.error_banner, notice);
+                self.notices.add_once(Topic::History, notice);
             }
         }
     }
@@ -193,10 +193,10 @@ impl EasyHarvest {
         if let Some(e) = &problem {
             tracing::warn!(error = %e, "could not take over the pensum history");
             if !was_told {
-                append_banner_once(&mut self.error_banner, NOT_READ);
+                self.notices.add_once(Topic::HistoryNotRead, NOT_READ);
             }
         } else if was_told {
-            remove_banner_lines(&mut self.error_banner, |line| line == NOT_READ);
+            self.notices.remove(Topic::HistoryNotRead);
         }
         problem.is_none()
     }

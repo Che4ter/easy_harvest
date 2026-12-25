@@ -232,7 +232,7 @@ fn an_answer_that_comes_while_a_member_is_shown_counts_too() {
             ];
             assert_eq!(stale, [true; 4], "{what} {failure:?}");
             let told = failure.map(|failure| format!("{what}: {failure}"));
-            assert_eq!(app.error_banner, told);
+            assert_eq!(app.notices.text(), told);
             let ids: Vec<_> = app.entries.iter().map(|e| (e.id, e.is_running)).collect();
             assert_eq!(ids, [(7, true)], "{what}: the entries of the member");
         }

@@ -97,7 +97,7 @@ pub(in crate::app) fn started_on(dir: &Path, date: Date) -> EasyHarvest {
     app.settings_writes = stores.settings_writes;
     app.team_settings = stores.team_settings;
     app.pensum = stores.pensum;
-    app.error_banner = stores.banner;
+    app.notices = stores.notices;
     app.client = Some(client(NOBODY));
     app.harvest_user_id = Some(1);
     app.start_with_loaded_history();
@@ -249,7 +249,7 @@ fn the_first_start_changes_no_figure_of_v1_13_0() {
     let dir = old_folder();
     for start in ["first", "second"] {
         let app = started(dir.path());
-        assert_eq!(app.error_banner, None, "{start}");
+        assert_eq!(app.notices.text(), None, "{start}");
         let own = [
             (2024, [-1596.31, 25.375, 27.0, 1.999_999_999_999_999_8]),
             (
@@ -494,7 +494,7 @@ fn a_changed_row_reaches_the_old_field_and_the_next_start() {
     drop(set_in_force(&mut app, Person::Own, "60"));
     drop(set_in_force(&mut app, SAM, "70"));
 
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     for app in [app, started(dir.path())] {
         assert_eq!(app.pensum_today(Person::Own), pct(60.0));
         assert_eq!(app.pensum_today(SAM), pct(70.0));

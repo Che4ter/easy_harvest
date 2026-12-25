@@ -4,6 +4,7 @@ use super::{
     AssignmentsLoad, Date, EasyHarvest, Message, Page, ProjectAssignment, RunningSince, Task,
     TimeEntry,
 };
+use crate::app::Topic;
 
 // ── Entry form ──────────────────────────────────────────────────────────────
 
@@ -314,7 +315,7 @@ impl EasyHarvest {
         }
         self.day_loaded = result.is_ok().then_some(self.current_date);
         self.pending_delete = None;
-        self.note_repeated("Could not load the day", &result);
+        self.note_repeated(Topic::Day, "Could not load the day", &result);
         let Ok(entries) = result else {
             return Task::none();
         };
@@ -343,7 +344,8 @@ impl EasyHarvest {
         // Nothing was cached for an unknown user, so the next load may not use the cache either.
         self.account_requests.is_refresh_awaited &= self.harvest_user_id.is_none();
         if result.is_ok() || !self.tells_missing_tasks() {
-            self.note_outcome("Could not load your projects and tasks", &result);
+            let what = "Could not load your projects and tasks";
+            self.note_outcome(Topic::Assignments, what, &result);
         }
         match result {
             Ok(assignments) => {
@@ -397,7 +399,10 @@ impl EasyHarvest {
     fn on_deleted(&mut self, id: i64, result: Result<(), SaveError>) -> Task<Message> {
         let date = self.booking.end_deletion(id, &result);
         let what = "A booking was not deleted";
-        if self.take_own_answer(what, result).is_some() {
+        if self
+            .take_own_answer(Topic::BookingDeletion, what, result)
+            .is_some()
+        {
             let old = self.entries.iter().find(|e| e.id == id).cloned();
             self.apply_booking_to_budgets(old.as_ref(), None);
             self.entries.retain(|e| e.id != id);
@@ -441,7 +446,7 @@ impl EasyHarvest {
     /// Stores the started entry as the only running one; ignores responses for another date.
     fn on_timer_started(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
         let what = "The timer was not started";
-        let Some(updated) = self.take_own_answer(what, result) else {
+        let Some(updated) = self.take_own_answer(Topic::TimerStart, what, result) else {
             return Task::none();
         };
         let stopped = self.stop_other_timers();
@@ -460,7 +465,7 @@ impl EasyHarvest {
         let date = date.ok().flatten();
         // The user may have moved to another day while the request was in flight.
         let what = "The timer was not stopped";
-        if let Some(updated) = self.take_own_answer(what, result)
+        if let Some(updated) = self.take_own_answer(Topic::TimerStop, what, result)
             && updated.spent_date == self.current_date.iso()
             && let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id)
         {

@@ -2,13 +2,9 @@
 //! calculated.
 
 use super::pensum::{old_carryover, stale_years_of, typed_years_of};
-use super::startup::{append_banner_once, remove_banner_lines};
-use super::{EasyHarvest, Message, Person, Task};
+use super::{EasyHarvest, Message, Person, Task, Topic};
 use easy_harvest_core::time::Date;
 use std::collections::BTreeSet;
-
-/// In the line about a change that does not count.
-const TAKEN_OVER: &str = "which was taken over from an older version.";
 
 /// How that line ends.
 const RECALCULATE: &str =
@@ -16,11 +12,6 @@ const RECALCULATE: &str =
 
 /// Its end when nothing calculates the year: without a start day nobody knows what it began with.
 const ENTER: &str = "Enter the right figure in the settings, under Carryover.";
-
-/// The part of that line about the carryover into the year `into`.
-fn not_counted_into(into: i32) -> String {
-    format!("the carryover into {into}, {TAKEN_OVER}")
-}
 
 impl EasyHarvest {
     /// After an own booking on `date` was created, changed or deleted: calculates the carryovers
@@ -54,11 +45,15 @@ impl EasyHarvest {
             let first_known = person.carryover.keys().chain(&typed).min();
             let is_calculated = current.first_work_day.is_some() || first_known != Some(into);
             let line = format!(
-                "Your change in {year} is not in {} {}",
-                not_counted_into(*into),
+                "Your change in {year} is not in the carryover into {into}, which was taken over \
+                 from an older version. {}",
                 if is_calculated { RECALCULATE } else { ENTER }
             );
-            append_banner_once(&mut self.error_banner, &line);
+            let topic = Topic::NotCounted {
+                into: *into,
+                is_calculated,
+            };
+            self.notices.add_once(topic, line);
             return Task::none();
         }
         if self.change_history_or_warn(|history| stale_years_of(history, who, Some(year))) {
@@ -70,21 +65,28 @@ impl EasyHarvest {
 
     /// After the carryovers of the user into `years` were calculated with every booking.
     pub(super) fn forget_counted(&mut self, years: &BTreeSet<i32>) {
-        remove_banner_lines(&mut self.error_banner, |line| {
-            years
-                .iter()
-                .any(|&into| line.contains(&not_counted_into(into)))
-        });
+        self.notices.remove_where(
+            |topic| matches!(topic, Topic::NotCounted { into, .. } if years.contains(&into)),
+        );
     }
 
     /// Before "Recalculate All" counts them: removes the lines about changes that do not count.
     pub(super) fn forget_not_counted(&mut self) {
-        remove_banner_lines(&mut self.error_banner, |line| line.ends_with(RECALCULATE));
+        self.notices.remove_where(|topic| {
+            matches!(
+                topic,
+                Topic::NotCounted {
+                    is_calculated: true,
+                    ..
+                }
+            )
+        });
     }
 
     /// After another start day was saved: nothing that was taken over is left before it, and every
     /// year after it is calculated again.
     pub(super) fn forget_taken_over(&mut self) {
-        remove_banner_lines(&mut self.error_banner, |line| line.contains(TAKEN_OVER));
+        self.notices
+            .remove_where(|topic| matches!(topic, Topic::NotCounted { .. }));
     }
 }

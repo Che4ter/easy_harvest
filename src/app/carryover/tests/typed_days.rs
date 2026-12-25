@@ -181,7 +181,7 @@ fn an_entry_that_could_not_be_deleted_keeps_its_days() {
     let entry = app.settings.carryover[&2026].clone();
     block(dir.path(), "settings.json");
     drop(app.on_carryover_delete(Person::Own, 2026));
-    let banner = app.error_banner.as_deref().unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(banner.contains("Failed to save settings"), "{banner}");
     let own = easy_harvest_store::pensum_history::load(dir.path()).0;
     let own = own.own.clone().unwrap();

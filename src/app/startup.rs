@@ -1,6 +1,8 @@
 //! What happens before the first frame: reading the stores, the banner of their problems, the
 //! token and the first contents of the settings form.
 
+use crate::app::Notices;
+use crate::app::Topic;
 use std::path::Path;
 
 use super::profile::field_text;
@@ -15,7 +17,7 @@ use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_core::state::work_day::WorkDay;
 use easy_harvest_core::time::{Date, Timestamp, Zone};
 use easy_harvest_platform::autostart;
-use easy_harvest_store::io::{LoadProblem, problem_banner};
+use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::settings::SettingsFile;
 use easy_harvest_store::token::{self, CredentialStore, TokenLoad, TokenStoreError};
 use easy_harvest_store::{Seen, Tracked};
@@ -35,7 +37,7 @@ pub(super) struct StartupStores {
     pub(super) pensum: PensumState,
     /// The days the midnight split wrote.
     pub(super) split_days: Vec<WorkDay>,
-    pub(super) banner: Option<String>,
+    pub(super) notices: Notices,
 }
 
 impl StartupStores {
@@ -61,7 +63,7 @@ impl StartupStores {
             team_settings: Tracked::default(),
             pensum: PensumState::before_setup(),
             split_days: Vec::new(),
-            banner: None,
+            notices: Notices::default(),
         }
     }
 }
@@ -102,64 +104,14 @@ pub(super) fn load_start(
     } else {
         let today = at.1.local(at.0).date();
         let problems: Vec<_> = bootstrap_problem.into_iter().collect();
+        let mut notices = Notices::default();
+        notices.add_problems(problems);
         StartupStores {
-            banner: problem_banner(&problems),
+            notices,
             ..StartupStores::before_setup(data_dir, today, autostart_enabled)
         }
     };
     (stores, start)
-}
-
-/// Add `banner` to the error banner on a new line, keeping what is there.
-pub(crate) fn append_banner(slot: &mut Option<String>, banner: String) {
-    *slot = Some(match slot.take() {
-        Some(earlier) => format!("{earlier}\n{banner}"),
-        None => banner,
-    });
-}
-
-/// [`append_banner`], unless the banner has this line already.
-pub(crate) fn append_banner_once(slot: &mut Option<String>, line: &str) {
-    let is_shown = slot
-        .as_deref()
-        .is_some_and(|b| b.lines().any(|l| l == line));
-    if !is_shown {
-        append_banner(slot, line.to_owned());
-    }
-}
-
-/// Removes the lines of the error banner that `is_over` names; the others stay.
-pub(crate) fn remove_banner_lines(slot: &mut Option<String>, is_over: impl Fn(&str) -> bool) {
-    if let Some(banner) = slot.take() {
-        let left: Vec<_> = banner.lines().filter(|line| !is_over(line)).collect();
-        *slot = (!left.is_empty()).then(|| left.join("\n"));
-    }
-}
-
-/// Puts `line` in the place of the line that `is_old` names, or at the end without one.
-pub(crate) fn replace_banner_line(
-    slot: &mut Option<String>,
-    is_old: impl Fn(&str) -> bool,
-    line: &str,
-) {
-    let lines = slot.iter().flat_map(|banner| banner.lines());
-    let replaced: Vec<_> = lines.map(|l| if is_old(l) { line } else { l }).collect();
-    if replaced.contains(&line) {
-        *slot = Some(replaced.join("\n"));
-    } else {
-        append_banner(slot, line.to_owned());
-    }
-}
-
-/// Append what is said about the `problems` of loads to the error banner, if any.
-pub(crate) fn append_problem_banner(
-    slot: &mut Option<String>,
-    problems: impl IntoIterator<Item = LoadProblem>,
-) {
-    let problems: Vec<_> = problems.into_iter().collect();
-    if let Some(banner) = problem_banner(&problems) {
-        append_banner(slot, banner);
-    }
 }
 
 /// Load every start-up store below the bootstrap's data directory, record
@@ -178,7 +130,7 @@ pub(super) fn load_startup_stores(
 ) -> StartupStores {
     let today = zone.local(now).date();
     let mut problems = Vec::new();
-    let mut notices = None;
+    let mut notices = Notices::default();
     problems.extend(bootstrap_problem);
     let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
@@ -189,7 +141,7 @@ pub(super) fn load_startup_stores(
         SettingsFile::Found | SettingsFile::Missing => {}
         SettingsFile::Corrupt(corrupt) => problems.push(corrupt.into()),
         SettingsFile::Unreadable(e) => {
-            append_banner(&mut notices, format!("Failed to read settings: {e}"));
+            notices.add(Topic::SettingsRead, format!("Failed to read settings: {e}"));
         }
     }
     if settings.mark_split_since(today)
@@ -197,7 +149,7 @@ pub(super) fn load_startup_stores(
         && let Err(e) =
             easy_harvest_store::settings::save_changes(&mut settings, &mut settings_seen)
     {
-        append_banner(&mut notices, format!("Failed to save settings: {e}"));
+        notices.add(Topic::SettingsSave, format!("Failed to save settings: {e}"));
     }
     let (mut work_day_store, problem) =
         WorkDayStore::load(&settings.data_dir, today.year(), today.month());
@@ -227,10 +179,10 @@ pub(super) fn load_startup_stores(
         &mut corrupt_months,
     );
     problems.extend(corrupt_months.into_iter().map(LoadProblem::Corrupt));
-    let mut banner = problem_banner(&problems);
-    for notice in [notices, split].into_iter().flatten() {
-        append_banner(&mut banner, notice);
-    }
+    let mut all = Notices::default();
+    all.add_problems(problems);
+    all.append(notices);
+    all.append(split);
     easy_harvest_store::leftovers::remove_stale_temp_files(&settings.data_dir, now);
     easy_harvest_store::leftovers::remove_company_users(&settings.data_dir);
     #[cfg(unix)]
@@ -250,7 +202,7 @@ pub(super) fn load_startup_stores(
         team_settings,
         pensum,
         split_days,
-        banner,
+        notices: all,
     }
 }
 
@@ -345,12 +297,11 @@ fn refresh_desktop_entries() {
 }
 
 /// The start-up banner: the corrupt-file report and the logging notice, if any.
-pub(super) fn join_notices(banner: Option<String>, logging_notice: Option<&str>) -> Option<String> {
-    match (banner, logging_notice) {
-        (Some(banner), Some(notice)) => Some(format!("{banner} {notice}")),
-        (Some(text), None) => Some(text),
-        (None, notice) => notice.map(str::to_owned),
+pub(super) fn join_notices(mut notices: Notices, logging_notice: Option<&str>) -> Notices {
+    if let Some(notice) = logging_notice {
+        notices.join(Topic::Logging, notice);
     }
+    notices
 }
 
 /// Settings-page inputs prefilled from the loaded settings.

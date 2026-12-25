@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use super::{EasyHarvest, append_banner, append_problem_banner};
+use super::{EasyHarvest, Notices, Topic};
 use easy_harvest_core::time::Date;
 use easy_harvest_store::StoreError;
 use easy_harvest_store::io::LoadProblem;
@@ -35,14 +35,14 @@ fn open_month(
     data_dir: &Path,
     in_memory: &WorkDayStore,
     date: Date,
-    banner: &mut Option<String>,
+    notices: &mut Notices,
 ) -> Option<WorkDayStore> {
     let (fresh, problem) = WorkDayStore::load(data_dir, date.year(), date.month());
     // The banner line below reports a file that could not be read.
     let corrupt = problem.and_then(LoadProblem::into_corrupt);
-    append_problem_banner(banner, corrupt.map(LoadProblem::Corrupt));
+    notices.add_problems(corrupt.map(LoadProblem::Corrupt));
     if !fresh.is_loaded() {
-        append_banner(banner, not_loaded(&fresh));
+        notices.add(Topic::WorkDaySave(date), not_loaded(&fresh));
         return None;
     }
     if !fresh.was_read() && holds(in_memory, date) && in_memory.is_loaded() {
@@ -63,15 +63,15 @@ impl EasyHarvest {
             &self.settings.data_dir,
             &self.work_day_store,
             date,
-            &mut self.error_banner,
+            &mut self.notices,
         )
     }
 
     /// Saves the changed `month` and shows it when it is the shown one. After a failure the
     /// view stays as it was and the banner says why; returns whether it was saved.
-    pub(super) fn save_work_month(&mut self, month: WorkDayStore) -> bool {
+    pub(super) fn save_work_month(&mut self, month: WorkDayStore, topic: Topic) -> bool {
         if let Err(e) = month.save(&self.settings.data_dir) {
-            append_banner(&mut self.error_banner, save_failed(&e));
+            self.notices.add(topic, save_failed(&e));
             return false;
         }
         self.show_work_month(month);

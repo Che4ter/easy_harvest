@@ -2,6 +2,7 @@
 //! holds data is taken over as it is; an empty one gets a copy. Nothing is overwritten in either,
 //! the old folder keeps its files, and the pointer in `bootstrap.json` is written last.
 
+use crate::app::Topic;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -256,7 +257,8 @@ impl EasyHarvest {
                 if let FolderError::NotWritable(cause) = &e {
                     super::report(cause);
                 }
-                self.error_banner = Some(e.to_string());
+                self.notices.clear();
+                self.notices.add(Topic::DataFolder, e.to_string());
                 return None;
             }
         };

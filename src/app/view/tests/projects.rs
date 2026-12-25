@@ -227,7 +227,7 @@ async fn a_manual_budget_without_its_entries_shows_no_result() {
     let failed = ProjectTrackingMsg::EntriesLoaded(Err(REASON.into()));
     answer(&mut app, failed);
     // The banner goes with the next page, the reason stays with the card.
-    app.error_banner = None;
+    app.notices.clear();
     let texts = shown(&app).await;
     assert_no_result(&texts);
     let told = format!("The hours could not be loaded. {REASON} Press Refresh to try again.");
@@ -269,7 +269,7 @@ async fn a_year_without_a_budget_does_not_wait_for_the_year_before() {
 
     // The answer of the year before counts for nothing.
     drop(app.update(late));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// The page of a team lead, open, with a budget that counts Wheatley's hours too.

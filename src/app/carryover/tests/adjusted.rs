@@ -107,7 +107,7 @@ async fn without_a_history_that_can_be_saved_it_stays() {
         std::fs::create_dir(&file).unwrap();
         drop(app.update(delete(who)));
         assert_eq!(adjustments(&mut app, who).adjustments_for(2022).len(), 1);
-        assert!(app.error_banner.is_some(), "{who:?}");
+        assert!(app.notices.text().is_some(), "{who:?}");
     }
 }
 

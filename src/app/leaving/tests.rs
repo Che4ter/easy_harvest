@@ -157,7 +157,7 @@ async fn a_wish_given_up_says_why_on_every_page() {
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Day))));
     drop(app.update(Message::QuitApp));
     drop(app.update(booked(Err(leftovers()))));
-    let banner = app.error_banner.clone().unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(banner.contains("Still booked: 16.01.2025"), "{banner}");
     assert!(shown(&app).await.contains(&banner));
 
@@ -165,7 +165,7 @@ async fn a_wish_given_up_says_why_on_every_page() {
     let (mut app, _booking) = booking(dir.path(), NOBODY);
     app.page = Page::Vacation;
     drop(app.update(booked(Err(leftovers()))));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// The answer `msg` for the account of `app` as it is now.
@@ -189,7 +189,7 @@ async fn a_failed_booking_of_an_account_that_was_left_is_told_all_the_same() {
         assert!(log.contains("change=\"vacation booking\""), "{log}");
         assert!(!log.contains("16.01.2025"), "{log}");
         assert!(!exits(app.update(finished(Change::Vacation))));
-        let banner = app.error_banner.clone().unwrap();
+        let banner = app.notices.text().unwrap();
         assert!(banner.contains("Still booked: 16.01.2025"), "{banner}");
         let says_which = banner.starts_with("This is about the account you used before.");
         assert_eq!(says_which, next_account, "{banner}");
@@ -224,7 +224,7 @@ async fn a_failed_entry_of_an_account_that_was_left_is_told_all_the_same() {
         drop(app.on_settings_disconnect());
         drop(app.update(answer));
         assert!(!exits(app.update(finished(Change::Entry))));
-        let banner = app.error_banner.clone().unwrap();
+        let banner = app.notices.text().unwrap();
         assert!(
             banner.contains(part) && banner.contains("archived"),
             "{banner}"
@@ -256,7 +256,7 @@ async fn a_deletion_that_fails_for_an_account_that_was_left_lets_the_app_end() {
         drop(app.update(Message::QuitApp));
         drop(app.update(answer));
         let told = "A booking was not deleted: API error (404)";
-        assert_eq!(app.error_banner.as_deref(), Some(told));
+        assert_eq!(app.notices.text().as_deref(), Some(told));
         assert!(exits(app.update(finished(Change::Vacation))));
     }
 }
@@ -271,7 +271,7 @@ async fn other_answers_of_an_account_that_was_left_are_dropped() {
         let answer = of_account(&app, answer).await;
         drop(app.on_settings_disconnect());
         drop(app.update(answer));
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
         assert!(app.vacation.entries.is_empty());
     }
 }
@@ -488,7 +488,7 @@ async fn an_entry_that_is_refused_keeps_the_app_open() {
         drop(app.update(entry_msg(answer)));
         assert!(!exits(app.update(finished(Change::Entry))));
         let told = "The entry of 15.01.2025 was not saved: The project is archived.";
-        assert_eq!(app.error_banner.as_deref(), Some(told));
+        assert_eq!(app.notices.text().as_deref(), Some(told));
         assert!(app.entry_form.as_ref().unwrap().error.is_some());
     }
 }
@@ -575,7 +575,7 @@ async fn a_change_that_fails_keeps_the_downloaded_version() {
     send(&mut app, entry_msg(answer));
     send(&mut app, finished(Change::Entry));
     send(&mut app, Message::WorkDay(WorkDayMsg::Tick));
-    assert!(app.error_banner.is_some());
+    assert!(app.notices.text().is_some());
     assert!(!app.is_installing());
     let texts = shown(&app).await;
     assert!(

@@ -1,7 +1,7 @@
 //! Quitting while a change of several requests is under way in Harvest: the app stays until the
 //! answer is there, so that no vacation is booked in part without anybody being told.
 
-use super::{EasyHarvest, Message, Page, Task, UpdateState, startup, window, window_settings};
+use super::{EasyHarvest, Message, Page, Task, Topic, UpdateState, window, window_settings};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -92,16 +92,16 @@ pub(super) struct Leaving {
     /// Only the user installs it now: the restart would take away what the banner says has failed.
     is_update_left_to_user: bool,
     /// What to tell about a change that has failed since the last message.
-    failure: Option<String>,
+    failure: Option<(Topic, String)>,
     pub(super) steps: Steps,
     limits: Limits,
 }
 
 impl Leaving {
     /// A change has failed: the user has to see it, so the app stays open. The banner says `text`
-    /// then, because the page that shows the error may not be the open one.
-    pub(super) fn note_failure(&mut self, text: String) {
-        self.failure = Some(text);
+    /// about `topic` then, because the page that shows the error may not be the open one.
+    pub(super) fn note_failure(&mut self, topic: Topic, text: String) {
+        self.failure = Some((topic, text));
     }
 
     /// Keeps a downloaded version until the changes are through and no form is open.
@@ -215,8 +215,8 @@ impl EasyHarvest {
     /// After every message: quits or installs when nothing is in the way any more. A
     /// change that failed ends the waiting, because its error would close with the window.
     pub(super) fn leave_when_done(&mut self) -> Task<Message> {
-        if let Some(failure) = self.leaving.failure.take() {
-            return self.stay_open(&failure);
+        if let Some((topic, failure)) = self.leaving.failure.take() {
+            return self.stay_open(topic, &failure);
         }
         if self.change_under_way().is_some() {
             return Task::none();
@@ -236,14 +236,11 @@ impl EasyHarvest {
     /// Gives up quitting; who wanted to is told the `failure`. A downloaded version stays ready:
     /// it waits for the form that shows the failure. When the banner shows it, it waits for the user,
     /// also if another form is open: a restart takes the banner away.
-    fn stay_open(&mut self, failure: &str) -> Task<Message> {
-        let is_in_banner = self
-            .error_banner
-            .as_ref()
-            .is_some_and(|banner| banner.contains(failure));
+    fn stay_open(&mut self, topic: Topic, failure: &str) -> Task<Message> {
+        let is_in_banner = self.notices.is_told(topic, failure);
         self.leaving.is_update_left_to_user = is_in_banner || self.page_with_form().is_none();
         if self.leaving.wish.take().is_some() {
-            startup::append_banner_once(&mut self.error_banner, failure);
+            self.notices.add_once(topic, failure);
             self.show_window()
         } else {
             Task::none()

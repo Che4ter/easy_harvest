@@ -3,6 +3,7 @@
 
 use super::entry_save::SaveError;
 use super::{EasyHarvest, Message, Page, Task, TimeEntry};
+use crate::app::Topic;
 use easy_harvest_core::time::{Date, Timestamp};
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -131,11 +132,12 @@ impl EasyHarvest {
     /// load again. `None` also while a member of the team is shown: the lists hold their bookings.
     pub(super) fn take_own_answer<T, E: Display>(
         &mut self,
+        topic: Topic,
         what: &str,
         result: Result<T, E>,
     ) -> Option<T> {
         self.mark_booked_pages_stale();
-        self.note_outcome(what, &result);
+        self.note_outcome(topic, what, &result);
         result.ok().filter(|_| self.impersonating.is_none())
     }
 

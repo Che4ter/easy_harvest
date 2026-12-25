@@ -46,7 +46,7 @@ fn it_shows_no_balance_and_no_vacation_and_says_so() {
         let dir = folder(way);
         let mut app = started(dir.path());
         assert!(!app.has_usable_history(), "{way}");
-        let banner = app.error_banner.clone().unwrap();
+        let banner = app.notices.text().unwrap();
         assert!(
             banner.lines().any(|line| line == notice(way)),
             "{way}: {banner}"
@@ -67,7 +67,7 @@ fn it_shows_no_balance_and_no_vacation_and_says_so() {
 async fn the_statistics_page_ends_loading_with_the_reason() {
     let dir = folder("missing");
     let mut app = started(dir.path());
-    app.error_banner = None;
+    app.notices.clear();
     app.page = Page::Stats;
     let task = app.load_stats();
     assert!(app.is_loading(&Page::Stats));
@@ -75,7 +75,7 @@ async fn the_statistics_page_ends_loading_with_the_reason() {
         send(&mut app, message);
     }
     assert!(!app.is_loading(&Page::Stats));
-    assert_eq!(app.error_banner.as_deref(), Some(HISTORY_MISSING));
+    assert_eq!(app.notices.text().as_deref(), Some(HISTORY_MISSING));
 }
 
 /// What an action is called, and the action.
@@ -231,12 +231,12 @@ fn an_answer_that_finds_it_unusable_stores_nothing() {
             break_history(dir.path(), way);
             app.pensum = PensumState::load(&app.settings, true);
             assert!(!app.has_usable_history(), "{way}");
-            app.error_banner = None;
+            app.notices.clear();
             let before = at_history(dir.path());
             let files = ["settings.json", "team_settings.json"];
             let others = files.map(|name| read(dir.path(), name));
             send(&mut app, answer);
-            assert_eq!(app.error_banner.as_deref(), Some(notice(way)), "{way}");
+            assert_eq!(app.notices.text().as_deref(), Some(notice(way)), "{way}");
             assert_eq!(at_history(dir.path()), before, "{way}");
             assert_eq!(files.map(|name| read(dir.path(), name)), others, "{way}");
         }
@@ -299,7 +299,8 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         send(&mut app, Message::Pensum(PensumMsg::TryAgain));
         assert!(!app.has_usable_history(), "{way}");
         assert_eq!(
-            app.error_banner
+            app.notices
+                .text()
                 .as_deref()
                 .unwrap()
                 .matches(notice(way))
@@ -314,7 +315,7 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         }
         std::fs::write(&file, &history).unwrap();
         send(&mut app, Message::Pensum(PensumMsg::TryAgain));
-        assert_eq!(app.error_banner, None, "{way}");
+        assert_eq!(app.notices.text(), None, "{way}");
         assert_eq!(app.pensum_today(Person::Own), pct(60.0), "{way}");
         assert!(app.year_inputs(Person::Own, 2025).is_some(), "{way}");
         assert!(app.vacation.summary.is_some(), "{way}");
@@ -330,7 +331,7 @@ fn a_new_history_starts_with_the_old_fields() {
         let mut app = started(dir.path());
         send(&mut app, Message::Pensum(PensumMsg::StartNew));
         // Only where the kept copy of the damaged file is.
-        let banner = app.error_banner.clone().unwrap_or_default();
+        let banner = app.notices.text().unwrap_or_default();
         assert_eq!(
             banner.contains(".corrupt"),
             way == "damaged",
@@ -361,7 +362,7 @@ fn no_new_history_starts_where_the_file_cannot_be_written() {
     let before = state_of(dir.path());
     send(&mut app, Message::Pensum(PensumMsg::StartNew));
     assert!(!app.has_usable_history());
-    let banner = app.error_banner.clone().unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(
         banner.starts_with("No new pensum history was started"),
         "{banner}"
@@ -472,7 +473,8 @@ fn the_page_that_shows_the_notice_has_no_banner_with_it() {
     app.setup.step = Some(SetupStep::Work);
     let other = app.banner_text();
     assert!(other.is_none_or(|text| !text.contains("could not be read, so no balance")));
-    app.error_banner = Some(format!("Not saved.\n{HISTORY_UNUSABLE}"));
+    app.notices.add(Topic::Files, "Not saved.");
+    app.notices.add(Topic::History, HISTORY_UNUSABLE);
     assert_eq!(app.banner_text().unwrap(), "Not saved.");
     send(&mut app, Message::NoticeClosed(Notice::Errors));
     assert_eq!(app.banner_text(), None);
@@ -485,9 +487,11 @@ fn the_page_that_shows_the_notice_has_no_banner_with_it() {
 fn the_ways_out_clear_only_their_own_lines() {
     let dir = folder("unreadable");
     let mut app = started(dir.path());
-    app.error_banner = Some(format!("One\n{HISTORY_UNUSABLE}\nTwo"));
+    app.notices.add(Topic::Files, "One");
+    app.notices.add(Topic::History, HISTORY_UNUSABLE);
+    app.notices.add(Topic::Files, "Two");
     let lines = |app: &EasyHarvest| -> Vec<String> {
-        let banner = app.error_banner.clone().unwrap_or_default();
+        let banner = app.notices.text().unwrap_or_default();
         banner.lines().map(str::to_owned).collect()
     };
     for _ in 0..2 {

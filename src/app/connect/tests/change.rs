@@ -2,6 +2,7 @@
 //! starts afresh.
 
 use super::*;
+use crate::app::Topic;
 use crate::app::entry_save::{CreatedEntry, SaveError, SaveRequest};
 use crate::app::harvest_stub::{assignment, entry, entry_json, entry_list, entry_msg, finish};
 use crate::app::tests::team_member;
@@ -367,7 +368,7 @@ async fn an_answer_to_the_old_account_changes_nothing_in_the_new_one() {
         for task in late {
             finish(app, task).await;
         }
-        assert_eq!(app.error_banner, None, "log out: {is_logout}");
+        assert_eq!(app.notices.text(), None, "log out: {is_logout}");
         assert_eq!(app.entries.len(), 1, "log out: {is_logout}");
         assert!(!app.entries[0].is_running, "log out: {is_logout}");
         let member = app.team_settings.member(43).unwrap();
@@ -460,12 +461,12 @@ async fn a_change_that_fails_after_its_account_was_left_is_reported() {
         app.harvest_user_id = Some(7);
         let late = app.answer_for_account(Task::done(answer));
         drop(app.update(accepted(app, 10254)));
-        app.error_banner = Some("Another problem".into());
+        app.notices.add(Topic::Files, "Another problem");
         finish(app, late).await;
-        let banner = app.error_banner.as_deref();
+        let banner = app.notices.text();
         let expected =
             format!("Another problem\nThis is about the account you used before. {text}");
-        assert_eq!(banner, Some(expected.as_str()));
+        assert_eq!(banner.as_deref(), Some(expected.as_str()));
     }
 }
 

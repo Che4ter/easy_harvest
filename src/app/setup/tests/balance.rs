@@ -414,7 +414,7 @@ async fn without_harvest_the_setup_can_be_finished_all_the_same() {
     say_before(&mut app, "12.5", "3").await;
     let text = "The balance cannot be calculated now: Harvest reports a problem on its side: error 503. You can start anyway.";
     assert_shown(&app, text).await;
-    assert_eq!(app.error_banner, None, "said once");
+    assert_eq!(app.notices.text(), None, "said once");
 
     computer.book(exactly_from(d(2026, 1, 1)));
     send(&mut app, SetupMsg::TryPreview).await;

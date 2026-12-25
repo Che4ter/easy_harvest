@@ -1,8 +1,7 @@
 //! The one way the app saves `settings.json`: only what this session changed, and
 //! never while the file could not be read at startup.
 
-use super::startup::append_banner_once;
-use super::{EasyHarvest, append_banner, append_problem_banner};
+use super::{EasyHarvest, Topic};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
 use easy_harvest_store::StoreError;
@@ -77,7 +76,7 @@ impl EasyHarvest {
             &mut self.settings,
             &mut self.settings_seen,
         )?;
-        append_problem_banner(&mut self.error_banner, corrupt.map(LoadProblem::Corrupt));
+        self.notices.add_problems(corrupt.map(LoadProblem::Corrupt));
         self.reread_history_if_changed_outside();
         self.follow_other_profile(profile);
         Ok(())
@@ -112,7 +111,8 @@ impl EasyHarvest {
 
     /// Add [`SETTINGS_UNREADABLE`] to the error banner unless it shows already.
     pub(super) fn warn_settings_blocked(&mut self) {
-        append_banner_once(&mut self.error_banner, SETTINGS_UNREADABLE);
+        self.notices
+            .add_once(Topic::SettingsUnreadable, SETTINGS_UNREADABLE);
     }
 
     /// [`Self::save_settings`]; a write error is added to the error banner.
@@ -120,10 +120,8 @@ impl EasyHarvest {
     pub(super) fn save_settings_or_warn(&mut self) -> bool {
         let result = self.save_settings();
         if let Err(SettingsSaveError::Store(e)) = &result {
-            append_banner(
-                &mut self.error_banner,
-                format!("Failed to save settings: {e}"),
-            );
+            self.notices
+                .add(Topic::SettingsSave, format!("Failed to save settings: {e}"));
         }
         result.is_ok()
     }

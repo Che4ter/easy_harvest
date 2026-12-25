@@ -6,6 +6,7 @@ use super::{
     Change, CreateTimeEntry, EasyHarvest, Message, Page, Person, Task, TimeEntry, VacationForm,
     VacationMsg,
 };
+use crate::app::Topic;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::{ROUNDING_HOURS, WorkHours};
 use easy_harvest_core::state::settings::Settings;
@@ -414,7 +415,8 @@ impl EasyHarvest {
         &mut self,
         error: &VacationBookingError,
     ) -> Task<Message> {
-        self.leaving.note_failure(error.banner_text());
+        self.leaving
+            .note_failure(Topic::VacationBooking, error.banner_text());
         let own_form = self.vacation.form.as_mut().filter(|f| f.submitting);
         let is_in_form = own_form.is_some();
         if let Some(form) = own_form {
@@ -423,7 +425,8 @@ impl EasyHarvest {
             form.allow_double = matches!(error, VacationBookingError::AlreadyBooked(_));
         }
         if !is_in_form || self.page != Page::Vacation {
-            super::append_banner(&mut self.error_banner, error.banner_text());
+            self.notices
+                .add(Topic::VacationBooking, error.banner_text());
         }
         match error {
             VacationBookingError::Leftovers { days, .. }

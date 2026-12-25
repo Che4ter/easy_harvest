@@ -94,7 +94,7 @@ async fn whoever_sets_up_anew_keeps_the_history() {
     for app in [&app, &again] {
         assert_eq!(app.pensum_changed_outside(Person::Own), None);
         assert_eq!(app.pensum_today(Person::Own).share(), 0.6);
-        assert_eq!(app.error_banner, None);
+        assert_eq!(app.notices.text(), None);
     }
 }
 

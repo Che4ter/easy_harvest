@@ -86,7 +86,7 @@ fn span(from: &str, to: &str) -> (Option<String>, Option<String>) {
 }
 
 fn banner(app: &EasyHarvest) -> String {
-    app.error_banner.clone().unwrap_or_default()
+    app.notices.text().unwrap_or_default()
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn tick_after_midnight_splits_the_running_day() {
     let jan15 = store.get(d(2025, 1, 15)).unwrap();
     assert_eq!(hh_mm(jan15), span("00:00", "01:30"));
     assert_eq!(jan15.worked_hours(now, &app.zone), 1.5);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn startup_split_fills_every_missed_midnight() {
         &mut Vec::new(),
     );
     assert_eq!(
-        banner.as_deref(),
+        banner.text().as_deref(),
         Some(
             "The work day of 10.01.2025 was still open, so it was ended at midnight. If you ended it on another computer, wait for the sync; otherwise correct it in edit mode."
         )
@@ -160,7 +160,7 @@ fn first_split_records_when_splitting_began() {
     let dir = tempfile::tempdir().unwrap();
     easy_harvest_store::settings::save(&Settings::new(dir.path().to_path_buf())).unwrap();
     let stores = startup_at_jan13(dir.path());
-    assert_eq!(stores.banner, None);
+    assert_eq!(stores.notices.text(), None);
     assert_eq!(stores.settings.midnight_split_since, Some(d(2025, 1, 13)));
     let saved = easy_harvest_store::settings::load(dir.path()).0;
     assert_eq!(saved.midnight_split_since, Some(d(2025, 1, 13)));
@@ -172,7 +172,7 @@ fn startup_without_a_settings_file_writes_none() {
     let stores = startup_at_jan13(dir.path());
     assert_eq!(stores.settings.midnight_split_since, Some(d(2025, 1, 13)));
     assert!(!dir.path().join("settings.json").exists());
-    assert_eq!(stores.banner, None);
+    assert_eq!(stores.notices.text(), None);
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn startup_never_writes_an_unreadable_settings_file() {
 
     assert_eq!(std::fs::read(&file).unwrap(), [0xff, 0xfe]);
     assert_eq!(stores.settings.midnight_split_since, Some(d(2025, 1, 13)));
-    let text = stores.banner.unwrap_or_default();
+    let text = stores.notices.text().unwrap_or_default();
     assert!(text.starts_with("Failed to read settings: "), "{text}");
 }
 
@@ -229,7 +229,7 @@ fn startup_reports_a_failed_settings_save() {
     }
     let stores = startup_at_jan13(dir.path());
     mode(0o700);
-    let text = stores.banner.unwrap_or_default();
+    let text = stores.notices.text().unwrap_or_default();
     assert!(text.starts_with("Failed to save settings: "), "{text}");
 }
 
@@ -449,7 +449,7 @@ fn a_later_record_without_a_start_does_not_stop_the_continuation() {
         store.get(d(2025, 1, 15)).unwrap().phase(),
         WorkPhase::Working
     );
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -493,7 +493,7 @@ fn split_reads_month_files_fresh_and_is_idempotent() {
     app.clock = at_utc(d(2025, 1, 16), 0, 30);
     tick(&mut app);
     assert_eq!(file_state(&file), before);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[test]
@@ -666,7 +666,7 @@ fn startup_stores_are_split_before_the_first_frame() {
     let stores = super::super::load_startup_stores(&bootstrap, None, (now, &Zone::utc()), false);
     let jan15 = stores.work_day_store.get(d(2025, 1, 15)).unwrap();
     assert_eq!(jan15.start_time, Some(t(0, 0)));
-    let banner = stores.banner.unwrap();
+    let banner = stores.notices.text().unwrap();
     assert!(banner.contains("14.01.2025"), "{banner}");
     assert_eq!(stores.split_days.len(), 2);
 }
@@ -948,7 +948,7 @@ fn an_end_that_arrives_after_the_startup_split_is_kept() {
     let (jan14, jan15) = (d(2025, 1, 14), d(2025, 1, 15));
     assert!(app.work_day_store.get(jan15).is_some());
     tick(&mut app);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 
     // The sync puts the other computer's end into the file; the invented
     // continuation is still in it.
@@ -965,9 +965,9 @@ fn an_end_that_arrives_after_the_startup_split_is_kept() {
     );
 
     // Said once, and a start is a normal start again.
-    app.error_banner = None;
+    app.notices.clear();
     send(&mut app, WorkDayMsg::Start);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     let store = disk(dir.path(), jan15);
     assert_eq!(store.get(jan15).unwrap().start_time, Some(t(8, 0)));
 }

@@ -511,7 +511,7 @@ async fn a_vacation_has_no_button_while_harvest_deletes_it() {
     assert!(shown(&app).await.iter().any(|text| text == HOURS));
     finish(&mut app, request).await;
     assert!(can_delete(&app).await);
-    assert!(app.error_banner.is_some());
+    assert!(app.notices.text().is_some());
     run(&mut app, delete()).await;
     assert_eq!(log.count("DELETE"), 2);
 }

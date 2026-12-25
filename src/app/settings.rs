@@ -1,6 +1,7 @@
 use super::carryover_form::BroughtAlong;
 use super::profile::{PLAUSIBLE_YEARS, parse_first_work_day};
 use super::{EasyHarvest, Message, Page, Person, Task};
+use crate::app::Topic;
 use easy_harvest_core::holidays::{PublicHoliday, swiss_public_holidays};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::time::Date;
@@ -494,7 +495,7 @@ impl EasyHarvest {
         } else {
             easy_harvest_platform::autostart::disable()
         };
-        self.note_outcome("Autostart", &result);
+        self.note_outcome(Topic::Autostart, "Autostart", &result);
         if result.is_ok() {
             self.settings.autostart = enabled;
             self.save_settings_or_warn();

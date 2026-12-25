@@ -2,6 +2,7 @@
 
 use super::project_tracking::ManagedData;
 use super::{AccountRequest, EasyHarvest, Message, SplitState, Task};
+use crate::app::Topic;
 use easy_harvest_core::budget_split::{managed_hour_budgets, personal_hour_budgets};
 
 /// What came of asking Harvest for the budgets.
@@ -32,7 +33,11 @@ impl EasyHarvest {
         &mut self,
         result: Result<Option<ManagedData>, String>,
     ) -> Task<Message> {
-        self.note_outcome("Could not load the budgets of your projects", &result);
+        self.note_outcome(
+            Topic::ManagedBudgets,
+            "Could not load the budgets of your projects",
+            &result,
+        );
         self.project_tracking.managed_load = match &result {
             Ok(_) => ManagedLoad::Loaded,
             Err(e) => ManagedLoad::Failed(e.clone()),

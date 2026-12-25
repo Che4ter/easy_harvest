@@ -1,3 +1,4 @@
+use crate::app::Topic;
 use iced::Rectangle;
 
 use super::*;
@@ -56,7 +57,7 @@ async fn every_notice_is_drawn_and_one_that_can_be_closed_has_its_button() {
     let mut app = EasyHarvest::test_instance(dir.path());
     let quiet = shown(&app).await;
     app.token_notice = Some("the store is locked".into());
-    app.error_banner = Some("the entry was not saved".into());
+    app.notices.add(Topic::EntrySave, "the entry was not saved");
     app.update_state = UpdateState::Available {
         tag: "v9.0.0".into(),
         assets: None,

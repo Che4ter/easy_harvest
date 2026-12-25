@@ -6,6 +6,7 @@ use super::entries::entry_hours;
 use super::{
     Change, CreateTimeEntry, EasyHarvest, EntryMsg, Message, Task, TimeEntry, UpdateTimeEntry,
 };
+use crate::app::Topic;
 use easy_harvest_core::state::favorites::ProjectOption;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
@@ -174,8 +175,8 @@ impl EasyHarvest {
             return Task::batch(follow);
         };
         let text = timer_text(&error);
-        self.show_banner(text.clone());
-        self.leaving.note_failure(text);
+        self.notices.add(Topic::EntryTimer, text.clone());
+        self.leaving.note_failure(Topic::EntryTimer, text);
         if own_form && matches!(error, SaveError::Unconfirmed(_)) {
             follow.push(self.reload_day());
         }
@@ -216,7 +217,8 @@ impl EasyHarvest {
         request: SaveRequest,
         error: &SaveError,
     ) -> Task<Message> {
-        self.leaving.note_failure(banner_text(request.date, error));
+        let text = banner_text(request.date, error);
+        self.leaving.note_failure(Topic::EntrySave, text.clone());
         let unconfirmed = matches!(error, SaveError::Unconfirmed(_));
         let follow = if unconfirmed {
             self.mark_booked_pages_stale();
@@ -229,7 +231,7 @@ impl EasyHarvest {
             .as_mut()
             .filter(|f| f.request == request.number)
         else {
-            self.show_banner(banner_text(request.date, error));
+            self.notices.add(Topic::EntrySave, text);
             return follow;
         };
         form.submitting = false;
@@ -247,10 +249,6 @@ impl EasyHarvest {
         self.entry_form
             .take_if(|f| f.request == request.number)
             .is_some()
-    }
-
-    fn show_banner(&mut self, text: String) {
-        super::append_banner(&mut self.error_banner, text);
     }
 
     /// Asks Harvest for the shown day again; the list stays until the answer arrives.
@@ -347,9 +345,9 @@ impl EasyHarvest {
         let saved = super::stores::save_store(
             &mut self.favorites,
             &self.settings.data_dir,
-            &mut self.error_banner,
+            &mut self.notices,
         );
-        self.note_outcome("Failed to save favorites", &saved);
+        self.note_outcome(Topic::Favorites, "Failed to save favorites", &saved);
         self.recompute_project_options();
 
         let answer = if let Some(edit_id) = editing_id {

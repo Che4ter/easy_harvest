@@ -20,7 +20,7 @@ fn started(dir: &Path) -> EasyHarvest {
     app.settings = stores.settings;
     app.settings_seen = stores.settings_seen;
     app.settings_writes = stores.settings_writes;
-    app.error_banner = Some("earlier".into());
+    app.notices.add(Topic::Files, "earlier");
     app
 }
 
@@ -29,7 +29,8 @@ fn send(app: &mut EasyHarvest, msg: SettingsMsg) {
 }
 
 fn unreadable_count(app: &EasyHarvest) -> usize {
-    app.error_banner
+    app.notices
+        .text()
         .as_deref()
         .unwrap_or_default()
         .lines()
@@ -62,7 +63,7 @@ fn unreadable_settings_are_never_overwritten() {
 
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), before);
-    let banner = app.error_banner.clone().unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(banner.starts_with("earlier\n"), "{banner}");
     assert_eq!(unreadable_count(&app), 1, "{banner}");
 }
@@ -76,10 +77,11 @@ fn every_blocked_save_shows_the_banner_once() {
     assert_eq!(app.settings_writes, SettingsWrites::Blocked);
     send(&mut app, SettingsMsg::TeamLeadModeToggle);
     assert_eq!(unreadable_count(&app), 1);
-    app.error_banner = Some("later".into());
+    app.notices.clear();
+    app.notices.add(Topic::Files, "later");
     send(&mut app, SettingsMsg::DismissAdminHint);
     assert_eq!(
-        app.error_banner.as_deref(),
+        app.notices.text().as_deref(),
         Some(&*format!("later\n{SETTINGS_UNREADABLE}"))
     );
     assert!(dir.path().join("settings.json").is_dir());
@@ -126,9 +128,9 @@ fn a_failed_settings_save_is_added_to_the_banner() {
     let mut app = EasyHarvest::test_instance(dir.path());
     assert_eq!(app.settings_writes, SettingsWrites::Allowed);
     std::fs::create_dir(dir.path().join("settings.json")).unwrap();
-    app.error_banner = Some("earlier".into());
+    app.notices.add(Topic::Files, "earlier");
     send(&mut app, SettingsMsg::TeamLeadModeToggle);
-    let banner = app.error_banner.clone().unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(
         banner.starts_with("earlier\nFailed to save settings: "),
         "{banner}"
@@ -177,7 +179,7 @@ fn unreadable_stores_are_reported_and_kept() {
         std::fs::write(dir.path().join(name), [0xff, 0xfe]).unwrap();
     }
     let stores = startup_stores(dir.path());
-    let banner = stores.banner.unwrap();
+    let banner = stores.notices.text().unwrap();
     for name in names {
         assert!(
             banner.contains(&format!("{name} could not be read")),
@@ -201,7 +203,7 @@ fn a_save_into_a_missing_data_folder_is_reported_and_creates_none() {
     let mut app = started(&gone);
     send(&mut app, SettingsMsg::TeamLeadModeToggle);
     assert!(!gone.exists());
-    let banner = app.error_banner.unwrap();
+    let banner = app.notices.text().unwrap();
     assert!(banner.contains("Failed to save settings: "), "{banner}");
 }
 

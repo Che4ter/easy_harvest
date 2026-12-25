@@ -68,7 +68,7 @@ fn a_change_planned_there_holds_here_from_its_day_on() {
         let in_file = &json(dir.path(), "settings.json")["work_percentage"];
         assert_eq!(in_file, share, "{day} January");
         assert_eq!(here.pensum_changed_outside(Person::Own), None);
-        assert_eq!(here.error_banner, None);
+        assert_eq!(here.notices.text(), None);
     }
     here.vacation.form = Some(VacationForm {
         from_input: "03.02.2025".into(),
@@ -93,7 +93,7 @@ fn a_change_of_today_follows_at_each_moment_without_a_write() {
         assert!((vacation.used_days - 1.0).abs() < 1e-9, "{moment}");
         assert_eq!(here.settings.work_percentage, 0.6, "{moment}");
         assert_eq!(here.pensum_changed_outside(Person::Own), None, "{moment}");
-        assert_eq!(here.error_banner, None, "{moment}");
+        assert_eq!(here.notices.text(), None, "{moment}");
         assert_eq!(state_of(dir.path()), written, "{moment}");
     }
 }
@@ -302,12 +302,12 @@ fn an_unusable_file_changes_nothing_and_is_told_once() {
             assert_eq!(state_of(dir.path()), written, "{what}");
             assert_eq!(**here.pensum.history.as_ref().unwrap(), *before, "{what}");
             assert_eq!(target(&here), 6.56, "{what}");
-            assert_eq!(here.error_banner.as_deref(), Some(LOST), "{what}");
+            assert_eq!(here.notices.text().as_deref(), Some(LOST), "{what}");
 
             open(&mut here, Page::Stats);
-            assert_eq!(here.error_banner, None, "{what}: told once");
+            assert_eq!(here.notices.text(), None, "{what}: told once");
             follow(&mut here);
-            assert_eq!(here.error_banner, None, "{what}: told once");
+            assert_eq!(here.notices.text(), None, "{what}: told once");
 
             std::fs::write(&file, synced).unwrap();
             follow(&mut here);
@@ -324,7 +324,7 @@ fn a_page_opened_as_the_first_thing_of_a_day_tells_it_too() {
     std::fs::write(dir.path().join(HISTORY), "damaged").unwrap();
     here.clock = Clock::Fixed(noon(d(2025, 1, 16)));
     open(&mut here, Page::Stats);
-    assert_eq!(here.error_banner.as_deref(), Some(LOST));
+    assert_eq!(here.notices.text().as_deref(), Some(LOST));
 }
 
 #[test]
@@ -334,10 +334,10 @@ fn the_line_goes_when_the_file_can_be_read_again() {
     let synced = std::fs::read(&file).unwrap();
     std::fs::write(&file, "damaged").unwrap();
     read_clock_on(&mut here, d(2025, 1, 16));
-    assert_eq!(here.error_banner.as_deref(), Some(LOST));
+    assert_eq!(here.notices.text().as_deref(), Some(LOST));
     std::fs::write(&file, synced).unwrap();
     read_clock_on(&mut here, d(2025, 1, 17));
-    assert_eq!(here.error_banner, None);
+    assert_eq!(here.notices.text(), None);
 }
 
 /// A folder that never had a history file: there is nothing to miss.
@@ -347,5 +347,5 @@ fn before_the_first_history_file_nothing_is_missed() {
     let mut app = started(dir.path());
     assert!(!dir.path().join(HISTORY).exists());
     open(&mut app, Page::Vacation);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }

@@ -37,7 +37,7 @@ fn a_folder_of_an_older_version_is_taken_over_with_its_own_values() {
     let mut app = started(old.path());
     go(&mut app, new.path());
 
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     assert_eq!(app.pensum_today(Person::Own), pct(50.0));
     assert_eq!(app.pensum_changed_outside(Person::Own), None);
     let own = &json(new.path(), HISTORY)["own"];
@@ -90,7 +90,7 @@ fn a_folder_without_settings_gets_the_own_history_with_them() {
     let old_files = state_of(old.path());
     go(&mut app, new.path());
 
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     for app in [app, started(new.path())] {
         let after = [2024, 2025].map(|year| figures(&app, Person::Own, year));
         assert_eq!(after, before);
@@ -208,6 +208,6 @@ fn an_own_history_that_could_not_go_along_is_missed_at_the_next_start() {
     // A folder that is gone: the history is missing there and cannot be written.
     app.settings.data_dir = old.path().join("gone");
     app.reload_history_for_kept_settings();
-    assert!(app.error_banner.is_some());
+    assert!(app.notices.text().is_some());
     assert!(app.settings.pensum_history_since.is_some());
 }

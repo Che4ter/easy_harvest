@@ -557,7 +557,7 @@ async fn the_button_sends_only_the_hours_of_the_open_bookings() {
     let listed = app.pensum_follow_up(OWN).unwrap();
     assert_eq!(listed.bookings, [A_YEAR[2]], "the locked one is left");
     assert_eq!((listed.correct, listed.problems), (None, vec![]));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     assert!((entries.lock().unwrap()[1].hours - day).abs() < 1e-9);
 
     press(&mut app).await;
@@ -647,7 +647,7 @@ async fn an_error_in_the_second_of_three_leaves_two_with_the_reason() {
         ..ListedFollowUp::default()
     };
     assert_eq!(app.pensum_follow_up(OWN), Some(expected));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     // The first one is in a past year.
     assert_eq!(app.carryover_jobs.last_number, jobs + 1);
     assert_eq!(first_wrong_year(&app), None, "calculated again");
@@ -1381,7 +1381,7 @@ async fn an_error_while_reading_is_shown_at_the_list_and_can_be_tried_again() {
         ..ListedFollowUp::default()
     };
     assert_eq!(app.pensum_follow_up(OWN).unwrap(), failed);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     press(&mut app).await;
     assert_eq!(app.pensum_follow_up(OWN).unwrap(), failed);
 
@@ -1394,7 +1394,7 @@ async fn an_error_while_reading_is_shown_at_the_list_and_can_be_tried_again() {
     press(&mut app).await;
     assert_eq!(app.pensum_follow_up(OWN).unwrap(), failed);
     assert_eq!(sent(&log), []);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 #[tokio::test]

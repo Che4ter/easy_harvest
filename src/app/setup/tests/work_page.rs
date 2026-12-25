@@ -167,7 +167,7 @@ async fn tasks_that_do_not_load_can_be_asked_for_again_or_left_out() {
     let texts = page(&app).await;
     let is_told = |t: &String| t.starts_with("The tasks could not be loaded: ");
     assert!(texts.iter().any(is_told), "{texts:?}");
-    assert_eq!(app.error_banner, None, "said once");
+    assert_eq!(app.notices.text(), None, "said once");
     assert!(has(&texts, "Try again") && has(&texts, "Go on without"));
     assert!(!app.can_confirm_work());
     send(&mut app, SetupMsg::TaskPicked(TaskChoice::NotInTheList)).await;
@@ -505,12 +505,12 @@ async fn a_user_who_loads_the_second_time_leaves_no_banner() {
         ..Computer::new()
     };
     let mut app = computer.at_work(&computer.root.path().join("Portal")).await;
-    let banner = app.error_banner.clone().unwrap_or_default();
+    let banner = app.notices.text().unwrap_or_default();
     assert!(
         banner.starts_with("Could not load user profile: "),
         "{banner}"
     );
     send(&mut app, SetupMsg::LoadTasks).await;
     assert_eq!(app.setup.task, TaskChoice::Task(7));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }

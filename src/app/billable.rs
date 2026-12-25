@@ -1,4 +1,5 @@
 use super::{AccountRequest, EasyHarvest, Message, Task, TimeEntry};
+use crate::app::Topic;
 
 // ── Billable state ──────────────────────────────────────────────────────────
 
@@ -87,7 +88,11 @@ impl EasyHarvest {
             BillableMsg::Refresh => self.reload_billable(),
 
             BillableMsg::EntriesLoaded(result) => {
-                self.note_outcome("Could not load the billable hours", &result);
+                self.note_outcome(
+                    Topic::Billable,
+                    "Could not load the billable hours",
+                    &result,
+                );
                 match result {
                     Ok(entries) => {
                         self.billable.entries = entries;

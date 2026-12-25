@@ -4,6 +4,7 @@ use super::{
     AccountRequest, EasyHarvest, ListEntry, Message, Person, SaveError, Task, TimeEntry,
     VACATION_TASK_SEARCH_ID,
 };
+use crate::app::Topic;
 use easy_harvest_core::time::Date;
 
 // ── Vacation form ────────────────────────────────────────────────────────────
@@ -202,7 +203,7 @@ impl EasyHarvest {
         result: Result<Vec<TimeEntry>, String>,
     ) -> Task<Message> {
         self.vacation.is_loaded = result.is_ok();
-        self.note_outcome("Could not load the vacation", &result);
+        self.note_outcome(Topic::Vacation, "Could not load the vacation", &result);
         match result {
             Ok(entries) => {
                 self.vacation.entries = entries;
@@ -422,7 +423,10 @@ impl EasyHarvest {
     ) -> Task<Message> {
         let date = self.booking.end_deletion(id, &result);
         let what = "A booking was not deleted";
-        if self.take_own_answer(what, result).is_some() {
+        if self
+            .take_own_answer(Topic::BookingDeletion, what, result)
+            .is_some()
+        {
             self.close_delete_question(Person::Own, ListEntry::Booking(id));
             self.vacation.entries.retain(|e| e.id != id);
             self.recompute_vacation_summary();

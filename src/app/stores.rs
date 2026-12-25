@@ -1,10 +1,12 @@
 //! Reading and saving the stores of the data folder on behalf of the pages.
 
+use crate::app::Notices;
+use crate::app::Topic;
 use std::path::Path;
 
 use super::{
     BillablePageState, EasyHarvest, Favorites, OvertimeAdjustmentStore, ProjectTrackingPageState,
-    Templates, VacationPageState, WorkDayStore, append_problem_banner,
+    Templates, VacationPageState, WorkDayStore,
 };
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_store::io::LoadProblem;
@@ -19,10 +21,10 @@ use easy_harvest_store::{StoreError, Tracked};
 pub(super) fn save_store<T: Stored>(
     store: &mut Tracked<T>,
     data_dir: &Path,
-    banner: &mut Option<String>,
+    notices: &mut Notices,
 ) -> Result<(), StoreError> {
     let corrupt = store.save(data_dir)?;
-    append_problem_banner(banner, corrupt.map(LoadProblem::Corrupt));
+    notices.add_problems(corrupt.map(LoadProblem::Corrupt));
     Ok(())
 }
 
@@ -33,9 +35,9 @@ impl EasyHarvest {
         let saved = save_store(
             &mut self.templates,
             &self.settings.data_dir,
-            &mut self.error_banner,
+            &mut self.notices,
         );
-        self.note_outcome("Failed to save templates", &saved);
+        self.note_outcome(Topic::Templates, "Failed to save templates", &saved);
         self.refresh_template_overflow();
     }
 
@@ -80,6 +82,6 @@ impl EasyHarvest {
         let (team_settings, problem) = Tracked::<TeamSettings>::load(dir);
         self.team_settings = team_settings;
         problems.extend(problem);
-        append_problem_banner(&mut self.error_banner, problems);
+        self.notices.add_problems(problems);
     }
 }

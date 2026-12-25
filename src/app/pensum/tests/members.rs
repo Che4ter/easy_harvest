@@ -59,7 +59,7 @@ fn a_member_whose_removal_was_not_saved_comes_back_with_all_changes() {
     let history = read(dir.path(), HISTORY);
     let team = block_team_file(dir.path());
     send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
-    assert!(app.error_banner.is_some());
+    assert!(app.notices.text().is_some());
     assert_eq!(read(dir.path(), HISTORY), history);
 
     let file = dir.path().join("team_settings.json");

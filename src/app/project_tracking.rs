@@ -1,6 +1,7 @@
 use super::budget_form::BudgetForm;
 use super::stores::save_store;
 use super::{EasyHarvest, ListEntry, Message, Page, Person, ProjectAssignment, Task, TimeEntry};
+use crate::app::Topic;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -333,7 +334,11 @@ impl EasyHarvest {
         &mut self,
         result: Result<Vec<TimeEntry>, String>,
     ) -> Task<Message> {
-        self.note_outcome("Could not load the hours of your manual budgets", &result);
+        self.note_outcome(
+            Topic::BudgetHours,
+            "Could not load the hours of your manual budgets",
+            &result,
+        );
         match result {
             Ok(entries) => {
                 self.project_tracking.entries = entries;
@@ -444,7 +449,7 @@ impl EasyHarvest {
             .budgets_for_mut(year)
             .retain(|b| b.id != id);
         let saved = self.save_budgets();
-        self.note_outcome("Failed to save budgets", &saved);
+        self.note_outcome(Topic::Budgets, "Failed to save budgets", &saved);
         self.close_delete_question(Person::Own, ListEntry::Budget(id));
         if saved.is_err() {
             // Roll back so displayed data matches disk.
@@ -551,7 +556,7 @@ impl EasyHarvest {
         }
 
         let saved = self.save_budgets();
-        self.note_outcome("Failed to save budgets", &saved);
+        self.note_outcome(Topic::Budgets, "Failed to save budgets", &saved);
         if saved.is_err() {
             // Roll back in-memory change and keep the form open so the user can retry.
             self.project_tracking.budgets = previous;
@@ -671,7 +676,7 @@ impl EasyHarvest {
         save_store(
             &mut self.project_tracking.budgets,
             &self.settings.data_dir,
-            &mut self.error_banner,
+            &mut self.notices,
         )
     }
 
@@ -728,9 +733,13 @@ impl EasyHarvest {
         let saved = save_store(
             &mut self.project_tracking.layout,
             &self.settings.data_dir,
-            &mut self.error_banner,
+            &mut self.notices,
         );
-        self.note_outcome("Failed to save project layout", &saved);
+        self.note_outcome(
+            Topic::ProjectLayout,
+            "Failed to save project layout",
+            &saved,
+        );
         if saved.is_err() {
             self.project_tracking.layout = previous;
         }

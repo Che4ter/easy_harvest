@@ -51,7 +51,7 @@ fn the_answer_of_their_job_is_dropped() {
     remove_sam(&mut there);
     send(&mut here, answer);
     assert_gone(dir.path(), &here, "job");
-    assert_eq!(here.error_banner, None, "nobody entered anything");
+    assert_eq!(here.notices.text(), None, "nobody entered anything");
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn a_planned_change_that_comes_into_force_does_not_bring_them_back() {
     remove_sam(&mut there);
     read_clock_on(&mut here, d(2025, 1, 16));
     assert_gone(dir.path(), &here, "midnight");
-    assert_eq!(here.error_banner, None);
+    assert_eq!(here.notices.text(), None);
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn a_detected_first_work_day_is_dropped() {
     let detected = TeamMsg::FirstWorkDayDetected(9, Ok(Some(d(2023, 1, 1))));
     send(&mut here, Message::Team(detected));
     assert_gone(dir.path(), &here, "detected");
-    assert_eq!(here.error_banner, None);
+    assert_eq!(here.notices.text(), None);
 }
 
 /// What is pressed on a card, and pressing it.
@@ -146,7 +146,7 @@ fn nothing_saved_on_their_card_brings_them_back() {
         remove_sam(&mut there);
         action(&mut here);
         assert_gone(dir.path(), &here, name);
-        assert_eq!(here.error_banner.as_deref(), Some(GONE), "{name}");
+        assert_eq!(here.notices.text().as_deref(), Some(GONE), "{name}");
     }
 }
 
@@ -161,7 +161,7 @@ fn ignoring_a_change_from_outside_does_not_bring_them_back() {
     remove_sam(&mut there);
     act(&mut here, PensumMsg::IgnoreOutside(SAM));
     assert_gone(dir.path(), &here, "ignore");
-    assert_eq!(here.error_banner.as_deref(), Some(GONE));
+    assert_eq!(here.notices.text().as_deref(), Some(GONE));
 }
 
 /// Another save of the team notices it while something is typed for them.
@@ -174,7 +174,7 @@ fn an_open_form_of_theirs_is_closed_and_says_so() {
     here.team.add_form.name_input = "Kim".into();
     send(&mut here, Message::Team(TeamMsg::AddMember));
     assert!(!here.pensum.is_list_busy());
-    assert_eq!(here.error_banner.as_deref(), Some(GONE));
+    assert_eq!(here.notices.text().as_deref(), Some(GONE));
     let members = &json(dir.path(), "team_settings.json")["members"];
     assert_eq!(members.as_array().unwrap().len(), 1);
     assert_eq!(members[0]["display_name"], "Kim");
@@ -183,7 +183,7 @@ fn an_open_form_of_theirs_is_closed_and_says_so() {
     act(&mut there, PensumMsg::AddOpen(Person::Own));
     there.save_team_or_warn();
     assert!(there.pensum_form(Person::Own).is_some());
-    assert_eq!(there.error_banner, None);
+    assert_eq!(there.notices.text(), None);
 }
 
 #[test]
@@ -193,11 +193,11 @@ fn viewing_them_ends() {
     here.page = Page::Stats;
     let answer = awaited_answer(&mut here);
     remove_sam(&mut there);
-    here.error_banner = Some("Something else".into());
+    here.notices.add(Topic::Files, "Something else");
     send(&mut here, answer);
     assert_eq!(here.impersonating, None);
     assert_eq!(here.page, Page::Stats);
-    assert_eq!(here.error_banner.as_deref(), Some("Something else"));
+    assert_eq!(here.notices.text().as_deref(), Some("Something else"));
 }
 
 /// Whether Sam has an entry in the history file.
@@ -215,7 +215,7 @@ fn an_entry_written_back_goes_as_soon_as_they_are_found_gone() {
     plan(&mut here, Person::Own, d(2025, 3, 1), 60.0);
     read_clock_on(&mut here, d(2025, 1, 16));
     assert_gone(dir.path(), &here, "midnight");
-    assert_eq!(here.error_banner, None);
+    assert_eq!(here.notices.text(), None);
 }
 
 /// Kim is added on the other computer and gets two changes. The history is synced first, and this

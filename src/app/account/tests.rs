@@ -85,9 +85,10 @@ fn a_request_is_over_with_its_answer() {
     let failed = answer_to(&app, AccountRequest::User, failed);
     send(&mut app, failed.clone());
     assert!(!app.is_running(AccountRequest::User));
-    assert!(app.error_banner.take().is_some());
+    assert!(app.notices.text().is_some());
+    app.notices.clear();
     send(&mut app, failed);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// A booking asks for the day again without a word; whoever waits for the day goes on waiting.

@@ -390,10 +390,7 @@ async fn a_new_person_ends_on_the_day_page_and_is_not_asked_again() {
     }
     finish_from(&mut app, "01.07.2026").await;
     assert_eq!((app.setup.error.clone(), app.setup.step), (None, None));
-    assert_eq!(
-        (app.page.clone(), app.error_banner.clone()),
-        (Page::Day, None)
-    );
+    assert_eq!((app.page.clone(), app.notices.text()), (Page::Day, None));
     let saved = settings_file::read(&dir).unwrap();
     assert_eq!(saved.account_id, "10254");
     assert_eq!(saved.first_work_day, Some(d(2026, 7, 1)));
@@ -414,7 +411,7 @@ async fn a_new_person_ends_on_the_day_page_and_is_not_asked_again() {
     let app = computer.begin(&dir, true);
     assert_eq!((step(&app).0, &app.page), (None, &Page::Day));
     assert_eq!(app.pensum_today(Person::Own).share(), 0.8);
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     assert_tabs(&app, true).await;
 }
 
@@ -497,7 +494,7 @@ async fn an_existing_user_never_sees_the_setup() {
     let folder = old_folder();
     let app = Computer::new().connected().begin(folder.path(), true);
     assert_eq!((step(&app).0, &app.page), (None, &Page::Day));
-    assert_eq!(app.error_banner, None);
+    assert_eq!(app.notices.text(), None);
     assert_tabs(&app, true).await;
 }
 
@@ -541,7 +538,7 @@ async fn settings_that_cannot_be_read_are_no_setup() {
     std::fs::create_dir(folder.path().join("settings.json")).unwrap();
     let app = Computer::new().connected().begin(folder.path(), true);
     assert!(!app.is_setup_open());
-    let banner = app.error_banner.unwrap_or_default();
+    let banner = app.notices.text().unwrap_or_default();
     assert!(banner.starts_with("Failed to read settings: "), "{banner}");
 }
 
