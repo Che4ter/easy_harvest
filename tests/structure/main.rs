@@ -4,7 +4,7 @@
 //! `structure-budget.txt` holds one line per limit (`<name> <now> <target>`). A count above its
 //! line fails the test, and so does one below, so that what was gained stays: `lower_the_budget`
 //! writes the lower count. A line may rise only with its reason behind it, which
-//! `scripts/check-budgets.sh` checks. Four counts have no line and are only printed.
+//! `scripts/check-budgets.sh` checks. Two counts have no line and are only printed.
 //!
 //! A merge can leave a number that is right on neither side, even without a conflict. As the
 //! count must be equal, the test fails then too: take the higher number and run

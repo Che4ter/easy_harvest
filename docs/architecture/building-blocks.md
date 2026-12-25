@@ -70,9 +70,9 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `entry_save.rs` | the create and update requests of the entry form and their results | |
 | `running_timer.rs` | a Harvest timer running since an earlier day (shown by `ui::running_notice` on today's day view) | `RunningSince` |
 | `banner.rs` | the red banner: each line has a topic, by which it is told, replaced and removed, never by its words; and which lines the user has closed | `Notices`, `Topic`, `note_outcome`, `note_repeated` |
-| `booked_hours.rs` | the live hours of a running timer, the deletions Harvest has not answered yet, the answers that come while a member is shown, and the pages to reload after a booking | `take_own_answer` |
+| `booked_hours.rs` | the live hours of a running timer, the deletions and timers Harvest has not answered yet, the answers that come while a member is shown, and the pages to reload after a booking | `take_own_answer` |
 | `vacation_task.rs` | which tasks count as vacation: the list to choose from in the settings, the search in it, and the way there from the vacation page | `vacation_task_matches`, `open_settings_at` |
-| `web_address.rs` | the web address of Harvest the user types in the settings: checked before it is saved | `use_typed_web_address`, `NoHarvestAddress` |
+| `web_address.rs` | the web address of Harvest the user types in the settings: checked before it is saved | `on_settings_save_web_address`, `NoHarvestAddress` |
 | `deletion.rs` | a deletion in a file of the data folder goes through only while the entry is as it was when its question was asked: another computer may have given its id, date or year to something else | `delete_as_asked` |
 | `vacation_booking.rs` | booking a vacation range, all days or none | `days_to_book` |
 | `work_day_edit.rs` | the work-day edit mode; it compares whole minutes and keeps the UTC offset of a day recorded in another time zone | `WorkDayEditState`, `EditField`, `apply_edit` |
@@ -187,7 +187,7 @@ Each is an absence rule with its check.
 | No reqwest client without timeouts, no TLS verification off | `clippy::disallowed_methods` |
 | No persisted-format change | `crates/easy_harvest_store/tests/persisted_format.rs` |
 | No API token in `Debug` or `Display` output | `secret` unit tests |
-| The structure does not get worse unseen: 15 counts, from the fields of the root state to files over 800 lines, equal their line in `structure-budget.txt`; a line rises only with its reason behind it | `tests/structure` (count now and target; prints four more counts that are no limits; two of them, the sizes and looks in the pages, become limits when the shared parts of the pages exist), `scripts/check-budgets.sh` (gate and CI job `linux`, against `main`; whether the reason is good: review) |
+| The structure does not get worse unseen: 17 counts, from the fields of the root state to files over 800 lines, equal their line in `structure-budget.txt`; a line rises only with its reason behind it | `tests/structure` (count now and target; prints two more counts that are no limits), `scripts/check-budgets.sh` (gate and CI job `linux`, against `main`; whether the reason is good: review) |
 | No shadow in the user interface: without a graphics card iced draws it again over the whole card with every partial redraw, so cards turn black | `tests/software_renderer.rs` |
 | No dependency from a library crate to the root package; core and http depend on no internal crate; none between harvest, store, platform and update | cargo: a crate names only the crates its `Cargo.toml` lists, and no cycle; core's list by `scripts/check-core-deps.sh`; a new edge in another member's `Cargo.toml` by review (RSDESIGN-02). Inside the root package `ui` names `app`, and `app` names `ui` only in its view: `tests/structure`, `ui-in-logic` |
 | No runtime, I/O, GUI or OS crate in core's dependencies; no tempfile in its dev-dependencies | `scripts/check-core-deps.sh` (`cargo tree -p easy_harvest_core`, host and Windows target; gate and CI) |
