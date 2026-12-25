@@ -7,10 +7,10 @@ use crate::app::harvest_stub::{
 use crate::app::{
     AccountRequest, BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg,
     Page, ProjectTrackingMsg, SaveError, SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
-    YearOverview,
 };
 use crate::app::{Notices, Topic};
 use easy_harvest_core::pensum::{PensumChange, Percentage};
+use easy_harvest_core::stats::YearOverview;
 use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

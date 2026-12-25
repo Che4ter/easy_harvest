@@ -176,7 +176,7 @@ pub(super) fn opened(dir: &Path, list: &List) -> EasyHarvest {
     }));
     app.page = list.page.clone();
     app.vacation.year = 2025;
-    assert_eq!(app.overtime_year, 2025);
+    assert_eq!(app.stats.year(), 2025);
     app.project_tracking.year = 2025;
     app.recompute_vacation_summary();
     app

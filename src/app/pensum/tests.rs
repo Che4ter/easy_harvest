@@ -8,13 +8,12 @@ use super::super::setup::tests::{open_work, open_work_fields};
 use super::super::tasks::year_balance_and_holidays;
 use super::super::{
     Clock, SettingsMsg, SetupMsg, StatsMsg, TeamMsg, VacationMsg, WorkDayMsg, YearBalance,
-    YearOverview,
 };
 use super::*;
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::PensumChange;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
-use easy_harvest_core::stats::{PeriodStats, balance_end};
+use easy_harvest_core::stats::{PeriodStats, YearOverview, balance_end};
 use easy_harvest_core::time::{Time, Timestamp, Zone};
 use std::collections::BTreeMap;
 use std::path::Path;

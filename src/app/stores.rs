@@ -106,11 +106,10 @@ impl EasyHarvest {
             ..project_tracking
         };
         problems.extend(found);
-        self.year_figures = None;
+        self.empty_overtime();
         let (overtime_adjustments, problem) = Tracked::<OvertimeAdjustmentStore>::load(dir);
         self.overtime_adjustments = overtime_adjustments;
         problems.extend(problem);
-        self.overtime_adj_form = None;
         let (team_settings, problem) = Tracked::<TeamSettings>::load(dir);
         self.team_settings = team_settings;
         problems.extend(problem);

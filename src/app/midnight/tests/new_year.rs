@@ -26,13 +26,13 @@ fn on_dec31(dir: &Path, page: Page) -> EasyHarvest {
     tick(&mut app);
     app.page = page;
     app.vacation.year = 2025;
-    assert_eq!(app.overtime_year, 2025);
+    assert_eq!(app.stats.year(), 2025);
     (app.billable.year, app.project_tracking.year) = (2025, 2025);
     app
 }
 
 fn years(app: &EasyHarvest) -> (i32, i32) {
-    (app.vacation.year, app.overtime_year)
+    (app.vacation.year, app.stats.year())
 }
 
 fn act(app: &mut EasyHarvest, message: Message) {

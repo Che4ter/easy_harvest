@@ -21,7 +21,7 @@ use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest_core::state::settings::UpdateChannel;
 use easy_harvest_core::state::team::TeamSettings;
-use easy_harvest_core::stats::{HolidayStats, PeriodStats};
+use easy_harvest_core::stats::{HolidayStats, PeriodStats, YearOverview};
 use easy_harvest_core::time::Time;
 
 // ── validate_profile tests ──────────────────────────────────────────────────
@@ -1728,14 +1728,14 @@ fn stats_adj_submit_no_ops_while_impersonating() {
     app.impersonating = Some(9);
     let before = app
         .overtime_adjustments
-        .adjustments_for(app.overtime_year)
+        .adjustments_for(app.stats.year())
         .len();
 
     drop(app.handle(Message::Stats(StatsMsg::AdjSubmit)));
 
     assert_eq!(
         app.overtime_adjustments
-            .adjustments_for(app.overtime_year)
+            .adjustments_for(app.stats.year())
             .len(),
         before
     );
@@ -1745,7 +1745,7 @@ fn stats_adj_submit_no_ops_while_impersonating() {
 fn stats_adj_delete_no_ops_while_impersonating() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    let year = app.overtime_year;
+    let year = app.stats.year();
     let id = app.overtime_adjustments.next_id;
     app.overtime_adjustments.next_id += 1;
     app.overtime_adjustments.adjustments_for_mut(year).push(
@@ -2061,11 +2061,11 @@ fn stats_year_next_still_works_while_impersonating() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.impersonating = Some(9);
-    let before = app.overtime_year;
+    let before = app.stats.year();
 
     drop(app.update_stats(StatsMsg::YearNext));
 
-    assert_eq!(app.overtime_year, before + 1);
+    assert_eq!(app.stats.year(), before + 1);
 }
 
 #[test]

@@ -13,24 +13,25 @@ use super::theme::{
     FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED, TEXT_MUTED,
     TEXT_PRIMARY, with_alpha,
 };
-use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Page, Person, StatsMsg};
+use crate::app::{EasyHarvest, ListEntry, Load, Message, OvertimeAdjustmentForm, Person, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
-use easy_harvest_core::stats::MonthSummary;
+use easy_harvest_core::stats::{MonthSummary, YearBalance, YearOverview};
 use easy_harvest_core::time::Date;
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
-    let year = state.overtime_year;
-    let is_loading = state.is_loading(&Page::Stats);
+    let year = state.stats.year();
+    let overtime = state.overtime();
+    let is_loading = matches!(overtime, Load::Loading);
+    let parts = match overtime {
+        Load::Loading => None,
+        Load::NotLoaded => Some((empty_card("Overtime Balance", "Not loaded."), None)),
+        Load::Loaded(figures) => Some((
+            build_balance_card(&figures.balance, year),
+            build_monthly_breakdown(state, figures),
+        )),
+    };
 
-    let content: Element<Message> = if is_loading {
-        container(muted("Loading overtime…"))
-            .center_x(Length::Fill)
-            .padding([60, 0])
-            .width(Length::Fill)
-            .into()
-    } else {
-        let balance_card = build_balance_card(state, year);
-        let monthly_section = build_monthly_breakdown(state);
+    let content: Element<Message> = if let Some((balance_card, monthly_section)) = parts {
         let adjustments_section = build_adjustments_section(state, year);
 
         // One part: what comes with an answer must not move the form of the adjustments.
@@ -43,6 +44,12 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .spacing(SECTION_GAP);
         let sections = column![figures, adjustments_section].spacing(SECTION_GAP);
         scrollable(sections).height(Length::Fill).into()
+    } else {
+        container(muted("Loading overtime…"))
+            .center_x(Length::Fill)
+            .padding([60, 0])
+            .width(Length::Fill)
+            .into()
     };
 
     let refresh_label = if is_loading {
@@ -66,52 +73,49 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .into()
 }
 
-fn build_balance_card(state: &EasyHarvest, year: i32) -> Element<'_, Message> {
-    if let Some(bal) = state.year_figures.as_ref().map(|figures| &figures.balance) {
-        let mut rows = vec![
-            stat_row_owned(
-                "Hours booked",
-                plain_hours(bal.period.total_hours),
-                TEXT_PRIMARY,
-            ),
-            stat_row_owned(
-                "Expected",
-                plain_hours(bal.period.expected_hours),
-                TEXT_MUTED,
-            ),
-            balance_row("Period balance", bal.period.balance_hours),
-            divider(),
-            stat_row_owned(
-                "Carryover from last year",
-                hours_text(bal.carryover_hours),
-                TEXT_MUTED,
-            ),
-        ];
+fn build_balance_card(bal: &YearBalance, year: i32) -> Element<'_, Message> {
+    let mut rows = vec![
+        stat_row_owned(
+            "Hours booked",
+            plain_hours(bal.period.total_hours),
+            TEXT_PRIMARY,
+        ),
+        stat_row_owned(
+            "Expected",
+            plain_hours(bal.period.expected_hours),
+            TEXT_MUTED,
+        ),
+        balance_row("Period balance", bal.period.balance_hours),
+        divider(),
+        stat_row_owned(
+            "Carryover from last year",
+            hours_text(bal.carryover_hours),
+            TEXT_MUTED,
+        ),
+    ];
 
-        if bal.manual_adjustments_hours != 0.0 {
-            rows.push(balance_row(
-                "Manual adjustments",
-                bal.manual_adjustments_hours,
-            ));
-        }
-
-        rows.push(balance_row("Total balance", bal.total_balance));
-
-        stat_card(format!("{year} Overtime Balance"), rows)
-    } else {
-        empty_card("Overtime Balance", "Not loaded.")
+    if bal.manual_adjustments_hours != 0.0 {
+        rows.push(balance_row(
+            "Manual adjustments",
+            bal.manual_adjustments_hours,
+        ));
     }
+
+    rows.push(balance_row("Total balance", bal.total_balance));
+
+    stat_card(format!("{year} Overtime Balance"), rows)
 }
 
-fn build_monthly_breakdown(state: &EasyHarvest) -> Option<Element<'_, Message>> {
-    let figures = state.year_figures.as_ref()?;
-
+fn build_monthly_breakdown<'a>(
+    state: &EasyHarvest,
+    figures: &YearOverview,
+) -> Option<Element<'a, Message>> {
     let header = breakdown_header();
 
     // For the current year, don't show months beyond today — pre-booked
     // entries in future months would show 0 expected hours and inflate overtime.
     let today = state.now.date();
-    let max_month = if state.overtime_year == today.year() {
+    let max_month = if state.stats.year() == today.year() {
         today.month()
     } else {
         12

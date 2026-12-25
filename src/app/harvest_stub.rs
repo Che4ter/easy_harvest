@@ -2,11 +2,12 @@
 //! handler's task to its messages.
 
 use super::{
-    AccountRequest, EasyHarvest, EntryMsg, HarvestClient, Message, Page, Person, ProjectAssignment,
-    StatsMsg, Task, TeamMsg, TimeEntry, VacationMsg, YearOverview,
+    AccountRequest, EasyHarvest, EntryMsg, HarvestClient, Load, Message, Person, ProjectAssignment,
+    StatsMsg, Task, TeamMsg, TimeEntry, VacationMsg,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
+use easy_harvest_core::stats::YearOverview;
 use iced::futures::StreamExt;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -240,15 +241,15 @@ pub(super) fn answer_to(app: &EasyHarvest, kind: AccountRequest, answer: Message
 /// Presses the arrows of the Overtime page until it shows `year`. Each press closes the lists and
 /// asks for the entries of the next year.
 pub(super) fn show_overtime_of(app: &mut EasyHarvest, year: i32) {
-    let step = if year < app.overtime_year {
+    let step = if year < app.stats.year() {
         StatsMsg::YearPrev
     } else {
         StatsMsg::YearNext
     };
-    for _ in 0..app.overtime_year.abs_diff(year) {
+    for _ in 0..app.stats.year().abs_diff(year) {
         drop(app.update(Message::Stats(step.clone())));
     }
-    assert_eq!(app.overtime_year, year);
+    assert_eq!(app.stats.year(), year);
 }
 
 /// Harvest answers the request of the Overtime page that runs: these are the figures of the year.
@@ -260,8 +261,10 @@ pub(super) fn overtime_arrives(app: &mut EasyHarvest, figures: YearOverview) {
 
 /// The figures the Overtime page shows, before they are rounded; `None` while it loads as well.
 pub(super) fn shown_year(app: &EasyHarvest) -> Option<YearOverview> {
-    let figures = app.year_figures.clone();
-    figures.filter(|_| !app.is_loading(&Page::Stats))
+    match app.overtime() {
+        Load::Loaded(figures) => Some(figures.clone()),
+        Load::Loading | Load::NotLoaded => None,
+    }
 }
 
 /// Opens the form for an adjustment of `who` and types the date, the hours and the reason.

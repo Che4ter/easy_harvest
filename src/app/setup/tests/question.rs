@@ -83,7 +83,7 @@ pub(super) async fn on(computer: &mut Computer, dir: &Path, day: (i32, u32, u32)
 /// The text of a number names each of its bits.
 async fn figures(app: &mut EasyHarvest, year: i32) -> Vec<String> {
     let mut messages = vec![Message::Nav(NavMsg::PageChanged(Page::Stats))];
-    for _ in year..app.overtime_year {
+    for _ in year..app.stats.year() {
         messages.push(Message::Stats(StatsMsg::YearPrev));
     }
     messages.push(Message::Nav(NavMsg::PageChanged(Page::Vacation)));
@@ -93,7 +93,7 @@ async fn figures(app: &mut EasyHarvest, year: i32) -> Vec<String> {
     for message in messages {
         run(app, message).await;
     }
-    assert_eq!((app.overtime_year, app.vacation.year), (year, year));
+    assert_eq!((app.stats.year(), app.vacation.year), (year, year));
     let inputs = app.year_inputs(Person::Own, year).unwrap();
     let (_, holidays) = calculate_year(&app.vacation.entries, &inputs, app.now.date());
     // One that is not there counts as 0, like one that says so.

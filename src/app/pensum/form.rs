@@ -458,9 +458,7 @@ impl EasyHarvest {
             }
             ListEntry::Adjustment(id) => {
                 let list = match who {
-                    Person::Own => self
-                        .overtime_adjustments
-                        .adjustments_for(self.overtime_year),
+                    Person::Own => self.overtime_adjustments.adjustments_for(self.stats.year()),
                     Person::Member(_) => member.map_or(&[][..], |member| {
                         let year = self.now.date().year();
                         member.overtime_adjustments.adjustments_for(year)

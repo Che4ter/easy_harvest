@@ -9,8 +9,9 @@ use crate::app::harvest_stub::{
 use crate::app::tests::{team_member, zero_year};
 use crate::app::{
     AccountRequest, BillableMsg, EasyHarvest, EntryMsg, Message, NavMsg, Page, Person,
-    ProjectTrackingMsg, StatsMsg, TeamMsg, TimeEntry, VacationMsg, YearOverview,
+    ProjectTrackingMsg, StatsMsg, TeamMsg, TimeEntry, VacationMsg,
 };
+use easy_harvest_core::stats::YearOverview;
 
 type Entries = Result<Vec<TimeEntry>, String>;
 

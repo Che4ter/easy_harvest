@@ -371,10 +371,9 @@ impl EasyHarvest {
         self.recompute_expected_hours();
         self.entry_form = None;
         self.close_day_question();
-        self.overtime_adj_form = None;
         self.vacation.form = None;
         self.entries.clear();
-        self.year_figures = None;
+        self.empty_overtime();
         self.vacation.entries.clear();
         self.vacation.entries.shrink_to_fit();
         self.vacation.summary = None;

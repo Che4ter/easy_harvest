@@ -377,7 +377,7 @@ impl EasyHarvest {
         let projects = &self.project_tracking;
         [
             (Page::Vacation, self.vacation.year, is_vacation_busy),
-            (Page::Stats, self.overtime_year, is_overtime_busy),
+            (Page::Stats, self.stats.year(), is_overtime_busy),
             (Page::Billable, self.billable.year, false),
             (
                 Page::ProjectTracking,

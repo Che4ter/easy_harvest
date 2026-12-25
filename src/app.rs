@@ -7,7 +7,7 @@ use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::templates::{TemplateChoice, Templates};
-use easy_harvest_core::stats::{YearBalance, YearOverview};
+use easy_harvest_core::stats::YearBalance;
 use easy_harvest_core::time::{Date, LocalDateTime, Timestamp, Zone};
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_platform::{autostart, tray};
@@ -120,7 +120,7 @@ use startup::StartupStores;
 use startup::{
     initial_settings_form, join_notices, load_credentials, load_start, load_startup_stores,
 };
-pub(crate) use stats::{OvertimeAdjustmentForm, StatsMsg, YearError};
+pub(crate) use stats::{OvertimeAdjustmentForm, StatsMsg, StatsPageState, YearError};
 use subscription::TrayLink;
 pub(crate) use team::{TeamMsg, TeamPageState};
 pub(crate) use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
@@ -322,7 +322,6 @@ pub(crate) struct EasyHarvest {
     /// Request numbers and the age of the running entry's hours.
     pub booking: BookingState,
     pub work_day_store: WorkDayStore,
-    pub year_figures: Option<YearOverview>,
     pub(crate) notices: Notices,
     /// Token storage problem (e.g. the token is only held for this session).
     /// Shown above the red banner and kept across page changes; cleared by a
@@ -382,7 +381,7 @@ pub(crate) struct EasyHarvest {
     pub template_overflow: iced::widget::combo_box::State<TemplateChoice>,
 
     // Overtime tab
-    pub overtime_year: i32,
+    pub stats: StatsPageState,
     pub overtime_adjustments: Tracked<OvertimeAdjustmentStore>,
     pub overtime_adj_form: Option<OvertimeAdjustmentForm>,
 
@@ -521,7 +520,6 @@ impl EasyHarvest {
             entry_form: None,
             booking: BookingState::new(now_stamp),
             work_day_store: stores.work_day_store,
-            year_figures: None,
             token_notice: None,
             old_token_notice: None,
             impersonating: None,
@@ -547,7 +545,7 @@ impl EasyHarvest {
             unsubmitted_dismissed: false,
             window: WindowState::at_start(tray::EXISTS),
             setup: SetupState::new(pointer, company_folder()),
-            overtime_year: today.year(),
+            stats: StatsPageState::new(today.year()),
             overtime_adjustments: stores.overtime_adjustments,
             overtime_adj_form: None,
             templates: stores.templates,
@@ -675,7 +673,6 @@ impl EasyHarvest {
             entry_form: None,
             booking: BookingState::new(now_stamp),
             work_day_store,
-            year_figures: None,
             notices: Notices::default(),
             token_notice: None,
             old_token_notice: None,
@@ -709,7 +706,7 @@ impl EasyHarvest {
             unsubmitted_checked_at: None,
             unsubmitted_dismissed: false,
             setup: SetupState::new(data_dir.join("config").join("bootstrap.json"), None),
-            overtime_year: today.year(),
+            stats: StatsPageState::new(today.year()),
             overtime_adjustments,
             overtime_adj_form: None,
             templates: Tracked::default(),

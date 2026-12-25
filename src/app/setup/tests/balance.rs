@@ -211,7 +211,7 @@ async fn midnight_does_not_change_the_year_of_the_page() {
     assert_eq!(saved.first_work_day, Some(d(2026, 1, 1)));
     assert!(saved.carryover[&2026].is_user_defined);
     // The pages go with it. 1 January is a holiday, so today changes nothing.
-    assert_eq!((app.overtime_year, app.vacation.year), (2027, 2027));
+    assert_eq!((app.stats.year(), app.vacation.year), (2027, 2027));
     assert_eq!((app.billable.year, app.project_tracking.year), (2027, 2027));
     assert_figures(on_the_pages(&mut app).await, 12.5, 48.0);
 

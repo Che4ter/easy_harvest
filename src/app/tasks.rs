@@ -3,14 +3,14 @@ use super::person::{Person, YearInputs};
 use super::project_tracking::EntriesKnown;
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient, Message,
-    ProjectCache, StatsMsg, Task, TeamMsg, VacationMsg, WorkDayStore, YearBalance, YearError,
+    ProjectCache, Task, TeamMsg, VacationMsg, WorkDayStore, YearBalance, YearError,
 };
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_core::state::project_budgets::BudgetScope;
-use easy_harvest_core::stats::{HolidayStats, balance_end, balance_until, year_overview};
+use easy_harvest_core::stats::{HolidayStats, balance_end, balance_until};
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestError;
 use easy_harvest_update::installer::UpdateError;
@@ -148,7 +148,7 @@ impl EasyHarvest {
 
     /// Loads the bookings of the year of `inputs` and hands them to `calculate`, with what the year
     /// is calculated from.
-    fn load_year_of<T: Send + 'static>(
+    pub(super) fn load_year_of<T: Send + 'static>(
         &mut self,
         kind: AccountRequest,
         inputs: Option<YearInputs>,
@@ -174,21 +174,6 @@ impl EasyHarvest {
                     .map_err(|e| YearError::Load(super::report(&e)))
             },
             to_message,
-        )
-    }
-
-    /// Loads the shown year of the Overtime page.
-    pub(super) fn load_stats(&mut self) -> Task<Message> {
-        let year = self.overtime_year;
-        let as_of = balance_end(year, self.now.date());
-        self.load_year_of(
-            AccountRequest::Overtime,
-            self.year_inputs(self.shown_person(), year),
-            move |entries, inputs| {
-                let holidays = swiss_public_holidays(year);
-                year_overview(inputs.balance_input(entries, &holidays, as_of))
-            },
-            |result| Message::Stats(StatsMsg::Loaded(result)),
         )
     }
 
