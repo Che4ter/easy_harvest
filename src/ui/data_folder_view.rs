@@ -25,7 +25,7 @@ pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
         let feedback =
             is_applied.then(|| text("Applied!").font(FONT_MEDIUM).size(12).color(SUCCESS));
 
-        row![btn, Space::new().width(10).height(10), feedback]
+        row![btn, Space::new().width(8).height(8), feedback]
             .align_y(Alignment::Center)
             .into()
     };

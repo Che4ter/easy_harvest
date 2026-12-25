@@ -36,7 +36,7 @@ fn channel_toggle(state: &EasyHarvest) -> Element<'_, Message> {
             field_label("Receive test versions"),
             caption("Test versions may be unfinished and can contain bugs."),
         ]
-        .spacing(3)
+        .spacing(2)
         .width(Length::Fill),
         toggle,
     ]

@@ -60,7 +60,7 @@ fn chosen_tasks(state: &EasyHarvest) -> Option<Element<'_, Message>> {
             .width(Length::Fill)
             .into()
     });
-    (!chosen.is_empty()).then(|| column(chips).spacing(3).into())
+    (!chosen.is_empty()).then(|| column(chips).spacing(4).into())
 }
 
 /// The tasks that fit the search and are not chosen yet. Once one is chosen, only a search opens
@@ -80,7 +80,7 @@ fn task_list(state: &EasyHarvest) -> Option<Element<'_, Message>> {
         .filter(|(id, ..)| !chosen.contains(id))
         .map(|(id, name, project)| {
             let name = text(name).font(FONT_MEDIUM).size(13).color(TEXT_PRIMARY);
-            button(column![name, caption(project)].spacing(1))
+            button(column![name, caption(project)].spacing(2))
                 .style(suggestion_btn_style)
                 .padding([8, 12])
                 .width(Length::Fill)
@@ -91,7 +91,7 @@ fn task_list(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     // Everything that fits is chosen already.
     rows.peek()?;
     let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
-    let list = scrollable(column(rows).spacing(1).padding(4))
+    let list = scrollable(column(rows).spacing(2).padding(4))
         .direction(scrollable::Direction::Vertical(bar));
     let list = container(list)
         .style(dropdown_container_style)

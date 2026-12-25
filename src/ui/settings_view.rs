@@ -3,10 +3,10 @@ use iced::widget::{Column, Space, button, column, container, row, scrollable, te
 use iced::{Alignment, Element, Length, Padding};
 
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Ground, LIST_ROW_SPACING,
-    PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, caption,
-    card_btn_sm, card_style, card_style_bordered, dropdown_container_style, field_label, input,
-    input_style, nav_arrow_btn, primary_btn, section_heading, suggestion_btn_style, toggle,
+    ACCENT, CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Ground,
+    LIST_ROW_SPACING, PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY,
+    caption, card_btn_sm, card_style, card_style_bordered, dropdown_container_style, field_label,
+    input, input_style, nav_arrow_btn, primary_btn, section_heading, suggestion_btn_style, toggle,
 };
 use super::{
     carryover_view, connect_view, data_folder_view, member_card_view, pensum_view, setup_view,
@@ -124,7 +124,7 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
                 .align_x(Alignment::End),
             btn,
         ]
-        .spacing(10)
+        .spacing(8)
         .align_y(Alignment::Center)
         .into()
     };
@@ -337,7 +337,7 @@ fn team_lead_mode_section(state: &EasyHarvest) -> Element<'_, Message> {
                      people's time in Harvest.",
                 ),
             ]
-            .spacing(3)
+            .spacing(2)
             .width(Length::Fill),
             toggle,
         ]
@@ -516,7 +516,7 @@ fn roster_suggestions(state: &EasyHarvest) -> Option<Element<'_, Message>> {
                             .color(TEXT_PRIMARY),
                         caption(format!("{}  ·  #{}", u.email, u.id)),
                     ]
-                    .spacing(1),
+                    .spacing(2),
                 )
                 .style(suggestion_btn_style)
                 .padding([8, 12])
@@ -533,7 +533,7 @@ fn roster_suggestions(state: &EasyHarvest) -> Option<Element<'_, Message>> {
                 .color(TEXT_MUTED)
                 .into()
         } else {
-            container(column(items).spacing(1))
+            container(column(items).spacing(2))
                 .style(dropdown_container_style)
                 .padding(4)
                 .width(Length::Fill)
@@ -596,7 +596,7 @@ fn startup_section(state: &EasyHarvest) -> Option<Element<'_, Message>> {
             field_label("Launch at startup"),
             caption("Start Easy Harvest automatically when you log in."),
         ]
-        .spacing(3)
+        .spacing(2)
         .width(Length::Fill),
         toggle,
     ]
@@ -659,6 +659,7 @@ fn numeric_row<'a>(
         text_input(placeholder, value)
             .on_input(msg)
             .size(13)
+            .line_height(CONTROL_LINE)
             .padding([7, 8])
             .align_x(iced::alignment::Horizontal::Right)
             .style(input_style)
@@ -686,11 +687,12 @@ fn first_work_day_row(state: &EasyHarvest) -> Element<'_, Message> {
                 .size(11)
                 .color(TEXT_MUTED),
         ]
-        .spacing(1)
+        .spacing(2)
         .width(Length::Fill),
         text_input("DD.MM.YYYY", &state.settings_form.first_work_day_input)
             .on_input(|v| Message::Settings(SettingsMsg::FirstWorkDayChanged(v)))
             .size(13)
+            .line_height(CONTROL_LINE)
             .padding([7, 8])
             .style(input_style)
             .width(100),

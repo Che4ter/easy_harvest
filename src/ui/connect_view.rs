@@ -6,8 +6,8 @@ use iced::{Alignment, Element, Length};
 
 use super::setup_view::main_button;
 use super::{
-    DANGER, FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style, field_label,
-    input, outline_btn_style, section_heading, with_alpha,
+    CONTROL_LINE, DANGER, FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style,
+    field_label, input, outline_btn_style, section_heading, with_alpha,
 };
 use crate::app::{ConnectMsg, EasyHarvest, Message, SettingsMsg, TOKEN_INPUT_ID};
 
@@ -55,7 +55,7 @@ fn account_id(typed: &str) -> Element<'_, Message> {
     let input = input("e.g. 123456", typed)
         .on_input(|v| Message::Connect(ConnectMsg::AccountChanged(v)))
         .on_submit(Message::Connect(ConnectMsg::Submit));
-    column![field_label("Account ID"), input].spacing(6).into()
+    column![field_label("Account ID"), input].spacing(4).into()
 }
 
 /// The question which account to use, when the token has several.
@@ -70,9 +70,9 @@ fn choices(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     (!form.choices.is_empty()).then(|| {
         column![
             field_label("Which account do you use for work?"),
-            column(buttons).spacing(6),
+            column(buttons).spacing(8),
         ]
-        .spacing(6)
+        .spacing(8)
         .into()
     })
 }
@@ -125,14 +125,20 @@ fn section(state: &EasyHarvest) -> Element<'_, Message> {
 
         row![
             caption(status).color(SUCCESS).width(Length::Fill),
-            button(text("Log out").font(FONT_MEDIUM).size(12).color(DANGER),)
-                .style(|theme, status| {
-                    let style = outline_btn_style(theme, status);
-                    let border = style.border.color(with_alpha(DANGER, 0.5));
-                    button::Style { border, ..style }
-                })
-                .padding([5, 12])
-                .on_press(Message::Settings(SettingsMsg::Disconnect)),
+            button(
+                text("Log out")
+                    .font(FONT_MEDIUM)
+                    .size(12)
+                    .line_height(CONTROL_LINE)
+                    .color(DANGER),
+            )
+            .style(|theme, status| {
+                let style = outline_btn_style(theme, status);
+                let border = style.border.color(with_alpha(DANGER, 0.5));
+                button::Style { border, ..style }
+            })
+            .padding([4, 12])
+            .on_press(Message::Settings(SettingsMsg::Disconnect)),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
