@@ -138,9 +138,11 @@ impl Notices {
         }
     }
 
-    /// The lines of `other` after these.
+    /// [`Self::add`] for each line of `other`.
     pub(crate) fn append(&mut self, other: Self) {
-        self.lines.extend(other.lines);
+        for line in other.lines {
+            self.add(line.topic, line.text);
+        }
     }
 
     pub(crate) fn remove(&mut self, topic: Topic) {

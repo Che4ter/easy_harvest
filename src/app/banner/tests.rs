@@ -362,6 +362,21 @@ fn a_failure_that_comes_again_is_one_line() {
     assert_eq!(shown.len(), 2, "{shown:?}");
 }
 
+/// The split runs with each new day, and finds the same month unreadable.
+#[test]
+fn the_same_note_of_a_later_split_is_no_new_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    std::fs::write(dir.path().join("work_days"), "not a folder").unwrap();
+    for day in 1..=2 {
+        app.clock = at(NOON + day * 86_400);
+        drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+    }
+    let shown = lines(&app);
+    let of_split = |line: &&String| line.starts_with("Failed to save work day: ");
+    assert_eq!(shown.iter().filter(of_split).count(), 1, "{shown:?}");
+}
+
 /// What the start reports and that logging is off are two things; each can go without the other.
 #[test]
 fn two_notices_of_the_start_are_two_lines_and_close_alone() {
