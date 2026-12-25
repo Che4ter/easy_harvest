@@ -192,6 +192,55 @@ async fn changes_without_the_start_day_leave_its_year_until_it_is_back() {
     }
 }
 
+/// The card of the member on the settings page: which carryover it says it cannot calculate.
+async fn waiting_on_the_card(app: &mut EasyHarvest) -> Vec<String> {
+    app.page = Page::Settings;
+    app.settings.team_lead_mode = true;
+    let texts = crate::app::drawn::shown(app).await;
+    let waits = |text: &String| text.contains("cannot be calculated");
+    texts.into_iter().filter(waits).collect()
+}
+
+fn waits_into(year: i32) -> Vec<String> {
+    vec![format!(
+        "No start day: the carryover into {year} cannot be calculated. Enter the day they started."
+    )]
+}
+
+#[tokio::test]
+async fn the_card_says_that_a_year_waits_for_the_lost_start_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = since_july(dir.path(), &harvest()).await;
+    lose_the_start_day(dir.path());
+    look(&mut app).await;
+    assert_eq!(
+        waiting_on_the_card(&mut app).await,
+        [""; 0],
+        "nothing waits"
+    );
+
+    adjust(&mut app, dir.path(), SAM, 2021);
+    calculate(&mut app, SAM).await;
+    assert_eq!(waiting_on_the_card(&mut app).await, waits_into(2022));
+
+    let first = Some(d(JULY.0, JULY.1, JULY.2));
+    let job = app.set_member_first_work_day(9, first);
+    finish(&mut app, job).await;
+    assert_eq!(waiting_on_the_card(&mut app).await, [""; 0], "it is back");
+}
+
+/// Without a start day nothing says that a removed year may be calculated.
+#[tokio::test]
+async fn the_card_says_that_a_deleted_year_waits_for_a_start_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = since_july(dir.path(), &harvest()).await;
+    lose_the_start_day(dir.path());
+    look(&mut app).await;
+    let job = app.on_carryover_delete(SAM, 2023);
+    finish(&mut app, job).await;
+    assert_eq!(waiting_on_the_card(&mut app).await, waits_into(2023));
+}
+
 /// From 1 January is what such a year is calculated from anyway.
 #[tokio::test]
 async fn a_year_that_began_on_1_january_is_calculated_without_the_start_day_too() {

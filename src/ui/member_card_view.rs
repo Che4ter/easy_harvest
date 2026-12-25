@@ -34,10 +34,15 @@ pub(super) fn member_card<'a>(
         ),
     };
 
-    // Neither text while a figure of this year is carried without a start day: 1 January would
-    // remove it.
+    // While a figure of this year is carried without a start day, only a year that cannot be
+    // calculated asks for the day: 1 January would remove the figure.
     let about_start = if state.misses_start(id) {
         Some(caption("No start day: nothing is carried over for this person. Enter the day they started, or 1 January of this year.").color(WARNING))
+    } else if let Some(into) = state.waits_for_start(id) {
+        let text = format!(
+            "No start day: the carryover into {into} cannot be calculated. Enter the day they started."
+        );
+        Some(caption(text).color(WARNING))
     } else {
         member.first_work_day.map(|_| {
             caption(

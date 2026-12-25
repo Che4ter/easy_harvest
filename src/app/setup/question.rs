@@ -206,6 +206,12 @@ impl EasyHarvest {
             .is_some_and(|inputs| inputs.first_work_day.is_none() && !is_something(inputs.carried))
     }
 
+    /// The first year of this member that cannot be calculated without their start day.
+    pub(crate) fn waits_for_start(&self, id: i64) -> Option<i32> {
+        let inputs = self.carryover_inputs(Person::Member(id));
+        inputs?.waiting_for_start(self.now.date().year())
+    }
+
     /// The figures of the fields can change while the page is open: a job of the start ends, or
     /// another computer saves. A field that nobody has touched follows.
     pub(super) fn follow_known(&mut self) {

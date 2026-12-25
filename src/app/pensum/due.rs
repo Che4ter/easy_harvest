@@ -243,6 +243,23 @@ impl<'a> Inputs<'a> {
             .find(|&year| self.is_outdated(year))
     }
 
+    /// The first year whose carryover cannot be calculated because no start day is known: it was
+    /// calculated with one that is lost, or it is removed and nothing says it may be calculated.
+    pub(in crate::app) fn waiting_for_start(&self, this_year: i32) -> Option<i32> {
+        if self.computed_for.first_work_day.is_some() {
+            return None;
+        }
+        let results = &self.person.carryover;
+        let first = *results.keys().next()?;
+        (first..=this_year).find(|into| {
+            let waits = match results.get(into) {
+                Some(_) => self.has_lost_start(into - 1) && self.is_outdated(into - 1),
+                None => *into < this_year,
+            };
+            waits && !self.typed.contains(into)
+        })
+    }
+
     /// The past years to calculate, in order; the result of a year is carried into the next one. A
     /// year is calculated when its result
     ///
