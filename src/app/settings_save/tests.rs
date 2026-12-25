@@ -3,6 +3,8 @@ use crate::app::{Message, SettingsMsg};
 use easy_harvest_core::time::{Timestamp, Zone};
 use std::path::Path;
 
+mod other_profile;
+
 fn startup_stores(dir: &Path) -> crate::app::StartupStores {
     let bootstrap = easy_harvest_store::bootstrap::BootstrapConfig {
         data_dir: dir.to_path_buf(),
@@ -20,6 +22,7 @@ fn started(dir: &Path) -> EasyHarvest {
     app.settings = stores.settings;
     app.settings_seen = stores.settings_seen;
     app.settings_writes = stores.settings_writes;
+    app.fill_profile_form();
     app.notices.add(Topic::Files, "earlier");
     app
 }

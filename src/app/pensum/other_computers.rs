@@ -63,13 +63,13 @@ impl EasyHarvest {
             team: self.take_over_team(),
             adjustments: self.take_over_own_adjustments(),
         };
-        let missed = (!self.has_usable_history()).then(|| self.unsaved_profile());
-        if missed.is_some() {
+        let was_missed = !self.has_usable_history();
+        if was_missed {
             self.read_history_again();
         } else if !self.take_over_history_or_tell() {
             return Arrived::default();
         }
-        let late = missed.filter(|_| self.has_usable_history());
+        let is_late = was_missed && self.has_usable_history();
         just_read.settings = self.take_over_settings();
         // The history arrived before the file with its copy.
         for (who, share) in copies {
@@ -93,7 +93,7 @@ impl EasyHarvest {
         let arrived = Arrived {
             joined: joined.map(Person::Member).collect(),
             outdated: outdated.into_keys().collect(),
-            is_first_history: late.is_some(),
+            is_first_history: is_late,
             ..Arrived::between(&before, &self.history_now())
         };
         // Also without a change found here: a save may have read it before.
@@ -102,9 +102,8 @@ impl EasyHarvest {
         for &who in &arrived.changed {
             self.drop_outdated_follow_up(who);
         }
-        if let Some(typed) = late {
+        if is_late {
             self.remove_entries_of([]);
-            self.keep_unsaved_profile(typed);
         }
         self.tell_other_pensum(shown);
         arrived

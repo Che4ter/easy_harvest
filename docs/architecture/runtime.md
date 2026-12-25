@@ -182,6 +182,8 @@ and the settings:
 1. What changed follows in memory: the day target, the vacation page, the fields older versions
    read, a balance on screen. A list of bookings with the old hours, or their correction, ends. An
    open form stays and is checked against the new list when it is saved.
+   The profile form shows the new values, but a field in which something else is typed stays
+   (`follow_profile`); a save that finds them does the same.
 2. An outdated or a missing year starts the job of that person, unless one runs or the last one
    failed today; on a new day everybody's job starts anyway. When another year than before is the
    first outdated one, it starts in any case. While bookings are corrected the user's own results

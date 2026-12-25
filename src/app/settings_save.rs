@@ -87,6 +87,7 @@ impl EasyHarvest {
         let (profile, was_lead) = (profile_of(&next), next.team_lead_mode);
         let address = next.harvest_web_address.clone();
         let mut seen = self.settings_seen.clone();
+        let was_typed = self.typed_fields();
         let corrupt = easy_harvest_store::settings::save_changes(&mut next, &mut seen)?;
         self.settings = next;
         self.settings_seen = seen;
@@ -94,7 +95,7 @@ impl EasyHarvest {
         self.notices.add_problems(corrupt.map(LoadProblem::Corrupt));
         self.reread_history_if_changed_outside();
         self.follow_web_address(address.as_deref());
-        self.follow_other_settings(profile, was_lead);
+        self.follow_other_settings(profile, was_lead, was_typed);
         Ok(())
     }
 
@@ -108,24 +109,26 @@ impl EasyHarvest {
         }
         let (profile, was_lead) = (profile_of(&self.settings), self.settings.team_lead_mode);
         let address = self.settings.harvest_web_address.clone();
+        let was_typed = self.typed_fields();
         let read =
             easy_harvest_store::settings::take_over(&mut self.settings, &mut self.settings_seen);
         if let Err(e) = &read {
             tracing::warn!(error = %e, "could not read the settings again");
         }
         self.follow_web_address(address.as_deref());
-        self.follow_other_settings(profile, was_lead);
+        self.follow_other_settings(profile, was_lead, was_typed);
         read.is_ok()
     }
 
     /// Shows and uses what another computer changed in the settings: the profile, which was
-    /// `before`, and team lead mode, which counts other people on the Projects page.
-    fn follow_other_settings(&mut self, before: Profile, was_lead: bool) {
+    /// `before`, and team lead mode, which counts other people on the Projects page. A field of the
+    /// profile that `was_typed` stays.
+    fn follow_other_settings(&mut self, before: Profile, was_lead: bool, was_typed: [bool; 3]) {
         if self.settings.team_lead_mode != was_lead {
             self.drop_entries_of_old_team();
         }
         if profile_of(&self.settings) != before {
-            self.fill_profile_form();
+            self.follow_profile(was_typed);
             self.recompute_expected_hours();
             self.recompute_vacation_summary();
         }

@@ -381,13 +381,40 @@ impl EasyHarvest {
 
     /// Whether the profile form says something else than what is saved.
     pub(super) fn is_profile_typed(&self) -> bool {
+        self.typed_fields().contains(&true)
+    }
+
+    /// The same for the week, the days and the start day.
+    pub(super) fn typed_fields(&self) -> [bool; 3] {
         let (typed, saved) = (self.unsaved_profile(), &self.settings);
         let week = |text: String| parse_weekly_hours(&text) != Some(saved.total_weekly_hours);
         let days = |text: String| text.trim().parse() != Ok(saved.total_holiday_days_per_year);
         let day = |text: String| parse_first_work_day(&text).ok() != Some(saved.first_work_day);
-        typed.weekly_hours.is_some_and(week)
-            || typed.holidays.is_some_and(days)
-            || typed.first_work_day.is_some_and(day)
+        [
+            typed.weekly_hours.is_some_and(week),
+            typed.holidays.is_some_and(days),
+            typed.first_work_day.is_some_and(day),
+        ]
+    }
+
+    /// Shows what another computer changed in the saved profile, but not in a field that
+    /// `was_typed` before.
+    pub(super) fn follow_profile(&mut self, was_typed: [bool; 3]) {
+        let is_other = self.typed_fields();
+        let saved = self.saved_profile();
+        let form = &mut self.settings_form;
+        let fields = [
+            (&mut form.weekly_hours_input, saved.weekly_hours),
+            (&mut form.holidays_input, saved.holidays),
+            (&mut form.first_work_day_input, saved.first_work_day),
+        ];
+        for ((input, text), (was_typed, is_other)) in
+            fields.into_iter().zip(was_typed.into_iter().zip(is_other))
+        {
+            if is_other && !was_typed {
+                *input = text;
+            }
+        }
     }
 
     /// Puts what was `typed` back.

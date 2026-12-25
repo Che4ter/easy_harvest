@@ -197,6 +197,29 @@ fn what_was_typed_after_a_log_in_stays_when_the_history_arrives() {
     }
 }
 
+/// The hours were saved as they are typed, so nothing of them is lost when they follow.
+#[test]
+fn the_hours_of_another_computer_are_shown_when_they_arrive_with_the_history() {
+    let (dir, history, mut app) = started_too_early("missing");
+    send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Settings)));
+    let typed = format!("{},0", app.settings.total_weekly_hours);
+    for message in [
+        SettingsMsg::WeeklyHoursChanged(typed.clone()),
+        SettingsMsg::HolidaysChanged("27".into()),
+        SettingsMsg::SaveProfile,
+    ] {
+        send(&mut app, Message::Settings(message));
+    }
+    assert_eq!(app.settings.total_holiday_days_per_year, 27);
+    assert_eq!(app.settings_form.weekly_hours_input, typed);
+    let theirs = |json: &mut serde_json::Value| json["total_weekly_hours"] = 36.0.into();
+    edit(dir.path(), "settings.json", theirs);
+    arrive(dir.path(), &history);
+    send(&mut app, Message::TrayToggle);
+    assert_eq!(app.settings.total_weekly_hours, 36.0);
+    assert_eq!(app.settings_form.weekly_hours_input, "36");
+}
+
 #[test]
 fn a_missing_history_is_said_to_be_syncing_and_a_damaged_one_not() {
     for way in WAYS {
