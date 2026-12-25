@@ -8,6 +8,10 @@ use crate::app::drawn::shown;
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_store::token::fake::MemoryStore;
 
+/// What the banner says while only a typed field holds the version.
+const SAVE: &str =
+    "The update is ready. Save what is typed on Settings, or restart now and lose it.";
+
 /// An app on the settings page, with a member of the team in team lead mode.
 fn on_settings(dir: &std::path::Path) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
@@ -70,11 +74,24 @@ async fn an_update_waits_for_what_is_typed_in_the_settings_and_not_saved() {
         download(&mut app);
         assert!(!app.is_installing(), "field {nr}");
         let texts = shown(&app).await;
-        let waits = waits_for_form_on("Settings");
-        assert!(texts.contains(&waits), "{nr}: {texts:?}");
+        assert!(texts.iter().any(|shown| shown == SAVE), "{nr}: {texts:?}");
         send(&mut app, back);
         assert!(app.is_installing(), "field {nr}");
     }
+}
+
+#[tokio::test]
+async fn an_open_form_is_named_before_a_typed_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_settings(dir.path());
+    app.template_form.open = true;
+    let typed = SettingsMsg::CarryoverOvertimeChanged("1".into());
+    send(&mut app, Message::Settings(typed));
+    download(&mut app);
+    let texts = shown(&app).await;
+    let waits = waits_for_form_on("Settings");
+    assert!(texts.contains(&waits), "{texts:?}");
+    assert!(!texts.iter().any(|shown| shown == SAVE), "{texts:?}");
 }
 
 #[tokio::test]

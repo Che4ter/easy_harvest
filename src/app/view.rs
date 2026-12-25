@@ -117,8 +117,7 @@ impl EasyHarvest {
         }
 
         let update = if self.is_update_ready() {
-            let field = || self.has_unsaved_field().then_some(Page::Settings);
-            let text = ready_text(self.page_with_form().or_else(field).as_ref());
+            let text = ready_text(self.page_with_form().as_ref(), self.has_unsaved_field());
             Some(update_strip(text, Some(("Restart now", true))))
         } else {
             update_banner(&self.update_state)
@@ -391,12 +390,16 @@ fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
     )
 }
 
-/// What the banner says while a downloaded version waits: for the form that is open on `page`, or
-/// for the user.
-fn ready_text(page: Option<&Page>) -> String {
-    match page.map(page_name) {
+/// What the banner says while a downloaded version waits: for the form that is open on `form_on`,
+/// for a typed field of the settings, or for the user.
+fn ready_text(form_on: Option<&Page>, is_field_typed: bool) -> String {
+    match form_on.map(page_name) {
         Some(page) => format!(
             "The update is ready. Close the form on {page}, or restart now and lose what is typed."
+        ),
+        None if is_field_typed => format!(
+            "The update is ready. Save what is typed on {}, or restart now and lose it.",
+            page_name(&Page::Settings)
         ),
         None => "The update is ready.".to_owned(),
     }
