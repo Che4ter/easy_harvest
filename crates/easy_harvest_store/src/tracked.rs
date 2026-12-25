@@ -189,6 +189,13 @@ pub struct Replaced<T> {
     by: String,
 }
 
+impl<T> Replaced<T> {
+    /// What the file held just before the save.
+    pub const fn value(&self) -> &T {
+        &self.value
+    }
+}
+
 /// Why nothing was taken over from a file. It may be on its way from another computer.
 #[derive(Debug, thiserror::Error)]
 pub enum NotTakenOver {

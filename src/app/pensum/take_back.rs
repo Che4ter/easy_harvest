@@ -25,24 +25,27 @@ impl EasyHarvest {
     /// says why, and the change stays in both.
     ///
     /// The save of the second file can find out that a member was removed and remove their entry. An
-    /// entry the first save had changed comes back here, so it is removed again.
+    /// entry the first save had changed comes back here, so it is removed again. One that was not
+    /// in the file before that save is from another computer, whose team file follows, and stays.
     pub(in crate::app) fn take_back(&mut self, before: HistoryBefore) {
         let (HistoryBefore(Some(replaced)), Ok(history)) = (before, &mut self.pensum.history)
         else {
             return;
         };
         self.pensum.last_change = Changer::App;
-        let known: BTreeSet<_> = history.members.keys().copied().collect();
+        let found = replaced.value().members.keys();
+        let removed: BTreeSet<_> = found
+            .filter(|id| !history.members.contains_key(id))
+            .copied()
+            .collect();
         let taken_back = history.take_back(&self.settings.data_dir, *replaced);
         let saved = taken_back.map_err(HistorySaveError::from).map(|corrupt| {
             let problem = corrupt.map(LoadProblem::Corrupt);
             self.notices.add_problems(problem);
         });
         self.warn_history_not_saved(saved);
-        let mut back = self.history_now().members;
-        back.retain(|id, _| !known.contains(id));
-        if !back.is_empty() {
-            self.remove_entries_of(back.into_keys());
+        if !removed.is_empty() {
+            self.remove_entries_of(removed);
         }
     }
 }

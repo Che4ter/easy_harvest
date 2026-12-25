@@ -289,3 +289,33 @@ fn a_member_removed_between_the_two_saves_does_not_come_back() {
         assert!(here.pensum.gone.is_empty());
     }
 }
+
+/// Another computer writes the history before the team file, so here she is in no team yet. The
+/// team file is the same as before, or cannot be read.
+#[test]
+fn a_member_added_on_another_computer_between_the_two_saves_stays() {
+    for is_team_locked in [false, true] {
+        let (dir, mut here, mut there) = two_computers();
+        let before = here
+            .by_user()
+            .change_history_with_files(|history, _| {
+                let own = entry_mut(history, Person::Own).unwrap();
+                own.carryover.remove(&2025);
+            })
+            .unwrap();
+        there.team.add_form.id_input = "10".into();
+        there.team.add_form.name_input = "Chell".into();
+        send(&mut there, Message::Team(TeamMsg::AddMember));
+        plan_on(&mut there, Person::Member(10));
+        let theirs = json(dir.path(), HISTORY)["members"]["10"].clone();
+        assert_eq!(theirs["changes"]["2025-06-01"]["percentage"], 0.6);
+        if is_team_locked {
+            while_locked(dir.path(), "team_settings.json", || here.take_back(before));
+        } else {
+            here.take_back(before);
+        }
+        let after = json(dir.path(), HISTORY);
+        assert!(after["own"]["carryover"].get("2025").is_some());
+        assert_eq!(after["members"]["10"], theirs, "{is_team_locked}");
+    }
+}
