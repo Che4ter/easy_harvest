@@ -31,7 +31,7 @@ pub(crate) struct Measure {
 }
 
 /// These fail above and below their line.
-pub(crate) const LIMITS: [Measure; 15] = [
+pub(crate) const LIMITS: [Measure; 17] = [
     Measure {
         name: "root-fields",
         counts: root_fields,
@@ -107,17 +107,21 @@ pub(crate) const LIMITS: [Measure; 15] = [
         counts: empty_spaces,
         instead: "For nothing return `None`: an empty `Space` still gets the gap before and after it. In front of a text field put both into one child, or the field loses the focus when the part comes or goes.",
     },
+    Measure {
+        name: "sizes-in-pages",
+        counts: sizes_in_pages,
+        instead: "The words, controls and surfaces of `ui/kit` have their sizes, and the gaps between them are in `ui/theme.rs`.",
+    },
+    Measure {
+        name: "looks-in-pages",
+        counts: looks_in_pages,
+        instead: "Take the button, field, card or row that `ui/kit` has. A look that a second page needs too goes there, where it does not count.",
+    },
 ];
 
-/// These are only printed.
-///
-/// A helper cut out of a long function and a test for a fixed error raise the first two, so a limit
-/// would stop good work.
-///
-/// TO DO in step 4 of the rebuild, when the shared parts of the pages exist: move the last two to
-/// [`LIMITS`], with a line in the budget (targets 25 and 5). Until then a page has no size, field
-/// or card to take: `theme.rs` has no sizes, and `.style(card_style)` counts itself.
-pub(crate) const REPORTED: [Measure; 4] = [
+/// These are only printed: a helper cut out of a long function and a test for a fixed error raise
+/// them, so a limit would stop good work.
+pub(crate) const REPORTED: [Measure; 2] = [
     Measure {
         name: "root-functions",
         counts: root_functions,
@@ -127,16 +131,6 @@ pub(crate) const REPORTED: [Measure; 4] = [
         name: "state-set-by-tests",
         counts: state_set_by_tests,
         instead: "Bring the app there with messages, files and the stub server, as a user would.",
-    },
-    Measure {
-        name: "sizes-in-pages",
-        counts: sizes_in_pages,
-        instead: "Take the step from `ui/theme.rs`, or add one there for every page; a page chooses no numbers.",
-    },
-    Measure {
-        name: "looks-in-pages",
-        counts: looks_in_pages,
-        instead: "Take a button, field or card that `src/ui.rs` has. A new one for every page goes into `src/ui/kit.rs` (create it if it is not there), where it does not count.",
     },
 ];
 
