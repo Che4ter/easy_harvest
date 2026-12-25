@@ -5,9 +5,11 @@ use iced::widget::text::LineHeight;
 use iced::widget::{Space, button, container, opaque, row, stack, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, gradient};
 
+use super::kit::{CONTROL_LINE, Ground, delete_chip_btn, outline_btn};
+use super::theme::SMALL;
 use super::{
-    CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_SEMIBOLD, TEXT_MUTED, card_btn_sm, compact_ghost_btn,
-    delete_chip_btn, with_alpha,
+    DANGER, FONT_MEDIUM, FONT_SEMIBOLD, ITEM_GAP, SMALL_GAP, TEXT_MUTED, compact_ghost_btn,
+    with_alpha,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, PensumMsg, Person};
 
@@ -34,12 +36,12 @@ pub(super) fn question_with<'a>(
         DeleteButton::Card => (CONTROL_LINE.into(), [8, 12]),
     };
     let question = question.map(|question| {
-        let question = text(question).font(FONT_MEDIUM).size(12).color(DANGER);
-        row![question, Space::new().width(8)]
+        let question = text(question).font(FONT_MEDIUM).size(SMALL).color(DANGER);
+        row![question, Space::new().width(ITEM_GAP)]
     });
     let confirm = text("Confirm")
         .font(FONT_SEMIBOLD)
-        .size(12)
+        .size(SMALL)
         .line_height(line)
         .color(Color::WHITE);
     row![
@@ -48,7 +50,7 @@ pub(super) fn question_with<'a>(
             .style(danger_btn_style)
             .padding(padding)
             .on_press(delete),
-        Space::new().width(4),
+        Space::new().width(SMALL_GAP),
         cancel,
     ]
     .align_y(Alignment::Center)
@@ -100,7 +102,7 @@ impl Deletion {
         let ask = Message::Pensum(PensumMsg::DeleteAsk(self.who, self.entry));
         match self.button {
             DeleteButton::Chip => delete_chip_btn(ask),
-            DeleteButton::Card => card_btn_sm("Delete").on_press(ask).into(),
+            DeleteButton::Card => outline_btn("Delete", Ground::Card).on_press(ask).into(),
         }
     }
 
@@ -116,7 +118,7 @@ impl Deletion {
         }
         let cancel = match self.button {
             DeleteButton::Chip => compact_ghost_btn("Cancel", TEXT_MUTED),
-            DeleteButton::Card => card_btn_sm("Cancel"),
+            DeleteButton::Card => outline_btn("Cancel", Ground::Card),
         };
         let cancel = cancel.on_press(Message::Pensum(PensumMsg::DeleteCancel));
         // The question about a member is a text of its own below the name.

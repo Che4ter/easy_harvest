@@ -30,7 +30,7 @@ pub(crate) use kit::{
     CONTROL_LINE, Ground, accent_btn_style, badge, caption, card_style, card_style_bordered,
     delete_chip_btn, dropdown_container_style, field_label, ghost_btn_style, input, input_style,
     list_row_style, nav_arrow_btn, outline_btn, outline_btn_style, outline_color, primary_btn,
-    progress_bar_with_marker, refresh_btn, section_heading, suggestion_btn_style, toggle,
+    progress_bar_with_marker, section_heading, suggestion_btn_style, toggle,
 };
 pub(crate) use theme::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, FORM_FIELD_GAP, ITEM_GAP,
@@ -76,13 +76,6 @@ pub(crate) fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_MEDIUM).size(14).color(TEXT_MUTED))
         .style(ghost_btn_style)
         .padding([10, 16])
-}
-
-/// [`outline_btn`] on the page.
-pub(crate) fn outline_btn_sm<'a>(
-    label: impl text::IntoFragment<'a>,
-) -> button::Button<'a, Message> {
-    outline_btn(label, Ground::Page)
 }
 
 /// [`outline_btn`] on a card.

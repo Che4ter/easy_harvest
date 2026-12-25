@@ -3,7 +3,7 @@
 use iced::widget::{container, stack};
 use iced::{Element, Length, Padding};
 
-use super::{delete_chip_btn, input};
+use super::kit::{delete_chip_btn, input};
 use crate::app::Message;
 
 /// A field with `text`, and a cross in it that empties it.

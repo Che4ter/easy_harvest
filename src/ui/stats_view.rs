@@ -4,10 +4,13 @@ use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
+use super::kit::{
+    Ground, amount, body, caption, card, error_line, field_label, form_buttons, input, low_row,
+    muted, outline_btn, primary_btn, refresh_btn, section_heading, year_switch,
+};
 use super::{
-    DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY, balance_color, card_btn_sm, card_style, field_label, input, list_row_style,
-    nav_arrow_btn, outline_btn_sm, primary_btn, refresh_btn, section_heading,
+    FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED, TEXT_MUTED,
+    TEXT_PRIMARY, balance_color,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Page, Person, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -19,16 +22,11 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let is_loading = state.is_loading(&Page::Stats);
 
     let content: Element<Message> = if is_loading {
-        container(
-            text("Loading overtime…")
-                .font(FONT_REGULAR)
-                .size(13)
-                .color(TEXT_MUTED),
-        )
-        .center_x(Length::Fill)
-        .padding([60, 0])
-        .width(Length::Fill)
-        .into()
+        container(muted("Loading overtime…"))
+            .center_x(Length::Fill)
+            .padding([60, 0])
+            .width(Length::Fill)
+            .into()
     } else {
         let balance_card = build_balance_card(state, year);
         let monthly_section = build_monthly_breakdown(state);
@@ -46,33 +44,19 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         scrollable(sections).height(Length::Fill).into()
     };
 
-    let year_nav = row![
-        nav_arrow_btn("‹").on_press(Message::Stats(StatsMsg::YearPrev)),
-        Space::new().width(8).height(8),
-        text(year.to_string())
-            .font(FONT_SEMIBOLD)
-            .size(18)
-            .color(TEXT_PRIMARY),
-        Space::new().width(8).height(8),
-        nav_arrow_btn("›").on_press(Message::Stats(StatsMsg::YearNext)),
-    ]
-    .align_y(Alignment::Center);
-
     let refresh_label = if is_loading {
         "Syncing…"
     } else {
         "↻  Refresh"
     };
-    let heading = row![
-        year_nav,
-        Space::new().width(Length::Fill),
-        refresh_btn(refresh_label).on_press_maybe(if is_loading {
-            None
-        } else {
-            Some(Message::Stats(StatsMsg::Refresh))
-        }),
-    ]
-    .align_y(Alignment::Center);
+    let refresh = (!is_loading).then_some(Message::Stats(StatsMsg::Refresh));
+    let heading = year_switch(
+        year,
+        Message::Stats(StatsMsg::YearPrev),
+        Message::Stats(StatsMsg::YearNext),
+    )
+    .push(Space::new().width(Length::Fill))
+    .push(refresh_btn(refresh_label).on_press_maybe(refresh));
 
     container(column![heading, content].spacing(SECTION_GAP))
         .padding(PAGE_PADDING_END)
@@ -152,7 +136,7 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Option<Element<'_, Message>> 
         return None;
     }
 
-    let table = container(
+    let table = card(
         column![
             section_heading("Monthly Breakdown"),
             header,
@@ -160,45 +144,22 @@ fn build_monthly_breakdown(state: &EasyHarvest) -> Option<Element<'_, Message>> 
             column(rows).spacing(6),
         ]
         .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill);
+    );
     Some(table.into())
 }
 
 /// Builds the column header row of the monthly breakdown table.
 fn breakdown_header<'a>() -> Element<'a, Message> {
     row![
-        text("Month")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .width(48),
-        text("Booked")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
+        caption("Month").width(48),
+        caption("Booked")
             .width(Length::Fill)
             .align_x(Horizontal::Right),
-        text("Expected")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
+        caption("Expected")
             .width(Length::Fill)
             .align_x(Horizontal::Right),
-        text("Month Δ")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .width(72)
-            .align_x(Horizontal::Right),
-        text("Status")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .width(80)
-            .align_x(Horizontal::Right),
+        caption("Month Δ").width(72).align_x(Horizontal::Right),
+        caption("Status").width(80).align_x(Horizontal::Right),
     ]
     .spacing(8)
     .align_y(Alignment::Center)
@@ -208,33 +169,18 @@ fn breakdown_header<'a>() -> Element<'a, Message> {
 /// Builds one month row of the monthly breakdown table.
 fn breakdown_row<'a>(m: &MonthSummary, running: f64) -> Element<'a, Message> {
     row![
-        text(month_abbr(m.month))
-            .font(FONT_SEMIBOLD)
-            .size(13)
-            .color(TEXT_PRIMARY)
-            .width(48),
-        text(plain_hours(m.total_hours))
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_PRIMARY)
+        amount(month_abbr(m.month), TEXT_PRIMARY).width(48),
+        body(plain_hours(m.total_hours))
             .width(Length::Fill)
             .align_x(Horizontal::Right),
-        text(plain_hours(m.expected_hours))
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_MUTED)
+        muted(plain_hours(m.expected_hours))
             .width(Length::Fill)
             .align_x(Horizontal::Right),
-        text(hours_text(m.balance_hours))
-            .font(FONT_REGULAR)
-            .size(13)
+        body(hours_text(m.balance_hours))
             .color(balance_color(m.balance_hours, Decimals::Two))
             .width(72)
             .align_x(Horizontal::Right),
-        text(hours_text(running))
-            .font(FONT_SEMIBOLD)
-            .size(13)
-            .color(balance_color(running, Decimals::Two))
+        amount(hours_text(running), balance_color(running, Decimals::Two))
             .width(80)
             .align_x(Horizontal::Right),
     ]
@@ -252,7 +198,8 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
     // "Cancel" is in the form: here the second click of a double click would close it again.
     let may_open = state.impersonating.is_none() && state.overtime_adj_form.is_none();
     let button = may_open.then(|| {
-        outline_btn_sm("+ Add Adjustment").on_press(Message::Stats(StatsMsg::ShowAdjForm))
+        outline_btn("+ Add Adjustment", Ground::Page)
+            .on_press(Message::Stats(StatsMsg::ShowAdjForm))
     });
     let heading_row = row![
         section_heading("Adjustments"),
@@ -270,12 +217,7 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
 
     // List
     if adjustments.is_empty() {
-        content = content.push(
-            text("No adjustments for this year.")
-                .font(FONT_REGULAR)
-                .size(13)
-                .color(TEXT_MUTED),
-        );
+        content = content.push(muted("No adjustments for this year."));
     } else {
         let rows: Vec<Element<Message>> = adjustments
             .iter()
@@ -300,45 +242,28 @@ fn adjustment_row<'a>(state: &EasyHarvest, adj: &'a OvertimeAdjustment) -> Eleme
         Message::Stats(StatsMsg::AdjDelete(id)),
     );
     let delete = if state.impersonating.is_some() {
-        card_btn_sm("Delete").into()
+        outline_btn("Delete", Ground::Card).into()
     } else {
         deletion.button()
     };
     let row = row![
-        text(display_date)
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_MUTED)
-            .width(90),
-        text(hours_text(adj.hours))
-            .font(FONT_SEMIBOLD)
-            .size(13)
-            .color(balance_color(adj.hours, Decimals::Two))
-            .width(80)
-            .align_x(Horizontal::Right),
-        text(adj.reason.clone())
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_PRIMARY)
-            .width(Length::Fill),
+        muted(display_date).width(90),
+        amount(
+            hours_text(adj.hours),
+            balance_color(adj.hours, Decimals::Two)
+        )
+        .width(80)
+        .align_x(Horizontal::Right),
+        body(adj.reason.clone()).width(Length::Fill),
         delete,
     ]
     .spacing(8)
     .align_y(Alignment::Center);
-    container(deletion.over(row, SURFACE_RAISED))
-        .style(list_row_style)
-        .padding([8, 12])
-        .width(Length::Fill)
-        .into()
+    low_row(deletion.over(row, SURFACE_RAISED)).into()
 }
 
 fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
-    let error_el = form
-        .error
-        .as_ref()
-        .map(|err| text(err.clone()).font(FONT_REGULAR).size(12).color(DANGER));
-
-    container(
+    card(
         column![
             field_label("Date (DD.MM.YYYY)"),
             input("DD.MM.YYYY", &form.date_input)
@@ -349,48 +274,23 @@ fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
             field_label("Reason"),
             input("e.g. Hours payout", &form.reason_input)
                 .on_input(|v| Message::Stats(StatsMsg::AdjReasonChanged(v))),
-            error_el,
-            row![
+            form.error.as_ref().map(error_line),
+            form_buttons(
                 primary_btn("Add Adjustment").on_press(Message::Stats(StatsMsg::AdjSubmit)),
-                card_btn_sm("Cancel").on_press(Message::Stats(StatsMsg::HideAdjForm)),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+                outline_btn("Cancel", Ground::Card).on_press(Message::Stats(StatsMsg::HideAdjForm)),
+            ),
         ]
         .spacing(8),
     )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
     .into()
 }
 
 fn stat_card(title: String, rows: Vec<Element<'_, Message>>) -> Element<'_, Message> {
-    container(
-        column![
-            text(title).font(FONT_SEMIBOLD).size(14).color(TEXT_PRIMARY),
-            column(rows).spacing(10),
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
-    .into()
+    card(column![section_heading(title), column(rows).spacing(10)].spacing(SECTION_GAP)).into()
 }
 
 fn empty_card<'a>(title: &'a str, hint: &'a str) -> Element<'a, Message> {
-    container(
-        column![
-            text(title).font(FONT_SEMIBOLD).size(14).color(TEXT_MUTED),
-            text(hint).font(FONT_REGULAR).size(13).color(TEXT_MUTED),
-        ]
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
-    .into()
+    card(column![section_heading(title).color(TEXT_MUTED), muted(hint)].spacing(SECTION_GAP)).into()
 }
 
 /// Hours that count for or against the user, as this page shows them.

@@ -1,14 +1,17 @@
 //! The card of the entry templates in the settings.
 
-use iced::widget::{Space, button, column, container, row, text};
+use iced::widget::{Space, button, column, row, text};
 use iced::{Alignment, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
-use super::kit::{body, dropdown, suggestion};
+use super::kit::{
+    Ground, body, caption, card, dropdown, error_line, field_label, form_buttons, input, name,
+    outline_btn, primary_btn, section_heading, suggestion,
+};
+use super::theme::BODY;
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, SECTION_GAP, SURFACE_RAISED,
-    TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm, card_style, field_label, input, primary_btn,
-    section_heading, with_alpha,
+    ACCENT, FONT_MEDIUM, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SECTION_GAP, SURFACE_RAISED,
+    TEXT_MUTED, with_alpha,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
 use easy_harvest_core::search::Search;
@@ -41,17 +44,8 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
             })
             .collect();
 
-        dropdown(column(items).spacing(2))
+        dropdown(column(items).spacing(LINE_GAP))
     });
-
-    let error = state
-        .template_form
-        .error
-        .as_ref()
-        .map(|err| text(err.as_str()).font(FONT_REGULAR).size(12).color(DANGER));
-
-    let save_btn =
-        primary_btn("Save Template").on_press(Message::Settings(SettingsMsg::TemplateAddSave));
 
     column![
         field_label("Name"),
@@ -62,27 +56,26 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
             .on_input(|v| Message::Settings(SettingsMsg::TemplateAddProjectQueryChanged(v))),
         // The list comes and goes: in one part with the label, so that the fields below keep
         // their focus.
-        column![project_suggestions, field_label("Default hours (optional)")].spacing(8),
+        column![project_suggestions, field_label("Default hours (optional)")].spacing(ITEM_GAP),
         input("e.g. 1:30", &state.template_form.hours)
             .on_input(|v| Message::Settings(SettingsMsg::TemplateAddHoursChanged(v))),
         field_label("Notes (optional)"),
         input("Pre-filled notes…", &state.template_form.notes)
             .on_input(|v| Message::Settings(SettingsMsg::TemplateAddNotesChanged(v))),
-        error,
-        row![
-            save_btn,
-            card_btn_sm("Cancel").on_press(Message::Settings(SettingsMsg::TemplateAddCancel)),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+        state.template_form.error.as_ref().map(error_line),
+        form_buttons(
+            primary_btn("Save Template").on_press(Message::Settings(SettingsMsg::TemplateAddSave)),
+            outline_btn("Cancel", Ground::Card)
+                .on_press(Message::Settings(SettingsMsg::TemplateAddCancel)),
+        ),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .into()
 }
 
 /// ↑ / ↓ button for reordering templates; `None` renders it disabled.
 fn template_move_btn(label: &str, msg: Option<SettingsMsg>) -> Element<'_, Message> {
-    button(text(label).font(FONT_MEDIUM).size(13))
+    button(text(label).font(FONT_MEDIUM).size(BODY))
         .style(|_, status| button::Style {
             background: Some(iced::Background::Color(match status {
                 button::Status::Hovered => with_alpha(ACCENT, 0.1),
@@ -127,7 +120,7 @@ pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
             let hours_label = (!tpl.hours.is_empty()).then(|| caption(format!("{}h", tpl.hours)));
             let notes_label = (!tpl.notes.is_empty()).then(|| caption(&tpl.notes));
             let has_details = hours_label.is_some() || notes_label.is_some();
-            let details = has_details.then(|| row![hours_label, notes_label].spacing(8));
+            let details = has_details.then(|| row![hours_label, notes_label].spacing(ITEM_GAP));
 
             // Look up project/task names for display
             let opts = &state.cached_project_options;
@@ -154,33 +147,22 @@ pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
             );
 
             let row = row![
-                column![
-                    text(&tpl.label)
-                        .font(FONT_MEDIUM)
-                        .size(13)
-                        .color(TEXT_PRIMARY),
-                    task_label,
-                    details,
-                ]
-                .spacing(2)
-                .width(Length::Fill),
+                column![name(&tpl.label), task_label, details]
+                    .spacing(LINE_GAP)
+                    .width(Length::Fill),
                 up_btn,
                 down_btn,
                 deletion.button(),
             ]
-            .spacing(2)
+            .spacing(LINE_GAP)
             .align_y(Alignment::Center);
             deletion.over(row, SURFACE_RAISED)
         })
         .collect();
 
     let is_hinted = state.templates.entries.is_empty() && !state.template_form.open;
-    let empty_hint = is_hinted.then(|| {
-        text("No templates yet. Add one to quickly fill the entry form.")
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-    });
+    let empty_hint =
+        is_hinted.then(|| caption("No templates yet. Add one to quickly fill the entry form."));
 
     // ── Add form ──────────────────────────────────────────────────────────────
 
@@ -192,9 +174,5 @@ pub(super) fn templates_section(state: &EasyHarvest) -> Element<'_, Message> {
     // What comes and goes above the form is one part, so that its fields keep their focus.
     let list = column![heading_row, empty_hint, template_list].spacing(SECTION_GAP);
 
-    container(column![list, add_form].spacing(SECTION_GAP))
-        .style(card_style)
-        .padding(12)
-        .width(Length::Fill)
-        .into()
+    card(column![list, add_form].spacing(SECTION_GAP)).into()
 }
