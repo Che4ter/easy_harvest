@@ -247,8 +247,9 @@ impl EasyHarvest {
         let change = self.enter_profile(profile);
         let was_known = self.pensum.set_settings_known(true);
         if change.needs_history() {
-            let saved =
-                self.change_history_with_files(|history, files| change.apply(history, files));
+            let saved = self
+                .by_user()
+                .change_history_with_files(|history, files| change.apply(history, files));
             if let Err(e) = saved {
                 self.settings = before;
                 self.pensum.set_settings_known(was_known);

@@ -291,7 +291,7 @@ impl EasyHarvest {
     /// Recalculate All: calculates every year of `who` again. The old values stay until then.
     pub(super) fn on_carryover_reset(&mut self, who: Person) -> Task<Message> {
         let is_known = self.can_change_carryover();
-        let saved = self.change_history_with_files(|history, files| {
+        let saved = self.by_user().change_history_with_files(|history, files| {
             if is_known {
                 start_over(history, who, files);
             }
@@ -310,7 +310,9 @@ impl EasyHarvest {
     /// saved, and the banner says why.
     pub(super) fn stale_adjusted_year(&mut self, who: Person, year: i32) -> bool {
         year >= self.now.date().year()
-            || self.change_history_or_warn(|history| stale_years_of(history, who, Some(year)))
+            || self
+                .by_user()
+                .change_history_or_warn(|history| stale_years_of(history, who, Some(year)))
     }
 
     /// After that change was saved: calculates the years after a past one again and sends
@@ -377,7 +379,7 @@ impl EasyHarvest {
     /// Removes the carryover into `year`, typed or computed, and calculates it and the years
     /// after it again.
     pub(super) fn on_carryover_delete(&mut self, who: Person, year: i32) -> Task<Message> {
-        let is_removed = self.change_history_or_warn(|history| {
+        let is_removed = self.by_user().change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.remove(&year);
                 if let Some(typed) = person.typed_vacation.get_mut(&year) {

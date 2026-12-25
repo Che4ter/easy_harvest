@@ -9,7 +9,7 @@ use crate::app::{
     Page, ProjectTrackingMsg, SaveError, SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
 };
 use crate::app::{Notices, Topic};
-use crate::app::{TeamMsg, YearError};
+use crate::app::{PensumMsg, TeamMsg, YearError};
 use easy_harvest_core::pensum::{PensumChange, Percentage};
 use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
 use std::sync::Arc;
@@ -469,6 +469,59 @@ fn a_start_day_of_one_member_leaves_the_line_about_another() {
     assert_eq!(lines(&app).len(), 1, "another one was saved");
     typed(&mut app, 8, "cake");
     assert_eq!(lines(&app).len(), 2, "two members");
+}
+
+/// A folder in the place of the history file, which cannot be written then.
+fn with_history_blocked(app: &mut EasyHarvest, act: impl FnOnce(&mut EasyHarvest)) {
+    let file = app.settings.data_dir.join("pensum_history.json");
+    if file.is_file() {
+        std::fs::remove_file(&file).unwrap();
+    }
+    std::fs::create_dir(&file).unwrap();
+    act(app);
+    std::fs::remove_dir(&file).unwrap();
+}
+
+/// A change of the history that the app makes by itself.
+fn upkeep(app: &mut EasyHarvest, month: u32) {
+    app.change_history_or_warn(|history| {
+        let own = history.own.as_mut().unwrap();
+        let percentage = Percentage::new(0.5).unwrap();
+        let day = Date::new(2025, month, 1).unwrap();
+        own.pensum.changes.insert(day, PensumChange { percentage });
+    });
+}
+
+fn delete(app: &mut EasyHarvest, month: u32) {
+    let day = Date::new(2025, month, 1).unwrap();
+    let delete = PensumMsg::Delete(crate::app::Person::Own, day);
+    drop(app.update(Message::Pensum(delete)));
+}
+
+#[test]
+fn a_change_of_the_user_that_was_not_saved_is_told_until_a_change_of_theirs_is_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    upkeep(&mut app, 2);
+    upkeep(&mut app, 3);
+    with_history_blocked(&mut app, |app| delete(app, 2));
+    let failed = lines(&app);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    upkeep(&mut app, 4);
+    assert_eq!(lines(&app), failed, "the app saved something else");
+    delete(&mut app, 3);
+    assert_eq!(app.notices.text(), None);
+}
+
+#[test]
+fn what_the_app_could_not_save_by_itself_is_over_with_a_change_of_the_user() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    upkeep(&mut app, 2);
+    with_history_blocked(&mut app, |app| upkeep(app, 3));
+    assert_eq!(lines(&app).len(), 1);
+    delete(&mut app, 2);
+    assert_eq!(app.notices.text(), None);
 }
 
 /// What the start reports and that logging is off are two things; each can go without the other.

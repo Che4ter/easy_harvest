@@ -224,7 +224,7 @@ impl EasyHarvest {
         let first_work_day = self.first_work_day(who);
         let ValidExtraVacation { year, days, note } =
             form.validate(first_work_day, self.now.date().year())?;
-        self.change_history(|history| {
+        self.by_user().change_history(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.extra_vacation.add(year, days, note);
             }
@@ -244,7 +244,7 @@ impl EasyHarvest {
         let Some(year) = self.extra_vacation(who).and_then(|list| list.year_of(id)) else {
             return Task::none();
         };
-        let is_deleted = self.change_history_or_warn(|history| {
+        let is_deleted = self.by_user().change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.extra_vacation.remove(id);
             }

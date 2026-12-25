@@ -69,7 +69,10 @@ pub(crate) enum Topic {
     },
     /// The pensum history cannot be used.
     History,
-    HistorySave,
+    /// A change of the history that could not be written: one the user made, or the app's own.
+    HistorySave {
+        by_user: bool,
+    },
     HistoryNotStarted,
     /// What other computers write into the pensum history does not arrive.
     HistoryNotRead,

@@ -252,7 +252,7 @@ impl EasyHarvest {
         let (entry, vacation) = typed.entries(&self.work_hours(Person::Own));
         let is_change = self.typed_before(year) != Some(typed.carried());
         let mut days_before = None;
-        self.change_history(|history| {
+        self.by_user().change_history(|history| {
             if let Some(own) = entry_mut(history, Person::Own) {
                 days_before = own.typed_vacation.insert(year, vacation);
                 stale_from(own, is_change.then_some(year));

@@ -584,7 +584,7 @@ impl EasyHarvest {
         if after == before.pensum {
             return Ok(Task::none());
         }
-        self.change_history(|history| {
+        self.by_user().change_history(|history| {
             if let Some(person) = entry_mut(history, who) {
                 form.apply(&mut person.pensum, row, percentage);
             }
@@ -601,7 +601,7 @@ impl EasyHarvest {
             return Task::none();
         }
         let before = self.work_hours(who);
-        let is_deleted = self.change_history_or_warn(|history| {
+        let is_deleted = self.by_user().change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.pensum.changes.remove(&date);
             }

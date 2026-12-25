@@ -21,6 +21,7 @@ pub(super) use other_computers::Arrived;
 use super::profile::percentage_text;
 use super::stores::save_store;
 use super::{CorrectionStep, EasyHarvest, Group, Message, Page, Person, SetupStep, Task, Topic};
+use adopt::Changer;
 use easy_harvest_core::pensum::{Percentage, StaleBooking};
 use easy_harvest_core::state::pensum_history::{PensumHistory, PersonPensum};
 use easy_harvest_core::time::Date;
@@ -206,6 +207,12 @@ impl EasyHarvest {
         self.change_history_with_files(|history, _| change(history))
     }
 
+    /// The next change of the history is one the user makes; any other is the app's own.
+    pub(super) fn by_user(&mut self) -> &mut Self {
+        self.pensum.next_change = Changer::User;
+        self
+    }
+
     /// [`Self::change_history`] with a `change` that needs the other files as they are in memory.
     ///
     /// # Errors
@@ -215,11 +222,17 @@ impl EasyHarvest {
         &mut self,
         change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>),
     ) -> Result<(), HistorySaveError> {
+        let changer = std::mem::take(&mut self.pensum.next_change);
+        self.pensum.last_change = changer;
         let (mut next, followers) = self.changed_history(change)?;
         let history = self.pensum.history.as_ref();
         if history.is_ok_and(|history| *next != **history) {
             save_store(&mut next, &self.settings.data_dir, &mut self.notices)?;
-            self.notices.remove(Topic::HistorySave);
+            // What the user could not save is over only with a change of theirs.
+            self.notices.remove(Topic::HistorySave { by_user: false });
+            if changer == Changer::User {
+                self.notices.remove(Topic::HistorySave { by_user: true });
+            }
             self.pensum.history = Ok(next);
             self.pensum.in_file = true;
         }
@@ -328,7 +341,8 @@ impl EasyHarvest {
             }
             Err(e) => {
                 let text = format!("Failed to save the pensum history: {e}");
-                self.notices.tell(Topic::HistorySave, text);
+                let by_user = self.pensum.last_change == Changer::User;
+                self.notices.tell(Topic::HistorySave { by_user }, text);
             }
         }
         false
@@ -521,7 +535,7 @@ impl EasyHarvest {
         if let Err(e) = self.take_over_history() {
             tracing::warn!(error = %e, "could not read the pensum history again");
         }
-        self.change_history_or_warn(|history| {
+        self.by_user().change_history_or_warn(|history| {
             history.members.insert(id, constant(start));
         })
     }

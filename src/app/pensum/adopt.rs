@@ -94,6 +94,14 @@ impl FoundHistory {
     }
 }
 
+/// Who makes a change of the history.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Changer {
+    #[default]
+    App,
+    User,
+}
+
 /// The pensum history and what is known about the files around it.
 #[derive(Debug)]
 pub(crate) struct PensumState {
@@ -104,6 +112,10 @@ pub(crate) struct PensumState {
     pub(super) in_file: bool,
     /// The banner said that the file is missing or cannot be used now, and it still is so.
     pub(super) is_loss_told: bool,
+    /// Set by `by_user` for the next change.
+    pub(super) next_change: Changer,
+    /// Whose the last change was, for what is told about it.
+    pub(super) last_change: Changer,
     /// The settings were read from a file or entered by the user. Defaults in place of a file
     /// that is missing or unusable say nothing about anybody and are never taken over.
     pub(super) settings_known: bool,
@@ -155,6 +167,8 @@ impl PensumState {
             history,
             in_file: false,
             is_loss_told: false,
+            next_change: Changer::default(),
+            last_change: Changer::default(),
             settings_known: false,
             unsaved: OldFieldsChanged::default(),
             own_before: None,

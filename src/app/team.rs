@@ -415,6 +415,11 @@ impl EasyHarvest {
         if !self.is_still_in_team_or_warn(Person::Member(id)) {
             return Task::none();
         }
+        // Only a new day changes the history.
+        let member = self.team_settings.member(id);
+        if member.is_some_and(|member| member.first_work_day != parsed) {
+            self.by_user();
+        }
         self.set_member_first_work_day(id, parsed)
     }
 
