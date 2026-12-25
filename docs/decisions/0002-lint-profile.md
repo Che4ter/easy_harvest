@@ -304,7 +304,7 @@ checks to `ci-hardening` (defined in the theme table above).
 Enforced now, so annotated `check`: RSDEP-06 and RSDEP-07 (`cargo deny check`,
 CI job `deny` and `scripts/quality-gate.sh`), RSDEP-12 (`cargo fmt --check`,
 CI job `linux` and the gate script).
-Theme `ci-hardening` turned RSDEP-03, -08, -09, -13 and -14 into checks and RSDEP-18 into
+Theme `ci-hardening` turned RSDEP-03, RSDEP-08, RSDEP-09, RSDEP-13 and RSDEP-14 into checks and RSDEP-18 into
 check plus review; see the theme log.
 
 ## Amendment 3 (2026-12-16): theme log

@@ -20,7 +20,7 @@ I/O only as long as nobody adds it.
 The rebuild ([design](../superpowers/specs/2026-12-16-rust-quality-design.md),
 section 4, Sources) names Cargo workspace crates as the enforcement: a crate that does
 not list tokio, reqwest or iced cannot use them, and the compiler holds that
-line. RSDESIGN-02 to -05 and -13 to -16 (`.claude/rules/rust-design.md`) depend
+line. RSDESIGN-02, RSDESIGN-03, RSDESIGN-04, RSDESIGN-05, RSDESIGN-13, RSDESIGN-14, RSDESIGN-15, RSDESIGN-16 (`.claude/rules/rust-design.md`) depend
 on this record. The design of the move is in the
 [crate-split spec](../superpowers/specs/2026-12-17-crate-split-design.md).
 
