@@ -1,5 +1,7 @@
-use crate::app::harvest_stub::{NOBODY, assignment, connected, entry_msg};
-use crate::app::{EasyHarvest, EntryMsg, Message, SettingsMsg, TemplateFormState};
+use crate::app::harvest_stub::{NOBODY, assignment, connected, entry_msg, run};
+use crate::app::{
+    EasyHarvest, EntryMsg, Message, NavMsg, Page, SettingsMsg, TeamMsg, TemplateFormState,
+};
 use easy_harvest_core::state::templates::EntryTemplate;
 
 /// A folder in the place of the file: it can neither be read nor saved.
@@ -125,4 +127,27 @@ fn a_booking_that_could_not_be_counted_leaves_the_order_of_the_projects() {
     app.entry_form = None;
     assert_eq!(book_second(&mut app), 20);
     assert_eq!(app.notices.text(), None);
+}
+
+/// Without the own user nothing loads on the Team page, so what a card says would stay. Here it is
+/// why the figures could not be loaded.
+#[tokio::test]
+async fn what_the_team_page_shows_about_a_member_goes_with_the_folder() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut app = connected(old.path(), NOBODY);
+    app.settings.team_lead_mode = true;
+    app.harvest_user_id = None;
+    let wheatley = crate::app::tests::team_member(9, "Wheatley");
+    app.team_settings.members.push(wheatley);
+    let team = Message::Nav(NavMsg::PageChanged(Page::Team));
+    drop(app.update(team.clone()));
+    run(&mut app, Message::Team(TeamMsg::Refresh)).await;
+    assert!(app.team.stats[&9].error.is_some());
+
+    let folder = new.path().display().to_string();
+    send(&mut app, SettingsMsg::DataDirChanged(folder));
+    send(&mut app, SettingsMsg::SaveDataDir);
+    drop(app.update(team));
+    assert_eq!(app.settings.data_dir, new.path());
+    assert!(app.team.stats.is_empty());
 }

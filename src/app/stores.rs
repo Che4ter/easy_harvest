@@ -111,9 +111,10 @@ impl EasyHarvest {
         self.empty_overtime();
         // What is typed about a year is meant for the figures of the old folder.
         self.empty_carryover_form();
-        // Forms and typed days of members are about the people of the old folder.
+        // Forms, typed days and figures of members are about the people of the old folder.
         self.adjustment_forms.clear();
         self.team.first_work_day_inputs.clear();
+        self.team.stats.clear();
         let (overtime_adjustments, problem) = Tracked::<OvertimeAdjustmentStore>::load(dir);
         self.overtime_adjustments = overtime_adjustments;
         problems.extend(problem);
