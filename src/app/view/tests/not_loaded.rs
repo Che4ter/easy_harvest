@@ -2,9 +2,11 @@
 
 use super::projects::manual_budget;
 use crate::app::YearError;
-use crate::app::drawn::shown;
-use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry_msg};
-use crate::app::tests::team_member;
+use crate::app::drawn::{fields, shown};
+use crate::app::harvest_stub::{
+    NOBODY, answer_to, connected, entry_msg, overtime_arrives, type_adjustment,
+};
+use crate::app::tests::{team_member, zero_year};
 use crate::app::{
     AccountRequest, BillableMsg, EasyHarvest, EntryMsg, Message, NavMsg, Page, Person,
     ProjectTrackingMsg, StatsMsg, TeamMsg, TimeEntry, VacationMsg, YearOverview,
@@ -131,6 +133,33 @@ async fn an_overtime_page_that_is_opened_again_in_vain_keeps_its_figures() {
         texts[from.unwrap()..].to_vec()
     };
     assert_eq!(page(&texts), page(&before));
+}
+
+/// "Refresh" and another year begin without the figures before, so a failure cannot show them
+/// under the new year. The form is about the year: it stays only with it.
+#[tokio::test]
+async fn a_refresh_and_another_year_begin_without_the_figures_before() {
+    let typed = ["10.01.2025", "2", "cake"];
+    for (action, is_open) in [
+        (StatsMsg::Refresh, true),
+        (StatsMsg::YearPrev, false),
+        (StatsMsg::YearNext, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = opened(dir.path(), &Page::Stats);
+        overtime_arrives(&mut app, zero_year());
+        type_adjustment(&mut app, Person::Own, typed);
+        assert_eq!(fields(&app).await, typed);
+        let what = format!("{action:?}");
+        drop(app.update(Message::Stats(action)));
+        let failed = StatsMsg::Loaded(Err(YearError::Load("The lift is stuck.".into())));
+        let failed = answer_to(&app, AccountRequest::Overtime, Message::Stats(failed));
+        drop(app.update(failed));
+        let texts = shown(&app).await;
+        assert!(says(&texts, "Not loaded."), "{what}: {texts:?}");
+        let fields = fields(&app).await;
+        assert_eq!(fields == typed, is_open, "{what}: {fields:?}");
+    }
 }
 
 /// Then no page asks for its entries at all.

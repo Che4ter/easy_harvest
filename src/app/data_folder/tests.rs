@@ -493,6 +493,40 @@ fn what_the_account_before_showed_is_forgotten_with_the_folder() {
     assert!(app.unsubmitted_weeks.is_empty() && app.assignments.is_empty());
 }
 
+/// The figures were calculated with the adjustments and the settings of the old folder, and the
+/// form is for its list.
+#[test]
+fn the_overtime_of_the_old_folder_is_forgotten_with_it() {
+    use crate::app::harvest_stub::{
+        NOBODY, connected, overtime_arrives, shown_year, type_adjustment,
+    };
+    use crate::app::{NavMsg, Page};
+    let Folders {
+        _root,
+        old,
+        new,
+        pointer,
+    } = folders();
+    let mut app = connected(&old, NOBODY);
+    app.settings.account_id = "1".into();
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
+    overtime_arrives(&mut app, crate::app::tests::zero_year());
+    let typed = ["10.01.2025", "2", "cake"];
+    type_adjustment(&mut app, crate::app::Person::Own, typed);
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
+    assert!(shown_year(&app).is_some());
+    assert_eq!(app.page_with_form(), Some(Page::Stats));
+
+    std::fs::create_dir_all(&new).unwrap();
+    settings_file::save(&settings(&new, "1", 40.0)).unwrap();
+    app.settings_form.data_dir_input = new.display().to_string();
+    drop(app.change_data_folder(&pointer).unwrap());
+    assert_eq!(app.settings.data_dir, new);
+    assert_eq!(app.page_with_form(), None);
+    assert!(!app.is_loading(&Page::Stats));
+    assert!(shown_year(&app).is_none());
+}
+
 /// The user changed a folder, not the account, even when the new folder names another one.
 #[tokio::test]
 async fn a_booking_that_fails_after_the_change_of_the_folder_is_told_as_such() {
