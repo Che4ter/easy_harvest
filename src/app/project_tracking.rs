@@ -1,4 +1,4 @@
-use super::budget_form::BudgetForm;
+use super::budget_form::{BudgetError, BudgetForm};
 use super::{EasyHarvest, ListEntry, Message, Page, Person, ProjectAssignment, Task, TimeEntry};
 use crate::app::Topic;
 use std::collections::HashMap;
@@ -439,7 +439,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Deletes the budget.
+    /// Deletes the budget, and closes its form.
     fn on_project_tracking_delete_budget(&mut self, id: u64) -> Task<Message> {
         let year = self.project_tracking.year;
         let is_saved =
@@ -448,6 +448,8 @@ impl EasyHarvest {
         if !is_saved {
             return Task::none();
         }
+        let form = &mut self.project_tracking.form;
+        form.take_if(|form| form.editing_id == Some(id));
         self.recompute_project_tracking_summaries();
         Task::none()
     }
@@ -505,7 +507,13 @@ impl EasyHarvest {
             return Task::none();
         };
 
-        let validated = match form.validate() {
+        let year = self.project_tracking.year;
+        let mut of_year = self.project_tracking.budgets.budgets_for(year).iter();
+        let is_there = form.editing_id.is_none_or(|id| of_year.any(|b| b.id == id));
+        let checked = form
+            .validate()
+            .and_then(|v| is_there.then_some(v).ok_or(BudgetError::Deleted));
+        let validated = match checked {
             Ok(v) => v,
             Err(e) => {
                 if let Some(f) = &mut self.project_tracking.form {
@@ -515,7 +523,6 @@ impl EasyHarvest {
             }
         };
 
-        let year = self.project_tracking.year;
         if !self.change_budgets(|budgets| validated.put_into(budgets, year)) {
             return Task::none();
         }

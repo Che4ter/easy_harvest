@@ -5,6 +5,9 @@ use super::EasyHarvest;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
 use easy_harvest_core::typed;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct BudgetForm {
     pub name_input: String,
@@ -61,6 +64,9 @@ pub(crate) enum BudgetError {
     Hours,
     #[error("Select at least one project.")]
     NoProject,
+    /// The edited budget is not in the list any more: another computer deleted it.
+    #[error("This budget was deleted.")]
+    Deleted,
 }
 
 impl BudgetForm {
