@@ -239,8 +239,7 @@ impl EasyHarvest {
         } else {
             token::load(&*self.credentials, &self.settings.data_dir)
         };
-        self.keep_token_notices(&loaded);
-        self.connect.saved_token = loaded.token.clone().unwrap_or_default();
+        self.keep_token_load(&loaded);
         loaded.token
     }
 

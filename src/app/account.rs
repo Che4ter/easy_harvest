@@ -86,9 +86,13 @@ pub(super) enum Retry {
 }
 
 impl EasyHarvest {
-    /// The storage problems of `loaded` replace the earlier ones; the advice about an old
-    /// plaintext token stays until it is closed.
-    pub(super) fn keep_token_notices(&mut self, loaded: &token::TokenLoad) {
+    /// Keeps the token that `loaded` found. Its storage problems replace the earlier ones; the
+    /// advice about an old plaintext token stays until it is closed.
+    pub(super) fn keep_token_load(&mut self, loaded: &token::TokenLoad) {
+        // A store that cannot be read says nothing about what is in it.
+        if let Some(token) = &loaded.token {
+            self.connect.saved_token = token.clone();
+        }
         self.token_notice = loaded.notice();
         if let Some(notice) = loaded.old_file_notice() {
             self.old_token_notice = Some(notice);
@@ -116,8 +120,7 @@ impl EasyHarvest {
     /// Apply the token loaded at startup: build the client, pick the first
     /// page and keep any storage problem as the token notice.
     pub(super) fn apply_token_load(&mut self, loaded: token::TokenLoad) {
-        self.keep_token_notices(&loaded);
-        self.connect.saved_token = loaded.token.clone().unwrap_or_default();
+        self.keep_token_load(&loaded);
         self.set_up_client(loaded.token);
         self.page = if self.client.is_some() && !self.settings.account_id.is_empty() {
             Page::Day

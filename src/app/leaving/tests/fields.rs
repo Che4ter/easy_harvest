@@ -225,3 +225,19 @@ fn a_start_day_typed_back_does_not_hold_an_update_when_another_computer_changes_
     download(&mut app);
     assert!(app.is_installing(), "nothing is typed");
 }
+
+#[test]
+fn a_credential_store_that_cannot_be_read_does_not_make_the_stored_token_typed_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_settings(dir.path());
+    let text = || ApiToken::new("GLaDOS-1");
+    let store = MemoryStore::default();
+    easy_harvest_store::token::save_stored(&store, &text()).unwrap();
+    app.apply_token_load(easy_harvest_store::token::load_stored(&store));
+    app.credentials = Box::new(MemoryStore::broken());
+    // Reads the store again for its field, which is empty.
+    send(&mut app, Message::Connect(ConnectMsg::OtherAccount));
+    send(&mut app, Message::Connect(ConnectMsg::TokenChanged(text())));
+    download(&mut app);
+    assert!(app.is_installing());
+}
