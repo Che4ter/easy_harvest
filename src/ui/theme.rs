@@ -182,3 +182,5 @@ pub(crate) const LINE_GAP: f32 = 2.0;
 pub(crate) const SMALL_GAP: f32 = 4.0;
 /// Between things that belong together: the lines of a form, the buttons of a row.
 pub(crate) const ITEM_GAP: f32 = 8.0;
+/// A field for a day that shares its line; all of "DD.MM.YYYY" fits.
+pub(crate) const DATE_FIELD_WIDTH: f32 = 110.0;

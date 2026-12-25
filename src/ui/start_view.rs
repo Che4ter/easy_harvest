@@ -9,11 +9,8 @@ use super::kit::{
 use super::setup_view::{
     NUMBER_WIDTH, back, buttons, chosen, connected_as, error, main_button, sentence, with_link,
 };
-use super::theme::{DANGER, ITEM_GAP, SECTION_GAP, SMALL_GAP, WARNING};
+use super::theme::{DANGER, DATE_FIELD_WIDTH, ITEM_GAP, SECTION_GAP, SMALL_GAP, WARNING};
 use crate::app::{EasyHarvest, Message, Preview, SetupMsg, Since, StartField};
-
-/// The width of the field for a day.
-const DAY_WIDTH: f32 = 110.0;
 
 /// Just fits "hours", so that both fields are in one column and the word ends where the buttons do.
 const UNIT_WIDTH: f32 = 33.0;
@@ -82,7 +79,7 @@ fn field<'a>(
     };
     let (placeholder, width, side) = match at {
         StartField::Overtime | StartField::Vacation => ("", NUMBER_WIDTH, Alignment::End),
-        StartField::Day => ("DD.MM.YYYY", DAY_WIDTH, Alignment::Start),
+        StartField::Day => ("DD.MM.YYYY", DATE_FIELD_WIDTH, Alignment::Start),
     };
     let input = input(placeholder, typed)
         .on_input(move |v| Message::Setup(on_input(v)))

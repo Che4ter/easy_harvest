@@ -11,7 +11,8 @@ use super::kit::{
     section_heading, small_btn,
 };
 use super::theme::{
-    DANGER, ITEM_GAP, LIST_ROW_SPACING, SECTION_GAP, SMALL_GAP, TEXT_MUTED, TEXT_PRIMARY, WARNING,
+    DANGER, DATE_FIELD_WIDTH, ITEM_GAP, LIST_ROW_SPACING, SECTION_GAP, SMALL_GAP, TEXT_MUTED,
+    TEXT_PRIMARY, WARNING,
 };
 use crate::app::{
     EasyHarvest, Group, ListEntry, ListedPensum, Message, PensumEffect, PensumForm, PensumMsg,
@@ -133,7 +134,7 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
                 .on_input(|v| Message::Pensum(PensumMsg::DateChanged(v)))
                 .on_submit(Message::Pensum(PensumMsg::Save))
                 .padding([6, 10])
-                .width(110),
+                .width(DATE_FIELD_WIDTH),
         ]
         .spacing(ITEM_GAP)
         .align_y(Alignment::Center)

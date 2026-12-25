@@ -1,12 +1,13 @@
 //! The card of a team member in the settings.
 
 use super::not_loaded;
-use crate::app::drawn::{all, fields, place, room_on_the_right, shown, texts_in};
+use crate::app::drawn::{all, fields, fields_in, place, room_on_the_right, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected, type_adjustment};
 use crate::app::pensum::entry_mut;
 use crate::app::tests::team_member;
 use crate::app::{
-    AdjustmentMsg, EasyHarvest, Message, NavMsg, Page, PensumMsg, Person, StatsMsg, TeamMsg,
+    AdjustmentMsg, EasyHarvest, Message, NavMsg, Page, PensumMsg, Person, SettingsMsg, StatsMsg,
+    TeamMsg,
 };
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -54,6 +55,30 @@ async fn a_member_without_a_start_day_has_a_text_until_one_is_saved() {
             .is_some()
     );
     assert_eq!(count(&shown(&app).await, NO_START), 0);
+}
+
+/// Also in the narrowest window, where the example "DD.MM.YYYY" was cut in one of them.
+#[tokio::test]
+async fn the_fields_for_a_day_are_equally_wide_on_the_settings_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_wheatley(dir.path());
+    let days = ["01.01.2025", "02.01.2025", "03.01.2025", "04.01.2025"];
+    let [profile, pensum, start, adjustment] = days.map(str::to_owned);
+    for message in [
+        Message::Settings(SettingsMsg::FirstWorkDayChanged(profile)),
+        Message::Pensum(PensumMsg::AddOpen(Person::Own)),
+        Message::Pensum(PensumMsg::DateChanged(pensum)),
+        Message::Team(TeamMsg::FirstWorkDayInputChanged(9, start)),
+    ] {
+        drop(app.update(message));
+    }
+    type_adjustment(&mut app, Person::Member(9), [&adjustment, "2", "cake"]);
+    for width in [480.0, 520.0] {
+        let fields = fields_in(&app, width).await;
+        let widths = days.map(|day| place(&fields, day).width);
+        let is_equal = |one: &f32| (one - widths[0]).abs() < 0.1;
+        assert!(widths.iter().all(is_equal), "{widths:?}");
+    }
 }
 
 /// One name for the day, on the card and in the profile.

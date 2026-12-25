@@ -20,5 +20,5 @@ dates-as-text 13 0
 system-branches 12 10
 unused-public 8 0
 empty-spaces 0 0
-sizes-in-pages 146 25  # the first count of a new limit
+sizes-in-pages 142 25  # the first count of a new limit
 looks-in-pages 54 5  # the first count of a new limit

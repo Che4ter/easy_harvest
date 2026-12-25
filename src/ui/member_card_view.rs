@@ -11,7 +11,7 @@ use super::delete_question::{DeleteButton, Deletion};
 use super::kit::{
     Ground, caption, error_line, field_label, inner_card, input, outline_btn, section_heading,
 };
-use super::theme::{ITEM_GAP, LIST_ROW_SPACING, SMALL_GAP, SURFACE, WARNING};
+use super::theme::{DATE_FIELD_WIDTH, ITEM_GAP, LIST_ROW_SPACING, SMALL_GAP, SURFACE, WARNING};
 use super::{adjustment_view, extra_vacation_view, pensum_view};
 use crate::app::{EasyHarvest, ListEntry, Message, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
@@ -122,7 +122,7 @@ fn member_first_work_day_row<'a>(
         input("DD.MM.YYYY", &fwd_display)
             .on_input(move |v| Message::Team(TeamMsg::FirstWorkDayInputChanged(id, v)))
             .on_submit(save())
-            .width(Length::Fixed(120.0)),
+            .width(DATE_FIELD_WIDTH),
         Space::new().width(Length::Fill),
         outline_btn("Save", Ground::Card).on_press(save()),
     ]

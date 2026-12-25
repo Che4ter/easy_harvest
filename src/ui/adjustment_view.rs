@@ -13,7 +13,7 @@ use super::kit::{
     muted, outline_btn, primary_btn, section_heading,
 };
 use super::member_card_view::at_the_end;
-use super::theme::{ITEM_GAP, LIST_ROW_SPACING, SURFACE, SURFACE_RAISED};
+use super::theme::{DATE_FIELD_WIDTH, ITEM_GAP, LIST_ROW_SPACING, SURFACE, SURFACE_RAISED};
 use crate::app::{
     AdjustmentList, AdjustmentMsg, ListEntry, Message, OvertimeAdjustmentForm, Person,
 };
@@ -159,7 +159,7 @@ fn member_form(who: Person, form: &OvertimeAdjustmentForm) -> Element<'_, Messag
         row![
             field(who, "DD.MM.YYYY", date, AdjustmentMsg::DateChanged)
                 .padding([6, 10])
-                .width(Length::FillPortion(1)),
+                .width(DATE_FIELD_WIDTH),
             field(who, "Hours (+/-)", hours, AdjustmentMsg::HoursChanged)
                 .padding([6, 10])
                 .width(Length::FillPortion(1)),

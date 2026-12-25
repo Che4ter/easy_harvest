@@ -7,8 +7,8 @@ use super::kit::{
     name, nav_arrow_btn, outline_btn, primary_btn, section_heading, suggestion, toggle,
 };
 use super::theme::{
-    ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, PAGE_PADDING_END, SECTION_GAP, SMALL_GAP, SUCCESS,
-    TEXT_MUTED, TEXT_PRIMARY,
+    DATE_FIELD_WIDTH, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, PAGE_PADDING_END, SECTION_GAP,
+    SMALL_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY,
 };
 use super::{
     carryover_view, connect_view, data_folder_view, member_card_view, pensum_view, setup_view,
@@ -598,7 +598,7 @@ fn first_work_day_row(state: &EasyHarvest) -> Element<'_, Message> {
             .on_input(|v| Message::Settings(SettingsMsg::FirstWorkDayChanged(v)))
             .on_submit(save_profile())
             .padding([7, 8])
-            .width(100),
+            .width(DATE_FIELD_WIDTH),
         // The field ends where those of `numeric_row` do.
         Space::new().width(ITEM_GAP + UNIT_WIDTH),
     ]
