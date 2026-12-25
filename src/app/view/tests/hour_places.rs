@@ -123,15 +123,23 @@ async fn day_page(dir: &std::path::Path) -> Vec<String> {
         )
         .await,
     );
+    wrong.extend(day_entry_form(&mut app).await);
+    wrong.extend(day_overbooked(&mut app).await);
+    wrong
+}
+
+/// The form under the entries, with the budget of its project.
+async fn day_entry_form(app: &mut EasyHarvest) -> Vec<String> {
+    let mut wrong = Vec::new();
     let typed = [
         EntryMsg::ShowForm,
         EntryMsg::ProjectSelected(0),
         EntryMsg::HoursChanged("2".into()),
     ];
-    send(&mut app, typed.map(entry_msg));
+    send(app, typed.map(entry_msg));
     wrong.extend(
         differs(
-            &app,
+            app,
             "day, entry form",
             &[
                 "Wednesday, January 15",
@@ -147,10 +155,10 @@ async fn day_page(dir: &std::path::Path) -> Vec<String> {
         )
         .await,
     );
-    send(&mut app, [entry_msg(EntryMsg::HoursChanged("31".into()))]);
+    send(app, [entry_msg(EntryMsg::HoursChanged("31".into()))]);
     wrong.extend(
         differs(
-            &app,
+            app,
             "day, more than the budget",
             &[
                 "Wednesday, January 15",
@@ -169,10 +177,10 @@ async fn day_page(dir: &std::path::Path) -> Vec<String> {
     );
 
     app.project_tracking.managed = vec![budget(10, 41.5, false)];
-    send(&mut app, [entry_msg(EntryMsg::Edit(1))]);
+    send(app, [entry_msg(EntryMsg::Edit(1))]);
     wrong.extend(
         differs(
-            &app,
+            app,
             "day, entry edited",
             &[
                 "Wednesday, January 15",
@@ -188,17 +196,22 @@ async fn day_page(dir: &std::path::Path) -> Vec<String> {
         )
         .await,
     );
+    wrong
+}
 
-    send(&mut app, [entry_msg(EntryMsg::CancelForm)]);
+/// More booked than worked, after [`day_entry_form`].
+async fn day_overbooked(app: &mut EasyHarvest) -> Vec<String> {
+    let mut wrong = Vec::new();
+    send(app, [entry_msg(EntryMsg::CancelForm)]);
     let late = [
         WorkDayMsg::EditStart,
         WorkDayMsg::StartInputChanged("08:00".into()),
         WorkDayMsg::EditSave,
     ];
-    send(&mut app, late.map(Message::WorkDay));
+    send(app, late.map(Message::WorkDay));
     wrong.extend(
         differs(
-            &app,
+            app,
             "day, overbooked",
             &[
                 "Wednesday, January 15",
@@ -210,13 +223,13 @@ async fn day_page(dir: &std::path::Path) -> Vec<String> {
         )
         .await,
     );
-    send(&mut app, [entry_msg(EntryMsg::ShowForm)]);
+    send(app, [entry_msg(EntryMsg::ShowForm)]);
     if let Some(form) = &mut app.entry_form {
         form.check_day = true;
     }
     wrong.extend(
         differs(
-            &app,
+            app,
             "day, list to check",
             &[
                 "Wednesday, January 15",
