@@ -155,6 +155,8 @@ impl EasyHarvest {
         }
         self.close_delete_question(who, entry);
         let read = self.follow_other_computers_on_page();
+        // Also while the history cannot be taken over, which ends the line above early.
+        self.take_over_settings();
         let dir = &self.settings.data_dir;
         drop(self.project_tracking.budgets.take_over(dir));
         self.recompute_project_tracking_summaries();

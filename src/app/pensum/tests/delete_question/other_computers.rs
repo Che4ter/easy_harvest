@@ -147,3 +147,24 @@ fn the_question_about_a_template_closes_when_a_new_one_is_saved() {
     assert_eq!(labels.collect::<Vec<_>>(), ["Black Mesa", "Cake"]);
     assert_eq!(app.pensum.question, None);
 }
+
+/// The history file is on its way, so nothing else of the other computer is taken over.
+#[test]
+fn a_refused_carryover_shows_their_figures_while_the_history_is_missing() {
+    let [_, _, _, own, ..] = lists();
+    let dir = old_folder();
+    let dir = dir.path();
+    let mut app = opened(dir, &own);
+    std::fs::rename(dir.join("pensum_history.json"), dir.join("elsewhere")).unwrap();
+    edit(dir, "settings.json", |settings| {
+        settings["carryover"]["2025"]["overtime_hours"] = 9.25.into();
+    });
+    ask(&mut app, &own, 0);
+    send(&mut app, (own.delete)(0));
+    let hours = app.settings.carryover.get(&2025).unwrap().overtime_hours;
+    assert_eq!(hours.to_string(), "9.25");
+    // Asked about what is there now, the answer deletes.
+    ask(&mut app, &own, 0);
+    send(&mut app, (own.delete)(0));
+    assert!(!app.settings.carryover.contains_key(&2025));
+}
