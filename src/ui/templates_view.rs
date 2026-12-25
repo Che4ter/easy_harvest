@@ -41,7 +41,7 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
             })
             .collect();
 
-        dropdown(column(items).spacing(1))
+        dropdown(column(items).spacing(2))
     });
 
     let error = state

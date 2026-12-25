@@ -7,7 +7,7 @@ use super::kit::{
     Ground, body, caption, delete_chip_btn, dropdown, outline_color, raised_container_style,
     suggestion,
 };
-use super::theme::{LINE_GAP, TEXT_PRIMARY};
+use super::theme::{ITEM_GAP, LINE_GAP, TEXT_PRIMARY};
 use crate::app::{Message, Offered, project_label};
 
 /// The widest name of a chip: with its cross it fits into a card in the smallest window.
@@ -28,7 +28,7 @@ pub(super) fn suggestions<'a>(
         container(more).padding([8, 12]).into()
     });
     (!offered.projects.is_empty()).then(|| {
-        let list = column(items.chain(more)).spacing(1);
+        let list = column(items.chain(more)).spacing(LINE_GAP);
         dropdown(list).into()
     })
 }
@@ -54,5 +54,11 @@ pub(super) fn chips<'a>(
             .padding(iced::Padding::from([3, 3]).left(8))
             .into()
     });
-    (!chosen.is_empty()).then(|| row(chips).spacing(6).wrap().vertical_spacing(6).into())
+    (!chosen.is_empty()).then(|| {
+        row(chips)
+            .spacing(ITEM_GAP)
+            .wrap()
+            .vertical_spacing(ITEM_GAP)
+            .into()
+    })
 }
