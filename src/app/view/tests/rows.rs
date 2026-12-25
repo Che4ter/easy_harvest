@@ -104,7 +104,7 @@ fn overtime(dir: &std::path::Path) -> EasyHarvest {
 }
 
 /// With a manual budget, and as a lead who can count the team in.
-fn projects(dir: &std::path::Path) -> EasyHarvest {
+pub(super) fn projects(dir: &std::path::Path) -> EasyHarvest {
     let mut app = projects_page(dir, Vec::new());
     app.settings.team_lead_mode = true;
     app.team_settings.members = vec![team_member(9, "Wheatley")];

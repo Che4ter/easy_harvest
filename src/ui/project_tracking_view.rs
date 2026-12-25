@@ -5,7 +5,7 @@ use iced::widget::{Space, button, column, container, mouse_area, row, scrollable
 use iced::{Alignment, Color, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
-use super::kit::{badge, progress_bar, stacked_progress_bar, unseen_badge};
+use super::kit::{Ground, badge, progress_bar, stacked_progress_bar, tab, unseen_badge};
 use super::project_picker;
 use super::search_field::search_field;
 use super::theme::{OTHERS_COLOR, SPLIT_PALETTE};
@@ -13,7 +13,7 @@ use super::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     PAGE_PADDING, SECTION_GAP, SUCCESS, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, caption,
     card_btn_sm, card_style, field_label, input, nav_arrow_btn, outline_btn_sm, primary_btn,
-    refresh_btn, section_heading, toggle_active_style, toggle_inactive_style,
+    refresh_btn, section_heading,
 };
 use crate::app::{
     AccountRequest, BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad,
@@ -712,25 +712,8 @@ fn scope_toggle<'a>(state: &EasyHarvest, form: &BudgetForm) -> Option<Element<'a
         return None;
     }
     let btn = |label: &'static str, scope: BudgetScope| {
-        let active = form.scope == scope;
-        button(
-            text(label)
-                .font(FONT_MEDIUM)
-                .size(12)
-                .align_x(Alignment::Center),
-        )
-        .style(move |_, _: iced::widget::button::Status| {
-            if active {
-                toggle_active_style(5.0)
-            } else {
-                toggle_inactive_style(5.0)
-            }
-        })
-        .padding([4, 6])
-        .width(Length::FillPortion(1))
-        .on_press(Message::ProjectTracking(ProjectTrackingMsg::ScopeChanged(
-            scope,
-        )))
+        let choose = Message::ProjectTracking(ProjectTrackingMsg::ScopeChanged(scope));
+        tab(label, form.scope == scope, Ground::Card, choose)
     };
     let toggle = column![
         field_label("Count hours of"),

@@ -7,7 +7,8 @@ use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::project_tracking::EntriesKnown;
 use crate::app::tests::team_member;
 use crate::app::{
-    EasyHarvest, ExtraVacationMsg, Message, Page, PensumMsg, Person, StatsMsg, TeamMsg,
+    EasyHarvest, ExtraVacationMsg, Message, Page, PensumMsg, Person, ProjectTrackingMsg, StatsMsg,
+    TeamMsg,
 };
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 
@@ -192,6 +193,25 @@ async fn an_answer_of_the_vacation_form_that_can_be_chosen_has_a_visible_border(
     let drawn = draw(view, Size::new(520.0, 2000.0)).await;
     let has_border = |label: &str| has_border(&drawn.picture, drawn.button(label));
     assert_eq!(["Half day", "T2"].map(has_border), [true, true]);
+}
+
+#[tokio::test]
+async fn the_answer_of_the_budget_form_that_can_be_chosen_has_a_visible_border() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = super::rows::projects(dir.path());
+    drop(app.update(Message::ProjectTracking(ProjectTrackingMsg::ShowForm)));
+    let mut found = Vec::new();
+    for (scope, off) in [
+        (BudgetScope::Me, "Me + team"),
+        (BudgetScope::MeAndTeam, "Me"),
+    ] {
+        let chosen = ProjectTrackingMsg::ScopeChanged(scope);
+        drop(app.update(Message::ProjectTracking(chosen)));
+        let view = app.view(window::Id::unique());
+        let drawn = draw(view, Size::new(520.0, 2000.0)).await;
+        found.push(has_border(&drawn.picture, drawn.button(off)));
+    }
+    assert_eq!(found, [true, true]);
 }
 
 /// Also with something beside it: a long error keeps to the left of the button.
