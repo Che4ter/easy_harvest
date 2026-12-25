@@ -127,3 +127,35 @@ fn a_typed_carryover_that_was_not_saved_leaves_the_year_after_it() {
     });
     assert_history(dir.path(), &app, &before);
 }
+
+/// A calculated year of the user, a typed one and one of a member.
+#[test]
+fn a_carryover_whose_deletion_was_not_saved_stays_everywhere() {
+    for (who, year, name) in [
+        (Person::Own, 2025, "settings.json"),
+        (Person::Own, 2024, "settings.json"),
+        (SAM, 2025, "team_settings.json"),
+    ] {
+        let (dir, mut here, mut there) = two_computers();
+        plan_on(&mut there, who);
+        let planned = read(dir.path(), HISTORY);
+        let carryover = |app: &EasyHarvest| {
+            let (_, old) = old_carryover(who, &app.settings, &app.team_settings).unwrap();
+            old.clone()
+        };
+        let before = carryover(&here);
+        assert!(before.contains_key(&year));
+        while_locked(dir.path(), name, || {
+            drop(here.on_carryover_delete(who, year));
+        });
+        let told = here.notices.text().unwrap();
+        assert!(told.contains("Failed to save "), "{told}");
+        assert_eq!(carryover(&here), before, "{who:?} {year}");
+        assert_history(dir.path(), &here, &planned);
+        assert_eq!(carryover(&started(dir.path())), before, "{who:?} {year}");
+
+        drop(here.on_carryover_delete(who, year));
+        let left = carryover(&started(dir.path()));
+        assert_ne!(left.get(&year), before.get(&year), "{who:?} {year}");
+    }
+}

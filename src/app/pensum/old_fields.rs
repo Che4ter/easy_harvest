@@ -187,13 +187,29 @@ impl EasyHarvest {
         }
     }
 
-    /// [`Self::update_old_fields`], and saves the files that changed. Returns whether all of them
-    /// were saved.
-    pub(in crate::app) fn copy_pensum_to_old_fields(&mut self) -> bool {
+    /// [`Self::update_old_fields`], and saves the files that changed.
+    pub(in crate::app) fn copy_pensum_to_old_fields(&mut self) {
+        self.save_old_fields();
+    }
+
+    /// [`Self::copy_pensum_to_old_fields`] after a change of `who` in the file with their old
+    /// fields. Returns whether that file was saved.
+    pub(in crate::app) fn save_old_fields_of(&mut self, who: Person) -> bool {
+        self.mark_old_fields_unsaved(who);
+        let not_saved = self.save_old_fields();
+        match who {
+            Person::Own => !not_saved.settings,
+            Person::Member(_) => !not_saved.team,
+        }
+    }
+
+    /// Returns the files that could not be saved.
+    fn save_old_fields(&mut self) -> OldFieldsChanged {
         let changed = self.update_old_fields();
-        let is_settings_saved = !changed.settings || self.save_settings_or_warn();
-        let is_team_saved = !changed.team || self.save_team_or_warn();
-        is_settings_saved && is_team_saved
+        OldFieldsChanged {
+            settings: changed.settings && !self.save_settings_or_warn(),
+            team: changed.team && !self.save_team_or_warn(),
+        }
     }
 
     /// The history stays right, so the old field gets its pensum back. The question stays until

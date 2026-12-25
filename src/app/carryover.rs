@@ -16,6 +16,7 @@ use super::pensum::{
 use super::person::YearInputs;
 use super::tasks::load_year;
 use super::{EasyHarvest, HarvestClient, ListEntry, Message, Page, Person, Task};
+use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::{CalculatedWith, ComputedCarryover, PersonPensum};
 use easy_harvest_core::time::{Date, Timestamp};
@@ -376,10 +377,18 @@ impl EasyHarvest {
         }
     }
 
+    /// The old field with the carryovers of `who`; `None` for a member who does not exist.
+    fn old_carryover_mut(&mut self, who: Person) -> Option<&mut BTreeMap<i32, YearCarryover>> {
+        match who {
+            Person::Own => Some(&mut self.settings.carryover),
+            Person::Member(id) => Some(&mut self.team_settings.member_mut(id)?.carryover),
+        }
+    }
+
     /// Removes the carryover into `year`, typed or computed, and calculates it and the years
-    /// after it again.
+    /// after it again. When one of the two files cannot be saved, it stays in both.
     pub(super) fn on_carryover_delete(&mut self, who: Person, year: i32) -> Task<Message> {
-        let is_removed = self.by_user().change_history_or_warn(|history| {
+        let saved = self.by_user().change_history_with_files(|history, _| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.remove(&year);
                 if let Some(typed) = person.typed_vacation.get_mut(&year) {
@@ -389,28 +398,29 @@ impl EasyHarvest {
             }
         });
         self.close_delete_question(who, ListEntry::Carryover(year));
-        if !is_removed {
+        let Some(before) = self.warn_history_not_saved(saved) else {
             return Task::none();
-        }
-        let old = match who {
-            Person::Own => Some(&mut self.settings.carryover),
-            Person::Member(id) => self
-                .team_settings
-                .member_mut(id)
-                .map(|member| &mut member.carryover),
         };
-        if let Some(old) = old {
+        let mut old_before = None;
+        if let Some(old) = self.old_carryover_mut(who) {
+            old_before = Some(old.clone());
             old.remove(&year);
         }
-        self.mark_old_fields_unsaved(who);
-        let is_saved = self.copy_pensum_to_old_fields();
+        if !self.save_old_fields_of(who) {
+            if let (Some(old), Some(before)) = (self.old_carryover_mut(who), old_before) {
+                *old = before;
+            }
+            self.take_back(before);
+            self.recompute_vacation_summary();
+            return Task::none();
+        }
         let days = self.person_pensum(who).map(|p| &p.typed_vacation);
         let has_days = days.is_some_and(|days| days.contains_key(&year));
         let old = old_carryover(who, &self.settings, &self.team_settings);
         let is_typed = old.is_some_and(|(_, old)| typed_years(old).contains(&year));
         // An entry needs its days: one that is still in the file at the next start, and one that
         // another computer has just typed, which the save took over.
-        if is_saved && has_days && !is_typed {
+        if has_days && !is_typed {
             self.change_history_or_warn(|history| {
                 if let Some(person) = entry_mut(history, who) {
                     person.typed_vacation.remove(&year);
