@@ -5,7 +5,9 @@ use crate::app::drawn::{all, fields, place, room_on_the_right, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected, type_adjustment};
 use crate::app::pensum::entry_mut;
 use crate::app::tests::team_member;
-use crate::app::{AdjustmentMsg, EasyHarvest, Message, NavMsg, Page, PensumMsg, Person, TeamMsg};
+use crate::app::{
+    AdjustmentMsg, EasyHarvest, Message, NavMsg, Page, PensumMsg, Person, StatsMsg, TeamMsg,
+};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
@@ -158,6 +160,25 @@ async fn several_open_forms_for_adjustments_keep_their_texts() {
     let loaded = not_loaded::overtime(&app);
     drop(app.update(loaded));
     assert_eq!(fields(&app).await, own);
+}
+
+/// The user's own form belongs to the year of the page.
+#[tokio::test]
+async fn another_year_or_person_on_the_overtime_page_leaves_the_form_on_the_card() {
+    for message in [
+        Message::Stats(StatsMsg::YearPrev),
+        Message::Team(TeamMsg::ImpersonationStart(9)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = with_wheatley(dir.path());
+        type_adjustment(&mut app, Person::Own, ["10.01.2025", "2", "cake"]);
+        type_adjustment(&mut app, Person::Member(9), ["11.01.2025", "-3", "moon"]);
+        drop(app.update(message));
+        assert_ne!(app.page_with_form(), Some(Page::Stats));
+        drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
+        let card = fields(&app).await;
+        assert!(card.iter().any(|text| text == "moon"), "{card:?}");
+    }
 }
 
 #[tokio::test]

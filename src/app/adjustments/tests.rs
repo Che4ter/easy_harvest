@@ -7,7 +7,8 @@ use super::super::pensum::tests::{HISTORY, d, json, old_folder, read, started_on
 use super::super::setup::SetupReason;
 use super::super::tests::team_member;
 use super::super::{
-    AccountRequest, NavMsg, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page, SetupStep,
+    AccountRequest, ListEntry, NavMsg, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
+    PensumMsg, SetupStep,
 };
 use super::*;
 use std::path::Path;
@@ -174,6 +175,12 @@ async fn assert_outcome(
     let dir = dir.path();
     let mut app = both_with_cake(dir, year);
     let history = read(dir, HISTORY);
+    let entry = ListEntry::Adjustment(cake_of(year));
+    if action == Action::Delete {
+        let ask = PensumMsg::DeleteAsk(who, entry);
+        drop(app.handle(Message::Pensum(ask)));
+        assert!(app.is_asking_to_delete(who, entry), "{what}");
+    }
     let requests = [AccountRequest::Overtime, AccountRequest::Member(9)];
     let before = numbers_of(&app, requests);
 
@@ -193,6 +200,7 @@ async fn assert_outcome(
         std::fs::write(&file, contents).unwrap();
     }
 
+    assert!(!app.is_asking_to_delete(who, entry), "{what}");
     let told = app.notices.text();
     match outcome.line {
         Some(line) => assert!(told.unwrap().starts_with(line), "{what}"),

@@ -167,19 +167,29 @@ fn ignoring_a_change_from_outside_does_not_bring_them_back() {
 /// Another save of the team notices it while something is typed for them.
 #[test]
 fn an_open_form_of_theirs_is_closed_and_says_so() {
-    let (dir, mut here, mut there) = two_computers();
-    act(&mut here, PensumMsg::AddOpen(SAM));
-    remove_sam(&mut there);
-    here.team.add_form.id_input = "10".into();
-    here.team.add_form.name_input = "Kim".into();
-    send(&mut here, Message::Team(TeamMsg::AddMember));
-    assert!(!here.pensum.is_list_busy());
-    assert_eq!(here.notices.text().as_deref(), Some(GONE));
-    let members = &json(dir.path(), "team_settings.json")["members"];
-    assert_eq!(members.as_array().unwrap().len(), 1);
-    assert_eq!(members[0]["display_name"], "Kim");
+    for open in [
+        Message::Pensum(PensumMsg::AddOpen(SAM)),
+        Message::Adjustment(SAM, AdjustmentMsg::Open),
+    ] {
+        let (dir, mut here, mut there) = two_computers();
+        here.settings.team_lead_mode = true;
+        send(&mut here, open);
+        assert!(here.must_update_wait(), "it is open");
+        remove_sam(&mut there);
+        here.team.add_form.id_input = "10".into();
+        here.team.add_form.name_input = "Kim".into();
+        send(&mut here, Message::Team(TeamMsg::AddMember));
+        assert!(!here.must_update_wait());
+        assert!(!here.pensum.is_list_busy());
+        assert_eq!(here.notices.text().as_deref(), Some(GONE));
+        let members = &json(dir.path(), "team_settings.json")["members"];
+        assert_eq!(members.as_array().unwrap().len(), 1);
+        assert_eq!(members[0]["display_name"], "Kim");
+    }
 
     // The form of somebody else stays.
+    let (_dir, _, mut there) = two_computers();
+    remove_sam(&mut there);
     act(&mut there, PensumMsg::AddOpen(Person::Own));
     there.save_team_or_warn();
     assert!(there.pensum_form(Person::Own).is_some());

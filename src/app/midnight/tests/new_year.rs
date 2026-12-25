@@ -255,6 +255,18 @@ fn an_open_form_keeps_its_page_on_the_year() {
     }
 }
 
+/// It is on their card, which shows the year of today.
+#[test]
+fn the_form_of_a_member_keeps_no_page_on_the_year() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_dec31(dir.path(), Page::Stats);
+    let open = AdjustmentMsg::Open;
+    act(&mut app, Message::Adjustment(Person::Member(9), open));
+    app.clock = at_utc(d(2026, 1, 1), 8, 0);
+    tick(&mut app);
+    assert_eq!(years(&app), (2026, 2026));
+}
+
 /// The question stays in the row it is about.
 #[test]
 fn the_question_about_a_budget_keeps_its_page_on_the_year() {
