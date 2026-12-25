@@ -1,6 +1,8 @@
-//! How figures and months are written, in one place for the pages, the sentences of the app and
-//! the banner of the unsubmitted weeks. People compare the hours with a report outside of the app,
-//! which shows them in two forms, `5:30` and `5.5`; each has its function here.
+//! How figures and months are written.
+//!
+//! One place for the pages, the sentences of the app and the banner of the unsubmitted weeks.
+//! People compare the hours with a report outside of the app, which shows them in two forms,
+//! `5:30` and `5.5`; each has its function here.
 
 use crate::state::work_day::hours_to_minutes;
 

@@ -20,6 +20,9 @@ use easy_harvest_core::stats::MonthSummary;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::unsubmitted::UnsubmittedWeek;
 
+/// Lets a part appear or go.
+type Change<'a> = &'a dyn Fn(&mut EasyHarvest, bool);
+
 const CARRYOVER_NOTE: &str = "Carryover is not up to date";
 const ELSEWHERE: &str = "The Harvest account was changed on another computer. Connect here too.";
 
@@ -181,7 +184,6 @@ async fn typing_goes_on_when_a_banner_appears_above_the_page() {
         };
         app.unsubmitted_weeks = is_there.then_some(week).into_iter().collect();
     };
-    type Change<'a> = &'a dyn Fn(&mut EasyHarvest, bool);
     let banners: [(&str, Change); 3] = [
         ("cannot be saved", &token),
         ("old file", &old_file),
@@ -234,7 +236,6 @@ async fn typing_goes_on_when_a_section_of_the_settings_comes_or_moves() {
     };
     let lead = |app: &mut EasyHarvest, is_there: bool| app.settings.team_lead_mode = is_there;
     let hint = "You have Harvest Administrator access";
-    type Change<'a> = &'a dyn Fn(&mut EasyHarvest, bool);
     let parts: [(&str, &str, Change); 5] = [
         ("account elsewhere", ELSEWHERE, &elsewhere),
         ("task chosen", "", &task),
@@ -281,7 +282,6 @@ async fn typing_goes_on_in_the_template_form() {
         app.template_form.project_query = query.into();
     };
     for (field, name) in [("2:15", "hours"), ("pipes", "notes")] {
-        type Change<'a> = &'a dyn Fn(&mut EasyHarvest, bool);
         let parts: [(&str, &str, Change); 2] = [
             ("templates arrive", "Turret QA", &templates),
             ("suggestions", "C > Alpha — T1", &suggestions),

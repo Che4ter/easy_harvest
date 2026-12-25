@@ -252,7 +252,7 @@ mod tests {
             let read: Option<ApprovalStatus> = serde_json::from_str(json).unwrap();
             assert_eq!(read, status, "{json}");
         }
-        assert!(serde_json::from_str::<ApprovalStatus>("1").is_err());
+        serde_json::from_str::<ApprovalStatus>("1").unwrap_err();
     }
 
     const REPORT: &str = r#"{"results":[{"project_id":1,"project_name":"Alpha","client_id":2,"client_name":"X","budget_is_monthly":false,"budget_by":"project","is_active":true,"budget":400.0,"budget_spent":312.0,"budget_remaining":88.0}],"per_page":2000,"total_pages":1}"#;

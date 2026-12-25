@@ -648,7 +648,7 @@ fn card(content: Element<'_, Message>) -> Element<'_, Message> {
 }
 
 /// The place of a part above everything else: empty without it, else the part with its gap.
-fn slot<'a>(part: Option<Element<'a, Message>>) -> Column<'a, Message> {
+fn slot(part: Option<Element<'_, Message>>) -> Column<'_, Message> {
     let gap = Padding::ZERO.bottom(SECTION_GAP);
     column![part.map(|part| container(part).padding(gap))]
 }

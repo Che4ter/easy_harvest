@@ -858,68 +858,67 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
 
 /// Builds the template quick-select chips shown above the form for new entries.
 fn template_chips<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Option<Element<'a, Message>> {
-    if form.editing_id.is_none() && !state.templates.entries.is_empty() {
-        let (visible, overflow) = split_chips(&state.templates.entries);
-        let mut chips: Vec<Element<Message>> = visible
-            .iter()
-            .enumerate()
-            .map(|(idx, tpl)| {
-                let label = tpl.label.clone();
-                button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_PRIMARY))
-                    .style(|_, status| button::Style {
-                        background: Some(iced::Background::Color(match status {
-                            button::Status::Hovered => with_alpha(ACCENT, 0.1),
-                            _ => SURFACE_RAISED,
-                        })),
-                        text_color: TEXT_PRIMARY,
-                        border: template_chip_border(),
-                        ..Default::default()
-                    })
-                    .padding([5, 10])
-                    .on_press(Message::Entry(Box::new(EntryMsg::TemplateApply(idx))))
-                    .into()
-            })
-            .collect();
-
-        if !overflow.is_empty() {
-            let placeholder = format!("More ({}) \u{25bc}", overflow.len());
-            chips.push(
-                combo_box(
-                    &state.template_overflow,
-                    &placeholder,
-                    None,
-                    template_choice_message,
-                )
-                .font(FONT_MEDIUM)
-                .size(12)
-                .padding([5, 10])
-                .width(Length::Fixed(150.0))
-                .input_style(|_, status| text_input::Style {
-                    background: iced::Background::Color(match status {
-                        text_input::Status::Hovered | text_input::Status::Focused { .. } => {
-                            with_alpha(ACCENT, 0.1)
-                        }
-                        _ => SURFACE_RAISED,
-                    }),
-                    border: template_chip_border(),
-                    icon: TEXT_MUTED,
-                    placeholder: TEXT_PRIMARY,
-                    value: TEXT_PRIMARY,
-                    selection: with_alpha(ACCENT, 0.3),
-                })
-                .into(),
-            );
-        }
-
-        let section = column![
-            caption("Quick fill from template"),
-            row(chips).spacing(6).wrap().vertical_spacing(6),
-        ]
-        .spacing(4);
-        Some(section.into())
-    } else {
-        None
+    if form.editing_id.is_some() || state.templates.entries.is_empty() {
+        return None;
     }
+    let (visible, overflow) = split_chips(&state.templates.entries);
+    let mut chips: Vec<Element<Message>> = visible
+        .iter()
+        .enumerate()
+        .map(|(idx, tpl)| {
+            let label = tpl.label.clone();
+            button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_PRIMARY))
+                .style(|_, status| button::Style {
+                    background: Some(iced::Background::Color(match status {
+                        button::Status::Hovered => with_alpha(ACCENT, 0.1),
+                        _ => SURFACE_RAISED,
+                    })),
+                    text_color: TEXT_PRIMARY,
+                    border: template_chip_border(),
+                    ..Default::default()
+                })
+                .padding([5, 10])
+                .on_press(Message::Entry(Box::new(EntryMsg::TemplateApply(idx))))
+                .into()
+        })
+        .collect();
+
+    if !overflow.is_empty() {
+        let placeholder = format!("More ({}) \u{25bc}", overflow.len());
+        chips.push(
+            combo_box(
+                &state.template_overflow,
+                &placeholder,
+                None,
+                template_choice_message,
+            )
+            .font(FONT_MEDIUM)
+            .size(12)
+            .padding([5, 10])
+            .width(Length::Fixed(150.0))
+            .input_style(|_, status| text_input::Style {
+                background: iced::Background::Color(match status {
+                    text_input::Status::Hovered | text_input::Status::Focused { .. } => {
+                        with_alpha(ACCENT, 0.1)
+                    }
+                    _ => SURFACE_RAISED,
+                }),
+                border: template_chip_border(),
+                icon: TEXT_MUTED,
+                placeholder: TEXT_PRIMARY,
+                value: TEXT_PRIMARY,
+                selection: with_alpha(ACCENT, 0.3),
+            })
+            .into(),
+        );
+    }
+
+    let section = column![
+        caption("Quick fill from template"),
+        row(chips).spacing(6).wrap().vertical_spacing(6),
+    ]
+    .spacing(4);
+    Some(section.into())
 }
 
 /// Builds the project / task suggestion dropdown below the search field.
@@ -938,41 +937,40 @@ fn project_suggestions<'a>(
     suggestions.sort_by(|(_, a), (_, b)| a.search_text_lower.cmp(&b.search_text_lower));
     suggestions.truncate(25);
 
-    if !suggestions.is_empty()
-        && form.selected_project_idx.is_none()
-        && !form.project_query.is_empty()
+    if suggestions.is_empty()
+        || form.selected_project_idx.is_some()
+        || form.project_query.is_empty()
     {
-        let items: Vec<Element<Message>> = suggestions
-            .iter()
-            .map(|(idx, opt)| {
-                let idx = *idx;
-                button(
-                    text(opt.search_text.clone())
-                        .font(FONT_REGULAR)
-                        .size(13)
-                        .color(TEXT_PRIMARY),
-                )
-                .style(suggestion_btn_style)
-                .padding([8, 12])
-                .width(Length::Fill)
-                .on_press(Message::Entry(Box::new(EntryMsg::ProjectSelected(idx))))
-                .into()
-            })
-            .collect();
-
-        let list = container(
-            scrollable(column(items).spacing(1))
-                .direction(scrollable::Direction::Vertical(
-                    scrollable::Scrollbar::new().width(4).scroller_width(4),
-                ))
-                .height(Length::Fixed(210.0)),
-        )
-        .style(dropdown_container_style)
-        .width(Length::Fill);
-        Some(list.into())
-    } else {
-        None
+        return None;
     }
+    let items: Vec<Element<Message>> = suggestions
+        .iter()
+        .map(|(idx, opt)| {
+            let idx = *idx;
+            button(
+                text(opt.search_text.clone())
+                    .font(FONT_REGULAR)
+                    .size(13)
+                    .color(TEXT_PRIMARY),
+            )
+            .style(suggestion_btn_style)
+            .padding([8, 12])
+            .width(Length::Fill)
+            .on_press(Message::Entry(Box::new(EntryMsg::ProjectSelected(idx))))
+            .into()
+        })
+        .collect();
+
+    let list = container(
+        scrollable(column(items).spacing(1))
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new().width(4).scroller_width(4),
+            ))
+            .height(Length::Fixed(210.0)),
+    )
+    .style(dropdown_container_style)
+    .width(Length::Fill);
+    Some(list.into())
 }
 
 /// Builds the "Hours" label, with a fill-remaining button when time is unbooked.

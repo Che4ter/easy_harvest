@@ -718,41 +718,40 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
 
 /// Budget form: the Me / Me + team toggle, only for team leads who have members.
 fn scope_toggle<'a>(state: &EasyHarvest, form: &BudgetForm) -> Option<Element<'a, Message>> {
-    if state.settings.team_lead_mode && !state.team_settings.members.is_empty() {
-        let btn = |label: &'static str, scope: BudgetScope| {
-            let active = form.scope == scope;
-            button(
-                text(label)
-                    .font(FONT_MEDIUM)
-                    .size(12)
-                    .align_x(Alignment::Center),
-            )
-            .style(move |_, _: iced::widget::button::Status| {
-                if active {
-                    toggle_active_style(5.0)
-                } else {
-                    toggle_inactive_style(5.0)
-                }
-            })
-            .padding([4, 6])
-            .width(Length::FillPortion(1))
-            .on_press(Message::ProjectTracking(ProjectTrackingMsg::ScopeChanged(
-                scope,
-            )))
-        };
-        let toggle = column![
-            field_label("Count hours of"),
-            row![
-                btn("Me", BudgetScope::Me),
-                btn("Me + team", BudgetScope::MeAndTeam)
-            ]
-            .spacing(4),
-        ]
-        .spacing(8);
-        Some(toggle.into())
-    } else {
-        None
+    if !state.settings.team_lead_mode || state.team_settings.members.is_empty() {
+        return None;
     }
+    let btn = |label: &'static str, scope: BudgetScope| {
+        let active = form.scope == scope;
+        button(
+            text(label)
+                .font(FONT_MEDIUM)
+                .size(12)
+                .align_x(Alignment::Center),
+        )
+        .style(move |_, _: iced::widget::button::Status| {
+            if active {
+                toggle_active_style(5.0)
+            } else {
+                toggle_inactive_style(5.0)
+            }
+        })
+        .padding([4, 6])
+        .width(Length::FillPortion(1))
+        .on_press(Message::ProjectTracking(ProjectTrackingMsg::ScopeChanged(
+            scope,
+        )))
+    };
+    let toggle = column![
+        field_label("Count hours of"),
+        row![
+            btn("Me", BudgetScope::Me),
+            btn("Me + team", BudgetScope::MeAndTeam)
+        ]
+        .spacing(4),
+    ]
+    .spacing(8);
+    Some(toggle.into())
 }
 
 #[cfg(test)]
