@@ -106,6 +106,11 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
 // ── Work Profile section ──────────────────────────────────────────────────────
 
+/// What its "Save" says, and Enter in its fields.
+fn save_profile() -> Message {
+    Message::Settings(SettingsMsg::SaveProfile)
+}
+
 fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
     let today = state.now.date();
     let hours = state.work_hours(Person::Own);
@@ -118,7 +123,7 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
     let summary = caption(format!("{daily}/day · {weekly}/week{vacation}"));
 
     let save_row: Element<Message> = {
-        let btn = primary_btn("Save").on_press(Message::Settings(SettingsMsg::SaveProfile));
+        let btn = primary_btn("Save").on_press(save_profile());
 
         let feedback = if state.settings_form.saved.profile {
             Some(field_label("Saved!").color(SUCCESS))
@@ -322,14 +327,17 @@ fn team_lead_mode_section(state: &EasyHarvest) -> Element<'_, Message> {
 
 fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
     let add_form = &state.team.add_form;
+    let add = || Message::Team(TeamMsg::AddMember);
 
     let add_row = column![
         row![
             input("Name", &add_form.name_input)
                 .on_input(|v| Message::Team(TeamMsg::NameChanged(v)))
+                .on_submit(add())
                 .width(Length::FillPortion(2)),
             input("Harvest user ID", &add_form.id_input)
                 .on_input(|v| Message::Team(TeamMsg::HarvestIdChanged(v)))
+                .on_submit(add())
                 .width(Length::FillPortion(1)),
         ]
         .spacing(ITEM_GAP)
@@ -338,11 +346,12 @@ fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
             field_label("Pensum"),
             input("100", &add_form.percentage_input)
                 .on_input(|v| Message::Team(TeamMsg::PercentageChanged(v)))
+                .on_submit(add())
                 .align_x(iced::alignment::Horizontal::Right)
                 .width(NUMBER_WIDTH),
             caption("%"),
             Space::new().width(Length::Fill),
-            outline_btn("+ Add", Ground::Card).on_press(Message::Team(TeamMsg::AddMember)),
+            outline_btn("+ Add", Ground::Card).on_press(add()),
         ]
         .spacing(ITEM_GAP)
         .align_y(Alignment::Center),
@@ -553,7 +562,7 @@ fn slot(part: Option<Element<'_, Message>>) -> Column<'_, Message> {
     column![part.map(|part| container(part).padding(gap))]
 }
 
-/// A label-fill | input(width=72) | unit row with consistent alignment.
+/// A label-fill | input(width=72) | unit row of the work profile.
 fn numeric_row<'a>(
     label: &'a str,
     value: &'a str,
@@ -565,6 +574,7 @@ fn numeric_row<'a>(
         muted(label).width(Length::Fill),
         input(placeholder, value)
             .on_input(msg)
+            .on_submit(save_profile())
             .padding([7, 8])
             .align_x(iced::alignment::Horizontal::Right)
             .width(NUMBER_WIDTH),
@@ -586,6 +596,7 @@ fn first_work_day_row(state: &EasyHarvest) -> Element<'_, Message> {
         .width(Length::Fill),
         input("DD.MM.YYYY", &state.settings_form.first_work_day_input)
             .on_input(|v| Message::Settings(SettingsMsg::FirstWorkDayChanged(v)))
+            .on_submit(save_profile())
             .padding([7, 8])
             .width(100),
         // The field ends where those of `numeric_row` do.

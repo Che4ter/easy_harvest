@@ -264,20 +264,24 @@ fn adjustment_row<'a>(state: &EasyHarvest, adj: &'a OvertimeAdjustment) -> Eleme
 }
 
 fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
+    let save = || Message::Stats(StatsMsg::AdjSubmit);
     card(
         column![
             field_label("Date (DD.MM.YYYY)"),
             input("DD.MM.YYYY", &form.date_input)
-                .on_input(|v| Message::Stats(StatsMsg::AdjDateChanged(v))),
+                .on_input(|v| Message::Stats(StatsMsg::AdjDateChanged(v)))
+                .on_submit(save()),
             field_label("Hours (negative to subtract)"),
             input("e.g. -8 or 4.5", &form.hours_input)
-                .on_input(|v| Message::Stats(StatsMsg::AdjHoursChanged(v))),
+                .on_input(|v| Message::Stats(StatsMsg::AdjHoursChanged(v)))
+                .on_submit(save()),
             field_label("Reason"),
             input("e.g. Hours payout", &form.reason_input)
-                .on_input(|v| Message::Stats(StatsMsg::AdjReasonChanged(v))),
+                .on_input(|v| Message::Stats(StatsMsg::AdjReasonChanged(v)))
+                .on_submit(save()),
             form.error.as_ref().map(error_line),
             form_buttons(
-                primary_btn("Add Adjustment").on_press(Message::Stats(StatsMsg::AdjSubmit)),
+                primary_btn("Add Adjustment").on_press(save()),
                 outline_btn("Cancel", Ground::Card).on_press(Message::Stats(StatsMsg::HideAdjForm)),
             ),
         ]

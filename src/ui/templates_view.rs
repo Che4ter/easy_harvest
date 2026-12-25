@@ -46,10 +46,12 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
         dropdown(column(items).spacing(LINE_GAP))
     });
 
+    let save = || Message::Settings(SettingsMsg::TemplateAddSave);
     column![
         field_label("Name"),
         input("e.g. Travel Luzern-Olten", &state.template_form.label)
-            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddLabelChanged(v))),
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddLabelChanged(v)))
+            .on_submit(save()),
         field_label("Project & Task"),
         input("Search…", &state.template_form.project_query)
             .on_input(|v| Message::Settings(SettingsMsg::TemplateAddProjectQueryChanged(v))),
@@ -57,13 +59,15 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
         // their focus.
         column![project_suggestions, field_label("Default hours (optional)")].spacing(ITEM_GAP),
         input("e.g. 1:30", &state.template_form.hours)
-            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddHoursChanged(v))),
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddHoursChanged(v)))
+            .on_submit(save()),
         field_label("Notes (optional)"),
         input("Pre-filled notes…", &state.template_form.notes)
-            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddNotesChanged(v))),
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddNotesChanged(v)))
+            .on_submit(save()),
         state.template_form.error.as_ref().map(error_line),
         form_buttons(
-            primary_btn("Save Template").on_press(Message::Settings(SettingsMsg::TemplateAddSave)),
+            primary_btn("Save Template").on_press(save()),
             outline_btn("Cancel", Ground::Card)
                 .on_press(Message::Settings(SettingsMsg::TemplateAddCancel)),
         ),

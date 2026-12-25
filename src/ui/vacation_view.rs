@@ -243,7 +243,7 @@ fn vacation_form_view<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Elemen
     let cancel = (!form.submitting).then_some(Message::Vacation(VacationMsg::HideForm));
 
     let form = column![
-        date_inputs(form),
+        date_inputs(form, submit.clone()),
         day_type_row(form, full_label, half_label),
         task_picker(form, state),
         hint,
@@ -301,11 +301,13 @@ fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Option<Elemen
 pub(crate) const TO_EXAMPLE: &str = "DD.MM.YYYY, empty for one day";
 
 /// Vacation form: the From / To date inputs.
-fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
+fn date_inputs(form: &VacationForm, submit: Option<Message>) -> Row<'static, Message> {
     let from = input("DD.MM.YYYY", &form.from_input)
-        .on_input(|v| Message::Vacation(VacationMsg::FromChanged(v)));
+        .on_input(|v| Message::Vacation(VacationMsg::FromChanged(v)))
+        .on_submit_maybe(submit.clone());
     let to = input(TO_EXAMPLE, &form.to_input)
-        .on_input(|v| Message::Vacation(VacationMsg::ToChanged(v)));
+        .on_input(|v| Message::Vacation(VacationMsg::ToChanged(v)))
+        .on_submit_maybe(submit);
     row![
         column![field_label("From"), from]
             .spacing(FORM_FIELD_GAP)

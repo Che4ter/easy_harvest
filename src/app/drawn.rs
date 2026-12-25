@@ -220,9 +220,20 @@ pub(super) async fn button_of(app: &EasyHarvest, label: &str) -> Rectangle {
 
 /// The messages `app` gets when the user clicks into the field that shows `text` and presses Enter.
 pub(super) async fn enter_in(app: &EasyHarvest, text: &str) -> Vec<Message> {
+    let enter = keyboard::Key::Named(key::Named::Enter);
+    press_in(app, text, enter, key::Code::Enter).await
+}
+
+/// [`enter_in`] with any key; the window is high enough for a whole page.
+pub(super) async fn press_in(
+    app: &EasyHarvest,
+    text: &str,
+    key: keyboard::Key,
+    code: key::Code,
+) -> Vec<Message> {
     let mut renderer = new_renderer().await;
     let view = app.view(window::Id::unique());
-    let size = Size::new(520.0, 1600.0);
+    let size = Size::new(520.0, 9000.0);
     let mut window = UserInterface::build(view, size, Cache::new(), &mut renderer);
     let mut parts = Parts::default();
     window.operate(&renderer, &mut parts);
@@ -230,16 +241,20 @@ pub(super) async fn enter_in(app: &EasyHarvest, text: &str) -> Vec<Message> {
     let Some((_, bounds)) = field else {
         panic!("no field shows {text}: {:?}", parts.fields);
     };
+    let typed = match &key {
+        keyboard::Key::Character(typed) => Some(typed.clone()),
+        _ => None,
+    };
     let events = [
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
         Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
         Event::Keyboard(keyboard::Event::KeyPressed {
-            key: keyboard::Key::Named(key::Named::Enter),
-            modified_key: keyboard::Key::Named(key::Named::Enter),
-            physical_key: key::Physical::Code(key::Code::Enter),
+            key: key.clone(),
+            modified_key: key,
+            physical_key: key::Physical::Code(code),
             location: keyboard::Location::Standard,
             modifiers: keyboard::Modifiers::default(),
-            text: None,
+            text: typed,
             repeat: false,
         }),
     ];

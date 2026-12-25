@@ -266,7 +266,7 @@ fn work_day_controls<'a>(
     if in_edit {
         let buttons = row![
             wd_secondary_btn("Cancel", Message::WorkDay(WorkDayMsg::EditCancel)),
-            wd_primary_btn("Save", SUCCESS, Message::WorkDay(WorkDayMsg::EditSave)),
+            wd_primary_btn("Save", SUCCESS, save_times()),
         ]
         .spacing(ITEM_GAP)
         .align_y(Alignment::Center);
@@ -335,10 +335,16 @@ fn work_day_edit_button<'a>(in_edit: bool, phase: WorkPhase) -> Option<Element<'
     })
 }
 
+/// What "Save" of the times says, and Enter in their fields.
+fn save_times() -> Message {
+    Message::WorkDay(WorkDayMsg::EditSave)
+}
+
 /// A field for a time of the day.
 fn time_input<'a>(time: &str, typed: impl Fn(String) -> WorkDayMsg + 'a) -> TextInput<'a, Message> {
     small_input("HH:MM", time)
         .on_input(move |v| Message::WorkDay(typed(v)))
+        .on_submit(save_times())
         .width(58)
 }
 

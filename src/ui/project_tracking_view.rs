@@ -617,6 +617,7 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
         "New Budget"
     };
 
+    let save = || Message::ProjectTracking(ProjectTrackingMsg::FormSubmit);
     let offered = state.offered_projects(&form.project_query, &form.selected_projects);
     let suggestions = project_picker::suggestions(&offered, |id| {
         Message::ProjectTracking(ProjectTrackingMsg::ProjectSelected(id))
@@ -631,10 +632,12 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
             section_heading(title),
             field_label("Name"),
             input("Budget name", &form.name_input)
-                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::NameChanged(v))),
+                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::NameChanged(v)))
+                .on_submit(save()),
             field_label("Budget Hours"),
             input("e.g. 200", &form.budget_hours_input)
-                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::BudgetHoursChanged(v))),
+                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::BudgetHoursChanged(v)))
+                .on_submit(save()),
             // The toggle comes with the team: in one part with the label, so that the search
             // keeps its focus.
             column![scope_toggle(state, form), field_label("Projects")].spacing(ITEM_GAP),
@@ -644,8 +647,7 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
             chips,
             form.error.as_ref().map(error_line),
             form_buttons(
-                primary_btn("Save Budget")
-                    .on_press(Message::ProjectTracking(ProjectTrackingMsg::FormSubmit)),
+                primary_btn("Save Budget").on_press(save()),
                 outline_btn("Cancel", Ground::Card)
                     .on_press(Message::ProjectTracking(ProjectTrackingMsg::HideForm)),
             ),

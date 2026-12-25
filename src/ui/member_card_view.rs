@@ -122,13 +122,15 @@ fn member_first_work_day_row<'a>(
         .get(&id)
         .cloned()
         .unwrap_or_else(|| member.first_work_day.map_or_default(Date::swiss));
+    let save = || Message::Team(TeamMsg::FirstWorkDaySave(id));
     row![
         field_label("Counts from"),
         input("DD.MM.YYYY", &fwd_display)
             .on_input(move |v| Message::Team(TeamMsg::FirstWorkDayInputChanged(id, v)))
+            .on_submit(save())
             .width(Length::Fixed(120.0)),
         Space::new().width(Length::Fill),
-        outline_btn("Save", Ground::Card).on_press(Message::Team(TeamMsg::FirstWorkDaySave(id))),
+        outline_btn("Save", Ground::Card).on_press(save()),
     ]
     .spacing(ITEM_GAP)
     .align_y(Alignment::Center)
@@ -218,18 +220,22 @@ fn member_adjustment_list<'a>(
 /// The inline add-adjustment form with its error line.
 fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_, Message> {
     let err = form.error.as_ref().map(error_line);
+    let save = || Message::Team(TeamMsg::AdjSubmit(id));
     column![
         row![
             input("DD.MM.YYYY", &form.date_input)
                 .on_input(move |v| Message::Team(TeamMsg::AdjDateChanged(id, v)))
+                .on_submit(save())
                 .padding([6, 10])
                 .width(Length::FillPortion(1)),
             input("Hours (+/-)", &form.hours_input)
                 .on_input(move |v| Message::Team(TeamMsg::AdjHoursChanged(id, v)))
+                .on_submit(save())
                 .padding([6, 10])
                 .width(Length::FillPortion(1)),
             input("Reason", &form.reason_input)
                 .on_input(move |v| Message::Team(TeamMsg::AdjReasonChanged(id, v)))
+                .on_submit(save())
                 .padding([6, 10])
                 .width(Length::FillPortion(2)),
         ]
@@ -240,7 +246,7 @@ fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_,
             row![
                 outline_btn("Cancel", Ground::Card)
                     .on_press(Message::Team(TeamMsg::AdjHideForm(id))),
-                outline_btn("Save", Ground::Card).on_press(Message::Team(TeamMsg::AdjSubmit(id))),
+                outline_btn("Save", Ground::Card).on_press(save()),
             ]
             .spacing(ITEM_GAP)
         ),

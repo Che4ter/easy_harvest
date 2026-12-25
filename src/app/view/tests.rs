@@ -13,6 +13,7 @@ mod add_buttons;
 mod bars;
 mod buttons;
 mod day;
+mod enter;
 mod focus;
 mod fonts;
 mod gallery;
