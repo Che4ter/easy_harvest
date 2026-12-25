@@ -110,12 +110,12 @@ pub(crate) const LIMITS: [Measure; 17] = [
     Measure {
         name: "sizes-in-pages",
         counts: sizes_in_pages,
-        instead: "The words, controls and surfaces of `ui/kit` have their sizes, and the gaps between them are in `ui/theme.rs`.",
+        instead: "Take the words, controls, surfaces and gaps of `src/ui/kit` and `src/ui/theme.rs`. A size that only one place needs (a column width) stays in its page: raise the line and say why.",
     },
     Measure {
         name: "looks-in-pages",
         counts: looks_in_pages,
-        instead: "Take the button, field, card or row that `ui/kit` has. A look that a second page needs too goes there, where it does not count.",
+        instead: "Take the button, field, card or row that `src/ui/kit` has. A look that only one place needs stays in its page: raise the line and say why. One that a second place needs goes to the kit, where it does not count.",
     },
 ];
 
