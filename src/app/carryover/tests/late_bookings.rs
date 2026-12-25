@@ -304,7 +304,7 @@ async fn a_timer_since_an_older_year_counts_when_another_one_stops_it() {
     let stopped = (d(OLD.0, OLD.1, OLD.2).iso(), 8.0, 1);
     late.lock().unwrap().insert(700, stopped);
     let new = crate::app::harvest_stub::entry(701, "2026-01-05", 0.0, 1, true);
-    let started = EntryMsg::TimerStarted(Ok(new));
+    let started = EntryMsg::TimerStarted(new.id, Ok(new));
     run(&mut app, entry_msg(started)).await;
     assert_hours(&app, Person::Own, 2026, 8.0);
 }

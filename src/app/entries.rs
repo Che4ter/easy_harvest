@@ -140,8 +140,8 @@ pub(crate) enum EntryMsg {
     Deleted(i64, Result<(), SaveError>),
     TimerStart(i64),
     TimerStop(i64),
-    TimerStarted(Result<TimeEntry, String>),
-    TimerStopped(Result<TimeEntry, String>),
+    TimerStarted(i64, Result<TimeEntry, String>),
+    TimerStopped(i64, Result<TimeEntry, String>),
     TemplateApply(usize),
     /// Fill the hours field with the remaining unbooked worked time, i.e.
     /// the gap between the work-day timer and what's already booked today.
@@ -272,9 +272,9 @@ impl EasyHarvest {
 
             EntryMsg::TimerStop(id) => self.on_timer_stop(id),
 
-            EntryMsg::TimerStarted(result) => self.on_timer_started(result),
+            EntryMsg::TimerStarted(id, result) => self.on_timer_started(id, result),
 
-            EntryMsg::TimerStopped(result) => self.on_timer_stopped(result),
+            EntryMsg::TimerStopped(id, result) => self.on_timer_stopped(id, result),
 
             EntryMsg::FillRemaining => self.on_fill_remaining(),
 
@@ -400,7 +400,7 @@ impl EasyHarvest {
         let date = self.booking.end_deletion(id, &result);
         let what = "A booking was not deleted";
         if self
-            .take_own_answer(Topic::BookingDeletion, what, result)
+            .take_own_answer(Topic::BookingDeletion(id), what, result)
             .is_some()
         {
             let old = self.entries.iter().find(|e| e.id == id).cloned();
@@ -425,7 +425,7 @@ impl EasyHarvest {
                     .await
                     .map_err(|e| super::report(&e))
             },
-            |result| Message::Entry(Box::new(EntryMsg::TimerStarted(result))),
+            move |result| Message::Entry(Box::new(EntryMsg::TimerStarted(id, result))),
         ))
     }
 
@@ -439,14 +439,14 @@ impl EasyHarvest {
         };
         self.answer_for_account(Task::perform(
             async move { client.stop_timer(id).await.map_err(|e| super::report(&e)) },
-            |result| Message::Entry(Box::new(EntryMsg::TimerStopped(result))),
+            move |result| Message::Entry(Box::new(EntryMsg::TimerStopped(id, result))),
         ))
     }
 
     /// Stores the started entry as the only running one; ignores responses for another date.
-    fn on_timer_started(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
+    fn on_timer_started(&mut self, id: i64, result: Result<TimeEntry, String>) -> Task<Message> {
         let what = "The timer was not started";
-        let Some(updated) = self.take_own_answer(Topic::TimerStart, what, result) else {
+        let Some(updated) = self.take_own_answer(Topic::TimerStart(id), what, result) else {
             return Task::none();
         };
         let stopped = self.stop_other_timers();
@@ -460,12 +460,12 @@ impl EasyHarvest {
     }
 
     /// Stores the stopped entry; ignores responses for another date.
-    fn on_timer_stopped(&mut self, result: Result<TimeEntry, String>) -> Task<Message> {
+    fn on_timer_stopped(&mut self, id: i64, result: Result<TimeEntry, String>) -> Task<Message> {
         let date = result.as_ref().map(|e| Date::parse_iso(&e.spent_date));
         let date = date.ok().flatten();
         // The user may have moved to another day while the request was in flight.
         let what = "The timer was not stopped";
-        if let Some(updated) = self.take_own_answer(Topic::TimerStop, what, result)
+        if let Some(updated) = self.take_own_answer(Topic::TimerStop(id), what, result)
             && updated.spent_date == self.current_date.iso()
             && let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id)
         {

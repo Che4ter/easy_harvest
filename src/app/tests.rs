@@ -689,7 +689,7 @@ fn timer_started_clears_other_running_entries() {
     updated_b.spent_date = today.into();
     updated_b.is_running = true;
 
-    drop(app.update_entries(EntryMsg::TimerStarted(Ok(updated_b))));
+    drop(app.update_entries(EntryMsg::TimerStarted(updated_b.id, Ok(updated_b))));
 
     // Entry A must now have is_running = false.
     let a = app

@@ -105,8 +105,8 @@ pub(super) fn failed_entry(answer: &EntryMsg) -> Option<String> {
         }
         EntryMsg::Created(_, Ok(created)) => created.timer_error.as_ref().map(timer_text),
         EntryMsg::Deleted(_, Err(e)) => Some(format!("A booking was not deleted: {e}")),
-        EntryMsg::TimerStarted(Err(e)) => Some(format!("The timer was not started: {e}")),
-        EntryMsg::TimerStopped(Err(e)) => Some(format!("The timer was not stopped: {e}")),
+        EntryMsg::TimerStarted(_, Err(e)) => Some(format!("The timer was not started: {e}")),
+        EntryMsg::TimerStopped(_, Err(e)) => Some(format!("The timer was not stopped: {e}")),
         _ => None,
     }
 }

@@ -54,7 +54,7 @@ fn a_started_timer_counts_from_its_answer() {
     let mut app = connected(dir.path(), NOBODY);
     loaded(&mut app, vec![entry(5, TODAY, 1.0, 1, false)]);
     app.clock = at(NOON + 3600);
-    let started = EntryMsg::TimerStarted(Ok(entry(5, TODAY, 1.0, 1, true)));
+    let started = EntryMsg::TimerStarted(5, Ok(entry(5, TODAY, 1.0, 1, true)));
     drop(app.update(entry_msg(started)));
     app.clock = at(NOON + 2 * 3600);
     tick(&mut app);
@@ -122,8 +122,8 @@ fn a_booking_makes_the_other_pages_load_again_once() {
             }),
         ),
         EntryMsg::Updated(request, Ok(saved())),
-        EntryMsg::TimerStarted(Ok(saved())),
-        EntryMsg::TimerStopped(Ok(saved())),
+        EntryMsg::TimerStarted(5, Ok(saved())),
+        EntryMsg::TimerStopped(5, Ok(saved())),
         EntryMsg::Deleted(2, Ok(())),
     ];
     for change in changes {
@@ -202,10 +202,10 @@ fn an_answer_that_comes_while_a_member_is_shown_counts_too() {
             ))
         }),
         ("The timer was not started", |r| {
-            entry_msg(EntryMsg::TimerStarted(r))
+            entry_msg(EntryMsg::TimerStarted(5, r))
         }),
         ("The timer was not stopped", |r| {
-            entry_msg(EntryMsg::TimerStopped(r))
+            entry_msg(EntryMsg::TimerStopped(5, r))
         }),
         ("A booking was not deleted", |r| {
             Message::Vacation(VacationMsg::EntryDeleted(
@@ -253,7 +253,7 @@ fn other_timer(app: &EasyHarvest, is_new: bool) -> EntryMsg {
         };
         EntryMsg::Created(request, Ok(created))
     } else {
-        EntryMsg::TimerStarted(Ok(running(6)))
+        EntryMsg::TimerStarted(6, Ok(running(6)))
     }
 }
 
@@ -282,7 +282,7 @@ fn another_timer_leaves_the_hours_of_the_first_one() {
 
         // The second timer is stopped, and half an hour later the rest is filled in.
         let stopped = if is_new { 7 } else { 6 };
-        let stopped = EntryMsg::TimerStopped(Ok(entry(stopped, TODAY, 1.0, 1, false)));
+        let stopped = EntryMsg::TimerStopped(stopped, Ok(entry(stopped, TODAY, 1.0, 1, false)));
         drop(app.update(entry_msg(stopped)));
         app.clock = at(NOON + 4 * 3600 + 1800);
         drop(app.update(entry_msg(EntryMsg::ShowForm)));
@@ -311,7 +311,7 @@ async fn fill_after_another_timer_books_nothing_twice() {
     app.clock = at(NOON + 3 * 3600);
     let answer = other_timer(&app, false);
     drop(app.update(entry_msg(answer)));
-    let stopped = EntryMsg::TimerStopped(Ok(entry(6, TODAY, 0.0, 1, false)));
+    let stopped = EntryMsg::TimerStopped(6, Ok(entry(6, TODAY, 0.0, 1, false)));
     drop(app.update(entry_msg(stopped)));
     app.clock = at(NOON + 3 * 3600 + 1800);
     for message in [

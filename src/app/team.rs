@@ -408,7 +408,7 @@ impl EasyHarvest {
                     .map_or_default(Date::swiss)
             });
         let parsed = parse_start_day(&raw, self.now.date());
-        self.note_outcome(Topic::MemberStartDay, "The day was not saved", &parsed);
+        self.note_outcome(Topic::MemberStartDay(id), "The day was not saved", &parsed);
         let Ok(parsed) = parsed else {
             return Task::none();
         };
@@ -426,7 +426,7 @@ impl EasyHarvest {
         result: &Result<Option<Date>, String>,
     ) -> Task<Message> {
         self.note_outcome(
-            Topic::FirstWorkDayDetection,
+            Topic::FirstWorkDayDetection(id),
             "Auto-detect first work day failed",
             result,
         );

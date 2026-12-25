@@ -1,14 +1,15 @@
-use crate::app::YearError;
 use crate::app::drawn::{click, texts_in};
 use crate::app::harvest_stub::{
     Log, NO_ANSWER, NOBODY, connected, entry, entry_json, entry_list, entry_msg, finish,
     no_entries, run, stub,
 };
+use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg,
     Page, ProjectTrackingMsg, SaveError, SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
 };
 use crate::app::{Notices, Topic};
+use crate::app::{TeamMsg, YearError};
 use easy_harvest_core::pensum::{PensumChange, Percentage};
 use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
 use std::sync::Arc;
@@ -69,11 +70,11 @@ const CAUSES: [Cause; 11] = [
     }),
     ("The timer was not started: ", |_, r| {
         let answer = r.map(|()| entry(5, "2025-01-15", 0.0, 1, true));
-        entry_msg(EntryMsg::TimerStarted(answer))
+        entry_msg(EntryMsg::TimerStarted(5, answer))
     }),
     ("The timer was not stopped: ", |_, r| {
         let answer = r.map(|()| entry(5, "2025-01-15", 0.0, 1, false));
-        entry_msg(EntryMsg::TimerStopped(answer))
+        entry_msg(EntryMsg::TimerStopped(5, answer))
     }),
 ];
 
@@ -395,6 +396,79 @@ async fn a_failure_of_an_account_that_was_left_stays_when_the_same_action_works_
     ))));
     drop(app.update(entry_msg(EntryMsg::Deleted(5, Ok(())))));
     assert_eq!(lines(&app), [left]);
+}
+
+/// A failure about one booking, and how each action on a booking answers.
+type OfBooking = (&'static str, fn(i64, Result<(), String>) -> Message);
+
+const OF_BOOKINGS: [OfBooking; 4] = [
+    ("A booking was not deleted: ", |id, r| {
+        entry_msg(EntryMsg::Deleted(id, r.map_err(SaveError::Refused)))
+    }),
+    ("A booking was not deleted: ", |id, r| {
+        Message::Vacation(VacationMsg::EntryDeleted(id, r.map_err(SaveError::Refused)))
+    }),
+    ("The timer was not started: ", |id, r| {
+        let answer = r.map(|()| entry(id, "2025-01-15", 0.0, 1, true));
+        entry_msg(EntryMsg::TimerStarted(id, answer))
+    }),
+    ("The timer was not stopped: ", |id, r| {
+        let answer = r.map(|()| entry(id, "2025-01-15", 0.0, 1, false));
+        entry_msg(EntryMsg::TimerStopped(id, answer))
+    }),
+];
+
+#[test]
+fn a_booking_that_works_leaves_the_line_about_another_booking() {
+    let dir = tempfile::tempdir().unwrap();
+    for (what, message) in OF_BOOKINGS {
+        let mut app = connected(dir.path(), NOBODY);
+        let mut send = |id, result: Result<(), &str>| {
+            drop(app.update(message(id, result.map_err(str::to_owned))));
+            lines(&app)
+        };
+        let a = format!("{what}The lift is stuck.");
+        assert_eq!(send(5, Err("The lift is stuck.")), std::slice::from_ref(&a));
+        assert_eq!(
+            send(6, Ok(())),
+            std::slice::from_ref(&a),
+            "{what}another one worked"
+        );
+        let both = send(6, Err("The lift is stuck."));
+        assert_eq!(both, [a.clone(), a.clone()], "{what}two bookings");
+        assert_eq!(send(5, Ok(())), [a], "{what}only its own goes");
+    }
+}
+
+#[test]
+fn a_start_day_of_one_member_leaves_the_line_about_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.settings.team_lead_mode = true;
+    app.team_settings.members = vec![team_member(7, "Chell"), team_member(8, "Wheatley")];
+    let detected = |id, result: Result<(), &str>| {
+        let result = result.map(|()| None).map_err(str::to_owned);
+        Message::Team(TeamMsg::FirstWorkDayDetected(id, result))
+    };
+    drop(app.update(detected(7, Err("The lift is stuck."))));
+    drop(app.update(detected(8, Ok(()))));
+    assert_eq!(lines(&app).len(), 1, "another one was found");
+    drop(app.update(detected(8, Err("The lift is stuck."))));
+    assert_eq!(lines(&app).len(), 2, "two members");
+    drop(app.update(detected(7, Ok(()))));
+    assert_eq!(lines(&app).len(), 1);
+
+    app.notices.clear();
+    let typed = |app: &mut EasyHarvest, id, text: &str| {
+        let typed = TeamMsg::FirstWorkDayInputChanged(id, text.into());
+        drop(app.update(Message::Team(typed)));
+        drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(id))));
+    };
+    typed(&mut app, 7, "cake");
+    typed(&mut app, 8, "01.01.2025");
+    assert_eq!(lines(&app).len(), 1, "another one was saved");
+    typed(&mut app, 8, "cake");
+    assert_eq!(lines(&app).len(), 2, "two members");
 }
 
 /// What the start reports and that logging is off are two things; each can go without the other.

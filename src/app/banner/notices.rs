@@ -35,8 +35,10 @@ pub(crate) enum Topic {
     TeamSettings,
     TeamRoster,
     Adjustments,
-    MemberStartDay,
-    FirstWorkDayDetection,
+    /// The first work day typed for this member.
+    MemberStartDay(i64),
+    /// The search for this member's first work day.
+    FirstWorkDayDetection(i64),
     MemberRemoved,
     Profile,
     Day,
@@ -46,9 +48,10 @@ pub(crate) enum Topic {
     Overtime,
     BudgetHours,
     ManagedBudgets,
-    BookingDeletion,
-    TimerStart,
-    TimerStop,
+    /// A change in Harvest of the booking with this id that failed.
+    BookingDeletion(i64),
+    TimerStart(i64),
+    TimerStop(i64),
     EntrySave,
     EntryTimer,
     VacationBooking,

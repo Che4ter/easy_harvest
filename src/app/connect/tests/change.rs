@@ -425,11 +425,11 @@ async fn a_change_that_fails_after_its_account_was_left_is_reported() {
             "A booking was not deleted: API error (404)",
         ),
         (
-            entry_msg(EntryMsg::TimerStarted(Err(error()))),
+            entry_msg(EntryMsg::TimerStarted(5, Err(error()))),
             "The timer was not started: API error (404)",
         ),
         (
-            entry_msg(EntryMsg::TimerStopped(Err(error()))),
+            entry_msg(EntryMsg::TimerStopped(5, Err(error()))),
             "The timer was not stopped: API error (404)",
         ),
         (

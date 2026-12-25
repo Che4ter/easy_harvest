@@ -424,7 +424,7 @@ impl EasyHarvest {
         let date = self.booking.end_deletion(id, &result);
         let what = "A booking was not deleted";
         if self
-            .take_own_answer(Topic::BookingDeletion, what, result)
+            .take_own_answer(Topic::BookingDeletion(id), what, result)
             .is_some()
         {
             self.close_delete_question(Person::Own, ListEntry::Booking(id));
