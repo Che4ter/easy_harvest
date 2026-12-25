@@ -5,6 +5,7 @@ use crate::app::Topic;
 use easy_harvest_core::holidays::{PublicHoliday, swiss_public_holidays};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::time::Date;
+use easy_harvest_core::typed;
 
 /// Which way `SettingsMsg::TemplateMoveUp` / `TemplateMoveDown` shifts a template.
 #[derive(Clone, Copy)]
@@ -76,7 +77,7 @@ pub(crate) enum ProfileError {
 
 /// Hours a week, with a point or a comma; `None` unless they are above 0 and fit into a week.
 fn parse_weekly_hours(text: &str) -> Option<f64> {
-    let hours: f64 = text.replace(',', ".").parse().ok()?;
+    let hours = typed::number(text)?;
     (hours > 0.0 && hours <= HOURS_A_WEEK).then_some(hours)
 }
 
@@ -99,6 +100,7 @@ impl SettingsFormState {
             parse_weekly_hours(&self.weekly_hours_input).ok_or(ProfileError::WeeklyHours)?;
         let holidays: u32 = self
             .holidays_input
+            .trim()
             .parse::<u32>()
             .ok()
             .filter(|&v| v <= 365)

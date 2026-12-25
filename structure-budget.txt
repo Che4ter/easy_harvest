@@ -10,7 +10,7 @@
 root-fields 63 12
 second-names-of-the-root 0 0
 whole-app-in-views 114 0
-ui-in-logic 9 0
+ui-in-logic 8 0
 open-modules 0 0
 errors-as-text 6 0
 bool-structs 6 1

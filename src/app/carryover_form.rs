@@ -4,12 +4,13 @@
 use std::ops::RangeInclusive;
 
 use super::pensum::{entry_mut, stale_from};
-use super::profile::{ProfileSaveError, field_text, field_value, typed_number};
+use super::profile::{ProfileSaveError, field_text, field_value};
 use super::settings_save::{SettingsSaveError, SettingsWrites};
 use super::{EasyHarvest, Message, Person, Task};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::state::pensum_history::{Carried, TypedVacation};
+use easy_harvest_core::typed;
 
 #[cfg(test)]
 mod tests;
@@ -67,7 +68,7 @@ pub(super) enum CarryoverFormError {
 }
 
 fn parse_number(text: &str, allowed: &RangeInclusive<f64>) -> Option<f64> {
-    typed_number(text).filter(|number| allowed.contains(number))
+    typed::number(text).filter(|number| allowed.contains(number))
 }
 
 /// Overtime in hours, with a point or a comma; `None` for an empty text and beyond 1000 hours.
@@ -87,7 +88,7 @@ pub(super) fn parse_vacation_days(text: &str) -> Option<f64> {
 /// - [`CarryoverFormError::Overtime`] when it is no number, [`CarryoverFormError::OvertimeRange`]
 ///   beyond 1000 hours.
 pub(super) fn typed_overtime(text: &str) -> Result<f64, CarryoverFormError> {
-    parse_overtime(text).ok_or(match typed_number(text) {
+    parse_overtime(text).ok_or(match typed::number(text) {
         Some(_) => CarryoverFormError::OvertimeRange,
         None => CarryoverFormError::Overtime,
     })
@@ -100,7 +101,7 @@ pub(super) fn typed_overtime(text: &str) -> Result<f64, CarryoverFormError> {
 /// - [`CarryoverFormError::Vacation`] when it is no number, [`CarryoverFormError::VacationRange`]
 ///   beyond 100 days.
 pub(super) fn typed_vacation_days(text: &str) -> Result<f64, CarryoverFormError> {
-    parse_vacation_days(text).ok_or(match typed_number(text) {
+    parse_vacation_days(text).ok_or(match typed::number(text) {
         Some(_) => CarryoverFormError::VacationRange,
         None => CarryoverFormError::Vacation,
     })

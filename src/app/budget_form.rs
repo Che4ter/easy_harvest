@@ -3,6 +3,7 @@
 
 use super::EasyHarvest;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
+use easy_harvest_core::typed;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct BudgetForm {
@@ -67,20 +68,16 @@ impl BudgetForm {
     ///
     /// # Errors
     ///
-    /// - A message if the name is empty, the budget hours are not a positive finite number (a comma is accepted as decimal separator), or no project is selected.
+    /// - A message if the name is empty, the budget hours are not a positive finite number (as [`typed::number`] reads it), or no project is selected.
     pub(crate) fn validate(&self) -> Result<ValidatedBudget, BudgetError> {
         let name = self.name_input.trim().to_string();
         if name.is_empty() {
             return Err(BudgetError::Name);
         }
-        let budget_hours: f64 = self
-            .budget_hours_input
-            .replace(',', ".")
-            .parse()
-            .ok()
+        let budget_hours = typed::number(&self.budget_hours_input)
             // also exclude non-finite values (Infinity, NaN) — they pass the
             // `v > 0.0` check but corrupt budget-remaining calculations downstream.
-            .filter(|&v: &f64| v.is_finite() && v > 0.0)
+            .filter(|&v| v.is_finite() && v > 0.0)
             .ok_or(BudgetError::Hours)?;
         if self.selected_projects.is_empty() {
             return Err(BudgetError::NoProject);

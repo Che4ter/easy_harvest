@@ -5,6 +5,7 @@ use super::{
     TimeEntry,
 };
 use crate::app::Topic;
+use easy_harvest_core::typed;
 
 // ── Entry form ──────────────────────────────────────────────────────────────
 
@@ -102,7 +103,7 @@ impl Default for EntryForm {
 /// Hours to send for the form's input. A timer may start from blank
 /// (`None`, Harvest starts at zero) or from typed hours; a plain save needs hours.
 pub(super) fn entry_hours(input: &str, start_timer: bool) -> Result<Option<f64>, &'static str> {
-    match crate::ui::parse_hours(input) {
+    match typed::hours(input) {
         Some(h) => Ok(Some(h)),
         None if start_timer && input.trim().is_empty() => Ok(None),
         None if start_timer => Err("Enter a valid number of hours, or leave it empty"),

@@ -3,9 +3,10 @@
 
 use super::start::StartError;
 use super::{SetupReason, SetupStep, StartForm, TaskChoice};
-use crate::app::profile::{field_text, field_value, parse_percentage, typed_number};
+use crate::app::profile::{field_text, field_value, parse_percentage};
 use crate::app::{EasyHarvest, Message, Person, Task, ValidatedProfile, percentage_text};
 use easy_harvest_core::pensum::Percentage;
+use easy_harvest_core::typed;
 
 /// The most hours of a full-time week.
 const MOST_HOURS: f64 = 60.0;
@@ -172,7 +173,7 @@ impl EasyHarvest {
             return Ok(saved);
         }
         let setup = &self.setup;
-        let week = typed_number(&setup.week_input)
+        let week = typed::number(&setup.week_input)
             .filter(|week| *week >= 1.0 && *week <= MOST_HOURS)
             .ok_or(WorkError::Week)?;
         let pensum = if self.asks_for_pensum() {

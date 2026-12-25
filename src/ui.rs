@@ -113,23 +113,6 @@ pub(crate) fn format_hhmm(hours: f64) -> String {
     fmt_hm(hours)
 }
 
-/// Parse a time string that is either "H:MM" or a decimal number.
-/// Returns `None` if the value is ≤ 0, not finite or unparseable.
-pub(crate) fn parse_hours(s: &str) -> Option<f64> {
-    let s = s.trim().replace(',', ".");
-    if let Some((h, m)) = s.split_once(':') {
-        let h: f64 = h.parse().ok()?;
-        let m: f64 = m.parse().ok()?;
-        if !(0.0..60.0).contains(&m) {
-            return None;
-        }
-        let v = h + m / 60.0;
-        return (v > 0.0 && v.is_finite()).then_some(v);
-    }
-    let v: f64 = s.parse().ok()?;
-    (v > 0.0 && v.is_finite()).then_some(v)
-}
-
 // ── Shared style functions ────────────────────────────────────────────────────
 
 /// Return `c` with its alpha channel replaced by `a`.
@@ -846,76 +829,13 @@ mod tests {
         assert_eq!(format_hhmm(100.5), "100:30");
     }
 
-    // --- parse_hours ---
-
     #[test]
-    fn parse_hours_decimal() {
-        assert_eq!(parse_hours("2.5"), Some(2.5));
-        assert_eq!(parse_hours("8"), Some(8.0));
-        assert_eq!(parse_hours("0.25"), Some(0.25));
-    }
-
-    #[test]
-    fn parse_hours_comma_decimal() {
-        assert_eq!(parse_hours("2,5"), Some(2.5));
-        assert_eq!(parse_hours("7,75"), Some(7.75));
-    }
-
-    #[test]
-    fn parse_hours_hhmm_format() {
-        assert_eq!(parse_hours("2:30"), Some(2.5));
-        assert_eq!(parse_hours("1:15"), Some(1.25));
-        assert_eq!(parse_hours("0:45"), Some(0.75));
-        assert_eq!(parse_hours("8:00"), Some(8.0));
-    }
-
-    #[test]
-    fn parse_hours_trims_whitespace() {
-        assert_eq!(parse_hours("  2.5  "), Some(2.5));
-        assert_eq!(parse_hours(" 1:30 "), Some(1.5));
-    }
-
-    #[test]
-    fn parse_hours_rejects_zero_and_negative() {
-        assert_eq!(parse_hours("0"), None);
-        assert_eq!(parse_hours("0.0"), None);
-        assert_eq!(parse_hours("-1"), None);
-        assert_eq!(parse_hours("0:00"), None);
-    }
-
-    #[test]
-    fn parse_hours_rejects_invalid_minutes() {
-        assert_eq!(parse_hours("1:60"), None);
-        assert_eq!(parse_hours("1:99"), None);
-        assert_eq!(parse_hours("1:-5"), None);
-    }
-
-    #[test]
-    fn parse_hours_rejects_garbage() {
-        assert_eq!(parse_hours("abc"), None);
-        assert_eq!(parse_hours(""), None);
-        assert_eq!(parse_hours("::"), None);
-        assert_eq!(parse_hours("1:2:3"), None);
-        assert_eq!(parse_hours("é:30"), None);
-        assert_eq!(parse_hours("1:é"), None);
-        assert_eq!(parse_hours("é"), None);
-    }
-
-    #[test]
-    fn parse_hours_roundtrip_with_format() {
-        // format_hhmm(2.5) = "2:30", parse_hours("2:30") = 2.5
+    fn what_is_shown_is_read_back() {
+        // format_hhmm(2.5) = "2:30", hours("2:30") = 2.5
         let original = 2.5;
         let formatted = format_hhmm(original);
-        let parsed = parse_hours(&formatted).unwrap();
+        let parsed = easy_harvest_core::typed::hours(&formatted).unwrap();
         assert!((parsed - original).abs() < 1e-9);
-    }
-
-    #[test]
-    fn parse_hours_sub_hour_hhmm() {
-        // h=0, valid minutes — should return fractional hours, not be rejected
-        assert_eq!(parse_hours("0:30"), Some(0.5));
-        assert_eq!(parse_hours("0:15"), Some(0.25));
-        assert_eq!(parse_hours("0:01"), Some(1.0 / 60.0));
     }
 
     // --- fmt_hm negative values ---

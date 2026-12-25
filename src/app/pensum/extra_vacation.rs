@@ -6,6 +6,7 @@ use super::form::{ListEntry, PensumEdit, PensumSaveError};
 use super::{EasyHarvest, Message, Person, Task, entry_mut, is_same};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::time::Date;
+use easy_harvest_core::typed;
 
 /// The most days one entry gives or takes away; more is a typing error.
 const MOST_DAYS: f64 = 100.0;
@@ -69,14 +70,9 @@ struct ValidExtraVacation {
     note: String,
 }
 
-/// The typed days, with a point or a comma.
+/// The typed days.
 fn parse_days(text: &str) -> Result<f64, ExtraVacationError> {
-    let days: f64 = text
-        .trim()
-        .replace(',', ".")
-        .parse()
-        .ok()
-        .ok_or(ExtraVacationError::Days)?;
+    let days = typed::number(text).ok_or(ExtraVacationError::Days)?;
     if days.is_finite() && days.abs() > MOST_DAYS {
         return Err(ExtraVacationError::TooMany);
     }

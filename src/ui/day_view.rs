@@ -1217,7 +1217,7 @@ fn budget_preview_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Eleme
     let Some((project_id, _)) = form.selected_project_key else {
         return Space::new().into();
     };
-    let typed = super::parse_hours(&form.hours_input)
+    let typed = easy_harvest_core::typed::hours(&form.hours_input)
         .unwrap_or(0.0)
         .max(0.0);
     // Editing: the entry's current hours are already counted as used.

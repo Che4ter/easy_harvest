@@ -4,6 +4,7 @@ use super::{
 };
 use crate::app::Topic;
 use easy_harvest_core::time::Date;
+use easy_harvest_core::typed;
 
 // ── Overtime adjustment form ────────────────────────────────────────────────
 
@@ -51,12 +52,8 @@ impl OvertimeAdjustmentForm {
         if date.year() != expected_year {
             return Err(AdjustmentError::Year { expected_year });
         }
-        let hours: f64 = self
-            .hours_input
-            .replace(',', ".")
-            .parse()
-            .ok()
-            .filter(|&v: &f64| v.is_finite() && v != 0.0)
+        let hours = typed::number(&self.hours_input)
+            .filter(|&v| v.is_finite() && v != 0.0)
             .ok_or(AdjustmentError::Hours)?;
         let reason = self.reason_input.trim().to_string();
         if reason.is_empty() {

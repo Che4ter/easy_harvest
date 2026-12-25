@@ -12,4 +12,5 @@ pub mod secret;
 pub mod state;
 pub mod stats;
 pub mod time;
+pub mod typed;
 pub mod unsubmitted;
