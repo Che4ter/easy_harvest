@@ -308,6 +308,10 @@ async fn fill_after_another_timer_books_nothing_twice() {
         entry(6, TODAY, 0.0, 1, false),
     ];
     loaded(&mut app, entries);
+    // No timer of an earlier day runs.
+    let none = entry_msg(EntryMsg::RunningLoaded(Ok(None)));
+    let none = answer_to(&app, AccountRequest::RunningTimer, none);
+    drop(app.update(none));
     app.clock = at(NOON + 3 * 3600);
     let answer = other_timer(&app, false);
     drop(app.update(entry_msg(answer)));

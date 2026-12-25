@@ -117,7 +117,7 @@ impl EasyHarvest {
             Message::Setup(msg) => self.update_setup(msg),
             Message::Answer(kind, number, answer) => self.on_answer(kind, number, *answer),
             Message::OfAccount(account, answer) if self.is_account_in_use(account) => {
-                self.handle(*answer)
+                self.on_answer_to_change(*answer)
             }
 
             // ── Vacation ──

@@ -136,6 +136,19 @@ impl EasyHarvest {
         task.map(move |answer| Message::OfAccount(account, Box::new(answer)))
     }
 
+    /// Takes the answer to a change in Harvest. A list that is being read is asked for again: what
+    /// is on its way can be from before the change. Whoever waits for the list goes on waiting.
+    pub(super) fn on_answer_to_change(&mut self, answer: Message) -> Task<Message> {
+        // The running timer is looked for after the entries of the day.
+        let is_day_read =
+            self.is_running(AccountRequest::Day) || self.is_running(AccountRequest::RunningTimer);
+        let is_vacation_read = self.is_running(AccountRequest::Vacation);
+        let task = self.handle(answer);
+        let day = is_day_read.then(|| self.load_day(Wait::Quiet));
+        let vacation = is_vacation_read.then(|| self.load_vacation(Wait::Quiet));
+        Task::batch([Some(task), day, vacation].into_iter().flatten())
+    }
+
     /// The ID of the account the requests go to. The one in the settings can be another: they are
     /// common to all computers with this data folder, the token is not.
     pub(crate) fn account_id_in_use(&self) -> &str {

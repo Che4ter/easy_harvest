@@ -74,7 +74,9 @@ time (`src/app/account/requests.rs`):
   A quiet request in the place of a shown one is shown too: the page still waits.
 
 A change in Harvest is no such request: a newer one does not stop it (`answer_for_account`, and
-"Quitting while Harvest is being changed" below).
+"Quitting while Harvest is being changed" below). Its answer asks again for the day and for the
+vacation if they are being read at that moment, because what is on its way can be from before the
+change (`on_answer_to_change` in `src/app/account.rs`).
 
 What the clock tries again would bring back a line of the red banner that the user has closed. So
 closed lines are kept until the user does something new, and for these causes the banner leaves
