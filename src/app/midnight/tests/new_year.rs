@@ -207,10 +207,15 @@ fn entries_of_last_year_that_arrive_late_are_dropped() {
     let late = Ok(vec![entry(1, "2025-12-30", 8.0, 99, false)]);
     let late = Message::Vacation(VacationMsg::EntriesLoaded(late));
     let late = answer_to(&app, AccountRequest::Vacation, late);
+    drop(app.load_stats());
+    let figures = Message::Stats(StatsMsg::Loaded(Ok(crate::app::tests::zero_year())));
+    let figures = answer_to(&app, AccountRequest::Overtime, figures);
     app.clock = at_utc(d(2026, 1, 1), 0, 1);
     tick(&mut app);
     act(&mut app, late);
+    act(&mut app, figures);
     assert!(app.vacation.entries.is_empty());
+    assert!(shown_year(&app).is_none());
 }
 
 /// Opened before midnight or by the first click after it: the page keeps the year the user saw
@@ -467,6 +472,8 @@ fn the_day_and_the_overtime_page_go_on_loading() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = on_dec31(dir.path(), Page::Vacation);
         show_overtime_of(&mut app, 2024);
+        // What the arrows asked for is not what the opened page waits for.
+        app.account_requests.reads.stop(AccountRequest::Overtime);
         act(&mut app, Message::Nav(NavMsg::PageChanged(page.clone())));
         // Keeps the day page on its day.
         app.entries = vec![entry(1, "2025-12-31", 1.0, 1, false)];
