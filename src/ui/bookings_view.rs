@@ -5,9 +5,9 @@ use iced::widget::{Space, button, column, container, pick_list, row, scrollable,
 use iced::{Alignment, Border, Element, Length, Padding};
 
 use super::day_view::running_dot;
+use super::kit::{Ground, toggle};
 use super::project_picker;
 use super::search_field::search_field;
-use super::settings_view::card_switch;
 use super::{
     ACCENT, BACKGROUND, CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD,
     LIST_ROW_SPACING, PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE_HOVER, SURFACE_RAISED,
@@ -265,9 +265,10 @@ fn sums(page: &BookingsPageState) -> Element<'_, Message> {
         counted(listing.people, "person", "people"),
     );
     row![
-        card_switch(
+        toggle(
             "Only without a note",
             is_on,
+            Ground::Page,
             message(BookingsMsg::OnlyWithoutNote(!is_on))
         ),
         container(caption(count)).align_right(Length::Fill),
@@ -416,7 +417,7 @@ fn what(booking: &Booking, has_many_projects: bool) -> Element<'_, Message> {
     }
     if booking.is_running {
         let mark = row![running_dot(), line("Timer is running").color(SUCCESS)];
-        lines = lines.push(mark.spacing(6).align_y(Alignment::Center));
+        lines = lines.push(mark.spacing(8).align_y(Alignment::Center));
     }
     lines = lines.push(match &booking.note {
         Some(note) => line(note.trim()).size(13).color(TEXT_PRIMARY),
